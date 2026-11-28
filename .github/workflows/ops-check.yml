@@ -1,6 +1,6 @@
 name: Ops check
 
-# OD02 (docs/decisions/2026-10-12-owner-decisions.md): no new vendor. Every 15 minutes this checks
+# OD02 (docs/decisions/2026-10-12-owner-decisions.md): no new vendor. Every hour (at :17, off the busy top of the hour) this checks
 # /api/health, the JSON and hosted backups, unfinished job passes, AI spend against its daily caps
 # and the month's search-grounding queries (scripts/ops-check.py), and
 # keeps one `ops-alert` issue per problem: opened when it starts, closed when it clears. Issue
@@ -13,7 +13,7 @@ name: Ops check
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "17 * * * *"  # hourly: every threshold is in hours; 15 minutes cost 4x the runs (2026-11-28)
   workflow_dispatch:
     inputs:
       test_alert:

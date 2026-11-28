@@ -4,7 +4,7 @@
   python3 scripts/ops-check.py
   python3 scripts/ops-check.py --test-alert <rule>   # one test issue for that rule, opened and closed
 
-Runs from .github/workflows/ops-check.yml every 15 minutes. No new vendor: each alert is one GitHub
+Runs from .github/workflows/ops-check.yml every hour. No new vendor: each alert is one GitHub
 issue, labelled `ops-alert`, opened when the problem starts, kept up to date while it lasts and
 closed when it clears, so one outage is one issue (an issue closed in the last two hours is reopened
 instead of opening another, so a flapping check does not file a pile). Issue bodies carry only
@@ -357,7 +357,7 @@ class GitHub:
                 continue
             created = self.api("/issues", {"title": title, "body": text, "labels": [LABEL]}, "POST")
             if LABEL not in [label.get("name") for label in created.get("labels", [])]:
-                # Unlabelled, the next run could not find it and would open another every 15 minutes.
+                # Unlabelled, the next run could not find it and would open another every hour.
                 raise RuntimeError(f"issue #{created['number']} was created without the {LABEL} label")
             actions.append(f"opened #{created['number']} ({key})")
         return actions
