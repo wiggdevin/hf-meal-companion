@@ -9,6 +9,11 @@
  * true duration. A file that fails that test is certainly too long; one that passes may be longer
  * if it was encoded below 256 kbit/s. The client's 30 s hard stop and the 8 MB bucket cap are the
  * other two bounds.
+ *
+ * A header is a claim too (audit L4-3): an MP4 also has to pass that byte lower bound, so an
+ * 8 MB file whose mvhd says 1 s is refused (30 s at 256 kbit/s is 960,000 bytes). A WAV is PCM,
+ * far above 256 kbit/s, so it gets no bitrate bound; its data size is the larger of what the
+ * `data` chunk declares and the bytes that actually follow it.
  */
 
 export const MAX_IMAGE_PIXELS = 4000;
@@ -98,7 +103,7 @@ function wavSeconds(b: Uint8Array): number | null {
     const id = ascii(b, at, 4);
     const size = v.getUint32(at + 4, true);
     if (id === "fmt " && at + 20 <= b.length) byteRate = v.getUint32(at + 16, true);
-    if (id === "data") return byteRate > 0 ? size / byteRate : null;
+    if (id === "data") return byteRate > 0 ? Math.max(size, b.length - (at + 8)) / byteRate : null;
     at += 8 + size + (size % 2);
   }
   return null;
@@ -138,9 +143,9 @@ export function validateAudio(bytes: Uint8Array, declared: string): AudioResult 
   if (family(actual) !== family(declared)) {
     return { ok: false, kind: "type", reason: `declared ${declared} but the bytes are ${actual}` };
   }
-  const metadata = actual === "audio/wav" ? wavSeconds(bytes)
-    : actual === "audio/mp4" ? mp4Seconds(bytes) : null;
-  const seconds = metadata ?? (bytes.length * 8) / MAX_BITRATE_BPS;
+  const byteBound = (bytes.length * 8) / MAX_BITRATE_BPS;
+  const seconds = actual === "audio/wav" ? wavSeconds(bytes) ?? byteBound
+    : actual === "audio/mp4" ? Math.max(mp4Seconds(bytes) ?? 0, byteBound) : byteBound;
   if (seconds > MAX_AUDIO_SECONDS) {
     return { ok: false, kind: "duration",
       reason: `audio is ${seconds.toFixed(1)} s; the limit is ${MAX_AUDIO_SECONDS} s` };
