@@ -100,7 +100,8 @@ function itemEvidence(
   item: PolicyItem, profile: ConstraintProfile, withProfileRules: boolean,
 ): PolicyEvidence {
   return {
-    ...(withProfileRules ? { profileRules: profile.profileRules } : {}),
+    // An explicit `undefined` opts out; evaluatePolicy applies the profile's rules when the key is absent.
+    profileRules: withProfileRules ? profile.profileRules : undefined,
     foodRefId: item.foodRefId, allergenTags: item.allergenTags,
     category: item.category, onEatsList: item.onEatsList, onAvoidList: item.onAvoidList,
     allergenEvidence: item.allergenEvidence, checkedAllergens: item.checkedAllergens,

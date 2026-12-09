@@ -99,7 +99,8 @@ describe("evaluatePolicy", () => {
   it("with no allergen rule, the Eats list still clears missing evidence as before", () => {
     const verdict = evaluatePolicy(
       { ...DEFAULT_PROFILE, avoid_allergens: [] },
-      evidence({ allergenTags: null, onEatsList: true }),
+      // Known categories (none banned): a null category would leave the profile's ban unknown.
+      evidence({ allergenTags: null, onEatsList: true, category: [] }),
     );
     expect(verdict).toEqual({ verdict: "allowed" });
   });

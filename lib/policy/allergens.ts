@@ -61,7 +61,9 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     "dairy", "milk", "milks", "cheese", "cheeses", "butter", "buttermilk", "cream", "whey", "casein",
     "caseinate", "caseinates", "butterfat", "yogurt", "yoghurt", "lactose", "ghee", "kefir",
     "curd", "curds", "lactalbumin", "lactoglobulin", "paneer", "ricotta", "mozzarella",
-    "parmesan", "cheddar"], exclusions: [
+    "parmesan", "cheddar", "milkfat", "feta", "burrata", "brie", "gouda", "mascarpone",
+    "cheesecake", "cheesecakes", "milkshake", "milkshakes", "eggnog", "pesto", "croissant",
+    "croissants"], exclusions: [
     "cocoa butter", "cacao butter", "shea butter", "peanut butter", "nut butter",
     "almond butter", "cashew butter", "seed butter", "sesame butter", "apple butter",
     "cream of tartar", "coconut milk", "coconut cream", "almond milk", "oat milk", "soy milk",
@@ -69,10 +71,10 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     "cream of rice"] },
   egg: { label: "egg", major: true, facets: ["contains_egg"], keywords: [
     "egg", "eggs", "albumen", "albumin", "ovalbumin", "lysozyme", "mayonnaise", "meringue",
-    "yolk", "yolks"] },
+    "yolk", "yolks", "eggnog", "cheesecake", "cheesecakes"] },
   soy: { label: "soy", major: true, facets: ["contains_soy"], keywords: [
     "soy", "soya", "soybean", "soybeans", "tofu", "edamame", "tempeh", "miso", "tamari",
-    "shoyu"] },
+    "shoyu", "soymilk"] },
   // sol BLOCK (r5): "cacahuate"/"cacahuete" are the ordinary Spanish words for peanut — common on
   // real bilingual and Latin American labels. Recognizing the word directly here means a keyword
   // scan catches it regardless of what lib/policy/label-completeness.ts's lexicon does or does
@@ -84,8 +86,9 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     "almond", "almonds", "cashew", "cashews", "walnut", "walnuts", "pecan", "pecans",
     "pistachio", "pistachios", "hazelnut", "hazelnuts", "macadamia", "macadamias",
     "brazil nut", "brazil nuts", "pine nut", "pine nuts", "praline", "marzipan", "nut", "nuts",
-    "filbert", "filberts"], exclusions: ["nutmeg", "butternut", "coconut", "doughnut",
-    "donut", "peanut", "peanuts", "nut-free", "tiger nut", "tiger nuts"] },
+    "filbert", "filberts", "chestnut", "chestnuts", "almondmilk", "pesto"], exclusions: [
+    "nutmeg", "butternut", "coconut", "doughnut", "donut", "peanut", "peanuts", "nut-free",
+    "tiger nut", "tiger nuts", "water chestnut", "water chestnuts"] },
   // finding #9 (superseded, review round 2, sol/FIX): fish_seafood's own rubric reads "true" for
   // shellfish too (facet-questions.ts — its "true" criteria literally lists shellfish as one of
   // the qualifying ingredients), so finding #9 suppressed the `fish` escalation whenever the more
@@ -106,13 +109,15 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     "sesame", "tahini", "tahina", "benne", "gingelly"] },
   wheat: { label: "wheat", major: true, facets: [], keywords: [
     "wheat", "spelt", "semolina", "durum", "farina", "farro", "couscous", "seitan", "bulgur",
-    "kamut", "einkorn", "emmer", "triticale"] },
+    "kamut", "einkorn", "emmer", "triticale", "wholewheat", "breadcrumb", "breadcrumbs",
+    "croissant", "croissants"] },
   // 2026-10-02: "gluten-free" is a claim, not a listing — the same shape tree-nut's own
   // "nut-free" exclusion already handles below. Without it, a name or label that says "Oats,
   // gluten-free" matched the bare keyword "gluten" and escalated straight to `listed`.
   gluten: { label: "gluten", major: false, facets: ["contains_gluten"], keywords: [
     "gluten", "wheat", "barley", "rye", "spelt", "malt", "semolina", "durum", "farina", "farro",
-    "couscous", "seitan", "bulgur", "kamut", "einkorn", "emmer", "triticale"],
+    "couscous", "seitan", "bulgur", "kamut", "einkorn", "emmer", "triticale", "malted",
+    "wholewheat", "breadcrumb", "breadcrumbs", "croissant", "croissants"],
     exclusions: ["gluten-free", "gluten free"] },
   // finding #9: `shellfish` stays the combined, account-facing class (the picker's one "Shellfish"
   // chip, lib/reference.ts) with `major: false` — R1's "not_listed allows for the nine" never
@@ -130,13 +135,13 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     "shellfish", "crustacean", "crustaceans", "shrimp", "shrimps", "prawn", "prawns", "crab",
     "crabs", "lobster", "lobsters", "crayfish", "crawfish", "langoustine", "mussel", "mussels",
     "clam", "clams", "oyster", "oysters", "scallop", "scallops", "squid", "calamari", "octopus",
-    "krill"] },
+    "krill", "crabmeat"] },
   // finding #9 (FIX): crustacean-only keywords, deliberately with NO facet escalation — Jev's
   // `shellfish` facet answers for the combined class (crustacean and mollusc alike), so applying it
   // here would over-flag a mollusc-only food as crustacean-listed. Text and legacy tags only.
   crustacean: { label: "crustacean shellfish", major: true, facets: [], keywords: [
     "crustacean", "crustaceans", "shrimp", "shrimps", "prawn", "prawns", "crab", "crabs", "lobster", "lobsters", "crayfish",
-    "crawfish", "langoustine", "krill"] },
+    "crawfish", "langoustine", "krill", "crabmeat"] },
 };
 
 /**
@@ -151,7 +156,7 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
  * mapped to the combined key: those are genuinely the broader class, not the FALCPA-specific name.
  */
 const ALIASES: Readonly<Record<string, string>> = {
-  milk: "dairy", lactose: "dairy", eggs: "egg", soya: "soy", soybean: "soy", soybeans: "soy",
+  milk: "dairy", lactose: "dairy", casein: "dairy", whey: "dairy", eggs: "egg", soya: "soy", soybean: "soy", soybeans: "soy",
   peanuts: "peanut", "tree nuts": "tree-nut", "tree nut": "tree-nut", tree_nut: "tree-nut",
   nuts: "tree-nut", "sesame-seeds": "sesame", "crustacean shellfish": "crustacean",
   crustaceans: "shellfish", molluscs: "shellfish",
@@ -164,15 +169,31 @@ export function allergenKey(name: string): string {
 
 /**
  * The rule for an allergen key. A name outside the table (an account-defined allergen such as
- * "mustard") is matched deterministically against the ingredient text by its own name, is never
- * sent to Jev (§9 R4), and is never one of the nine.
+ * "mustard") is matched deterministically against the ingredient text by its own name and its
+ * singular/plural forms ("cherry" also names "Cherries"), is never sent to Jev (§9 R4), and is
+ * never one of the nine.
  */
 export function allergenRule(name: string): AllergenRule {
   const key = allergenKey(name);
-  const known = ALLERGEN_RULES[key];
-  if (known) return known;
-  const plural = key.endsWith("s") ? key.slice(0, -1) : `${key}s`;
-  return { label: key, major: false, keywords: [key, plural], facets: [] };
+  if (isBuiltInAllergen(key)) return ALLERGEN_RULES[key];
+  return { label: key, major: false, keywords: nameForms(key), facets: [] };
+}
+
+/** Whether `key` (already normalized) is one of the built-in rules above. */
+function isBuiltInAllergen(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ALLERGEN_RULES, key);
+}
+
+/** A custom allergen's own name with its regular English plural or singular forms. */
+function nameForms(key: string): string[] {
+  const forms = new Set([key]);
+  if (/[^aeiou]y$/.test(key)) forms.add(`${key.slice(0, -1)}ies`);
+  if (/(?:s|x|z|ch|sh|o)$/.test(key)) forms.add(`${key}es`);
+  if (!key.endsWith("s")) forms.add(`${key}s`);
+  if (key.endsWith("ies")) forms.add(`${key.slice(0, -3)}y`);
+  if (/(?:ses|xes|zes|ches|shes|oes)$/.test(key)) forms.add(key.slice(0, -2));
+  if (key.endsWith("s") && !key.endsWith("ss")) forms.add(key.slice(0, -1));
+  return [...forms];
 }
 
 /** The allergen keys every revision's evidence is computed and stored for. */
@@ -384,12 +405,52 @@ export function allergenFinding(name: string, input: {
     foodName: clearanceNameOf(input), brand: input.brand, ingredientsText: input.ingredientsText,
     packaged: input.packaged,
   });
-  if (wholeFood && !wholeFood.intrinsic.includes(key)) {
+  if (wholeFood && wholeFoodLacks(wholeFood, key, clearanceNameOf(input) ?? "")) {
     return { allergen: key, outcome: "absent", checkable: false,
       text: `Plain ${wholeFood.label} has no ${rule.label}` };
   }
   return { allergen: key, outcome: "unknown", text: `Check the label for ${rule.label}`,
     checkable: true };
+}
+
+/**
+ * Whether a plain whole food of this class is known not to contain the allergen. A class's
+ * `intrinsic` list covers only the built-in rules, so it says nothing about a custom allergen
+ * ("beef" is in a ribeye, "nightshade" in a potato). A custom allergen is cleared only when its
+ * own name is itself a plain whole food that this food cannot be (see `customNameMayBeIn`); any
+ * other custom allergen stays unknown (fail closed).
+ */
+function wholeFoodLacks(wholeFood: { label: string; intrinsic: readonly string[] }, key: string,
+  foodName: string): boolean {
+  if (isBuiltInAllergen(key)) return !wholeFood.intrinsic.includes(key);
+  return ownWholeFood(key) !== null && !customNameMayBeIn(key, wholeFood, foodName);
+}
+
+/** Classes whose members are distinct species, so one member never stands for another. */
+const SPECIES_CLASSES = new Set(["fruit", "vegetables", "legume", "seeds"]);
+
+/**
+ * Whether the custom name (an allergen or ingredient rule) may be in the plain whole food
+ * `foodName` of class `wholeFood`: the food's name spells it ("apple" in "Pineapple"), or the
+ * name is a whole food of the same class and that class is not one of distinct species ("beef"
+ * and "Ribeye steak" are both red meat). "apple" is not in "Bananas": both are fruit, a class of
+ * distinct species.
+ */
+export function customNameMayBeIn(name: string, wholeFood: { label: string }, foodName: string): boolean {
+  const food = foodName.toLowerCase();
+  const forms = nameForms(name.trim().toLowerCase());
+  if (forms.some((form) => form !== "" && food.includes(form))) return true;
+  const own = ownWholeFood(name);
+  return own !== null && own.label === wholeFood.label && !SPECIES_CLASSES.has(own.label);
+}
+
+/** The whole-food class a custom name falls in, in any of its forms ("strawberry" → fruit). */
+function ownWholeFood(name: string): ReturnType<typeof classifyWholeFood> {
+  for (const form of nameForms(name.trim().toLowerCase())) {
+    const own = classifyWholeFood({ foodName: form });
+    if (own) return own;
+  }
+  return null;
 }
 
 /**

@@ -150,6 +150,9 @@ describe("policy evidence precedence", () => {
       expect(result.marks?.filter((mark) => mark.source === "category")).toEqual([
         { facet: "onion_garlic", source: "category", outcome: "unknown" },
         { facet: "beans", source: "category", outcome: "unknown" },
+        // No category evidence: the profile's banned categories stay unknown, after the
+        // preference's own marks.
+        { facet: "banned_categories", source: "category", outcome: "unknown" },
       ]);
       expect(result.marks?.some((mark) => mark.source === "jev")).toBe(false);
     },
