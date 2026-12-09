@@ -300,25 +300,69 @@ describe("BarcodeScanSheet's error paths", () => {
     await screen.findByText(SCANNER_ERROR);
   });
 
-  it("posts no new frame while the decoder has not answered the last one", async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
-    vi.stubGlobal("cancelAnimationFrame", () => {});
-    const media = window.HTMLMediaElement.prototype;
-    const video = window.HTMLVideoElement.prototype;
-    const restore = [
-      vi.spyOn(media, "readyState", "get").mockReturnValue(4),
-      vi.spyOn(video, "videoWidth", "get").mockReturnValue(1280),
-      vi.spyOn(video, "videoHeight", "get").mockReturnValue(720),
-      vi.spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-        { drawImage: () => {}, getImageData: () => ({}) } as never),
-    ];
-    let now = 0;
+  it("keeps the decoder failure through camera startup and a hide and show", async () => {
+    const pending: ((stream: MediaStream) => void)[] = [];
+    camera(() => new Promise((resolve) => { pending.push(resolve); }));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      sheet();
+      await act(async () => { for (const listener of worker.errorListeners) listener(); });
+      await screen.findByText(SCANNER_ERROR);
+      await act(async () => { pending[0](fakeStream()); });
+      expect(screen.getByText(SCANNER_ERROR)).toBeTruthy();
+      expect(screen.queryByText("Point the camera at the barcode.")).toBeNull();
+      visibility.mockReturnValue("hidden");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      visibility.mockReturnValue("visible");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await waitFor(() => expect(pending).toHaveLength(2));
+      await act(async () => { pending[1](fakeStream()); });
+      expect(screen.getByText(SCANNER_ERROR)).toBeTruthy();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  /** The camera loop, driven by hand: one `tick` runs every pending animation frame 200 ms on. */
+  describe("frames to the decoder", () => {
+    let frames: Map<number, FrameRequestCallback>;
+    let now: number;
+    let restore: { mockRestore: () => void }[];
     const tick = async (): Promise<void> => {
       now += 200;
-      await act(async () => { frames.shift()?.(now); });
+      const due = [...frames.values()];
+      frames.clear();
+      await act(async () => { for (const fn of due) fn(now); });
     };
-    try {
+    const answer = async (id: number): Promise<void> => {
+      await act(async () => {
+        for (const listener of worker.listeners) listener({ data: { id, results: [] } });
+      });
+    };
+
+    beforeEach(() => {
+      frames = new Map();
+      now = 0;
+      let nextId = 0;
+      vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
+        nextId += 1;
+        frames.set(nextId, fn);
+        return nextId;
+      });
+      vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+      const media = window.HTMLMediaElement.prototype;
+      const video = window.HTMLVideoElement.prototype;
+      restore = [
+        vi.spyOn(media, "readyState", "get").mockReturnValue(4),
+        vi.spyOn(video, "videoWidth", "get").mockReturnValue(1280),
+        vi.spyOn(video, "videoHeight", "get").mockReturnValue(720),
+        vi.spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+          { drawImage: () => {}, getImageData: () => ({}) } as never),
+      ];
+    });
+    afterEach(() => { restore.forEach((spy) => spy.mockRestore()); });
+
+    it("posts no new frame while the decoder has not answered the last one", async () => {
       sheet();
       await screen.findByText("Point the camera at the barcode.");
       await tick();
@@ -326,13 +370,37 @@ describe("BarcodeScanSheet's error paths", () => {
       await tick();
       await tick();
       expect(worker.posted).toHaveLength(1);
-      await act(async () => {
-        for (const listener of worker.listeners) listener({ data: { id: 1, results: [] } });
-      });
+      await answer(1);
       await tick();
       expect(worker.posted).toHaveLength(2);
-    } finally {
-      restore.forEach((spy) => spy.mockRestore());
-    }
+    });
+
+    it("posts again when a reply never comes back", async () => {
+      sheet();
+      await screen.findByText("Point the camera at the barcode.");
+      await tick();
+      expect(worker.posted).toHaveLength(1);
+      for (let i = 0; i < 10; i += 1) await tick(); // 2 s with no reply
+      expect(worker.posted.length).toBeGreaterThan(1);
+    });
+
+    it("posts straight away after a hide and show, whatever was in flight", async () => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      try {
+        sheet();
+        await screen.findByText("Point the camera at the barcode.");
+        await tick();
+        expect(worker.posted).toHaveLength(1);
+        visibility.mockReturnValue("hidden");
+        await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+        visibility.mockReturnValue("visible");
+        await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+        await screen.findByText("Point the camera at the barcode.");
+        await tick();
+        expect(worker.posted).toHaveLength(2);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
   });
 });

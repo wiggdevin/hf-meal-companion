@@ -12,6 +12,9 @@ import { beginRun, mark, type TimingRun } from "@/lib/timing";
 /** One frame to the worker every 150 ms. Faster burns battery; slower feels like a stall. */
 const FRAME_INTERVAL_MS = 150;
 const FRAME_WIDTH = 640;
+/** A frame the decoder has not answered in this long is given up on, so a lost reply never stalls
+ *  the scanner. Long enough for a slow phone's decode, short enough that a stall is not seen. */
+const REPLY_TIMEOUT_MS = 1500;
 
 type Phase = "starting" | "scanning" | "resolving" | "refused" | "denied" | "unreadable" | "offline"
   | "scannerError";
@@ -146,15 +149,21 @@ export default function BarcodeScanSheet({
     let cancelled = false;
     const canvas = document.createElement("canvas");
     const worker = new Worker(new URL("../lib/barcode/worker.ts", import.meta.url), { type: "module" });
-    /** One frame at a time: the next is posted only once the worker has answered the last. */
-    let inFlight = false;
+    /** One frame at a time: the next is posted once the worker has answered the last, or once
+     *  REPLY_TIMEOUT_MS has passed since it was posted (frame time; 0 means none in flight). */
+    let postedAt = 0;
     worker.addEventListener("message", (e: MessageEvent<ScanReply>) => {
-      inFlight = false;
+      postedAt = 0;
       onReplyRef.current(e.data);
     });
     // The decoder failed to load (an offline first load, a missing chunk): point at search instead
-    // of a scanning line that never reads (audit 2026-12-08 L3-7).
-    worker.addEventListener("error", () => { if (!cancelled) setPhase("scannerError"); });
+    // of a scanning line that never reads, and keep saying so through camera starts (audit
+    // 2026-12-08 L3-7).
+    let decoderFailed = false;
+    worker.addEventListener("error", () => {
+      decoderFailed = true;
+      if (!cancelled) setPhase("scannerError");
+    });
 
     /* Camera permission is asked at the scan tap, never at app load, and is never required to
        log (spec "Security"). A hidden page lets the camera go and takes it back when shown. */
@@ -178,7 +187,8 @@ export default function BarcodeScanSheet({
           videoRef.current.srcObject = stream;
           void videoRef.current.play().catch(() => setPhase("denied"));
         }
-        if (announce) setPhase("scanning");
+        if (announce && !decoderFailed) setPhase("scanning");
+        postedAt = 0; // a new stream owes nothing to a frame the last one posted
         // The camera is live: `decode` is running from here until a reading is accepted (T0 §1).
         // Its own run, so a second scan started before this one has settled is its own tap.
         runRef.current = beginRun("barcode");
@@ -186,7 +196,8 @@ export default function BarcodeScanSheet({
         const tick = (t: number): void => {
           raf = requestAnimationFrame(tick);
           const video = videoRef.current;
-          if (!video || inFlight || video.readyState < 2 || t - lastFrame < FRAME_INTERVAL_MS) return;
+          if (postedAt > 0 && t - postedAt < REPLY_TIMEOUT_MS) return;
+          if (!video || video.readyState < 2 || t - lastFrame < FRAME_INTERVAL_MS) return;
           lastFrame = t;
           const scale = FRAME_WIDTH / video.videoWidth;
           canvas.width = FRAME_WIDTH;
@@ -195,7 +206,7 @@ export default function BarcodeScanSheet({
           if (!ctx) return;
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
           frameId += 1;
-          inFlight = true;
+          postedAt = t;
           worker.postMessage({ id: frameId, data: ctx.getImageData(0, 0, canvas.width, canvas.height) });
         };
         raf = requestAnimationFrame(tick);
@@ -209,7 +220,10 @@ export default function BarcodeScanSheet({
     };
     const onVisibility = (): void => {
       if (document.visibilityState === "hidden") stop();
-      else if (!streamRef.current && !requesting && !busyRef.current) { setPhase("starting"); start(); }
+      else if (!streamRef.current && !requesting && !busyRef.current) {
+        if (!decoderFailed) setPhase("starting");
+        start();
+      }
     };
     resumeRef.current = () => { if (!cancelled && document.visibilityState !== "hidden") start(false); };
     start();
