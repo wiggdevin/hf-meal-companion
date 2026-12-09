@@ -339,7 +339,9 @@ OpenRouter answered 44 of 46 coach calls (96 %, p50 2.4 s).
   in `capture_attempts` before the model call. A repeat within ten minutes gets the stored draft
   back with no second model call. A repeat while the first is still running gets 409. A capture
   that fails before it has a draft frees the input, so it can be retried at once. The row holds
-  the built draft (health data) for up to ten minutes, is service-role only, and is not backed up.
+  the built draft (health data). It is service-role only and not backed up. Each claim deletes
+  every account's rows older than ten minutes; no job sweeps the table, so a row stays until the
+  next capture by any account, or until its account is deleted.
 - **Unreadable labels:** the label schema requires `labelReadable`. The prompt makes it `false`
   when no nutrition panel is clearly visible (live 2026-10-03: a blank image had come back as an
   invented "Organic Whole Milk"). Both transports refuse that reply at parse time

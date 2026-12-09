@@ -12,7 +12,8 @@
 --     model call) or `pending` (a capture of this input is still running: 409). A pending claim
 --     older than 90 s (past the 60 s maxDuration of every route that proposes) is taken over, so
 --     a stopped function frees the input. Each call first deletes every account's rows older than
---     ten minutes, so the table holds at most ten minutes of drafts.
+--     ten minutes, so a draft is never replayed after ten minutes. No job sweeps the table: a row
+--     stays until the next capture by any account (or the account's deletion).
 --   * The server releases its claim (deletes the row it holds, by claim_id) when the capture
 --     fails before a draft exists, and stores the draft by claim_id, so a request whose stale
 --     claim was taken over cannot touch the new holder's row.

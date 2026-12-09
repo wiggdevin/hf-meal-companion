@@ -110,6 +110,6 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ai_spend_user_days: "spend-cap accounting: holds expire, days are pruned after 40 days",
   ai_spend_reservations: "spend-cap accounting: holds expire, days are pruned after 40 days",
   oauth_states: "short-lived OAuth handshake state",
-  capture_attempts: "short-lived capture repeat guard: rows expire after ten minutes",
+  capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

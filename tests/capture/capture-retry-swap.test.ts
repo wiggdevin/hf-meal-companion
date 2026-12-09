@@ -102,6 +102,21 @@ describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", 
     expect(runCapture).toHaveBeenCalledTimes(1);
   });
 
+  it("L4-1: another account sending the same input gets its own model call, never the stored draft", async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const input = req(`oat drink ${randomUUID()}`); // the same input hash for both accounts
+    const modelA = ledgeredModel(a.userId, [{ label: "oat drink", grams: 240, qty: 1, unit: "cup", confidence: 0.8 }]);
+    const modelB = ledgeredModel(b.userId, [{ label: "canary drink", grams: 99, qty: 1, unit: "cup", confidence: 0.8 }]);
+    const draftA = await proposeDraft(a.client, admin, a.userId, input,
+      { runCapture: modelA as never, adviseRoles: async () => new Map() });
+    const draftB = await proposeDraft(b.client, admin, b.userId, input,
+      { runCapture: modelB as never, adviseRoles: async () => new Map() });
+    expect(modelB).toHaveBeenCalledTimes(1);
+    expect(draftB.draftId).not.toBe(draftA.draftId);
+    expect(draftB.items.map((i) => i.label)).toEqual(["canary drink"]);
+  });
+
   it("L4-1: a repeat while the first is still running gets 409 and pays nothing", async () => {
     const u = await makeUser();
     let release!: () => void;
