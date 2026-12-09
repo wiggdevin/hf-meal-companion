@@ -33,6 +33,9 @@ answers the deployed commit).
 2. On Today, open a meal card and tick it eaten; the calories left in the Overview face drop.
 3. Tap +, "Log a food", pick one food and save; it shows on Today and survives a reload.
 
+`mise.toml` selects Node 22 (tests fail under Node 24) and unsets the shell's stray
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`; run `mise trust` once.
+
 Copy `.env.example` to `.env.local` and fill in real values for local
 Supabase sync. The app runs without them; sync stays off until they are
 set.
