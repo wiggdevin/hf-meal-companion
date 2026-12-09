@@ -24,7 +24,7 @@ const RULES = {
 } as const;
 
 const ROOT = process.cwd();
-const ACTIVE_DOCS = ["AGENTS.md", "docs/architecture.md", "docs/features.md"];
+const ACTIVE_DOCS = ["AGENTS.md", "docs/code-map.md", "docs/phase-status.md", "docs/architecture.md", "docs/features.md"];
 
 function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

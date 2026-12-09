@@ -1,0 +1,33 @@
+# Phase status
+
+Moved out of `AGENTS.md` on 2026-12-09. Phase detail lives in the phase spec files in `docs/specs/`.
+
+| Phase | What | Status |
+|---|---|---|
+| 0 | Auth cut-over (Supabase publishable key, retire legacy tokens) | landed — release A (release B PR #18 closed 2026-09-12, ruling 12 in docs/decisions/2026-09-12-wave4-rulings.md) |
+| 1 | Catalog data, search | landed — catalog search ON in production since 2026-09-12: 13,694 USDA foods imported, R1 gate top-1 ≥ 82 % (measured 83.6 / 100.0 after the synonym load; receipts in docs/catalog/receipts/), see docs/catalog/relevance.md and docs/decisions/2026-09-12-session-rulings.md |
+| 2 | — | landed |
+| 3 | — | landed — PR #41 |
+| 4 | — | landed — PR #41 |
+| 5 | — | landed — PRs #44 #43, integrated #45 |
+| 6 | — | landed — PR #42, integrated (MCP, crons, mounts) lane QINT |
+| 7 | — | landed — PRs #44 #43, integrated #45 |
+| 8 | Coach actions: the coach logs meals and edits plan slots on the user's instruction, with Undo (`docs/specs/phase-8-coach-actions.md`) | landed — T6 coach v2, PR #217 (2026-09-18); the actions, the compose card and Undo are in `docs/plans/2026-09-18-t6-coach-v2.md` |
+| AI-first 2026-09-19 | profile-driven targets, onboarding, coach runs every card, Jev in the loop (`docs/plans/2026-09-19-ai-first-companion.md`) | landed 2026-09-19 — branch feat/ai-first-companion (squash-merged through zs-land) |
+| Tidy + loops 2026-09-19 | One target authority, symmetric food membership, coach telemetry, onboarding grandfathering, data-integrity/readiness sweeps and the coach quality streak | landed (branch feat/tidy-and-loops) |
+| Audit 2026-09-13 | full audit and fix (wf1 fix+land, wf2 gap round, wf3 production verify) | landed, results in `docs/audit/2026-09-13` |
+| Loop 010 2026-09-14 | full product evaluation: 197 surfaces against `docs/features.md` acceptance criteria | 6 defects fixed and landed; 4 need a ruling, see `docs/audit/2026-09-14-loop010` |
+| 9 | Tenancy and blank slate (`docs/specs/phase-9-tenancy-blank-slate.md`) | landed; target writers and server-owned tables are service-role only |
+| 10 | Conversational onboarding, built as a six-step flow (`docs/specs/onboarding-as-built.md` is the behavioral reference, not the Phase 10 draft) | landed; the resume draft expires after 21 days |
+| 11, 12 | Conversations and memory, coach tools | landed |
+| 13 | Model lanes and food safety (`callModel`, pins in `lib/ai/lanes.ts`) | landed |
+| 14 | Voice agent | retired (OD05); the dictation mics remain |
+| 15, 16 | New-user plan and Today; adaptive TDEE handoff | landed |
+| 17 | Meal occasion | landed (O1-O4a) |
+| 18 | Open-world foods | built and dark until an account opens (`OPEN_WORLD_ENABLED`); no account is open |
+| 19 | Day rebalance | landed |
+| Waves 1-3 2026-10 | Owner decisions OD01-OD26, audit fixes, docs reconciliation (W127) | landed; ledgers in `docs/audit/` |
+| Wave 4 2026-10-17 | Sync cut-down (#177, #181), recall matcher, regional priors spec, weekly canary, scale scripts, coach malformed-turn fix (#185) | code PRs merged: #145 #158-#168 #170-#172 #175-#177 #181 #183-#185; also merged and applied by the Mac session: #169, #178; awaiting the Mac session: #173 |
+
+
+<!-- BEGIN:nextjs-agent-rules -->
