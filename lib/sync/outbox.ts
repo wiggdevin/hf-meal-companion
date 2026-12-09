@@ -144,6 +144,7 @@ async function onConflict(
     if (!rebase) return false;
     assertKeyMatchesPayload(rebase.op);
     await requeueInPlace(h, op, rebase.op, rebase.retire, rebase.mirror, now(), rebase.seen);
+    if (rebase.then) await enqueueWithRow(h, rebase.mirror, rebase.then, now());
     return true;
   });
   if (!requeued) return;

@@ -26,11 +26,16 @@ type Types = {
   input: z.infer<typeof input>;
   action: GroundedBase & { kind: "log_gut"; date: string; state: GutState };
   /**
-   * Phone-only Undo (lib/coach/undo-types.ts): while the day still holds `applied`, it puts back
-   * `previous`, or removes the check-in when the day had none.
+   * Phone-only Undo (lib/coach/undo-types.ts): while the day's row is still at `rev`, the revision
+   * the tap wrote, it puts back `previous`, or removes the check-in when the day had none.
    */
-  token: { kind: "log_gut"; date: string; applied: GutState; previous: GutState | null };
+  token: { kind: "log_gut"; date: string; applied: GutState; previous: GutState | null; rev: number };
 };
+
+/** The reply line for a check-in the model tried to log: the card is how it is logged. */
+export const GUT_CARD_TAP = "Tap good, iffy or flare on the card to log it.";
+/** The same, when another block held the reply's one slot and the card could not be shown. */
+export const GUT_CARD_ABSENT = "I could not show the check-in card here. Ask me for a gut check-in to log one.";
 
 export const logGut: ActionSpec<Types> = {
   kind: "log_gut",
@@ -42,7 +47,7 @@ export const logGut: ActionSpec<Types> = {
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("log_gut"),
     date: z.string().regex(LOCAL_DATE), state: z.enum(GUT_STATES) }),
-  ground: async () => clarify("Tap good, iffy or flare on the card to log it."),
+  ground: async () => clarify(GUT_CARD_TAP),
   history: (action) => ` ${action.date} ${action.state}`,
   card: {
     title: (action) => `Logged gut check-in: ${LABEL[action.state]}`,

@@ -6,8 +6,14 @@
  * was built on), and the day's `gut` on this phone, which the Week page and its summary read.
  *
  * One row per day (`gut_log` is unique per user and day). An existing row is found by its date; a
- * new one takes an id derived from the account and the day, so two phones that each log the same
- * day write the same row instead of colliding on that unique key. A note on the row is kept.
+ * new one takes an id derived from the account and the day (lib/sync/gut-days.ts), so two phones
+ * that each log the same day write the same row instead of colliding on that unique key. A note on
+ * the row is kept.
+ *
+ * Undo is guarded by the revision the tap wrote, like water's and a food mark's: a later check-in
+ * on this phone or a pulled one from another moves it, and Undo leaves the day alone. Its ops are
+ * marked `undo`, so a refused one never merges over a change this phone had not seen yet
+ * (lib/sync/outbox-conflict.ts).
  */
 
 import type { CoachAction } from "@/lib/coach/actions";
@@ -15,6 +21,7 @@ import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-sha
 import { GUT_STATES, type GutState } from "@/lib/coach/blocks/gut-checkin";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { updateDay } from "@/lib/store";
+import { gutRowId } from "@/lib/sync/gut-days";
 import { allOps, allRows, getRow, type OutboxOp } from "@/lib/sync/idb";
 import { enqueueWithRow } from "@/lib/sync/outbox";
 import { latestQueued, retryStaleRead, unchangedSince } from "@/lib/sync/row-queue";
@@ -29,19 +36,12 @@ type Known = { id: string; rev: number | null; deleted: boolean; row: Row; pendi
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const isGutState = (value: unknown): value is GutState => GUT_STATES.some((state) => state === value);
 
-/** A UUID (version 8) from SHA-256 of the account and the day: the same on every phone. */
-async function dayRowId(userId: string, date: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`gut_log:${userId}:${date}`));
-  const bytes = new Uint8Array(digest).slice(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x80;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 async function known(h: AccountHandle, date: string): Promise<Known> {
-  const found = (await allRows(h, "gut_log")).find((row) => row.local_date === date && typeof row.id === "string");
-  const id = typeof found?.id === "string" ? found.id : await dayRowId(h.userId, date);
+  // A day the server keeps under an older id is updated there, not under the derived id.
+  const derived = await gutRowId(h.userId, date);
+  const rows = (await allRows(h, "gut_log")).filter((row) => row.local_date === date && typeof row.id === "string");
+  const found = rows.find((row) => row.id !== derived) ?? rows[0];
+  const id = typeof found?.id === "string" ? found.id : derived;
   const pending = latestQueued(await allOps(h), "gut_log", id);
   const mirrored = await getRow(h, "gut_log", id) as Row | undefined;
   if (pending) {
@@ -60,9 +60,12 @@ const stateOf = (k: Known): GutState | null =>
   k.rev !== null && !k.deleted && isGutState(k.row.state) ? k.row.state : null;
 
 /** Queue the next op toward `want`. True when another step follows (a restore, then the state). */
-async function queueStep(h: AccountHandle, k: Known, date: string, want: GutState | null, tz: string) {
+async function queueStep(
+  h: AccountHandle, k: Known, date: string, want: GutState | null, tz: string, undo: boolean,
+) {
   const at = new Date().toISOString();
-  const op = { op_id: crypto.randomUUID(), entity: "gut_log" as const, entity_id: k.id, client_ts: at };
+  const op = { op_id: crypto.randomUUID(), entity: "gut_log" as const, entity_id: k.id, client_ts: at,
+    ...(undo ? { undo: true as const } : {}) };
   const guard = unchangedSince("gut_log", k.id, k.pending, k.mirrored?.rev);
   if (k.rev !== null && k.deleted) {
     if (want === null) return false;
@@ -84,28 +87,34 @@ async function queueStep(h: AccountHandle, k: Known, date: string, want: GutStat
   return false;
 }
 
-/** Set the day's check-in to `want` (null removes it). Returns the state it replaced. */
-async function setGut(h: AccountHandle, date: string, want: GutState | null, tz: string) {
+/** Set the day's check-in to `want` (null removes it). Returns the state it replaced and the
+ *  revision the day's row will be at once this write lands. */
+async function setGut(h: AccountHandle, date: string, want: GutState | null, tz: string, undo = false) {
   const before = stateOf(await known(h, date));
   for (let step = 0; step < 2; step += 1) {
-    if (!await retryStaleRead(async () => queueStep(h, await known(h, date), date, want, tz))) break;
+    if (!await retryStaleRead(async () => queueStep(h, await known(h, date), date, want, tz, undo))) break;
   }
   assertCurrent(h);
   updateDay(date, { gut: want ?? undefined });
-  return before;
+  return { before, rev: (await known(h, date)).rev ?? 0 };
 }
 
 export async function applyLogGut(action: GutAction, ctx?: Pick<ApplyContext, "tz">): Promise<ApplyResult> {
-  const previous = await setGut(accountHandle(), action.date, action.state, ctx?.tz ?? deviceZone());
+  const { before, rev } = await setGut(accountHandle(), action.date, action.state, ctx?.tz ?? deviceZone());
   return { status: "applied",
-    token: { kind: "log_gut", date: action.date, applied: action.state, previous } };
+    token: { kind: "log_gut", date: action.date, applied: action.state, previous: before, rev } };
 }
 
-/** Puts back what the check-in replaced, only while the day still holds the check-in it made. */
+/**
+ * Puts back what the check-in replaced, only while the day's row is still at the revision the
+ * check-in wrote: Good → Iffy → Good is the same state but a later choice, and a tap that lost a
+ * conflict to another phone's check-in landed at a revision it never knew.
+ */
 export async function undoLogGut(token: GutToken): Promise<void> {
   const h = accountHandle();
-  if (stateOf(await known(h, token.date)) !== token.applied) {
+  const k = await known(h, token.date);
+  if (stateOf(k) !== token.applied || k.rev !== token.rev) {
     throw new Error("Your check-in has changed since, so Undo left it alone.");
   }
-  await setGut(h, token.date, token.previous, deviceZone());
+  await setGut(h, token.date, token.previous, deviceZone(), true);
 }

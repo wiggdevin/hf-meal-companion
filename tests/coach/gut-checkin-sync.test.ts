@@ -110,7 +110,10 @@ describe("F-031 sync and Undo", () => {
     expect(getDay(DAY)?.gut).toBe("flare");
   });
 
-  it("Undo after the first-tap conflict preserves the pre-existing other-device check-in", async () => {
+  // Adapted from the review repro, which expected Undo to put back Good: B never saw Good, and the
+  // rebased tap landed at a revision its token never wrote, so Undo refuses (as water and food marks
+  // do) instead of deleting the other phone's day.
+  it("Undo after the first-tap conflict refuses, and leaves the day's row in place", async () => {
     await log("good");
     const rowId = await id();
     await drain();
@@ -120,9 +123,10 @@ describe("F-031 sync and Undo", () => {
     expect(await id()).toBe(rowId);
     await drain(); // same-id create conflict becomes a valid newer update
     expect(server.row("gut_log", rowId)?.state).toBe("flare");
-    await undoLogGut(token);
+    await expect(undoLogGut(token)).rejects.toThrow(/changed since/);
     await drain();
-    expect(server.row("gut_log", rowId)).toMatchObject({ state: "good", deleted_at: null });
+    expect(server.row("gut_log", rowId)).toMatchObject({ state: "flare" });
+    expect(server.row("gut_log", rowId)?.deleted_at ?? null).toBeNull();
   });
 
   it("a stale other-device Undo must not delete a newer check-in", async () => {
@@ -136,7 +140,10 @@ describe("F-031 sync and Undo", () => {
     await onDevice(a); // A still has rev 1 Good, B committed rev 2 Flare.
     await undoLogGut(first).catch(() => undefined);
     await drain(); // generic conflict rebase must not make a stale Undo succeed
-    expect(server.row("gut_log", rowId)).toMatchObject({ state: "flare", deleted_at: null });
+    // The fake server's row has no deleted_at key until a delete sets one.
+    expect(server.row("gut_log", rowId)).toMatchObject({ state: "flare" });
+    expect(server.row("gut_log", rowId)?.deleted_at ?? null).toBeNull();
+    expect(getDay(DAY)?.gut).toBe("flare");
   });
 
   it("refuses an older Undo after Good → Iffy → Good", async () => {
@@ -149,5 +156,39 @@ describe("F-031 sync and Undo", () => {
     await undoLogGut(first).catch(() => undefined);
     await drain();
     expect(server.row("gut_log", rowId)?.deleted_at ?? null).toBeNull();
+  });
+
+  it("a stale Undo that puts back an older state does not overwrite a newer check-in", async () => {
+    await log("good");
+    const rowId = await id();
+    await drain();
+    const iffy = await log("iffy");
+    await drain();
+    await onDevice(b);
+    await pull();
+    vi.setSystemTime(Date.now() + 120000);
+    await log("flare");
+    await drain();
+    await onDevice(a); // A still holds Iffy at rev 2; its Undo would put back Good
+    vi.setSystemTime(Date.now() + 120000);
+    await undoLogGut(iffy);
+    await drain();
+    expect(server.row("gut_log", rowId)).toMatchObject({ state: "flare" });
+    expect(getDay(DAY)?.gut).toBe("flare");
+  });
+
+  it("a tap and its own Undo, both unsent, leave another phone's check-in alone", async () => {
+    await onDevice(b);
+    await log("good");
+    const rowId = await id();
+    await drain();
+    await onDevice(a); // has not pulled B's Good
+    vi.setSystemTime(Date.now() + 120000);
+    const token = await log("flare");
+    await undoLogGut(token);
+    await drain();
+    expect(server.row("gut_log", rowId)).toMatchObject({ state: "good" });
+    expect(server.row("gut_log", rowId)?.deleted_at ?? null).toBeNull();
+    expect(getDay(DAY)?.gut).toBe("good");
   });
 });

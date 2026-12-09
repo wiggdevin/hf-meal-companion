@@ -141,7 +141,7 @@ run("gut check-in through the coach card (F-031)", () => {
   }
 
   const serverRow = () => asServer(async () => {
-    const { data, error } = await admin.from("gut_log").select("state, local_date, deleted_at")
+    const { data, error } = await admin.from("gut_log").select("id, state, local_date, deleted_at")
       .eq("user_id", userId).eq("local_date", date).maybeSingle();
     if (error) throw error;
     return data;
@@ -211,6 +211,14 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(await serverRow()).toMatchObject({ state: "good", deleted_at: null });
   });
 
+  // The real GET /api/sync/changes, as this test's user.
+  const pullFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("cookie", cookie);
+    for (const [name, value] of Object.entries(accountHeaderFromCookie(cookie))) headers.set(name, value);
+    return asServer(() => getChanges(new Request(new URL(String(input), "https://app.test"), { ...init, headers })));
+  }) as typeof fetch;
+
   it("can log again after Undo and a normal pull", async () => {
     const first = tapCard(/good/i);
     const applied = await applyCoachAction(first, { tz: TZ, fetchImpl: noUndoServer });
@@ -222,12 +230,6 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(tombstone?.deleted_at).not.toBeNull();
 
     // The real sync_changes feed returns current:null for a deleted row.
-    const pullFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      headers.set("cookie", cookie);
-      for (const [name, value] of Object.entries(accountHeaderFromCookie(cookie))) headers.set(name, value);
-      return asServer(() => getChanges(new Request(new URL(String(input), "https://app.test"), { ...init, headers })));
-    }) as typeof fetch;
     await pullChanges(h, undefined, { fetchFn: pullFetch });
     expect(await allRows(h, "gut_log")).toEqual([]);
     const second = tapCard(/flare/i);
@@ -248,5 +250,16 @@ run("gut check-in through the coach card (F-031)", () => {
     const pushed = await pushOutbox(h, { fetchFn: syncFetch });
     expect(pushed.errored).toBe(0);
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
+
+    // After a pull the phone holds the server's row only, and the next tap updates it in one push.
+    await pullChanges(h, undefined, { fetchFn: pullFetch });
+    const legacy = (await serverRow())?.id;
+    expect((await allRows(h, "gut_log")).map((row) => row.id)).toEqual([legacy]);
+    expect(getDay(date)?.gut).toBe("flare");
+    const again = tapCard(/iffy/i);
+    expect((await applyCoachAction(again, { tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await pushOutbox(h, { fetchFn: syncFetch })).errored).toBe(0);
+    expect(await serverRow()).toMatchObject({ id: legacy, state: "iffy", deleted_at: null });
+    expect(await allOps(h)).toEqual([]);
   });
 });
