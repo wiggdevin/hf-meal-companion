@@ -31,18 +31,12 @@ function fenced(text: string): string[] {
 }
 
 describe("constraint values written to the profile", () => {
-  for (const field of ["avoidAllergens", "bannedCategories"] as const) {
-    it(`rejects a ${field} value that spans lines or carries control characters`, () => {
-      for (const bad of [TWO_LINES, "peanut\r", "pea\u0007nut", "peanut x", "peanut\u0085"]) {
-        expect(constraintsPutSchema.safeParse({ baseRev: 1, [field]: [bad] }).success).toBe(false);
-      }
-    });
-
-    it(`still accepts an ordinary ${field} value with spaces and hyphens`, () => {
-      expect(constraintsPutSchema.safeParse({ baseRev: 1, [field]: ["tree-nut", "added sugar"] }).success)
-        .toBe(true);
-    });
-  }
+  // The one-line rule is enforced in putProfile (lib/server/constraints.test.ts), where the stored
+  // values are known, so a legacy value resent unchanged still saves. The schema keeps the caps.
+  it("still caps each value at 40 characters", () => {
+    expect(constraintsPutSchema.safeParse({ baseRev: 1, avoidAllergens: ["x".repeat(41)] }).success)
+      .toBe(false);
+  });
 });
 
 describe("constraint values in the coach prompt", () => {
@@ -85,5 +79,18 @@ describe("constraint values in the coach prompt", () => {
     expect(data).toContain("ingredient");
     expect(data).toContain("smaller dinners");
     expect(data).not.toContain("11111111-1111-4111-8111-111111111111");
+  });
+
+  it("renders confirmed dietary-profile rule facets only inside the data fence", () => {
+    const prompt = buildSystemPrompt(ctx({ profileRules: {
+      items: [{ id: "x::pork", profileId: "x", facet: "pork\nsecond line", strength: "never",
+        hardBasis: "religious", evidenceStrength: "user_rule", confirmation: "confirmed", expiresAt: null }],
+      asOf: new Date("2026-12-08T00:00:00.000Z"),
+    } }) as never);
+    const block = constraintsBlock(prompt);
+    const outside = block.split(DELIMITER_OPEN)[0];
+    expect(outside).not.toContain("pork");
+    expect(block).not.toContain("pork\nsecond line");
+    expect(fenced(block).join("\n")).toContain("second line");
   });
 });
