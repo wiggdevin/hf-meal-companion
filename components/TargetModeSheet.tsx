@@ -2,8 +2,8 @@
 
 /**
  * Grams / percent toggle plus three steppers, opened from Settings (spec "Client changes").
- * In percent mode it shows the percentages the user entered AND the grams they produce for a training
- * day and a rest day, live, from the same pure functions the server uses for authority.
+ * In percent mode it shows the percentages the user entered AND the grams a save stores for a training
+ * day and a rest day, live, from the same pure routine the server writer uses (`authoredDays`).
  */
 import { useId, useState } from "react";
 import Sheet from "@/components/Sheet";
@@ -11,29 +11,45 @@ import Stepper from "@/components/Stepper";
 import Button from "@/components/ui/Button";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import {
-  applyFloors, percentToGrams, validatePercentProfile,
+  authoredDays, validatePercentProfile,
   type GramTargets, type MacroFloors, type MacroPercents,
 } from "@/lib/targets/percent";
 import type { TargetsRequest } from "@/lib/api-types";
+import type { Macros } from "@/lib/types";
 import { targetDayFor } from "@/lib/targets/revision";
 import { macroKcal } from "@/lib/scaling";
+
+type TooLow = "training_kcal_too_low" | "rest_kcal_too_low";
 
 export type Preview =
   | { ok: true; training: GramTargets; rest: GramTargets;
       error?: undefined; minProteinPct?: undefined; minFatPct?: undefined }
   | { ok: false; error: string; minProteinPct: number; minFatPct: number;
+      training: GramTargets; rest: GramTargets }
+  /** A day the writer refuses: its calories leave no carbohydrate under this protein and fat. */
+  | { ok: false; error: TooLow; minProteinPct?: undefined; minFatPct?: undefined;
       training: GramTargets; rest: GramTargets };
 
+const gramsOf = (d: Macros): GramTargets => ({ proteinG: d.protein, fatG: d.fat, carbG: d.carbs });
+
+/** The grams a percent save stores for each day, from the writer's own routine (audit DATA-2):
+ *  the rest day keeps the training day's protein and fat and takes the carbohydrate left. */
 export function previewGrams(
   kcalTrain: number, kcalRest: number, pct: MacroPercents, floors: MacroFloors,
 ): Preview {
-  const training = applyFloors(kcalTrain, percentToGrams(kcalTrain, pct), floors).grams;
-  const rest = applyFloors(kcalRest, percentToGrams(kcalRest, pct), floors).grams;
+  const days = authoredDays({ mode: "percent", kcalTrain, kcalRest, percent: pct });
+  const training = gramsOf(days.training);
+  const rest = gramsOf(days.rest);
   const check = validatePercentProfile(pct, kcalTrain, kcalRest, floors);
-  return check.ok
-    ? { ok: true, training, rest }
-    : { ok: false, error: check.error, minProteinPct: check.minProteinPct,
-        minFatPct: check.minFatPct, training, rest };
+  if (!check.ok) {
+    return { ok: false, error: check.error, minProteinPct: check.minProteinPct,
+      minFatPct: check.minFatPct, training, rest };
+  }
+  if (days.tooLow) {
+    const error: TooLow = days.tooLow === "rest" ? "rest_kcal_too_low" : "training_kcal_too_low";
+    return { ok: false, error, training, rest };
+  }
+  return { ok: true, training, rest };
 }
 
 type GramsStart = { kcalTrain: number; kcalRest: number; grams: GramTargets };
@@ -160,7 +176,9 @@ export default function TargetModeSheet({ initial, floors, saveError, saving = f
               </span>
               {!preview.ok && (
                 <span aria-live="polite" className="text-tiny font-normal text-charcoal">
-                  {preview.error === "percent_sum"
+                  {preview.error === "training_kcal_too_low" || preview.error === "rest_kcal_too_low"
+                    ? `${preview.error === "rest_kcal_too_low" ? "Rest" : "Training"}-day calories are too low for this protein and fat. Lower protein or fat.`
+                    : preview.error === "percent_sum"
                     ? "The three percentages must add up to 100."
                     : preview.error === "protein_below_floor"
                       ? `Protein needs at least ${preview.minProteinPct} %.`

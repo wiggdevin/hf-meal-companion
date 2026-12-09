@@ -9,6 +9,8 @@ import {
 import { defaultSettings } from "@/lib/store";
 import { AdultOnlyError, SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
 import type { TargetProfile } from "@/lib/api-types";
+import { gramsModeKcal, previewGrams, targetModeRequest } from "@/components/TargetModeSheet";
+import type { GramTargets, MacroFloors } from "@/lib/targets/percent";
 
 const PROFILE: TargetProfile = {
   id: "p1", user_id: "u1", effective_from: "2026-09-01", rev: 1,
@@ -165,6 +167,58 @@ describe("manual target authoring", () => {
       kcalTrain: 2200, kcalRest: 1750,
       percent: { proteinPct: 20, fatPct: 30, carbPct: 50 } }))
       .rejects.toBeInstanceOf(FloorViolationError);
+  });
+});
+
+// DATA-2 (audit 2026-12-08): the Targets sheet's preview is the revision a save stores, on both
+// day types. Before, the rest-day preview converted the rest calories by the percentages
+// (150 g protein, 67 g fat, 199 g carbs at 2,000 kcal) while the writer keeps the training day's
+// protein and fat and gives the rest day the carbohydrate left (180 / 80 / 140).
+describe("the Targets sheet preview is what the writer stores", () => {
+  const LOW_FLOORS = { ...PROFILE, protein_g_min: 100 };
+  const floorsOf = (p: TargetProfile): MacroFloors => ({ kcalMin: Number(p.kcal_min),
+    proteinGMin: Number(p.protein_g_min), fatGMin: Number(p.fat_g_min), carbGMin: Number(p.carb_g_min) });
+  const day = (kcal: number, g: GramTargets) => ({ kcal, protein: g.proteinG, carbs: g.carbG, fat: g.fatG });
+  const stored = (rpc: ReturnType<typeof vi.fn>) => {
+    const sent = (rpc.mock.calls.at(-1)?.[1] as { p_row: Record<string, unknown> }).p_row;
+    return { training: sent.training_macros, rest: sent.rest_macros };
+  };
+  const pct = { proteinPct: 30, fatPct: 30, carbPct: 40 };
+  const noon = new Date("2026-09-14T12:00:00.000Z");
+
+  it.each([
+    [2400, 2000, { proteinG: 180, fatG: 80, carbG: 140 }],
+    // The rest day keeps no carbohydrate: a floored preview would have shown 100 g.
+    [3000, 1800, { proteinG: 225, fatG: 100, carbG: 0 }],
+  ])("percent mode at %i / %i kcal", async (kcalTrain, kcalRest, rest) => {
+    const { client, rpc } = clientWith(LOW_FLOORS);
+    const preview = previewGrams(kcalTrain, kcalRest, pct, floorsOf(LOW_FLOORS));
+    expect(preview.ok).toBe(true);
+    expect(preview.rest).toEqual(rest);
+    const initial = { kcalTrain, kcalRest, grams: { proteinG: 135, fatG: 85, carbG: 200 } };
+    await authorTargets(client, "u1", targetModeRequest("percent", initial, pct, initial.grams, noon));
+    expect(stored(rpc)).toEqual({ training: day(kcalTrain, preview.training), rest: day(kcalRest, preview.rest) });
+  });
+
+  it("percent mode refuses in the preview what the writer refuses (rest calories under protein and fat)", async () => {
+    const { client, rpc } = clientWith(LOW_FLOORS);
+    const preview = previewGrams(3000, 1700, pct, floorsOf(LOW_FLOORS));
+    expect(preview).toMatchObject({ ok: false, error: "rest_kcal_too_low" });
+    await expect(authorTargets(client, "u1", { mode: "percent", effectiveFrom: "2026-09-14",
+      kcalTrain: 3000, kcalRest: 1700, percent: pct }))
+      .rejects.toMatchObject({ status: 422, code: "invalid_macros" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("grams mode: the calories shown for each day are the calories stored", async () => {
+    const { client, rpc } = clientWith(PROFILE);
+    const grams = { proteinG: 140, fatG: 70, carbG: 252 };
+    const initial = { kcalTrain: 2198, kcalRest: 1802, grams };
+    const stepped = { ...grams, proteinG: 145, carbG: 257 };
+    const shown = gramsModeKcal(initial, stepped);
+    await authorTargets(client, "u1", targetModeRequest("grams", initial, pct, stepped, noon));
+    expect(stored(rpc)).toEqual({ training: day(shown.kcalTrain, stepped),
+      rest: day(shown.kcalRest, { ...stepped, carbG: 153 }) });
   });
 });
 
