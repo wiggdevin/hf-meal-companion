@@ -10,9 +10,14 @@ import type { LoggedFood, Macros, Store, StoredDay } from "@/lib/types";
 const TODAY = "2026-10-19";
 const DAY: Macros = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };
 
+/** A logged entry with one measured item: its snapshot holds the item's own amounts. */
 function entry(id: string, kcal: number, protein = 20, over: Partial<LoggedFood> = {}): LoggedFood {
-  return { id, foodId: "f", name: "Pasta", portionLabel: "1 plate", qty: 1, grams: 300,
-    macros: { kcal, protein, carbs: 10, fat: 5 }, at: "2026-10-18T13:00:00Z", ...over };
+  const macros = { kcal, protein, carbs: 10, fat: 5 };
+  const snapshot = { energy_kcal: { amount: kcal, unit: "kcal" }, protein: { amount: protein, unit: "g" } };
+  return { id, foodId: "f", name: "Pasta", portionLabel: "1 plate", qty: 1, grams: 300, macros,
+    items: [{ id: `${id}-i`, seq: 1, food_ref_id: "ref", grams: 300, qty: 300, unit: "g",
+      snapshot: snapshot as never, foodId: "f", name: "Pasta", portionLabel: "300 g", macros }],
+    at: "2026-10-18T13:00:00Z", ...over };
 }
 
 function store(days: Record<string, StoredDay> = {}, revisionFrom?: string): Store {
@@ -56,19 +61,20 @@ describe("dayIntake", () => {
       eaten: { "meal-1": "2026-10-18T08:00:00Z" },
       consumedSlots: { "meal-1": { baseMealId: "recipe:x", title: "Oats",
         components: [{ name: "Oats", qty: 1, unit: "cup", role: "carb", macros: { kcal: 300, protein: 10, carbs: 50, fat: 5 } }] } } };
-    expect(dayIntake(day)).toEqual({ kcal: 800, protein: 40, partial: false });
+    expect(dayIntake(day)).toEqual({ kcal: 800, protein: 40, partial: false, proteinPartial: false });
   });
 
   it("marks a partial day: a partly measured entry, or a ticked slot nothing describes", () => {
     expect(dayIntake({ date: "d", extras: [entry("a", 400, 20, { nutritionPartial: true })] })?.partial).toBe(true);
+    // Nothing measured what the ticked slot held: unknown, never "at least 0" (DATA-4).
     const ticked = dayIntake({ date: "d", eaten: { "meal-2": "2026-10-18T12:00:00Z" } });
-    expect(ticked).toEqual({ kcal: 0, protein: 0, partial: true });
+    expect(ticked).toEqual({ kcal: null, protein: null, partial: true, proteinPartial: true });
   });
 
   it("counts a log filed under a slot once, not beside the slot", () => {
     const day: StoredDay = { date: "d", extras: [entry("a", 600, 30, { slot: "meal-1" })],
       eaten: { "meal-1": "2026-10-18T08:00:00Z" } };
-    expect(dayIntake(day)).toEqual({ kcal: 600, protein: 30, partial: false });
+    expect(dayIntake(day)).toEqual({ kcal: 600, protein: 30, partial: false, proteinPartial: false });
   });
 });
 

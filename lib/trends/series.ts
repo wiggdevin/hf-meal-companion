@@ -3,17 +3,18 @@
  *
  * Intake is read from what the phone already stores for each past date: the day's log entries, an
  * eaten recipe snapshot and an eaten slot's saved lines. It never runs the meal generator: an eaten
- * slot nothing describes adds nothing and marks the day partial ("at least"). A date with no entry,
+ * slot nothing describes adds nothing and, unless a log is filed under it, marks the day partial
+ * ("at least"). A macro nothing recorded measured is missing, never 0. A date with no entry,
  * no eaten slot and no eaten recipe is a gap (`null`), never 0. Targets come from the revision in
  * force on each date (`resolveTargets`), so there is none before the account's first revision.
  */
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { kgToLb, lbToKg, type WeightUnit } from "@/lib/health/units";
-import { entryMacros } from "@/lib/plan/entry-macros";
-import { consumedSnapshot, eatenPlanSnapshot, slotHasOwnLog } from "@/lib/plan/eaten-estimate";
+import { snapshotMacros } from "@/lib/plan/entry-macros";
+import { slotHasOwnLog, storedEatenLines } from "@/lib/plan/eaten-estimate";
 import { resolveTargets, targetDayType } from "@/lib/targets";
 import { itemKcal } from "@/lib/nutrients/energy";
-import type { DayType, FoodComponent, LoggedItem, SlotId, Store, StoredDay } from "@/lib/types";
+import type { DayType, LoggedItem, SlotId, Store, StoredDay } from "@/lib/types";
 import { formatWater, type WaterUnit } from "@/lib/water-units";
 
 export type TrendMetric = "kcal" | "protein" | "water" | "sleep" | "activity" | "weight";
@@ -25,10 +26,14 @@ export type TrendDay = {
   weekday: number;
   today: boolean;
   dayType: DayType;
+  /** Null when nothing recorded that day measured it (never an exact 0). */
   kcal: number | null;
   protein: number | null;
-  /** The intake is a floor: a partly measured entry, an undescribed eaten slot, or today so far. */
+  /** The energy intake is a floor: a partly measured entry, a record with no energy measurement,
+   *  an undescribed eaten slot, or today so far. */
   intakePartial: boolean;
+  /** The same for protein: a record that did not measure protein makes it a floor. */
+  proteinPartial: boolean;
   kcalTarget: number | null;
   proteinTarget: number | null;
   /** The user marked the day "fully logged". */
@@ -72,51 +77,51 @@ function weekdayOf(date: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
-const sumLines = (lines: FoodComponent[]) => lines.reduce(
-  (acc, line) => ({ kcal: acc.kcal + (line.macros?.kcal ?? 0), protein: acc.protein + (line.macros?.protein ?? 0) }),
-  { kcal: 0, protein: 0 });
-
 /**
- * What one stored day says was eaten, without the generator. `null` when nothing was recorded.
- * The rules follow `resolveDay`: a log filed under a slot is that slot's record; an eaten recipe
- * snapshot counts; a followPlan snapshot or a hand-edited slot's lines count; anything else that is
- * ticked is unknown and makes the day partial.
+ * What one stored day says was eaten, without the generator, for energy and protein. `null` when
+ * nothing was recorded. A log entry counts its items' measured snapshots; a legacy entry's or
+ * item's display macros are not measured intake (Phase 19, lib/rebalance/intake.ts), so an
+ * entry with no items or an item with an empty snapshot leaves the macro unknown or a floor,
+ * never 0. An eaten slot counts its stored lines
+ * (`storedEatenLines`), and one nothing stored describes adds nothing: a log filed under it is its
+ * record, and without one the day is a floor. A macro no record measured is `null`, never an
+ * exact 0; a total some record did not measure is a floor (`partial` for energy, `proteinPartial`),
+ * rounded down so it never claims more than was measured.
  */
-export function dayIntake(day: StoredDay | undefined): { kcal: number; protein: number; partial: boolean } | null {
+export function dayIntake(day: StoredDay | undefined): {
+  kcal: number | null; protein: number | null; partial: boolean; proteinPartial: boolean } | null {
   if (!day) return null;
   const entries = day.extras ?? [];
   const eaten = Object.entries(day.eaten ?? {}).filter(([, at]) => !!at).map(([slot]) => slot as SlotId);
   if (entries.length === 0 && eaten.length === 0) return null;
-  let kcal = 0;
-  let protein = 0;
-  let partial = false;
+  const keys = ["kcal", "protein"] as const;
+  const sum = { kcal: 0, protein: 0 };
+  const measured = { kcal: false, protein: false };
+  const missing = { kcal: false, protein: false };
+  let floor = false;
   for (const entry of entries) {
-    const macros = entryMacros(entry);
-    kcal += macros.kcal;
-    protein += macros.protein;
-    if (entry.nutritionPartial || entry.massUnknown) partial = true;
+    if (entry.nutritionPartial || entry.massUnknown) floor = true;
+    const items = entry.items ?? [];
+    if (items.length === 0) { missing.kcal = true; missing.protein = true; continue; }
+    const macros = snapshotMacros(items.filter((i) => Object.keys(i.snapshot ?? {}).length > 0));
+    for (const key of keys) {
+      if (macros && items.some((i) => itemMeasures(i, key))) { sum[key] += macros[key]; measured[key] = true; }
+      if (items.some((i) => !itemMeasures(i, key))) missing[key] = true;
+    }
   }
   for (const slot of eaten) {
-    if (slotHasOwnLog(day, slot)) continue;
-    const lines = eatenSlotLines(day, slot);
-    if (!lines) { partial = true; continue; }
-    const sum = sumLines(lines);
-    kcal += sum.kcal;
-    protein += sum.protein;
+    const lines = storedEatenLines(day, slot);
+    if (!lines) { if (!slotHasOwnLog(day, slot)) floor = true; continue; }
+    for (const line of lines) for (const key of keys) {
+      const value = line.macros?.[key];
+      if (typeof value === "number" && Number.isFinite(value)) { sum[key] += value; measured[key] = true; }
+      else missing[key] = true;
+    }
   }
-  return { kcal: Math.round(kcal), protein: Math.round(protein), partial };
-}
-
-/** The lines an eaten slot counts (recipe snapshot, followPlan snapshot, edited lines), or null. */
-function eatenSlotLines(day: StoredDay, slot: SlotId): FoodComponent[] | null {
-  return consumedSnapshot(day, slot)?.components ?? eatenPlanSnapshot(day, slot) ?? editedLines(day, slot);
-}
-
-/** A hand-edited slot's own lines (not a time-only edit, not cleared, not empty). */
-function editedLines(day: StoredDay, slot: SlotId): FoodComponent[] | null {
-  const override = day.itemOverrides?.[slot];
-  if (!override || override.followPlan || override.cleared || override.components.length === 0) return null;
-  return override.components;
+  const partial = { kcal: floor || missing.kcal, protein: floor || missing.protein };
+  const value = (key: "kcal" | "protein") =>
+    (measured[key] ? (partial[key] ? Math.floor(sum[key]) : Math.round(sum[key])) : null);
+  return { kcal: value("kcal"), protein: value("protein"), partial: partial.kcal, proteinPartial: partial.protein };
 }
 
 export type MacroKey = "kcal" | "protein" | "carbs" | "fat";
@@ -168,9 +173,8 @@ export function dayMacroIntake(day: StoredDay | undefined): DayMacroIntake | nul
     }
   }
   for (const slot of eaten) {
-    if (slotHasOwnLog(day, slot)) continue;
-    const lines = eatenSlotLines(day, slot);
-    if (!lines) { floor = true; continue; }
+    const lines = storedEatenLines(day, slot);
+    if (!lines) { if (!slotHasOwnLog(day, slot)) floor = true; continue; }
     for (const line of lines) for (const key of MACRO_KEYS) add(key, line.macros?.[key], !!line.macros);
   }
   return Object.fromEntries(MACRO_KEYS.map((key) => [key, {
@@ -199,6 +203,7 @@ export function buildTrendDays({ store, today, dates, cups, waterGoal, health }:
     const targets = resolveTargets(dayType, store.settings, date)?.macros ?? null;
     const intake = dayIntake(day);
     const fullyLogged = !!day?.dayCompleteAt;
+    const open = date === today && !fullyLogged;
     const row = rows.get(date);
     const storedCups = cups?.get(date);
     const healthKg = finite(row?.body_mass_kg);
@@ -207,7 +212,8 @@ export function buildTrendDays({ store, today, dates, cups, waterGoal, health }:
       date, weekday: weekdayOf(date), today: date === today, dayType,
       kcal: intake?.kcal ?? null,
       protein: intake?.protein ?? null,
-      intakePartial: !!intake && (intake.partial || (date === today && !fullyLogged)),
+      intakePartial: !!intake && (intake.partial || open),
+      proteinPartial: !!intake && (intake.proteinPartial || open),
       kcalTarget: finite(targets?.kcal),
       proteinTarget: finite(targets?.protein),
       fullyLogged,
@@ -226,7 +232,7 @@ export function dayValue(day: TrendDay, metric: TrendMetric, unit: WeightUnit = 
   value: number | null; target: number | null; partial: boolean } {
   switch (metric) {
     case "kcal": return { value: day.kcal, target: day.kcalTarget, partial: day.intakePartial };
-    case "protein": return { value: day.protein, target: day.proteinTarget, partial: day.intakePartial };
+    case "protein": return { value: day.protein, target: day.proteinTarget, partial: day.proteinPartial };
     case "water": return { value: day.cups, target: day.waterGoal, partial: day.today };
     case "sleep": return { value: day.sleepMin, target: null, partial: false };
     case "activity": return { value: day.activeKcal, target: null, partial: day.today };
@@ -261,7 +267,9 @@ export function weeklyPoints(days: TrendDay[], metric: TrendMetric, unit: Weight
     const round = metric === "weight" ? (n: number) => Math.round(n * 10) / 10 : Math.round;
     out.push({ date: days[start].date, end: days[start + 6].date,
       value: avg === null ? null : round(avg), target: target === null ? null : Math.round(target),
-      partial: valued.some((v) => v.partial), days: valued.length, span: 7, training: false });
+      // A week with no value keeps its days' floor: food logged, this measure not (DATA-4).
+      partial: (valued.length > 0 ? valued : week).some((v) => v.partial), days: valued.length, span: 7,
+      training: false });
   }
   return out;
 }
