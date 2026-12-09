@@ -7,7 +7,13 @@ import SearchField from "@/components/ui/SearchField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createSearchController, toRows, type CatalogRow, type SearchResult } from "@/lib/catalog-client";
 import { rowServingLine } from "@/lib/catalog/serving";
+import { currentAccountOrNull, onAccountGone, onAccountReady } from "@/lib/device/account";
+import { FAVORITES_CHANGED_EVENT, favoritesFirst } from "@/lib/favorites";
+import { listFavorites } from "@/lib/favorites-client";
 import type { Food } from "@/lib/foods";
+import { readPrefRefCache } from "@/lib/foods/prefs-client";
+import { cachedFoodRef } from "@/lib/log-client";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 
 /**
  * The source as a small tag on the row's second line: USDA in sage green, your own foods in olive,
@@ -44,8 +50,82 @@ function Flags({ row }: { row: CatalogRow }) {
   );
 }
 
+/** The account's starred foods (F-064): their food refs, and the catalog food each star remembered. */
+type Stars = { refs: Set<string>; catalogFoodIds: Set<number> };
+const NO_STARS: Stars = { refs: new Set(), catalogFoodIds: new Set() };
+
+function useStars(): Stars {
+  const [stars, setStars] = useState<Stars>(NO_STARS);
+  useEffect(() => {
+    let live = true;
+    let run = 0;
+    const reload = () => {
+      const mine = ++run;
+      listFavorites().then((rows) => {
+        if (!live || mine !== run) return;
+        const foods = rows.filter((row) => row.kind === "food");
+        setStars({ refs: new Set(foods.map((row) => row.id)),
+          catalogFoodIds: new Set(foods.flatMap((row) => row.catalogFoodId == null ? [] : [row.catalogFoodId])) });
+      // A failed read (no account, IndexedDB blocked) leaves the server's order: nothing moves.
+      }, () => { if (live && mine === run) setStars(NO_STARS); });
+    };
+    reload();
+    // A star from this device, or one a sync brought from another device.
+    window.addEventListener(FAVORITES_CHANGED_EVENT, reload);
+    window.addEventListener(SYNCED_EVENT, reload);
+    const offGone = onAccountGone(() => { run += 1; setStars(NO_STARS); });
+    const offReady = onAccountReady(reload);
+    return () => {
+      live = false;
+      window.removeEventListener(FAVORITES_CHANGED_EVENT, reload);
+      window.removeEventListener(SYNCED_EVENT, reload);
+      offGone(); offReady();
+    };
+  }, []);
+  return stars;
+}
+
+/** A star synced from another device carries no catalog food id. For a food in the user's own
+ *  list, the foods ref cache (the one the Foods row star reads) knows the food's refs, and the
+ *  food knows its catalog id: no network. */
+function catalogIdsFromFoodList(stars: Stars, mine: Record<string, Food>): Set<number> {
+  const out = new Set<number>();
+  const h = currentAccountOrNull();
+  if (stars.refs.size === 0 || !h) return out;
+  for (const [foodId, refs] of Object.entries(readPrefRefCache(h.userId))) {
+    const catalogFoodId = mine[foodId]?.catalogFoodId;
+    if (catalogFoodId == null) continue;
+    if (stars.refs.has(refs.userRefId) || (refs.catalogRefId !== undefined && stars.refs.has(refs.catalogRefId))) {
+      out.add(catalogFoodId);
+    }
+  }
+  return out;
+}
+
+/** A star is keyed by food ref; a catalog row carries only its catalog food id, so the match is the
+ *  id the star remembered, the id the foods ref cache gives (`fromFoods`), or the ref this account
+ *  already minted for that food. A star with none of these on this device does not match.
+ *
+ *  Only a food the user can eat moves up: a policy-blocked (off-plan) row or one on Avoid keeps its
+ *  server place, so starred blocked foods can never push allowed ones out of a capped list. */
+function isStarred(row: CatalogRow, stars: Stars, fromFoods: Set<number>): boolean {
+  if (row.catalogFoodId === null || row.offPlan.length > 0 || row.prefStatus === "avoid") return false;
+  if (stars.catalogFoodIds.has(row.catalogFoodId) || fromFoods.has(row.catalogFoodId)) return true;
+  const ref = cachedFoodRef(`catalog:${row.catalogFoodId}`);
+  return ref !== null && stars.refs.has(ref);
+}
+
+/** F-064 ordering for any list of search rows: starred foods the user can eat first, the rest in
+ *  server order. Shared by CatalogSearch and Add a food, which renders its own rows. */
+export function useFavoritesFirst(mine: Record<string, Food>): (rows: CatalogRow[]) => CatalogRow[] {
+  const stars = useStars();
+  const fromFoods = useMemo(() => catalogIdsFromFoodList(stars, mine), [stars, mine]);
+  return (rows) => favoritesFirst(rows, (row) => isStarred(row, stars, fromFoods));
+}
+
 /**
- * The Phase 1 search surface. One list for both tiers: catalog hits in the server's score order, or
+ * The Phase 1 search surface. One list for both tiers: catalog hits in the server's score order with
+ * starred foods the user can eat moved to the top (F-064; only the order changes, never a row's tags), or
  * the bundled database with one "offline results" line above it. Never both at once — a mixed list
  * would let an offline row look like a catalog row.
  */
@@ -61,6 +141,7 @@ export default function CatalogSearch({
   const [result, setResult] = useState<SearchResult>({ kind: "empty" });
   const [failed, setFailed] = useState(false);
   const controller = useMemo(() => createSearchController(), []);
+  const rankFavorites = useFavoritesFirst(mine);
   const latest = useRef(mine);
   useEffect(() => {
     latest.current = mine;
@@ -81,7 +162,7 @@ export default function CatalogSearch({
     );
   }
 
-  const rows = toRows(result);
+  const rows = rankFavorites(toRows(result));
 
   return (
     <div className="flex flex-col gap-3">

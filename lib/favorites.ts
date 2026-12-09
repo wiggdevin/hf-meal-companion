@@ -44,3 +44,12 @@ export function pinnedAndRest(
   const ordered = [...rows].sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id));
   return { pinned: ordered.slice(0, limit), rest: ordered.slice(limit) };
 }
+
+/** F-064: starred rows first, each group in its incoming order (a stable partition, so the
+ *  server's score order still decides among starred rows and among the rest). */
+export function favoritesFirst<T>(rows: T[], isFavorite: (row: T) => boolean): T[] {
+  const starred: T[] = [];
+  const rest: T[] = [];
+  for (const row of rows) (isFavorite(row) ? starred : rest).push(row);
+  return starred.length === 0 ? rows : [...starred, ...rest];
+}

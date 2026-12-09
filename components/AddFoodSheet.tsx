@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Sheet, { Pill } from "@/components/Sheet";
 import { addCatalogFood } from "@/components/add-food/catalog-food";
-import { SourceTag } from "@/components/CatalogSearch";
+import { SourceTag, useFavoritesFirst } from "@/components/CatalogSearch";
 import AutoHeight from "@/components/add-food/AutoHeight";
 import Button from "@/components/ui/Button";
 import KcalText from "@/components/ui/KcalText";
@@ -128,7 +128,9 @@ export default function AddFoodSheet({
   const [customSaving, setCustomSaving] = useState(false);
   // A changed form is a new food: it can be added again.
   useEffect(() => { customAdded.current = false; }, [name, role, unit, protein, carbs, fat]);
-  const [rows, setRows] = useState<CatalogRow[]>([]);
+  const [results, setResults] = useState<CatalogRow[]>([]);
+  // F-064: the same favorites-first order as CatalogSearch (this sheet renders its own rows).
+  const rows = useFavoritesFirst(existing)(results);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -153,12 +155,12 @@ export default function AddFoodSheet({
       ...(h ? { account: h } : {}) }).then(
       (result) => {
         if (!live || result === null || (h && !isCurrent(h))) return;
-        setRows(toRows(result));
+        setResults(toRows(result));
         setSearching(false);
       },
       () => {
         if (!live || (h && !isCurrent(h))) return;
-        setRows([]);
+        setResults([]);
         setSearchError("Search could not finish. Try again or use Something else below.");
         setSearching(false);
       },
@@ -349,7 +351,7 @@ export default function AddFoodSheet({
               setSearching(Boolean(next.trim()));
               setSearchError(null);
               setConfirmAvoid(null);
-              if (!next.trim()) setRows([]);
+              if (!next.trim()) setResults([]);
             }} />
         </label>
         {/* Results load after the card has opened: a reserved floor and an animated height keep the
