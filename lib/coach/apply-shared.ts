@@ -28,7 +28,8 @@ export type UndoToken = ActionUndoToken;
  */
 export type ApplyResult =
   | { status: "applied"; token: UndoToken; notices?: string[]; nutritionUnchecked?: true }
-  | { status: "failed"; reason: string };
+  /** `askConfirm`: nothing was written; the action needs the user's Confirm (F-119). */
+  | { status: "failed"; reason: string; askConfirm?: true };
 
 /**
  * What an Undo can report besides "done" (t23 #8). `nutritionUnchecked`: only an Undo that commits

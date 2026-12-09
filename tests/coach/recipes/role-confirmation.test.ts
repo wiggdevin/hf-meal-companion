@@ -23,6 +23,7 @@ vi.mock("@/lib/foods/prefs-client", () => ({
   raiseFoodMembershipIntent: (intent: unknown) => intent,
   readServerMembershipRev: async () => null,
   isLatestFoodMembershipIntent: sync.isLatestFoodMembershipIntent,
+  readFoodMembership: () => null,
 }));
 vi.mock("@/lib/store", () => ({
   getFoods: () => ({}), setFoodNote: vi.fn(), setFoodStatus: vi.fn(),

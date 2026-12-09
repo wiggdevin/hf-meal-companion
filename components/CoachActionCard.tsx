@@ -91,7 +91,7 @@ export default function CoachActionCard({
 }) {
   const totals = server ? null : actionMacroTotals(action);
   const flagged = server ? null : actionFlaggedCopy(action.flagged);
-  // A proposal has not happened: its heading asks, and the kind's own title (past tense) is the line under it.
+  // A proposal has not happened: its heading asks; under it, what it would do and what it takes away.
   const asked = !server && (status === "proposed" || status === "dismissed");
   const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
     : status === "dismissed" ? "Change dismissed"
@@ -103,7 +103,7 @@ export default function CoachActionCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
-            {asked && [actionTitle(action), ...proposalLines(action)].map((line) =>
+            {asked && [actionPendingTitle(action), ...proposalLines(action)].map((line) =>
               <p key={line} className="m-0 text-tiny font-normal text-on-charcoal">{line}</p>)}
             <ItemLines action={action} server={server} />
           </div>

@@ -119,10 +119,10 @@ function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> 
 }
 
 export async function applyCoachAction(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> {
-  // Audit 2026-12-08 AI-3: a gated kind writes only after the user's Confirm tap, whatever path
-  // reached here.
+  // Owner decision 2026-12-08 (F-119): a gated action writes only after the user's Confirm tap,
+  // whatever path reached here.
   if (needsConfirmation(action) && ctx.confirmed !== true) {
-    return { status: "failed", reason: CONFIRM_FIRST_REASON };
+    return { status: "failed", reason: CONFIRM_FIRST_REASON, askConfirm: true };
   }
   const h = currentAccountOrNull();
   const prior = recalled(h, action.actionId);

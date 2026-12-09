@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * Audit 2026-12-08 AI-3, end to end through the coach screen: a gated action the coach returns is
- * shown as a proposal card and applied only after the user taps Confirm, once; Dismiss never
- * applies it.
+ * F-119 (owner decision 2026-12-08), end to end through the coach screen: an action that removes
+ * food-safety protection is shown as a proposal card and applied only after the user taps Confirm,
+ * once; Dismiss never applies it. Every other action applies on its own.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,9 +38,14 @@ const peanut = { name: "Peanuts, roasted", foodRefId: PEANUT, catalogFoodRevisio
 const GATED: CoachAction[] = [
   { actionId: "g1", kind: "remove_from_avoid", flagged: [], verdict: "blocked", ...peanut },
   { actionId: "g2", kind: "add_to_eats", flagged: ["Peanuts, roasted"], verdict: "blocked", ...peanut },
-  { actionId: "g3", kind: "set_targets", dayType: "both", kcal: 1000, proteinG: 50, flagged: [] },
-  { actionId: "g4", kind: "update_profile", weightKg: 50, trainingWeekdays: [1, 3], flagged: [] },
-  { actionId: "g5", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
+  { actionId: "g3", kind: "add_to_eats", flagged: [], verdict: "unverified", ...peanut },
+] as CoachAction[];
+
+const AUTO: CoachAction[] = [
+  { actionId: "a1", kind: "move_slot", date: "2026-12-08", slot: "meal-3", time: "19:30", flagged: [] },
+  { actionId: "a2", kind: "set_targets", dayType: "both", kcal: 1000, proteinG: 50, flagged: [] },
+  { actionId: "a3", kind: "update_profile", weightKg: 50, trainingWeekdays: [1, 3], flagged: [] },
+  { actionId: "a4", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
 ] as CoachAction[];
 
 function turnWith(action: CoachAction): CoachTurnResponse {
@@ -100,19 +105,33 @@ describe("coach screen: gated actions need a Confirm tap", () => {
       expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     });
 
-  it("an update_profile proposal names the values it would write", async () => {
-    mocks.postTurn.mockResolvedValue(turnWith(GATED[3]));
+  it("a proposal says what Confirm would take away", async () => {
+    mocks.postTurn.mockResolvedValue(turnWith(GATED[1]));
     renderShell();
     await screen.findByRole("button", { name: "Confirm" });
-    expect(screen.getByText("Weight: 50 kg")).toBeTruthy();
-    expect(screen.getByText("Training days: Mon, Wed")).toBeTruthy();
+    expect(screen.getByText("Adding Peanuts, roasted to your Favored list")).toBeTruthy();
+    expect(screen.getByText("Peanuts, roasted is on your Avoid list. Confirming takes it off.")).toBeTruthy();
   });
 
-  it("an ungated action still applies without a tap", async () => {
-    mocks.postTurn.mockResolvedValue(turnWith({ actionId: "u1", kind: "move_slot", date: "2026-12-08",
-      slot: "meal-3", time: "19:30", flagged: [] } as CoachAction));
+  it.each(AUTO.map((action) => [action.kind, action] as const))(
+    "%s applies without a tap", async (_kind, action) => {
+      mocks.postTurn.mockResolvedValue(turnWith(action));
+      renderShell();
+      await waitFor(() => expect(mocks.applyCoachAction).toHaveBeenCalledOnce());
+      expect(mocks.applyCoachAction.mock.calls[0][1].confirmed).toBeUndefined();
+      expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    });
+
+  it("an apply that finds the food on Avoid now asks the user instead of failing", async () => {
+    mocks.applyCoachAction.mockResolvedValueOnce({ status: "failed", askConfirm: true,
+      reason: "Peanuts, roasted is on your Avoid list now." });
+    mocks.postTurn.mockResolvedValue(turnWith({ ...GATED[1], actionId: "late", verdict: "allowed", flagged: [] } as CoachAction));
     renderShell();
-    await waitFor(() => expect(mocks.applyCoachAction).toHaveBeenCalledOnce());
-    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    const confirm = await screen.findByRole("button", { name: "Confirm" });
+    expect(screen.getByText("Peanuts, roasted is on your Avoid list now.")).toBeTruthy();
+    fireEvent.click(confirm);
+    await screen.findByText("Done");
+    expect(mocks.applyCoachAction).toHaveBeenCalledTimes(2);
+    expect(mocks.applyCoachAction.mock.calls[1][1]).toMatchObject({ confirmed: true });
   });
 });

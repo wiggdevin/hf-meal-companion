@@ -9,6 +9,8 @@
 import { UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
@@ -82,7 +84,8 @@ export type ChatEvent =
   | { type: "connection"; online: boolean }
   | { type: "restore"; messages: ChatMessage[]; actions?: ChatAction[] }
   | { type: "action_applied"; actionId: string; token: UndoToken; nutritionUnchecked?: true; notices?: string[] }
-  | { type: "action_failed"; actionId: string; reason: string }
+  /** `askConfirm`: the apply found the action gated after all; it goes back to the user (F-119). */
+  | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started"; actionId: string }
   | { type: "action_undo_waiting"; actionId: string }
   | { type: "action_undone"; actionId: string; already?: true }
@@ -109,6 +112,18 @@ export function initialChatState(threadId: string | null): ChatState {
 /** A new ledger entry: a gated kind waits for Confirm, every other kind applies at once. */
 const arrivalStatus = (action: CoachAction): "proposed" | "pending" =>
   needsConfirmation(action) ? "proposed" : "pending";
+
+export const SUPERSEDED_COPY = "A newer change for this food replaced it.";
+const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
+const markTarget = (action: CoachAction): string | null =>
+  LIST_KINDS.has(action.kind) ? normalizeFoodName((action as { name: string }).name) : null;
+
+/** A newer mark for the same food, on either list, ends an open proposal for it (review WARN 4). */
+function supersede(entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] {
+  const targets = new Set(incoming.map(markTarget).filter((key) => key !== null));
+  return targets.size === 0 ? entries : entries.map((entry) => entry.status === "proposed"
+    && targets.has(markTarget(entry.action) ?? "") ? { ...entry, status: "dismissed", reason: SUPERSEDED_COPY } : entry);
+}
 
 function waitCopy(seconds: number): string {
   const minutes = Math.ceil(seconds / 60);
@@ -150,8 +165,9 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const messageId = fromServer.findLast((message) => message.role === "assistant")?.id ?? null;
       const incoming = new Set(event.response.actions.map((action) => action.actionId));
       const prior = new Map(state.actions.map((entry) => [entry.action.actionId, entry]));
+      const fresh = event.response.actions.filter((action) => !prior.has(action.actionId));
       const actions = [
-        ...state.actions.filter((entry) => !incoming.has(entry.action.actionId)),
+        ...supersede(state.actions.filter((entry) => !incoming.has(entry.action.actionId)), fresh),
         ...event.response.actions.map((action): ChatAction => prior.get(action.actionId)
           ?? { action, status: arrivalStatus(action), messageId,
             ...(event.response.fastPath ? { fastPath: true } : {}) }),
@@ -204,8 +220,13 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         ? { ...entry, status: "applied", token: event.token, reason: undefined,
             nutritionUnchecked: event.nutritionUnchecked, notices: event.notices } : entry) };
     case "action_failed":
-      return { ...state, actions: state.actions.map((entry) => entry.action.actionId === event.actionId
-        ? { ...entry, status: "failed", reason: event.reason } : entry) };
+      return { ...state, actions: state.actions.map((entry) => {
+        if (entry.action.actionId !== event.actionId) return entry;
+        if (!event.askConfirm) return { ...entry, status: "failed", reason: event.reason };
+        // A Confirm covers only what its card said: this one asks again, with the new reason.
+        const { confirmed: _confirmed, ...rest } = entry;
+        return { ...rest, status: "proposed", reason: event.reason };
+      }) };
     case "action_undo_started":
       return { ...state, actions: state.actions.map((entry) =>
         entry.action.actionId === event.actionId && entry.status === "applied" && entry.token
@@ -243,7 +264,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       return { ...state,
         composed: event.cardIndex === undefined ? state.composed
           : state.composed.filter((_, index) => index !== event.cardIndex),
-        actions: [...state.actions,
+        actions: [...supersede(state.actions, [event.action]),
         { action: event.action, status: arrivalStatus(event.action), messageId: event.messageId,
           ...(source ? { source } : {}) }] };
     }

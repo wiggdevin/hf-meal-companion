@@ -116,7 +116,7 @@ export default function CoachShell({
         ? { type: "action_applied", actionId: entry.action.actionId, token: result.token,
             ...(result.nutritionUnchecked ? { nutritionUnchecked: true } : {}),
             ...(result.notices?.length ? { notices: result.notices } : {}) }
-        : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason });
+        : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason, askConfirm: result.askConfirm });
     };
     // A composed card's tap names its card (`source`), so the server can record its Undo.
     void applyCoachAction(entry.action, { tz, fastPath: entry.fastPath, threadId: state.threadId,

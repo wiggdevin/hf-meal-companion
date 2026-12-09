@@ -1,0 +1,109 @@
+/**
+ * F-119 (owner decision 2026-12-08; review BLOCK 2): a Favored mark is cleared by the full policy,
+ * not grounding's pre-check. A confirmed profile rule the food breaks is refused on the server;
+ * unknown is not cleared; the user's own Avoid mark is a proposal they may confirm. Ported from the
+ * review's repro. Synthetic data; no model, database or network call.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { groundActions, type CoachAction } from "@/lib/coach/actions";
+import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
+import { ruleId, type RuleItem } from "@/lib/policy/profiles/types";
+import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
+import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
+
+const mocks = vi.hoisted(() => ({ evidence: vi.fn() }));
+vi.mock("@/lib/coach/suggest-policy", async (original) => ({
+  ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
+  loadSuggestionEvidence: mocks.evidence,
+}));
+vi.mock("@/lib/coach/role-advice", async (original) => ({
+  ...(await original<typeof import("@/lib/coach/role-advice")>()),
+  adviseMealComponentRole: vi.fn(async () => null),
+}));
+const admin = { from: () => ({ select: () => ({ eq: () => ({
+  in: async () => ({ data: [], error: null }),
+}) }) }) } as never;
+
+const REF = "11111111-1111-4111-8111-111111111111";
+const row = { foodRefId: REF, catalogFoodRevisionId: 1, verdict: "allowed" as const,
+  kcalPer100g: 130, proteinPer100g: 2.7, carbsPer100g: 28, fatPer100g: 0.3 };
+const pork: RuleItem = {
+  id: ruleId("p", "pork"), profileId: "p", facet: "pork", strength: "never",
+  hardBasis: "religious", evidenceStrength: null, confirmation: "confirmed", expiresAt: null,
+};
+const profile = (avoid: string[] = []): ConstraintProfile => ({
+  avoid_allergens: [], avoid_food_ref_ids: avoid, banned_categories: [], conditions: [],
+  profileRules: { items: [pork], asOf: new Date("2026-12-08T12:00:00Z") },
+} as unknown as ConstraintProfile);
+
+function evidenceFor(name: string, over: { onAvoidList?: boolean } = {}): SuggestionEvidence {
+  return { status: "ready", preferenceFlags: [], byIdentity: { ["ref:" + REF]: {
+    allergenTags: [], allergenEvidence: {}, checkedAllergens: [], ingredientsText: null,
+    foodName: name, foodBrand: null, policyCategories: [], facets: {}, noCook: null,
+    onEatsList: false, onAvoidList: over.onAvoidList ?? false, role: null,
+  } } } as SuggestionEvidence;
+}
+
+async function favored(name: string, account: ConstraintProfile): Promise<CoachAction[]> {
+  const { actions } = await groundActions("synthetic-user", [{ kind: "add_to_eats", name }], account, {
+    searchFoods: async () => [{ ...row, name, brand: null, prefStatus: null, allergenTags: [], category: [] }],
+    sameNameRefIds: async () => [REF],
+    newActionId: () => "favor-1",
+  } as never);
+  return actions;
+}
+
+beforeEach(() => { mocks.evidence.mockReset(); });
+
+describe("a Favored mark is cleared by the full policy", () => {
+  it("a food a confirmed profile rule blocks is refused on the server, with a reason", async () => {
+    const actions = await favored("Pork bacon, cooked", profile());
+    expect(actions[0]).toMatchObject({ kind: "add_to_eats", verdict: "allowed" }); // the pre-check alone
+    mocks.evidence.mockResolvedValue(evidenceFor("Pork bacon, cooked"));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile());
+    expect(final.actions).toEqual([]);
+    expect(final.recipeRefusals).toEqual(["I didn't mark Pork bacon, cooked Favored — it goes against your food rules."]);
+  });
+
+  it("a food the evidence cannot settle is not cleared: a proposal", async () => {
+    const actions = await favored("House special", profile());
+    mocks.evidence.mockResolvedValue(evidenceFor("House special"));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile());
+    expect(final.actions).toHaveLength(1);
+    expect(final.actions[0]).toMatchObject({ verdict: "unverified" });
+    expect(needsConfirmation(final.actions[0])).toBe(true);
+  });
+
+  it("evidence that could not be read is not cleared: a proposal", async () => {
+    const actions = await favored("Rice, white, cooked", profile());
+    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile());
+    expect(final.actions[0]).toMatchObject({ verdict: "unverified" });
+    expect(needsConfirmation(final.actions[0])).toBe(true);
+  });
+
+  it("a food on the user's own Avoid list is a proposal they may confirm, not a refusal", async () => {
+    const actions = await favored("Rice, white, cooked", profile([REF]));
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { onAvoidList: true }));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile([REF]));
+    expect(final.actions[0]).toMatchObject({ verdict: "blocked" });
+    expect(needsConfirmation(final.actions[0])).toBe(true);
+    expect(final.recipeRefusals).toEqual([]);
+  });
+
+  it("a cleared plain food still applies at once", async () => {
+    const actions = await favored("Rice, white, cooked", profile());
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked"));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile());
+    expect(final.actions[0]).toMatchObject({ verdict: "allowed" });
+    expect(needsConfirmation(final.actions[0])).toBe(false);
+  });
+
+  it("a confirmed Favored mark never clears a block: the policy still blocks the food", () => {
+    const verdict = evaluatePolicy(profile(), { foodRefId: REF, foodName: "Pork bacon, cooked",
+      allergenTags: [], category: [], onEatsList: true, onAvoidList: false, profileRules: profile().profileRules,
+      facetAction: "exclude", facets: {} } as never);
+    expect(verdict.verdict).toBe("blocked");
+  });
+});

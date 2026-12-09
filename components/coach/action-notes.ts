@@ -18,8 +18,10 @@ export function actionCardNotes(args: {
   notices: readonly string[]; nutritionUnchecked: boolean;
 }): string[] {
   // A gated action (lib/coach/actions/confirm.ts) the user has not confirmed changed nothing.
-  if (args.status === "proposed") return ["Nothing has changed yet."];
-  if (args.status === "dismissed") return ["Nothing was changed."];
+  // `reason`: why it asks again after an apply found it gated, or what replaced it.
+  const why = args.reason ? [args.reason] : [];
+  if (args.status === "proposed") return [...why, "Nothing has changed yet."];
+  if (args.status === "dismissed") return [...why, "Nothing was changed."];
   if (args.status === "applied") {
     return [...args.notices, ...(args.nutritionUnchecked ? [NUTRITION_UNCHECKED_COPY] : [])];
   }
