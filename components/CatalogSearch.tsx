@@ -7,7 +7,11 @@ import SearchField from "@/components/ui/SearchField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createSearchController, toRows, type CatalogRow, type SearchResult } from "@/lib/catalog-client";
 import { rowServingLine } from "@/lib/catalog/serving";
+import { onAccountGone, onAccountReady } from "@/lib/device/account";
+import { FAVORITES_CHANGED_EVENT, favoritesFirst } from "@/lib/favorites";
+import { listFavorites } from "@/lib/favorites-client";
 import type { Food } from "@/lib/foods";
+import { cachedFoodRef } from "@/lib/log-client";
 
 /**
  * The source as a small tag on the row's second line: USDA in sage green, your own foods in olive,
@@ -44,8 +48,50 @@ function Flags({ row }: { row: CatalogRow }) {
   );
 }
 
+/** The account's starred foods (F-064): their food refs, and the catalog food each star remembered. */
+type Stars = { refs: Set<string>; catalogFoodIds: Set<number> };
+const NO_STARS: Stars = { refs: new Set(), catalogFoodIds: new Set() };
+
+function useStars(): Stars {
+  const [stars, setStars] = useState<Stars>(NO_STARS);
+  useEffect(() => {
+    let live = true;
+    let run = 0;
+    const reload = () => {
+      const mine = ++run;
+      listFavorites().then((rows) => {
+        if (!live || mine !== run) return;
+        const foods = rows.filter((row) => row.kind === "food");
+        setStars({ refs: new Set(foods.map((row) => row.id)),
+          catalogFoodIds: new Set(foods.flatMap((row) => row.catalogFoodId == null ? [] : [row.catalogFoodId])) });
+      // A failed read (no account, IndexedDB blocked) leaves the server's order: nothing moves.
+      }, () => { if (live && mine === run) setStars(NO_STARS); });
+    };
+    reload();
+    window.addEventListener(FAVORITES_CHANGED_EVENT, reload);
+    const offGone = onAccountGone(() => { run += 1; setStars(NO_STARS); });
+    const offReady = onAccountReady(reload);
+    return () => {
+      live = false;
+      window.removeEventListener(FAVORITES_CHANGED_EVENT, reload);
+      offGone(); offReady();
+    };
+  }, []);
+  return stars;
+}
+
+/** A star is keyed by food ref; a catalog row carries only its catalog food id, so the match is the
+ *  id the star remembered, or the ref this account already minted for that food. */
+function isStarred(row: CatalogRow, stars: Stars): boolean {
+  if (row.catalogFoodId === null) return false;
+  if (stars.catalogFoodIds.has(row.catalogFoodId)) return true;
+  const ref = cachedFoodRef(`catalog:${row.catalogFoodId}`);
+  return ref !== null && stars.refs.has(ref);
+}
+
 /**
- * The Phase 1 search surface. One list for both tiers: catalog hits in the server's score order, or
+ * The Phase 1 search surface. One list for both tiers: catalog hits in the server's score order with
+ * starred foods moved to the top (F-064; only the order changes, never a row's tags), or
  * the bundled database with one "offline results" line above it. Never both at once — a mixed list
  * would let an offline row look like a catalog row.
  */
@@ -61,6 +107,7 @@ export default function CatalogSearch({
   const [result, setResult] = useState<SearchResult>({ kind: "empty" });
   const [failed, setFailed] = useState(false);
   const controller = useMemo(() => createSearchController(), []);
+  const stars = useStars();
   const latest = useRef(mine);
   useEffect(() => {
     latest.current = mine;
@@ -81,7 +128,7 @@ export default function CatalogSearch({
     );
   }
 
-  const rows = toRows(result);
+  const rows = favoritesFirst(toRows(result), (row) => isStarred(row, stars));
 
   return (
     <div className="flex flex-col gap-3">
