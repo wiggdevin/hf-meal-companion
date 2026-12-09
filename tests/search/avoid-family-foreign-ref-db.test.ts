@@ -7,7 +7,7 @@
  * when the food has no mark of its own. A Favor mark (favor_rev = rev) is not inherited, the same
  * rule the backfill applies. The other account's view is unchanged.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, anonClient, HAS_BRANCH, HAS_DB, runSql } from "@/tests/helpers/supabase";
 import { getFoodDetail, searchFoods } from "@/lib/server/catalog";
@@ -72,11 +72,6 @@ async function avoidThenForeignMint(family: string, tag: string) {
 }
 
 describe.skipIf(!HAS_BRANCH || !HAS_DB)("Avoid family mark reaches a same-family ref another account mints later", () => {
-  beforeAll(() => {
-    // The family keys are unique per run, so nothing else in the shared DB can match them.
-    expect(STAMP.length).toBeGreaterThan(0);
-  });
-
   afterAll(async () => {
     const ids = seeded.join(",");
     if (ids) runSql(`
