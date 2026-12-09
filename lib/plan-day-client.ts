@@ -287,14 +287,15 @@ function writeEatenSlot(
 }
 
 /**
- * `changedAt`, or 1 ms after the slot's current mark when it is not later (audit L1-1). An Undo or
- * a second tap in the same instant would otherwise tie the mark it replaces, and the merge gives a
- * tie to the server (lib/sync/merge.ts), so the Undo was lost after another writer touched the day.
+ * `changedAt`, or 1 ms after the slot's current mark when the two are equal (audit L1-1). An Undo
+ * or a second tap in the same instant would otherwise tie the mark it replaces, and the merge gives
+ * a tie to the server (lib/sync/merge.ts), so the Undo was lost after another writer touched the
+ * day. An earlier stamp is written as given: lifting it over a mark from a clock that ran ahead
+ * would beat a genuinely newer tick from another device.
  */
 function stampAfter(changedAt: string, current: string | undefined): string {
-  const next = Date.parse(changedAt);
   const previous = current ? Date.parse(current) : NaN;
-  return Number.isFinite(previous) && !(next > previous)
+  return Number.isFinite(previous) && Date.parse(changedAt) === previous
     ? new Date(previous + 1).toISOString() : changedAt;
 }
 
