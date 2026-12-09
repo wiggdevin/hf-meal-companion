@@ -86,7 +86,7 @@ export function mapCatalogFoodHit(
     // allergenFinding's `isLabelText !== false` default) and can certify it "complete" enough to
     // clear a major allergen a later, separately-raw_text'd row actually names.
     ingredientsTextIsLabel: detail.ingredientsTextIsLabel,
-    category: detail.policyCategories,
+    category: detail.policyCategories, rowRead: true,
     portionGrams: portion ? portion.grams : null,
     portionLabel: portion ? portion.label : null,
     // 2026-10-02 DeepSeek audit (F2, MED): packaged by definition for a branded USDA row or an

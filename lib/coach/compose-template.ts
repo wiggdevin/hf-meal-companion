@@ -65,7 +65,7 @@ const headOf = (name: string) => name.split(",")[0].trim().toLowerCase();
 function verdictOf(hit: FoodHit, profile: ConstraintProfile, grams: number | null) {
   return checkItem({
     foodRefId: hit.foodRefId, name: hit.name, grams,
-    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
   }, profile).verdict;
 }

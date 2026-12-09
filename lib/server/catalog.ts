@@ -37,7 +37,7 @@ export type FoodSearchHit = {
   source: CatalogSource; qualityClass: QualityClass; qualityFlags: string[];
   prepState: PrepState | null; score: number; prefStatus: "eats" | "avoid" | null;
   /** The controlled keys the policy compares (lib/catalog/category-map.ts), not `category`. */
-  policyCategories: string[];
+  policyCategories: string[] | null;
   policy: PolicyVerdict;
   /**
    * Serving data (UI lane contract): `energy_kcal`, falling back to `energy_kcal_calc` (the same
@@ -186,7 +186,10 @@ function toHit(row: SearchRow): FoodSearchHit {
  *
  *   NULL      never annotated → derive from the row, because reading the absence as "checked,
  *             nothing banned" would show their five switches on while the policy blocked nothing —
- *             the exact promise T1 exists to stop breaking. The column is nullable for this.
+ *             the exact promise T1 exists to stop breaking. The column is nullable for this. When
+ *             the mapper derives nothing the answer stays `null` (undetermined), never `[]`: no
+ *             derived key is not proof that no banned category applies. Callers pass `rowRead` so
+ *             a no-rule account is not gated on it (lib/policy/constraints.ts liftsLegacyGate).
  *   '{}'      annotated and clean → trust it. Re-deriving would undo every correction the
  *             annotate run made, and would cost a regex pass per hit on every search.
  *   non-empty stored keys → trust them.
@@ -197,8 +200,8 @@ function toHit(row: SearchRow): FoodSearchHit {
 export function policyCategoriesOf(
   stored: string[] | null | undefined,
   row: CategorizableRevision,
-): string[] {
-  return stored ?? policyCategoriesFor(row);
+): string[] | null {
+  return stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
 }
 
 /** The caller's own row through RLS; the default profile when the user has none (contracts §4). */
@@ -556,7 +559,7 @@ export async function searchFoods(
       // Open Food Facts hit — `brand` alone cannot be the only disqualifier (an unbranded store
       // label is still packaged).
       packaged: isPackagedCatalogSource(hit.source),
-      category: hit.policyCategories,
+      category: hit.policyCategories, rowRead: true,
       onEatsList: hit.prefStatus === "eats",
       onAvoidList: hit.prefStatus === "avoid",
     });
@@ -721,7 +724,7 @@ export async function getFoodDetail(
     foodBrand: row.brand,
     // 2026-10-02 DeepSeek audit (F2, MED): same reading as searchFoods above.
     packaged: isPackagedCatalogSource(row.catalog_foods.source),
-    category: policyCategories,
+    category: policyCategories, rowRead: true,
     onEatsList: prefStatus === "eats",
     onAvoidList: prefStatus === "avoid",
   });

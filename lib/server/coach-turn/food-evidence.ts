@@ -10,7 +10,7 @@ export function recordFoodHits(evidence: EvidenceByName, hits: readonly FoodHit[
     if (!hit.foodRefId) continue;
     recordFoodEvidence(evidence, hit.name, {
       foodRefId: hit.foodRefId, catalogFoodRevisionId: hit.catalogFoodRevisionId ?? null,
-      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
       onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
     });
   }
