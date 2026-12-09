@@ -61,10 +61,13 @@ export type OutboxOp = OwnedOp & {
   /** The server build that answered when this op was parked for its own errors (W026): a later
    *  build releases it (lib/sync/outbox-park.ts). `null` is "no build known". Device only. */
   parked_build?: string | null;
+  /** A log-entry delete that applies only at its `base_rev` (re-log Undo, audit 2026-12-08
+   *  DATA-1): a conflict drops it instead of re-aiming it at the server's revision. Device only. */
+  exact_rev?: true;
 };
 
 /** A queued op with the bookkeeping its writer may attach at queue time. */
-export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps">;
+export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev">;
 
 /** The store layout, shared by the per-account database and the legacy database. */
 export function upgradeStores(db: IDBPDatabase): void {
@@ -327,9 +330,10 @@ export function outboxRow(h: AccountHandle, op: QueuedSyncOp, seq: number, now: 
 /** Strip this device's queue bookkeeping; the op and its owner go on the wire (spec §0.5). */
 export function wireOp(op: OutboxOp): OwnedOp {
   const { seq, attempts, error_attempts, queued_at, next_attempt_at, intents, generation,
-    note_base, base_fields, field_stamps, parked_build, ...rest } = op;
+    note_base, base_fields, field_stamps, parked_build, exact_rev, ...rest } = op;
   void seq; void attempts; void error_attempts; void queued_at; void next_attempt_at;
   void intents; void generation; void note_base; void base_fields; void field_stamps; void parked_build;
+  void exact_rev;
   return rest;
 }
 

@@ -68,6 +68,7 @@ const FAILED = "That did not log. Try again.";
 export const OTHER_ACCOUNT = "This was logged on another account. Sign back in to change it.";
 export const CHANGED = "This meal changed after it was logged, so Undo would remove that change. Nothing was undone.";
 export const UNDO_FAILED = "Undo did not finish. Try again.";
+export const UNDO_CONFLICT = "This entry changed on another device; not undone.";
 export const ALREADY = "Already logged.";
 export const TOMBSTONED = "This was deleted after it logged. Tap again to log it.";
 const CANNOT = "This one cannot be logged again.";
@@ -140,6 +141,15 @@ export async function planRelog(
       spendRelogGeneration(account, key, entry.id, n);
       n += 1;
       entryId = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry);
+    }
+    // An Undo spends its generation when it is reported; one the server refused later puts the
+    // entry back. That entry is still this tap's: find it, never log a second one beside it.
+    if (key && n > 0) {
+      const back = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n - 1).entry);
+      if (findCard(back, at.toISOString().slice(0, 10)) && !await isDeleted(account, back)) {
+        n -= 1;
+        entryId = back;
+      }
     }
     generations.push(n);
     const names = idNames(base, entry.id, n);
@@ -217,6 +227,22 @@ export async function runRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise
 type UndoCheck = "ok" | "gone" | "changed" | "unknown";
 
 /**
+ * A re-log is always a create (no `base_rev`), and `apply_sync_op` creates at rev 1: the revision
+ * an entry this batch created holds until someone edits it, settled yet or not.
+ */
+const CREATED_REV = 1;
+
+/**
+ * The revision this receipt's entry logged at: the only one its Undo may delete. An entry still
+ * queued or posting when the batch ran has no revision on its receipt; it is pinned to the one its
+ * create produces, never to the card's, which a pulled edit from another device raises (audit
+ * 2026-12-08 DATA-1 review).
+ */
+function createdRev(r: RelogReceipt): number {
+  return r.rev ?? CREATED_REV;
+}
+
+/**
  * Is this receipt's entry still exactly what this batch created? Asked of the card here AND of the
  * server: a delete is queued at whatever revision the server holds by then, so an edit made on
  * another device must be found before anything is taken off Today.
@@ -225,7 +251,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
   const local = findCard(r.entryId, r.date);
   if (local && local.date !== r.date) return "changed";
   if (local) {
-    const revMoved = r.rev !== undefined && local.card.rev !== undefined && local.card.rev !== r.rev;
+    const revMoved = typeof local.card.rev === "number" && local.card.rev !== createdRev(r);
     if (revMoved || entryFingerprint(local.card) !== r.fingerprint) return "changed";
   } else if (await isDeleted(batch.account, r.entryId)) {
     return "gone";
@@ -237,8 +263,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
     const unsent = local !== undefined && r.rev === undefined && typeof local.card.rev !== "number";
     return unsent ? "ok" : "unknown";
   }
-  const created = r.rev ?? (typeof local?.card.rev === "number" ? local.card.rev : undefined);
-  if (created !== undefined && server.rev !== created) return "changed";
+  if (server.rev !== createdRev(r)) return "changed";
   if (server.date !== null && server.date !== r.date) return "changed";
   return "ok";
 }
@@ -265,8 +290,14 @@ export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promis
     if (!check || note) { receipts.push(receipt); continue; }
     try {
       if (!isCurrent(batch.account)) throw new Error("account changed");
-      // An entry already gone was deleted by hand: there is nothing left to take back.
-      if (check === "ok") await forget(receipt.date, receipt.entryId, batch.account);
+      // An entry already gone was deleted by hand: there is nothing left to take back. The delete
+      // applies only at the revision this batch created; another device's edit since stops it.
+      if (check === "ok" && await forget(receipt.date, receipt.entryId, batch.account,
+        { expectRev: createdRev(receipt) }) === "conflict") {
+        note = UNDO_CONFLICT;
+        receipts.push(receipt);
+        continue;
+      }
       receipts.push({ ...receipt, undone: true });
       if (batch.durableKey) {
         spendRelogGeneration(batch.account, batch.durableKey, receipt.sourceId, receipt.generation ?? 0);
@@ -277,6 +308,33 @@ export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promis
     }
   }
   return { ...batch, receipts, note };
+}
+
+/**
+ * A listed batch whose logged entries were deleted by hand since: their durable ids are tombstones
+ * on the server now, so a tap must not resume that batch and call it logged. Spends each gone
+ * entry's generation, so the next plan derives new ids. True when any entry was gone.
+ */
+export function spendGoneReceipts(b: RelogBatch): boolean {
+  const gone = b.receipts.filter((r) => r.state === "done" && !r.undone && !findCard(r.entryId, r.date));
+  if (b.durableKey) {
+    for (const r of gone) spendRelogGeneration(b.account, b.durableKey, r.sourceId, r.generation ?? 0);
+  }
+  return gone.length > 0;
+}
+
+/**
+ * An Undo reported as done that the server refused later (another device edited the entry): the
+ * entry is back, so its receipt gets its Undo back and the batch says why. Null: not this batch's.
+ */
+export function undoRefused(b: RelogBatch, entryId: string): RelogBatch | null {
+  if (!b.receipts.some((r) => r.entryId === entryId && r.undone)) return null;
+  const receipts = b.receipts.map((r) => {
+    if (r.entryId !== entryId) return r;
+    const { undone: _undone, ...rest } = r;
+    return rest;
+  });
+  return { ...b, receipts, note: UNDO_CONFLICT };
 }
 
 export const canUndo = (b: RelogBatch) => b.receipts.some((r) => r.state === "done" && !r.undone);

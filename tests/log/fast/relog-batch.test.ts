@@ -265,7 +265,9 @@ describe("undoRelog", () => {
     const batch = await logged();
     const forget = forgetting();
     const undone = await undoRelog(batch, { forget: forget as never });
-    expect(forget.mock.calls).toEqual(batch.receipts.map((r) => [r.date, r.entryId, batch.account]));
+    // Each delete is pinned to the revision its receipt recorded (audit 2026-12-08 DATA-1).
+    expect(forget.mock.calls).toEqual(batch.receipts.map((r) =>
+      [r.date, r.entryId, batch.account, { expectRev: r.rev }]));
     expect(canUndo(undone)).toBe(false);
     expect(batchMessage(undone)).toBe("Undone.");
   });

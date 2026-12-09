@@ -99,7 +99,7 @@ describe("a delete that lands while an offline commit queues itself", () => {
   it("keeps the delete and leaves no create for the drain", async () => {
     // The first create is the write before the POST; the second is the offline path's own
     // re-queue. Their delete lands inside that one: after it emptied the outbox, before the write.
-    duringCreate = { nth: 2, run: () => forgetLoggedEntry(DATE, ENTRY_ID, h) };
+    duringCreate = { nth: 2, run: async () => { await forgetLoggedEntry(DATE, ENTRY_ID, h); } };
     const offline = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
 
     const result = await commitLogEntry(REQ, { fetchImpl: offline, optimistic: { date: DATE, entry: ENTRY } });

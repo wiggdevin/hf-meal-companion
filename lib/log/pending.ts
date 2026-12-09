@@ -211,7 +211,8 @@ export async function confirmEntry(h: AccountHandle, entryId: string): Promise<v
  * request, the card — except whether the server has it, which is what `confirmed` still says.
  */
 export async function markDeleted(
-  h: AccountHandle, entryId: string, about: { userId?: string | null; confirmed?: boolean } = {},
+  h: AccountHandle, entryId: string,
+  about: { userId?: string | null; confirmed?: boolean; expectRev?: number } = {},
 ): Promise<void> {
   await mutate(h, (list) => {
     const held = list.find((r) => r.entryId === entryId);
@@ -224,6 +225,7 @@ export async function markDeleted(
         confirmed: held?.confirmed ?? about.confirmed ?? false, baseRev: held?.baseRev ?? 0,
         ...(held?.durable === false ? { durable: false } : {}),
         ...(held?.localDate ? { localDate: held.localDate } : {}),
+        ...(about.expectRev !== undefined ? { expectRev: about.expectRev } : {}),
         attempts: held?.attempts ?? 0, nextAttemptAt: 0,
         markedAt: held?.markedAt ?? new Date().toISOString(),
       },
@@ -268,6 +270,22 @@ export async function deletedFor(h: AccountHandle, userId: string): Promise<Pend
 /** Settled, refused, or given up on: there is nothing left to say about this entry. */
 export async function clearPending(h: AccountHandle, entryId: string): Promise<void> {
   await mutate(h, (list) => list.filter((r) => r.entryId !== entryId));
+}
+
+/**
+ * Re-log Undo's own delete record, and no other, is settled: it goes only while it is still the
+ * `deleted` record pinned to `expectRev` (any pin when omitted), in one serialized write. A newer
+ * ordinary delete in its place is the user's and stays (audit 2026-12-08 DATA-1 review).
+ */
+export async function retireExactDelete(h: AccountHandle, entryId: string, expectRev?: number): Promise<boolean> {
+  let retired = false;
+  await mutate(h, (list) => list.filter((r) => {
+    const mine = r.entryId === entryId && r.state === "deleted" && r.expectRev !== undefined
+      && (expectRev === undefined || r.expectRev === expectRev);
+    if (mine) retired = true;
+    return !mine;
+  }));
+  return retired;
 }
 
 /**

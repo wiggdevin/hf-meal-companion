@@ -22,7 +22,7 @@ import { putPulledRow, releasePullHolds } from "./row-queue";
 import { projectPulledEntry } from "@/lib/log/pulled-entry";
 import { isCommitting } from "@/lib/log/live-commits";
 import { hasQueuedOp } from "@/lib/log-commit-settle";
-import { recordFor } from "@/lib/log/pending";
+import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
 import {
@@ -101,6 +101,9 @@ async function dropDeletedEntry(
   h: AccountHandle, entryId: string, current: Record<string, unknown> | null,
 ): Promise<void> {
   const mirror = (await getRow(h, "log_entries", entryId)) as { local_date?: unknown } | undefined;
+  // A re-log Undo's delete waiting on this entry is done: the server's tombstone is newer than any
+  // row its pending read could still bring back (audit 2026-12-08 DATA-1 review).
+  await retireExactDelete(h, entryId);
   if (current === null) await deleteRow(h, "log_entries", entryId);
   else await putRow(h, "log_entries", entryId, current);
   const hint = typeof current?.local_date === "string" ? current.local_date
