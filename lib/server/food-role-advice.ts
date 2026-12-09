@@ -21,7 +21,7 @@ import {
 
 /** At most this many foods are advised per request: each is one Jev call. */
 export const MAX_ROLE_ADVICE_FOODS = 6;
-export const ROLE_ADVICE_DEADLINE_MS = 2_500;
+const DEFAULT_DEADLINE_MS = 2_500;
 
 export type FoodRoleAdviceDeps = {
   systemOne?: RolePort;
@@ -109,7 +109,7 @@ async function adviseSubjects(
   const port = deps.systemOne ?? systemOne;
   const answers = await Promise.all(subjects.map((subject) => adviseMealComponentRole({
     ...subject, description: null, storedRole: null,
-  }, { userId, systemOne: port, deadlineMs: deps.deadlineMs ?? ROLE_ADVICE_DEADLINE_MS })
+  }, { userId, systemOne: port, deadlineMs: deps.deadlineMs ?? DEFAULT_DEADLINE_MS })
     .catch(() => null)));
   const out = new Map<string, MealComponentRoleAdvice>();
   for (const advice of answers) if (advice) out.set(advice.foodRefId, advice);
