@@ -41,19 +41,21 @@ import {
   ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay,
 } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
+import { claimCapture, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 
-const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 /** Mirrors lib/server/plan-inspire.ts MAX_INSPIRE_PHOTO_BYTES: the phone's resize (1600 px, JPEG
  *  q 0.8) stays far below it, and it bounds what reaches the metadata strip. */
 export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 
+/** A capture of this same input is still running, or its draft is already saved
+ *  (lib/server/capture-claim.ts). `aiCallId` stays on the wire for older clients; it is null. */
 export class DuplicateRequest extends HttpError {
-  constructor(public aiCallId: string) {
+  constructor(public aiCallId: string | null = null) {
     super(409, "duplicate_request", "That capture is already open. Check the draft you have.");
   }
 }
@@ -62,7 +64,6 @@ export type CaptureDeps = {
   runCapture?: typeof runCaptureImpl;
   searchFoods?: typeof searchFoodsImpl;
   fetchOwnedObject?: typeof fetchOwnedObjectImpl;
-  now?: () => number;
   /** Role advice per grounded food (lib/server/food-role-advice.ts); fails soft to none. */
   adviseRoles?: (foodRefIds: (string | null)[]) => Promise<Map<string, MealComponentRoleAdvice>>;
 };
@@ -188,24 +189,6 @@ async function allergenTagsFor(
   };
 }
 
-/** Same purpose and input hash, succeeded, inside the last ten minutes — the repeat-tap guard. */
-async function assertNotDuplicate(
-  client: SupabaseClient, userId: string, purpose: CapturePurpose, inputHash: string, since: string
-): Promise<void> {
-  // The OpenRouter twin records the same input hash (lib/ai/capture.ts), so one probe finds the
-  // request whichever provider answered it.
-  const twin = openRouterCapturePurpose(purpose);
-  const priorCall = await client.from("ai_calls").select("id")
-    .eq("user_id", userId).in("purpose", twin ? [purpose, twin] : [purpose]).eq("input_hash", inputHash)
-    .eq("status", "ok").gte("created_at", since)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (priorCall.error) {
-    console.error("ai_calls duplicate probe failed", { userId, purpose, error: priorCall.error });
-    return;
-  }
-  if (priorCall.data) throw new DuplicateRequest((priorCall.data as { id: string }).id);
-}
-
 type CapRead = { usedToday: number; soft: number; hard: number; state: CapState };
 
 /**
@@ -241,23 +224,6 @@ async function enforceCaps(
     throw new HttpError(429, "spend_cap", "That is today's capture limit. Search still works.");
   }
   return { usedToday: caps.usedToday, soft: caps.soft, state: caps.state };
-}
-
-/**
- * The two pre-model checks, read together: the duplicate probe and the cap read do not depend on
- * each other. The order of the ANSWERS is unchanged: a duplicate is answered first and writes
- * nothing, without waiting on the cap read; then the cap refuses and writes its `blocked` row. A cap
- * read that fails while the probe is still out is marked handled at once, and thrown only once the
- * probe has cleared. Both are settled before this returns, so the model is never called past the cap.
- */
-async function assertUnderCaps(
-  client: SupabaseClient, admin: SupabaseClient, userId: string, purpose: CapturePurpose,
-  inputHash: string, since: string,
-): Promise<{ usedToday: number; soft: number; state: CapState }> {
-  const capsRead = readCaps(admin, userId);
-  capsRead.catch(() => undefined);
-  await assertNotDuplicate(client, userId, purpose, inputHash, since);
-  return enforceCaps(admin, userId, purpose, inputHash, await capsRead);
 }
 
 async function resolveFoodRef(
@@ -346,11 +312,16 @@ export async function groundItem(
     // outside this fixer pass. Flagged for the orchestrator, not fabricated here.
     const alternativeHits = picked.autoResolved ? [] : topAlternatives(hits);
     const revisionKey = `catalog_revision:${picked.hit.revisionId}`;
-    const [portions, ingredients, ownRef, altRefs, evidence, checks] = await Promise.all([
-      portionsFor(client, picked.hit.revisionId),
+    // Audit 2026-12-08 L4-2: each alternative is sized from its own portion rows, so a swap to it
+    // never keeps the top hit's grams. The top hit's own rows are read once and shared.
+    const topPortions = portionsFor(client, picked.hit.revisionId);
+    const [portions, ingredients, ownRef, altRefs, altPortions, evidence, checks] = await Promise.all([
+      topPortions,
       allergenTagsFor(client, picked.hit.revisionId),
       picked.autoResolved ? resolveFoodRef(client, userId, picked.hit.catalogFoodId) : null,
       Promise.all(alternativeHits.map((hit) => resolveFoodRef(client, userId, hit.catalogFoodId))),
+      Promise.all(alternativeHits.map((hit) => hit.revisionId === picked.hit.revisionId
+        ? topPortions : portionsFor(client, hit.revisionId))),
       readAllergenEvidence(client, [revisionKey]),
       readAllergenChecks(client, userId, [revisionKey]),
     ]);
@@ -359,8 +330,9 @@ export async function groundItem(
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`)
       ?? { qty: item.qty, unit: item.unit };
     // audit 2026-10-10 A007/A044: a count with no portion row keeps the model's own grams; nothing
-    // here invents a weight per piece.
-    grams = gramsFor(amount.qty, amount.unit, portions) ?? item.grams;
+    // here invents a weight per piece. The same rule sizes every alternative (L4-2).
+    const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
+    grams = sized(portions);
     portionId = matchPortion(amount.unit, portions)?.id ?? null;
     // review round 2 (sol BLOCK): a later, untagged row's own NAME can still name the allergen
     // (e.g. "sesame" split into its own row with no `allergen_tags` entry) even when seq 1's
@@ -376,7 +348,7 @@ export async function groundItem(
     alternativeHits.forEach((hit, i) => {
       const refId = altRefs[i];
       if (refId) alternatives.push({ foodRefId: refId, catalogFoodRevisionId: hit.revisionId,
-        label: hit.description, score: hit.score,
+        label: hit.description, score: hit.score, grams: sized(altPortions[i]),
         // W139: the search verdict reads the catalog row only; a scanned label's own text can
         // name more, so a label draft's alternatives stay unverified until the commit rechecks.
         ...(hit.policy && !label ? { policy: hit.policy } : {}) });
@@ -586,9 +558,6 @@ export async function proposeDraft(
   }
   assertKnownTimeZone(req.tz);
   const purpose = PURPOSE_BY_METHOD[req.method];
-  const runCapture = deps.runCapture ?? runCaptureImpl;
-  const searchFoods = deps.searchFoods ?? searchFoodsImpl;
-  const now = deps.now ?? Date.now;
 
   // The hash must be the one the adapter will write, so the index finds it next time. Media is
   // hashed by its bytes, so the same photo twice collides even though the object path differs.
@@ -601,8 +570,39 @@ export async function proposeDraft(
     { text, slot: req.slot, localDate: req.localDate }, media ?? undefined);
   const inputHash = inputHashFor(payload.parts, payload.media);
 
-  const since = new Date(now() - DUPLICATE_WINDOW_MS).toISOString();
-  const { usedToday, soft, state } = await assertUnderCaps(client, admin, userId, purpose, inputHash, since);
+  // Audit 2026-12-08 L4-1 (review of PR #297): the input is claimed before the paid call. A repeat
+  // gets the draft this input already built, with no model call, or 409 while it still runs; a
+  // capture that fails before its draft exists frees the input. The cap read runs beside the claim,
+  // and a repeat answered here is never refused by the cap: it costs nothing.
+  const capsRead = readCaps(admin, userId);
+  capsRead.catch(() => undefined);
+  const key: ClaimKey = { userId, purpose, inputHash };
+  const claim = await claimCapture(admin, key);
+  if (claim.kind === "ready") return claim.draft;
+  // Saved already: the client's "If you saved it, it is on Today" (lib/capture/drafts.ts).
+  if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
+  const claimId = claim.kind === "claimed" ? claim.claimId : null;
+  try {
+    const response = await proposeClaimed(client, admin, userId, req, deps,
+      { purpose, media, text, payload, inputHash, capsRead });
+    if (claimId) await storeDraft(admin, key, claimId, response);
+    return response;
+  } catch (error) {
+    if (claimId) await releaseClaim(admin, key, claimId);
+    throw error;
+  }
+}
+
+/** A capture past its claim: the cap, the paid model call, grounding and the draft. */
+async function proposeClaimed(
+  client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
+  c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
+    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead> },
+): Promise<ProposeResponse> {
+  const { purpose, media, text, payload, inputHash } = c;
+  const runCapture = deps.runCapture ?? runCaptureImpl;
+  const searchFoods = deps.searchFoods ?? searchFoodsImpl;
+  const { usedToday, soft, state } = await enforceCaps(admin, userId, purpose, inputHash, await c.capsRead);
   // The account's food rules are read once the media and the caps have passed, and before the paid
   // model call: a refused request reads nothing more, and a failed read stops before any spend.
   // This read only proves the rules are readable; the draft is judged by the read after the model.

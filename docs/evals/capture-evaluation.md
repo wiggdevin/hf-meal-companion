@@ -32,7 +32,7 @@ The live command above is an operator entry point. Dated receipts record live at
 
 For media, the runner validates the local bytes, calls `signUpload`, uploads through the bounded `putSignedUpload`, and passes the resulting owned storage path to `proposeDraft`. It then calls `deleteMedia` after success or failure. The receipt records cleanup failures for the test bucket sweep to retry. Setup failures, unattributed service unavailability, capture refusals and post-draft evaluation failures remain distinct; per-method error-code counts explain them. `provider_unavailable` alone does not prove provider failure because database reads also use that code. Missing fixture files cause no capture call. A line's `tz` controls its request; omission uses `UTC`.
 
-The app's ten-minute duplicate guard and spend caps remain unchanged. An identical repeated input can produce `duplicate_request` rather than a new model output. Such a refusal remains an end-to-end task failure in the report; it cannot establish model-only accuracy.
+The app's ten-minute repeat guard and spend caps still apply. An identical repeated input gets the first draft back, with no new model output, or `duplicate_request` while the first call is still running. A replayed draft is not an independent model sample, and a refusal remains an end-to-end task failure in the report; neither can establish model-only accuracy.
 
 ## Gold and denominators
 

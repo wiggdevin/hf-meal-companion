@@ -34,7 +34,9 @@ function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     const self = () => chain;
-    for (const m of ["eq", "order", "like"]) chain[m] = vi.fn(self);
+    for (const m of ["eq", "order", "like", "match"]) chain[m] = vi.fn(self);
+    // No capture_attempts row says this draft was saved already (audit L4-1).
+    chain.limit = vi.fn(async () => ({ data: [], error: null }));
     chain.select = vi.fn(() => {
       if (table === "media_objects") return { ...chain,
         eq: vi.fn(() => ({ ...chain, like: vi.fn(async () => ({ data: opts.media ?? [], error: null })) })) };
@@ -52,7 +54,7 @@ function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
       const link: Record<string, unknown> = {
         then: (resolve: (v: { error: null }) => unknown) => Promise.resolve({ error: null }).then(resolve),
       };
-      for (const m of ["eq", "is", "lte"]) {
+      for (const m of ["eq", "is", "lte", "match"]) {
         link[m] = (column: string, value: unknown) => { filters.push(`${m}:${column}=${String(value)}`); return link; };
       }
       return link;
@@ -182,7 +184,8 @@ describe("the plate photo's kept thumbnail (W125)", () => {
   ])("links nothing for %s", async (_name, path, body) => {
     const db = fakeDb();
     await applyLogEntry(db.client, "u1", body, { admin: db.client, labelFood: LABEL, thumbnailPath: path });
-    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(false);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
   });
 
   // Sol review of audit L4-6: the kept copy is stripped on the server before it is linked.
@@ -209,6 +212,7 @@ describe("the plate photo's kept thumbnail (W125)", () => {
   it("links nothing on a replay that wrote nothing", async () => {
     const db = fakeDb({ existingEntry: true });
     await applyLogEntry(db.client, "u1", PHOTO, { admin: db.client, thumbnailPath: THUMB });
-    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(false);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
   });
 });

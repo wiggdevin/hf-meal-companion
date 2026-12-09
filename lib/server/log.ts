@@ -5,6 +5,7 @@ import { issuesFrom, logCommitRequestSchema, opIdFor, unknownMassRefIssues, type
 import type { Snapshot } from "@/lib/nutrients/snapshot";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
+import { markDraftSaved, savedDraftEntry } from "@/lib/server/capture-claim";
 import { dayTotals } from "@/lib/server/day-totals";
 import {
   commitLabelFood, LABEL_FOOD_PLACEHOLDER_REF, labelFoodOrFailure, type LabelFoodInput,
@@ -306,6 +307,14 @@ export async function storedEntryFlags(
   return storedItemFlags(client, userId, { items: [] } as unknown as LogCommitRequest, items);
 }
 
+/** A stored entry answered again: its marks are judged from the STORED items, never the body. */
+async function replayedEntry(client: SupabaseClient, userId: string, req: LogCommitRequest, rev: number) {
+  const response = await ok(client, userId, req, rev);
+  const stored = await storedItemFlags(client, userId, req, response.items);
+  const replayed = { ...response, replayed: true as const };
+  return stored.length > 0 ? { ...replayed, flagged: stored } : replayed;
+}
+
 export async function applyLogEntry(
   client: SupabaseClient, userId: string, body: unknown,
   extras: { admin?: SupabaseClient; labelFood?: unknown; thumbnailPath?: unknown } = {}
@@ -313,6 +322,10 @@ export async function applyLogEntry(
   const parsed = logCommitRequestSchema.safeParse(body);
   if (!parsed.success) return { status: "invalid", issues: issuesFrom(parsed.error) };
   const req = parsed.data;
+
+  // Audit L4-1 (PR #297 review): a draft already saved as another entry answers with that entry.
+  const saved = await savedDraftEntry(client, extras.admin, userId, req);
+  if (saved) return replayedEntry(client, userId, { ...req, entry_id: saved.id }, saved.rev);
 
   const labelCheck = await checkLabelAndPolicy(client, userId, req, extras.labelFood);
   if ("status" in labelCheck) return labelCheck;
@@ -340,6 +353,7 @@ export async function applyLogEntry(
     await stampLogOccasionsSafely(client, userId, { ids: [req.entry_id] });
     await deleteCommittedMedia(extras.admin ?? client, userId, req.entry_id, req.draft_id);
     await linkThumbnail(extras.admin ?? client, userId, req, extras.thumbnailPath);
+    if (extras.admin && req.draft_id) await markDraftSaved(extras.admin, userId, req.draft_id, req.entry_id);
     const response = await ok(client, userId, req, result.rev as number);
     const withFood = userFoodId ? { ...response, user_food_id: userFoodId } : response;
     return flagged.length > 0 ? { ...withFood, flagged } : withFood;
@@ -349,11 +363,7 @@ export async function applyLogEntry(
       .select("rev").eq("id", req.entry_id).maybeSingle();
     if (readError) throw readError;
     if (!row) return { status: "gone" };
-    // A retry keeps its marks, judged from the STORED items — never the retry body, which may differ.
-    const response = await ok(client, userId, req, Number(row.rev));
-    const stored = await storedItemFlags(client, userId, req, response.items);
-    const replayed = { ...response, replayed: true as const };
-    return stored.length > 0 ? { ...replayed, flagged: stored } : replayed;
+    return replayedEntry(client, userId, req, Number(row.rev)); // a retry keeps its marks
   }
   if (result.status === "conflict") {
     return { status: "conflict", current_rev: result.current_rev as number,

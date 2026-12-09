@@ -123,6 +123,7 @@ const draftItemSchema = z.object({
     catalogFoodRevisionId: z.number().int().positive().optional(),
     label: z.string().min(1).max(160),
     score: z.number(),
+    grams: z.number().min(0).max(5000).optional(),
     // W139: the search verdict for this choice; a malformed one drops, the swap then reads unverified.
     policy: policyVerdictSchema.optional().catch(undefined),
   })).max(3),
