@@ -188,7 +188,7 @@ describe("the Targets sheet preview is what the writer stores", () => {
 
   it.each([
     [2400, 2000, { proteinG: 180, fatG: 80, carbG: 140 }],
-    // The rest day keeps no carbohydrate: a floored preview would have shown 100 g.
+    // The rest day keeps no carbohydrate; the old per-day preview showed 180 g here.
     [3000, 1800, { proteinG: 225, fatG: 100, carbG: 0 }],
   ])("percent mode at %i / %i kcal", async (kcalTrain, kcalRest, rest) => {
     const { client, rpc } = clientWith(LOW_FLOORS);
