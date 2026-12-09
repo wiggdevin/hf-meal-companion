@@ -120,7 +120,7 @@ export default function CoachShell({
     };
     // A composed card's tap names its card (`source`), so the server can record its Undo.
     void applyCoachAction(entry.action, { tz, fastPath: entry.fastPath, threadId: state.threadId,
-      ...(entry.source ? { source: entry.source } : {}), onSettled: settle })
+      ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle })
       .then(settle).catch((error: unknown) => {
         if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
           reason: error instanceof Error ? error.message : "That did not save." });
@@ -304,6 +304,7 @@ export default function CoachShell({
       contentVersion={followVersion} hasOlder={hasOlder} loadingOlder={loadingOlder}
       onLoadOlder={() => void loadOlder()} onUndo={(entry) => void undo(entry)}
       onRetryAction={(actionId) => dispatch({ type: "action_retry", actionId })}
+      onAnswerAction={(actionId, confirm) => dispatch({ type: confirm ? "action_confirm" : "action_dismiss", actionId })}
       historyError={olderError} onRetryHistory={() => void loadOlder()}
       renderExtras={renderExtras ? (message) => renderExtras(message, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: message.id }),

@@ -8,6 +8,7 @@
 
 import { UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
+import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
@@ -86,6 +87,9 @@ export type ChatEvent =
   | { type: "action_undo_waiting"; actionId: string }
   | { type: "action_undone"; actionId: string; already?: true }
   | { type: "action_retry"; actionId: string }
+  /** The user tapped Confirm / Dismiss on a proposed (gated) action. */
+  | { type: "action_confirm"; actionId: string }
+  | { type: "action_dismiss"; actionId: string }
   /**
    * A coach action the user tapped in the UI: a composed card (`cardIndex` names which one, and it
    * leaves the screen) or a transcript block such as `food_ideas` (no `cardIndex`; the block hides
@@ -101,6 +105,10 @@ export function initialChatState(threadId: string | null): ChatState {
     pendingMessageId: null,
   };
 }
+
+/** A new ledger entry: a gated kind waits for Confirm, every other kind applies at once. */
+const arrivalStatus = (action: CoachAction): "proposed" | "pending" =>
+  needsConfirmation(action) ? "proposed" : "pending";
 
 function waitCopy(seconds: number): string {
   const minutes = Math.ceil(seconds / 60);
@@ -145,7 +153,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const actions = [
         ...state.actions.filter((entry) => !incoming.has(entry.action.actionId)),
         ...event.response.actions.map((action): ChatAction => prior.get(action.actionId)
-          ?? { action, status: "pending", messageId,
+          ?? { action, status: arrivalStatus(action), messageId,
             ...(event.response.fastPath ? { fastPath: true } : {}) }),
       ];
       return {
@@ -209,8 +217,18 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "action_retry": {
       const entry = state.actions.find((action) => action.action.actionId === event.actionId);
       if (!entry || entry.status !== "failed" || entry.token) return state;
+      // A gated action that was never confirmed (a ledger cached before the gate) asks again.
+      const status = entry.confirmed ? "pending" : arrivalStatus(entry.action);
       return { ...state, actions: state.actions.map((action) => action === entry
-        ? { ...action, status: "pending", reason: undefined } : action) };
+        ? { ...action, status, reason: undefined } : action) };
+    }
+    case "action_confirm":
+    case "action_dismiss": {
+      const entry = state.actions.find((action) => action.action.actionId === event.actionId);
+      if (!entry || entry.status !== "proposed") return state;
+      return { ...state, actions: state.actions.map((action) => action !== entry ? action
+        : event.type === "action_confirm" ? { ...action, status: "pending", confirmed: true }
+        : { ...action, status: "dismissed" }) };
     }
     case "compose_action":
       // The user tapped a button on a composed card or a food_ideas block. Every item on it was
@@ -226,7 +244,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         composed: event.cardIndex === undefined ? state.composed
           : state.composed.filter((_, index) => index !== event.cardIndex),
         actions: [...state.actions,
-        { action: event.action, status: "pending", messageId: event.messageId,
+        { action: event.action, status: arrivalStatus(event.action), messageId: event.messageId,
           ...(source ? { source } : {}) }] };
     }
     case "action_undone":

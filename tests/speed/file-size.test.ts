@@ -42,7 +42,8 @@ const BASELINES: Record<string, number> = {
    *  trip in an inner closure, so the dock can clear its draft only on a real acceptance. */
   /** 331 in the UI pass (2026-10-04): CoachFrame moved to its own module (components/coach/CoachFrame). */
   "components/coach/CoachShell.tsx": 331,
-  "components/coach/Transcript.tsx": 99,
+  /** +3 (audit 2026-12-08 AI-3): the Confirm / Dismiss callback a proposed action's card needs. */
+  "components/coach/Transcript.tsx": 102,
   "components/coach/NewMessagePill.tsx": 13,
   /** +35 (UI audit 2026-10-18 §6): the sheet closes once the scan is posted, and a refused send
    *  says so on "Which one?" and in the scanner instead of hanging on "Looking it up…". */
@@ -85,8 +86,10 @@ const BASELINES: Record<string, number> = {
    * 124 in architecture step 4: each kind's copy is its spec's `card` (lib/coach/actions/).
    * 135 in t23 #7/#8: the "Saved. Nutrition not fully checked." line and the "already undone"
    * line and their two props, plus the ALREADY_UNDONE_COPY constant and its import.
+   * 146 in audit 2026-12-08 AI-3: a gated action's proposal state (heading, its own title as the
+   * line under it, "Waiting for you" / "Dismissed", and the Confirm and Dismiss buttons).
    */
-  "components/CoachActionCard.tsx": 135,
+  "components/CoachActionCard.tsx": 146,
   /** +11 in W124: the scanned food's star works with no caller wiring (starScanned). */
   "components/ScanConfirmSheet.tsx": 109,
   /** +5 in W125: the details spec in, and the details out to the save. */

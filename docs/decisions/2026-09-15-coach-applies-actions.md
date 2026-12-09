@@ -17,3 +17,10 @@ What stays:
 
 What changes: her chat instruction is the confirmation. The action card with Undo replaces the
 confirm sheet for coach-originated writes.
+
+Amended 2026-12-08 (audit AI-3): the model's output can be steered by text it reads (food names,
+labels, documents), so the chat instruction is no longer the confirmation for an action that takes
+away a safety mark or changes or deletes stored data: `remove_from_avoid`, `set_targets`,
+`update_profile`, `delete_entry`, and `add_to_eats` on a food the account's rules block or could not
+check. Those show a proposal card and write nothing until the user taps Confirm
+(`lib/coach/actions/confirm.ts`, features.md F-119). Every other action still applies at once, with Undo.

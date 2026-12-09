@@ -32,8 +32,15 @@ export const CACHE_LIMIT = 50;
 
 export type CachedMessage = Omit<CoachMessageView, "createdAt"> & { createdAt?: string };
 export type CachedAction = {
-  action: CoachAction; status: "pending" | "applied" | "failed" | "undoing" | "undone";
+  /**
+   * `proposed`: a gated action (lib/coach/actions/confirm.ts) waiting for the user's Confirm;
+   * `dismissed`: one the user turned down, never applied.
+   */
+  action: CoachAction;
+  status: "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
   reason?: string; token?: UndoToken; messageId: string | null; fastPath?: boolean;
+  /** The user tapped Confirm on this gated action; the dispatcher refuses one without it. */
+  confirmed?: true;
   /**
    * A composed card's button: the saved message holding the card and the card's index in that
    * message's `composed` list. Pass it as `applyCoachAction`'s `source` so the server can record

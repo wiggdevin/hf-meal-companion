@@ -51,6 +51,8 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
+  /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
+  confirmed?: boolean;
 };
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;

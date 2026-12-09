@@ -30,13 +30,15 @@ type Props = {
   onLoadOlder?: () => void;
   onUndo?: (entry: ChatAction) => void;
   onRetryAction?: (actionId: string) => void;
+  /** Confirm (true) or Dismiss (false) on a proposed action's card. */
+  onAnswerAction?: (actionId: string, confirm: boolean) => void;
   historyError?: string | null;
   onRetryHistory?: () => void;
   renderExtras?: (message: ChatMessage) => ReactNode;
 };
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
-  onLoadOlder, onUndo, onRetryAction, historyError, onRetryHistory, renderExtras,
+  onLoadOlder, onUndo, onRetryAction, onAnswerAction, historyError, onRetryHistory, renderExtras,
 }, ref) {
   const follow = useBottomFollow(contentVersion); const announcement = useReplyAnnouncement(messages);
   const card = (entry: ChatAction) => (
@@ -46,6 +48,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
       busy={isCoachActionApplying(entry.action.actionId) || entry.status === "undoing"}
       onUndo={() => onUndo?.(entry)}
       onRetry={() => onRetryAction?.(entry.action.actionId)}
+      onConfirm={() => onAnswerAction?.(entry.action.actionId, true)} onDismiss={() => onAnswerAction?.(entry.action.actionId, false)}
     />
   );
 
