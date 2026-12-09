@@ -200,8 +200,14 @@ export async function recordAllergenEvidence(
       // allergen: turning it into a deterministic block is a logged review (scripts/
       // allergen-jev-holds.ts --rederive), never a silent rewrite here. The database enforces the
       // same (migration 20261212090000). Readers with the name still block it meanwhile.
+      // AI-2 (PR #303 review): a stored not_listed this food's own text no longer derives is not
+      // carried forward. The database still keeps the stored level (its trigger never lets a level
+      // go down; a migration would have to change that), so readers re-check it against the text
+      // too (lib/policy/allergens.ts allergenFinding).
+      const stale = stored[key]?.level === "not_listed" && derived[key].level !== "not_listed"
+        && (food.ingredientsText ?? "").trim() !== "";
       const merged = stored[key]?.held ? stored[key]
-        : mergeEvidence(stored[key], derived[key]) ?? derived[key];
+        : mergeEvidence(stale ? undefined : stored[key], derived[key]) ?? derived[key];
       mergedByKey[key] = merged;
       rows.push({
         food_key: food.foodKey, allergen: key, level: merged.level,
