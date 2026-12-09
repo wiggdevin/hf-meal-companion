@@ -68,7 +68,7 @@ export function announceQueued(): void {
   globalThis.dispatchEvent?.(new Event(OUTBOX_QUEUED_EVENT));
 }
 
-export async function enqueue(h: AccountHandle, op: SyncOp, now: number = Date.now()): Promise<OutboxOp> {
+export async function enqueue(h: AccountHandle, op: QueuedSyncOp, now: number = Date.now()): Promise<OutboxOp> {
   assertKeyMatchesPayload(op);
   const queued = await appendOp(h, op, now);
   announceQueued();

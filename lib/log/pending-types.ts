@@ -58,6 +58,10 @@ export type PendingLogEntry = {
    */
   durable?: boolean;
   state: PendingState;
+  /** A `deleted` record from re-log Undo: delete only while the server holds this revision, the one
+   *  the receipt recorded. Kept across retries; a different revision restores the entry instead
+   *  (audit 2026-12-08 DATA-1). */
+  expectRev?: number;
   attempts: number;
   markedAt: string;
   /** Not read again before this instant. Spacing, not a deadline: a sync earlier just skips it. */

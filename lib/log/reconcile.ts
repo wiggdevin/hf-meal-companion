@@ -50,7 +50,7 @@ async function heldRev(h: AccountHandle, entryId: string): Promise<number | null
 }
 
 /** The authoritative row as the mirror stores it: items coalesced the way the wire coalesces them. */
-function storedRow(data: Record<string, unknown>): Record<string, unknown> {
+export function storedRow(data: Record<string, unknown>): Record<string, unknown> {
   const items = Array.isArray(data.items) ? data.items as Record<string, unknown>[] : [];
   return {
     ...serverFields(data),

@@ -211,7 +211,8 @@ export async function confirmEntry(h: AccountHandle, entryId: string): Promise<v
  * request, the card — except whether the server has it, which is what `confirmed` still says.
  */
 export async function markDeleted(
-  h: AccountHandle, entryId: string, about: { userId?: string | null; confirmed?: boolean } = {},
+  h: AccountHandle, entryId: string,
+  about: { userId?: string | null; confirmed?: boolean; expectRev?: number } = {},
 ): Promise<void> {
   await mutate(h, (list) => {
     const held = list.find((r) => r.entryId === entryId);
@@ -224,6 +225,7 @@ export async function markDeleted(
         confirmed: held?.confirmed ?? about.confirmed ?? false, baseRev: held?.baseRev ?? 0,
         ...(held?.durable === false ? { durable: false } : {}),
         ...(held?.localDate ? { localDate: held.localDate } : {}),
+        ...(about.expectRev !== undefined ? { expectRev: about.expectRev } : {}),
         attempts: held?.attempts ?? 0, nextAttemptAt: 0,
         markedAt: held?.markedAt ?? new Date().toISOString(),
       },

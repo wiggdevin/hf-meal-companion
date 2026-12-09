@@ -68,6 +68,7 @@ const FAILED = "That did not log. Try again.";
 export const OTHER_ACCOUNT = "This was logged on another account. Sign back in to change it.";
 export const CHANGED = "This meal changed after it was logged, so Undo would remove that change. Nothing was undone.";
 export const UNDO_FAILED = "Undo did not finish. Try again.";
+export const UNDO_CONFLICT = "This entry changed on another device; not undone.";
 export const ALREADY = "Already logged.";
 export const TOMBSTONED = "This was deleted after it logged. Tap again to log it.";
 const CANNOT = "This one cannot be logged again.";
@@ -216,6 +217,12 @@ export async function runRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise
 
 type UndoCheck = "ok" | "gone" | "changed" | "unknown";
 
+/** The revision this receipt's entry logged at: the only one its Undo may delete. */
+function createdRev(r: RelogReceipt): number | undefined {
+  const card = findCard(r.entryId, r.date)?.card;
+  return r.rev ?? (typeof card?.rev === "number" ? card.rev : undefined);
+}
+
 /**
  * Is this receipt's entry still exactly what this batch created? Asked of the card here AND of the
  * server: a delete is queued at whatever revision the server holds by then, so an edit made on
@@ -237,7 +244,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
     const unsent = local !== undefined && r.rev === undefined && typeof local.card.rev !== "number";
     return unsent ? "ok" : "unknown";
   }
-  const created = r.rev ?? (typeof local?.card.rev === "number" ? local.card.rev : undefined);
+  const created = createdRev(r);
   if (created !== undefined && server.rev !== created) return "changed";
   if (server.date !== null && server.date !== r.date) return "changed";
   return "ok";
@@ -265,8 +272,14 @@ export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promis
     if (!check || note) { receipts.push(receipt); continue; }
     try {
       if (!isCurrent(batch.account)) throw new Error("account changed");
-      // An entry already gone was deleted by hand: there is nothing left to take back.
-      if (check === "ok") await forget(receipt.date, receipt.entryId, batch.account);
+      // An entry already gone was deleted by hand: there is nothing left to take back. The delete
+      // applies only at the revision this batch created; another device's edit since stops it.
+      if (check === "ok" && await forget(receipt.date, receipt.entryId, batch.account,
+        { expectRev: createdRev(receipt) }) === "conflict") {
+        note = UNDO_CONFLICT;
+        receipts.push(receipt);
+        continue;
+      }
       receipts.push({ ...receipt, undone: true });
       if (batch.durableKey) {
         spendRelogGeneration(batch.account, batch.durableKey, receipt.sourceId, receipt.generation ?? 0);
