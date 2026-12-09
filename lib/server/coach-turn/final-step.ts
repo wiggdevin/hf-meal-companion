@@ -11,6 +11,7 @@ import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { occasionAt } from "@/lib/meals/occasion";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
+import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { isGenericRefusal, needsRefusalCorrection, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
@@ -157,6 +158,11 @@ export async function settleFinalStep(
   // Two or more composed options and no other block: the code-built comparison card.
   if (state.blocks.length === 0 && state.composed.length >= 2) {
     state.blocks = validatedBlocks(hydrateComparison(newId(), state.composed));
+  }
+  // F-031: a gut check-in the model tried to log becomes the gut_checkin card; only the tap logs it.
+  const gutAsk = (finalStep.actions ?? []).find((action) => action.kind === "log_gut");
+  if (state.blocks.length === 0 && gutAsk) {
+    state.blocks = validatedBlocks((await runDirectBlockTool("gut_checkin", { date: gutAsk.date }, env.blockContext)).block);
   }
   const { grounded, policy } = groundedFinal;
   // A skip clears a meal: only as the yes to a skip offered with preview_skip on an earlier turn.

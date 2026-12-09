@@ -42,7 +42,7 @@ export const logGut: ActionSpec<Types> = {
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("log_gut"),
     date: z.string().regex(LOCAL_DATE), state: z.enum(GUT_STATES) }),
-  ground: async () => clarify("Tap good, iffy or flare on a gut check-in card to log it."),
+  ground: async () => clarify("Tap good, iffy or flare on the card to log it."),
   history: (action) => ` ${action.date} ${action.state}`,
   card: {
     title: (action) => `Logged gut check-in: ${LABEL[action.state]}`,
