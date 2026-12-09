@@ -13,11 +13,8 @@ import { evidenceForItems } from "@/lib/server/log-evidence";
 import { recordFingerprint } from "@/lib/server/log-duplicates";
 import { partialRecipeItems } from "@/lib/server/log-recipe-coverage";
 import { stampLogOccasionsSafely } from "@/lib/server/log-occasion";
-import { stripImageMetadata } from "@/lib/media/strip-metadata";
-import { validateImage } from "@/lib/media/validate";
-import {
-  deleteMedia, draftIdFromPath, fetchOwnedObject, MEDIA_BUCKET, ownedObjectKey,
-} from "@/lib/server/media";
+import { strippedThumbnail } from "@/lib/server/log-thumbnail";
+import { deleteMedia, draftIdFromPath, MEDIA_BUCKET, ownedObjectKey } from "@/lib/server/media";
 import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { logCommitPolicyIssues, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
 import { normalizePreferenceFlags, type PreferenceFlag } from "@/lib/profile/onboarding-state";
@@ -161,26 +158,8 @@ async function linkThumbnail(
   const key = ownedObjectKey(path, userId);
   if (key === null || draftIdFromPath(path) === req.draft_id) return;
   try {
-    // Sol review of audit L4-6: the kept copy outlives the capture, so its EXIF/GPS is stripped
-    // here, on the server, before it is linked — not left to the phone's canvas re-encode. A copy
-    // that is not a thumbnail-sized JPEG/PNG, or that the strip cannot parse, is never linked.
-    const stored = await fetchOwnedObject(admin, userId, path);
-    if (stored.bytes.byteLength > THUMBNAIL_MAX_BYTES) return;
-    const checked = validateImage(stored.bytes, stored.mimeType);
-    if (!checked.ok) {
-      console.error("thumbnail not linked", { entry_id: req.entry_id, reason: checked.reason });
-      return;
-    }
-    const clean = stripImageMetadata(stored.bytes, stored.mimeType as "image/jpeg" | "image/png");
-    // The strip only ever removes bytes, so the same length means nothing was there to remove.
-    if (clean.byteLength !== stored.bytes.byteLength) {
-      const rewritten = await admin.storage.from(MEDIA_BUCKET).upload(key,
-        new Blob([clean.slice()], { type: stored.mimeType }), { contentType: stored.mimeType, upsert: true });
-      if (rewritten.error) {
-        console.error("thumbnail strip failed", { entry_id: req.entry_id, error: rewritten.error });
-        return;
-      }
-    }
+    // Audit L4-6 (Sol review): stripped on the server before it is linked (lib/server/log-thumbnail.ts).
+    if (!await strippedThumbnail(admin, userId, path, key, THUMBNAIL_MAX_BYTES)) return;
     const linked = await admin.from("media_objects").update({ entry_id: req.entry_id })
       .eq("path", path).eq("user_id", userId).eq("kind", "image")
       .is("entry_id", null).is("deleted_at", null).lte("bytes", THUMBNAIL_MAX_BYTES);
