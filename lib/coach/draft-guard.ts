@@ -7,7 +7,7 @@
  * thing the full check would replace:
  *
  * - the account has a rule this module cannot judge from text alone (a confirmed dietary-profile
- *   hard rule, a stated condition, a custom rule, a food on its Avoid list, a banned food
+ *   hard rule, a pregnancy profile, a stated condition, a custom rule, a food on its Avoid list, a banned food
  *   category, an avoided allergen): no draft for the whole turn. An allergen is in this list
  *   because its keywords miss dishes and brands made from it (AI-6, audit 2026-12-08); the Avoid
  *   list in `user_food_prefs` needs a read, so the stream itself waits on that
@@ -24,11 +24,13 @@ import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { catalogFoodNames, catalogNameMatches } from "@/lib/coach/food-names";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { textNames } from "@/lib/policy/allergens";
+import { isPregnant } from "@/lib/policy/pregnancy-tuna";
 
 /** True when no draft may be shown this turn, whatever it says. */
 export function draftsHeldFor(profile: ConstraintProfile): boolean {
   return (profile.profileRules?.items.length ?? 0) > 0
     || (profile.conditions ?? []).some((text) => text.trim() !== "")
+    || isPregnant(profile.conditions, profile.profileIds)
     || (profile.custom_rules?.length ?? 0) > 0
     || profile.avoid_food_ref_ids.length > 0
     || profile.banned_categories.length > 0

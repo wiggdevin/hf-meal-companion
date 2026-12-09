@@ -195,6 +195,8 @@ describe("draft guard", () => {
     // AI-6 (audit 2026-12-08): allergen keywords miss dishes and brands, so an allergen holds too.
     expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_allergens: ["peanut"] })).toBe(true);
     expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_allergens: [" "] })).toBe(false);
+    // Review of #301: a pregnancy profile with no confirmed facets still arms the tuna rule.
+    expect(draftsHeldFor({ ...EMPTY_PROFILE, profileIds: ["pregnancy"] })).toBe(true);
   });
 
   it("finds an avoided allergen by its keywords and a blocked food this turn looked up", () => {

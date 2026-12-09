@@ -104,6 +104,32 @@ describe("hasActiveHardRules: conditions and custom rules (AI-5)", () => {
   });
 });
 
+describe("hasActiveHardRules: pregnancy profile and guidance rules (review of #301)", () => {
+  const PREGNANCY_PROFILE = { ...EMPTY_PROFILE, profileIds: ["pregnancy"] };
+  const GUIDANCE = { ...EMPTY_PROFILE, custom_rules: [
+    { id: "11111111-1111-4111-8111-111111111111", kind: "guidance" as const, text: "smaller dinners" }] };
+
+  it("scans and replaces unverified tuna advice for a pregnancy profile with no other rule", async () => {
+    expect(hasActiveHardRules(PREGNANCY_PROFILE)).toBe(true);
+    const searchFoods = vi.fn(async () => [hit({ name: "Tuna, light, canned", allergenTags: ["fish"],
+      checkedAllergens: ["fish"] })]);
+    const text = "Try canned tuna for lunch today.";
+    const checked = await live(baseInput({ text, profile: PREGNANCY_PROFILE }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(searchFoods).toHaveBeenCalled();
+    expect(checked.replaced).toBeDefined();
+  });
+
+  it("does not treat a guidance rule as a hard rule: a plain thanks survives a catalog failure", async () => {
+    expect(hasActiveHardRules(GUIDANCE)).toBe(false);
+    const searchFoods = vi.fn(async () => { throw new Error("catalog unavailable"); });
+    const checked = await live(baseInput({ text: "Thanks.", profile: GUIDANCE }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(checked.replaced).toBeUndefined();
+    expect(checked.content).toBe("Thanks.");
+  });
+});
+
 describe("reply mentions", () => {
   it("finds every lexicon food however long the reply, longest match first", () => {
     const filler = Array.from({ length: 30 }, (_, i) => `wordnum${i}`).join(" ");

@@ -45,6 +45,7 @@ import { LANES } from "@/lib/ai/lanes";
 import { allergenKey, namedAllergenHints } from "@/lib/policy/allergens";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { DietEvidence } from "@/lib/policy/diet-evidence";
+import { isPregnant } from "@/lib/policy/pregnancy-tuna";
 import type { ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
 import {
   profileMarksFor, resolveProfileEvidence, settleBy, type FacetFood, type ProfileEvidencePorts,
@@ -120,7 +121,10 @@ export function hasActiveHardRules(profile: ConstraintProfile): boolean {
   return profile.avoid_allergens.length > 0 || profile.avoid_food_ref_ids.length > 0
     || profile.banned_categories.length > 0
     || (profile.conditions ?? []).some((text) => text.trim() !== "")
-    || (profile.custom_rules?.length ?? 0) > 0;
+    // A pregnancy profile can be on with no confirmed facet; the pregnancy policy owns that test.
+    || isPregnant(profile.conditions, profile.profileIds)
+    // A guidance rule is a preference, not an exclusion: it does not start the hard-rule scan.
+    || (profile.custom_rules ?? []).some((rule) => rule.kind !== "guidance");
 }
 
 function toEvidenceEntry(hit: FoodHit): Entry {

@@ -4,11 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
+import { buildProfileInstance } from "@/lib/policy/profiles/loader";
+import { profileDefinition } from "@/lib/policy/profiles/catalog";
 
 const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000012",
   text: "what should I have for breakfast" };
 
-function db(profileRow: Record<string, unknown> | null = null) {
+function db(profileRow: Record<string, unknown> | null = null, rows: Record<string, unknown[]> = {}) {
   const api = (table?: string) => {
     const chain: Record<string, unknown> = {};
     Object.assign(chain, {
@@ -17,7 +19,7 @@ function db(profileRow: Record<string, unknown> | null = null) {
       maybeSingle: async () => ({ data: table === "constraint_profiles" ? profileRow : null, error: null }),
       single: async () => ({ data: null, error: null }),
       then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-        Promise.resolve({ data: [], error: null }).then(resolve),
+        Promise.resolve({ data: (table ? rows[table] : undefined) ?? [], error: null }).then(resolve),
       insert: () => chain, update: () => chain,
     });
     return chain;
@@ -136,6 +138,34 @@ describe("a coach turn with a draft sink", () => {
 
   it("shows no draft when the account avoids an allergen, even one the text never names", async () => {
     expect(await heldTurn(["dairy"], async () => false)).toEqual([]);
+  });
+
+  // Review of #301: a pregnancy profile with no confirmed facets arms the tuna rule, so the
+  // draft is held and the reply is scanned.
+  it("holds the draft and scans the reply for a pregnancy profile with no confirmed facets", async () => {
+    const definition = profileDefinition("pregnancy");
+    if (!definition) throw new Error("pregnancy profile missing from the catalog");
+    const instance = buildProfileInstance(definition,
+      { source: "user_stated", confirmedAt: "2026-12-01T00:00:00.000Z" });
+    const profileRow = { profile_id: instance.profileId, source: instance.source,
+      confirmed_at: instance.confirmedAt, rules: instance.rules, options: {}, notes: null };
+    const drafts: string[] = [];
+    const reply = "Try canned tuna for lunch today.";
+    const result = await runTurn(db(null, { user_dietary_profiles: [profileRow] }), db(), "u1", REQ, {
+      classifyIntent: vi.fn().mockResolvedValue(null) as never,
+      verifyReply: vi.fn().mockResolvedValue({ flagged: false, p: null }) as never,
+      generate: streamingModel([{ kind: "final", text: reply }]) as never,
+      ports: ports as never,
+      replyCheck: {
+        searchFoods: async () => [{ foodRefId: "3f1b1a2c-0000-4000-8000-000000000013",
+          name: "Tuna, light, canned", brand: null, kcalPer100g: 116, prefStatus: null,
+          allergenTags: ["fish"], category: null, checkedAllergens: ["fish"] }],
+        profileRules: async () => null, hasAvoidFoods: async () => false,
+      },
+      now: () => 0, newId: () => "id-1", draft: (text) => drafts.push(text),
+    });
+    expect(drafts.filter((text) => text !== "")).toEqual([]);
+    expect(result.messages[1]?.content).not.toBe(reply);
   });
 
   it("changes nothing without a sink", async () => {
