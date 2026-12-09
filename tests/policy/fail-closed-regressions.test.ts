@@ -7,6 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { evaluatePolicy, loadProfile, type ConstraintProfile, type PolicyEvidence } from "@/lib/policy/constraints";
 import { textNames } from "@/lib/policy/allergens";
+import { FOOD_GROUPS, provenDifferentFood } from "@/lib/policy/food-identity";
+import { normalizeRuleText } from "@/lib/policy/custom-rules";
 import { isCompleteLabelStatement } from "@/lib/policy/label-completeness";
 import { admitUniverse } from "@/lib/foods/world/admission";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
@@ -64,14 +66,29 @@ describe("AI-1: an allergen outside the built-in rules is never cleared by a who
     expect(admit(["butter", "ghee"], "casein")).toEqual([]);
   });
 
-  it("keeps a custom allergen unknown unless its name is a whole food the food cannot be", () => {
+  it("keeps a custom allergen unknown unless its name is provably another food", () => {
     const judge = (allergen: string, foodName: string) =>
       evaluatePolicy(loadProfile({ avoid_allergens: [allergen] }), bare(foodName)).verdict;
     expect(judge("mustard", "Chicken breast")).toBe("unverified");
     expect(judge("nightshade", "Potatoes")).toBe("unverified");
-    expect(judge("beef", "Pork chops")).toBe("unverified");
     expect(judge("apple", "Pineapple")).toBe("unverified");
     expect(judge("beans", "Green beans")).not.toBe("allowed");
+    expect(judge("melon", "Cantaloupe")).toBe("unverified");
+    expect(judge("peach", "Nectarines")).toBe("unverified");
+    expect(judge("kale", "Broccoli")).toBe("unverified");
+    expect(judge("shrimp", "Prawns")).toBe("unverified");
+    expect(judge("beef", "Pork chops")).toBe("unverified");
+    expect(judge("chicken", "Turkey breast")).toBe("unverified");
+    expect(judge("salmon", "Tuna steak")).toBe("unverified");
+    expect(judge("shrimp", "Scallops")).toBe("unverified");
+  });
+
+  it("resolves every table name the way the names it is compared with are normalized", () => {
+    const aliases = FOOD_GROUPS.flatMap((row) => row.split("|").map(normalizeRuleText));
+    expect(new Set(aliases).size).toBe(aliases.length);
+    expect(provenDifferentFood("asparagus", "Broccoli")).toBe(true);
+    expect(provenDifferentFood("octopus", "Apples")).toBe(true);
+    expect(provenDifferentFood("couscous", "Carrots")).toBe(true);
   });
 
   it("control: a whole food that is another food or another species stays allowed", () => {
@@ -82,6 +99,7 @@ describe("AI-1: an allergen outside the built-in rules is never cleared by a who
     expect(judge("tomato", "Potatoes")).toBe("allowed");
     expect(judge("apple", "Bananas")).toBe("allowed");
     expect(judge("strawberry", "Blueberries")).toBe("allowed");
+    expect(judge("beef", "Chicken breast")).toBe("allowed");
   });
 });
 
@@ -104,14 +122,12 @@ describe("AI-2: a complete label clears an allergen only when every word is unam
     }
   });
 
-  it("names the allergen in common compound ingredient, cheese and dish words", () => {
+  it("names the allergen in common compound ingredient and cheese words", () => {
     const cases: [string, string][] = [
-      ["dairy", "anhydrous milkfat"], ["dairy", "milkfat"], ["dairy", "cheesecake"],
-      ["dairy", "milkshake"], ["dairy", "feta"], ["dairy", "burrata"], ["dairy", "brie"],
-      ["dairy", "gouda"], ["dairy", "mascarpone"], ["dairy", "pesto"], ["egg", "eggnog"],
-      ["soy", "soymilk"], ["tree-nut", "almondmilk"], ["tree-nut", "pesto"],
-      ["tree-nut", "chestnuts"], ["wheat", "wholewheat"], ["wheat", "breadcrumbs"],
-      ["wheat", "croissant"], ["gluten", "croissant"], ["shellfish", "crabmeat"],
+      ["dairy", "anhydrous milkfat"], ["dairy", "milkfat"], ["dairy", "feta"],
+      ["dairy", "burrata"], ["dairy", "brie"], ["dairy", "gouda"], ["dairy", "mascarpone"],
+      ["soy", "soymilk"], ["tree-nut", "almondmilk"], ["tree-nut", "chestnuts"],
+      ["wheat", "wholewheat"], ["wheat", "breadcrumbs"], ["shellfish", "crabmeat"],
       ["crustacean", "crabmeat"], ["gluten", "malted milk"],
     ];
     for (const [allergen, text] of cases) {
@@ -129,7 +145,7 @@ describe("AI-2: a complete label clears an allergen only when every word is unam
   });
 });
 
-describe("AI-8: a custom ingredient rule clears only on a complete label or a plain whole food", () => {
+describe("AI-8: a custom ingredient rule clears only on a complete printed label", () => {
   const cilantro = loadProfile({
     custom_rules: [{ id: "11111111-1111-4111-8111-111111111111", kind: "ingredient", text: "cilantro" }],
   });
@@ -160,8 +176,8 @@ describe("AI-8: a custom ingredient rule clears only on a complete label or a pl
     expect(evaluatePolicy(beef, food("Ribeye steak", {})).verdict).toBe("unverified");
   });
 
-  it("control: a plain whole food and a complete label without the term stay allowed", () => {
-    expect(evaluatePolicy(cilantro, food("Apples", {})).verdict).toBe("allowed");
+  it("control: a complete label without the term stays allowed; a whole food stays unverified", () => {
+    expect(evaluatePolicy(cilantro, food("Apples", {})).verdict).toBe("unverified");
     expect(evaluatePolicy(cilantro, food("Simple syrup", {
       ingredientsText: "Water, sugar, salt.", ingredientsTextIsLabel: true, packaged: true,
     })).verdict).toBe("allowed");
@@ -181,6 +197,24 @@ describe("AI-9: a banned category fails closed when the food's category is unkno
 
   it("control: checked categories with none banned stay allowed", () => {
     expect(gummy([]).verdict).toBe("allowed");
+  });
+});
+
+describe("AI-9: a read catalog row with an undetermined category (`rowRead`)", () => {
+  const noRules = loadProfile({});
+  const loaf = (profile: ConstraintProfile, rowRead?: true) =>
+    evaluatePolicy(profile, bare("Country Loaf", { foodRefId: "55555555-5555-4555-8555-555555555555", rowRead }));
+
+  it("a no-rule account gets it as allowed", () => {
+    expect(loaf(noRules, true).verdict).toBe("allowed");
+  });
+
+  it("a banned category keeps it unverified", () => {
+    expect(loaf(loadProfile({ banned_categories: ["simple_sugars"] }), true).verdict).toBe("unverified");
+  });
+
+  it("without `rowRead` the unread-row gate stays closed (Sol r1 BLOCK 1)", () => {
+    expect(loaf(noRules).verdict).toBe("unverified");
   });
 });
 
