@@ -4,6 +4,7 @@
  * flare card. Neither logs anything: only the person's tap on the card does
  * (tests/coach/gut-checkin-card.test.tsx).
  */
+import { GUT_CARD_ABSENT } from "@/lib/coach/actions/log-gut";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 
@@ -111,6 +112,7 @@ describe("F-031 block slot", () => {
     if (content.includes("Tap good, iffy or flare on the card")) {
       expect(blocks).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "gut_checkin" })]));
     }
+    if (!blocks.some((block) => block.kind === "gut_checkin")) expect(content).toContain(GUT_CARD_ABSENT);
     expect(result.actions).toEqual([]);
   });
 
