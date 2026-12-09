@@ -346,6 +346,10 @@
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
   },
+  "lib/server/log-thumbnail.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/lib/server/log"
+  },
   "lib/server/log.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/lib/server/log"
