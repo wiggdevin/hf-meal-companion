@@ -53,7 +53,10 @@ async function offline(h: AccountHandle, gtin14: string): Promise<ScanOutcome> {
     addPendingScan(gtin14); // the bound account is still the one that scanned
     return { kind: "offline" };
   } catch (e) {
-    if (e instanceof AccountChanged) return { kind: "gone" };
-    throw e;
+    if (e instanceof AccountChanged || !isCurrent(h)) return { kind: "gone" };
+    // The phone's cache could not be read (private mode, quota, a corrupt store): this is still an
+    // offline scan, queued for retry, never a rejection that leaves the sheet looking it up.
+    addPendingScan(gtin14);
+    return { kind: "offline" };
   }
 }

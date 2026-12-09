@@ -355,6 +355,8 @@ const MODULES = [
   "tests/cards/sheets.test.tsx",
   "tests/expenditure/weight-trend-series.test.ts",
   "tests/cards/scan-sheet.test.tsx",
+  "tests/cards/scan-sheet-errors.test.tsx",
+  "tests/cards/scan-sheet-harness.ts",
   "tests/expenditure/proposal-card-copy.test.tsx",
   "components/BodyDashboard.tsx",
   "components/WeightTrend.tsx",
