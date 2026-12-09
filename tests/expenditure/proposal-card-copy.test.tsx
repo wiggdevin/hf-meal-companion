@@ -21,6 +21,7 @@ vi.mock("@/lib/estimator-client", async (importOriginal) => ({
 }));
 
 const { default: ProposalCard, deltaSentence } = await import("@/components/ProposalCard");
+const { ProposalRefusedError } = await import("@/lib/estimator-client");
 
 const proposed = (over: Partial<ProposedTargets> = {}): ProposedTargets => ({
   kcalTrain: 2250, kcalRest: 1800, proteinG: 135, fatG: 85, carbG: 210,
@@ -101,17 +102,33 @@ describe("ProposalCard's states", () => {
   it("says a stale proposal changed and drops the card", async () => {
     vi.useFakeTimers();
     const onDecided = vi.fn();
-    decideProposalOnline.mockRejectedValue(new Error("decide failed: 409"));
+    const sentence = "Your targets changed after this suggestion was made. A new one will follow.";
+    decideProposalOnline.mockRejectedValue(new ProposalRefusedError(409, "stale_proposal", sentence));
     card({ onDecided });
     fireEvent.click(screen.getByRole("button", { name: "Use these" }));
     await act(async () => {});
-    expect(screen.getByRole("alert").textContent)
-      .toContain("This proposal changed — reload to see the latest.");
+    expect(screen.getByRole("alert").textContent).toContain(sentence);
     expect((screen.getByRole("button", { name: "Use these" }) as HTMLButtonElement).disabled)
       .toBe(true);
     expect(onDecided).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(COMMIT_FEEDBACK_MS); });
     expect(onDecided).toHaveBeenCalledWith("reject");
+  });
+
+  // Sol review of PR #296: a 409 rate_not_eligible leaves the proposal pending, so the card stays.
+  it("keeps the card when the approval is refused but the proposal stays pending", async () => {
+    vi.useFakeTimers();
+    const onDecided = vi.fn();
+    const sentence = "Your health answers changed. A new suggestion will follow at maintenance.";
+    decideProposalOnline.mockRejectedValue(new ProposalRefusedError(409, "rate_not_eligible", sentence));
+    card({ onDecided });
+    fireEvent.click(screen.getByRole("button", { name: "Use these" }));
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain(sentence);
+    expect((screen.getByRole("button", { name: "Use these" }) as HTMLButtonElement).disabled)
+      .toBe(false);
+    await act(async () => { vi.advanceTimersByTime(COMMIT_FEEDBACK_MS); });
+    expect(onDecided).not.toHaveBeenCalled();
   });
 
   it("confirms an accepted proposal only after the decision reaches the server", async () => {

@@ -44,10 +44,16 @@ describe("proposalGone", () => {
   it("drops the card for a stale proposal and for one already decided", () => {
     expect(proposalGone(stale)).toBe(true);
     expect(decideErrorMessage(stale)).toBe(stale.message);
-    expect(proposalGone(new Error("decide failed: 409"))).toBe(true);
+    expect(proposalGone(new ProposalRefusedError(409, "conflict", "This proposal was already decided.")))
+      .toBe(true);
   });
 
   it("keeps the card for a refusal the user can fix, or a failure worth retrying", () => {
+    // A 409 rate_not_eligible refuses the approval but leaves the proposal pending.
+    expect(proposalGone(new ProposalRefusedError(409, "rate_not_eligible",
+      "Your health answers changed. A new suggestion will follow at maintenance."))).toBe(false);
+    // A 409 that names no code proves nothing about the proposal's state.
+    expect(proposalGone(new Error("decide failed: 409"))).toBe(false);
     expect(proposalGone(new ProposalRefusedError(409, "profile_required", "Finish your profile first.")))
       .toBe(false);
     expect(proposalGone(new ProposalRefusedError(422, "below_floor", "Below your minimum."))).toBe(false);

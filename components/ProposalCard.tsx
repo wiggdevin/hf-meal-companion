@@ -35,10 +35,11 @@ export function decideErrorMessage(err: unknown): string {
 }
 
 /** The server no longer has this proposal pending (decided elsewhere, or stale because a newer
- *  revision replaced its base): the card goes away. A 409 `profile_required` keeps it. */
+ *  revision replaced its base): the card goes away. Any other refusal (a 409 `rate_not_eligible`,
+ *  `profile_required`) leaves the proposal pending, so the card stays. */
 export function proposalGone(err: unknown): boolean {
-  if (err instanceof ProposalRefusedError) return err.code === "stale_proposal";
-  return err instanceof Error && /\b409\b/.test(err.message);
+  return err instanceof ProposalRefusedError
+    && (err.code === "stale_proposal" || err.code === "conflict");
 }
 
 export function deltaSentence(proposed: ProposedTargets): string {

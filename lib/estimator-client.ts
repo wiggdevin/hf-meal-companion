@@ -100,8 +100,8 @@ export class ProposalRefusedError extends Error {
   }
 }
 
-const REFUSAL_CODES: readonly string[] =
-  ["below_floor", "kcal_mismatch", "invalid_macros", "profile_required", "stale_proposal"];
+const REFUSAL_CODES: readonly string[] = ["below_floor", "kcal_mismatch", "invalid_macros",
+  "profile_required", "stale_proposal", "conflict", "rate_not_eligible"];
 
 /** `decide failed: N`, except a refusal the server explained: that keeps its own sentence. */
 async function decideRefusal(h: AccountHandle, res: Response): Promise<Error> {
@@ -129,7 +129,7 @@ export async function decideProposalOnline(
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ decision, expectedStatus: "pending" }),
   }, { fetchImpl: fetchFn });
-  // A 409: the proposal is decided or stale on the server, so the cached card must not return.
+  // A 409: the server's proposal state moved on, so refetch rather than trust the cached card.
   if (res.status === 409) removeAccountItem(h, PROPOSALS_CACHE_NAME);
   if (!res.ok) throw await decideRefusal(h, res);
   removeAccountItem(h, PROPOSALS_CACHE_NAME);
