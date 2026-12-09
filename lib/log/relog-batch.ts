@@ -311,6 +311,19 @@ export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promis
 }
 
 /**
+ * A listed batch whose logged entries were deleted by hand since: their durable ids are tombstones
+ * on the server now, so a tap must not resume that batch and call it logged. Spends each gone
+ * entry's generation, so the next plan derives new ids. True when any entry was gone.
+ */
+export function spendGoneReceipts(b: RelogBatch): boolean {
+  const gone = b.receipts.filter((r) => r.state === "done" && !r.undone && !findCard(r.entryId, r.date));
+  if (b.durableKey) {
+    for (const r of gone) spendRelogGeneration(b.account, b.durableKey, r.sourceId, r.generation ?? 0);
+  }
+  return gone.length > 0;
+}
+
+/**
  * An Undo reported as done that the server refused later (another device edited the entry): the
  * entry is back, so its receipt gets its Undo back and the batch says why. Null: not this batch's.
  */

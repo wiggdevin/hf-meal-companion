@@ -10,7 +10,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { planRelog, runRelog, undoRefused, undoRelog, type RelogBatch, type RelogDeps } from "@/lib/log/relog-batch";
+import {
+  planRelog, runRelog, spendGoneReceipts, undoRefused, undoRelog, type RelogBatch, type RelogDeps,
+} from "@/lib/log/relog-batch";
 import { RELOG_UNDO_REFUSED } from "@/lib/log/restore-entry";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
@@ -60,8 +62,17 @@ export function useRelogBatches(onChange: () => void, deps: RelogDeps = {}) {
     const key = `${currentAccountOrNull()?.userId ?? "none"}:${opts.durableKey ?? "relog"}`;
     if (!claim(key)) return null;
     try {
-      const planned = await planRelog(entries, opts);
-      const listed = listRef.current.find((b) => b.opId === planned.opId);
+      let planned = await planRelog(entries, opts);
+      let listed = listRef.current.find((b) => b.opId === planned.opId);
+      // Its entries were deleted by hand since: that batch's ids are spent. Drop it, and its Undo,
+      // and plan the tap anew under new ids.
+      if (listed && spendGoneReceipts(listed)) {
+        const stale = listed.opId;
+        listRef.current = listRef.current.filter((b) => b.opId !== stale);
+        setBatches((list) => list.filter((b) => b.opId !== stale));
+        planned = await planRelog(entries, opts);
+        listed = listRef.current.find((b) => b.opId === planned.opId);
+      }
       // The same batch again: resume it, under its own proof, and never replace its receipts.
       const done = await runRelog(listed ?? planned, depsRef.current);
       put(done);
