@@ -72,6 +72,27 @@ describe("hasActiveHardRules: conditions and custom rules (AI-5)", () => {
     expect(checked.content).not.toBe(text);
   });
 
+  it("replaces advice naming an excluded ingredient even when the catalog checks every food", async () => {
+    const searchFoods = vi.fn(async (_userId: string, query: string) => /cilantro/i.test(query)
+      ? [allowedHit("Cilantro, fresh", { prefStatus: null, checkedAllergens: [] })]
+      : [allowedHit("Chicken breast, grilled", { foodRefId: REF(2), prefStatus: null, checkedAllergens: [] })]);
+    const text = "Try grilled chicken with fresh cilantro.";
+    const checked = await live(baseInput({ text, profile: CILANTRO }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(checked.replaced).toBeDefined();
+    expect(checked.content).toContain("matches your rule");
+  });
+
+  it("leaves a clean reply alone for a custom-rule account", async () => {
+    const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
+      checkedAllergens: [] })]);
+    const text = "Try rolled oats for breakfast.";
+    const checked = await live(baseInput({ text, profile: CILANTRO }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(checked.replaced).toBeUndefined();
+    expect(checked.content).toBe(text);
+  });
+
   it("leaves a clean reply alone for a condition-only account", async () => {
     const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
       checkedAllergens: [] })]);
