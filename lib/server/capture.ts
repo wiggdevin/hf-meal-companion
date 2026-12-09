@@ -26,6 +26,7 @@ import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/gr
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
 import type { DraftItem, ProposeRequest, ProposeResponse } from "@/lib/capture/types";
+import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
@@ -47,6 +48,9 @@ import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib
 import { fetchAllRows } from "@/lib/server/paged-read";
 
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+/** Mirrors lib/server/plan-inspire.ts MAX_INSPIRE_PHOTO_BYTES: the phone's resize (1600 px, JPEG
+ *  q 0.8) stays far below it, and it bounds what reaches the metadata strip. */
+export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 
 export class DuplicateRequest extends HttpError {
   constructor(public aiCallId: string) {
@@ -103,7 +107,19 @@ async function loadMedia(
     ? validateAudio(object.bytes, object.mimeType)
     : validateImage(object.bytes, object.mimeType);
   if (!result.ok) throw new HttpError(415, "unsupported_media", result.reason);
-  return { bytes: object.bytes, mimeType: object.mimeType };
+  if (req.method === "voice") return { bytes: object.bytes, mimeType: object.mimeType };
+  if (object.bytes.byteLength > MAX_CAPTURE_PHOTO_BYTES) {
+    throw new HttpError(413, "too_large", "That photo is too large. Try taking it again.");
+  }
+  // Audit L4-6: the same server-side EXIF/GPS strip plan and pantry photos get, before the model
+  // payload and the duplicate hash. validateImage above proved the bytes are this JPEG or PNG.
+  try {
+    const kind = object.mimeType as "image/jpeg" | "image/png";
+    return { bytes: stripImageMetadata(object.bytes, kind), mimeType: object.mimeType };
+  } catch (e) {
+    if (!(e instanceof UnparseableImage)) throw e;
+    throw new HttpError(415, "unsupported_media", "The photo could not be read.");
+  }
 }
 
 async function portionsFor(

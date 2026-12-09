@@ -42,7 +42,7 @@ export function syntheticJpeg(extraMarkers: number[] = []): Uint8Array {
  * A synthetic JPEG whose entropy-coded scan carries the two things a real phone/canvas encoder
  * can legally put in scan data: a byte-stuffed literal 0xFF (0xFF 0x00) and a restart marker
  * (0xFFD0, which — unlike every marker before SOS — carries no length field). Proves the
- * stripper's byte-stuffing/restart handling in `copyScanToEoi` doesn't mistake either for the
+ * stripper's byte-stuffing/restart handling in `copyScan` doesn't mistake either for the
  * real EOI or for metadata, and doesn't let either corrupt the scan it copies.
  */
 export function syntheticJpegWithStuffedScan(): Uint8Array {
@@ -54,6 +54,22 @@ export function syntheticJpegWithStuffedScan(): Uint8Array {
   // byte, then the real EOI.
   const scan = [0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xd9];
   return new Uint8Array([0xff, 0xd8, ...dqt, ...sof0, ...dht, ...sos, ...scan]);
+}
+
+/**
+ * A minimal progressive (SOF2) JPEG with two scans, a DHT between them, and an APP1/EXIF block
+ * after SOI: the shape a progressive encoder writes (ITU-T T.81 G.1).
+ */
+export function syntheticProgressiveJpegWithExif(): Uint8Array {
+  const exif = segment(0xe1, [0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+    ...[..."GPS_LAT_LONG"].map((c) => c.charCodeAt(0))]);
+  const dqt = segment(0xdb, [0x00, ...Array(64).fill(1)]);
+  const sof2 = segment(0xc2, [0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00]);
+  const dht = segment(0xc4, [0x00, 0x01, 0x01, ...Array(13).fill(0), 0x00]);
+  const sos1 = segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x00, 0x01]);
+  const sos2 = segment(0xda, [0x01, 0x01, 0x00, 0x01, 0x3f, 0x10]);
+  return new Uint8Array([0xff, 0xd8, ...exif, ...dqt, ...sof2, ...dht, ...sos1, 0x12, 0x34,
+    ...dht, ...sos2, 0x56, 0xff, 0x00, 0x78, 0xff, 0xd9]);
 }
 
 /** A synthetic JPEG whose APP1 segment carries a fake EXIF/GPS-flavoured block — never a real

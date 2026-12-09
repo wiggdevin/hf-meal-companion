@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
-import { syntheticJpeg, syntheticJpegWithExif, syntheticJpegWithStuffedScan, syntheticPng,
+import { syntheticJpeg, syntheticJpegWithExif, syntheticProgressiveJpegWithExif, syntheticJpegWithStuffedScan, syntheticPng,
   syntheticPngWithEmptyIdat, syntheticPngWithIccProfile, syntheticPngWithMetadata,
   syntheticPngWithNoImageData, syntheticPngWithTrailingMetadataAfterIdat,
   syntheticPngWithZeroDimensions }
@@ -46,7 +46,7 @@ describe("stripImageMetadata (JPEG)", () => {
 
   it("round-trips a scan with a byte-stuffed 0xFF and a restart marker, byte for byte", () => {
     const plain = syntheticJpegWithStuffedScan();
-    // Neither the stuffed FF 00 nor the RST0 marker is the real EOI, and copyScanToEoi must not
+    // Neither the stuffed FF 00 nor the RST0 marker is the real EOI, and copyScan must not
     // mistake either for one or drop/alter a byte while walking past them.
     expect([...stripImageMetadata(plain, "image/jpeg")]).toEqual([...plain]);
   });
@@ -58,6 +58,19 @@ describe("stripImageMetadata (JPEG)", () => {
     const stripped = stripImageMetadata(withFill, "image/jpeg");
     expect(stripped[stripped.length - 2]).toBe(0xff);
     expect(stripped[stripped.length - 1]).toBe(0xd9);
+  });
+});
+
+describe("stripImageMetadata (progressive JPEG)", () => {
+  it("drops the APP1/EXIF block and keeps every scan and the tables between them", () => {
+    const input = syntheticProgressiveJpegWithExif();
+    const stripped = stripImageMetadata(input, "image/jpeg");
+    const text = Buffer.from(stripped).toString("latin1");
+    expect(text).not.toContain("Exif");
+    expect(text).not.toContain("GPS_LAT_LONG");
+    // Everything after the APP1 segment is kept byte for byte: both SOS, the second DHT, EOI.
+    const app1Length = 2 + ((input[4] << 8) | input[5]);
+    expect([...stripped]).toEqual([0xff, 0xd8, ...input.slice(2 + app1Length)]);
   });
 });
 

@@ -15,6 +15,7 @@ import { PROMPTS } from "@/lib/ai/prompts";
 import { NUTRIENT_CODES } from "@/lib/nutrients/codes";
 import { HttpError } from "@/lib/server/auth";
 import { proposeDraft } from "@/lib/server/capture";
+import { syntheticPng } from "@/tests/helpers/synthetic-images";
 
 vi.mock("@/lib/ai/lanes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/lanes")>();
@@ -326,9 +327,9 @@ describe("an unreadable label is not a draft to the duplicate probe", () => {
   const UNREADABLE = JSON.stringify({ labelReadable: false, name: "none", servingGrams: 0, per100g: NULLS });
   const LABEL_REQ = { method: "label" as const, localDate: "2026-10-03", tz: "America/New_York",
     mediaPath: "media/u1/66666666-6666-4666-8666-666666666666.png" };
+  // A complete PNG (IHDR, IDAT, IEND) so the capture metadata strip (audit L4-6) can parse it.
   const png = () => {
-    const b = new Uint8Array(24);
-    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 0);
+    const b = syntheticPng();
     new DataView(b.buffer).setUint32(16, 64);
     new DataView(b.buffer).setUint32(20, 64);
     return b;
@@ -502,7 +503,12 @@ function wavBytes(seconds = 2): Uint8Array {
   };
   ascii(0, "RIFF"); ascii(8, "WAVE"); ascii(12, "fmt ");
   view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);                    // PCM
+  view.setUint16(22, 1, true);                    // mono
+  view.setUint32(24, byteRate / 2, true);         // 8 kHz, 16-bit
   view.setUint32(28, byteRate, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
   ascii(36, "data");
   view.setUint32(40, Math.round(seconds * byteRate), true);
   return bytes;

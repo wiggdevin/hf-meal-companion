@@ -6,9 +6,11 @@
  * The phone already re-encodes through `resizeImage` (lib/media/resize.ts — a canvas round trip
  * that carries no metadata forward), but the server never trusted that alone: this strips again,
  * from the raw bytes, and refuses anything it cannot confidently parse rather than guess. The
- * input is always a single-scan, canvas-produced JPEG or a simple PNG (W12's upload path forces
- * `resizeImage` first) — this does not attempt to parse progressive/multi-scan JPEGs or PNGs with
- * unusual chunk ordering; either refuses as unparseable rather than risk leaving a block in.
+ * input is usually a single-scan, canvas-produced JPEG or a simple PNG (W12's upload path forces
+ * `resizeImage` first). A progressive (multi-scan) JPEG is walked scan by scan: the marker
+ * segments between scans (DHT, DQT, DRI, SOS) go back through the same keep/drop walk, so an APPn
+ * or COM block there is dropped too. Anything else it cannot parse is refused rather than risk
+ * leaving a block in.
  */
 
 export class UnparseableImage extends Error {}
@@ -19,13 +21,15 @@ function u32(bytes: Uint8Array, at: number): number {
 }
 
 /**
- * Copies the entropy-coded scan data that follows SOS, up to and including the first real EOI
- * (0xFFD9), honouring byte-stuffing (0xFF 0x00 = a literal 0xFF in the data) and restart markers
- * (0xFFD0-0xFFD7, which carry no length field and no metadata). Anything after that EOI — for
- * example zero padding a caller added to reach a fixed buffer size — is trailing junk, not image
- * data, and is dropped rather than inspected: dropping it can never leave a metadata block in.
+ * Copies the entropy-coded scan data that follows SOS, honouring byte-stuffing (0xFF 0x00 = a
+ * literal 0xFF in the data) and restart markers (0xFFD0-0xFFD7, which carry no length field and no
+ * metadata). Returns -1 after copying the first real EOI (0xFFD9): anything after it — for example
+ * zero padding a caller added to reach a fixed buffer size — is trailing junk, not image data, and
+ * is dropped rather than inspected, which can never leave a metadata block in. Any other marker
+ * ends this scan (a progressive JPEG's next tables or SOS): its index is returned, uncopied, for
+ * the segment walk to judge.
  */
-function copyScanToEoi(bytes: Uint8Array, start: number, out: number[]): void {
+function copyScan(bytes: Uint8Array, start: number, out: number[]): number {
   let k = start;
   while (k + 1 < bytes.length) {
     if (bytes[k] !== 0xff) { out.push(bytes[k]); k += 1; continue; }
@@ -33,9 +37,9 @@ function copyScanToEoi(bytes: Uint8Array, start: number, out: number[]): void {
     // The standard (ITU-T T.81 B.1.1.5) allows any number of 0xFF fill bytes before a marker
     // code; drop the stray fill byte and re-examine the next pair rather than refuse it.
     if (next === 0xff) { k += 1; continue; }
-    if (next === 0xd9) { out.push(0xff, 0xd9); return; } // EOI
+    if (next === 0xd9) { out.push(0xff, 0xd9); return -1; } // EOI
     if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) { out.push(bytes[k], next); k += 2; continue; }
-    throw new UnparseableImage("malformed JPEG: unexpected marker inside scan data");
+    return k;
   }
   throw new UnparseableImage("malformed JPEG: no EOI after scan data");
 }
@@ -43,9 +47,8 @@ function copyScanToEoi(bytes: Uint8Array, start: number, out: number[]): void {
 /**
  * Drops every APPn (0xFFE0-0xFFEF, which carries EXIF/APP1 and XMP) and COM (0xFFFE) marker
  * segment before the first scan (SOS, 0xFFDA); keeps every other marker (SOI, DQT, SOF, DHT, …)
- * byte for byte. From SOS onward, only the real scan data up to the first EOI is kept
- * (`copyScanToEoi`) — this does not attempt multi-scan (progressive) JPEGs; see the module
- * comment on why that is an explicit non-goal here.
+ * byte for byte. After each SOS, only the real scan data is kept (`copyScan`); a progressive
+ * JPEG's next marker after a scan comes back through this same walk, and the first EOI ends it.
  */
 function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
@@ -71,7 +74,12 @@ function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
     }
     const isMetadata = (marker >= 0xe0 && marker <= 0xef) || marker === 0xfe; // APPn or COM
     if (!isMetadata) for (let k = i; k < i + 2 + length; k++) out.push(bytes[k]);
-    if (marker === 0xda) { copyScanToEoi(bytes, i + 2 + length, out); return Uint8Array.from(out); }
+    if (marker === 0xda) {
+      const next = copyScan(bytes, i + 2 + length, out);
+      if (next < 0) return Uint8Array.from(out);
+      i = next;
+      continue;
+    }
     i += 2 + length;
   }
   throw new UnparseableImage("malformed JPEG: no scan (SOS) found");

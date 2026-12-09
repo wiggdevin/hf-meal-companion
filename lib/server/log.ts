@@ -13,6 +13,7 @@ import { evidenceForItems } from "@/lib/server/log-evidence";
 import { recordFingerprint } from "@/lib/server/log-duplicates";
 import { partialRecipeItems } from "@/lib/server/log-recipe-coverage";
 import { stampLogOccasionsSafely } from "@/lib/server/log-occasion";
+import { strippedThumbnail } from "@/lib/server/log-thumbnail";
 import { deleteMedia, draftIdFromPath, MEDIA_BUCKET, ownedObjectKey } from "@/lib/server/media";
 import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { logCommitPolicyIssues, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
@@ -154,8 +155,11 @@ async function linkThumbnail(
   admin: SupabaseClient, userId: string, req: LogCommitRequest, path: unknown,
 ): Promise<void> {
   if (req.method !== "photo" || typeof path !== "string" || path.length > 200) return;
-  if (ownedObjectKey(path, userId) === null || draftIdFromPath(path) === req.draft_id) return;
+  const key = ownedObjectKey(path, userId);
+  if (key === null || draftIdFromPath(path) === req.draft_id) return;
   try {
+    // Audit L4-6 (Sol review): stripped on the server before it is linked (lib/server/log-thumbnail.ts).
+    if (!await strippedThumbnail(admin, userId, path, key, THUMBNAIL_MAX_BYTES)) return;
     const linked = await admin.from("media_objects").update({ entry_id: req.entry_id })
       .eq("path", path).eq("user_id", userId).eq("kind", "image")
       .is("entry_id", null).is("deleted_at", null).lte("bytes", THUMBNAIL_MAX_BYTES);
