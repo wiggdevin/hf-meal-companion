@@ -262,7 +262,7 @@ describe("POST /api/jobs/weekly-proposal", () => {
   const call = (secret = "s3cret") => weeklyProposalPOST(request("POST", secret));
 
   beforeEach(() => {
-    activeProfile.mockReset().mockResolvedValue({ kcal_train: 2200, kcal_rest: 2000 });
+    activeProfile.mockReset().mockResolvedValue({ id: "rev-1", kcal_train: 2200, kcal_rest: 2000 });
     readTargetEligibility.mockReset().mockResolvedValue({ holds: [], minor: false });
     buildProposal.mockReset().mockReturnValue({
       kind: "proposal",
@@ -333,6 +333,8 @@ describe("POST /api/jobs/weekly-proposal", () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("write_target_proposal", expect.objectContaining({
       p_user_id: "u1", p_based_on_estimate_id: "est-1",
+      // 20270110100000: the revision the proposal was built on, so a later one makes it stale.
+      p_base_target_profile_id: "rev-1",
     }));
     // Exactly one RPC call per user per run: the single transactional write_target_proposal is
     // what "reject happens before insert" now means at the route layer — there is no separate

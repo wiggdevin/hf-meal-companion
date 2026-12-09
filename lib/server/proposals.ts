@@ -67,8 +67,8 @@ async function readOne(
  * lib/server/target-recompute.ts `recomputeAfterHoldChange`). A proposal built before the hold
  * could carry a deficit, and since W006 an approval is dated on the account's today, so it would
  * replace the hold's revision (audit 2026-12-08 L5-1, A129 reopened). The hold's new revision
- * rejects the pending proposal, and `approve_target_proposal` refuses any proposal older than the
- * newest revision (migration 20270110100000); the next weekly proposal is built at a 0 pace.
+ * rejects the pending proposal, and `approve_target_proposal` refuses any proposal whose base is
+ * no longer the revision in force (migration 20270110100000); the next weekly proposal is built at a 0 pace.
  */
 async function assertApprovalEligible(client: SupabaseClient, userId: string): Promise<void> {
   const day = await accountDay(client, userId, { purpose: "approve proposal" });

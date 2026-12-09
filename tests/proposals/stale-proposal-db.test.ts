@@ -1,15 +1,16 @@
 // tests/proposals/stale-proposal-db.test.ts — [needs branch]
 // Audit 2026-12-08 L5-1 / L5-2: a pending proposal is built on the revision in force when the weekly
 // job ran. A later revision (a pace hold's 0-pace recompute, a manual edit) makes it stale, and
-// approving it replaced the newer numbers (W006 dates an approval on the account's today). A new
-// non-proposal revision now rejects the pending proposal, and the approval refuses a proposal
-// older than the newest revision (backstop, migration 20270110100000).
+// approving it replaced the newer numbers (W006 dates an approval on the account's today). The
+// proposal now records its base revision; the approval refuses it unless that base is still the
+// revision in force, the weekly job's insert refuses a base already replaced, and a new revision
+// (other than the approval's own) rejects the pending proposal (migration 20270110100000).
 import "@/tests/tenancy/local-only";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, anonClient, HAS_BRANCH } from "@/tests/helpers/supabase";
 import { recomputeDerivedTarget } from "@/lib/server/target-recompute";
-import { activeProfile, authorTargets } from "@/lib/server/targets";
+import { activeProfile, authorTargets, restoreTargetRevision } from "@/lib/server/targets";
 import { decideProposal } from "@/lib/server/proposals";
 import { accountDay } from "@/lib/server/account-day";
 
@@ -54,10 +55,12 @@ run("stale target proposals (L5-1, L5-2)", () => {
     return { userId, client, today, base };
   }
 
-  async function insertProposal(userId: string, proposed: object, createdAt?: string) {
+  /** A pending proposal built on revision `baseId` (null: a row from before the base existed). */
+  async function insertProposal(userId: string, proposed: object, baseId: string | null,
+      weekStart = "2026-11-30") {
     const { data, error } = await admin.from("target_proposals").insert({
-      user_id: userId, week_start: "2026-11-30", status: "pending", proposed,
-      ...(createdAt ? { created_at: createdAt } : {}),
+      user_id: userId, week_start: weekStart, status: "pending", proposed,
+      base_target_profile_id: baseId,
     }).select("id").single();
     expect(error).toBeNull();
     return (data as { id: string }).id;
@@ -66,6 +69,12 @@ run("stale target proposals (L5-1, L5-2)", () => {
   async function statusOf(id: string) {
     const { data } = await admin.from("target_proposals").select("status").eq("id", id).single();
     return (data as { status: string }).status;
+  }
+
+  function nextDay(date: string) {
+    const d = new Date(`${date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
   }
 
   async function proposalRevisions(userId: string) {
@@ -83,7 +92,7 @@ run("stale target proposals (L5-1, L5-2)", () => {
     const { userId, client, today, base } = await account("hold",
       { goal: "lose_fat", goal_rate_bp_week: -75 });
     expect(Number(base.goal_rate_bp_week)).toBeLessThan(0);
-    const proposalId = await insertProposal(userId, proposalOn(base, -140));
+    const proposalId = await insertProposal(userId, proposalOn(base, -140), base.id as string);
 
     const cp = await admin.from("constraint_profiles").upsert({ user_id: userId, conditions: ["Pregnant"] });
     expect(cp.error).toBeNull();
@@ -103,7 +112,7 @@ run("stale target proposals (L5-1, L5-2)", () => {
 
   it("a manual edit rejects a pending proposal, and approving it keeps the edit", async () => {
     const { userId, client, today, base } = await account("edit", { goal: "maintain", goal_rate_bp_week: 0 });
-    const proposalId = await insertProposal(userId, proposalOn(base, 150));
+    const proposalId = await insertProposal(userId, proposalOn(base, 150), base.id as string);
 
     const proteinG = Number(base.protein_g) + 40;
     const fatG = Number(base.fat_g);
@@ -125,12 +134,44 @@ run("stale target proposals (L5-1, L5-2)", () => {
     expect(Number(after.pin_protein_g)).toBe(Number(mine.pin_protein_g));
   });
 
-  it("the approval refuses a proposal older than the newest revision (backstop) and rejects it", async () => {
-    const { userId, client, today, base } = await account("backstop", { goal: "maintain", goal_rate_bp_week: 0 });
-    // A row the trigger never saw: created before the revision now in force, still pending (a
-    // proposal left over from before this fix, or one the weekly job wrote from a stale read).
-    const proposalId = await insertProposal(userId, proposalOn(base, 150),
-      new Date(Date.now() - 3_600_000).toISOString());
+  // Sol review of PR #296 (finding 2): a revision scheduled before the proposal was built comes into
+  // force on a later day. No row is inserted then, so only the approval's base check can see it. The
+  // day arriving is simulated by moving the scheduled revision's date to today.
+  it("refuses a proposal once a revision scheduled earlier comes into force", async () => {
+    const { userId, client, today, base } = await account("scheduled", { goal: "maintain", goal_rate_bp_week: 0 });
+    const tomorrow = nextDay(today);
+    const proteinG = Number(base.protein_g);
+    const fatG = Number(base.fat_g);
+    const kcalTrain = base.kcal_train - 200;
+    await authorTargets(client, userId, { mode: "grams", effectiveFrom: tomorrow, kcalTrain,
+      kcalRest: base.kcal_rest - 200,
+      grams: { proteinG, fatG, carbG: Math.round((kcalTrain - 4 * proteinG - 9 * fatG) / 4) } });
+    const scheduled = (await activeProfile(client, userId, tomorrow))!;
+    expect(scheduled.id).not.toBe(base.id);
+    expect((await activeProfile(client, userId, today))!.id).toBe(base.id);
+
+    // The weekly job builds on today's revision, after the scheduled one was written.
+    const proposalId = await insertProposal(userId, proposalOn(base, 150), base.id as string);
+    expect(await statusOf(proposalId)).toBe("pending");
+
+    const moved = await admin.from("target_profiles").update({ effective_from: today })
+      .eq("id", scheduled.id);
+    expect(moved.error).toBeNull();
+    expect((await activeProfile(client, userId, today))!.id).toBe(scheduled.id);
+    expect(await statusOf(proposalId)).toBe("pending");
+
+    await expect(decideProposal(client, userId, proposalId,
+      { decision: "approve", expectedStatus: "pending" }))
+      .rejects.toMatchObject({ status: 409, code: "stale_proposal" });
+    expect(await statusOf(proposalId)).toBe("rejected");
+    expect((await activeProfile(client, userId, today))!.id).toBe(scheduled.id);
+    expect(await proposalRevisions(userId)).toHaveLength(0);
+  });
+
+  // Finding 1: a pending row with no base (written before this migration) is refused, never approved.
+  it("refuses a proposal with no base revision", async () => {
+    const { userId, client, today, base } = await account("nobase", { goal: "maintain", goal_rate_bp_week: 0 });
+    const proposalId = await insertProposal(userId, proposalOn(base, 150), null);
 
     await expect(decideProposal(client, userId, proposalId,
       { decision: "approve", expectedStatus: "pending" }))
@@ -140,9 +181,69 @@ run("stale target proposals (L5-1, L5-2)", () => {
     expect(await proposalRevisions(userId)).toHaveLength(0);
   });
 
+  // Finding 1: the weekly job reads the revision, awaits, then writes. A revision that lands in
+  // between makes the new proposal stale before anyone sees it; the RPC rejects it at once.
+  it("the weekly job's write refuses a base that is no longer in force", async () => {
+    const { userId, client, today, base } = await account("jobrace", { goal: "maintain", goal_rate_bp_week: 0 });
+    const proteinG = Number(base.protein_g) + 20;
+    const fatG = Number(base.fat_g);
+    const kcalTrain = base.kcal_train - 100;
+    await authorTargets(client, userId, { mode: "grams", effectiveFrom: today, kcalTrain,
+      kcalRest: base.kcal_rest - 100,
+      grams: { proteinG, fatG, carbG: Math.round((kcalTrain - 4 * proteinG - 9 * fatG) / 4) } });
+    const mine = (await activeProfile(client, userId, today))!;
+
+    const write = (week: string, baseId: string | null) => admin.rpc("write_target_proposal", {
+      p_user_id: userId, p_week_start: week, p_based_on_estimate_id: null,
+      p_proposed: proposalOn(base, 150), p_base_target_profile_id: baseId });
+
+    const stale = await write("2026-11-23", base.id as string);
+    expect(stale.error).toBeNull();
+    expect(stale.data).toBeNull();
+    const missing = await write("2026-11-30", null);
+    expect(missing.error).toBeNull();
+    expect(missing.data).toBeNull();
+    const { data: rows } = await admin.from("target_proposals").select("week_start, status")
+      .eq("user_id", userId).order("week_start");
+    expect(rows).toEqual([
+      { week_start: "2026-11-23", status: "rejected" },
+      { week_start: "2026-11-30", status: "rejected" },
+    ]);
+
+    const fresh = await write("2026-12-07", mine.id);
+    expect(fresh.error).toBeNull();
+    expect(typeof fresh.data).toBe("string");
+    expect(await statusOf(fresh.data as string)).toBe("pending");
+  });
+
+  // Sol review of PR #296 (finding 3): only the approval's own revision is exempt. A restored copy of
+  // an approved plan is also target_source 'proposal', and it must reject the pending proposal.
+  it("a restored proposal revision rejects the pending proposal", async () => {
+    const { userId, client, today, base } = await account("restore", { goal: "maintain", goal_rate_bp_week: 0 });
+    const first = await insertProposal(userId, proposalOn(base, 150), base.id as string, "2026-11-23");
+    expect((await decideProposal(client, userId, first,
+      { decision: "approve", expectedStatus: "pending" })).status).toBe("approved");
+    // A real approval carries its estimate's weight trend; this test's proposal has no estimate, and
+    // a revision with no input weight cannot be restored.
+    const trend = await admin.from("target_profiles")
+      .update({ input_weight_kg: 90, input_weight_source: "trend" })
+      .eq("user_id", userId).eq("target_source", "proposal");
+    expect(trend.error).toBeNull();
+    const approved = (await activeProfile(client, userId, today))!;
+    expect(approved.target_source).toBe("proposal");
+
+    const second = await insertProposal(userId, proposalOn(approved as unknown as Base, 100),
+      approved.id, "2026-11-30");
+    await restoreTargetRevision(client, userId, approved.id, today);
+    const restored = (await activeProfile(client, userId, today))!;
+    expect(restored.id).not.toBe(approved.id);
+    expect(restored.target_source).toBe("proposal");
+    expect(await statusOf(second)).toBe("rejected");
+  });
+
   it("still approves a proposal built on the revision in force", async () => {
     const { userId, client, today, base } = await account("normal", { goal: "maintain", goal_rate_bp_week: 0 });
-    const proposalId = await insertProposal(userId, proposalOn(base, 150));
+    const proposalId = await insertProposal(userId, proposalOn(base, 150), base.id as string);
 
     const out = await decideProposal(client, userId, proposalId,
       { decision: "approve", expectedStatus: "pending" });

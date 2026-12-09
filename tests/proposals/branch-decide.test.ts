@@ -4,6 +4,7 @@ import { adminClient, createTestUsers, HAS_BRANCH, resetUser } from "@/tests/hel
 import { decideProposal, ProposalConflictError } from "@/lib/server/proposals";
 import { seedFloorProfile } from "@/tests/helpers/floor-profile";
 import { activeTargets, today } from "@/lib/server/targets";
+import { proposalBase } from "@/tests/helpers/proposal-base";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 
@@ -25,7 +26,8 @@ run("approve_target_proposal on a real branch", () => {
       effective_from: "2026-09-01", kcal_train: 2200, kcal_rest: 1750, authored_by: "user",
       mode: "grams", protein_g: 135, fat_g: 85, carb_g: 200, protein_g_min: 135 });
     const { data } = await admin.from("target_proposals").insert({ user_id: users.a.userId,
-      week_start: today(), status: "pending", proposed: PROPOSED }).select("id").single();
+      week_start: today(), status: "pending", proposed: PROPOSED,
+      base_target_profile_id: await proposalBase(admin, users.a.userId) }).select("id").single();
     proposalId = data?.id as string;
   });
 
@@ -77,7 +79,8 @@ run("approve_target_proposal on a real branch", () => {
     expect(estimateError).toBeNull();
     const { data: proposal, error: proposalError } = await admin.from("target_proposals")
       .insert({ user_id: users.a.userId, week_start: "2099-01-05", status: "pending",
-        proposed: PROPOSED, based_on_estimate_id: estimate?.id }).select("id").single();
+        proposed: PROPOSED, based_on_estimate_id: estimate?.id,
+        base_target_profile_id: await proposalBase(admin, users.a.userId) }).select("id").single();
     expect(proposalError).toBeNull();
 
     const out = await decideProposal(users.a.client, users.a.userId, proposal?.id as string,

@@ -8,6 +8,7 @@ import { authorTargets, restoreTargetRevision, writeDerivedTargets } from "@/lib
 import { decideProposal } from "@/lib/server/proposals";
 import { seedFor } from "@/lib/server/profile-tdee";
 import type { Settings } from "@/lib/types";
+import { proposalBase } from "@/tests/helpers/proposal-base";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 
@@ -47,7 +48,8 @@ run("frozen target seed on a real database (step E1)", () => {
     const { data } = await users.admin.from("target_proposals").insert({ user_id: users.a.userId,
       week_start: "2026-09-07", status: "pending", proposed: { kcalTrain: 2000, kcalRest: 1850,
         proteinG: 145, fatG: 55, carbG: 230, deltaKcalTrain: 40, deltaKcalRest: 40,
-        raisedToFloor: false } }).select("id").single();
+        raisedToFloor: false },
+      base_target_profile_id: await proposalBase(users.admin, users.a.userId) }).select("id").single();
     await decideProposal(users.a.client, users.a.userId, data?.id as string,
       { decision: "approve", expectedStatus: "pending" });
     const approved = await users.admin.from("target_profiles").select(SEED_COLUMNS)
