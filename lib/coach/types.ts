@@ -230,12 +230,15 @@ export type ConstraintsPut = {
   customRules?: { id: string; kind: "ingredient" | "cuisine" | "guidance"; text: string }[];
 };
 
+/** The one-line rule for new allergen and category names is in putProfile (AI-4). */
+const ruleName = z.string().min(1).max(40);
+
 export const constraintsPutSchema: z.ZodType<ConstraintsPut> = z.object({
   baseRev: z.number().int().min(0),
   conditions: z.array(z.string().min(1).max(64)).max(20).optional(),
-  avoidAllergens: z.array(z.string().min(1).max(40)).max(40).optional(),
+  avoidAllergens: z.array(ruleName).max(40).optional(),
   avoidFoodRefIds: z.array(z.uuid()).max(200).optional(),
-  bannedCategories: z.array(z.string().min(1).max(40)).max(40).optional(),
+  bannedCategories: z.array(ruleName).max(40).optional(),
   notes: z.string().max(4000).nullable().optional(),
   customRules: z.array(z.object({
     id: z.uuid(), kind: z.enum(["ingredient", "cuisine", "guidance"]),

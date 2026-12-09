@@ -34,7 +34,8 @@ describe("the system prompt", () => {
 
   it("still carries her binding constraints — the language rule does not displace them", () => {
     const text = prompt();
-    expect(text).toContain("gluten, dairy, apple");
+    // AI-4: the values are fenced data now, rendered as a JSON list.
+    expect(text).toContain('"avoid_allergens":["gluten","dairy","apple"]');
     expect(text).toContain("simple_sugars");
   });
 
