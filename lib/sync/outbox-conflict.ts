@@ -62,8 +62,37 @@ function restarAsRestore(op: OutboxOp, currentRev: number, now: number): SyncOp 
   };
 }
 
-/** A refused op's replacement: the rebase, the queued ops folded into it, and the mirror row. */
-export type Rebase = { op: QueuedSyncOp; retire: string[]; mirror: Row; seen: OutboxOp[] };
+/** A refused op's replacement: the rebase, the queued ops folded into it, and the mirror row.
+ *  `then` is an op the caller queues right after the rebase lands (a revived check-in's state). */
+export type Rebase = { op: QueuedSyncOp; retire: string[]; mirror: Row; seen: OutboxOp[]; then?: QueuedSyncOp };
+
+/**
+ * A refused gut check-in (F-031). A coach Undo undoes one exact revision (`undo`), so refused it
+ * leaves the server's row standing, and so does the run of ops it ends (a tap and its own Undo,
+ * both unsent): merged, a stale Undo would erase another phone's newer check-in. A tap the server
+ * refuses with a tombstone (an Undo this phone has since pulled) revives the row at the server's
+ * revision, then sets it, as starring a removed favorite does. Undefined: the generic merge.
+ */
+async function settleGut(
+  h: AccountHandle, op: OutboxOp, seen: OutboxOp[], server: Row, currentRev: number, now: number,
+): Promise<Rebase | null | undefined> {
+  const last = seen.at(-1) ?? op;
+  if (op.undo || last.undo) {
+    const drop = last.undo ? [op, ...seen] : [op];
+    if (drop.length > seen.length) await putRow(h, op.entity, op.entity_id, server);
+    for (const o of drop) await deleteOp(h, o.op_id);
+    return null;
+  }
+  if (!server.deleted_at || (op.kind !== "create" && op.kind !== "update")) return undefined;
+  const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
+  const local = Object.assign({ ...server, ...mirror }, op.payload, ...seen.map((o) => o.payload)) as Row;
+  const payload = { id: op.entity_id, local_date: server.local_date, tz: server.tz, state: local.state,
+    note: local.note ?? server.note ?? null };
+  return { op: restarAsRestore(op, currentRev, now), retire: seen.map((o) => o.op_id), seen,
+    mirror: { ...server, ...payload, deleted_at: null, rev: currentRev + 2 },
+    then: { op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "update",
+      base_rev: currentRev + 1, payload, client_ts: new Date(now).toISOString() } };
+}
 
 /**
  * The run of create/update ops at the head of `behind`, the ops queued right behind `op` for its
@@ -140,6 +169,10 @@ export async function settleConflict(
     // A restore keeps the server row's own columns (its sort), so that is what the mirror shows.
     return { op: restarAsRestore(op, result.current_rev, now()), retire: [], seen,
       mirror: { ...server, deleted_at: null, rev: result.current_rev } };
+  }
+  if (op.entity === "gut_log") {
+    const gut = await settleGut(h, op, seen, server, result.current_rev, now());
+    if (gut !== undefined) return gut;
   }
   if (isRoleDelta(op)) {
     // A role delta stays a delta at the server's rev (P15); a role stored meanwhile wins.

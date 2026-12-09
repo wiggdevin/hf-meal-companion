@@ -17,7 +17,7 @@ export type ToolName =
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
   | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup"
   | "preview_skip";
-export type BlockToolName = "show_chart" | "quick_replies";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin";
 export type RegistryToolName = ToolName | BlockToolName;
 
 export type CoachTool = {
@@ -259,6 +259,17 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     input: z.object({
       options: z.array(z.string().min(1).max(160)).min(2).max(4),
     }),
+    effect: "read",
+    maxCallsPerTurn: 1,
+  },
+  {
+    // F-031: the card is the whole write path; the person's tap logs it, never this call.
+    name: "gut_checkin",
+    description:
+      "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the "
+      + "person names. Call it when they say how their gut or digestion is, or ask to log a "
+      + "check-in. The card logs nothing until they tap a state.",
+    input: z.object({ date: z.string().regex(LOCAL_DATE).optional() }),
     effect: "read",
     maxCallsPerTurn: 1,
   },

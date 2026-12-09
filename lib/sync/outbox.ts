@@ -144,6 +144,7 @@ async function onConflict(
     if (!rebase) return false;
     assertKeyMatchesPayload(rebase.op);
     await requeueInPlace(h, op, rebase.op, rebase.retire, rebase.mirror, now(), rebase.seen);
+    if (rebase.then) await enqueueWithRow(h, rebase.mirror, rebase.then, now());
     return true;
   });
   if (!requeued) return;
@@ -198,6 +199,13 @@ export async function applyResult(
     if (op.entity === SETTINGS) {
       await clearPulledUserSettings(h);
       await deleteOp(h, op.op_id);
+      return;
+    }
+    // F-031: a check-in tapped over another phone's Undo it has not pulled is still the user's
+    // check-in. Sent again as a create, its conflict carries the tombstone, and the tap revives it
+    // (lib/sync/outbox-conflict.ts).
+    if (op.entity === "gut_log" && !op.undo && (op.kind === "create" || op.kind === "update")) {
+      await putOp(h, { ...op, kind: "create", base_rev: null, next_attempt_at: now() });
       return;
     }
     await deleteRow(h, op.entity, op.entity_id);

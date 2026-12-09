@@ -64,10 +64,14 @@ export type OutboxOp = OwnedOp & {
   /** A log-entry delete that applies only at its `base_rev` (re-log Undo, audit 2026-12-08
    *  DATA-1): a conflict drops it instead of re-aiming it at the server's revision. Device only. */
   exact_rev?: true;
+  /** A coach Undo (F-031): it undoes one exact revision, so a conflict leaves the server's row
+   *  standing instead of merging the Undo over a newer change (lib/sync/outbox-conflict.ts). Device
+   *  only: `wireOp` strips it. */
+  undo?: true;
 };
 
 /** A queued op with the bookkeeping its writer may attach at queue time. */
-export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev">;
+export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev" | "undo">;
 
 /** The store layout, shared by the per-account database and the legacy database. */
 export function upgradeStores(db: IDBPDatabase): void {
@@ -330,10 +334,10 @@ export function outboxRow(h: AccountHandle, op: QueuedSyncOp, seq: number, now: 
 /** Strip this device's queue bookkeeping; the op and its owner go on the wire (spec §0.5). */
 export function wireOp(op: OutboxOp): OwnedOp {
   const { seq, attempts, error_attempts, queued_at, next_attempt_at, intents, generation,
-    note_base, base_fields, field_stamps, parked_build, exact_rev, ...rest } = op;
+    note_base, base_fields, field_stamps, parked_build, exact_rev, undo, ...rest } = op;
   void seq; void attempts; void error_attempts; void queued_at; void next_attempt_at;
   void intents; void generation; void note_base; void base_fields; void field_stamps; void parked_build;
-  void exact_rev;
+  void exact_rev; void undo;
   return rest;
 }
 

@@ -173,10 +173,14 @@ export async function runToolBatch(
     const { resolvedData, persistResult } = outcome;
     let { data } = outcome;
     // One block per reply. A chart the person asked for wins the slot over any other block; a
-    // chart that cannot be attached is reported to the model as not shown, never acknowledged.
+    // chart or check-in card (F-031) that cannot be attached is reported to the model as not
+    // shown, never acknowledged.
     const attached = attachBlock(state, outcome.block);
     if (name === "show_chart" && outcome.block && !attached) {
       data = { available: false, message: "Only one chart can be shown in a reply." };
+    }
+    if (name === "gut_checkin" && outcome.block && !attached) {
+      data = { available: false, message: "Another card holds this reply's one slot, so the check-in card was not shown." };
     }
     state.toolCalls.push(persistResult ? { name, ok: true, result: data } : { name, ok: true });
     const internalData = resolvedData ?? data;

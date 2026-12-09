@@ -68,13 +68,43 @@ function asOpResult(data: unknown, o: SyncOp): OpResult {
   return errorResult(o, "malformed rpc result");
 }
 
-async function applyOp(client: Awaited<ReturnType<typeof requireUser>>["client"], userId: string,
-  op: SyncOp): Promise<OpResult> {
+type Client = Awaited<ReturnType<typeof requireUser>>["client"];
+
+/**
+ * F-031: a new day's check-in takes an id derived from the day (lib/sync/gut-days.ts), but rows from
+ * before the coach card have random ids, and `gut_log` is unique per user and day. A create that
+ * meets such a row (Postgres 23505) updates that row at its own revision, restored first when it was
+ * deleted; the phone moves to that row's id at its next pull.
+ */
+async function applyGutByDay(client: Client, userId: string, op: SyncOp): Promise<OpResult> {
+  const { data: row, error } = await client.from("gut_log").select("id, rev, deleted_at")
+    .eq("user_id", userId).eq("local_date", String(op.payload.local_date)).maybeSingle();
+  if (error) throw new RpcError(error.message, error.code);
+  if (!row) return errorResult(op, "gut check-in day row not found");
+  let rev = row.rev as number;
+  const apply = async (next: SyncOp): Promise<OpResult> => {
+    const { data, error: rpcError } = await client.rpc("apply_sync_op", { p_user_id: userId, p_op: next });
+    if (rpcError) throw new RpcError(rpcError.message, rpcError.code);
+    return asOpResult(data, next);
+  };
+  if (row.deleted_at) {
+    const restored = await apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: row.id,
+      kind: "restore", base_rev: rev, payload: {}, client_ts: op.client_ts });
+    if (restored.status !== "applied") return { ...restored, op_id: op.op_id } as OpResult;
+    rev = restored.rev;
+  }
+  return apply({ ...op, entity_id: row.id, kind: "update", base_rev: rev, payload: { ...op.payload, id: row.id } });
+}
+
+async function applyOp(client: Client, userId: string, op: SyncOp): Promise<OpResult> {
   if (op.entity !== "food_membership") {
     // A033/A030: a queued label commit goes through the commit path whole; every other queued log
     // write gets the commit's policy marks on its result.
     if (isLabelFoodOp(op)) return applyLabelFoodOp(client, userId, op);
     const { data, error } = await client.rpc("apply_sync_op", { p_user_id: userId, p_op: op });
+    if (error?.code === "23505" && op.entity === "gut_log" && op.kind === "create") {
+      return applyGutByDay(client, userId, op);
+    }
     if (error) throw new RpcError(error.message, error.code);
     return withLogEntryFlags(client, userId, op, asOpResult(data, op));
   }

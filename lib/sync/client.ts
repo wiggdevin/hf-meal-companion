@@ -26,6 +26,7 @@ import { hasQueuedOp } from "@/lib/log-commit-settle";
 import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
+import { gutDayOf, projectGutDays } from "./gut-days";
 import {
   applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline,
   pendingSettingsOps, settingsAwaitingBaseline, USER_SETTINGS_KEY,
@@ -326,6 +327,7 @@ export async function pullChanges(
     await dropSettingsRecovery(h);
   }
 
+  const gutDays = new Set<string>();
   while (hasMore && pages < maxPages) {
     const page = await getJson<ChangesResponse>(
       h, `/api/sync/changes?since=${cursor}&limit=${PAGE_LIMIT}`, fetchFn,
@@ -335,6 +337,10 @@ export async function pullChanges(
       if (!addressable(change.entity, change.entity_key, change.seq)) {
         skipped += 1;
         continue;
+      }
+      if (change.entity === "gut_log") {
+        const day = await gutDayOf(h, change);
+        if (day) gutDays.add(day);
       }
       if (change.entity === "user_settings" && recovery) {
         // A legacy payload stays parked until the COMPLETE replay says which settings row is
@@ -406,7 +412,7 @@ export async function pullChanges(
   // must refresh on every sync pass, including one with an already-consumed cursor. They are
   // projections of what was pulled, not the pull: a failed read here must not keep the outbox
   // from pushing (audit 2026-10-10 A080), so it is reported, and the pass goes on.
-  const { failure: projectionError, changed } = await projectAfterPull(h);
+  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays);
 
   return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
     ...(projectionError === null ? {} : { projectionError }) };
@@ -444,12 +450,15 @@ async function replayPlanDays(
   return replayed;
 }
 
-/** Both post-pull projections, each on its own; the first failure's line (or null) and how many
- *  local changes they made. */
-async function projectAfterPull(h: AccountHandle): Promise<{ failure: string | null; changed: number }> {
+/** The post-pull projections, each on its own; the first failure's line (or null) and how many
+ *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried. */
+async function projectAfterPull(
+  h: AccountHandle, gutDays: ReadonlySet<string>,
+): Promise<{ failure: string | null; changed: number }> {
   let failure: string | null = null;
   let changed = 0;
-  for (const project of [refreshFoodProjection, refreshTargetHistory]) {
+  const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
+  for (const project of [refreshFoodProjection, refreshTargetHistory, projectGut]) {
     try {
       changed += await project(h);
     } catch (e) {
@@ -486,7 +495,9 @@ function deviceTimeZone(): string | undefined {
 
 export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): Promise<DrainResult> {
   const fetchFn = options.fetchFn ?? globalThis.fetch;
-  return drainOutbox(h, async (ops: OwnedOp[]) => {
+  // F-031: a check-in that lost a conflict shows the state the server kept (lib/sync/gut-days.ts).
+  const gut = (await allOps(h)).some((op) => op.entity === "gut_log");
+  const result = await drainOutbox(h, async (ops: OwnedOp[]) => {
     const res = await accountFetch(h, "/api/sync/ops", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -499,6 +510,12 @@ export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): P
     }
     return accountJson<OpsResponse>(h, res);
   });
+  // A projection, not the push: a failure here is logged and never fails ops already sent.
+  if (gut) await projectGutDays(h).catch((e: unknown) => {
+    if (e instanceof AccountChanged || !isCurrent(h)) throw e;
+    console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
+  });
+  return result;
 }
 
 /**
