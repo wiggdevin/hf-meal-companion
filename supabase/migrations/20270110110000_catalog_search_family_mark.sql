@@ -7,10 +7,11 @@
 -- account minted "Apricots, dried" after this account marked "apricots" Avoid, this account's
 -- search returned it allowed (or unverified), and coach compose read the same field.
 --
--- The one change: with no user_food_prefs row of its own, a hit takes the caller's family status
--- from food_membership_revisions by food_name_norm(description), for both pref_status and f_eats
--- (so lib/search/features.ts parity holds). A per-ref mark still wins. A Favor `eats`
--- (favor_rev = rev) is not inherited, matching the backfill. The lookup is the table's primary
+-- The one change: a hit's mark combines its own user_food_prefs row with the caller's family
+-- status from food_membership_revisions by food_name_norm(description), for both pref_status and
+-- f_eats (so lib/search/features.ts parity holds). Avoid from either side wins (a family Avoid
+-- excludes the whole family, docs/specs/phase-18-open-world-foods.md "Avoid list"); otherwise
+-- Eats from either side. A Favor `eats` (favor_rev = rev) is not inherited, matching the backfill. The lookup is the table's primary
 -- key (user_id, name_norm), under the owner-read RLS policy, as the caller (security invoker).
 --
 -- Everything else is the live body byte for byte: same signature, same 19 return columns, same
@@ -50,7 +51,7 @@ AS $function$
       r.quality_class                                                          as quality_class,
       r.quality_flags                                                          as quality_flags,
       r.prep_state                                                             as prep_state,
-      coalesce(pref.status, fam.status)                                        as pref_status,
+      mark.status                                                              as pref_status,
       r.category                                                               as category,
       r.policy_categories                                                      as policy_categories,
       round(ts_rank(r.search_doc, q.tsq, 32)::numeric, 6)           as f_lexical,
@@ -76,8 +77,7 @@ AS $function$
               when 'label'      then 0.5 else 0.25 end
           - case when 'energy_mismatch' = any(r.quality_flags) then 0.25 else 0 end), 6) as f_quality,
       round(
-        case coalesce(pref.status, fam.status)
-          when 'eats' then 1 when 'avoid' then 0 else 0.5 end::numeric, 6) as f_eats
+        case mark.status when 'eats' then 1 when 'avoid' then 0 else 0.5 end::numeric, 6) as f_eats
     from public.catalog_food_revisions r
     cross join q
     -- W059: barcode versions are never activated (see the header); the revision's own is_active
@@ -88,17 +88,24 @@ AS $function$
     left join public.food_refs   fr on fr.catalog_food_id = r.catalog_food_id
     left join public.user_food_prefs pref
            on pref.food_ref_id = fr.id and pref.user_id = q.uid
-    -- 20270110110000 (audit 2026-12-08 L2-1): with no mark of its own on this food, the caller's
-    -- family mark (one row per normalized name, the key set_food_membership writes) stands in. A
-    -- catalog ref minted by another account, a food with no ref yet, or a family past the
-    -- 50-ref write cap is otherwise unmarked here, so an Avoid came back allowed. A Favor
-    -- `eats` (favor_rev = rev) is not inherited, the same rule get_or_create_food_ref applies.
+    -- 20270110110000 (audit 2026-12-08 L2-1): the caller's family mark (one row per normalized
+    -- name, the key set_food_membership writes) counts beside the ref's own mark. A catalog ref
+    -- minted by another account, a food with no ref yet, or a family past the 50-ref write cap
+    -- is otherwise unmarked here, so an Avoid came back allowed. Avoid from either side wins: a
+    -- family Avoid excludes every food of the family (docs/specs/phase-18-open-world-foods.md,
+    -- "Avoid list"), so a stale ref Eats never overrides it. A Favor `eats` (favor_rev = rev) is
+    -- not inherited, the same rule get_or_create_food_ref applies.
     left join public.food_membership_revisions fam
-           on pref.status is null
-          and fam.user_id = q.uid
+           on fam.user_id = q.uid
           and fam.name_norm = public.food_name_norm(r.description)
           and fam.status is not null
           and not (fam.status = 'eats' and fam.favor_rev is not distinct from fam.rev)
+    cross join lateral (
+      select case
+               when pref.status = 'avoid' or fam.status = 'avoid' then 'avoid'
+               when pref.status = 'eats'  or fam.status = 'eats'  then 'eats'
+             end as status
+    ) mark
     left join lateral (
       select count(*)::numeric as logs_90d
         from public.log_items li

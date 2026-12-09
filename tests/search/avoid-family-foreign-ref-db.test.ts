@@ -135,4 +135,31 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("Avoid family mark reaches a same-family
     expect((await verdicts(a.client, family))[`${family}, dried`]).toMatch(/:eats$/);
     expect((await getFoodDetail(a.client, dried)).prefStatus).toBe("eats");
   });
+
+  // Review of #293 (BLOCK 1): the detail read must key the family the way the database does
+  // (food_name_norm, unaccent), not with a JS fold that keeps æ, ß and ø.
+  it.each([["æbleskiver", "ae"], ["straße", "ss"], ["smørbrød", "oe"]])(
+    "blocks a %s family in search and detail alike", async (base, tag) => {
+      const family = `${base}${STAMP}`;
+      const { a, dried } = await avoidThenForeignMint(family, tag);
+      expect((await verdicts(a.client, family))[`${family}, dried`]).toBe("blocked:avoid_list:avoid");
+      const detail = await getFoodDetail(a.client, dried);
+      expect(detail.prefStatus).toBe("avoid");
+      expect(detail.policy?.verdict).toBe("blocked");
+    });
+
+  // Review of #293 (BLOCK 2): a family Avoid excludes every food of the family
+  // (docs/specs/phase-18-open-world-foods.md, "Avoid list"), so a stale Eats mark left on one
+  // ref (a food renamed into the family, or a ref past the 50-ref write cap) never overrides it.
+  it("lets a family Avoid win over an Eats mark on the food's own ref", async () => {
+    const family = `blorpnut${STAMP}`;
+    const { a, dried } = await avoidThenForeignMint(family, "w");
+    runSql(`insert into user_food_prefs (user_id, food_ref_id, status)
+            select '${a.id}', fr.id, 'eats' from food_refs fr where fr.catalog_food_id = ${dried}
+            on conflict (user_id, food_ref_id) do update set status = 'eats';`);
+    expect((await verdicts(a.client, family))[`${family}, dried`]).toBe("blocked:avoid_list:avoid");
+    const detail = await getFoodDetail(a.client, dried);
+    expect(detail.prefStatus).toBe("avoid");
+    expect(detail.policy?.verdict).toBe("blocked");
+  });
 });

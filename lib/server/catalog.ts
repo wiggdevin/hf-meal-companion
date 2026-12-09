@@ -13,7 +13,6 @@ import { requestIp } from "@/lib/server/request-ip";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isPackagedCatalogSource, policyCategoriesFor, type CategorizableRevision } from "@/lib/catalog/category-map";
 import { completenessText, type CatalogIngredientRow } from "@/lib/foods/catalog-ingredients";
-import { normalizeFoodName } from "@/lib/foods/normalize";
 import { buildPortions, type Portion, type RealPortionInput } from "@/lib/foods/portions";
 import type { QualityClass } from "@/lib/search/features";
 import { classifyQuery, parseQuery, type PrepState } from "@/lib/search/query";
@@ -610,21 +609,30 @@ async function prefStatusFor(
   catalogFoodId: number,
   description: string,
 ): Promise<"eats" | "avoid" | null> {
-  // Audit 2026-12-08 L2-1: with no mark on this food's ref (another account minted it, or it has
-  // none yet), their family mark stands in, as in catalog_search (migration 20270110110000). A
-  // Favor `eats` (favor_rev = rev) is not inherited, the same rule get_or_create_food_ref applies.
-  const [ref, family] = await Promise.all([
+  // Audit 2026-12-08 L2-1: their family mark counts beside the ref's own mark, as in
+  // catalog_search (migration 20270110110000). The family key is the database's own
+  // food_name_norm (unaccent folds æ, ß, ø; a JS fold does not), so both paths read the same row.
+  // Avoid from either side wins: a family Avoid excludes every food of the family
+  // (docs/specs/phase-18-open-world-foods.md, "Avoid list"). A Favor `eats` (favor_rev = rev) is
+  // not inherited, the same rule get_or_create_food_ref applies.
+  const failed = () => new HttpError(500, "detail_failed", "That food could not be read right now.");
+  const [ref, norm] = await Promise.all([
     client.from("food_refs").select("user_food_prefs ( status )")
       .eq("kind", "catalog").eq("catalog_food_id", catalogFoodId).maybeSingle(),
-    client.from("food_membership_revisions").select("status, rev, favor_rev")
-      .eq("name_norm", normalizeFoodName(description)).maybeSingle(),
+    client.rpc("food_name_norm", { p_name: description }),
   ]);
-  if (ref.error || family.error) throw new HttpError(500, "detail_failed", "That food could not be read right now.");
+  if (ref.error || norm.error) throw failed();
   const prefs = (ref.data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
-  if (prefs && prefs.length > 0) return prefs[0].status;
+  const own = prefs && prefs.length > 0 ? prefs[0].status : null;
+  if (own === "avoid") return "avoid";
+  const name = typeof norm.data === "string" ? norm.data : "";
+  if (name === "") return own;
+  const family = await client.from("food_membership_revisions").select("status, rev, favor_rev")
+    .eq("name_norm", name).maybeSingle();
+  if (family.error) throw failed();
   const mark = family.data as { status: string | null; rev: number; favor_rev: number | null } | null;
   if (mark?.status === "avoid") return "avoid";
-  if (mark?.status === "eats" && mark.favor_rev !== mark.rev) return "eats";
+  if (own === "eats" || (mark?.status === "eats" && mark.favor_rev !== mark.rev)) return "eats";
   return null;
 }
 
