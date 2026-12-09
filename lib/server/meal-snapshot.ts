@@ -15,7 +15,8 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchByKeyChunks } from "@/lib/server/paged-read";
-import type { Food } from "@/lib/foods";
+import { UNIT_LABELS, type Food } from "@/lib/foods";
+import { withPerUnitFallback } from "@/lib/foods/per-unit-columns";
 import { inferFoodRole } from "@/lib/foods/role";
 import { curatedAffinity } from "@/lib/meals/affinity";
 import { withFacetPrior } from "@/lib/meals/facet-affinity";
@@ -36,23 +37,39 @@ import { readMealSchedule } from "@/lib/server/log-occasion";
 import { localDate } from "@/lib/server/target-recompute";
 
 
+const OWN_COLUMNS = "id,user_id,name,per_100g,catalog_food_id";
+
 type RefRow = {
   id: string; kind: string; catalog_food_id: number | null; user_food_id: string | null;
   user_foods: OwnFood | OwnFood[] | null;
 };
 type OwnFood = { id: string; user_id: string; name: string; per_100g: Record<string, unknown> | null;
-  catalog_food_id: number | null };
+  catalog_food_id: number | null; unit?: unknown; per_unit?: unknown };
 
 export type SnapshotResponse = MealSnapshotV2 & { eligible: EligibleFoods };
 
 const ROLES: readonly FoodRole[] = ["protein", "carb", "fat"];
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
 
-/** A server Food for the curated part and family rules: per 100 g, the account's own role. */
-function foodFor(id: string, name: string, per100g: Record<string, unknown> | null, role: FoodRole | null): Food {
-  const perUnit = { protein: num(per100g?.protein), carbs: num(per100g?.carbohydrate), fat: num(per100g?.fat_total) };
-  return { id, name, role: role ?? inferFoodRole(name, perUnit), unit: "g" as Food["unit"], perUnit,
-    status: "eats", updatedAt: "" };
+const MACRO_CODES = ["protein", "carbohydrate", "fat_total", "energy_kcal"] as const;
+const measures = (values: Record<string, unknown> | null | undefined): values is Record<string, unknown> =>
+  !!values && MACRO_CODES.some((code) => typeof values[code] === "number" && Number.isFinite(values[code]));
+
+/**
+ * A server Food for the curated part and family rules: per 100 g, the account's own role. A food
+ * with no unit weight holds its numbers per one of its own units instead (E2E-1); a row with
+ * neither is nutrition-unknown, never a food of zero macros.
+ */
+function foodFor(id: string, name: string, per100g: Record<string, unknown> | null, role: FoodRole | null,
+  own?: Pick<OwnFood, "unit" | "per_unit">): Food {
+  const perOne = !measures(per100g) && typeof own?.unit === "string" && Object.hasOwn(UNIT_LABELS, own.unit)
+    && typeof own.per_unit === "object" && !Array.isArray(own.per_unit) && measures(own.per_unit as Record<string, unknown>)
+    ? own.per_unit as Record<string, unknown> : null;
+  const values = perOne ?? per100g;
+  const perUnit = { protein: num(values?.protein), carbs: num(values?.carbohydrate), fat: num(values?.fat_total) };
+  return { id, name, role: role ?? inferFoodRole(name, perUnit),
+    unit: (perOne ? own?.unit : "g") as Food["unit"], perUnit,
+    ...(measures(values) ? {} : { nutritionUnknown: true }), status: "eats", updatedAt: "" };
 }
 
 function occasionMap(food: Food, history: Partial<Record<Occasion, number>> | undefined,
@@ -94,12 +111,13 @@ async function snapshotFoods(client: SupabaseClient, userId: string, eligible: E
   Promise<{ id: string; food: Food; refs: HistoryFood }[]> {
   const refIds = [...eligible.eligibleRefIds].sort();
   if (!refIds.length) return [];
+  const refRows = (own: string) => fetchByKeyChunks<string, RefRow>(refIds, (batch) => client.from("food_refs")
+    .select<string, RefRow>(`id,kind,catalog_food_id,user_food_id,user_foods(${own})`).in("id", batch));
   // W038: chunked by unique key, so a long Eats list never builds one oversized request; a failed
   // chunk rejects the whole snapshot, never a shorter one.
   const [refs, roleRows] = await Promise.all([
-    fetchByKeyChunks<string, RefRow>(refIds, (batch) => client.from("food_refs")
-      .select("id,kind,catalog_food_id,user_food_id,user_foods(id,user_id,name,per_100g,catalog_food_id)")
-      .in("id", batch)),
+    // `unit,per_unit` only once migration 20270110120000 is in: before it, the old columns.
+    withPerUnitFallback(() => refRows(`${OWN_COLUMNS},unit,per_unit`), () => refRows(OWN_COLUMNS)),
     fetchByKeyChunks<string, { food_ref_id: string; role: unknown }>(refIds, (batch) =>
       client.from("user_food_prefs").select("food_ref_id,role").eq("user_id", userId)
         .in("food_ref_id", batch)),
@@ -115,7 +133,7 @@ async function snapshotFoods(client: SupabaseClient, userId: string, eligible: E
     if (!own || own.user_id !== userId || own.id !== ref.user_food_id) continue;
     const catalogRefId = own.catalog_food_id !== null ? catalogRefs.get(own.catalog_food_id) ?? null : null;
     if (catalogRefId) claimed.add(catalogRefId);
-    out.push({ id: own.id, food: foodFor(own.id, own.name, own.per_100g, roles.get(ref.id) ?? null),
+    out.push({ id: own.id, food: foodFor(own.id, own.name, own.per_100g, roles.get(ref.id) ?? null, own),
       refs: { id: own.id, userRefId: ref.id, catalogRefId, userFoodId: own.id, catalogFoodId: own.catalog_food_id } });
   }
   const loose = refs.filter((ref) => ref.kind === "catalog" && ref.catalog_food_id !== null && !claimed.has(ref.id));

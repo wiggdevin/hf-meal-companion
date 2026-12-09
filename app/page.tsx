@@ -4,7 +4,6 @@ import { AccountChanged, currentAccountOrNull, isAccountClosing, isCurrent, onAc
   type AccountHandle } from "@/lib/device/account";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveExtraNote } from "@/lib/log-note-client";
-import { syncFoodPref } from "@/lib/foods/prefs-client";
 import { getDay, loadStore, saveStore, upsertExtra, upsertFood } from "@/lib/store";
 import {
   saveEatenSlot, saveItemOverride, saveMealEdit, saveSwap,
@@ -881,10 +880,8 @@ export default function Today() {
   /** Answers a refusal's message: the label sheet then stays open with the typed draft. */
   async function logLabelServing(food: Food, isCurrentSheet: () => boolean): Promise<string | void> {
     upsertFood(food);
-    // The third food mutation site (the other two are on Foods > My foods): a label typed
-    // from the FAB is a new food, so its pref goes to the server now rather than waiting for the
-    // next backfill run.
-    void syncFoodPref(food);
+    // The third food mutation site (the other two are on Foods > My foods): `logLabelFood` sends
+    // its pref once the commit has adopted the food's row (E2E-6).
     // One serving of the new food, through the durable commit path (calc audit #15); a food that
     // cannot be sent keeps its local card and says so. Never both. The sheet closes only once the
     // serving is committed or kept here; a refusal leaves it open with the draft.

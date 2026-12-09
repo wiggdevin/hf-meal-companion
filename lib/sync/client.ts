@@ -14,7 +14,7 @@ import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
   setLastError, setLastSyncAt, type OutboxOp,
 } from "./idb";
-import { foodsFromSyncRows, loadStore, saveStoreFor } from "../store";
+import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { loadAccountFoodSnapshot } from "./food-refs";
 import { applyPulledPlanDay, applyReplayedPlanDay } from "./plan-days";
@@ -235,12 +235,22 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
   // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
-  const { adoptServerMemberships, foodMembershipWriteMark } = await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId } = await import("@/lib/foods/prefs-client");
+  const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
   const snapshot = await loadAccountFoodSnapshot(h);
   const pending = await allOps(h);
   const store = loadStore();
-  const foods = foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs);
+  // A row with no nutrition never replaces the local food it was written for, when that food has
+  // some (E2E-1): matched by the row ids the phone derives from the food's own id, never by name.
+  const rowIds = new Map<string, string>();
+  for (const food of Object.values(store.foods)) {
+    if (food.nutritionUnknown) continue;
+    rowIds.set(await accountFoodRowId(food, h), food.id);
+    rowIds.set(await legacyFoodRowId(h.userId, food.id), food.id);
+  }
+  const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
+    store.foods, rowIds);
   const membership = new Map<string, { status: "eats" | "avoid" | null;
     note: string | null; rev: number }>();
   for (const op of pending) {
