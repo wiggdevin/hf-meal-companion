@@ -13,6 +13,7 @@ import { requestIp } from "@/lib/server/request-ip";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isPackagedCatalogSource, policyCategoriesFor, type CategorizableRevision } from "@/lib/catalog/category-map";
 import { completenessText, type CatalogIngredientRow } from "@/lib/foods/catalog-ingredients";
+import { normalizeFoodName } from "@/lib/foods/normalize";
 import { buildPortions, type Portion, type RealPortionInput } from "@/lib/foods/portions";
 import type { QualityClass } from "@/lib/search/features";
 import { classifyQuery, parseQuery, type PrepState } from "@/lib/search/query";
@@ -606,17 +607,25 @@ type DetailRow = {
  */
 async function prefStatusFor(
   client: SupabaseClient,
-  catalogFoodId: number
+  catalogFoodId: number,
+  description: string,
 ): Promise<"eats" | "avoid" | null> {
-  const { data, error } = await client
-    .from("food_refs")
-    .select("user_food_prefs ( status )")
-    .eq("kind", "catalog")
-    .eq("catalog_food_id", catalogFoodId)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "detail_failed", "That food could not be read right now.");
-  const prefs = (data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
-  return prefs && prefs.length > 0 ? prefs[0].status : null;
+  // Audit 2026-12-08 L2-1: with no mark on this food's ref (another account minted it, or it has
+  // none yet), their family mark stands in, as in catalog_search (migration 20270110110000). A
+  // Favor `eats` (favor_rev = rev) is not inherited, the same rule get_or_create_food_ref applies.
+  const [ref, family] = await Promise.all([
+    client.from("food_refs").select("user_food_prefs ( status )")
+      .eq("kind", "catalog").eq("catalog_food_id", catalogFoodId).maybeSingle(),
+    client.from("food_membership_revisions").select("status, rev, favor_rev")
+      .eq("name_norm", normalizeFoodName(description)).maybeSingle(),
+  ]);
+  if (ref.error || family.error) throw new HttpError(500, "detail_failed", "That food could not be read right now.");
+  const prefs = (ref.data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
+  if (prefs && prefs.length > 0) return prefs[0].status;
+  const mark = family.data as { status: string | null; rev: number; favor_rev: number | null } | null;
+  if (mark?.status === "avoid") return "avoid";
+  if (mark?.status === "eats" && mark.favor_rev !== mark.rev) return "eats";
+  return null;
 }
 
 /**
@@ -667,7 +676,7 @@ export async function getFoodDetail(
   // together rather than one after another — three round-trips deep on a phone is a visible wait.
   const revisionKey = `catalog_revision:${row.id}`;
   const [prefStatus, profile, refIds, evidence, checks] = await Promise.all([
-    prefStatusFor(client, row.catalog_food_id),
+    prefStatusFor(client, row.catalog_food_id, row.description),
     loadUserProfile(client),
     refIdsByCatalogFood(client, [row.catalog_food_id]),
     readAllergenEvidence(client, [revisionKey]),
