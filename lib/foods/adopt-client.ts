@@ -201,8 +201,13 @@ export async function adoptUserFood(
   const h = opts.account ?? accountHandle();
   try {
     const supabase = opts.client ?? browserClient();
-    if (!food.existing && await upsertUserFood(h, supabase, food) === null) return null;
-    const foodRefId = await foodRefFor(h, supabase, food.id);
+    // A row the sync projection built is never rewritten; it is written only if it is gone
+    // (the ref call refuses a row that does not exist).
+    let foodRefId = food.existing ? await foodRefFor(h, supabase, food.id) : null;
+    if (!foodRefId) {
+      if (await upsertUserFood(h, supabase, food) === null) return null;
+      foodRefId = await foodRefFor(h, supabase, food.id);
+    }
     if (!foodRefId) return null;
     await rememberAdopted(h, foodRefId, { name: food.name, per100g: food.per100g });
     return foodRefId;

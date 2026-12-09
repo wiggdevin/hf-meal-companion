@@ -727,6 +727,12 @@ async function foodRefFor(
   return error || typeof data !== "string" ? null : data;
 }
 
+/** The row the pref path creates for a food it finds no row for (lib/sync/client.ts proves the
+ *  food's identity with it, E2E-1). */
+export function legacyFoodRowId(userId: string, foodId: string): Promise<string> {
+  return uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
+}
+
 /**
  * Their row for this food, minting one when the backfill never made it. Null when a write refused.
  *
@@ -734,12 +740,6 @@ async function foodRefFor(
  * `adoptBundledFood` or a label scan minted another), and only a MAPPED row carries the catalog
  * ref that search, the scanner and the coach read. Take the mapped one, then the oldest.
  */
-/** The row the pref path creates for a food it finds no row for (lib/sync/client.ts proves the
- *  food's identity with it, E2E-1). */
-export function legacyFoodRowId(userId: string, foodId: string): Promise<string> {
-  return uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
-}
-
 async function userFoodRowFor(
   h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId?: string,
 ): Promise<UserFoodRow | null> {

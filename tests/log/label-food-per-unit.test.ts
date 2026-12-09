@@ -49,8 +49,9 @@ const BAR: Food = {
 const AT = new Date("2026-12-08T17:00:00.000Z");
 
 /** A client that records the one `user_foods` upsert and answers the ref RPC. */
-function recordingClient() {
+function recordingClient(refusals = 0) {
   const rows: Record<string, unknown>[] = [];
+  let refused = 0;
   const client = {
     from: () => ({
       upsert: (row: Record<string, unknown>) => {
@@ -58,7 +59,9 @@ function recordingClient() {
         return { select: () => ({ single: async () => ({ data: { rev: 1 }, error: null }) }) };
       },
     }),
-    rpc: async () => ({ data: MINTED_REF, error: null }),
+    rpc: async () => (refused++ < refusals
+      ? { data: null, error: { code: "42501", message: "forbidden" } }
+      : { data: MINTED_REF, error: null }),
   } as unknown as SupabaseClient;
   return { client, rows };
 }
@@ -175,6 +178,17 @@ describe("a label food whose serving has no gram weight (E2E-1)", () => {
     expect(await adoptUserFood({ id: "eeeeeeee-0000-4000-8000-000000000001", name: BAR.name, per100g: {},
       existing: true }, { client, account: h })).toBe(MINTED_REF);
     expect(rows).toHaveLength(0);
+  });
+
+  it("writes the row again when the projected food's row is gone", async () => {
+    // A stale phone: the row was removed elsewhere, so the ref call refuses it ("forbidden").
+    const { client, rows } = recordingClient(1);
+    const h = await resetTestAccount();
+    const id = "eeeeeeee-0000-4000-8000-000000000001";
+    expect(await adoptUserFood({ id, name: BAR.name, per100g: {}, unit: "whole", perUnit: { protein: 10 },
+      existing: true }, { client, account: h })).toBe(MINTED_REF);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, unit: "whole" });
   });
 });
 

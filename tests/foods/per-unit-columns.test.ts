@@ -21,6 +21,8 @@ let eligible: EligibleFoods;
 vi.mock("@/lib/server/eligible-foods", () => ({ eligibleFoods: vi.fn(async () => eligible) }));
 
 const { adoptUserFood } = await import("@/lib/foods/adopt-client");
+const { syncFoodPref } = await import("@/lib/foods/prefs-client");
+const { allOps } = await import("@/lib/sync/idb");
 const { isMissingPerUnitColumn } = await import("@/lib/foods/per-unit-columns");
 const { accountFoodRowId } = await import("@/lib/log/picked-commit");
 const { loadAccountFoodSnapshot } = await import("@/lib/sync/food-refs");
@@ -142,6 +144,40 @@ describe("a database without migration 20270110120000 (merge before the migratio
     expect(written[0]).not.toHaveProperty("unit");
   });
 
+  it("the label save's pref path writes its row without the two columns rather than failing", async () => {
+    const h = await resetTestAccount();
+    const tried: Record<string, unknown>[] = [];
+    const rowId = "eeeeeeee-0000-4000-8000-000000000003";
+    const chain = (table: string): Record<string, unknown> => {
+      let upserted: Record<string, unknown> | null = null;
+      const self: Record<string, unknown> = {};
+      for (const name of ["select", "eq", "in", "is", "order", "limit", "range", "not", "gt", "gte", "lte"]) {
+        self[name] = () => self;
+      }
+      self.upsert = (row: Record<string, unknown>) => { upserted = row; tried.push(row); return self; };
+      self.maybeSingle = async () => {
+        if (table !== "user_foods" || !upserted) return { data: null, error: null };
+        if ("per_unit" in upserted) return { data: null, error: { code: "PGRST204",
+          message: "Could not find the 'per_unit' column of 'user_foods' in the schema cache" } };
+        return { data: { id: upserted.id, catalog_food_id: null, rev: 1 }, error: null };
+      };
+      self.single = self.maybeSingle;
+      self.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
+      return self;
+    };
+    const client = {
+      from: (table: string) => chain(table),
+      rpc: async (name: string) => name === "get_or_create_food_ref"
+        ? { data: "dddddddd-0000-4000-8000-000000000003", error: null } : { data: null, error: null },
+    } as unknown as SupabaseClient;
+    await syncFoodPref(BAR, { supabase: client, account: h, userFoodId: rowId });
+    expect(tried).toHaveLength(2);
+    expect(tried[0]).toMatchObject({ id: rowId, unit: "whole", per_unit: PER_UNIT });
+    expect(tried[1]).toMatchObject({ id: rowId, name: BAR.name, per_100g: {} });
+    expect(tried[1]).not.toHaveProperty("unit");
+    expect((await allOps(h)).filter((op) => op.entity === "food_membership")).toHaveLength(1);
+  });
+
   it("the coach's foods still load, and read per-unit numbers once the migration is in", async () => {
     const row: Row = { id: "row-1", user_id: TEST_USER, name: BAR.name, per_100g: {}, unit: "whole",
       per_unit: PER_UNIT, created_at: "2026-12-08T17:00:00Z", deleted_at: null };
@@ -149,6 +185,10 @@ describe("a database without migration 20270110120000 (merge before the migratio
     expect(migrated["row-1"]).toMatchObject({ unit: "whole", perUnit: BAR.perUnit });
     expect(migrated["row-1"].nutritionUnknown).toBeUndefined();
     expect(foodKcalPerUnit(migrated["row-1"])).toBe(214);
+    // A row with no nutrition at all is unknown to the coach, never 0 kcal.
+    const empty: Row = { id: "row-2", user_id: TEST_USER, name: "Mystery snack", per_100g: {},
+      created_at: "2026-12-08T17:00:00Z", deleted_at: null };
+    expect((await foodsFor(fakeDb({ user_foods: [empty] }).client, TEST_USER))["row-2"].nutritionUnknown).toBe(true);
 
     const { client, refused } = withoutMigration(fakeDb({ user_foods: [row] }).client);
     const old = await foodsFor(client, TEST_USER);
