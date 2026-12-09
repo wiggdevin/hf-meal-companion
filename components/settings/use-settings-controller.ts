@@ -14,6 +14,7 @@ import { probeBodyCapability, readBodyCapability } from "@/lib/health/capability
 import { formatKcal, isoDaysBefore, isSameLocalDay, todayIso } from "@/lib/settings/date";
 import { loadStore, saveStore, saveStoreFor } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
+import { unpinnedTargets } from "@/lib/targets";
 import { fetchTargetState } from "@/lib/targets/client";
 import type { MacroFloors } from "@/lib/targets/percent";
 import { refusalMessage } from "@/lib/targets/refusal";
@@ -231,6 +232,8 @@ export function useSettingsController() {
   const targetsStatus: TargetsStatus = trainingResolved && restResolved ? "ready"
     : targetsLoaded ? "needs_profile" : targetsLoadFailed ? "failed" : "loading";
   const floors: MacroFloors | null = targets?.revision?.floors ?? null;
+  // The captions name the plan without the pins; the resolved numbers already carry them (E2E-5).
+  const unpinned = unpinnedTargets(settings, targets?.revision);
   const changedToday = settings.changedAt
     ? isSameLocalDay(settings.changedAt, todayIso())
     : false;
@@ -344,9 +347,9 @@ export function useSettingsController() {
     targetsPending: pending.training !== undefined || pending.rest !== undefined,
     /** Back to "loading" at once, so the retry shows it is working. */
     retryTargets: () => { setTargetsLoadFailed(false); refreshTargets(); },
-    trainingCaption: pinCaption(settings.trainingKcal, trainingResolved?.kcal, "kcal"),
-    restCaption: pinCaption(settings.restKcal, restResolved?.kcal, "kcal"),
-    proteinCaption: pinCaption(settings.proteinG, trainingResolved?.protein, "g"),
+    trainingCaption: pinCaption(settings.trainingKcal, unpinned?.training.kcal, "kcal"),
+    restCaption: pinCaption(settings.restKcal, unpinned?.rest.kcal, "kcal"),
+    proteinCaption: pinCaption(settings.proteinG, unpinned?.training.protein, "g"),
     trainingAlert: null,
     restAlert: null,
     anyPinned: settings.trainingKcal !== null || settings.restKcal !== null
