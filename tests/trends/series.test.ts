@@ -10,9 +10,14 @@ import type { LoggedFood, Macros, Store, StoredDay } from "@/lib/types";
 const TODAY = "2026-10-19";
 const DAY: Macros = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };
 
+/** A logged entry with one measured item: its snapshot holds the item's own amounts. */
 function entry(id: string, kcal: number, protein = 20, over: Partial<LoggedFood> = {}): LoggedFood {
-  return { id, foodId: "f", name: "Pasta", portionLabel: "1 plate", qty: 1, grams: 300,
-    macros: { kcal, protein, carbs: 10, fat: 5 }, at: "2026-10-18T13:00:00Z", ...over };
+  const macros = { kcal, protein, carbs: 10, fat: 5 };
+  const snapshot = { energy_kcal: { amount: kcal, unit: "kcal" }, protein: { amount: protein, unit: "g" } };
+  return { id, foodId: "f", name: "Pasta", portionLabel: "1 plate", qty: 1, grams: 300, macros,
+    items: [{ id: `${id}-i`, seq: 1, food_ref_id: "ref", grams: 300, qty: 300, unit: "g",
+      snapshot: snapshot as never, foodId: "f", name: "Pasta", portionLabel: "300 g", macros }],
+    at: "2026-10-18T13:00:00Z", ...over };
 }
 
 function store(days: Record<string, StoredDay> = {}, revisionFrom?: string): Store {

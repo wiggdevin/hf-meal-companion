@@ -10,11 +10,11 @@
  */
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { kgToLb, lbToKg, type WeightUnit } from "@/lib/health/units";
-import { entryMacros, measuredItems } from "@/lib/plan/entry-macros";
+import { snapshotMacros } from "@/lib/plan/entry-macros";
 import { slotHasOwnLog, storedEatenLines } from "@/lib/plan/eaten-estimate";
 import { resolveTargets, targetDayType } from "@/lib/targets";
 import { itemKcal } from "@/lib/nutrients/energy";
-import type { DayType, LoggedFood, LoggedItem, SlotId, Store, StoredDay } from "@/lib/types";
+import type { DayType, LoggedItem, SlotId, Store, StoredDay } from "@/lib/types";
 import { formatWater, type WaterUnit } from "@/lib/water-units";
 
 export type TrendMetric = "kcal" | "protein" | "water" | "sleep" | "activity" | "weight";
@@ -79,11 +79,14 @@ function weekdayOf(date: string): number {
 
 /**
  * What one stored day says was eaten, without the generator, for energy and protein. `null` when
- * nothing was recorded. A log entry counts what Today counts (`entryMacros`: its measured items'
- * snapshots, a legacy item's stored macros); an eaten slot counts its stored lines
+ * nothing was recorded. A log entry counts its items' measured snapshots; a legacy entry's or
+ * item's display macros are not measured intake (Phase 19, lib/rebalance/intake.ts), so an
+ * entry with no items or an item with an empty snapshot leaves the macro unknown or a floor,
+ * never 0. An eaten slot counts its stored lines
  * (`storedEatenLines`), and one nothing stored describes adds nothing: a log filed under it is its
  * record, and without one the day is a floor. A macro no record measured is `null`, never an
- * exact 0; a total some record did not measure is a floor (`partial` for energy, `proteinPartial`).
+ * exact 0; a total some record did not measure is a floor (`partial` for energy, `proteinPartial`),
+ * rounded down so it never claims more than was measured.
  */
 export function dayIntake(day: StoredDay | undefined): {
   kcal: number | null; protein: number | null; partial: boolean; proteinPartial: boolean } | null {
@@ -98,11 +101,12 @@ export function dayIntake(day: StoredDay | undefined): {
   let floor = false;
   for (const entry of entries) {
     if (entry.nutritionPartial || entry.massUnknown) floor = true;
-    const macros = entryMacros(entry);
+    const items = entry.items ?? [];
+    if (items.length === 0) { missing.kcal = true; missing.protein = true; continue; }
+    const macros = snapshotMacros(items.filter((i) => Object.keys(i.snapshot ?? {}).length > 0));
     for (const key of keys) {
-      const cover = entryCoverage(entry, key);
-      if (cover.measured) { sum[key] += macros[key]; measured[key] = true; }
-      if (cover.missing) missing[key] = true;
+      if (macros && items.some((i) => itemMeasures(i, key))) { sum[key] += macros[key]; measured[key] = true; }
+      if (items.some((i) => !itemMeasures(i, key))) missing[key] = true;
     }
   }
   for (const slot of eaten) {
@@ -114,30 +118,10 @@ export function dayIntake(day: StoredDay | undefined): {
       else missing[key] = true;
     }
   }
-  const value = (key: "kcal" | "protein") => (measured[key] ? Math.round(sum[key]) : null);
-  return { kcal: value("kcal"), protein: value("protein"), partial: floor || missing.kcal,
-    proteinPartial: floor || missing.protein };
-}
-
-/**
- * Which of an entry's records measured a macro, by the records `entryMacros` sums: with no
- * measured item, the entry's stored macros; otherwise each item's snapshot, or a legacy item's
- * stored macros.
- */
-function entryCoverage(entry: LoggedFood, key: MacroKey): { measured: boolean; missing: boolean } {
-  const known = (value: number | undefined) => typeof value === "number" && Number.isFinite(value);
-  const items = entry.items ?? [];
-  if (measuredItems(items).length === 0) {
-    const ok = known(entry.macros?.[key]);
-    return { measured: ok, missing: !ok };
-  }
-  let measured = false;
-  let missing = false;
-  for (const item of items) {
-    const ok = Object.keys(item.snapshot ?? {}).length === 0 ? known(item.macros?.[key]) : itemMeasures(item, key);
-    if (ok) measured = true; else missing = true;
-  }
-  return { measured, missing };
+  const partial = { kcal: floor || missing.kcal, protein: floor || missing.protein };
+  const value = (key: "kcal" | "protein") =>
+    (measured[key] ? (partial[key] ? Math.floor(sum[key]) : Math.round(sum[key])) : null);
+  return { kcal: value("kcal"), protein: value("protein"), partial: partial.kcal, proteinPartial: partial.protein };
 }
 
 export type MacroKey = "kcal" | "protein" | "carbs" | "fat";
@@ -283,7 +267,9 @@ export function weeklyPoints(days: TrendDay[], metric: TrendMetric, unit: Weight
     const round = metric === "weight" ? (n: number) => Math.round(n * 10) / 10 : Math.round;
     out.push({ date: days[start].date, end: days[start + 6].date,
       value: avg === null ? null : round(avg), target: target === null ? null : Math.round(target),
-      partial: valued.some((v) => v.partial), days: valued.length, span: 7, training: false });
+      // A week with no value keeps its days' floor: food logged, this measure not (DATA-4).
+      partial: (valued.length > 0 ? valued : week).some((v) => v.partial), days: valued.length, span: 7,
+      training: false });
   }
   return out;
 }

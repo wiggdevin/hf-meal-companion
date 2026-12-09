@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { account, build, DATE, eatenAt, entry, item, line, saved } from "@/lib/rebalance/__fixtures__/days";
-import { buildTrendDays, dailyPoints, dayIntake, dayMacroIntake } from "@/lib/trends/series";
+import { projectPulledEntry } from "@/lib/log/pulled-entry";
+import { buildTrendDays, dailyPoints, dayIntake, dayMacroIntake, weeklyPoints, windowDates } from "@/lib/trends/series";
 import { streak } from "@/lib/trends/streaks";
 import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
 import type { ConsumedRecipeSnapshot, LoggedItem, StoredDay } from "@/lib/types";
@@ -109,10 +110,42 @@ describe("an unmeasured macro is unknown, never an exact 0 (DATA-4)", () => {
     expect(days(stored)[0]).toMatchObject({ protein: 0, proteinPartial: false });
   });
 
-  it("a legacy item with no snapshot still counts its stored macros, as on Today", () => {
+  it("a legacy item's or entry's display macros are not measured intake (Phase 19 rule)", () => {
     const legacy: LoggedItem = { ...food(), snapshot: {} as LoggedItem["snapshot"] };
-    const stored: StoredDay = { date: DATE, extras: [entry("a", [legacy])] };
-    expect(dayIntake(stored)).toEqual({ kcal: 200, partial: false, protein: 10, proteinPartial: false });
+    const unknown = { kcal: null, partial: true, protein: null, proteinPartial: true };
+    expect(dayIntake({ date: DATE, extras: [entry("a", [legacy])] })).toEqual(unknown);
+    expect(dayIntake({ date: DATE, extras: [entry("a", undefined)] })).toEqual(unknown);
+  });
+
+  it("a pulled entry whose item has an empty snapshot is unknown, and a floor beside a measured one", () => {
+    const pulled = (id: string, snapshot: Record<string, unknown>) => ({
+      id, local_date: DATE, eaten_at: `${DATE}T12:00:00.000Z`, slot: "meal-2", title: "Bowl", rev: 1,
+      deleted_at: null, items: [{ id: `${id}-i`, seq: 1, food_ref_id: "ref", grams: 100, qty: 100, unit: "g", snapshot }],
+    });
+    const empty = projectPulledEntry({}, "e1", pulled("e1", {}))[DATE];
+    expect(empty?.extras).toHaveLength(1);
+    expect(dayIntake(empty)).toEqual({ kcal: null, partial: true, protein: null, proteinPartial: true });
+    expect(dayMacroIntake(empty)?.kcal).toEqual({ value: null, partial: true });
+    const measured = { energy_kcal: { amount: 200, unit: "kcal" }, protein: { amount: 20, unit: "g" } };
+    const both = projectPulledEntry({ [DATE]: empty! }, "e2", pulled("e2", measured))[DATE];
+    expect(both?.extras).toHaveLength(2);
+    expect(dayIntake(both)).toEqual({ kcal: 200, partial: true, protein: 20, proteinPartial: true });
+  });
+
+  it("a floor rounds down, never claiming more than was measured", () => {
+    const part = food();
+    (part.snapshot as Record<string, unknown>).protein = { amount: 10.6, unit: "g", basis: "per_100g" };
+    const stored: StoredDay = { date: DATE, extras: [entry("a", [part]), entry("b", [noProtein()])] };
+    expect(dayIntake(stored)).toMatchObject({ protein: 10, proteinPartial: true });
+    expect(dayIntake({ date: DATE, extras: [entry("a", [part])] })).toMatchObject({ protein: 11, proteinPartial: false });
+  });
+
+  it("a four-week point with food logged but no protein measured stays a partial gap", () => {
+    const dates = windowDates(DATE, 7);
+    const store = { ...account(), days: { [DATE]: { date: DATE, extras: [entry("a", [noProtein()])] } } };
+    const week = buildTrendDays({ store, today: TODAY, dates, cups: null, waterGoal: null, health: null });
+    expect(weeklyPoints(week, "protein")[0]).toMatchObject({ value: null, partial: true, days: 0 });
+    expect(weeklyPoints(week, "kcal")[0]).toMatchObject({ value: 200, partial: false, days: 1 });
   });
 
   it("a food with no energy measurement is unknown energy and never on plan", () => {
