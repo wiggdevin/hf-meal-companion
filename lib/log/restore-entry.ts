@@ -37,7 +37,7 @@ export async function readEntryRow(h: AccountHandle, entryId: string): Promise<R
 }
 
 /** Told Today that a re-log Undo was refused after it said "Undone." (`useRelogBatches`). */
-export const RELOG_UNDO_REFUSED = "meal-companion:relog-undo-refused";
+export const RELOG_UNDO_REFUSED = "relog-undo-refused";
 
 /**
  * Put the server's row back in the mirror and its card on Today, and tell Today the Undo did not
