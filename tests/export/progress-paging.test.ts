@@ -30,6 +30,20 @@ describe("groupTotalsByDate", () => {
       .toEqual(["2026-09-01", "2026-09-02", "2026-09-03"]);
   });
 
+  // An unmeasured nutrient (daily_totals.amount null: no item carried a value) stays unknown in
+  // the progress export. It is never written as 0, which reads as "ate none" (F-060).
+  it("keeps a null amount null and a measured amount numeric", () => {
+    const rows: TotalRow[] = [
+      { ...row("2026-09-01", "fiber_total"), amount: null, items_with_value: 0, coverage: 0 },
+      { ...row("2026-09-01", "protein"), amount: "12.5" as unknown as number },
+      { ...row("2026-09-01", "fat_total"), amount: 0 },
+    ];
+    const day = groupTotalsByDate(rows, rows.length).byDate.get("2026-09-01");
+    expect(day?.get("fiber_total")?.amount).toBeNull();
+    expect(day?.get("protein")?.amount).toBe(12.5);
+    expect(day?.get("fat_total")?.amount).toBe(0);
+  });
+
   it("returns empty maps for no rows", () => {
     const { byDate, itemsByDate } = groupTotalsByDate([], 40);
     expect(byDate.size).toBe(0);

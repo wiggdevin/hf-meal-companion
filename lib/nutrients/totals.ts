@@ -45,7 +45,7 @@ export function totalsFor(items: { snapshot: Snapshot }[]): Map<NutrientCode, Nu
 }
 
 export function microCoverage(
-  totals: Map<NutrientCode, NutrientTotal>,
+  totals: Map<NutrientCode, Pick<NutrientTotal, "itemsWithValue">>,
   codes: readonly NutrientCode[] = TRACKED_MICROS
 ): { covered: number; tracked: number; pct: number } {
   const tracked = codes.length;

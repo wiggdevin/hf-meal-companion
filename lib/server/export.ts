@@ -292,8 +292,12 @@ export function targetFor(
     target_revision: profile?.rev ?? null };
 }
 
+/** A day total as the export reads it: `amount` is null when no item measured the nutrient, so
+ *  the file says "unknown" rather than 0 (F-060). */
+type ExportNutrientTotal = Omit<NutrientTotal, "amount"> & { amount: number | null };
+
 export type ProgressGrouping = {
-  byDate: Map<string, Map<NutrientCode, NutrientTotal>>;
+  byDate: Map<string, Map<NutrientCode, ExportNutrientTotal>>;
   itemsByDate: Map<string, number>;
   /** The raw read hit the cap (there is a sentinel row past it), so at least one more date of
    *  data exists beyond what's returned here — regardless of how many complete dates that left
@@ -310,14 +314,15 @@ export type ProgressGrouping = {
  * Exactly `cap` rows means the data ended there and every date is complete.
  */
 export function groupTotalsByDate(rows: TotalRow[], cap: number): ProgressGrouping {
-  const byDate = new Map<string, Map<NutrientCode, NutrientTotal>>();
+  const byDate = new Map<string, Map<NutrientCode, ExportNutrientTotal>>();
   const itemsByDate = new Map<string, number>();
   for (const row of rows) {
     const code = row.nutrient_code;
     itemsByDate.set(row.local_date, row.items_total);
     if (!isNutrientCode(code)) continue;
-    const day = byDate.get(row.local_date) ?? new Map<NutrientCode, NutrientTotal>();
-    day.set(code, { code, amount: Number(row.amount ?? 0), unit: NUTRIENT_UNITS[code],
+    const day = byDate.get(row.local_date) ?? new Map<NutrientCode, ExportNutrientTotal>();
+    day.set(code, { code, amount: row.amount == null ? null : Number(row.amount),
+      unit: NUTRIENT_UNITS[code],
       itemsWithValue: row.items_with_value, itemsTotal: row.items_total,
       coverage: Number(row.coverage) });
     byDate.set(row.local_date, day);
@@ -424,7 +429,7 @@ export async function streamProgress(
   ]);
 
   const rows: ProgressExportRow[] = page.map((local_date) => {
-    const totals = byDate.get(local_date) ?? new Map<NutrientCode, NutrientTotal>();
+    const totals = byDate.get(local_date) ?? new Map<NutrientCode, ExportNutrientTotal>();
     const { day_type, targets, target_revision } = targetFor(
       local_date,
       settings,
@@ -537,8 +542,9 @@ export async function streamFavorites(
       .select("food_ref_id, sort, created_at").eq("user_id", userId).is("deleted_at", null)
       .order("food_ref_id", { ascending: true }).range(from, to)),
     fetchAllRows<Fav & { recipe_id: string; recipes?: { name: string } | null }>((from, to) =>
-      client.from("favorites_recipes").select("recipe_id, sort, created_at, recipes(name)")
-        .eq("user_id", userId).is("deleted_at", null)
+      // A favorite whose recipe was deleted is not exported (audit L3-8): the inner join drops it.
+      client.from("favorites_recipes").select("recipe_id, sort, created_at, recipes!inner(name)")
+        .eq("user_id", userId).is("deleted_at", null).is("recipes.deleted_at", null)
         .order("recipe_id", { ascending: true }).range(from, to)
         .then((r) => ({ data: r.data as unknown as (Fav & { recipe_id: string;
           recipes?: { name: string } | null })[] | null, error: r.error }))),
