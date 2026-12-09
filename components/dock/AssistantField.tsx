@@ -91,8 +91,11 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
   const askName = unread ? `Ask ${ASSISTANT_NAME}, ${UNREAD_SUFFIX}` : `Ask ${ASSISTANT_NAME}`;
   // Camera and Upload both resolve to a "photo" capture (Grok audit 2026-10-02, finding 4: the
   // deleted page composer's own camera button gated on captureMethods.includes("photo"), and these
-  // two tiles never carried that gate forward). Chat and Weigh-in have no flag.
+  // two tiles never carried that gate forward). Camera, Upload and Chat all hand over to the coach,
+  // so with it off only Weigh-in, which writes no chat turn, stays (PR #300 review of E2E-4).
   const tiles = TILES.filter((tile) => {
+    if (tile.key === "weigh-in") return true;
+    if (!capabilities.coach) return false;
     if (tile.key === "camera" || tile.key === "upload") return capabilities.captureMethods.includes("photo");
     return true;
   });

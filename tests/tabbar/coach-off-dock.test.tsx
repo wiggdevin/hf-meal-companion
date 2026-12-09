@@ -2,7 +2,8 @@
 // Browser walk 2026-12-08 E2E-4: with the coach off (COACH_ENABLED unset, a real shipping state),
 // the dock's ask field still sent. On /coach the question was parked for a chat that never mounts
 // and the draft cleared; on Today it opened the chat overlay, which posted to a 404. With the coach
-// off the field sends nothing, keeps the typed text and says the assistant is unavailable.
+// off the field sends nothing, keeps the typed text and says the assistant is unavailable. The tray's
+// own ways in (Camera, Upload, Chat) are gone too; Weigh in writes no chat turn and stays (PR #300 review).
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +19,7 @@ vi.mock("@/components/dock/ChatOverlay", () => ({
   default: () => <div role="dialog" aria-label="Chat with High Frequency" />,
 }));
 vi.mock("@/components/CapabilitiesProvider", () => ({
-  useCapabilities: () => ({ coach: false, scan: false, captureMethods: [] }),
+  useCapabilities: () => ({ coach: false, scan: false, captureMethods: ["photo"] }),
 }));
 
 const sent: string[] = [];
@@ -59,5 +60,17 @@ describe("the dock's ask field with the coach off (browser walk E2E-4)", () => {
     expect(sent).toEqual([]);
     expect(screen.queryByRole("dialog", { name: "Chat with High Frequency" })).toBeNull();
     expect(screen.getByRole("status").textContent).toBe(unavailable);
+  });
+
+  it("offers only Weigh in from the attach tray, even with photo capture on", () => {
+    nav.path = "/";
+    render(<TabBar />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask High Frequency" }));
+    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
+    const tray = screen.getByRole("group", { name: "Add to your question" });
+
+    expect(Array.from(tray.querySelectorAll("button"), (tile) => tile.getAttribute("aria-label")))
+      .toEqual(["Weigh in"]);
+    expect(screen.queryByRole("dialog", { name: "Chat with High Frequency" })).toBeNull();
   });
 });
