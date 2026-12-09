@@ -37,11 +37,12 @@ const profile = (avoid: string[] = []): ConstraintProfile => ({
   profileRules: { items: [pork], asOf: new Date("2026-12-08T12:00:00Z") },
 } as unknown as ConstraintProfile);
 
-function evidenceFor(name: string, over: { onAvoidList?: boolean } = {}): SuggestionEvidence {
+type Over = { onAvoidList?: boolean; onEatsList?: boolean; allergenEvidence?: Record<string, unknown> };
+function evidenceFor(name: string, over: Over = {}): SuggestionEvidence {
   return { status: "ready", preferenceFlags: [], byIdentity: { ["ref:" + REF]: {
-    allergenTags: [], allergenEvidence: {}, checkedAllergens: [], ingredientsText: null,
+    allergenTags: [], allergenEvidence: over.allergenEvidence ?? {}, checkedAllergens: [], ingredientsText: null,
     foodName: name, foodBrand: null, policyCategories: [], facets: {}, noCook: null,
-    onEatsList: false, onAvoidList: over.onAvoidList ?? false, role: null,
+    onEatsList: over.onEatsList ?? false, onAvoidList: over.onAvoidList ?? false, role: null,
   } } } as SuggestionEvidence;
 }
 
@@ -105,5 +106,19 @@ describe("a Favored mark is cleared by the full policy", () => {
       allergenTags: [], category: [], onEatsList: true, onAvoidList: false, profileRules: profile().profileRules,
       facetAction: "exclude", facets: {} } as never);
     expect(verdict.verdict).toBe("blocked");
+  });
+
+  it("a held allergen is never cleared: a proposal, and a confirmed Favored mark leaves the hold", async () => {
+    const held = { peanut: { level: "listed", labelComplete: false, held: true } };
+    const account = { ...profile(), avoid_allergens: ["peanut"] } as ConstraintProfile;
+    const actions = await favored("Rice, white, cooked", account);
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { allergenEvidence: held }));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, account);
+    expect(final.actions[0]).toMatchObject({ verdict: "unverified" });
+    expect(needsConfirmation(final.actions[0])).toBe(true);
+    // After Confirm the food is Favored; the next pass still holds it.
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { allergenEvidence: held, onEatsList: true }));
+    const again = await applyGroundedActionPolicies(admin, "synthetic-user", await favored("Rice, white, cooked", account), account);
+    expect(again.actions[0]).toMatchObject({ verdict: "unverified" });
   });
 });
