@@ -22,7 +22,6 @@ import { scheduleSignature } from "./plan-schedule";
 import {
   MACRO_NUTRIENT_CODES, UNIT_LABELS, type Food, type FoodRole, type FoodStatus, type FoodUnit, type MacroKey,
 } from "./foods";
-import { normalizeFoodName } from "./foods/normalize";
 import { starterForName } from "./foods/starter";
 import { inferFoodRole } from "./foods/role";
 import { accountFoodKcalPer100g } from "./catalog/account-food-nutrients";
@@ -500,22 +499,22 @@ export function foodsFromSyncRows(
 }
 
 /**
- * E2E-1: a server row that records no nutrition never replaces a local food that has some. The
- * local food is matched by id (a later pass), else by name (the first pass after a save, while the
- * local food still has its client id); the server food keeps its own id, status and note and takes
- * the local food's unit and numbers. Every other server food is returned as it came.
+ * E2E-1: a server row that records no nutrition never replaces the local food it was written for,
+ * when that food has some. Only a proven identity counts: the same id (a later pass), or `rowIds`,
+ * the row ids the phone itself derives from a local food's own id (the row its commit adopted, the
+ * row its pref created). Never a name: another food of the same name is another food. The server
+ * food keeps its own id, status and note and takes the local food's unit and numbers. Every other
+ * server food is returned as it came.
  */
 export function keepKnownNutrition(
   server: Record<string, Food>, local: Record<string, Food>,
+  rowIds: ReadonlyMap<string, string> = new Map(),
 ): Record<string, Food> {
-  const known = Object.values(local).filter((food) => !food.nutritionUnknown);
   const out: Record<string, Food> = { ...server };
   for (const [id, food] of Object.entries(server)) {
     if (!food.nutritionUnknown) continue;
-    const name = normalizeFoodName(food.name);
-    const mine = local[id] && !local[id].nutritionUnknown ? local[id]
-      : known.find((item) => normalizeFoodName(item.name) === name);
-    if (!mine) continue;
+    const mine = local[id] ?? local[rowIds.get(id) ?? ""];
+    if (!mine || mine.nutritionUnknown) continue;
     const { nutritionUnknown: _unknown, kcalPerUnit: _kcal, unmeasured: _unmeasured, ...rest } = food;
     void _unknown; void _kcal; void _unmeasured;
     out[id] = { ...rest, unit: mine.unit, perUnit: mine.perUnit,

@@ -38,7 +38,7 @@ vi.mock("@/lib/foods/prefs-client", async (importOriginal) => {
 
 import { labelCard, logLabelFood } from "@/components/LogFoodSheet.picks";
 import { adoptUserFood, type AdoptableFood } from "@/lib/foods/adopt-client";
-import { preparePickedCommit } from "@/lib/log/picked-commit";
+import { accountFoodRowId, preparePickedCommit } from "@/lib/log/picked-commit";
 import { foodsFromSyncRows, keepKnownNutrition } from "@/lib/store";
 
 /** 10 P / 30 C / 6 F for "1 each": 4×10 + 4×30 + 9×6 = 214 kcal. No gram weight is known. */
@@ -121,32 +121,90 @@ describe("a label food whose serving has no gram weight (E2E-1)", () => {
     expect(again.entry.macros.kcal).toBe(214);
   });
 
-  it("a server row with no nutrition never replaces a local food that has some", () => {
-    const empty = foodsFromSyncRows([{ id: "row-1", name: BAR.name, per_100g: {}, deleted_at: null,
+  it("a server row with no nutrition never replaces the local food it was written for", async () => {
+    const h = await resetTestAccount();
+    const rowId = await accountFoodRowId(BAR, h);
+    const empty = foodsFromSyncRows([{ id: rowId, name: BAR.name, per_100g: {}, deleted_at: null,
       updated_at: "2026-12-08T17:00:01.000Z" }], [], []);
-    expect(empty["row-1"].nutritionUnknown).toBe(true);
-    // The first pass after the save: the local food is still under its client id.
-    const first = keepKnownNutrition(empty, { [BAR.id]: BAR });
-    expect(first["row-1"]).toMatchObject({ id: "row-1", unit: "whole", perUnit: BAR.perUnit });
-    expect(first["row-1"].nutritionUnknown).toBeUndefined();
+    expect(empty[rowId].nutritionUnknown).toBe(true);
+    // The first pass after the save: the local food is still under its client id, and the row id
+    // is the one the phone derives from it.
+    const first = keepKnownNutrition(empty, { [BAR.id]: BAR }, new Map([[rowId, BAR.id]]));
+    expect(first[rowId]).toMatchObject({ id: rowId, unit: "whole", perUnit: BAR.perUnit });
+    expect(first[rowId].nutritionUnknown).toBeUndefined();
     // A later pass: the local food is already under the server id.
-    expect(keepKnownNutrition(empty, first)["row-1"]).toMatchObject({ unit: "whole", perUnit: BAR.perUnit });
+    expect(keepKnownNutrition(empty, first)[rowId]).toMatchObject({ unit: "whole", perUnit: BAR.perUnit });
     // A local food with no nutrition of its own changes nothing.
-    expect(keepKnownNutrition(empty, { x: { ...BAR, id: "x", nutritionUnknown: true } })).toEqual(empty);
+    const unknown = { ...BAR, nutritionUnknown: true };
+    expect(keepKnownNutrition(empty, { [BAR.id]: unknown }, new Map([[rowId, BAR.id]]))).toEqual(empty);
+  });
+
+  it("never carries nutrition by name: a same-name catalog-linked row stays unknown", () => {
+    // Sol: an unrelated catalog-linked row of the same name inherited the bar's 214 kcal.
+    const other = foodsFromSyncRows([{ id: "aaaaaaaa-0000-4000-8000-0000000000c1", name: BAR.name,
+      per_100g: {}, catalog_food_id: 9001, deleted_at: null, updated_at: "2026-12-08T17:00:01.000Z" }], [], []);
+    const kept = keepKnownNutrition(other, { [BAR.id]: BAR });
+    expect(kept["aaaaaaaa-0000-4000-8000-0000000000c1"].nutritionUnknown).toBe(true);
+    expect(foodKcalPerUnit(kept["aaaaaaaa-0000-4000-8000-0000000000c1"])).toBe(0);
+  });
+
+  it("a re-log of the projected food is logged against its own row, and writes no new one", async () => {
+    const mint = vi.fn(async (_food: AdoptableFood) => MINTED_REF);
+    await preparePickedCommit({ picks: [{ source: "account", food: BAR, card: labelCard(BAR, AT) }],
+      slot: "meal-1", at: AT, mint });
+    const adopted = mint.mock.calls[0][0];
+    expect(adopted.existing).toBeUndefined();
+    // The next sync pass rebuilds the food under its row's id.
+    const projected = Object.values(foodsFromSyncRows([{ id: adopted.id, name: BAR.name, per_100g: {},
+      unit: "whole", per_unit: adopted.perUnit, deleted_at: null, updated_at: "2026-12-08T17:00:01.000Z" }], [], []))[0];
+    resetFoodRefCache();
+    const later = new Date("2026-12-09T17:00:00.000Z");
+    await preparePickedCommit({ picks: [{ source: "account", food: projected, card: labelCard(projected, later) }],
+      slot: "meal-1", at: later, mint });
+    expect(mint).toHaveBeenCalledTimes(2);
+    expect(mint.mock.calls[1][0]).toMatchObject({ id: adopted.id, existing: true });
+    // The pref path names the same row.
+    const h = await resetTestAccount();
+    expect(await accountFoodRowId(BAR, h)).toBe(adopted.id);
+    expect(await accountFoodRowId(projected, h)).toBe(adopted.id);
+  });
+
+  it("adopting an existing row asks for its ref and writes no row", async () => {
+    const { client, rows } = recordingClient();
+    const h = await resetTestAccount();
+    expect(await adoptUserFood({ id: "eeeeeeee-0000-4000-8000-000000000001", name: BAR.name, per100g: {},
+      existing: true }, { client, account: h })).toBe(MINTED_REF);
+    expect(rows).toHaveLength(0);
   });
 });
 
 describe("one label save, one user_foods row (E2E-6)", () => {
-  it("syncs the pref once, after the commit adopted the food's row", async () => {
+  it("syncs the pref once, after the commit adopted the food's row, to that row", async () => {
     // The commit's default mint is the module's `adoptUserFood` (default client): stand it in.
     spies.adopt.mockImplementationOnce(async () => {
       spies.order.push("adopt");
       return MINTED_REF;
     });
+    const h = await resetTestAccount();
     const logged = await logLabelFood(BAR, "meal-1", AT);
     expect(logged.kind).toBe("committed");
     await vi.waitFor(() => expect(spies.syncPref).toHaveBeenCalledTimes(1));
+    const adopted = spies.adopt.mock.calls[0][0] as AdoptableFood;
     expect(spies.syncPref.mock.calls[0][0]).toEqual(BAR);
+    expect(spies.syncPref.mock.calls[0][1]).toEqual({ account: h, userFoodId: adopted.id });
     expect(spies.order).toEqual(["adopt", "syncFoodPref"]);
+  });
+
+  it("stops, and syncs no pref, when the account changes during the commit", async () => {
+    spies.adopt.mockImplementationOnce(async () => MINTED_REF);
+    // The commit lost its account mid-post: log-commit-client answers "owned elsewhere".
+    spies.commit.mockImplementationOnce(async () => {
+      await resetTestAccount("22222222-2222-4222-8222-222222222222");
+      return { status: "owned_elsewhere" };
+    });
+    const logged = await logLabelFood(BAR, "meal-1", AT);
+    expect(logged).toEqual({ kind: "stopped" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(spies.syncPref).not.toHaveBeenCalled();
   });
 });

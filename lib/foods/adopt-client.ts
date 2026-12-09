@@ -22,6 +22,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dbFood, type DbFood } from "@/lib/food-db";
+import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import type { NutrientCode } from "@/lib/nutrients/codes";
 import { browserClient } from "@/lib/supabase/client";
@@ -126,6 +127,11 @@ export type AdoptableFood = {
   id: string; name: string; per100g: Partial<Record<NutrientCode, number>>;
   /** An account food with no unit weight (E2E-1): its own unit and its numbers per one unit. */
   unit?: string; perUnit?: Partial<Record<NutrientCode, number>>;
+  /**
+   * The row already exists: the food was projected from it (E2E-6). Only its ref is asked for; the
+   * row is not written, since its kind, link and full nutrient map are the server's, not the phone's.
+   */
+  existing?: true;
 };
 
 /** The `user_foods` row both write paths carry: the direct upsert and the op-log payload. */
@@ -156,11 +162,17 @@ async function upsertUserFood(
   h: AccountHandle, supabase: SupabaseClient, food: AdoptableFood,
 ): Promise<number | null> {
   // The owner goes INTO the row (Phase 9 §0.5a): RLS refuses it under another account's session.
-  const row = userFoodRow(h.userId, food);
+  let row = userFoodRow(h.userId, food);
   // `.select("rev")` is what makes the queued op's base_rev real: a straight upsert returns no
   // row at all, and a guess of 1 is wrong the second time this food is adopted.
-  const written = await withAccount(h, () => supabase.from("user_foods")
-    .upsert(row, { onConflict: "id" }).select("rev").single());
+  const upsert = (values: Record<string, unknown>) => withAccount(h, () => supabase.from("user_foods")
+    .upsert(values, { onConflict: "id" }).select("rev").single());
+  let written = await upsert(row);
+  // Before migration 20270110120000 the row has no `unit`/`per_unit`: it is written without them.
+  if (written.error && isMissingPerUnitColumn(written.error) && ("unit" in row || "per_unit" in row)) {
+    row = withoutPerUnit(row);
+    written = await upsert(row);
+  }
   if (written.error) return null;
   const rev = (written.data as { rev?: unknown } | null)?.rev;
   if (typeof rev !== "number") return null;
@@ -189,7 +201,7 @@ export async function adoptUserFood(
   const h = opts.account ?? accountHandle();
   try {
     const supabase = opts.client ?? browserClient();
-    if (await upsertUserFood(h, supabase, food) === null) return null;
+    if (!food.existing && await upsertUserFood(h, supabase, food) === null) return null;
     const foodRefId = await foodRefFor(h, supabase, food.id);
     if (!foodRefId) return null;
     await rememberAdopted(h, foodRefId, { name: food.name, per100g: food.per100g });

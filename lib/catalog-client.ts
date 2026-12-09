@@ -228,7 +228,10 @@ export function toRows(result: SearchResult): CatalogRow[] {
       qualityFlags: [], prefStatus: null, score: h.score,
       offPlan: [],
       offline: true, offlineFoodId: h.id, offlineSource: h.source,
-      kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion,
+      // Their own food is stated from the food itself (`rowServing`, lib/catalog/serving.ts): the
+      // hit's portions carry `mineAsDb`'s stand-in weight, which is no mass ("1 each (100 g)").
+      ...(h.source === "mine" ? { kcalPer100g: null, per100g: null, portions: [], defaultPortion: null }
+        : { kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion }),
     }));
   }
   return result.hits.map((h) => ({

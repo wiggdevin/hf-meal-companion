@@ -24,6 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountPerUnit, omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import {
   accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent,
@@ -249,6 +250,11 @@ export type SyncFoodPrefOptions = {
   fetchImpl?: typeof fetch;
   /** The account a delayed caller started as. Default: the bound one. */
   account?: AccountHandle;
+  /**
+   * The `user_foods` row this food is known to be (`accountFoodRowId`, lib/log/picked-commit.ts):
+   * the label path's pref goes to the row its commit adopted, never a same-name row (E2E-6).
+   */
+  userFoodId?: string;
 };
 
 function readStoredCache(): StoredCache {
@@ -374,7 +380,7 @@ async function commitFoodMembership(
       refs = { userRefId: cached.userRefId, catalogRefId: cached.catalogRefId, complete: true };
     } else {
       try {
-        refs = await resolveRefs(h, supabase, opts.food);
+        refs = await resolveRefs(h, supabase, opts.food, opts.userFoodId);
       } catch (e) {
         rethrowAccountChanged(e);
         assertCurrent(h);
@@ -728,34 +734,50 @@ async function foodRefFor(
  * `adoptBundledFood` or a label scan minted another), and only a MAPPED row carries the catalog
  * ref that search, the scanner and the coach read. Take the mapped one, then the oldest.
  */
+/** The row the pref path creates for a food it finds no row for (lib/sync/client.ts proves the
+ *  food's identity with it, E2E-1). */
+export function legacyFoodRowId(userId: string, foodId: string): Promise<string> {
+  return uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
+}
+
 async function userFoodRowFor(
-  h: AccountHandle, supabase: SupabaseClient, food: Food,
+  h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId?: string,
 ): Promise<UserFoodRow | null> {
   const userId = h.userId;
-  const found = await withAccount(h, (owner) => supabase.from("user_foods")
-    .select("id, catalog_food_id, rev")
-    .eq("user_id", owner)
-    .eq("name", food.name)
-    .in("kind", OWN_FOOD_KINDS)
-    .is("deleted_at", null)
-    .order("catalog_food_id", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle());
+  // A known row is that row, or is created under that id: never a same-name row (E2E-6).
+  const found = await withAccount(h, (owner) => userFoodId
+    ? supabase.from("user_foods").select("id, catalog_food_id, rev")
+      .eq("id", userFoodId).eq("user_id", owner).is("deleted_at", null).maybeSingle()
+    : supabase.from("user_foods")
+      .select("id, catalog_food_id, rev")
+      .eq("user_id", owner)
+      .eq("name", food.name)
+      .in("kind", OWN_FOOD_KINDS)
+      .is("deleted_at", null)
+      .order("catalog_food_id", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle());
   if (found.error) return null;
   if (found.data) return found.data as UserFoodRow;
 
-  const id = await uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${food.id}`);
-  const inserted = await withAccount(h, (owner) => supabase.from("user_foods")
-    .upsert({
-      id, user_id: owner, name: food.name, kind: "custom",
-      per_100g: per100gFor(food), allergen_tags: [],
-      // No unit weight (E2E-1): the unit and its per-unit numbers, so the row is not "1 g · 0 kcal".
-      ...(accountUnitGrams(food) === null
-        ? { unit: food.unit, per_unit: accountPerUnit(food) ?? null } : {}),
-    }, { onConflict: "id" })
+  const id = userFoodId ?? await legacyFoodRowId(userId, food.id);
+  const row: Record<string, unknown> = {
+    id, user_id: userId, name: food.name, kind: "custom",
+    per_100g: per100gFor(food), allergen_tags: [],
+    // No unit weight (E2E-1): the unit and its per-unit numbers, so the row is not "1 g · 0 kcal".
+    ...(accountUnitGrams(food) === null
+      ? { unit: food.unit, per_unit: accountPerUnit(food) ?? null } : {}),
+  };
+  const insert = (values: Record<string, unknown>) => withAccount(h, (owner) => supabase.from("user_foods")
+    .upsert({ ...values, user_id: owner }, { onConflict: "id" })
     .select("id, catalog_food_id, rev")
     .maybeSingle());
+  let inserted = await insert(row);
+  // Before migration 20270110120000 the row has no `unit`/`per_unit`: it is written without them.
+  if (inserted.error && isMissingPerUnitColumn(inserted.error) && "unit" in row) {
+    inserted = await insert(withoutPerUnit(row));
+  }
   if (inserted.error || !inserted.data) return null;
   return inserted.data as UserFoodRow;
 }
@@ -772,9 +794,9 @@ type ResolvedRefs = {
 };
 
 async function resolveRefs(
-  h: AccountHandle, supabase: SupabaseClient, food: Food,
+  h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId?: string,
 ): Promise<ResolvedRefs | null> {
-  const row = await userFoodRowFor(h, supabase, food);
+  const row = await userFoodRowFor(h, supabase, food, userFoodId);
   if (!row) return null;
 
   const userRefId = await foodRefFor(h, supabase, "user", null, row.id);

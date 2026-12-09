@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
+import { withPerUnitFallback } from "@/lib/foods/per-unit-columns";
 import { browserClient } from "@/lib/supabase/client";
 
 export type OwnedFoodRef = { id: string; user_food_id: string };
@@ -47,19 +48,23 @@ async function allSnapshotPages<T, K extends keyof T & string>(
   }
 }
 
+const FOOD_COLUMNS =
+  "id,user_id,name,brand,ingredients_text,allergen_tags,kind,rev,per_100g,catalog_food_id,deleted_at,note,created_at";
+
 /** Direct Foods writes do not enter change_log, so an IDB replay alone cannot hydrate the list. */
 export async function loadAccountFoodSnapshot(
   account: AccountHandle, client?: SupabaseClient,
 ): Promise<AccountFoodSnapshot> {
   const supabase = client ?? browserClient();
+  const foodPages = (columns: string) => allSnapshotPages<RawFoodRow, "id">(account, "id", (userId, after) => {
+    let query = supabase.from("user_foods").select<string, RawFoodRow>(columns)
+      .eq("user_id", userId).order("id", { ascending: true });
+    if (after !== null) query = query.gt("id", after);
+    return query.limit(SNAPSHOT_PAGE_SIZE);
+  });
   const [foodRows, prefRows] = await Promise.all([
-    allSnapshotPages<RawFoodRow, "id">(account, "id", (userId, after) => {
-      let query = supabase.from("user_foods")
-        .select("id,user_id,name,brand,ingredients_text,allergen_tags,kind,rev,per_100g,unit,per_unit,catalog_food_id,deleted_at,note,created_at")
-        .eq("user_id", userId).order("id", { ascending: true });
-      if (after !== null) query = query.gt("id", after);
-      return query.limit(SNAPSHOT_PAGE_SIZE);
-    }),
+    // `unit,per_unit` only once migration 20270110120000 is in: before it, the old columns.
+    withPerUnitFallback(() => foodPages(FOOD_COLUMNS + ",unit,per_unit"), () => foodPages(FOOD_COLUMNS)),
     allSnapshotPages<RawPrefRow, "food_ref_id">(account, "food_ref_id", (userId, after) => {
       let query = supabase.from("user_food_prefs")
         .select("food_ref_id,user_id,status,role,no_cook,note,updated_at")

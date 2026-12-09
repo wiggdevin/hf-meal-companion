@@ -402,17 +402,12 @@ async function resolvePick(
     foodId = source.id;
   } else {
     const basis = accountPer100g(pick.food);
-    // The numbers are in the id: an edited food mints a new row and never rewrites the one an
-    // earlier entry was logged against. A food with no unit weight has no per-100 g numbers at
-    // all; its row holds none, and its per-unit numbers ride on the item (t17).
-    food = { id: await uuidV5(PICKED_NAMESPACE, basis
-      ? `log-food:${h.userId}:${pick.food.id}:${pick.food.unit}:${basis.unitGrams}:${
-        numbersKey(basis.per100g)}`
-      : `log-food-unit:${h.userId}:${pick.food.id}:${pick.food.unit}`),
-    name: pick.food.name, per100g: plan.per100g,
+    food = { id: await accountFoodRowId(pick.food, h), name: pick.food.name, per100g: plan.per100g,
     // No unit weight: the row keeps the unit and its per-unit numbers (E2E-1), or the next sync
     // pass would rebuild the food from an empty per_100g as "1 g · 0 kcal".
-    ...(basis ? {} : { unit: pick.food.unit, ...(plan.perUnit ? { perUnit: plan.perUnit } : {}) }) };
+    ...(basis ? {} : { unit: pick.food.unit, ...(plan.perUnit ? { perUnit: plan.perUnit } : {}) }),
+    // A food the sync projection built is logged against its own row, which is never rewritten.
+    ...(isProjectedRow(pick.food) ? { existing: true as const } : {}) };
     foodId = pick.food.id;
   }
   const line = { food, card: pick.card, itemId, grams: plan.grams, qty: pick.card.qty,
@@ -424,6 +419,28 @@ async function resolvePick(
     // The mint threw (offline, refused): the line waits for its ref like any other unresolved one.
     return adoptedLine({ ...line, mint: registryOnly.mint });
   }
+}
+
+/** A food the sync projection built from a `user_foods` row: its id is that row's uuid. Every
+ *  food the phone makes itself has a slug or `starter:` id (components/AddFoodSheet.tsx). */
+function isProjectedRow(food: Food): boolean {
+  return UUID.test(food.id);
+}
+
+/**
+ * The `user_foods` row an account food is logged against: one identity for the first commit, a
+ * re-log of the food the next sync built from that row, and the label path's pref (E2E-6). A food
+ * the projection built IS its row. A food still on its client id derives one: the numbers are in
+ * it, so an edited food mints a new row and never rewrites the one an earlier entry was logged
+ * against. A food with no unit weight has no per-100 g numbers at all; its row holds its unit and
+ * per-unit numbers, which also ride on the item (t17).
+ */
+export async function accountFoodRowId(food: Food, h: Pick<AccountHandle, "userId">): Promise<string> {
+  if (isProjectedRow(food)) return food.id;
+  const basis = accountPer100g(food);
+  return uuidV5(PICKED_NAMESPACE, basis
+    ? `log-food:${h.userId}:${food.id}:${food.unit}:${basis.unitGrams}:${numbersKey(basis.per100g)}`
+    : `log-food-unit:${h.userId}:${food.id}:${food.unit}`);
 }
 
 /** Same account and picks, same ids: the entry, and each item that does not already carry one. */
