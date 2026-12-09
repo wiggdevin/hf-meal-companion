@@ -34,6 +34,13 @@ export function decideErrorMessage(err: unknown): string {
   return GENERIC_DECIDE_ERROR;
 }
 
+/** The server no longer has this proposal pending (decided elsewhere, or stale because a newer
+ *  revision replaced its base): the card goes away. A 409 `profile_required` keeps it. */
+export function proposalGone(err: unknown): boolean {
+  if (err instanceof ProposalRefusedError) return err.code === "stale_proposal";
+  return err instanceof Error && /\b409\b/.test(err.message);
+}
+
 export function deltaSentence(proposed: ProposedTargets): string {
   const kcal = proposed.kcalTrain.toLocaleString("en-US");
   if (proposed.deltaKcalTrain === 0) return `Your training days stay at ${kcal} kcal, protein unchanged.`;
@@ -64,7 +71,13 @@ export default function ProposalCard({ proposal, offline, asOf, onDecided, feedb
     const result = await feedback.run(() => decideProposalOnline(proposal.id, decision), {
       kind: "commit", failureMessage: decideErrorMessage, key: decisionKey(decision),
     });
-    if (!result.ok) { setBusy(false); return; }
+    if (!result.ok) {
+      if (!proposalGone(result.error)) { setBusy(false); return; }
+      // Keep the buttons disabled while the notice shows, then drop the card like a "Keep mine".
+      decisionTimer.current = setTimeout(() => { setBusy(false); onDecided("reject"); },
+        COMMIT_FEEDBACK_MS);
+      return;
+    }
     decisionTimer.current = setTimeout(() => {
       setBusy(false); onDecided(decision);
     }, COMMIT_FEEDBACK_MS);
