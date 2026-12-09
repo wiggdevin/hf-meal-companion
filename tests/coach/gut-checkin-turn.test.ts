@@ -47,7 +47,9 @@ async function turn(text: string, steps: Record<string, unknown>[]) {
     generate: generate as never, ports, now: () => 0,
     newId: () => "3f1b1a2c-0000-4000-8000-000000000502",
   });
-  return { result, blocks: result.messages.at(-1)?.blocks ?? [] };
+  return { result, blocks: result.messages.at(-1)?.blocks ?? [],
+    modelTranscript: (generate.mock.calls[1]?.[0]?.payload?.parts ?? [])
+      .map((part: { text?: string }) => part.text ?? "").join("\n") };
 }
 
 describe("the gut check-in card inside a coach turn (F-031)", () => {
@@ -87,5 +89,43 @@ describe("the gut check-in card inside a coach turn (F-031)", () => {
       { kind: "final", text: "Tap how it was.", actions: [{ kind: "log_gut", date: "2026-09-18", stringArgs: ["iffy"] }] },
     ]);
     expect(blocks).toMatchObject([{ kind: "gut_checkin", date: "2026-09-18" }]);
+  });
+});
+
+describe("F-031 block slot", () => {
+  beforeEach(() => {
+    vi.stubEnv("COACH_ENABLED", "1");
+    vi.stubEnv("TYPESAFE_API_KEY", "");
+    vi.stubGlobal("fetch", vi.fn());
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("does not tell a user to tap an absent check-in card if another block holds the slot", async () => {
+    const { result, blocks } = await turn("show options and log a gut check in", [
+      { kind: "tool", calls: [{ name: "quick_replies", args: { options: ["Yes", "No"] } }] },
+      { kind: "final", text: "Let's log your check-in.", actions: [{ kind: "log_gut", stringArgs: ["iffy"] }] },
+    ]);
+    const content = result.messages.at(-1)?.content ?? "";
+    if (content.includes("Tap good, iffy or flare on the card")) {
+      expect(blocks).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "gut_checkin" })]));
+    }
+    expect(result.actions).toEqual([]);
+  });
+
+  it("delivers a check-in tool's card, rather than acknowledging a card that was discarded", async () => {
+    const { blocks, modelTranscript } = await turn("my gut is iffy, what should I do?", [
+      { kind: "tool", calls: [
+        { name: "quick_replies", args: { options: ["Yes", "No"] } },
+        { name: "gut_checkin", args: {} },
+      ] },
+      { kind: "final", text: "Tap how your gut is on the card." },
+    ]);
+    expect(modelTranscript).toContain("tool: gut_checkin");
+    if (!blocks.some(block => block.kind === "gut_checkin")) {
+      const report = modelTranscript.match(/tool: gut_checkin\n([^\n]*)/)?.[1];
+      expect(JSON.parse(report ?? "{}")).not.toMatchObject({ ok: true, block: "gut_checkin" });
+    }
   });
 });

@@ -18,6 +18,7 @@ import { execSync } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POST as postOps } from "@/app/api/sync/ops/route";
+import { GET as getChanges } from "@/app/api/sync/changes/route";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
 import { makeExecutors } from "@/lib/coach/executors";
@@ -26,8 +27,8 @@ import { defaultPorts } from "@/lib/server/coach-ports";
 import { __resetStoreCache, getDay, loadStore } from "@/lib/store";
 import { computeWeekStats } from "@/lib/summary";
 import { cookieJar, createRequestClient } from "@/lib/supabase/server";
-import { pushOutbox } from "@/lib/sync/client";
-import { allOps } from "@/lib/sync/idb";
+import { pullChanges, pushOutbox } from "@/lib/sync/client";
+import { allOps, allRows } from "@/lib/sync/idb";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 import { accountHeaderFromCookie } from "@/tests/helpers/account-header";
@@ -208,5 +209,44 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(getDay(date)?.gut).toBe("good");
     await pushAll();
     expect(await serverRow()).toMatchObject({ state: "good", deleted_at: null });
+  });
+
+  it("can log again after Undo and a normal pull", async () => {
+    const first = tapCard(/good/i);
+    const applied = await applyCoachAction(first, { tz: TZ, fetchImpl: noUndoServer });
+    if (applied.status !== "applied") throw new Error(applied.reason);
+    await pushAll();
+    await undoCoachAction(first.actionId, applied.token, { fetchImpl: noUndoServer });
+    await pushAll();
+    const tombstone = await serverRow();
+    expect(tombstone?.deleted_at).not.toBeNull();
+
+    // The real sync_changes feed returns current:null for a deleted row.
+    const pullFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set("cookie", cookie);
+      for (const [name, value] of Object.entries(accountHeaderFromCookie(cookie))) headers.set(name, value);
+      return asServer(() => getChanges(new Request(new URL(String(input), "https://app.test"), { ...init, headers })));
+    }) as typeof fetch;
+    await pullChanges(h, undefined, { fetchFn: pullFetch });
+    expect(await allRows(h, "gut_log")).toEqual([]);
+    const second = tapCard(/flare/i);
+    expect((await applyCoachAction(second, { tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    await pushAll();
+    expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
+  });
+
+  it("first tap updates an existing legacy-id row, even before this phone's initial pull", async () => {
+    await asServer(async () => {
+      const { error } = await admin.from("gut_log").insert({
+        id: crypto.randomUUID(), user_id: userId, local_date: date, tz: TZ, state: "good"
+      });
+      if (error) throw error;
+    });
+    const action = tapCard(/flare/i);
+    expect((await applyCoachAction(action, { tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    const pushed = await pushOutbox(h, { fetchFn: syncFetch });
+    expect(pushed.errored).toBe(0);
+    expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
   });
 });
