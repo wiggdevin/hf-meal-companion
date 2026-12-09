@@ -118,6 +118,25 @@ export function normalizeAllergens(next: string[]): string[] {
   return out;
 }
 
+const NOT_ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+
+/**
+ * AI-4 (audit 2026-12-08): a new allergen or category name is one name on one line, with no
+ * control characters or Unicode line breaks. The editor resends the whole list, so a value the
+ * account already stores passes unchanged: an older row must never block every later edit, and
+ * an existing restriction is never dropped. The prompt fences every stored value either way.
+ */
+function assertOneLineNames(
+  sent: string[] | undefined, stored: string[], normalize: (names: string[]) => string[],
+): void {
+  const kept = new Set(stored);
+  for (const name of sent ?? []) {
+    if (!NOT_ONE_LINE.test(name) || kept.has(name) || normalize([name]).some((n) => kept.has(n))) continue;
+    throw new HttpError(400, "invalid_rule_name",
+      "Enter one name on one line, without control characters.");
+  }
+}
+
 export async function putProfile(
   client: SupabaseClient, userId: string, req: ConstraintsPut,
   options: { completeReview?: boolean } = {},
@@ -126,6 +145,8 @@ export async function putProfile(
   | { status: "conflict"; current_rev: number; entity: "constraint_profiles"; value: StoredProfile }
 > {
   const { profile: current, rev, reviewRequired, reviewedAt } = await getProfile(client, userId);
+  assertOneLineNames(req.avoidAllergens, current.avoid_allergens, normalizeAllergens);
+  assertOneLineNames(req.bannedCategories, current.banned_categories, (names) => names);
 
   // Every allergen may be removed now (D1 §6.1): the rules belong to the account, so the server
   // has no list of its own to defend. Normalization still happens here, so the value stored is

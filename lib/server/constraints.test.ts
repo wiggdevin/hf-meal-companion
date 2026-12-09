@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { getProfile, getRuleReviewStatus } from "./constraints";
+import { getProfile, getRuleReviewStatus, putProfile } from "./constraints";
+import { HttpError } from "@/lib/server/auth";
+import { constraintsPutSchema } from "@/lib/coach/types";
 
 const ROW = {
   rev: 2, conditions: [], notes: null, avoid_allergens: ["gluten"], avoid_food_ref_ids: [],
@@ -91,5 +93,62 @@ describe("getRuleReviewStatus", () => {
     const controller = new AbortController();
     await getRuleReviewStatus(client(ROW, calls), "u1", controller.signal);
     expect(calls.signal).toBe(controller.signal);
+  });
+});
+
+/**
+ * AI-4 follow-up (review of #301): new allergen and category values must be one line, but a
+ * value already stored before that rule existed is resent unchanged by the editor (it sends the
+ * whole list), so it is accepted as it is and never dropped.
+ */
+describe("putProfile: one-line rule names", () => {
+  const LEGACY = "sesame\nsecond line";
+  const stored = { ...ROW, rule_review_required: false, avoid_allergens: [LEGACY],
+    banned_categories: ["sweets\nanother line"] };
+
+  function writable(row: Record<string, unknown>) {
+    const writes: Record<string, unknown>[] = [];
+    const chain: Record<string, unknown> = {};
+    const self = () => chain;
+    let pendingWrite: Record<string, unknown> | null = null;
+    chain.select = vi.fn(self);
+    chain.eq = vi.fn(self);
+    chain.update = vi.fn((next: Record<string, unknown>) => { pendingWrite = next; writes.push(next); return chain; });
+    chain.maybeSingle = vi.fn(async () => {
+      const data = pendingWrite ? { ...row, ...pendingWrite } : row;
+      pendingWrite = null;
+      return { data, error: null };
+    });
+    return { client: { from: vi.fn(() => chain) } as never, writes };
+  }
+
+  it("keeps a stored multi-line value the editor resends unchanged, alongside a new one", async () => {
+    const { client: c, writes } = writable(stored);
+    // The route parses the body first (app/api/constraints/route.ts), so the schema must pass it.
+    const body = constraintsPutSchema.parse({ baseRev: 2, avoidAllergens: [LEGACY, "peanut"],
+      bannedCategories: ["sweets\nanother line", "beans"] });
+    const result = await putProfile(c, "u1", body);
+    expect(result.status).toBe("ok");
+    expect(writes[0]?.avoid_allergens).toEqual([LEGACY, "peanut"]);
+    expect(writes[0]?.banned_categories).toEqual(["sweets\nanother line", "beans"]);
+  });
+
+  it("refuses a new or changed value that spans lines or carries control characters", async () => {
+    for (const body of [
+      { avoidAllergens: [LEGACY, "peanut\nmore"] },
+      { avoidAllergens: ["pea\u0007nut"] },
+      { bannedCategories: ["beans\u2028x"] },
+      { avoidAllergens: ["sesame\nother line"] },
+    ]) {
+      const { client: c, writes } = writable(stored);
+      await expect(putProfile(c, "u1", { baseRev: 2, ...body })).rejects.toBeInstanceOf(HttpError);
+      expect(writes).toEqual([]);
+    }
+  });
+
+  it("accepts ordinary names with spaces and hyphens", async () => {
+    const { client: c } = writable({ ...stored, avoid_allergens: [], banned_categories: [] });
+    await expect(putProfile(c, "u1", { baseRev: 2, avoidAllergens: ["tree-nut"],
+      bannedCategories: ["added sugar"] })).resolves.toMatchObject({ status: "ok" });
   });
 });
