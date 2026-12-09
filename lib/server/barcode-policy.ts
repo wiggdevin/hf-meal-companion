@@ -38,6 +38,7 @@ export function policyEvidence(input: {
     // policyCategoriesOf in lib/server/catalog.ts.
     category: policyCategoriesOf(input.policyCategories,
       { description: input.description, category: input.category }),
+    rowRead: true as const,
     onEatsList: input.prefStatus === "eats",
     onAvoidList: input.prefStatus === "avoid",
   };

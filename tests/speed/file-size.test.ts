@@ -42,7 +42,8 @@ const BASELINES: Record<string, number> = {
    *  trip in an inner closure, so the dock can clear its draft only on a real acceptance. */
   /** 331 in the UI pass (2026-10-04): CoachFrame moved to its own module (components/coach/CoachFrame). */
   "components/coach/CoachShell.tsx": 331,
-  "components/coach/Transcript.tsx": 99,
+  /** +3 (audit 2026-12-08 AI-3): the Confirm / Dismiss callback a proposed action's card needs. */
+  "components/coach/Transcript.tsx": 102,
   "components/coach/NewMessagePill.tsx": 13,
   /** +35 (UI audit 2026-10-18 §6): the sheet closes once the scan is posted, and a refused send
    *  says so on "Which one?" and in the scanner instead of hanging on "Looking it up…". */
@@ -85,8 +86,11 @@ const BASELINES: Record<string, number> = {
    * 124 in architecture step 4: each kind's copy is its spec's `card` (lib/coach/actions/).
    * 135 in t23 #7/#8: the "Saved. Nutrition not fully checked." line and the "already undone"
    * line and their two props, plus the ALREADY_UNDONE_COPY constant and its import.
+   * 148 in audit 2026-12-08 AI-3: a gated action's proposal state (heading, its own title and
+   * what Confirm would take away as the lines under it, "Waiting for you" / "Dismissed", and the
+   * Confirm and Dismiss buttons).
    */
-  "components/CoachActionCard.tsx": 135,
+  "components/CoachActionCard.tsx": 148,
   /** +11 in W124: the scanned food's star works with no caller wiring (starScanned). */
   "components/ScanConfirmSheet.tsx": 109,
   /** +5 in W125: the details spec in, and the details out to the save. */
@@ -115,21 +119,6 @@ const BASELINES: Record<string, number> = {
    *  per-instance spend lock (lib/ai/spend.ts reserves in the database), and the baseline followed.
    *  +3: each row names its spend reservation, so a sweep can reconcile an unsettled hold. */
   "lib/ai/call-ledger.ts": 64,
-  /**
-   * 2026-10-02, owner decision (plain whole foods clear for allergens they cannot contain): this
-   * file was 424 on main, already past the 400 aim, before escalation-by-name and the whole-food
-   * clearance call added foodName/brand threading. The whole-food class table itself moved to its
-   * own module (lib/policy/whole-foods.ts) to keep this file's own growth to the call site; the
-   * next lane to touch it should split the evidence-level derivation out to bring it under 400.
-   * +6 (2026-10-02 DeepSeek audit, finding #2): `packaged` threaded alongside `brand` so a
-   * scanned barcode/label can never read as a generic unbranded whole food.
-   */
-  /** +2 (2026-10-02, live warm): name and brand reach deriveEvidence, so a plain whole food's
-    *  class bounds what Jev may list (jasmine rice had been stored as gluten "listed"). +2
-   *  (W022): the "sesame butter" exclusion and the import of the name scan, which lives in its
-   *  own module (lib/policy/allergen-name.ts). */
-  /** +6 (W014, audit 2026-10-10 A026): an OFF `en:crustaceans` class tag is crustacean evidence. */
-  "lib/policy/allergens.ts": 473,
   /**
    * 2026-10-02 DeepSeek audit (HIGH, finding #2): was exactly 400 before `toMatch` and
    * `matchFromDraft` both gained `foodBrand`/`packaged` on their evaluatePolicy call, so a scanned
@@ -287,6 +276,13 @@ const MODULES = [
   "lib/policy/facet-rules.ts",
   "lib/policy/condition-rules.ts",
   "lib/policy/constraints.ts",
+  // 2026-12-08: allergens.ts is back under 400 with its rule table and the custom-allergen food
+  // identity in modules of their own (it had a 473-line baseline until then).
+  "lib/policy/allergens.ts",
+  "lib/policy/allergen-rules.ts",
+  "lib/policy/food-identity.ts",
+  // 2026-12-08: the banned-category marks, split out to keep constraints.ts under 400.
+  "lib/policy/category-marks.ts",
   // 2026-10-02: the whole-food class table and its own focused unit test stay independently small.
   "lib/policy/whole-foods.ts",
   "lib/policy/whole-food-classes.ts",
@@ -355,6 +351,8 @@ const MODULES = [
   "tests/cards/sheets.test.tsx",
   "tests/expenditure/weight-trend-series.test.ts",
   "tests/cards/scan-sheet.test.tsx",
+  "tests/cards/scan-sheet-errors.test.tsx",
+  "tests/cards/scan-sheet-harness.ts",
   "tests/expenditure/proposal-card-copy.test.tsx",
   "components/BodyDashboard.tsx",
   "components/WeightTrend.tsx",

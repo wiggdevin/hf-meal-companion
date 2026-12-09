@@ -78,7 +78,7 @@ export async function pickComplement(
     if (doubles) continue;
     const verdict = checkItem({
       foodRefId: hit.foodRefId, name: hit.name, grams: null,
-      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
       onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
     }, profile).verdict;
     if (verdict === "blocked" || (allowedOnly && verdict !== "allowed")) continue;

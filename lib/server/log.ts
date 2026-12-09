@@ -5,6 +5,7 @@ import { issuesFrom, logCommitRequestSchema, opIdFor, unknownMassRefIssues, type
 import type { Snapshot } from "@/lib/nutrients/snapshot";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
+import { markDraftSaved, savedDraftEntry } from "@/lib/server/capture-claim";
 import { dayTotals } from "@/lib/server/day-totals";
 import {
   commitLabelFood, LABEL_FOOD_PLACEHOLDER_REF, labelFoodOrFailure, type LabelFoodInput,
@@ -13,6 +14,7 @@ import { evidenceForItems } from "@/lib/server/log-evidence";
 import { recordFingerprint } from "@/lib/server/log-duplicates";
 import { partialRecipeItems } from "@/lib/server/log-recipe-coverage";
 import { stampLogOccasionsSafely } from "@/lib/server/log-occasion";
+import { strippedThumbnail } from "@/lib/server/log-thumbnail";
 import { deleteMedia, draftIdFromPath, MEDIA_BUCKET, ownedObjectKey } from "@/lib/server/media";
 import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { logCommitPolicyIssues, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
@@ -154,8 +156,11 @@ async function linkThumbnail(
   admin: SupabaseClient, userId: string, req: LogCommitRequest, path: unknown,
 ): Promise<void> {
   if (req.method !== "photo" || typeof path !== "string" || path.length > 200) return;
-  if (ownedObjectKey(path, userId) === null || draftIdFromPath(path) === req.draft_id) return;
+  const key = ownedObjectKey(path, userId);
+  if (key === null || draftIdFromPath(path) === req.draft_id) return;
   try {
+    // Audit L4-6 (Sol review): stripped on the server before it is linked (lib/server/log-thumbnail.ts).
+    if (!await strippedThumbnail(admin, userId, path, key, THUMBNAIL_MAX_BYTES)) return;
     const linked = await admin.from("media_objects").update({ entry_id: req.entry_id })
       .eq("path", path).eq("user_id", userId).eq("kind", "image")
       .is("entry_id", null).is("deleted_at", null).lte("bytes", THUMBNAIL_MAX_BYTES);
@@ -302,6 +307,14 @@ export async function storedEntryFlags(
   return storedItemFlags(client, userId, { items: [] } as unknown as LogCommitRequest, items);
 }
 
+/** A stored entry answered again: its marks are judged from the STORED items, never the body. */
+async function replayedEntry(client: SupabaseClient, userId: string, req: LogCommitRequest, rev: number) {
+  const response = await ok(client, userId, req, rev);
+  const stored = await storedItemFlags(client, userId, req, response.items);
+  const replayed = { ...response, replayed: true as const };
+  return stored.length > 0 ? { ...replayed, flagged: stored } : replayed;
+}
+
 export async function applyLogEntry(
   client: SupabaseClient, userId: string, body: unknown,
   extras: { admin?: SupabaseClient; labelFood?: unknown; thumbnailPath?: unknown } = {}
@@ -309,6 +322,10 @@ export async function applyLogEntry(
   const parsed = logCommitRequestSchema.safeParse(body);
   if (!parsed.success) return { status: "invalid", issues: issuesFrom(parsed.error) };
   const req = parsed.data;
+
+  // Audit L4-1 (PR #297 review): a draft already saved as another entry answers with that entry.
+  const saved = await savedDraftEntry(client, extras.admin, userId, req);
+  if (saved) return replayedEntry(client, userId, { ...req, entry_id: saved.id }, saved.rev);
 
   const labelCheck = await checkLabelAndPolicy(client, userId, req, extras.labelFood);
   if ("status" in labelCheck) return labelCheck;
@@ -336,6 +353,7 @@ export async function applyLogEntry(
     await stampLogOccasionsSafely(client, userId, { ids: [req.entry_id] });
     await deleteCommittedMedia(extras.admin ?? client, userId, req.entry_id, req.draft_id);
     await linkThumbnail(extras.admin ?? client, userId, req, extras.thumbnailPath);
+    if (extras.admin && req.draft_id) await markDraftSaved(extras.admin, userId, req.draft_id, req.entry_id);
     const response = await ok(client, userId, req, result.rev as number);
     const withFood = userFoodId ? { ...response, user_food_id: userFoodId } : response;
     return flagged.length > 0 ? { ...withFood, flagged } : withFood;
@@ -345,11 +363,7 @@ export async function applyLogEntry(
       .select("rev").eq("id", req.entry_id).maybeSingle();
     if (readError) throw readError;
     if (!row) return { status: "gone" };
-    // A retry keeps its marks, judged from the STORED items — never the retry body, which may differ.
-    const response = await ok(client, userId, req, Number(row.rev));
-    const stored = await storedItemFlags(client, userId, req, response.items);
-    const replayed = { ...response, replayed: true as const };
-    return stored.length > 0 ? { ...replayed, flagged: stored } : replayed;
+    return replayedEntry(client, userId, req, Number(row.rev)); // a retry keeps its marks
   }
   if (result.status === "conflict") {
     return { status: "conflict", current_rev: result.current_rev as number,

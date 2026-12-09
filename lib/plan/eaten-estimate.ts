@@ -70,6 +70,20 @@ export function eatenPlanSnapshotIfUnlogged(day: StoredDay | undefined, id: Slot
   return slotHasOwnLog(day, id) ? null : eatenPlanSnapshot(day, id);
 }
 
+/**
+ * The food lines the STORED day holds for an eaten slot, by the rule resolveDay counts: an eaten
+ * recipe snapshot, a time-edit snapshot no log is filed under, or a hand-edited slot's own lines
+ * (not a followPlan shell, not cleared, not empty). Null when nothing stored describes the meal;
+ * a log filed under the slot is then its record. Today's panel and the trend reducers share it.
+ */
+export function storedEatenLines(day: StoredDay | undefined, id: SlotId): FoodComponent[] | null {
+  if (!day?.eaten?.[id]) return null;
+  const override = day.itemOverrides?.[id];
+  return consumedSnapshot(day, id)?.components ?? eatenPlanSnapshotIfUnlogged(day, id)
+    ?? (override && !override.followPlan && !override.cleared && override.components.length > 0
+      ? override.components : null);
+}
+
 export const EATEN_ESTIMATE_NAME = "Eaten meal (estimate)";
 /** No target revision means no share to estimate from: say so instead of implying 0 kcal. */
 export const EATEN_UNKNOWN_NAME = "Eaten meal (nutrition unknown)";

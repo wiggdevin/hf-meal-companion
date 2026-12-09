@@ -148,9 +148,14 @@ describe("a missing curated tag never clears an allergy (deny-only onboarding ev
   });
 
   it("a banned category still finds a starter's curated category", () => {
-    const list = ids(starterChoices([], { ...empty, banned_categories: ["poultry"] }));
-    expect(list).not.toContain("chicken-breast-roasted");
+    const list = ids(starterChoices([], { ...empty, banned_categories: ["beans"] }));
+    expect(list).not.toContain("lentils-cooked");
     expect(list).toContain("white-rice-cooked");
+    // A key outside the five the app offers (audit AI-9): found where a starter names it, never
+    // ruled out where it does not.
+    const poultry = ids(starterChoices([], { ...empty, banned_categories: ["poultry"] }));
+    expect(poultry).not.toContain("chicken-breast-roasted");
+    expect(poultry).not.toContain("white-rice-cooked");
   });
 });
 

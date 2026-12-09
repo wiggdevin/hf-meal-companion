@@ -7,13 +7,14 @@
  * that meets `AccountChanged` stops without saving a cursor, a sync time or an error.
  */
 import {
-  AccountChanged, assertCurrent, isCurrent, accountFetch, accountJson, type AccountHandle,
+  AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson,
+  type AccountHandle,
 } from "@/lib/device/account";
 import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
   setLastError, setLastSyncAt, type OutboxOp,
 } from "./idb";
-import { foodsFromSyncRows, loadStore, saveStoreFor } from "../store";
+import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { loadAccountFoodSnapshot } from "./food-refs";
 import { applyPulledPlanDay, applyReplayedPlanDay } from "./plan-days";
@@ -22,9 +23,10 @@ import { putPulledRow, releasePullHolds } from "./row-queue";
 import { projectPulledEntry } from "@/lib/log/pulled-entry";
 import { isCommitting } from "@/lib/log/live-commits";
 import { hasQueuedOp } from "@/lib/log-commit-settle";
-import { recordFor } from "@/lib/log/pending";
+import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
+import { gutDayOf, projectGutDays } from "./gut-days";
 import {
   applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline,
   pendingSettingsOps, settingsAwaitingBaseline, USER_SETTINGS_KEY,
@@ -101,6 +103,9 @@ async function dropDeletedEntry(
   h: AccountHandle, entryId: string, current: Record<string, unknown> | null,
 ): Promise<void> {
   const mirror = (await getRow(h, "log_entries", entryId)) as { local_date?: unknown } | undefined;
+  // A re-log Undo's delete waiting on this entry is done: the server's tombstone is newer than any
+  // row its pending read could still bring back (audit 2026-12-08 DATA-1 review).
+  await retireExactDelete(h, entryId);
   if (current === null) await deleteRow(h, "log_entries", entryId);
   else await putRow(h, "log_entries", entryId, current);
   const hint = typeof current?.local_date === "string" ? current.local_date
@@ -231,12 +236,22 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
   // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
-  const { adoptServerMemberships, foodMembershipWriteMark } = await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId } = await import("@/lib/foods/prefs-client");
+  const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
   const snapshot = await loadAccountFoodSnapshot(h);
   const pending = await allOps(h);
   const store = loadStore();
-  const foods = foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs);
+  // A row with no nutrition never replaces the local food it was written for, when that food has
+  // some (E2E-1): matched by the row ids the phone derives from the food's own id, never by name.
+  const rowIds = new Map<string, string>();
+  for (const food of Object.values(store.foods)) {
+    if (food.nutritionUnknown) continue;
+    rowIds.set(await accountFoodRowId(food, h), food.id);
+    rowIds.set(await legacyFoodRowId(h.userId, food.id), food.id);
+  }
+  const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
+    store.foods, rowIds);
   const membership = new Map<string, { status: "eats" | "avoid" | null;
     note: string | null; rev: number }>();
   for (const op of pending) {
@@ -312,6 +327,7 @@ export async function pullChanges(
     await dropSettingsRecovery(h);
   }
 
+  const gutDays = new Set<string>();
   while (hasMore && pages < maxPages) {
     const page = await getJson<ChangesResponse>(
       h, `/api/sync/changes?since=${cursor}&limit=${PAGE_LIMIT}`, fetchFn,
@@ -321,6 +337,10 @@ export async function pullChanges(
       if (!addressable(change.entity, change.entity_key, change.seq)) {
         skipped += 1;
         continue;
+      }
+      if (change.entity === "gut_log") {
+        const day = await gutDayOf(h, change);
+        if (day) gutDays.add(day);
       }
       if (change.entity === "user_settings" && recovery) {
         // A legacy payload stays parked until the COMPLETE replay says which settings row is
@@ -392,7 +412,7 @@ export async function pullChanges(
   // must refresh on every sync pass, including one with an already-consumed cursor. They are
   // projections of what was pulled, not the pull: a failed read here must not keep the outbox
   // from pushing (audit 2026-10-10 A080), so it is reported, and the pass goes on.
-  const { failure: projectionError, changed } = await projectAfterPull(h);
+  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays);
 
   return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
     ...(projectionError === null ? {} : { projectionError }) };
@@ -430,12 +450,15 @@ async function replayPlanDays(
   return replayed;
 }
 
-/** Both post-pull projections, each on its own; the first failure's line (or null) and how many
- *  local changes they made. */
-async function projectAfterPull(h: AccountHandle): Promise<{ failure: string | null; changed: number }> {
+/** The post-pull projections, each on its own; the first failure's line (or null) and how many
+ *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried. */
+async function projectAfterPull(
+  h: AccountHandle, gutDays: ReadonlySet<string>,
+): Promise<{ failure: string | null; changed: number }> {
   let failure: string | null = null;
   let changed = 0;
-  for (const project of [refreshFoodProjection, refreshTargetHistory]) {
+  const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
+  for (const project of [refreshFoodProjection, refreshTargetHistory, projectGut]) {
     try {
       changed += await project(h);
     } catch (e) {
@@ -472,7 +495,9 @@ function deviceTimeZone(): string | undefined {
 
 export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): Promise<DrainResult> {
   const fetchFn = options.fetchFn ?? globalThis.fetch;
-  return drainOutbox(h, async (ops: OwnedOp[]) => {
+  // F-031: a check-in that lost a conflict shows the state the server kept (lib/sync/gut-days.ts).
+  const gut = (await allOps(h)).some((op) => op.entity === "gut_log");
+  const result = await drainOutbox(h, async (ops: OwnedOp[]) => {
     const res = await accountFetch(h, "/api/sync/ops", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -485,6 +510,12 @@ export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): P
     }
     return accountJson<OpsResponse>(h, res);
   });
+  // A projection, not the push: a failure here is logged and never fails ops already sent.
+  if (gut) await projectGutDays(h).catch((e: unknown) => {
+    if (e instanceof AccountChanged || !isCurrent(h)) throw e;
+    console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
+  });
+  return result;
 }
 
 /**
@@ -687,7 +718,10 @@ export async function syncOnce(
     return running.promise;
   }
   const pass: SyncPass = { promise: Promise.resolve() as never, runAgain: false };
+  /** The ops queued when this pass began (E2E-2), or null when the outbox could not be read. */
+  let queuedAtStart: ReadonlySet<string> | null = null;
   pass.promise = (async () => {
+    queuedAtStart = await queuedOpIds(h);
     // W047: listeners re-read on SYNCED_EVENT, so a pass that changed nothing stays quiet. It fires
     // when the pull applied or projected rows, the push settled ops, the error line changed, or this
     // is the account's first pass on this page.
@@ -716,13 +750,45 @@ export async function syncOnce(
   passes.set(h.epoch, pass);
   // Only after a pass that worked: a failed one leaves the write queued, and the outbox's own
   // backoff decides when it is tried again — running straight into the same failure is a loop.
+  // A departing account (lib/device/departure.ts) lets running work finish but starts none.
+  const leaving = () => !isCurrent(h) || isAccountClosing();
   void pass.promise.then(
-    () => {
-      if (!pass.runAgain || !isCurrent(h)) return;
+    async () => {
+      if (leaving()) return;
+      const again = pass.runAgain || await dueAfterProgress(h, queuedAtStart).catch(() => false);
       pass.runAgain = false;
-      void syncOnce(h, options).catch(() => undefined);
+      if (again && !leaving()) void syncOnce(h, options).catch(() => undefined);
     },
     () => { pass.runAgain = false; },
   );
   return pass.promise;
+}
+
+async function queuedOpIds(h: AccountHandle): Promise<ReadonlySet<string> | null> {
+  try {
+    return new Set((await allOps(h)).map((op) => op.op_id));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * E2E-2 (audit 2026-12-08): the drain sends one op per row per push (lib/sync/row-queue.ts), so a
+ * tick and its Undo 200 ms later went out one pass apart, and the pass that sent the tick left the
+ * Undo due with nothing to wake the sync. A pass that took an op off the queue earns one more while
+ * ops are still due. Progress is read from the queue itself, not from the answer classes: a terminal
+ * refusal (a membership `rejected`) removes its op as surely as `applied` does, while a rebase or a
+ * `gone` re-queue keeps it. A pass that took none off (every op refused, backing off, or put back
+ * due at once) does not run again, so a server that keeps refusing costs the outbox's backoff,
+ * never a loop: each follow-up needs one more op to have left the queue.
+ */
+async function dueAfterProgress(
+  h: AccountHandle, queuedAtStart: ReadonlySet<string> | null,
+): Promise<boolean> {
+  if (queuedAtStart === null || queuedAtStart.size === 0) return false;
+  const now = await allOps(h);
+  const left = new Set(now.map((op) => op.op_id));
+  if (![...queuedAtStart].some((id) => !left.has(id))) return false;
+  const at = Date.now();
+  return now.some((op) => op.next_attempt_at <= at);
 }

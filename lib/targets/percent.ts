@@ -26,6 +26,35 @@ export function percentToGrams(kcal: number, pct: MacroPercents): GramTargets {
   return { proteinG, fatG, carbG };
 }
 
+/** What a manual target write sends: the user's calories for each day plus a split. */
+export type AuthoredSplit =
+  | { mode: "percent"; kcalTrain: number; kcalRest: number; percent: MacroPercents }
+  | { mode: "grams"; kcalTrain: number; kcalRest: number; grams: GramTargets };
+
+/**
+ * The two days a manual write stores (`authorTargets` in lib/server/targets.ts), and the Targets
+ * sheet's preview of them: one routine, so the numbers shown are the numbers saved (audit DATA-2).
+ * The calories are the user's. Protein and fat come from the training day (a percent split converts
+ * the training calories) and hold on both days; each day takes the carbohydrate that is left, except
+ * that typed grams keep their own training-day carbohydrate. No floor is applied here: the checked
+ * writer judges floors. `tooLow` names the first day left with negative carbohydrate; the writer
+ * refuses it.
+ */
+export function authoredDays(
+  split: AuthoredSplit,
+): { training: Macros; rest: Macros; tooLow: "training" | "rest" | null } {
+  const raw = split.mode === "percent" ? percentToGrams(split.kcalTrain, split.percent) : split.grams;
+  const day = (kcal: number, carbG?: number): Macros => ({
+    kcal, protein: raw.proteinG, fat: raw.fatG,
+    carbs: carbG ?? Math.round(
+      (kcal - KCAL_PER_G_PROTEIN * raw.proteinG - KCAL_PER_G_FAT * raw.fatG) / KCAL_PER_G_CARB),
+  });
+  const training = day(split.kcalTrain, split.mode === "grams" ? raw.carbG : undefined);
+  const rest = day(split.kcalRest);
+  const tooLow = training.carbs < 0 ? "training" : rest.carbs < 0 ? "rest" : null;
+  return { training, rest, tooLow };
+}
+
 /**
  * §3.4's six numbered steps, in this order and no other:
  * (1) protein to its floor; (2) fat to its floor; (3) carbs are the floored remainder;

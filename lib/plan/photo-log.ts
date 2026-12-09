@@ -90,12 +90,16 @@ export type PanelDraft = { draft: ProposeResponse; run?: TimingRun; slot: SlotId
 export type PanelProposal = { ok: true; pending: PanelDraft } | { ok: false; message: string };
 
 /** The draft at a portion of what was photographed: every grounded item's grams scaled, the way the
- *  capture editor's own grams edit would (the portion it named is cleared). */
+ *  capture editor's own grams edit would (the portion it named is cleared). Each alternative's own
+ *  grams are scaled the same way, so a swap keeps the portion (audit 2026-12-08 L4-2). */
 export function scaleDraft(draft: ProposeResponse, factor: number): ProposeResponse {
   if (factor === 1) return draft;
+  const scaled = (grams: number) => Math.max(1, Math.round(grams * factor));
   const edits: DraftEdits = {};
-  for (const item of draft.items) edits[item.seq] = { grams: Math.max(1, Math.round(item.grams * factor)) };
-  return { ...draft, items: applyEdits(draft.items, edits).map(({ removed: _removed, wasEdited: _edited, ...item }) => item) };
+  for (const item of draft.items) edits[item.seq] = { grams: scaled(item.grams) };
+  return { ...draft, items: applyEdits(draft.items, edits).map(({ removed: _removed, wasEdited: _edited, ...item }) => ({
+    ...item, alternatives: (item.alternatives ?? []).map((alt) => alt.grams === undefined ? alt : { ...alt, grams: scaled(alt.grams) }),
+  })) };
 }
 
 /** An ungrounded item is shown with its alternatives to pick from, so only an empty draft is a dead end. */

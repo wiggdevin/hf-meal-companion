@@ -12,7 +12,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT_ID="prj_qOr6rQOZ5yfCd5VxB227apmg6pvF"
 TEAM_ID="team_ZovXSbiQdKR8CvRpDYfAzbAr"
-PROD_URL="https://hf-meal-companion.vercel.app"
+PROD_URL="https://hf-mc-3320b3f7.vercel.app"
 SUPABASE_REF="fivatgdpuenszxxnijpc"
 fail=0
 ok()   { printf 'PASS  %s\n' "$1"; }

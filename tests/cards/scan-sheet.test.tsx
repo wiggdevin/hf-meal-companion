@@ -1,87 +1,37 @@
 // @vitest-environment jsdom
 /**
- * Design §8.3 — the render spec for every phase `BarcodeScanSheet` puts on screen. The phase is
- * internal state driven by two external systems, so both are stubbed here and nothing else is:
- * the camera (`navigator.mediaDevices.getUserMedia`) and the decoding worker (a `Worker` whose
- * messages this file posts itself). The lookup (`scanGtin`) is stubbed the same way, because the
- * three phases after a reading are answers to it.
+ * Design §8.3 — the render spec for every phase `BarcodeScanSheet` puts on screen, and the three
+ * answers `ScanConfirmSheet` heads. The doubles (camera, worker, lookup) are in
+ * `scan-sheet-harness.ts`; the failure paths are in `scan-sheet-errors.test.tsx`.
  *
  * Each assertion is the sheet's own subtitle in the DOM — the sentence a person reads — never the
  * `MESSAGES` map in source.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { BarcodeRejected, ScanUnavailable } from "@/lib/barcode/client";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { TEST_USER } from "@/tests/helpers/account";
+import {
+  camera, fakeStream, readTwice, scanGtin, setupScanSheetWorld, worker,
+} from "@/tests/cards/scan-sheet-harness";
 
-/** Phase 9 §0.1: every call acts for the bound account. */
-beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); });
-
-const scanGtin = vi.fn();
 vi.mock("@/lib/barcode/client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  scanGtin: (...args: unknown[]) => scanGtin(...args),
+  scanGtin: (await import("@/tests/cards/scan-sheet-harness")).scanGtin,
 }));
-vi.mock("@/lib/barcode/scan-cache", () => ({
+vi.mock("@/lib/barcode/scan-cache", async () => ({
   rememberScan: vi.fn(async () => {}),
-  resolveOffline: vi.fn(async () => null),
+  resolveOffline: (await import("@/tests/cards/scan-sheet-harness")).resolveOffline,
   addPendingScan: vi.fn(),
 }));
 
 const BarcodeScanSheet = (await import("@/components/BarcodeScanSheet")).default;
 const ScanConfirmSheet = (await import("@/components/ScanConfirmSheet")).default;
 
-/** The one worker the sheet constructs, captured so a test can post a reading into it. */
-let worker: { listeners: ((e: { data: unknown }) => void)[]; terminated: boolean };
-
-function FakeWorker(this: unknown) {
-  const made = {
-    listeners: [] as ((e: { data: unknown }) => void)[],
-    terminated: false,
-    addEventListener(_type: string, fn: (e: { data: unknown }) => void) {
-      made.listeners.push(fn);
-    },
-    postMessage() {},
-    terminate() { made.terminated = true; },
-  };
-  worker = made;
-  return made;
-}
-
-/** A stream with one track, enough for the sheet to reach `scanning`. */
-function fakeStream(): MediaStream {
-  const track = { stop: () => {}, getCapabilities: () => ({}), applyConstraints: async () => {} };
-  return { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream;
-}
-
-function camera(impl: () => Promise<MediaStream>): void {
-  Object.defineProperty(navigator, "mediaDevices", {
-    value: { getUserMedia: impl }, configurable: true,
-  });
-}
-
-/** One accepted reading is two matching frames inside the quorum window. */
-async function readTwice(text = "05000000000000"): Promise<void> {
-  await act(async () => {
-    for (const listener of worker.listeners) {
-      listener({ data: { id: 1, results: [{ text, format: "ean_13" }] } });
-      listener({ data: { id: 2, results: [{ text, format: "ean_13" }] } });
-    }
-  });
-}
-
 function sheet() {
   return render(<BarcodeScanSheet onResolved={() => {}} onClose={() => {}} />);
 }
 
-beforeEach(() => {
-  vi.stubGlobal("Worker", FakeWorker as unknown as typeof Worker);
-  camera(async () => fakeStream());
-  scanGtin.mockReset().mockResolvedValue({ status: "not_found", gtin14: "05000000000000" });
-  window.HTMLMediaElement.prototype.play = vi.fn(async () => {});
-});
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+setupScanSheetWorld();
 
 describe("BarcodeScanSheet's phases", () => {
   it("opens starting, before the camera has answered", () => {

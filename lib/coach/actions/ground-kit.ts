@@ -33,7 +33,7 @@ export async function groundNamedFood(
   if (!hit || hit.foodRefId === null) return null;
   const verdict = checkItemWithMarks({
     foodRefId: hit.foodRefId, name, grams: itemGrams,
-    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
   }, profile);
   return {

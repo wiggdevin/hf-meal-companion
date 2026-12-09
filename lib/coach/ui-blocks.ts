@@ -1,6 +1,7 @@
 import { isFoodKey } from "@/lib/meals/food-key";
 import { shownReasonChips } from "@/lib/meals/reason-chips";
 import { z } from "zod";
+import { gutCheckinBlockV1Schema } from "@/lib/coach/blocks/gut-checkin";
 import type {
   SanityAnnotation, SanityWarning, TypicalServing,
 } from "@/lib/log/sanity-types";
@@ -123,6 +124,7 @@ const draftItemSchema = z.object({
     catalogFoodRevisionId: z.number().int().positive().optional(),
     label: z.string().min(1).max(160),
     score: z.number(),
+    grams: z.number().min(0).max(5000).optional(),
     // W139: the search verdict for this choice; a malformed one drops, the swap then reads unverified.
     policy: policyVerdictSchema.optional().catch(undefined),
   })).max(3),
@@ -471,6 +473,7 @@ export const uiBlockSchema = z.discriminatedUnion("kind", [
   recipeResultsBlockV1Schema,
   dietaryProfileProposalBlockV1Schema,
   nextActionChipBlockV1Schema,
+  gutCheckinBlockV1Schema,
 ]);
 
 export type LogDraftBlockV1 = z.infer<typeof logDraftBlockV1Schema>;

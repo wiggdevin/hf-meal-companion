@@ -76,6 +76,20 @@ export function omitUnmeasured<T extends Partial<Record<string, number>>>(
   return Object.fromEntries(Object.entries(values).filter(([code]) => !drop.has(code))) as T;
 }
 
+/**
+ * An account food's own numbers for ONE of its units, when it has any (t17 gap 1): the facts the
+ * user entered, needed exactly when the unit weight is unknown and per-100 g cannot be had. The
+ * log item's `per_unit` and the `user_foods.per_unit` column (E2E-1) both carry this map.
+ */
+export function accountPerUnit(food: Food): Partial<Record<string, number>> | undefined {
+  if (food.nutritionUnknown) return undefined;
+  const { protein, carbs, fat } = food.perUnit;
+  if (![protein, carbs, fat].every((n) => Number.isFinite(n) && n >= 0)) return undefined;
+  const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+  return omitUnmeasured(food, { energy_kcal: round4(foodKcalPerUnit(food)), protein: round4(protein),
+    carbohydrate: round4(carbs), fat_total: round4(fat) });
+}
+
 export const ROLE_LABELS: Record<FoodRole, string> = {
   protein: "Protein",
   carb: "Carbs",

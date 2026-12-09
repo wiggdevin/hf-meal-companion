@@ -88,6 +88,13 @@ export function withServerUndos(
   const byAction = new Map(records.map((record) => [record.actionId, record]));
   const shown = new Set(actions.map((entry) => entry.action.actionId));
   const merged = actions.map((entry): ChatAction => {
+    const record = byAction.get(entry.action.actionId);
+    // A proposal the server holds a record for was applied (another tab or device): no second Confirm.
+    if (entry.status === "proposed" && record) {
+      const { reason: _reason, ...rest } = entry;
+      return { ...rest, status: record.undoneAt ? "undone" : "applied",
+        ...(serverCanUndo(record) && !record.undoneAt ? { serverUndoable: true } : {}) };
+    }
     // The server's tombstone wins: an Undo that timed out here, or ran on another device, is done.
     if (entry.status === "pending" || entry.status === "undone"
       || !byAction.get(entry.action.actionId)?.undoneAt) return entry;

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NUTRIENT_CODES } from "@/lib/nutrients/codes";
 import { LABEL_FOOD_PLACEHOLDER_REF } from "@/lib/server/log-label-food";
 import { applyLogEntry } from "@/lib/server/log";
+import { syntheticJpeg, syntheticJpegWithExif } from "@/tests/helpers/synthetic-images";
 
 const PER_100G = Object.fromEntries(NUTRIENT_CODES.map((code) => [code, null])) as
   Record<string, number | null>;
@@ -20,7 +21,8 @@ const LABEL = { name: "Pear pouch", brand: "Serenity", per100g: PER_100G,
   ingredientsText: "pear", allergenTags: [] };
 
 function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
-  profile?: Record<string, unknown> | null } = {}) {
+  profile?: Record<string, unknown> | null; stored?: Uint8Array } = {}) {
+  const uploads: { key: string; bytes: Uint8Array; options: unknown }[] = [];
   const writes: { table: string; row: unknown }[] = [];
   const updates: { table: string; patch: unknown; filters: string[] }[] = [];
   const removed: string[] = [];
@@ -32,7 +34,9 @@ function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     const self = () => chain;
-    for (const m of ["eq", "order", "like"]) chain[m] = vi.fn(self);
+    for (const m of ["eq", "order", "like", "match"]) chain[m] = vi.fn(self);
+    // No capture_attempts row says this draft was saved already (audit L4-1).
+    chain.limit = vi.fn(async () => ({ data: [], error: null }));
     chain.select = vi.fn(() => {
       if (table === "media_objects") return { ...chain,
         eq: vi.fn(() => ({ ...chain, like: vi.fn(async () => ({ data: opts.media ?? [], error: null })) })) };
@@ -50,7 +54,7 @@ function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
       const link: Record<string, unknown> = {
         then: (resolve: (v: { error: null }) => unknown) => Promise.resolve({ error: null }).then(resolve),
       };
-      for (const m of ["eq", "is", "lte"]) {
+      for (const m of ["eq", "is", "lte", "match"]) {
         link[m] = (column: string, value: unknown) => { filters.push(`${m}:${column}=${String(value)}`); return link; };
       }
       return link;
@@ -63,9 +67,16 @@ function fakeDb(opts: { media?: { path: string }[]; existingEntry?: boolean;
     });
     return chain;
   });
-  const storage = { from: () => ({ remove: vi.fn(async (keys: string[]) => {
-    removed.push(...keys); return { error: null }; }) }) };
-  return { writes, updates, removed, rpc, client: { rpc, from, storage } as never };
+  const storage = { from: () => ({
+    remove: vi.fn(async (keys: string[]) => { removed.push(...keys); return { error: null }; }),
+    download: vi.fn(async () => ({
+      data: new Blob([(opts.stored ?? syntheticJpeg()).slice()], { type: "image/jpeg" }), error: null })),
+    upload: vi.fn(async (key: string, body: Blob, options: unknown) => {
+      uploads.push({ key, bytes: new Uint8Array(await body.arrayBuffer()), options });
+      return { error: null };
+    }),
+  }) };
+  return { writes, updates, removed, uploads, rpc, client: { rpc, from, storage } as never };
 }
 
 describe("applyLogEntry with a label capture", () => {
@@ -173,12 +184,36 @@ describe("the plate photo's kept thumbnail (W125)", () => {
   ])("links nothing for %s", async (_name, path, body) => {
     const db = fakeDb();
     await applyLogEntry(db.client, "u1", body, { admin: db.client, labelFood: LABEL, thumbnailPath: path });
-    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(false);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
+  });
+
+  // Sol review of audit L4-6: the kept copy is stripped on the server before it is linked.
+  it("rewrites a thumbnail carrying EXIF/GPS without it, then links it", async () => {
+    const db = fakeDb({ stored: syntheticJpegWithExif() });
+    await applyLogEntry(db.client, "u1", PHOTO, { admin: db.client, thumbnailPath: THUMB });
+    expect(db.uploads).toHaveLength(1);
+    expect(db.uploads[0].key).toBe(THUMB.replace(/^media\//, ""));
+    const text = Buffer.from(db.uploads[0].bytes).toString("latin1");
+    expect(text).not.toContain("Exif");
+    expect(text).not.toContain("GPS_LAT_LONG");
+    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(true);
+  });
+
+  it("links nothing when the thumbnail cannot be parsed for stripping", async () => {
+    const db = fakeDb({ stored: new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0, 1, 0, 1]) });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await applyLogEntry(db.client, "u1", PHOTO, { admin: db.client, thumbnailPath: THUMB });
+    expect(db.uploads).toEqual([]);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
+    vi.restoreAllMocks();
   });
 
   it("links nothing on a replay that wrote nothing", async () => {
     const db = fakeDb({ existingEntry: true });
     await applyLogEntry(db.client, "u1", PHOTO, { admin: db.client, thumbnailPath: THUMB });
-    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(false);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
   });
 });

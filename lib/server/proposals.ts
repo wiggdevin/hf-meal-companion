@@ -65,9 +65,10 @@ async function readOne(
  * (`approve_target_proposal`), so an account under 18 approves nothing, and a held account
  * approves only once its revision in force is at a 0 pace (a hold re-derives it at once,
  * lib/server/target-recompute.ts `recomputeAfterHoldChange`). A proposal built before the hold
- * could carry a deficit, but approving it writes a revision dated to its `week_start` (a week
- * that has already ended), before the hold's own 0-pace revision, so the hold stays in force
- * (audit 2026-10-10 A129, refuted); the next weekly proposal is built at a 0 pace.
+ * could carry a deficit, and since W006 an approval is dated on the account's today, so it would
+ * replace the hold's revision (audit 2026-12-08 L5-1, A129 reopened). The hold's new revision
+ * rejects the pending proposal, and `approve_target_proposal` refuses any proposal whose base is
+ * no longer the revision in force (migration 20270110100000); the next weekly proposal is built at a 0 pace.
  */
 async function assertApprovalEligible(client: SupabaseClient, userId: string): Promise<void> {
   const day = await accountDay(client, userId, { purpose: "approve proposal" });
@@ -95,6 +96,12 @@ export async function decideProposal(
     if (error) throw mapTargetWriteError(error);
     const result = data as { status: string; target_profile_id?: string; current?: Record<string, unknown> };
     if (result.status === "not_found") throw new HttpError(404, "not_found", "No such proposal.");
+    // A revision written after the proposal was built (a pace hold, a manual edit) replaced its
+    // base; the function rejected it instead of undoing that revision (audit 2026-12-08 L5-1/L5-2).
+    if (result.status === "stale") {
+      throw new HttpError(409, "stale_proposal",
+        "Your targets changed after this suggestion was made. A new one will follow.");
+    }
     if (result.status === "conflict") {
       throw new ProposalConflictError(toSummary(result.current as Record<string, unknown>));
     }

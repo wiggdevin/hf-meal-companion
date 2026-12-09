@@ -33,6 +33,7 @@ vi.mock("@/lib/device/account", () => ({
   isCurrent: () => accountState.current,
   assertCurrent: () => undefined,
   onAccountGone: () => () => undefined,
+  onAccountReady: () => () => undefined,
 }));
 vi.mock("@/components/add-food/catalog-food", () => ({ addCatalogFood: catalogAdd }));
 

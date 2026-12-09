@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminClient, createTestUsers, HAS_BRANCH, resetUser } from "@/tests/helpers/supabase";
 import { seedFloorProfile } from "@/tests/helpers/floor-profile";
 import { decideProposal } from "@/lib/server/proposals";
+import { proposalBase, seedRevision } from "@/tests/helpers/proposal-base";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 
@@ -19,6 +20,7 @@ run("target_proposals RLS — a client UPDATE is only a reject", () => {
   async function seed(status = "pending"): Promise<string> {
     const { data, error } = await admin.from("target_proposals").insert({
       user_id: users.a.userId, week_start: nextWeek(), status, proposed: PROPOSED,
+      base_target_profile_id: await proposalBase(admin, users.a.userId),
     }).select("id").single();
     if (error || !data) throw error ?? new Error("could not seed a proposal");
     return data.id as string;
@@ -34,6 +36,7 @@ run("target_proposals RLS — a client UPDATE is only a reject", () => {
   beforeEach(async () => {
     await resetUser(users.a.userId);
     await seedFloorProfile(admin, users.a.userId, { goal: "maintain" });
+    await seedRevision(admin, users.a.userId);
   });
 
   it("rejects a direct client UPDATE that sets status = 'approved'", async () => {

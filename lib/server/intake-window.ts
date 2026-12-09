@@ -86,7 +86,8 @@ function loggedFood(entry: EntryRow, partial: boolean): LoggedFood {
   const macros = items.length === 0 ? { kcal: NaN, protein: NaN, carbs: NaN, fat: NaN } : items.reduce((t, i) => ({ kcal: t.kcal + i.macros.kcal, protein: t.protein + i.macros.protein,
     carbs: t.carbs + i.macros.carbs, fat: t.fat + i.macros.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
   return {
-    // Every slot a log may name (ritual slots too), so a ticked slot with its own log counts once.
+    // Every slot a log may name (ritual slots too), so a ticked slot nothing stored describes and
+    // its own log count once (series.ts `storedEatenLines`).
     ...(isCommitSlot(entry.slot) ? { slot: entry.slot } : {}),
     id: entry.id, foodId: "meal", name: "", qty: 1, grams, ...(massUnknown ? { massUnknown: true } : {}),
     portionLabel: "", macros, at: "", items, ...(partial ? { nutritionPartial: true } : {}),

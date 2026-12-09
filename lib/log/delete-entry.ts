@@ -24,9 +24,10 @@ import { forgetDeferred } from "@/lib/log/deferred-store";
 import { isCommitting } from "@/lib/log/live-commits";
 import {
   clearPending, countAttempt, isDeleted, markDeleted, type PendingLogEntry, readPendingOrNull,
-  readyNow, recordFor,
+  readyNow, recordFor, retireExactDelete,
 } from "@/lib/log/pending";
 import { dropQueuedOps, hasQueuedOp } from "@/lib/log-commit-settle";
+import { readEntryRow, restoreEntry } from "@/lib/log/restore-entry";
 import { deleteRow, getRow } from "@/lib/sync/idb";
 import { enqueue } from "@/lib/sync/outbox";
 
@@ -35,10 +36,14 @@ export { isDeleted };
 /**
  * The user took the card off the day themselves. Everything local goes at once; what the server holds is
  * settled by `finishDelete`, now or on the next pass.
+ *
+ * `expectRev` (re-log Undo) deletes only while the server holds that revision. "conflict": it held
+ * another one, so nothing was deleted and the card is back with the server's row.
  */
 export async function forgetLoggedEntry(
   date: string, entryId: string, h: AccountHandle = accountHandle(),
-): Promise<void> {
+  opts: { expectRev?: number } = {},
+): Promise<"done" | "conflict"> {
   // Read before the row goes: a mirror row with a revision is the server having this entry, and
   // after a settled commit the record itself is gone, so this is the only thing left that knows.
   // A deferred picked log (lib/log/picked-deferred.ts) goes first, so no drain sends it from here on.
@@ -58,10 +63,10 @@ export async function forgetLoggedEntry(
     || (deferred === true && !await isCommitting(entryId)
       && nothingSent(records, queued, mirror, entryId))) {
     await clearPending(h, entryId);
-    return;
+    return "done";
   }
-  await markDeleted(h, entryId, { confirmed: mirrored !== null });
-  await finishDelete(h, entryId);
+  await markDeleted(h, entryId, { confirmed: mirrored !== null, expectRev: opts.expectRev });
+  return await finishDelete(h, entryId) === "conflict" ? "conflict" : "done";
 }
 
 /**
@@ -73,16 +78,17 @@ export async function forgetLoggedEntry(
  * the record stays `deleted` for the catch-up to try again: a delete aimed at no revision is worse
  * than a late one (Grok pass 12, HIGH 2).
  */
-export async function finishDelete(h: AccountHandle, entryId: string): Promise<boolean> {
+export async function finishDelete(h: AccountHandle, entryId: string): Promise<boolean | "conflict"> {
   // A live commit owns this entry until it answers; its own settle calls `completeDelete` below.
   if (await isCommitting(entryId)) return true;
   return completeDelete(h, entryId);
 }
 
 /** True when there is nothing left to tell the server — the record is gone or was never owed. */
-async function completeDelete(h: AccountHandle, entryId: string): Promise<boolean> {
+async function completeDelete(h: AccountHandle, entryId: string): Promise<boolean | "conflict"> {
   const record = await recordFor(h, entryId);
   if (record?.state !== "deleted") return true;
+  if (record.expectRev !== undefined) return completeExactDelete(h, entryId, record.expectRev);
   // ALWAYS ask the server, whatever this phone managed to hear about the write. `confirmed` is
   // false for an in-flight create — the mirror has no revision yet — so treating it as "the server
   // is empty" cleared the tombstone for a meal the server had, and the next pull restored it
@@ -98,6 +104,34 @@ async function completeDelete(h: AccountHandle, entryId: string): Promise<boolea
   if (!await queueDelete(h, entryId, rev)) return false;
   await clearPending(h, entryId);
   return true;
+}
+
+/**
+ * Re-log Undo's delete: only at the revision its receipt recorded, never re-aimed (audit
+ * 2026-12-08 DATA-1). The server holding another revision is someone's later edit: the record
+ * goes, the entry comes back from the server's row, and the answer is "conflict". The queued op
+ * is `exact_rev`, so an edit that lands after this read makes the server refuse the delete
+ * (`apply_sync_op` checks `base_rev`) and the drain restores the entry the same way.
+ */
+async function completeExactDelete(
+  h: AccountHandle, entryId: string, expectRev: number,
+): Promise<boolean | "conflict"> {
+  const row = await readEntryRow(h, entryId);
+  if (row === "unreadable") return false;
+  if (row === "gone") {
+    await retireExactDelete(h, entryId, expectRev);
+    return true;
+  }
+  if (row.rev === expectRev) {
+    if (!await queueDelete(h, entryId, expectRev, true)) return false;
+    await retireExactDelete(h, entryId, expectRev);
+    return true;
+  }
+  // Only while the record is still this delete's: a pulled tombstone (lib/sync/client.ts) or a
+  // newer delete of theirs settled it while this read was open, and this row is older than both.
+  if (!await retireExactDelete(h, entryId, expectRev)) return true;
+  await restoreEntry(h, entryId, row);
+  return "conflict";
 }
 
 /**
@@ -157,11 +191,14 @@ export async function readServerEntry(
 }
 
 /** Queue the delete the drain will send. Never at a revision the server has not confirmed. */
-async function queueDelete(h: AccountHandle, entryId: string, baseRev: number): Promise<boolean> {
+async function queueDelete(
+  h: AccountHandle, entryId: string, baseRev: number, exact = false,
+): Promise<boolean> {
   try {
     await enqueue(h, {
       op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId,
       kind: "delete", base_rev: baseRev, payload: {}, client_ts: new Date().toISOString(),
+      ...(exact ? { exact_rev: true as const } : {}),
     });
     return true;
   } catch (e) {

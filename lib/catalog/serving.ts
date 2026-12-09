@@ -20,7 +20,7 @@
 import { currentAccountOrNull, onAccountGone } from "@/lib/device/account";
 import { dbFood, FOOD_DB, portionsFor, type DbFood } from "@/lib/food-db";
 import { foodKcalPerUnit, UNIT_LABELS, type Food } from "@/lib/foods";
-import { unitGrams } from "@/lib/foods/display";
+import { kcalPer100Label, NO_NUTRITION_LABEL, unitGrams } from "@/lib/foods/display";
 import { macroKcal } from "@/lib/scaling";
 
 /** One serving: "1 tbsp", 14 g, 126 kcal. `id` null is the 100 g tail or an offline portion. */
@@ -178,8 +178,13 @@ export function rowServing(row: ServingRow, mine: Record<string, Food> = {}): Se
   return food ? servingOfDbFood(food) : sent;
 }
 
-/** `servingLine` for a search row (CatalogSearch, AddFoodSheet): null keeps the row's own text. */
+/**
+ * `servingLine` for a search row (CatalogSearch, AddFoodSheet): null keeps the row's own text. Their
+ * own food with no nutrition at all says so, never "0 kcal" (E2E-1).
+ */
 export function rowServingLine(row: ServingRow, mine: Record<string, Food> = {}): string | null {
+  const own = row.offline && row.offlineSource === "mine" && row.offlineFoodId ? mine[row.offlineFoodId] : undefined;
+  if (own && kcalPer100Label(own) === NO_NUTRITION_LABEL) return NO_NUTRITION_LABEL;
   return servingLine(rowServing(row, mine));
 }
 

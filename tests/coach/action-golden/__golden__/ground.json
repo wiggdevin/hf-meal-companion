@@ -111,6 +111,11 @@
                   "facet": "apple",
                   "source": "floor",
                   "outcome": "unknown"
+                },
+                {
+                  "facet": "banned_categories",
+                  "source": "category",
+                  "outcome": "unknown"
                 }
               ],
               "grams": 30
@@ -425,6 +430,11 @@
                   "facet": "apple",
                   "source": "floor",
                   "outcome": "unknown"
+                },
+                {
+                  "facet": "banned_categories",
+                  "source": "category",
+                  "outcome": "unknown"
                 }
               ],
               "grams": 150
@@ -721,6 +731,11 @@
                 "facet": "apple",
                 "source": "floor",
                 "outcome": "unknown"
+              },
+              {
+                "facet": "banned_categories",
+                "source": "category",
+                "outcome": "unknown"
               }
             ],
             "grams": 30
@@ -954,6 +969,11 @@
               {
                 "facet": "apple",
                 "source": "floor",
+                "outcome": "unknown"
+              },
+              {
+                "facet": "banned_categories",
+                "source": "category",
                 "outcome": "unknown"
               }
             ],

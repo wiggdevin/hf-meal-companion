@@ -35,17 +35,21 @@ export type LabelStatementSource = {
 
 /** Ingredient names and modifiers a real English label commonly uses. Recognizing a word here
  * never by itself completes an item — (d) still requires every OTHER word in the same item to
- * resolve too. */
+ * resolve too. A word that can stand for a food made from a major allergen without naming it
+ * ("flour", "protein", "sauce", "oil", "starch", "lecithin") is deliberately absent: a label using
+ * it never reads complete, so it cannot clear that allergen (see SOURCED_WORDS for the named-source
+ * exception). */
 const SUBSTANCE_WORDS = new Set([
-  "water", "salt", "sugar", "flour", "oil", "milk", "wheat", "rice", "corn", "starch", "vinegar",
+  "water", "salt", "sugar", "milk", "wheat", "rice", "corn", "vinegar",
   "egg", "eggs", "soy", "acid", "syrup", "cocoa", "butter", "cream", "yeast", "spice", "spices",
   "pepper", "garlic", "onion", "tomato", "chicken", "beef", "pork", "fish", "sodium", "vitamin",
-  "citric", "lecithin", "oat", "oats", "honey", "juice", "protein", "gum", "sauce", "seed",
+  "citric", "oat", "oats", "honey", "juice", "gum", "seed",
   "seeds", "nut", "nuts", "sunflower", "canola", "palm", "olive", "coconut", "vegetable",
   "soybean", "whey", "modified", "enriched", "bleached", "unbleached", "dried", "ground", "whole",
   "skim", "cane", "brown", "dextrose", "fructose", "glucose", "maltodextrin", "caramel",
   "carrageenan", "pectin", "gelatin", "gelatine", "inulin", "xanthan", "guar", "stevia",
-  "aspartame", "sucralose", "saccharin", "malt", "barley", "rye",
+  "aspartame", "sucralose", "saccharin", "malt", "barley", "rye", "potato", "tapioca", "pea",
+  "rapeseed", "avocado",
 ]);
 
 /** Words that describe or qualify a substance rather than name one, but are still ordinary,
@@ -69,21 +73,25 @@ const CONNECTOR_WORDS = new Set([
 /** Every single word ALLERGEN_RULES' own keyword lists use ("sesame", "shrimp", "brazil nut"
  * split into "brazil" and "nut", …), mirrored directly rather than imported — lib/policy/
  * allergens.ts imports THIS module, so importing it back here would be a cycle. A real label's
- * own allergen-declaring words are exactly as "recognized" as any other ingredient word. */
+ * own allergen-declaring words are exactly as "recognized" as any other ingredient word, except
+ * a prepared food that can carry ANOTHER major allergen it does not name ("shoyu" and "tamari"
+ * can be brewed with wheat, "miso" and "tempeh" with grain, "mayonnaise", "worcestershire",
+ * "praline" and "marzipan" are recipes): those still mark their own allergen listed, but never let
+ * a label read complete. */
 const ALLERGEN_LEXICON = new Set([
   "dairy", "milk", "milks", "cheese", "cheeses", "buttermilk", "whey", "casein", "caseinate",
   "caseinates", "butterfat", "yogurt", "yoghurt", "lactose", "ghee", "kefir", "curd", "curds",
   "lactalbumin", "lactoglobulin", "paneer", "ricotta", "mozzarella", "parmesan", "cheddar",
   "cocoa", "cacao", "shea", "peanut", "almond", "cashew", "apple", "thistle", "butternut",
-  "albumen", "albumin", "ovalbumin", "lysozyme", "mayonnaise", "meringue", "yolk", "yolks",
-  "soya", "soybean", "soybeans", "tofu", "edamame", "tempeh", "miso", "tamari", "shoyu",
+  "albumen", "albumin", "ovalbumin", "lysozyme", "meringue", "yolk", "yolks",
+  "soya", "soybean", "soybeans", "tofu", "edamame",
   "peanuts", "groundnut", "groundnuts", "arachis", "cacahuate", "cacahuates", "cacahuete",
   "cacahuetes", "almonds", "cashews", "walnut", "walnuts", "pecan", "pecans", "pistachio",
-  "pistachios", "hazelnut", "hazelnuts", "macadamia", "macadamias", "brazil", "pine", "praline",
-  "marzipan", "filbert", "filberts", "nutmeg", "doughnut", "donut", "tiger", "anchovy",
+  "pistachios", "hazelnut", "hazelnuts", "macadamia", "macadamias", "brazil", "pine",
+  "filbert", "filberts", "nutmeg", "tiger", "anchovy",
   "anchovies", "salmon", "tuna", "cod", "haddock", "pollock", "tilapia", "sardine", "sardines",
   "mackerel", "trout", "halibut", "bass", "herring", "catfish", "swordfish", "snapper", "flounder",
-  "sole", "worcestershire", "sesame", "tahini", "tahina", "benne", "gingelly", "spelt", "semolina",
+  "sole", "sesame", "tahini", "tahina", "benne", "gingelly", "spelt", "semolina",
   "durum", "farina", "farro", "couscous", "seitan", "bulgur", "kamut", "einkorn", "emmer",
   "triticale", "gluten", "shellfish", "shrimp", "shrimps", "prawn", "prawns", "crab", "crabs",
   "lobster", "lobsters", "crayfish", "crawfish", "langoustine", "mussel", "mussels", "clam",
@@ -94,6 +102,18 @@ const ALLERGEN_LEXICON = new Set([
 const LEXICON = new Set([
   ...SUBSTANCE_WORDS, ...DESCRIPTOR_WORDS, ...CONNECTOR_WORDS, ...ALLERGEN_LEXICON,
 ]);
+
+/** Words that resolve only right after the word naming their source ("rice flour", "olive oil",
+ * "corn starch", "sunflower lecithin"): bare, "enriched bleached" or "vegetable" they can be made
+ * from wheat, soy, sesame or a nut without saying so. */
+const SOURCED_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  flour: new Set(["rice", "corn", "oat", "coconut", "almond", "peanut", "soy", "soya", "soybean",
+    "wheat", "barley", "rye", "spelt", "durum", "semolina"]),
+  oil: new Set(["sunflower", "canola", "palm", "olive", "coconut", "soybean", "soy", "corn",
+    "rapeseed", "avocado", "peanut", "sesame"]),
+  starch: new Set(["corn", "potato", "tapioca", "rice", "wheat", "pea"]),
+  lecithin: new Set(["soy", "soya", "soybean", "sunflower", "egg", "canola", "rapeseed"]),
+};
 
 /** Whitespace-separated tokens of one item. Unlike a `\p{L}+` letter-run scan over the whole
  * item, this never silently drops a garbled token ("???") that sits next to a real word — every
@@ -111,11 +131,14 @@ function itemIsResolved(item: string): boolean {
   if (item.trim() === "") return false;
   const tokens = tokensOf(item);
   if (tokens.length === 0) return false;
-  return tokens.every((token) => {
-    const stripped = token.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+  const words = tokens.map((token) => token.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
+  return words.every((stripped, index) => {
     if (stripped.length === 0) return false;
     if (!/^\p{L}+$/u.test(stripped)) return false;
-    return LEXICON.has(stripped.toLowerCase());
+    const word = stripped.toLowerCase();
+    const sources = SOURCED_WORDS[word];
+    if (sources) return index > 0 && sources.has(words[index - 1].toLowerCase());
+    return LEXICON.has(word);
   });
 }
 

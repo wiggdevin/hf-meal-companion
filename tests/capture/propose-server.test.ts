@@ -4,6 +4,7 @@ import { runCapture } from "@/lib/ai/capture";
 import { proposeRequestSchema } from "@/lib/capture/types";
 import { proposeDraft } from "@/lib/server/capture";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
+import { syntheticJpegWithExif, syntheticPng } from "@/tests/helpers/synthetic-images";
 
 /** An awaited query result that a paged read can still chain `.order()`/`.range()` onto. */
 function settled(value: unknown) {
@@ -32,7 +33,9 @@ const DEFAULT_MEDIA_OBJECT = { path: "unused", user_id: "u1", deleted_at: null a
 const RULES = { user_id: "u1", ...DEFAULT_PROFILE };
 
 /** Only the surface proposeDraft uses: two rpcs, three table reads, one insert. */
-function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; portions?: unknown[];
+function fakeDb(opts: { today?: number; portions?: unknown[];
+  /** capture_attempt_claim's answer (L4-1); the default claims the input. "error" fails the call. */
+  claim?: { claimed: boolean; state: string; draft: unknown } | "error";
   portionRows?: unknown[]; portionsError?: boolean; mediaObject?: typeof DEFAULT_MEDIA_OBJECT | null; mediaObjectError?: boolean;
   constraints?: Record<string, unknown> | null; timeZone?: string | null;
   /** One answer per constraint_profiles read, in order; "error" fails that read. */
@@ -44,8 +47,14 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
     return next === "error" ? { data: null, error: { message: "rules down" } } : { data: next ?? null, error: null };
   };
   const inserts: Record<string, unknown>[] = [];
+  /** capture_attempts writes (L4-1): the store and the release, each with the claim it matched. */
+  const attempts: { op: string; row?: Record<string, unknown>; match: Record<string, unknown> }[] = [];
   const rpc = vi.fn(async (name: string) => {
     if (name === "ai_calls_today") return { data: opts.today ?? 0, error: null };
+    if (name === "capture_attempt_claim") {
+      return opts.claim === "error" ? { data: null, error: { message: "claim down" } }
+        : { data: [opts.claim ?? { claimed: true, state: "pending", draft: null }], error: null };
+    }
     if (name === "get_or_create_food_ref") return { data: "ref-70", error: null };
     return { data: null, error: null };
   });
@@ -62,22 +71,25 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
       : table === "catalog_portions" && opts.portionRows
         ? vi.fn().mockResolvedValue({ data: opts.portionRows, error: null })
         : vi.fn(self);
-    // The ai_calls duplicate probe chains past `.in("purpose", [twin pair])`; every other table's
-    // `in` resolves a query result.
-    chain.in = table === "ai_calls" ? vi.fn(self)
-      : vi.fn(() => settled({ data: opts.portions ?? [], error: null }));
+    chain.in = vi.fn(() => settled({ data: opts.portions ?? [], error: null }));
     chain.maybeSingle = table === "constraint_profiles" ? vi.fn(async () => constraintRead()) : vi.fn().mockResolvedValue(
-      table === "ai_calls" ? { data: opts.duplicate ?? null, error: null }
-      : table === "media_objects" ? (opts.mediaObjectError
+      table === "media_objects" ? (opts.mediaObjectError
           ? { data: null, error: { message: "boom" } }
           : { data: opts.mediaObject === undefined ? DEFAULT_MEDIA_OBJECT : opts.mediaObject, error: null })
       : table === "constraint_profiles" ? { data: opts.constraints ?? null, error: null }
       : table === "user_settings" ? { data: opts.timeZone ? { time_zone: opts.timeZone } : null, error: null }
       : { data: null, error: null });
     chain.insert = vi.fn(async (row: Record<string, unknown>) => { inserts.push(row); return { error: null }; });
+    let pending: { op: string; row?: Record<string, unknown> } = { op: "?" };
+    chain.update = vi.fn((row: Record<string, unknown>) => { pending = { op: "update", row }; return chain; });
+    chain.delete = vi.fn(() => { pending = { op: "delete" }; return chain; });
+    chain.match = vi.fn(async (match: Record<string, unknown>) => {
+      if (table === "capture_attempts") attempts.push({ ...pending, match });
+      return { error: null };
+    });
     return chain;
   });
-  return { inserts, rpc, client: withSpendRpc({ rpc, from }) as never };
+  return { inserts, attempts, rpc, client: withSpendRpc({ rpc, from }) as never };
 }
 
 const captureOk = vi.fn(async () => ({
@@ -94,7 +106,16 @@ const searchAutoResolve = vi.fn(async () => ({
     description: "Egg, white, raw", score: 0.6 }],
   queryClass: "generic", autoResolve: null, catalogVersion: "v1" }));
 
+/** A complete PNG (IHDR, IDAT, IEND) so the capture metadata strip (audit L4-6) can parse it. */
 function png(width: number, height: number): Uint8Array {
+  const b = syntheticPng();
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+}
+
+/** Only the PNG signature and IHDR: validateImage reads its size, the metadata strip refuses it. */
+function pngHeaderOnly(width: number, height: number): Uint8Array {
   const b = new Uint8Array(24);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   b.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
@@ -161,11 +182,57 @@ describe("proposeDraft", () => {
     expect(captureOk).not.toHaveBeenCalled();
   });
 
-  it("409s a repeat inside ten minutes and names the original ai_calls row", async () => {
-    const db = fakeDb({ duplicate: { id: "call-1" } });
+  // Audit 2026-12-08 L4-1, reworked in the review of PR #297: one capture per input.
+  it("409s a repeat while the same input is still running, before any model call", async () => {
+    captureOk.mockClear();
+    const db = fakeDb({ claim: { claimed: false, state: "pending", draft: null } });
     const rejection = await proposeDraft(db.client, db.client, "u1", REQ,
       { runCapture: captureOk as never, searchFoods: searchOk as never }).catch((e) => e);
-    expect(rejection).toMatchObject({ status: 409, code: "duplicate_request", aiCallId: "call-1" });
+    expect(rejection).toMatchObject({ status: 409, code: "duplicate_request", aiCallId: null });
+    expect(captureOk).not.toHaveBeenCalled();
+    expect(db.attempts).toEqual([]);
+  });
+
+  it("returns the draft this input already built, with no model call", async () => {
+    captureOk.mockClear();
+    const stored = { draftId: "draft-1", method: "text", items: [] };
+    const db = fakeDb({ claim: { claimed: false, state: "ready", draft: stored } });
+    const out = await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(out).toEqual(stored);
+    expect(captureOk).not.toHaveBeenCalled();
+  });
+
+  it("stores the built draft against its own claim", async () => {
+    const db = fakeDb();
+    const out = await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(db.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: out }),
+      match: expect.objectContaining({ user_id: "u1", purpose: "textToItems", claim_id: expect.any(String) }) }]);
+  });
+
+  it.each([
+    ["a step after the model fails", { constraintReads: [RULES, "error"] as const }, "policy_failed", {}],
+    ["the hard cap refuses", { today: 100 }, "spend_cap", { CAPTURE_DAILY_HARD_CAP: "100" }],
+  ])("frees the input for a retry when %s", async (_why, opts, code, env) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const db = fakeDb(opts as never);
+    await expect(proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never })).rejects.toMatchObject({ code });
+    expect(db.attempts).toEqual([{ op: "delete",
+      match: expect.objectContaining({ user_id: "u1", claim_id: expect.any(String) }) }]);
+  });
+
+  it.each([
+    ["the claim call fails", "error" as const],
+    ["the claim answer is not recognised", { claimed: false, state: "ready", draft: null }],
+  ])("runs unguarded when %s", async (_why, claim) => {
+    captureOk.mockClear();
+    const db = fakeDb({ claim });
+    await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(captureOk).toHaveBeenCalledTimes(1);
+    expect(db.attempts).toEqual([]);
   });
 
   it("429s at the hard cap and writes a blocked ai_calls row", async () => {
@@ -262,7 +329,7 @@ describe("proposeDraft", () => {
     expect(out.items[0].catalogFoodRevisionId).toBeNull();
     expect(out.items[0].autoResolved).toBe(false);
     expect(out.items[0].alternatives).toEqual([{ foodRefId: "ref-70", catalogFoodRevisionId: 70,
-      label: "Egg, whole, raw", score: 0.9, policy: { verdict: "allowed" } }]);
+      label: "Egg, whole, raw", score: 0.9, grams: 100, policy: { verdict: "allowed" } }]);
   });
 
   it("keeps the model's grams for a count with no matching portion row, never 100 g a piece (A007, A044)", async () => {
@@ -346,6 +413,47 @@ describe("proposeDraft", () => {
       .rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
     expect(fetchOwned).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  // Audit L4-6: capture photos get the same server-side metadata strip as plan and pantry photos.
+  it("sends a photo to the model with its EXIF/GPS block stripped", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async (_payload: { media?: { bytes: Uint8Array } }) =>
+      ({ items: [], notes: [] }));
+    const jpeg = syntheticJpegWithExif();
+    expect(Buffer.from(jpeg).toString("latin1")).toContain("GPS_LAT_LONG");
+    await proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.jpg" } as never,
+      { runCapture: capture as never, searchFoods: searchOk as never,
+        fetchOwnedObject: (async () => ({ bytes: jpeg, mimeType: "image/jpeg" })) as never });
+    const sent = Buffer.from(capture.mock.calls[0][0].media!.bytes).toString("latin1");
+    expect(sent).not.toContain("Exif");
+    expect(sent).not.toContain("GPS_LAT_LONG");
+    expect(sent.endsWith("\xff\xd9")).toBe(true);
+  });
+
+  it("415s a photo the metadata strip cannot parse, before any model call", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async () => ({ items: [], notes: [] }));
+    const fetchOwned = vi.fn(async () => ({ bytes: pngHeaderOnly(10, 10), mimeType: "image/png" }));
+    await expect(proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.png" } as never,
+      { runCapture: capture as never, fetchOwnedObject: fetchOwned as never }))
+      .rejects.toMatchObject({ status: 415, code: "unsupported_media" });
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it("413s a photo over 2.5 MiB before the metadata strip or any model call", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async () => ({ items: [], notes: [] }));
+    const big = new Uint8Array(2.5 * 1024 * 1024 + 1);
+    big.set(syntheticJpegWithExif());
+    await expect(proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.jpg" } as never,
+      { runCapture: capture as never,
+        fetchOwnedObject: (async () => ({ bytes: big, mimeType: "image/jpeg" })) as never }))
+      .rejects.toMatchObject({ status: 413, code: "too_large" });
+    expect(capture).not.toHaveBeenCalled();
   });
 
   // Weak-spot audit 2026-11-17 item 7: a photo label's cut word moves to notes before grounding.

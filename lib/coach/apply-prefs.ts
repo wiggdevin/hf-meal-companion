@@ -28,7 +28,7 @@ import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipInt
   readServerMembershipRev, reserveFoodMembershipIntent, saveFoodNoteForRef, setFoodMembership,
 } from "@/lib/foods/prefs-client";
 import { getFoods, setFoodNote, setFoodStatus } from "@/lib/store";
-import type { ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
+import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { confirmMealComponentRole } from "@/lib/coach/role-advice";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { todayIso } from "@/lib/settings/date";
@@ -81,7 +81,7 @@ function removalMismatch(action: ListAction, h: AccountHandle,
       + "so nothing changed.";
 }
 
-export async function applyFoodListMark(action: ListAction): Promise<ApplyResult> {
+export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext): Promise<ApplyResult> {
   const h = accountHandle();
   let intent = reserveFoodMembershipIntent(action.name, h);
   const status: Exclude<FoodStatus, "neutral"> | null = action.kind === "add_to_avoid"
@@ -98,6 +98,12 @@ export async function applyFoodListMark(action: ListAction): Promise<ApplyResult
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) {
     return { status: "failed", reason: "A newer food choice replaced this action." };
+  }
+  // F-119: a Favored mark the user did not confirm never lifts an Avoid mark, even one made after
+  // the server cleared the food (review BLOCK 3). It goes back to the user as a proposal.
+  if (action.kind === "add_to_eats" && ctx?.confirmed !== true && (previous?.status === "avoid"
+    || readFoodMembership(h.userId, action.name)?.status === "avoid")) {
+    return { status: "failed", reason: `${action.name} is on your Avoid list now.`, askConfirm: true };
   }
   const notOnList = removalMismatch(action, h, previous?.status ?? null);
   if (notOnList) return { status: "failed", reason: notOnList };

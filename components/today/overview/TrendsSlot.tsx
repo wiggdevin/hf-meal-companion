@@ -36,6 +36,8 @@ const NOUN: Record<TrendMetric, string> = {
 /** One column's readout: "Tue · 1,840 kcal · target 2,000 kcal". A missing value is said, never 0. */
 export function describePoint(metric: TrendMetric, point: TrendPoint, range: Range, units: Units): string {
   const when = range === "week" ? weekdayShort(point.date) : `Week of ${monthDay(point.date)}`;
+  // A day with food logged but this macro unmeasured is missing too, said as such (DATA-4).
+  if (point.value === null && point.partial && INTAKE.has(metric)) return `${when} · ${NOUN[metric]} not measured`;
   if (point.value === null) return `${when} · ${INTAKE.has(metric) || metric === "water" ? "nothing logged" : "no data"}`;
   const floor = point.partial ? (INTAKE.has(metric) ? "at least " : "so far ") : "";
   const avg = range === "month" ? " a day" : "";
@@ -59,7 +61,10 @@ function emptyLine(metric: TrendMetric, points: TrendPoint[], health: Health): {
     if (health.status === "unavailable") return { text: "Health data isn't available right now." };
     return { text: metric === "weight" ? "No weigh-ins in these days." : `No ${NOUN[metric]} recorded in these days.` };
   }
-  return { text: metric === "water" ? "No water logged in these days yet." : "Nothing logged in these days yet." };
+  if (metric === "water") return { text: "No water logged in these days yet." };
+  // Food was logged, but nothing measured this macro (DATA-4).
+  if (points.some((p) => p.partial)) return { text: `No ${NOUN[metric]} measured in these days.` };
+  return { text: "Nothing logged in these days yet." };
 }
 
 function goalLine(metric: TrendMetric, days: TrendDay[], range: Range): string | null {

@@ -11,8 +11,7 @@ import {
 } from "@/lib/profile/derive";
 import type { Goal, TargetRevision, TargetSeed } from "@/lib/types";
 import {
-  percentToGrams, resolveProfileMacros, validatePercentProfile, KCAL_PER_G_CARB,
-  KCAL_PER_G_FAT, KCAL_PER_G_PROTEIN, type MacroFloors,
+  authoredDays, percentToGrams, resolveProfileMacros, validatePercentProfile, type MacroFloors,
 } from "@/lib/targets/percent";
 import type { TargetProfile, TargetsRequest, TargetsResponse } from "@/lib/api-types";
 import { targetRevisionFromProfile, targetSeedFromProfile } from "@/lib/targets/revision";
@@ -400,25 +399,20 @@ export async function authorTargets(
     throw new HttpError(400, "bad_request", "grams body required");
   }
 
-  const raw = req.mode === "percent"
-    ? percentToGrams(req.kcalTrain, req.percent as NonNullable<TargetsRequest["percent"]>)
-    : (req.grams as NonNullable<TargetsRequest["grams"]>);
   // The calories are the user's, never replaced: each day keeps its protein and fat and takes the
   // carbohydrate that is left. A day that leaves none is refused; the checked writer judges the
   // floors (calories, fat, protein) against the account's own weight, height and goal.
-  const day = (kcal: number, dayType: "training" | "rest", carbG?: number) => {
-    const carbs = carbG ?? Math.round(
-      (kcal - KCAL_PER_G_PROTEIN * raw.proteinG - KCAL_PER_G_FAT * raw.fatG) / KCAL_PER_G_CARB);
-    if (carbs < 0) throw invalidMacrosError(dayType);
-    return { kcal, protein: raw.proteinG, carbs, fat: raw.fatG };
-  };
   // Typed grams are the user's too: the training day keeps the carbohydrate they typed, so
   // calories that do not match the three numbers are refused (422 kcal_mismatch), never quietly
   // rewritten (spec 1.4). A percent split has no typed carbohydrate; the rest day takes what is left.
-  const resolved = {
-    training: day(req.kcalTrain, "training", req.mode === "grams" ? raw.carbG : undefined),
-    rest: day(req.kcalRest, "rest"),
-  };
+  // The Targets sheet previews through the same routine (audit DATA-2).
+  const days = authoredDays(req.mode === "percent"
+    ? { mode: "percent", kcalTrain: req.kcalTrain, kcalRest: req.kcalRest,
+        percent: req.percent as NonNullable<TargetsRequest["percent"]> }
+    : { mode: "grams", kcalTrain: req.kcalTrain, kcalRest: req.kcalRest,
+        grams: req.grams as NonNullable<TargetsRequest["grams"]> });
+  if (days.tooLow) throw invalidMacrosError(days.tooLow);
+  const resolved = { training: days.training, rest: days.rest };
   const [settings, eligibility] = await Promise.all([
     client.from("user_settings")
       .select("weight_kg, training_weekdays, activity_level, goal")
@@ -439,7 +433,7 @@ export async function authorTargets(
     rest_macros: resolved.rest,
     pin_training_kcal: req.kcalTrain,
     pin_rest_kcal: req.kcalRest,
-    pin_protein_g: raw.proteinG,
+    pin_protein_g: resolved.training.protein,
     input_weight_kg: Number.isFinite(weight) && weight > 0 ? weight : null,
     input_weight_source: Number.isFinite(weight) && weight > 0 ? "onboarding" : null,
     input_training_weekdays: settings.data?.training_weekdays ?? null,

@@ -24,7 +24,7 @@ export function hydrateFoodSearch(
       foodRefId: hit.foodRefId,
       allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit),
       foodName: hit.name,
-      category: hit.category ?? null,
+      category: hit.category ?? null, rowRead: hit.rowRead,
       onEatsList: hit.prefStatus === "eats",
       onAvoidList: hit.prefStatus === "avoid",
     }).verdict === "blocked";

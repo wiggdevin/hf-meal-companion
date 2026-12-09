@@ -99,5 +99,10 @@
     "class": "private_trigger",
     "table": "change_log",
     "trigger": "change_log_op_receipt"
+  },
+  "_target_profiles_reject_pending_proposals()": {
+    "class": "private_trigger",
+    "table": "target_profiles",
+    "trigger": "target_profiles_reject_pending_proposals"
   }
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { gatePlanActions } from "@/lib/coach/plan-item-policy";
+import { judgeEatsMarks } from "@/lib/coach/eats-clearance";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CoachAction, GroundedRoleAdvice } from "@/lib/coach/actions";
 import {
@@ -114,8 +115,10 @@ export async function applyGroundedActionPolicies(
   profile: ConstraintProfile,
 ): Promise<{ actions: CoachAction[]; logNotices: string[]; recipeRefusals: string[] }> {
   const marked = await markLoggedActions(userId, actions, profile);
+  // F-119: a Favored mark's verdict is the full policy's; one a hard rule blocks is refused here.
+  const eats = await judgeEatsMarks(userId, marked.actions, profile);
   const advised = await adviseGroundedListActions(
-    userId, marked.actions, roleAdvicePorts(admin, userId),
+    userId, eats.actions, roleAdvicePorts(admin, userId),
   );
   const recipes = await filterRecipeActions(userId, advised, profile);
   // A plan write runs the full policy pass first — diet flags, profile hard rules and the
@@ -124,5 +127,5 @@ export async function applyGroundedActionPolicies(
   // refusals, which both action paths already show as clarifications.
   const plans = await gatePlanActions(userId, recipes.actions, profile);
   return { actions: plans.actions, logNotices: marked.notices,
-    recipeRefusals: [...recipes.refusals, ...plans.refusals] };
+    recipeRefusals: [...eats.refusals, ...recipes.refusals, ...plans.refusals] };
 }

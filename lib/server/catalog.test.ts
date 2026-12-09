@@ -334,7 +334,7 @@ describe("searchFoods", () => {
       rpc: { data: [row], error: null },
       ingredients: { data: [{ food_revision_id: 90, allergen_tags: [] }], error: null },
     }), { q: "honey drink" });
-    expect(out.hits[0].policyCategories).toEqual([]);
+    expect(out.hits[0].policyCategories).toBeNull();
     expect(out.hits[0].policy).toEqual({ verdict: "allowed" });
   });
 
@@ -941,7 +941,10 @@ describe("getFoodDetail's policy reads", () => {
         settle().then(onFulfilled, onRejected);
       return chain;
     });
-    return { rpc: vi.fn(), from } as never;
+    // food_name_norm: the family key the detail read looks the family mark up by (L2-1).
+    const rpc = vi.fn(async (name: string) =>
+      name === "food_name_norm" ? { data: "chicken", error: null } : { data: null, error: null });
+    return { rpc, from } as never;
   }
 
   it("asks for her mark, her profile and the refs together", async () => {

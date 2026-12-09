@@ -28,7 +28,8 @@ export type UndoToken = ActionUndoToken;
  */
 export type ApplyResult =
   | { status: "applied"; token: UndoToken; notices?: string[]; nutritionUnchecked?: true }
-  | { status: "failed"; reason: string };
+  /** `askConfirm`: nothing was written; the action needs the user's Confirm (F-119). */
+  | { status: "failed"; reason: string; askConfirm?: true };
 
 /**
  * What an Undo can report besides "done" (t23 #8). `nutritionUnchecked`: only an Undo that commits
@@ -51,6 +52,8 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
+  /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
+  confirmed?: boolean;
 };
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;

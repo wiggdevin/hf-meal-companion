@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { applyEdits, canSave, captureMedia, captureText, commitDraft, mapCaptureError, PROPOSE_URL,
-  SIGN_URL } from "@/lib/capture-client";
+import { applyEdits, canSave, swapEdit, captureMedia, captureText, commitDraft, mapCaptureError, PROPOSE_URL,
+  SIGN_URL, type DraftEdit, type EditedItem } from "@/lib/capture-client";
 import { logCommitRequestSchema } from "@/lib/log/contract";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import type { ProposeResponse } from "@/lib/capture/types";
@@ -218,6 +218,46 @@ describe("draft edits", () => {
       policy: { verdict: "blocked", reason: "avoid_list" } }];
     const items = applyEdits(draft.items, { 2: { foodRefId: REF_B, label: "Rice, white" } });
     expect(items[1].policy).toEqual({ verdict: "blocked", reason: "avoid_list" });
+  });
+
+  // Audit 2026-12-08 L4-2: cooked rice's cup is 158 g; raw rice's 185 g must not carry over.
+  // Audit 2026-12-08 L4-2. `edit` mirrors the sheet's merge: `{ ...current[seq], ...patch }`.
+  const riceDraft = () => {
+    const draft = twoItemDraft();
+    draft.items[1] = { ...draft.items[1], foodRefId: "ref-raw", grams: 185, qty: 1, unit: "cup", portionId: 13,
+      alternatives: [
+      { foodRefId: REF_B, label: "Rice, white, cooked", score: 0.46, grams: 158 },
+      { foodRefId: "ref-c", label: "Rice, parboiled", score: 0.4 }] };
+    return draft;
+  };
+  const edit = (draft: ProposeResponse, ...patches: ((item: EditedItem) => DraftEdit)[]) => {
+    let current: DraftEdit = {};
+    for (const patch of patches) current = { ...current, ...patch(applyEdits(draft.items, { 2: current })[1]) };
+    return applyEdits(draft.items, { 2: current })[1];
+  };
+  const swapTo = (i: number) => (item: EditedItem) => swapEdit(item, item.alternatives[i]);
+
+  it("takes the chosen alternative's own grams on a swap", () => {
+    const draft = riceDraft();
+    expect(edit(draft, swapTo(0))).toMatchObject({ foodRefId: REF_B, grams: 158, qty: 158, unit: "g",
+      portionId: null, wasEdited: true });
+    // From a portion the user picked on the old food: the amount is re-sized for the new one.
+    expect(edit(draft, () => ({ grams: 370, qty: 2, unit: "portion", portionId: 13 }), swapTo(0)))
+      .toMatchObject({ grams: 158, qty: 158, unit: "g", portionId: null });
+    // An older saved draft has no alternative grams: the swap keeps the current grams, as before.
+    expect(edit(draft, swapTo(1))).toMatchObject({ grams: 185, qty: 185, unit: "g", portionId: null });
+  });
+
+  it("keeps grams the user typed when they swap afterwards", () => {
+    const typed = () => ({ grams: 200, qty: 200, unit: "g", portionId: null });
+    expect(edit(riceDraft(), typed, swapTo(0))).toMatchObject({ foodRefId: REF_B, grams: 200, qty: 200,
+      unit: "g", portionId: null });
+  });
+
+  it("returns the drafted amount on a swap back to the drafted food", () => {
+    const draft = riceDraft();
+    const back = (item: EditedItem) => swapEdit(item, { foodRefId: "ref-raw", label: "Rice, white, raw", score: 1 });
+    expect(edit(draft, swapTo(0), back)).toMatchObject({ grams: 185, qty: 1, unit: "cup", portionId: 13 });
   });
 
   it("keeps the selected source revision but clears the old source's portion", () => {

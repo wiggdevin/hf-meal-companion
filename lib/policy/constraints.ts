@@ -10,10 +10,11 @@
 
 import type { FoodFacetJudgments } from "@/lib/foods/facets";
 import type { NutrientCode } from "@/lib/nutrients/codes";
-import { ingredientRuleMatches, isCustomRule, mayHaveSubingredients, parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
+import { ingredientRuleMatches, isCustomRule, parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
+import { ingredientRuleCleared } from "@/lib/policy/custom-ingredient-clearance";
 import {
-  allergenFinding, allergenKey, withCrustaceanAllowance, type AllergenFinding,
-  type StoredAllergenEvidence,
+  allergenFinding, allergenKey, mergeEvidence, withCrustaceanAllowance,
+  type AllergenFinding, type StoredAllergenEvidence,
 } from "@/lib/policy/allergens";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
@@ -22,7 +23,7 @@ import { preferenceMarks } from "@/lib/policy/preference-marks";
 import {
   activeConfirmedHardMarks, type ProfileRuleSet,
 } from "@/lib/policy/profiles/hard-rules";
-import { nameCategories } from "@/lib/policy/whole-foods";
+import { categoryMarks } from "@/lib/policy/category-marks";
 
 export type ConstraintProfile = {
   avoid_allergens: string[];
@@ -43,10 +44,10 @@ export type ConstraintProfile = {
   profileIds?: readonly string[];
   /**
    * Phase 13 §4, §9 R5: this account's confirmed dietary-profile hard rules, read once per turn
-   * beside the constraint row (lib/server/policy-profile.ts). Carried here so it travels with the
-   * profile to every coach call site, but `evaluatePolicy` reads only `PolicyEvidence.profileRules`:
-   * a caller opts in where it has the facet evidence to judge them (a rule with no evidence is
-   * "unknown", which would hide every food from a pre-check that never reads facets).
+   * beside the constraint row (lib/server/policy-profile.ts). `evaluatePolicy` judges them by
+   * default; a pre-check that never reads facets opts OUT by setting `PolicyEvidence.profileRules`
+   * to `undefined` explicitly (a rule with no evidence is "unknown", which would hide every food
+   * there — lib/coach/policy.ts checkItem). Leaving the key out never drops a hard rule.
    */
   profileRules?: ProfileRuleSet;
 };
@@ -86,6 +87,8 @@ export type PolicyEvidence = {
    * rule still marks as before.
    */
   perAllergenEvidence?: true;
+  /** The stored catalog row was read, so a `null` category means "undetermined", not "unread". */
+  rowRead?: true;
   /** Confirmed preferences are matched here in code, never sent to Jev. */
   preferenceFlags?: readonly PolicyPreferenceFlag[];
   /**
@@ -109,8 +112,10 @@ export type PolicyEvidence = {
   ingredientsText?: string | null;
   /**
    * Phase 13 §4, §9 R5: this account's dietary-profile rule items and the instant to judge them
-   * at. Only an item `isActiveHardRule` accepts at `asOf` (a "never", a permitted basis, confirmed
-   * one item at a time, unexpired, inside its calendar window) makes a mark — checked here, at
+   * at. When the key is absent, the profile's own `profileRules` apply (fail closed); an explicit
+   * `undefined` is a caller's deliberate opt-out (see ConstraintProfile.profileRules). Only an
+   * item `isActiveHardRule` accepts at `asOf` (a "never", a permitted basis, confirmed one item at
+   * a time, unexpired, inside its calendar window) makes a mark — checked here, at
    * this boundary, not trusted from the caller. An allergy/celiac hard basis belongs in
    * `avoid_allergens` instead, not duplicated here.
    */
@@ -229,8 +234,9 @@ export function evaluatePolicy(profile: ConstraintProfile, e: PolicyEvidence): P
  *     keeps the gate;
  *   - the food's evidence must have been read: `category` is the revision's `policy_categories`
  *     (stored, or derived from the revision row), so `null` means no evidence entry at all (an
- *     unfamiliar draft name, an unread row) and keeps the gate (Sol r1 BLOCK 1). That also keeps a
- *     food whose category cannot be determined unverified while any banned category is active.
+ *     unfamiliar draft name, an unread row) and keeps the gate (Sol r1 BLOCK 1), unless `rowRead`
+ *     says the row was read and its category is merely undetermined. A banned category then still
+ *     gets its own `unknown` mark in policyMarks.
  * Any allergen rule or condition keeps today's behaviour exactly. Avoid, diet, category, custom and
  * profile rules mark before the gate and are unchanged; no Jev input is read.
  */
@@ -240,7 +246,7 @@ export function noAllergenOrConditionRule(profile: ConstraintProfile): boolean {
 }
 
 function liftsLegacyGate(profile: ConstraintProfile, e: PolicyEvidence): boolean {
-  return e.category !== null && noAllergenOrConditionRule(profile);
+  return (e.category !== null || e.rowRead === true) && noAllergenOrConditionRule(profile);
 }
 
 /**
@@ -271,13 +277,19 @@ export function resolvePolicyVerdict(marks: readonly PolicyMark[]): PolicyVerdic
 
 /** One finding per distinct allergen the account avoids (Phase 13 §5). */
 function allergenFindings(profile: ConstraintProfile, e: PolicyEvidence): AllergenFinding[] {
-  const avoided = [...new Set(profile.avoid_allergens.map(normalize).filter(Boolean).map(allergenKey))];
+  const avoided = [...new Set(profile.avoid_allergens.map((key) => key.toLowerCase().trim()).filter(Boolean).map(allergenKey))];
   // finding #9: avoiding the combined `shellfish` setting also judges the FALCPA-major crustacean
   // allergen on its own — see withCrustaceanAllowance.
   const keys = withCrustaceanAllowance(avoided);
   const checked = new Set((e.checkedAllergens ?? []).map(allergenKey));
-  const evidence = new Map(Object.entries(e.allergenEvidence ?? {})
-    .map(([key, value]) => [allergenKey(key), value]));
+  // An alias and its canonical key ("milk", "dairy") are one allergen: keep the riskier entry,
+  // never whichever happened to come last.
+  const evidence = new Map<string, StoredAllergenEvidence>();
+  for (const [raw, value] of Object.entries(e.allergenEvidence ?? {})) {
+    const key = allergenKey(raw);
+    const prior = evidence.get(key);
+    evidence.set(key, prior ? riskier(prior, value) : value);
+  }
   // Phase 18 W2a: no Jev judgment reaches an allergen decision (tests/policy/facet-escalation-removal).
   const findings = keys.map((key) => allergenFinding(key, {
     stored: evidence.get(key),
@@ -299,7 +311,6 @@ function allergenFindings(profile: ConstraintProfile, e: PolicyEvidence): Allerg
 function policyMarks(
   profile: ConstraintProfile, e: PolicyEvidence, findings: readonly AllergenFinding[],
 ): PolicyMark[] {
-  const categories = (e.category ?? nameCategories(e.foodName))?.map(normalize) ?? null;
   const bySource: Record<PolicyMarkSource, PolicyMark[]> = {
     floor: [], profile: [], avoid: [], ingredient: [], category: [], jev: [],
   };
@@ -311,7 +322,8 @@ function policyMarks(
   }
   // Phase 13 §4: religious/user_rule/user_confirmed_safety hard rules — allergy/celiac stay on
   // the allergen floor above. Each item's confirmation, basis, expiry and window is checked here.
-  bySource.profile.push(...activeConfirmedHardMarks(e.profileRules, e));
+  const profileRules = "profileRules" in e ? e.profileRules : profile.profileRules;
+  bySource.profile.push(...activeConfirmedHardMarks(profileRules, e));
   for (const rule of profile.custom_rules ?? []) {
     if (!isCustomRule(rule)) {
       bySource.profile.push({ facet: "custom_rule_invalid", source: "profile", outcome: "unknown" });
@@ -319,32 +331,31 @@ function policyMarks(
     }
     if (ingredientRuleMatches(rule, [e.foodName ?? "", e.ingredientsText ?? ""])) {
       bySource.profile.push({ facet: `custom_ingredient:${rule.text}`, source: "profile", outcome: "present" });
-    } else if (rule.kind === "ingredient" && e.ingredientsTextIsLabel !== true
-      && mayHaveSubingredients(e.foodName ?? "")) {
+    } else if (rule.kind === "ingredient"
+      && !ingredientRuleCleared(rule, e.ingredientsText, e.ingredientsTextIsLabel)) {
       // A name or partial ingredient list cannot clear an exclusion for a prepared food.
-      // Whole single-ingredient identities do not inherit this missing-label penalty.
       bySource.profile.push({ facet: `custom_ingredient:${rule.text}`, source: "profile", outcome: "unknown" });
     }
   }
   if ((e.foodRefId !== null && profile.avoid_food_ref_ids.includes(e.foodRefId)) || e.onAvoidList) {
     bySource.avoid.push({ facet: "avoid_list", source: "avoid", outcome: "present" });
   }
-  if (categories) {
-    const banned = new Set(profile.banned_categories.map(normalize));
-    for (const raw of e.category ?? categories) {
-      if (banned.has(normalize(raw))) {
-        bySource.category.push({ facet: raw, source: "category", outcome: "present" });
-      }
-    }
-  }
+  const category = categoryMarks(profile.banned_categories, e);
+  bySource.category.push(...category.present);
 
   // Phase 18 W2c: preference flags read deterministic evidence only (lib/policy/preference-marks.ts).
   for (const mark of preferenceMarks([...new Set(e.preferenceFlags ?? [])],
     new Set(e.verifiedPreferenceFlags ?? []), e)) bySource[mark.source].push(mark);
+  bySource.category.push(...category.open);
   return dedupe([
     ...bySource.floor, ...bySource.profile, ...bySource.avoid, ...bySource.ingredient,
     ...bySource.category, ...bySource.jev,
   ]);
+}
+
+function riskier(a: StoredAllergenEvidence, b: StoredAllergenEvidence): StoredAllergenEvidence {
+  if (a.level === "listed" || b.level === "listed") return mergeEvidence(a, b)!;
+  return a.level === "no_evidence" ? a : b;
 }
 
 /**
@@ -363,10 +374,6 @@ function reasonFor(mark: PolicyMark): string {
   if (mark.source === "category") return `category:${mark.facet}`;
   if (mark.source === "jev" || NON_ALLERGEN_DIET_FACETS.has(mark.facet)) return `facet:${mark.facet}`;
   return `allergen:${mark.facet.replace(/^contains_/, "")}`;
-}
-
-function normalize(value: string): string {
-  return value.toLowerCase().trim();
 }
 
 function dedupe(marks: readonly PolicyMark[]): PolicyMark[] {

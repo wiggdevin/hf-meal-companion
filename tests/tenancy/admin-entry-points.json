@@ -231,6 +231,10 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"
   },
+  "lib/server/capture-claim.ts": {
+    "test": "tests/tenancy/admin-media.test.ts",
+    "via": "@/app/api/log/propose/route"
+  },
   "lib/server/catalog-names.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/catalog-names"
@@ -345,6 +349,10 @@
   "lib/server/jobs.ts": {
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
+  },
+  "lib/server/log-thumbnail.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/lib/server/log"
   },
   "lib/server/log.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",

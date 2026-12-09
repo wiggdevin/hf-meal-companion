@@ -15,6 +15,7 @@ import { PROMPTS } from "@/lib/ai/prompts";
 import { NUTRIENT_CODES } from "@/lib/nutrients/codes";
 import { HttpError } from "@/lib/server/auth";
 import { proposeDraft } from "@/lib/server/capture";
+import { syntheticPng } from "@/tests/helpers/synthetic-images";
 
 vi.mock("@/lib/ai/lanes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/lanes")>();
@@ -268,24 +269,36 @@ function fakeDb() {
  */
 function ledgerDb() {
   const rows: Record<string, unknown>[] = [];
-  const probes: { purposes?: unknown[] }[] = [];
-  const rpc = vi.fn(async (name: string) => ({ data: name === "ai_calls_today" ? 0 : null, error: null }));
+  /** capture_attempts (audit L4-1), keyed by purpose and input hash; each claim is one probe. */
+  const attempts = new Map<string, { claimId: unknown; state: string; draft: unknown }>();
+  const probes: { purpose?: unknown }[] = [];
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+    if (name !== "capture_attempt_claim") return { data: name === "ai_calls_today" ? 0 : null, error: null };
+    probes.push({ purpose: args.p_purpose });
+    const key = `${args.p_purpose}|${args.p_input_hash}`;
+    const held = attempts.get(key);
+    if (held) return { data: [{ claimed: false, state: held.state, draft: held.draft }], error: null };
+    attempts.set(key, { claimId: args.p_claim_id, state: "pending", draft: null });
+    return { data: [{ claimed: true, state: "pending", draft: null }], error: null };
+  });
   const from = vi.fn((table: string) => {
-    const eqs: Record<string, unknown> = {};
-    const ins: Record<string, unknown[]> = {};
     const chain: Record<string, unknown> = {};
-    for (const m of ["select", "neq", "gte", "order", "limit"]) chain[m] = vi.fn(() => chain);
-    chain.eq = vi.fn((col: string, val: unknown) => { eqs[col] = val; return chain; });
-    chain.in = vi.fn((col: string, vals: unknown[]) => { ins[col] = vals; return chain; });
+    for (const m of ["select", "neq", "gte", "order", "limit", "eq", "in"]) chain[m] = vi.fn(() => chain);
+    let write: Record<string, unknown> | "delete" = "delete";
+    chain.update = vi.fn((row: Record<string, unknown>) => { write = row; return chain; });
+    chain.delete = vi.fn(() => { write = "delete"; return chain; });
+    chain.match = vi.fn(async (m: Record<string, unknown>) => {
+      const key = `${m.purpose}|${m.input_hash}`;
+      if (attempts.get(key)?.claimId !== m.claim_id) return { error: null };
+      if (write === "delete") attempts.delete(key);
+      else attempts.set(key, { claimId: m.claim_id, state: String(write.state), draft: write.draft });
+      return { error: null };
+    });
     // The circuit breaker awaits the chain itself: no failures on record.
     chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
     chain.maybeSingle = vi.fn(async () => {
       if (table === "media_objects") return { data: { path: "p", user_id: "u1", deleted_at: null }, error: null };
-      if (table !== "ai_calls") return { data: null, error: null };
-      probes.push({ purposes: ins.purpose });
-      const hit = rows.find((r) => Object.entries(eqs).every(([c, v]) => r[c] === v)
-        && Object.entries(ins).every(([c, vs]) => vs.includes(r[c])));
-      return { data: hit ? { id: "row-1" } : null, error: null };
+      return { data: null, error: null };
     });
     chain.insert = vi.fn(async (row: Record<string, unknown>) => {
       if (table === "ai_calls") rows.push(row);
@@ -297,7 +310,7 @@ function ledgerDb() {
 }
 
 describe("the duplicate probe across providers", () => {
-  it("a repeat whose first answer came from OpenRouter is a 409 duplicate", async () => {
+  it("a repeat whose first answer came from OpenRouter gets that same draft back", async () => {
     vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
     attestOpenRouter();
     const db = ledgerDb();
@@ -306,16 +319,16 @@ describe("the duplicate probe across providers", () => {
     const deps = { runCapture: ((payload, ctx) => runCapture(payload, ctx, { callGemini, openRouterDeps: { send } })) as typeof runCapture };
     const req = { method: "text" as const, localDate: "2026-09-11", tz: "America/New_York", text: "two eggs" };
 
-    await proposeDraft(db.client, db.client, "u1", req, deps);
+    const first = await proposeDraft(db.client, db.client, "u1", req, deps);
     const okRows = db.rows.filter((r) => r.status === "ok");
     expect(okRows).toHaveLength(1);
     expect(okRows[0]).toMatchObject({ purpose: "textToItems-openrouter", provider: "openrouter" });
     expect(okRows[0].input_hash).toBe(inputHashFor(capturePayload("textToItems",
       { text: "two eggs", slot: undefined, localDate: "2026-09-11" }).parts));
 
-    await expect(proposeDraft(db.client, db.client, "u1", req, deps))
-      .rejects.toMatchObject({ status: 409, code: "duplicate_request" });
-    expect(db.probes.at(-1)?.purposes).toEqual(["textToItems", "textToItems-openrouter"]);
+    // The claim is keyed by the capture purpose, whichever provider answered (audit L4-1).
+    expect(await proposeDraft(db.client, db.client, "u1", req, deps)).toEqual(first);
+    expect(db.probes.at(-1)?.purpose).toBe("textToItems");
     expect(send).toHaveBeenCalledTimes(1);
     expect(callGemini).not.toHaveBeenCalled();
   });
@@ -326,9 +339,9 @@ describe("an unreadable label is not a draft to the duplicate probe", () => {
   const UNREADABLE = JSON.stringify({ labelReadable: false, name: "none", servingGrams: 0, per100g: NULLS });
   const LABEL_REQ = { method: "label" as const, localDate: "2026-10-03", tz: "America/New_York",
     mediaPath: "media/u1/66666666-6666-4666-8666-666666666666.png" };
+  // A complete PNG (IHDR, IDAT, IEND) so the capture metadata strip (audit L4-6) can parse it.
   const png = () => {
-    const b = new Uint8Array(24);
-    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 0);
+    const b = syntheticPng();
     new DataView(b.buffer).setUint32(16, 64);
     new DataView(b.buffer).setUint32(20, 64);
     return b;
@@ -502,7 +515,12 @@ function wavBytes(seconds = 2): Uint8Array {
   };
   ascii(0, "RIFF"); ascii(8, "WAVE"); ascii(12, "fmt ");
   view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);                    // PCM
+  view.setUint16(22, 1, true);                    // mono
+  view.setUint32(24, byteRate / 2, true);         // 8 kHz, 16-bit
   view.setUint32(28, byteRate, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
   ascii(36, "data");
   view.setUint32(40, Math.round(seconds * byteRate), true);
   return bytes;

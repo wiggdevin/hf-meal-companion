@@ -37,7 +37,7 @@ export type FoodSearchHit = {
   source: CatalogSource; qualityClass: QualityClass; qualityFlags: string[];
   prepState: PrepState | null; score: number; prefStatus: "eats" | "avoid" | null;
   /** The controlled keys the policy compares (lib/catalog/category-map.ts), not `category`. */
-  policyCategories: string[];
+  policyCategories: string[] | null;
   policy: PolicyVerdict;
   /**
    * Serving data (UI lane contract): `energy_kcal`, falling back to `energy_kcal_calc` (the same
@@ -186,7 +186,10 @@ function toHit(row: SearchRow): FoodSearchHit {
  *
  *   NULL      never annotated → derive from the row, because reading the absence as "checked,
  *             nothing banned" would show their five switches on while the policy blocked nothing —
- *             the exact promise T1 exists to stop breaking. The column is nullable for this.
+ *             the exact promise T1 exists to stop breaking. The column is nullable for this. When
+ *             the mapper derives nothing the answer stays `null` (undetermined), never `[]`: no
+ *             derived key is not proof that no banned category applies. Callers pass `rowRead` so
+ *             a no-rule account is not gated on it (lib/policy/constraints.ts liftsLegacyGate).
  *   '{}'      annotated and clean → trust it. Re-deriving would undo every correction the
  *             annotate run made, and would cost a regex pass per hit on every search.
  *   non-empty stored keys → trust them.
@@ -197,8 +200,8 @@ function toHit(row: SearchRow): FoodSearchHit {
 export function policyCategoriesOf(
   stored: string[] | null | undefined,
   row: CategorizableRevision,
-): string[] {
-  return stored ?? policyCategoriesFor(row);
+): string[] | null {
+  return stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
 }
 
 /** The caller's own row through RLS; the default profile when the user has none (contracts §4). */
@@ -556,7 +559,7 @@ export async function searchFoods(
       // Open Food Facts hit — `brand` alone cannot be the only disqualifier (an unbranded store
       // label is still packaged).
       packaged: isPackagedCatalogSource(hit.source),
-      category: hit.policyCategories,
+      category: hit.policyCategories, rowRead: true,
       onEatsList: hit.prefStatus === "eats",
       onAvoidList: hit.prefStatus === "avoid",
     });
@@ -606,17 +609,34 @@ type DetailRow = {
  */
 async function prefStatusFor(
   client: SupabaseClient,
-  catalogFoodId: number
+  catalogFoodId: number,
+  description: string,
 ): Promise<"eats" | "avoid" | null> {
-  const { data, error } = await client
-    .from("food_refs")
-    .select("user_food_prefs ( status )")
-    .eq("kind", "catalog")
-    .eq("catalog_food_id", catalogFoodId)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "detail_failed", "That food could not be read right now.");
-  const prefs = (data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
-  return prefs && prefs.length > 0 ? prefs[0].status : null;
+  // Audit 2026-12-08 L2-1: their family mark counts beside the ref's own mark, as in
+  // catalog_search (migration 20270110110000). The family key is the database's own
+  // food_name_norm (unaccent folds æ, ß, ø; a JS fold does not), so both paths read the same row.
+  // Avoid from either side wins: a family Avoid excludes every food of the family
+  // (docs/specs/phase-18-open-world-foods.md, "Avoid list"). A Favor `eats` (favor_rev = rev) is
+  // not inherited, the same rule get_or_create_food_ref applies.
+  const failed = () => new HttpError(500, "detail_failed", "That food could not be read right now.");
+  const [ref, norm] = await Promise.all([
+    client.from("food_refs").select("user_food_prefs ( status )")
+      .eq("kind", "catalog").eq("catalog_food_id", catalogFoodId).maybeSingle(),
+    client.rpc("food_name_norm", { p_name: description }),
+  ]);
+  if (ref.error || norm.error) throw failed();
+  const prefs = (ref.data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
+  const own = prefs && prefs.length > 0 ? prefs[0].status : null;
+  if (own === "avoid") return "avoid";
+  const name = typeof norm.data === "string" ? norm.data : "";
+  if (name === "") return own;
+  const family = await client.from("food_membership_revisions").select("status, rev, favor_rev")
+    .eq("name_norm", name).maybeSingle();
+  if (family.error) throw failed();
+  const mark = family.data as { status: string | null; rev: number; favor_rev: number | null } | null;
+  if (mark?.status === "avoid") return "avoid";
+  if (own === "eats" || (mark?.status === "eats" && mark.favor_rev !== mark.rev)) return "eats";
+  return null;
 }
 
 /**
@@ -667,7 +687,7 @@ export async function getFoodDetail(
   // together rather than one after another — three round-trips deep on a phone is a visible wait.
   const revisionKey = `catalog_revision:${row.id}`;
   const [prefStatus, profile, refIds, evidence, checks] = await Promise.all([
-    prefStatusFor(client, row.catalog_food_id),
+    prefStatusFor(client, row.catalog_food_id, row.description),
     loadUserProfile(client),
     refIdsByCatalogFood(client, [row.catalog_food_id]),
     readAllergenEvidence(client, [revisionKey]),
@@ -721,7 +741,7 @@ export async function getFoodDetail(
     foodBrand: row.brand,
     // 2026-10-02 DeepSeek audit (F2, MED): same reading as searchFoods above.
     packaged: isPackagedCatalogSource(row.catalog_foods.source),
-    category: policyCategories,
+    category: policyCategories, rowRead: true,
     onEatsList: prefStatus === "eats",
     onAvoidList: prefStatus === "avoid",
   });

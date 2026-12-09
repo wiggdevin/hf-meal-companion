@@ -13,7 +13,7 @@ vi.mock("@/lib/capture-client", async (original) => ({
   commitDraft: vi.fn(),
 }));
 
-const { captureMedia, captureText, commitDraft } = await import("@/lib/capture-client");
+const { applyEdits, captureMedia, captureText, commitDraft, swapEdit } = await import("@/lib/capture-client");
 const { commitPanelDraft, logDescribed, proposeDescribed, proposePlate, scaleDraft } = await import("@/lib/plan/photo-log");
 
 const draftOutcome = {
@@ -90,5 +90,23 @@ describe("Plan panel review (AI audit B3: nothing logs before the person sees it
     const draft = (draftOutcome as unknown as { draft: Parameters<typeof scaleDraft>[0] }).draft;
     expect(scaleDraft(draft, 1)).toBe(draft);
     expect(scaleDraft(draft, 0.5).items[0]).toMatchObject({ grams: 75 });
+  });
+
+  // Review of PR #297: a swap on a half-portion plate takes the alternative's grams at that same half.
+  it("scales each alternative's grams by the same portion, so a swap commits the shown portion", async () => {
+    const h = bindAccount("user-a");
+    vi.mocked(captureMedia).mockResolvedValue({ kind: "draft", run: undefined, draft: { draftId: "d3",
+      method: "photo", items: [{ seq: 0, grams: 100, qty: 1, unit: "cup", portionId: 13, foodRefId: "ref-raw",
+        label: "rice, raw", policy: { verdict: "allowed" },
+        alternatives: [{ foodRefId: "ref-cooked", label: "rice, cooked", score: 0.5, grams: 80 }] }] } } as never);
+    vi.mocked(commitDraft).mockResolvedValue({ status: "ok" } as never);
+    const plate = await proposePlate(h, new Blob(["x"]), "meal-2", 0.5);
+    if (!plate.ok) throw new Error("expected a draft");
+    const [shown] = applyEdits(plate.pending.draft.items, {});
+    expect(shown.grams).toBe(50);
+    const edits = { 0: swapEdit(shown, shown.alternatives[0]) };
+    await commitPanelDraft(h, plate.pending, edits);
+    const [draft, sent] = vi.mocked(commitDraft).mock.calls[0];
+    expect(applyEdits(draft.items, sent)[0]).toMatchObject({ foodRefId: "ref-cooked", grams: 40, qty: 40, unit: "g" });
   });
 });

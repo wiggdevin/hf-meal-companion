@@ -6,12 +6,13 @@
  * module's `LogPick` shape, and how a pick that could not be sent is explained to the user. It also
  * holds the label path (`logLabelFood`), which is the same single account pick from app/page.tsx.
  */
-import { AccountChanged } from "@/lib/device/account";
+import { AccountChanged, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { loggedFoodFor, mineAsDb, type DbFood, type DbPortion } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
+import { syncFoodPref } from "@/lib/foods/prefs-client";
 import { committedEntry, outcomeFor } from "@/lib/log-commit-client";
 import {
-  commitPickedFoods, localOnlyCard, sheetPreview, type LogPick, type NotSent,
+  accountFoodRowId, commitPickedFoods, localOnlyCard, sheetPreview, type LogPick, type NotSent,
 } from "@/lib/log/picked-commit";
 import { addExtra, upsertExtra } from "@/lib/store";
 import type { LoggedFood, SlotId } from "@/lib/types";
@@ -78,9 +79,25 @@ export type LabelLog =
  * keeps nothing, since the server said no. Nothing is ever both committed and added locally.
  */
 export async function logLabelFood(food: Food, slot: SlotId, at = new Date()): Promise<LabelLog> {
+  // The account is taken once, here: the commit and the pref after it both run as it, and an
+  // account switch in between stops both (a commit that lost its account reads as "owned
+  // elsewhere", which is not a refusal of this save).
+  const h = currentAccountOrNull();
+  const logged = await commitLabelServing(food, slot, at, h);
+  if (logged.kind === "stopped" || (h && !isCurrent(h))) return { kind: "stopped" };
+  // The typed food's pref goes to the server now rather than at the next backfill run, and only
+  // AFTER the commit adopted the food's row, to that same row: run alongside it, or found by name,
+  // it could mint or pick another `user_foods` row (and its own ref and "eats" pref) (E2E-6).
+  if (h) void accountFoodRowId(food, h).then((userFoodId) => syncFoodPref(food, { account: h, userFoodId }));
+  return logged;
+}
+
+async function commitLabelServing(
+  food: Food, slot: SlotId, at: Date, account: AccountHandle | null,
+): Promise<LabelLog> {
   const card = labelCard(food, at);
   try {
-    const sent = await commitPickedFoods({ picks: [{ source: "account", food, card }], slot, at });
+    const sent = await commitPickedFoods({ picks: [{ source: "account", food, card }], slot, at, account });
     if (sent.status !== "sent") {
       return { kind: "local", entry: localOnlyCard(card), message: localOnlyMessage(sent) };
     }

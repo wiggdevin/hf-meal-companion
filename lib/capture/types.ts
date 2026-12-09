@@ -90,6 +90,10 @@ export type DraftItem = {
   alternatives: { foodRefId: string; label: string; score: number;
     /** Exact catalog revision behind this server-grounded choice; absent in older saved drafts. */
     catalogFoodRevisionId?: number;
+    /** Audit 2026-12-08 L4-2: the spoken amount sized from THIS food's own portion rows (else the
+     *  model's grams, the same rule as the item's), so a swap never keeps the top hit's grams.
+     *  Absent in older saved drafts (the swap then keeps the current grams). */
+    grams?: number;
     /** W139: the search verdict for this choice, so a swap to it keeps a verdict. Advisory: the
      *  commit rechecks the chosen food. Absent in older saved drafts (the swap reads unverified). */
     policy?: PolicyVerdict }[]; // top 3 when not auto-resolved

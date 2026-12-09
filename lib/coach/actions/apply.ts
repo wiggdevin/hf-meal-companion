@@ -14,6 +14,7 @@ import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight }
 import {
   applyDeleteEntry, applyMoveEntry, applySaveRecipe, undoDeleteEntry, undoMoveEntry, undoSaveRecipe,
 } from "@/lib/coach/apply-entries";
+import { applyLogGut, undoLogGut } from "@/lib/coach/apply-gut";
 import { applyLog, undoLog } from "@/lib/coach/apply-log";
 import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction }
@@ -55,6 +56,7 @@ const BINDINGS: Bindings = {
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
   set_shopping_focus: { apply: applySetShoppingFocus, undo: undoSetShoppingFocus },
+  log_gut: { apply: applyLogGut, undo: undoLogGut },
 };
 
 /** The binding for a kind, or undefined for a kind this build does not know (design §8.5). */

@@ -25,7 +25,12 @@ function wav(seconds: number): Uint8Array {
   };
   ascii(0, "RIFF"); ascii(8, "WAVE"); ascii(12, "fmt ");
   view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);                    // PCM
+  view.setUint16(22, 1, true);                    // mono
+  view.setUint32(24, byteRate / 2, true);         // 8 kHz, 16-bit
   view.setUint32(28, byteRate, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
   ascii(36, "data");
   view.setUint32(40, dataBytes, true);
   return bytes;

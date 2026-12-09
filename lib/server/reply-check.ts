@@ -45,6 +45,7 @@ import { LANES } from "@/lib/ai/lanes";
 import { allergenKey, namedAllergenHints } from "@/lib/policy/allergens";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { DietEvidence } from "@/lib/policy/diet-evidence";
+import { isPregnant } from "@/lib/policy/pregnancy-tuna";
 import type { ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
 import {
   profileMarksFor, resolveProfileEvidence, settleBy, type FacetFood, type ProfileEvidencePorts,
@@ -112,15 +113,24 @@ type Entry = EvidenceByName[string];
 /** `shopping`: an item this turn puts on the shopping list, judged only on a definite clash. */
 type Mention = { name: string; entry: Entry; named: boolean; inProse: boolean; shopping?: boolean; ambiguous?: boolean };
 
+/**
+ * AI-5 (audit 2026-12-08): a stated condition (the pregnancy tuna rule reads it) and a custom food
+ * rule are judged by the scan too, so either one alone keeps the prose scan on.
+ */
 export function hasActiveHardRules(profile: ConstraintProfile): boolean {
   return profile.avoid_allergens.length > 0 || profile.avoid_food_ref_ids.length > 0
-    || profile.banned_categories.length > 0;
+    || profile.banned_categories.length > 0
+    || (profile.conditions ?? []).some((text) => text.trim() !== "")
+    // A pregnancy profile can be on with no confirmed facet; the pregnancy policy owns that test.
+    || isPregnant(profile.conditions, profile.profileIds)
+    // A guidance rule is a preference, not an exclusion: it does not start the hard-rule scan.
+    || (profile.custom_rules ?? []).some((rule) => rule.kind !== "guidance");
 }
 
 function toEvidenceEntry(hit: FoodHit): Entry {
   return {
     foodRefId: hit.foodRefId, allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit),
-    category: hit.category ?? null, onEatsList: hit.prefStatus === "eats",
+    category: hit.category ?? null, rowRead: hit.rowRead, onEatsList: hit.prefStatus === "eats",
     onAvoidList: hit.prefStatus === "avoid", catalogFoodRevisionId: hit.catalogFoodRevisionId ?? null,
   };
 }

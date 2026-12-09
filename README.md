@@ -4,7 +4,7 @@ A phone-first, multi-user PWA; Not built for any one person. It tells each perso
 to eat and when, lets them tick meals off, and builds meals from the foods
 they can eat right now.
 
-Live: https://hf-meal-companion.vercel.app
+Live: https://hf-mc-3320b3f7.vercel.app
 
 ## Stack
 

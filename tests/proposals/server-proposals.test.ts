@@ -63,6 +63,13 @@ describe("decideProposal — approve", () => {
     await expect(decideProposal(client, "u1", "pr9",
       { decision: "approve", expectedStatus: "pending" })).rejects.toMatchObject({ status: 404 });
   });
+
+  it("409s stale_proposal when a newer revision replaced the proposal's base (audit 2026-12-08 L5-1)", async () => {
+    const { client } = clientWith([ROW], { status: "stale", current: { ...ROW, status: "rejected" } });
+    await expect(decideProposal(client, "u1", "pr1",
+      { decision: "approve", expectedStatus: "pending" }))
+      .rejects.toMatchObject({ status: 409, code: "stale_proposal" });
+  });
 });
 
 describe("decideProposal — reject", () => {

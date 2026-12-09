@@ -114,16 +114,19 @@ describe("a complete label never clears an animal facet (W2c re-plan, Option A)"
   const FLAGS: PolicyPreferenceFlag[] = ["vegan", "vegetarian", "pescatarian", "no_pork", "no_beef"];
   /** Each passes the shared completeness gate, so only Option A stops the clearance. */
   const COMPLETE = [
-    "Water, corn starch and oil, salt.", "Salt, oil, water.", "Oil, corn starch, water.",
-    "Water, salt, sunflower oil.", "Water, sunflower oil or canola oil, salt.",
-    "Rice, sugar, salt.", "Oats, sugar, salt.", "Water, vegetable oil (sunflower), salt.",
-    "Water, spices (salt, pepper), rice.", "Rice, sugar, vegetable oil, Contains: soy.",
+    "Water, corn starch and sunflower oil, salt.", "Salt, olive oil, water.",
+    "Canola oil, corn starch, water.", "Water, salt, sunflower oil.",
+    "Water, sunflower oil or canola oil, salt.", "Rice, sugar, salt.", "Oats, sugar, salt.",
+    "Water, spices (salt, pepper), rice.", "Rice, sugar, palm oil, Contains: soy.",
     "Water, soy lecithin, salt.", "Water, rice, salt.",
   ];
-  /** Not complete by the shared lexicon (shortening, glycerin, semicolons): unknown all the more. */
+  /** Not complete by the shared lexicon (shortening, glycerin, semicolons, and since PR #303 an
+   * oil or starch with no named source): unknown all the more. */
   const OTHER = [
     "Water; corn starch and oil; salt.", "Water, vegetable glycerin, salt.",
     "Water, shortening (palm), salt.", "Water, oil (palm (fractionated)), salt.",
+    "Water, corn starch and oil, salt.", "Salt, oil, water.", "Oil, corn starch, water.",
+    "Water, vegetable oil (sunflower), salt.", "Rice, sugar, vegetable oil, Contains: soy.",
   ];
   const hardRule = { ...EMPTY_PROFILE, profileRules: { asOf: new Date("2026-09-25T00:00:00.000Z"),
     items: [{ id: ruleId("p", "pork"), profileId: "p", facet: "pork", strength: "never",
@@ -171,13 +174,13 @@ describe("a complete label never clears an animal facet (W2c re-plan, Option A)"
   });
 
   it("alcohol alone keeps its label clearance, and still refuses what can hide alcohol", () => {
-    expect(named("alcohol", "x", label("Water, oil, salt."))).toBe("absent");
+    expect(named("alcohol", "x", label("Water, olive oil, salt."))).toBe("absent");
     expect(named("alcohol", "x", label("Water, soy sauce, salt."))).toBe("unknown");
     expect(named("alcohol", "x", label("Water, kefir, salt."))).toBe("unknown");
     expect(named("alcohol", "x", label("Rice, natural flavor, salt."))).toBe("unknown");
-    expect(named("alcohol", "x", { ingredientsText: "Water, oil, salt.", ingredientsTextIsLabel: false }))
+    expect(named("alcohol", "x", { ingredientsText: "Water, olive oil, salt.", ingredientsTextIsLabel: false }))
       .toBe("unknown");
-    expect(named("alcohol", "x", label("Water, oil, salt"))).toBe("unknown");
+    expect(named("alcohol", "x", label("Water, olive oil, salt"))).toBe("unknown");
   });
 
   it("elk is not a clearance species: ground elk stays open for no-pork", () => {

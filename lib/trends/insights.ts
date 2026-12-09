@@ -77,7 +77,7 @@ export function activeIntake(days: TrendDay[]): Insight | null {
 
 /** How often protein reached its target on training days against rest days. */
 export function proteinTraining(days: TrendDay[]): Insight | null {
-  const judged = days.filter((d) => d.protein !== null && !d.intakePartial
+  const judged = days.filter((d) => d.protein !== null && !d.proteinPartial
     && d.proteinTarget !== null && d.proteinTarget > 0);
   const training = judged.filter((d) => d.dayType !== "rest");
   const rest = judged.filter((d) => d.dayType === "rest");

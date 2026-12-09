@@ -1,6 +1,7 @@
 import { NUTRITION_UNCHECKED_COPY } from "@/lib/nutrition-display";
 
-export type CoachActionStatus = "pending" | "applied" | "failed" | "undoing" | "undone";
+export type CoachActionStatus =
+  | "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
 /** Reuses the server's copy for the same outcome (lib/server/coach-undo.ts, "already_undone"). */
 export const ALREADY_UNDONE_COPY = "This was already undone.";
 
@@ -16,6 +17,11 @@ export function actionCardNotes(args: {
   status: CoachActionStatus; already: boolean; reason?: string;
   notices: readonly string[]; nutritionUnchecked: boolean;
 }): string[] {
+  // A gated action (lib/coach/actions/confirm.ts) the user has not confirmed changed nothing.
+  // `reason`: why it asks again after an apply found it gated, or what replaced it.
+  const why = args.reason ? [args.reason] : [];
+  if (args.status === "proposed") return [...why, "Nothing has changed yet."];
+  if (args.status === "dismissed") return [...why, "Nothing was changed."];
   if (args.status === "applied") {
     return [...args.notices, ...(args.nutritionUnchecked ? [NUTRITION_UNCHECKED_COPY] : [])];
   }

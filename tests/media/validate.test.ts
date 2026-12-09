@@ -27,10 +27,46 @@ function wav(seconds: number): Uint8Array {
   b.set([0x57, 0x41, 0x56, 0x45], 8);           // WAVE
   b.set([0x66, 0x6d, 0x74, 0x20], 12);          // "fmt "
   v.setUint32(16, 16, true);                    // fmt chunk size
+  v.setUint16(20, 1, true);                     // PCM
+  v.setUint16(22, 1, true);                     // mono
+  v.setUint32(24, 16000, true);                 // sample rate
   v.setUint32(28, 32000, true);                 // byteRate
+  v.setUint16(32, 2, true);                     // block align
+  v.setUint16(34, 16, true);                    // bits per sample
   b.set([0x64, 0x61, 0x74, 0x61], 36);          // "data"
   v.setUint32(40, data, true);                  // data size
   return b;
+}
+
+/** One ISO-BMFF box: <size><type><body>. */
+function box(type: string, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  new DataView(out.buffer).setUint32(0, out.length);
+  out.set([...type].map((c) => c.charCodeAt(0)), 4);
+  out.set(body, 8);
+  return out;
+}
+
+/** ftyp + a version-0 mvhd claiming `claimedSeconds` + an mdat padded to `totalBytes`. */
+function mp4(claimedSeconds: number, totalBytes: number): Uint8Array {
+  const ftyp = box("ftyp", new Uint8Array([0x4d, 0x34, 0x41, 0x20, 0, 0, 0, 0])); // "M4A "
+  const mvhdBody = new Uint8Array(100);
+  const v = new DataView(mvhdBody.buffer);
+  v.setUint32(12, 1000);                          // timescale
+  v.setUint32(16, Math.round(claimedSeconds * 1000)); // duration
+  const mvhd = box("mvhd", mvhdBody);
+  const mdat = box("mdat", new Uint8Array(totalBytes - ftyp.length - mvhd.length - 8));
+  const out = new Uint8Array(totalBytes);
+  out.set(ftyp, 0); out.set(mvhd, ftyp.length); out.set(mdat, ftyp.length + mvhd.length);
+  return out;
+}
+
+/** A WAV whose header declares `declaredSeconds` but which carries `actualSeconds` of data. */
+function wavWithData(declaredSeconds: number, actualSeconds: number): Uint8Array {
+  const header = wav(declaredSeconds).subarray(0, 44);
+  const out = new Uint8Array(44 + Math.round(actualSeconds * 32000));
+  out.set(header, 0);
+  return out;
 }
 
 describe("validateImage", () => {
@@ -70,6 +106,47 @@ describe("validateAudio", () => {
     const mp3 = new Uint8Array(1_000_000);
     mp3.set([0x49, 0x44, 0x33], 0);           // ID3
     expect(validateAudio(mp3, "audio/mpeg").ok).toBe(false);
+  });
+
+  it("accepts a 20 s MP4 of a size a 30 s recorder clip can have (480 KB)", () => {
+    const out = validateAudio(mp4(20, 480_000), "audio/mp4");
+    expect(out).toEqual({ ok: true, seconds: 20 });
+  });
+
+  // Audit L4-3: the mvhd duration is a claim. 8 MB at the 256 kbit/s ceiling is over 4 minutes.
+  it("fails an 8 MB MP4 whose mvhd header claims 1 s", () => {
+    const out = validateAudio(mp4(1, 8 * 1024 * 1024 - 200), "audio/mp4");
+    expect(out).toMatchObject({ ok: false, kind: "duration" });
+  });
+
+  it("fails an MP4 whose mvhd header claims 0 s but whose size proves it is over 30 s", () => {
+    expect(validateAudio(mp4(0, 1_000_000), "audio/aac")).toMatchObject({ ok: false, kind: "duration" });
+  });
+
+  it("accepts a 29 s WAV whose data matches its header", () => {
+    const out = validateAudio(wavWithData(29, 29), "audio/wav");
+    expect(out.ok && Math.round(out.seconds)).toBe(29);
+  });
+
+  // Audit L4-3: a WAV header declaring 1 s of data in front of 60 s of samples.
+  it("fails a WAV whose data runs past the size its header declares", () => {
+    expect(validateAudio(wavWithData(1, 60), "audio/wav"))
+      .toEqual({ ok: false, kind: "duration", reason: "audio is 60.0 s; the limit is 30 s" });
+  });
+
+  // Sol review of audit L4-3: the WAV byteRate is a claim as well.
+  it("fails an 8 MiB WAV whose header claims a 10 MB/s byte rate", () => {
+    const b = wavWithData(0.01, 8 * 1024 * 1024 / 32000);
+    new DataView(b.buffer).setUint32(28, 10_000_000, true);
+    expect(validateAudio(b, "audio/wav")).toMatchObject({ ok: false });
+  });
+
+  it("fails a WAV whose sample rate is over 48 kHz, even with a consistent byte rate", () => {
+    const b = wavWithData(1, 1);
+    const v = new DataView(b.buffer);
+    v.setUint32(24, 384_000, true); v.setUint16(22, 2, true); v.setUint16(34, 32, true);
+    v.setUint32(28, 384_000 * 2 * 4, true);
+    expect(validateAudio(b, "audio/wav")).toMatchObject({ ok: false, kind: "type" });
   });
 
   it("fails an audio MIME the bucket does not allow", () => {

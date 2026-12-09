@@ -12,6 +12,7 @@
  */
 
 import { amountLabel, entryMass, massOf } from "@/lib/log/mass";
+import { isCommitSlot } from "@/lib/log/contract";
 import { scopeDate } from "@/lib/coach/scope";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_TZ, localDateIn } from "@/lib/server/jobs";
@@ -29,6 +30,7 @@ import { settingsProfileFromRow, type UserSettingsProfileRow } from "@/lib/sync/
 import type { Food } from "@/lib/foods";
 import { settingsWithTargetRevision } from "@/lib/targets/revision";
 import { chunk, fetchAllChunked, fetchAllRows, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
+import { withPerUnitFallback } from "@/lib/foods/per-unit-columns";
 import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, StoredDay }
   from "@/lib/types";
 
@@ -201,8 +203,9 @@ export async function loggedEntries(
       slot: entry.slot,
       entry: {
         // The row's slot rides on the entry too, so resolveDay can see a same-slot log
-        // (lib/plan/eaten-estimate.ts); a value that is no slot or snack is dropped.
-        ...(/^(meal-[1-6]|snack)$/.test(entry.slot) ? { slot: entry.slot as LoggedFood["slot"] } : {}),
+        // (lib/plan/eaten-estimate.ts). Ritual slots count as well, as on the phone
+        // (lib/log/reconcile.ts) and in the chart reader; a value that is no slot or snack is dropped.
+        ...(isCommitSlot(entry.slot) ? { slot: entry.slot } : {}),
         id: entry.id, foodId: "meal", name: label, qty: 1,
         ...entryMassFields(items),
         portionLabel: label, macros, note: entry.note ?? undefined,
@@ -237,15 +240,20 @@ export async function userFoodRefIds(admin: SupabaseClient, userId: string): Pro
     .map((row) => [row.user_food_id, row.id]));
 }
 
+const FOOD_COLUMNS = "id,name,per_100g,created_at,deleted_at";
+
 /**
  * One account's normalized food projection; no global or legacy rows participate.
  * W038: live foods only (a soft-deleted food never reaches the coach), paged past the API's row
  * cap and with every `.in()` list chunked; any failed page rejects, never a shorter food list.
  */
 export async function foodsFor(admin: SupabaseClient, userId: string): Promise<Record<string, Food>> {
-  const foods = await fetchAllRows<Record<string, unknown>>((from, to) => admin.from("user_foods")
-    .select("id,name,per_100g,created_at,deleted_at").eq("user_id", userId).is("deleted_at", null)
+  // A food with no unit weight keeps its numbers per unit (E2E-1, migration 20270110120000); until
+  // that migration is in, the old columns.
+  const page = (columns: string) => fetchAllRows<Record<string, unknown>>((from, to) => admin.from("user_foods")
+    .select<string, Record<string, unknown>>(columns).eq("user_id", userId).is("deleted_at", null)
     .order("id").range(from, to));
+  const foods = await withPerUnitFallback(() => page(`${FOOD_COLUMNS},unit,per_unit`), () => page(FOOD_COLUMNS));
   const ids = foods.map((row) => String(row.id));
   if (ids.length === 0) return {};
   const refs = await fetchAllChunked<string, { id: unknown; user_food_id: unknown }>(ids,

@@ -17,6 +17,7 @@
 
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyBindingFor } from "@/lib/coach/actions/apply";
+import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
@@ -51,6 +52,7 @@ export const ACTION_TIMEOUT_REASON = "Still saving…";
 export const ACTION_PENDING_REASON = ACTION_TIMEOUT_REASON;
 export const UNDO_TIMEOUT_REASON = "Undo is still saving…";
 export const UNDO_PENDING_REASON = UNDO_TIMEOUT_REASON;
+export const CONFIRM_FIRST_REASON = "Confirm this change first.";
 
 function withTimeout<T>(promise: Promise<T>, reason: string): Promise<T> {
   let timer!: ReturnType<typeof setTimeout>;
@@ -117,6 +119,11 @@ function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> 
 }
 
 export async function applyCoachAction(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> {
+  // Owner decision 2026-12-08 (F-119): a gated action writes only after the user's Confirm tap,
+  // whatever path reached here.
+  if (needsConfirmation(action) && ctx.confirmed !== true) {
+    return { status: "failed", reason: CONFIRM_FIRST_REASON, askConfirm: true };
+  }
   const h = currentAccountOrNull();
   const prior = recalled(h, action.actionId);
   if (prior) return prior;

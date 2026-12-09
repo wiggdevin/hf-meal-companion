@@ -24,8 +24,9 @@ describe("checkItem", () => {
   });
 
   it("allows a clean food on her Eats list once its label is checked (Phase 13 §5)", () => {
-    expect(checkItem(item({ checkedAllergens: ["gluten", "dairy", "apple"] }), DEFAULT_PROFILE))
-      .toEqual({ verdict: "allowed" });
+    // Known categories (none banned): "mystery bar" with a null category leaves the ban unknown.
+    expect(checkItem(item({ checkedAllergens: ["gluten", "dairy", "apple"], category: [] }),
+      DEFAULT_PROFILE)).toEqual({ verdict: "allowed" });
   });
 
   it("the Eats list alone no longer clears an active allergen: unverified", () => {
@@ -84,10 +85,17 @@ describe("checkItemWithMarks", () => {
     expect("marks" in gap && gap.marks).toContainEqual(
       { facet: "gluten", source: "floor", outcome: "unknown" });
     const pregnant = { ...DEFAULT_PROFILE, avoid_allergens: [], conditions: ["pregnant"] };
+    // "Canned tuna" with a null category is not a plain whole food, so the banned categories
+    // stay unknown after the tuna mark.
     expect(checkItemWithMarks(item({ name: "Canned tuna" }), pregnant)).toEqual({
-      verdict: "unverified", marks: [{ facet: "tuna_mercury", source: "floor", outcome: "unknown" }] });
-    expect(checkItemWithMarks(item({ checkedAllergens: ["gluten", "dairy", "apple"] }),
+      verdict: "unverified", marks: [{ facet: "tuna_mercury", source: "floor", outcome: "unknown" },
+        { facet: "banned_categories", source: "category", outcome: "unknown" }] });
+    expect(checkItemWithMarks(item({ checkedAllergens: ["gluten", "dairy", "apple"], category: [] }),
       DEFAULT_PROFILE)).toEqual({ verdict: "allowed" });
+    // A name that reads as no category cannot rule the profile's banned categories out.
+    expect(checkItemWithMarks(item({ checkedAllergens: ["gluten", "dairy", "apple"] }),
+      DEFAULT_PROFILE)).toEqual({ verdict: "unverified",
+      marks: [{ facet: "banned_categories", source: "category", outcome: "unknown" }] });
   });
 });
 

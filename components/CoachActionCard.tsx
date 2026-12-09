@@ -10,6 +10,7 @@ import { actionSpecFor, type CoachAction, type GroundedActionItem } from "@/lib/
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
+import { proposalLines } from "@/lib/coach/actions/confirm";
 
 export { ALREADY_UNDONE_COPY, type CoachActionStatus };
 
@@ -71,7 +72,7 @@ function ItemLines({ action, server }: { action: CoachAction; server?: ServerCar
 
 export default function CoachActionCard({
   action, server, status, reason, canUndo, busy = false, nutritionUnchecked = false, already = false, notices = [],
-  onRetry, onUndo,
+  onRetry, onUndo, onConfirm, onDismiss,
 }: {
   action: CoachAction;
   server?: ServerCard; // a server-held record, drawn from its card only (components/coach/server-card.ts)
@@ -85,10 +86,16 @@ export default function CoachActionCard({
   already?: boolean; notices?: readonly string[];
   onRetry: () => void;
   onUndo: () => void;
+  /** A `proposed` (gated) action: the user's Confirm applies it, Dismiss drops it. */
+  onConfirm?: () => void; onDismiss?: () => void;
 }) {
   const totals = server ? null : actionMacroTotals(action);
   const flagged = server ? null : actionFlaggedCopy(action.flagged);
-  const title = server ? server.card.title : status === "pending" ? actionPendingTitle(action) : actionTitle(action);
+  // A proposal has not happened: its heading asks; under it, what it would do and what it takes away.
+  const asked = !server && (status === "proposed" || status === "dismissed");
+  const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
+    : status === "dismissed" ? "Change dismissed"
+    : status === "pending" ? actionPendingTitle(action) : actionTitle(action);
   const notes = actionCardNotes({ status, already, reason, notices, nutritionUnchecked });
   return (
     <div className="meal-card ml-4" data-action-id={action.actionId}>
@@ -96,10 +103,13 @@ export default function CoachActionCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
+            {asked && [actionPendingTitle(action), ...proposalLines(action)].map((line) =>
+              <p key={line} className="m-0 text-tiny font-normal text-on-charcoal">{line}</p>)}
             <ItemLines action={action} server={server} />
           </div>
           <span role="status" className="flex shrink-0 items-center gap-1.5 text-tiny font-normal text-on-charcoal-muted">
-            {status === "pending" ? <Thinking size="compact" label="Applying…" hint="Still working…" announce={false} />
+            {status === "proposed" ? "Waiting for you" : status === "dismissed" ? "Dismissed"
+              : status === "pending" ? <Thinking size="compact" label="Applying…" hint="Still working…" announce={false} />
               : status === "applied" ? "Done" : status === "undoing" ? (reason ?? "Undoing…")
               : status === "undone" ? "Undone"
               : <>Failed<span className="sr-only">. {reason ?? "That did not save."}</span></>}
@@ -113,6 +123,10 @@ export default function CoachActionCard({
         {notes.map((note, index) => <p key={`${index}-${note}`} className="m-0 text-tiny font-normal text-on-charcoal-muted">{note}</p>)}
         {!server && <><LogMealWarnings action={action} /><RoleConfirm action={action} active={status === "applied"} /></>}
 
+        {status === "proposed" && <div className="flex items-center gap-2">
+          <Button variant="primary" size="sm" onClick={onConfirm}>Confirm</Button>
+          <Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button>
+        </div>}
         {status === "failed" && <div className="flex items-center justify-between gap-3">
           {/* The status chip above announces the failure with its reason, once. */}
           <p className="m-0 text-tiny font-normal text-on-charcoal-muted">
