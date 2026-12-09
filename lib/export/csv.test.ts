@@ -20,6 +20,16 @@ describe("escapeCell", () => {
     expect(escapeCell("\n-2+3")).toBe("\"'\n-2+3\"");
   });
 
+  // OWASP also lists a lone leading LF, and some locale imports read the full-width
+  // ＝ ＋ － ＠ (U+FF1D, U+FF0B, U+FF0D, U+FF20) as formula leads.
+  it("prefixes a leading line feed and full-width formula leads", () => {
+    expect(escapeCell("\nplain")).toBe("\"'\nplain\"");
+    expect(escapeCell("\uFF1D1+1")).toBe("'\uFF1D1+1");
+    expect(escapeCell("\uFF0B1")).toBe("'\uFF0B1");
+    expect(escapeCell("\uFF0D1")).toBe("'\uFF0D1");
+    expect(escapeCell(" \uFF20SUM(A1)")).toBe("' \uFF20SUM(A1)");
+  });
+
   it("leaves leading whitespace before plain text alone", () => {
     expect(escapeCell(" rice")).toBe(" rice");
     expect(escapeCell("rice =1")).toBe("rice =1");

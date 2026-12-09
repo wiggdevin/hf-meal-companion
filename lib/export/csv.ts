@@ -3,16 +3,17 @@
  *
  * 1. Formula injection. A cell opening with = + - @ is executed by Excel,
  *    Numbers and Sheets when the file is opened. An apostrophe in front makes
- *    it text. architecture.md §4.6. OWASP also lists a leading TAB and CR, and
+ *    it text. architecture.md §4.6. OWASP also lists a leading TAB, CR and LF,
+ *    some locale imports read the full-width ＝ ＋ － ＠ as formula leads, and
  *    a spreadsheet may trim leading whitespace before it reads a formula, so
- *    whitespace then one of the four is guarded too.
+ *    whitespace then any of those leads is guarded too.
  * 2. RFC 4180 quoting. Comma, double quote, CR and LF force quoting; an inner
  *    double quote doubles.
  *
  * Pure. No I/O.
  */
 
-const FORMULA_LEAD = /^(?:[\t\r]|\s*[=+\-@])/;
+const FORMULA_LEAD = /^(?:[\t\r\n]|\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/;
 const MUST_QUOTE = /[",\r\n]/;
 
 export function escapeCell(value: unknown): string {
