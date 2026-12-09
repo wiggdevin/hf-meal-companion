@@ -8,9 +8,7 @@
  *     same helpers resolveDay uses (lib/plan/eaten-estimate.ts). Never from a meal's display
  *     name: a saved meal may carry any title, including "Eaten meal (estimate)".
  */
-import {
-  consumedSnapshot, eatenPlanSnapshotIfUnlogged, slotHasOwnLog, undescribedEatenSlots,
-} from "@/lib/plan/eaten-estimate";
+import { slotHasOwnLog, storedEatenLines, undescribedEatenSlots } from "@/lib/plan/eaten-estimate";
 import type { ResolvedDay, ResolvedSlot, SlotId, StoredDay } from "@/lib/types";
 
 /**
@@ -34,9 +32,7 @@ export type PanelSlot = ResolvedSlot & {
  * date rotation (a timestamp-only historical ritual shows a date-rotated meal) are not evidence.
  */
 function storedHoldsMeal(stored: StoredDay, id: SlotId): boolean {
-  const override = stored.itemOverrides?.[id];
-  return consumedSnapshot(stored, id) !== undefined || eatenPlanSnapshotIfUnlogged(stored, id) !== null
-    || (!!override && !override.followPlan && !override.cleared && override.components.length > 0);
+  return storedEatenLines(stored, id) !== null;
 }
 
 /**

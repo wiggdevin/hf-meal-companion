@@ -179,7 +179,7 @@ describe("readIntakeWindow", () => {
     expect(reads.find((read) => read.table === "food_refs")?.signal?.aborted).toBe(true);
   });
 
-  it("counts a ritual slot that is both ticked and logged once, from its log", async () => {
+  it("counts a ticked ritual recipe and a separate log under the slot both, as Today does (DATA-3)", async () => {
     const coffee = { baseMealId: "recipe:latte-0001", title: "Latte", components: [{ name: "Latte", qty: 1,
       unit: "whole", role: "free", macros: { kcal: 120, protein: 6, carbs: 10, fat: 5 } }] };
     const { admin } = client({
@@ -191,8 +191,9 @@ describe("readIntakeWindow", () => {
     const days = await readIntakeWindow(admin, "u", { from: "2026-09-13", to: "2026-09-19" },
       { today: "2026-09-20" });
 
-    expect(days.map((day) => [day.date, day.protein])).toEqual([["2026-09-14", { value: 8, partial: false }]]);
-    // The tick alone counts its snapshot, so the log above is what replaced it.
+    // resolveDay counts an eaten recipe snapshot beside a log filed under the slot; only the Plan
+    // panel's logged shell (lib/today/count-log-once.ts) makes the log replace it.
+    expect(days.map((day) => [day.date, day.protein])).toEqual([["2026-09-14", { value: 14, partial: false }]]);
     const ticked = client({ plan_days: [{ local_date: "2026-09-14",
       eaten_slots: { coffee: mark("2026-09-14T08:00:00Z", coffee) } }], target_profiles: [PROFILE] });
     expect((await readIntakeWindow(ticked.admin, "u", { from: "2026-09-13", to: "2026-09-19" },

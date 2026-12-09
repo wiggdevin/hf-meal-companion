@@ -25,7 +25,7 @@ vi.mock("@/lib/trends/sources", async (original) => ({
   readWaterGoal: async () => () => 8,
 }));
 
-const { default: TrendsSlot } = await import("@/components/today/overview/TrendsSlot");
+const { default: TrendsSlot, describePoint } = await import("@/components/today/overview/TrendsSlot");
 
 const TODAY = "2026-10-19";
 const DAY: Macros = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };
@@ -86,6 +86,14 @@ describe("TrendsSlot", () => {
     // Columns share the width evenly (never wider than their bars on a narrow phone) and stand 44 px tall.
     expect(css).toMatch(/\.hit \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*min-height: 44px;/);
     expect(screen.getAllByRole("button", { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) · / })).toHaveLength(7);
+  });
+
+  it("says a logged day whose protein nothing measured is not measured, not nothing logged (DATA-4)", () => {
+    const point = { date: "2026-10-15", end: "2026-10-15", value: null, target: 150, partial: true, days: 0, span: 1,
+      training: false };
+    const units = { weightUnit: "lb" as const, waterUnit: "cups" as const };
+    expect(describePoint("protein", point, "week", units)).toBe("Thu · protein not measured");
+    expect(describePoint("protein", { ...point, partial: false }, "week", units)).toBe("Thu · nothing logged");
   });
 
   it("shows a column's readout on tap, and a missing day as a gap, never 0", async () => {

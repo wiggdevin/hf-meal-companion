@@ -56,19 +56,20 @@ describe("dayIntake", () => {
       eaten: { "meal-1": "2026-10-18T08:00:00Z" },
       consumedSlots: { "meal-1": { baseMealId: "recipe:x", title: "Oats",
         components: [{ name: "Oats", qty: 1, unit: "cup", role: "carb", macros: { kcal: 300, protein: 10, carbs: 50, fat: 5 } }] } } };
-    expect(dayIntake(day)).toEqual({ kcal: 800, protein: 40, partial: false });
+    expect(dayIntake(day)).toEqual({ kcal: 800, protein: 40, partial: false, proteinPartial: false });
   });
 
   it("marks a partial day: a partly measured entry, or a ticked slot nothing describes", () => {
     expect(dayIntake({ date: "d", extras: [entry("a", 400, 20, { nutritionPartial: true })] })?.partial).toBe(true);
+    // Nothing measured what the ticked slot held: unknown, never "at least 0" (DATA-4).
     const ticked = dayIntake({ date: "d", eaten: { "meal-2": "2026-10-18T12:00:00Z" } });
-    expect(ticked).toEqual({ kcal: 0, protein: 0, partial: true });
+    expect(ticked).toEqual({ kcal: null, protein: null, partial: true, proteinPartial: true });
   });
 
   it("counts a log filed under a slot once, not beside the slot", () => {
     const day: StoredDay = { date: "d", extras: [entry("a", 600, 30, { slot: "meal-1" })],
       eaten: { "meal-1": "2026-10-18T08:00:00Z" } };
-    expect(dayIntake(day)).toEqual({ kcal: 600, protein: 30, partial: false });
+    expect(dayIntake(day)).toEqual({ kcal: 600, protein: 30, partial: false, proteinPartial: false });
   });
 });
 

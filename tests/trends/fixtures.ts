@@ -6,7 +6,7 @@ const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4
 /** A plain day with nothing recorded. */
 export function blankDay(date: string, over: Partial<TrendDay> = {}): TrendDay {
   return { date, weekday: WEEKDAY[weekdayShort(date)], today: false, dayType: "rest", kcal: null, protein: null,
-    intakePartial: false, kcalTarget: null, proteinTarget: null, fullyLogged: false, cups: null, waterGoal: null,
+    intakePartial: false, proteinPartial: false, kcalTarget: null, proteinTarget: null, fullyLogged: false, cups: null, waterGoal: null,
     sleepMin: null, activeKcal: null, steps: null, weightKg: null, ...over };
 }
 

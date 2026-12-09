@@ -36,6 +36,8 @@ const NOUN: Record<TrendMetric, string> = {
 /** One column's readout: "Tue · 1,840 kcal · target 2,000 kcal". A missing value is said, never 0. */
 export function describePoint(metric: TrendMetric, point: TrendPoint, range: Range, units: Units): string {
   const when = range === "week" ? weekdayShort(point.date) : `Week of ${monthDay(point.date)}`;
+  // A day with food logged but this macro unmeasured is missing too, said as such (DATA-4).
+  if (point.value === null && point.partial && INTAKE.has(metric)) return `${when} · ${NOUN[metric]} not measured`;
   if (point.value === null) return `${when} · ${INTAKE.has(metric) || metric === "water" ? "nothing logged" : "no data"}`;
   const floor = point.partial ? (INTAKE.has(metric) ? "at least " : "so far ") : "";
   const avg = range === "month" ? " a day" : "";

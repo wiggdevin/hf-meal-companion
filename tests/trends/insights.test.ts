@@ -28,6 +28,8 @@ describe("insights", () => {
     expect(proteinTraining(days)?.text)
       .toBe("Protein reached its target on 5 of 5 training days and 0 of 5 rest days.");
     expect(proteinTraining(trendDays(END, 10, (i) => ({ dayType: i < 5 ? "training-10" : "rest", protein: 150 })))).toBeNull();
+    // A day whose protein is only a floor is never judged.
+    expect(proteinTraining(days.map((d, i) => ({ ...d, proteinPartial: i >= 5 })))).toBeNull();
   });
 
   it("compares weekends with weekdays", () => {
