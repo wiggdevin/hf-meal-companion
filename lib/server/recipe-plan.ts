@@ -358,6 +358,9 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       slotClocksFor(schedule, row?.item_overrides as Record<string, unknown> | null | undefined));
     fallbacks.push(...placed.fallbacks);
     for (const { slotId, occasion } of placed.slots) {
+      // An eaten slot is final and needs nothing bought. Its tick freezes the plate as an override
+      // without followPlan, which is not a user edit (browser walk 2026-12-08 E2E-3).
+      if (eaten.has(`${date}:${slotId}`)) continue;
       const override = row?.item_overrides?.[slotId] as SlotOverride | undefined;
       if (row?.swaps?.[slotId] || (override && !override.followPlan)) {
         blockedEdits.push(`${mealLabel(slotId, occasion)} on ${date} has a saved edit or swap.`);
@@ -365,7 +368,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       }
       // An accepted recipe is the user's choice: keep it, never re-choose it (finding S1).
       const chosen = accepted.get(`${date}:${slotId}`);
-      if (chosen && !eaten.has(`${date}:${slotId}`)) {
+      if (chosen) {
         keptRows.push(chosen);
         continue;
       }
@@ -398,11 +401,9 @@ export async function previewShopping(client: SupabaseClient, userId: string,
     }
   }
   const keptById = new Map(keptRows.map((row) => [String(row.id), row]));
-  const blockedEaten = slots.filter((slot) => eaten.has(`${slot.localDate}:${slot.slotId}`));
   const pins = (existing?.lines ?? []).filter((line) => line.pinned && line.identity)
     .map((line) => line.identity!);
-  const preview = planShoppingPeriod({ period, slots: slots.filter((slot) =>
-    !eaten.has(`${slot.localDate}:${slot.slotId}`)), kept, candidates: catalog.candidates,
+  const preview = planShoppingPeriod({ period, slots, kept, candidates: catalog.candidates,
     ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}),
     basket: input.basket, pins, aggregate: { pantry, existingLines: existing?.lines,
       identityFor }, existingPurchaseWindows: existing?.purchaseWindows });
@@ -411,7 +412,6 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   const blockingIssues = [
     ...blockedEdits,
     ...keptBlocked,
-    ...blockedEaten.map((slot) => `${mealLabel(slot.slotId, slot.occasion)} on ${slot.localDate} was already eaten.`),
     ...preview.unfilledSlots.map((slot) => unfilledLine(slot,
       slots.find((row) => row.localDate === slot.localDate && row.slotId === slot.slotId)?.occasion)),
     ...(period.lockMode !== "none" && preview.proposedAdditions.length
