@@ -5,7 +5,8 @@
  * never takes the first one's Undo away. The batches live here, on Today, not in the sheet that
  * started them: closing the sheet must not lose what was logged. A tap whose batch is still listed
  * (the same durable ids) resumes it: the receipts keep the proof of what that batch created, and a
- * second tap never earns a second Undo. The durable ids' generations live in account storage
+ * second tap never earns a second Undo, unless an entry it logged was deleted by hand since: then
+ * that batch and its Undo go and the tap logs under new ids. The durable ids' generations live in account storage
  * (lib/log/relog-batch.ts), so a re-log after an Undo or a delete gets new ids in every tab.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
