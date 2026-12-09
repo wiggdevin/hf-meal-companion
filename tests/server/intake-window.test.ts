@@ -200,6 +200,22 @@ describe("readIntakeWindow", () => {
       { today: "2026-09-20" }))[0]?.protein).toEqual({ value: 6, partial: false });
   });
 
+  it("counts a hand-edited eaten meal and a separate log under the slot both (DATA-3)", async () => {
+    const edited = { baseMealId: null, title: "Saved meal", components: [{ name: "Saved meal", qty: 1,
+      unit: "whole", role: "free", macros: { kcal: 500, protein: 30, carbs: 50, fat: 15 } }] };
+    const { admin } = client({
+      log_entries: [entry("2026-09-14", 8)],
+      plan_days: [{ local_date: "2026-09-14", eaten_slots: { "meal-1": mark("2026-09-14T12:00:00Z") },
+        item_overrides: { "meal-1": edited } }],
+      target_profiles: [PROFILE],
+    });
+
+    const days = await readIntakeWindow(admin, "u", { from: "2026-09-13", to: "2026-09-19" },
+      { today: "2026-09-20" });
+
+    expect(days.map((day) => [day.date, day.protein])).toEqual([["2026-09-14", { value: 38, partial: false }]]);
+  });
+
   it("charts a logged entry with no items as unmeasured, not as exact zeros", async () => {
     const { admin } = client({
       log_entries: [{ ...entry("2026-09-14"), log_items: [] }],

@@ -61,7 +61,10 @@ function emptyLine(metric: TrendMetric, points: TrendPoint[], health: Health): {
     if (health.status === "unavailable") return { text: "Health data isn't available right now." };
     return { text: metric === "weight" ? "No weigh-ins in these days." : `No ${NOUN[metric]} recorded in these days.` };
   }
-  return { text: metric === "water" ? "No water logged in these days yet." : "Nothing logged in these days yet." };
+  if (metric === "water") return { text: "No water logged in these days yet." };
+  // Food was logged, but nothing measured this macro (DATA-4).
+  if (points.some((p) => p.partial)) return { text: `No ${NOUN[metric]} measured in these days.` };
+  return { text: "Nothing logged in these days yet." };
 }
 
 function goalLine(metric: TrendMetric, days: TrendDay[], range: Range): string | null {
