@@ -263,16 +263,19 @@ export type EditedItem = DraftItem & { removed: boolean; wasEdited: boolean };
  * leaves the stored draft exactly as the server returned it.
  *
  * Typing grams or swapping the food clears the old portion. A swap takes the chosen alternative's
- * own search verdict (W139), else `unverified`: the old item's verdict is never reused, and the
- * server rechecks the chosen food at commit either way.
+ * own grams for the spoken amount when the edit names none (audit 2026-12-08 L4-2) and its own
+ * search verdict (W139), else `unverified`: the old item's grams and verdict are never reused, and
+ * the server rechecks the chosen food at commit either way.
  * A server-grounded alternative may carry its own revision pin for an accurate preview.
  */
 export function applyEdits(items: DraftItem[], edits: DraftEdits): EditedItem[] {
   return items.map((item) => {
     const edit = edits[item.seq] ?? {};
-    const grams = edit.grams ?? item.grams;
-    const gramsMoved = grams !== item.grams;
     const swapped = edit.foodRefId !== undefined && edit.foodRefId !== item.foodRefId;
+    const chosen = swapped ? item.alternatives.find((alt) => alt.foodRefId === edit.foodRefId) : undefined;
+    const swapGrams = edit.grams === undefined ? chosen?.grams : undefined;
+    const grams = edit.grams ?? swapGrams ?? item.grams;
+    const gramsMoved = grams !== item.grams;
     return {
       ...item,
       label: edit.label ?? item.label,
@@ -280,11 +283,10 @@ export function applyEdits(items: DraftItem[], edits: DraftEdits): EditedItem[] 
       catalogFoodRevisionId: swapped ? (edit.catalogFoodRevisionId ?? null)
         : (edit.catalogFoodRevisionId ?? item.catalogFoodRevisionId),
       grams,
-      qty: edit.qty ?? (gramsMoved || swapped ? grams : item.qty),
+      qty: swapGrams !== undefined ? grams : edit.qty ?? (gramsMoved || swapped ? grams : item.qty),
       unit: edit.unit ?? (gramsMoved || swapped ? "g" : item.unit),
       portionId: edit.portionId !== undefined ? edit.portionId : (gramsMoved || swapped ? null : item.portionId),
-      policy: swapped ? (item.alternatives.find((alt) => alt.foodRefId === edit.foodRefId)?.policy
-        ?? { verdict: "unverified" as const }) : item.policy,
+      policy: swapped ? (chosen?.policy ?? { verdict: "unverified" as const }) : item.policy,
       removed: edit.removed === true,
       wasEdited: gramsMoved || swapped,
     };

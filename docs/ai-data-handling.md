@@ -334,7 +334,9 @@ OpenRouter answered 44 of 46 coach calls (96 %, p50 2.4 s).
   `coach-transcribe` retries a provider failure once on the capture lane's Gemini backup pin;
   there is no pinned OpenRouter audio model. Both calls share the server's 7.5 s budget.
 - **Ledger:** the OpenRouter row records the Gemini payload's input hash, so the ten-minute
-  duplicate probe (`lib/server/capture.ts`) finds a repeat whichever provider answered.
+  duplicate probe (`lib/server/capture.ts`) finds a repeat whichever provider answered. It counts
+  only a call whose draft the server returned (`ai_calls.draft_returned_at`, audit 2026-12-08 L4-1),
+  so a capture that failed after the model answered can be retried at once.
 - **Unreadable labels:** the label schema requires `labelReadable`. The prompt makes it `false`
   when no nutrition panel is clearly visible (live 2026-10-03: a blank image had come back as an
   invented "Organic Whole Milk"). Both transports refuse that reply at parse time

@@ -220,6 +220,20 @@ describe("draft edits", () => {
     expect(items[1].policy).toEqual({ verdict: "blocked", reason: "avoid_list" });
   });
 
+  // Audit 2026-12-08 L4-2: cooked rice's cup is 158 g; raw rice's 185 g must not carry over.
+  it("takes the chosen alternative's own grams on a swap", () => {
+    const draft = twoItemDraft();
+    draft.items[1] = { ...draft.items[1], grams: 185, qty: 1, unit: "cup", portionId: 13,
+      alternatives: [{ foodRefId: REF_B, label: "Rice, white, cooked", score: 0.46, grams: 158 }] };
+    const fromEditor = applyEdits(draft.items, { 2: { foodRefId: REF_B, label: "Rice, white, cooked",
+      grams: 158, qty: 158, unit: "g", portionId: null } });
+    const bare = applyEdits(draft.items, { 2: { foodRefId: REF_B, label: "Rice, white, cooked",
+      qty: 185, unit: "g", portionId: null } });
+    for (const items of [fromEditor, bare]) {
+      expect(items[1]).toMatchObject({ grams: 158, qty: 158, unit: "g", portionId: null, wasEdited: true });
+    }
+  });
+
   it("keeps the selected source revision but clears the old source's portion", () => {
     const items = applyEdits(DRAFT.items, { 1: {
       foodRefId: REF_B, catalogFoodRevisionId: 80, label: "Banana, raw",

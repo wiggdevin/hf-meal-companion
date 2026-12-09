@@ -44,6 +44,9 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
     return next === "error" ? { data: null, error: { message: "rules down" } } : { data: next ?? null, error: null };
   };
   const inserts: Record<string, unknown>[] = [];
+  /** ai_calls updates (the L4-1 draft stamp) and the probe's filters, by method and arguments. */
+  const updates: Record<string, unknown>[] = [];
+  const probeFilters: unknown[][] = [];
   const rpc = vi.fn(async (name: string) => {
     if (name === "ai_calls_today") return { data: opts.today ?? 0, error: null };
     if (name === "get_or_create_food_ref") return { data: "ref-70", error: null };
@@ -52,7 +55,8 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     const self = () => chain;
-    for (const m of ["select", "neq", "gte", "order", "limit"]) chain[m] = vi.fn(self);
+    for (const m of ["select", "neq", "order", "limit"]) chain[m] = vi.fn(self);
+    chain.gte = vi.fn((...args: unknown[]) => { if (table === "ai_calls") probeFilters.push(["gte", ...args]); return chain; });
     // The paged ingredient read (t18) resolves at `.range()`: an empty, successful read.
     chain.range = vi.fn(() => settled({ data: [], error: null }));
     // catalog_portions.eq resolves a real query result (portionsFor awaits it directly); every
@@ -75,9 +79,11 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
       : table === "user_settings" ? { data: opts.timeZone ? { time_zone: opts.timeZone } : null, error: null }
       : { data: null, error: null });
     chain.insert = vi.fn(async (row: Record<string, unknown>) => { inserts.push(row); return { error: null }; });
+    chain.update = vi.fn((row: Record<string, unknown>) => { updates.push(row); return chain; });
+    chain.is = vi.fn(async () => ({ error: null }));
     return chain;
   });
-  return { inserts, rpc, client: withSpendRpc({ rpc, from }) as never };
+  return { inserts, updates, probeFilters, rpc, client: withSpendRpc({ rpc, from }) as never };
 }
 
 const captureOk = vi.fn(async () => ({
@@ -166,6 +172,33 @@ describe("proposeDraft", () => {
     const rejection = await proposeDraft(db.client, db.client, "u1", REQ,
       { runCapture: captureOk as never, searchFoods: searchOk as never }).catch((e) => e);
     expect(rejection).toMatchObject({ status: 409, code: "duplicate_request", aiCallId: "call-1" });
+  });
+
+  // Audit 2026-12-08 L4-1: only a call whose draft came back arms the repeat guard.
+  it("counts only a returned draft as a repeat, and stamps the draft it returns", async () => {
+    const db = fakeDb();
+    await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(db.probeFilters).toContainEqual(["gte", "draft_returned_at", expect.any(String)]);
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]).toEqual({ draft_returned_at: expect.any(String) });
+  });
+
+  it("leaves the input free to retry when a step after the model fails", async () => {
+    const db = fakeDb({ constraintReads: [RULES, "error"] });
+    await expect(proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never }))
+      .rejects.toMatchObject({ code: "policy_failed" });
+    expect(db.updates).toEqual([]);
+  });
+
+  it("leaves the input free to retry when the phone's propose deadline has already passed", async () => {
+    const db = fakeDb();
+    let clock = 0;
+    const now = () => { const t = clock; clock += 13_000; return t; };
+    await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never, now });
+    expect(db.updates).toEqual([]);
   });
 
   it("429s at the hard cap and writes a blocked ai_calls row", async () => {
@@ -262,7 +295,7 @@ describe("proposeDraft", () => {
     expect(out.items[0].catalogFoodRevisionId).toBeNull();
     expect(out.items[0].autoResolved).toBe(false);
     expect(out.items[0].alternatives).toEqual([{ foodRefId: "ref-70", catalogFoodRevisionId: 70,
-      label: "Egg, whole, raw", score: 0.9, policy: { verdict: "allowed" } }]);
+      label: "Egg, whole, raw", score: 0.9, grams: 100, policy: { verdict: "allowed" } }]);
   });
 
   it("keeps the model's grams for a count with no matching portion row, never 100 g a piece (A007, A044)", async () => {

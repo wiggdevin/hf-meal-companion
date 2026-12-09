@@ -51,6 +51,19 @@ export async function writeAiCall(admin: SupabaseClient, row: Record<string, unk
   }
 }
 
+/** Audit 2026-12-08 L4-1: stamps this input's `ok` capture rows as delivered, so the repeat guard
+ *  (lib/server/capture.ts) counts them. Never throws: a failed stamp only leaves that guard off. */
+export async function markDraftReturned(admin: SupabaseClient, c: {
+  userId: string; purposes: string[]; inputHash: string; since: string }): Promise<void> {
+  let error: unknown;
+  try {
+    ({ error } = await admin.from("ai_calls").update({ draft_returned_at: new Date().toISOString() })
+      .eq("user_id", c.userId).in("purpose", c.purposes).eq("input_hash", c.inputHash)
+      .eq("status", "ok").gte("created_at", c.since).is("draft_returned_at", null));
+  } catch (thrown) { error = thrown; }
+  if (error) console.error("ai_calls draft mark failed", { user_id: c.userId, error });
+}
+
 /** The row a capture refused at its daily hard cap leaves: no provider call, zero cost. */
 export async function writeBlockedCall(admin: SupabaseClient, call: {
   userId: string; purpose: string; provider: string; model: string; sdkVersion: string;

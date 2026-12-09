@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inputHashFor, installedGenai, MODELS, type Media } from "@/lib/ai/adapter";
-import { writeBlockedCall } from "@/lib/ai/call-ledger";
+import { markDraftReturned, writeBlockedCall } from "@/lib/ai/call-ledger";
 import { captureOpenRouterReady, PURPOSE_BY_METHOD, runCapture as runCaptureImpl } from "@/lib/ai/capture";
 import { assertGeminiAttested } from "@/lib/ai/attestation";
 import { byModel } from "@/lib/provenance";
@@ -22,6 +22,7 @@ import type { CaptureItem, CaptureItems, CapturePurpose, LabelNutrients } from "
 import { capState, hardCap, softCap, type CapState } from "@/lib/ai/spend";
 import { isMethodEnabled } from "@/lib/capture/flags";
 import { withoutCutWords } from "@/lib/capture/photo-names";
+import { DEADLINES } from "@/lib/fetch-with-deadline";
 import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/grounding";
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
@@ -172,7 +173,11 @@ async function allergenTagsFor(
   };
 }
 
-/** Same purpose and input hash, succeeded, inside the last ten minutes — the repeat-tap guard. */
+/**
+ * Same purpose and input hash, succeeded, inside the last ten minutes — the repeat-tap guard. Only
+ * a call whose draft the server returned counts (`draft_returned_at`, audit 2026-12-08 L4-1): a
+ * capture that failed after the model answered left no draft on the phone, so its retry must run.
+ */
 async function assertNotDuplicate(
   client: SupabaseClient, userId: string, purpose: CapturePurpose, inputHash: string, since: string
 ): Promise<void> {
@@ -181,7 +186,7 @@ async function assertNotDuplicate(
   const twin = openRouterCapturePurpose(purpose);
   const priorCall = await client.from("ai_calls").select("id")
     .eq("user_id", userId).in("purpose", twin ? [purpose, twin] : [purpose]).eq("input_hash", inputHash)
-    .eq("status", "ok").gte("created_at", since)
+    .eq("status", "ok").gte("created_at", since).gte("draft_returned_at", since)
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (priorCall.error) {
     console.error("ai_calls duplicate probe failed", { userId, purpose, error: priorCall.error });
@@ -330,11 +335,16 @@ export async function groundItem(
     // outside this fixer pass. Flagged for the orchestrator, not fabricated here.
     const alternativeHits = picked.autoResolved ? [] : topAlternatives(hits);
     const revisionKey = `catalog_revision:${picked.hit.revisionId}`;
-    const [portions, ingredients, ownRef, altRefs, evidence, checks] = await Promise.all([
-      portionsFor(client, picked.hit.revisionId),
+    // Audit 2026-12-08 L4-2: each alternative is sized from its own portion rows, so a swap to it
+    // never keeps the top hit's grams. The top hit's own rows are read once and shared.
+    const topPortions = portionsFor(client, picked.hit.revisionId);
+    const [portions, ingredients, ownRef, altRefs, altPortions, evidence, checks] = await Promise.all([
+      topPortions,
       allergenTagsFor(client, picked.hit.revisionId),
       picked.autoResolved ? resolveFoodRef(client, userId, picked.hit.catalogFoodId) : null,
       Promise.all(alternativeHits.map((hit) => resolveFoodRef(client, userId, hit.catalogFoodId))),
+      Promise.all(alternativeHits.map((hit) => hit.revisionId === picked.hit.revisionId
+        ? topPortions : portionsFor(client, hit.revisionId))),
       readAllergenEvidence(client, [revisionKey]),
       readAllergenChecks(client, userId, [revisionKey]),
     ]);
@@ -343,8 +353,9 @@ export async function groundItem(
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`)
       ?? { qty: item.qty, unit: item.unit };
     // audit 2026-10-10 A007/A044: a count with no portion row keeps the model's own grams; nothing
-    // here invents a weight per piece.
-    grams = gramsFor(amount.qty, amount.unit, portions) ?? item.grams;
+    // here invents a weight per piece. The same rule sizes every alternative (L4-2).
+    const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
+    grams = sized(portions);
     portionId = matchPortion(amount.unit, portions)?.id ?? null;
     // review round 2 (sol BLOCK): a later, untagged row's own NAME can still name the allergen
     // (e.g. "sesame" split into its own row with no `allergen_tags` entry) even when seq 1's
@@ -360,7 +371,7 @@ export async function groundItem(
     alternativeHits.forEach((hit, i) => {
       const refId = altRefs[i];
       if (refId) alternatives.push({ foodRefId: refId, catalogFoodRevisionId: hit.revisionId,
-        label: hit.description, score: hit.score,
+        label: hit.description, score: hit.score, grams: sized(altPortions[i]),
         // W139: the search verdict reads the catalog row only; a scanned label's own text can
         // name more, so a label draft's alternatives stay unverified until the commit rechecks.
         ...(hit.policy && !label ? { policy: hit.policy } : {}) });
@@ -573,6 +584,7 @@ export async function proposeDraft(
   const runCapture = deps.runCapture ?? runCaptureImpl;
   const searchFoods = deps.searchFoods ?? searchFoodsImpl;
   const now = deps.now ?? Date.now;
+  const started = now();
 
   // The hash must be the one the adapter will write, so the index finds it next time. Media is
   // hashed by its bytes, so the same photo twice collides even though the object path differs.
@@ -651,10 +663,16 @@ export async function proposeDraft(
     timings: { model: modelMs, ground: groundMs },
     ...(labelFood ? { labelFood } : {}),
   }, deterministicSanity);
+  // Audit 2026-12-08 L4-1: the draft is built, so this input now arms the repeat guard. Past the
+  // phone's own propose deadline the phone has already given up and holds no draft: leave the
+  // guard off so its retry runs. Stamped beside role advice, so it adds no hop.
+  const marked = now() - started < DEADLINES.propose
+    ? markDraftReturned(admin, { userId, purposes: twin ? [purpose, twin] : [purpose], inputHash, since })
+    : Promise.resolve();
   // Task t2c: a new food on the draft gets the coach's role advice; a failure is no advice.
-  const advice = await (deps.adviseRoles
+  const [advice] = await Promise.all([(deps.adviseRoles
     ?? ((ids) => adviseDraftFoodRoles(client, userId, ids)))(draft.items.map((item) => item.foodRefId))
-    .catch(() => new Map<string, MealComponentRoleAdvice>());
+    .catch(() => new Map<string, MealComponentRoleAdvice>()), marked]);
   const items = advice.size === 0 ? draft.items : draft.items.map((item) => {
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;

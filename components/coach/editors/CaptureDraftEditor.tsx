@@ -139,7 +139,8 @@ function ItemRow({ item, portions, firstRef, onEdit }: {
               <EditorPill key={alternative.foodRefId}
                 onClick={() => onEdit({ foodRefId: alternative.foodRefId, label: alternative.label,
                   catalogFoodRevisionId: alternative.catalogFoodRevisionId ?? null,
-                  qty: item.grams, unit: "g", portionId: null })}>
+                  grams: alternative.grams ?? item.grams, qty: alternative.grams ?? item.grams,
+                  unit: "g", portionId: null })}>
                 {alternative.label}
               </EditorPill>
             ))}
