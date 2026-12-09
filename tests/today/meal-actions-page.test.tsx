@@ -225,6 +225,25 @@ describe("Today eaten feedback", () => {
     expect(eaten.mock.calls[1].slice(0, 3)).toEqual([date(), "meal-2", null]);
   });
 
+  it("stamps the tap and its Undo from the clock at each write, not the render's (audit L1-1)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await mount();
+      vi.setSystemTime(Date.now() + 20_000);
+      const tapAt = new Date().toISOString();
+      fireEvent.click(tick());
+      await screen.findByText("Meal 2 marked eaten.");
+      expect(eaten.mock.calls[0].slice(0, 4)).toEqual([date(), "meal-2", tapAt, tapAt]);
+      vi.setSystemTime(Date.now() + 5_000);
+      const undoAt = new Date().toISOString();
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(eaten).toHaveBeenCalledTimes(2));
+      expect(eaten.mock.calls[1].slice(0, 4)).toEqual([date(), "meal-2", null, undoAt]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a failed mark as the shared alert without the success haptic", async () => {
     eaten.mockImplementationOnce(async () => { throw new Error("The eaten mark did not save."); });
     await mount();

@@ -583,7 +583,9 @@ export default function Today() {
 
   async function toggleEaten(slotId: SlotId) {
     const day = getDay(viewedDate);
-    const changedAt = now.toISOString();
+    // The tap's own clock, not the render's (`now` can be a minute old, and the Undo re-runs
+    // this closure): lib/plan-day-client.ts also keeps it later than the mark it replaces.
+    const changedAt = new Date().toISOString();
     const slot = resolved.slots.find((item) => item.slot === slotId);
     const selected = recipeAccess.enabled && accepted?.date === viewedDate && !day?.eaten?.[slotId]
       ? accepted.rows.find((row) => row.localDate === viewedDate && row.slotId === slotId
