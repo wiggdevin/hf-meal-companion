@@ -606,17 +606,34 @@ type DetailRow = {
  */
 async function prefStatusFor(
   client: SupabaseClient,
-  catalogFoodId: number
+  catalogFoodId: number,
+  description: string,
 ): Promise<"eats" | "avoid" | null> {
-  const { data, error } = await client
-    .from("food_refs")
-    .select("user_food_prefs ( status )")
-    .eq("kind", "catalog")
-    .eq("catalog_food_id", catalogFoodId)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "detail_failed", "That food could not be read right now.");
-  const prefs = (data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
-  return prefs && prefs.length > 0 ? prefs[0].status : null;
+  // Audit 2026-12-08 L2-1: their family mark counts beside the ref's own mark, as in
+  // catalog_search (migration 20270110110000). The family key is the database's own
+  // food_name_norm (unaccent folds æ, ß, ø; a JS fold does not), so both paths read the same row.
+  // Avoid from either side wins: a family Avoid excludes every food of the family
+  // (docs/specs/phase-18-open-world-foods.md, "Avoid list"). A Favor `eats` (favor_rev = rev) is
+  // not inherited, the same rule get_or_create_food_ref applies.
+  const failed = () => new HttpError(500, "detail_failed", "That food could not be read right now.");
+  const [ref, norm] = await Promise.all([
+    client.from("food_refs").select("user_food_prefs ( status )")
+      .eq("kind", "catalog").eq("catalog_food_id", catalogFoodId).maybeSingle(),
+    client.rpc("food_name_norm", { p_name: description }),
+  ]);
+  if (ref.error || norm.error) throw failed();
+  const prefs = (ref.data as { user_food_prefs?: { status: "eats" | "avoid" }[] } | null)?.user_food_prefs;
+  const own = prefs && prefs.length > 0 ? prefs[0].status : null;
+  if (own === "avoid") return "avoid";
+  const name = typeof norm.data === "string" ? norm.data : "";
+  if (name === "") return own;
+  const family = await client.from("food_membership_revisions").select("status, rev, favor_rev")
+    .eq("name_norm", name).maybeSingle();
+  if (family.error) throw failed();
+  const mark = family.data as { status: string | null; rev: number; favor_rev: number | null } | null;
+  if (mark?.status === "avoid") return "avoid";
+  if (own === "eats" || (mark?.status === "eats" && mark.favor_rev !== mark.rev)) return "eats";
+  return null;
 }
 
 /**
@@ -667,7 +684,7 @@ export async function getFoodDetail(
   // together rather than one after another — three round-trips deep on a phone is a visible wait.
   const revisionKey = `catalog_revision:${row.id}`;
   const [prefStatus, profile, refIds, evidence, checks] = await Promise.all([
-    prefStatusFor(client, row.catalog_food_id),
+    prefStatusFor(client, row.catalog_food_id, row.description),
     loadUserProfile(client),
     refIdsByCatalogFood(client, [row.catalog_food_id]),
     readAllergenEvidence(client, [revisionKey]),
