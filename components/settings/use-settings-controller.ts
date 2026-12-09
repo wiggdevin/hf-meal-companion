@@ -11,7 +11,7 @@ import { canOpenTargetsSheet, postTargets, targetsToSheetInitial }
   from "@/lib/estimator-client";
 import { fetchDaily, type DailyFetch } from "@/lib/health-client";
 import { probeBodyCapability, readBodyCapability } from "@/lib/health/capability";
-import { formatKcal, isoDaysBefore, isSameLocalDay, todayIso } from "@/lib/settings/date";
+import { isoDaysBefore, isSameLocalDay, todayIso } from "@/lib/settings/date";
 import { loadStore, saveStore, saveStoreFor } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { fetchTargetState } from "@/lib/targets/client";
@@ -239,13 +239,11 @@ export function useSettingsController() {
     setStore(localPatch(null, loadStore(), patch)); // a click: the bound account, this tick
   }
 
-  function pinCaption(value: number | null, base: number | undefined, unit: string): string | null {
-    if (value === null) return null;
-    if (base === undefined) return null;
-    const formatted = unit === "kcal" ? formatKcal(base) : String(base);
-    return changedToday
-      ? `Changed today — your plan was ${formatted}${unit === "kcal" ? "" : ` ${unit}`}.`
-      : `Pinned by you — your plan would have moved to ${formatted}${unit === "kcal" ? "" : ` ${unit}`}.`;
+  /** Names no plan number: the resolved targets carry the pin, and the server sends no unpinned
+   *  baseline a phone could show safely (browser walk 2026-12-08 E2E-5; PR #300 review). */
+  function pinCaption(value: number | null, loaded: boolean): string | null {
+    if (value === null || !loaded) return null;
+    return changedToday ? "Changed today by you." : "Pinned by you.";
   }
 
   /** Resolves once the write lands; a failure rejects, and the section shows the shared alert. */
@@ -344,9 +342,9 @@ export function useSettingsController() {
     targetsPending: pending.training !== undefined || pending.rest !== undefined,
     /** Back to "loading" at once, so the retry shows it is working. */
     retryTargets: () => { setTargetsLoadFailed(false); refreshTargets(); },
-    trainingCaption: pinCaption(settings.trainingKcal, trainingResolved?.kcal, "kcal"),
-    restCaption: pinCaption(settings.restKcal, restResolved?.kcal, "kcal"),
-    proteinCaption: pinCaption(settings.proteinG, trainingResolved?.protein, "g"),
+    trainingCaption: pinCaption(settings.trainingKcal, trainingResolved !== null),
+    restCaption: pinCaption(settings.restKcal, restResolved !== null),
+    proteinCaption: pinCaption(settings.proteinG, trainingResolved !== null),
     trainingAlert: null,
     restAlert: null,
     anyPinned: settings.trainingKcal !== null || settings.restKcal !== null

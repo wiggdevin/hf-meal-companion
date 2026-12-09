@@ -16,6 +16,8 @@ import { localIsoDate } from "@/lib/settings/date";
 import type { Provenance } from "@/lib/types";
 
 export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
+/** The coach is off (COACH_ENABLED, lib/capabilities.ts): the /coach card and the dock say the same. */
+export const COACH_UNAVAILABLE_COPY = `${ASSISTANT_NAME} is unavailable right now. Try again in a minute.`;
 
 /** A cross-chat question needs an explicit source instead of a guessed conversation. */
 export function asksAboutAnotherConversation(text: string): boolean {

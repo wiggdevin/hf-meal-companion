@@ -17,7 +17,7 @@ import { clearCoachDockText, deliverDockText } from "@/components/coach/use-dock
 import { deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
 import WeighInField, { type WeightUnit } from "@/components/coach/attachments/WeighInField";
-import { COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
+import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { Round, SendGlyph } from "@/components/coach/round-button";
 import {
@@ -91,8 +91,11 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
   const askName = unread ? `Ask ${ASSISTANT_NAME}, ${UNREAD_SUFFIX}` : `Ask ${ASSISTANT_NAME}`;
   // Camera and Upload both resolve to a "photo" capture (Grok audit 2026-10-02, finding 4: the
   // deleted page composer's own camera button gated on captureMethods.includes("photo"), and these
-  // two tiles never carried that gate forward). Chat and Weigh-in have no flag.
+  // two tiles never carried that gate forward). Camera, Upload and Chat all hand over to the coach,
+  // so with it off only Weigh-in, which writes no chat turn, stays (PR #300 review of E2E-4).
   const tiles = TILES.filter((tile) => {
+    if (tile.key === "weigh-in") return true;
+    if (!capabilities.coach) return false;
     if (tile.key === "camera" || tile.key === "upload") return capabilities.captureMethods.includes("photo");
     return true;
   });
@@ -103,6 +106,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
   // A unit switched from chat (and its Undo) shows in an open weigh-in field at once (W060).
   // The typed weight outlives the weigh-in card, so closing it mid-entry keeps the number.
   const [weightDraft, setWeightDraft] = useState("");
+  const [coachOff, setCoachOff] = useState(false);
   const shownUnit = useRef(weightUnit);
   useEffect(() => {
     const reread = () => {
@@ -121,6 +125,9 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
    *  DeepSeek audit 2026-10-02, finding 2: a chat that declines the turn says so synchronously, so
    *  use-composer-input's send() keeps the draft (use-dock-submit's `detail.accepted`). */
   function submitText(text: string): boolean {
+    // With the coach off nothing would answer: the field keeps the draft and says so (browser walk
+    // 2026-12-08 E2E-4: /coach parked it for a chat that never mounts, Today posted to a 404).
+    if (!capabilities.coach) { setCoachOff(true); return false; }
     const taken = deliverDockText(text);
     if (!live) onOpenChat?.();
     return taken;
@@ -136,6 +143,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
   const {
     input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents,
   } = controls;
+  const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : null);
   const measured = width > 0;
   const hasText = draft.trim().length > 0;
   /* Grok audit 2026-10-02, finding 1: this field used to override CoachMic's own caret-sensitive
@@ -170,7 +178,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (!open) { setTrayFor(false); setWeighing(false); }
+    if (!open) { setTrayFor(false); setWeighing(false); setCoachOff(false); }
   }
   // The box grows with its text (up to INPUT_MAX), and the field grows upward with it, the way the
   // tray does; the tray then sits above the grown row.
@@ -454,9 +462,9 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
      *  (components/coach/Composer.tsx), one line, role="status" so it's announced without stealing
      *  focus. It sits over the page, not the charcoal dock, so it carries its own light pill and
      *  ink (matte-reset): the dock's cream text roles were near-invisible there (UI audit 2026-10-18). */}
-    {micNotice && !weighVisible && <p role="status"
+    {notice && !weighVisible && <p role="status"
       className="matte-reset pointer-events-none absolute inset-x-0 bottom-full z-10 m-0 mb-2 flex justify-center px-3">
-      <span className="pill-in elev-1 px-3 py-1.5 text-center text-caption text-charcoal">{micNotice}</span>
+      <span className="pill-in elev-1 px-3 py-1.5 text-center text-caption text-charcoal">{notice}</span>
     </p>}
   </motion.div>;
 }

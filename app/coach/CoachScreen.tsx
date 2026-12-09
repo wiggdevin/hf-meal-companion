@@ -13,7 +13,7 @@ import Notice from "@/components/ui/Notice";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { UNREAD_SUFFIX, useHasUnread } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
-import { ASSISTANT_NAME } from "@/lib/brand";
+import { COACH_UNAVAILABLE_COPY } from "@/lib/coach/chat-state";
 
 export {
   cachedCoachThread, rememberCoachThread, resumeChat, subscribeCoachResume,
@@ -48,7 +48,7 @@ export default function CoachScreen() {
         <CoachFrame header={<Bar><CoachHeader variant="page" scope={GLOBAL} thinking={false} /></Bar>}
           transcript={<div className="px-4 py-5">
           <section className="shell">
-          <Notice tone="attention" title={`${ASSISTANT_NAME} is unavailable right now. Try again in a minute.`} />
+          <Notice tone="attention" title={COACH_UNAVAILABLE_COPY} />
           </section>
         </div>} composer={<div />} />
       )}
