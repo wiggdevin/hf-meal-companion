@@ -31,7 +31,6 @@ export const PRIOR_FILE = "population-prior.json";
 export const GRAPH_FILE = "substitute-graph.json";
 export const MANIFEST_FILE = "priors-manifest.json";
 
-export const PRIOR_ROW_KEYS = ["cohort", "food_key", "rate", "n_eff"] as const;
 export type PriorRow = { cohort: string; food_key: string; rate: number; n_eff: number };
 
 export const NATIONAL_COHORT = "national";

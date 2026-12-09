@@ -48,11 +48,6 @@ export function readPlanPhoto(h: AccountHandle, mediaPath: string, localDate: st
     ...(targetKcal ? { targetKcal } : {}) });
 }
 
-export async function inspireFromPhoto(h: AccountHandle, file: Blob, localDate: string): Promise<InspireResult> {
-  const { mediaPath } = await uploadPlanPhoto(h, file);
-  return readPlanPhoto(h, mediaPath, localDate);
-}
-
 export function inspireFromUrl(h: AccountHandle, url: string, localDate: string): Promise<InspireResult> {
   return post(h, { kind: "url", url: url.trim(), localDate });
 }

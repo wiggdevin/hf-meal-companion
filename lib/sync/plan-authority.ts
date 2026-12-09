@@ -7,13 +7,3 @@ type NormalizedPlanDay = StoredDay & { _normalizedPlan: true };
 export function withPlanAuthority(day: StoredDay): NormalizedPlanDay {
   return { ...day, _normalizedPlan: true };
 }
-
-export function preserveNormalizedPlan(local: StoredDay | undefined, incoming: StoredDay): StoredDay {
-  if (!local || (local as Partial<NormalizedPlanDay>)._normalizedPlan !== true) return incoming;
-  return withPlanAuthority({
-    ...incoming,
-    dayTypeOverride: local.dayTypeOverride, floorDay: local.floorDay,
-    swaps: local.swaps, notes: local.notes, itemOverrides: local.itemOverrides,
-    dayCompleteAt: local.dayCompleteAt,
-  });
-}

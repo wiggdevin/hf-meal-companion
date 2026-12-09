@@ -49,9 +49,6 @@ export function clearFlightOutcomesUnder(prefix: string): void {
   for (const key of outcomes.keys()) if (key.startsWith(prefix)) outcomes.delete(key);
 }
 
-/** Whether a write with exactly this key is in flight. */
-export function flying(key: string): boolean { return flights.has(key); }
-
 /** Whether any write whose key starts with `prefix` is in flight. */
 export function flyingUnder(prefix: string): boolean {
   for (const key of flights) if (key.startsWith(prefix)) return true;

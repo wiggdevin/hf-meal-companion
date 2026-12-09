@@ -168,12 +168,3 @@ export function adaptRecipeServing(
   return { parentRevisionId: recipe.revisionId, servingFraction: fraction, lines, nutrition,
     exactFitAvailable, approximateFitAvailable, issues };
 }
-
-/** A side or variant must be another complete published revision, not an ingredient patch. */
-export function reviewedCompanionOptions(
-  candidates: readonly RecipeCandidate[], excludedRevisionId: string,
-): RecipeCandidate[] {
-  return candidates.filter((candidate) => candidate.revisionId !== excludedRevisionId
-    && candidate.publicationState === "published" && candidate.eligibility.status === "eligible"
-    && candidate.ingredients.length > 0 && candidate.steps.length > 0);
-}

@@ -86,7 +86,7 @@ the rod kept by a colour key, and every pose aligned to the rock so a pose chang
 
 ## The water view (2026-10-07)
 
-The open well's water (`components/today/island/WaterExtras.tsx`). Same rights basis: generated
+The open well's water (its component, `WaterExtras.tsx`, was removed with the retired glass well on 2026-12-09; the assets stay). Same rights basis: generated
 output from the owner's paid Higgsfield plan (GPT Image 2), Sprout from the hero art as the reference,
 the droppers with the bucket art as the style reference; cut out locally with rembg (BiRefNet). The
 plum dropper is the generated one mirrored, so each points into the water from its own wall.

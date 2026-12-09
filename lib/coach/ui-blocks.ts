@@ -524,7 +524,6 @@ export type OnboardingPlanFactKey = (typeof ONBOARDING_PLAN_FACT_KEYS)[number];
 /** Every answer key a confidence entry may name. */
 export const ONBOARDING_ANSWER_KEYS = [...ONBOARDING_FACT_KEYS, ...ONBOARDING_PLAN_FACT_KEYS] as const;
 export type OnboardingAnswerKey = (typeof ONBOARDING_ANSWER_KEYS)[number];
-export const ONBOARDING_DAILY_MOVEMENTS = DAILY_MOVEMENTS;
 const RATE_PRESETS = [-75, -50, -25, 10, 20, 25] as const;
 
 export const ONBOARDING_GOALS = ["lose_fat", "recomp", "maintain", "gain_muscle"] as const;

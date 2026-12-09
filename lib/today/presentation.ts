@@ -81,8 +81,3 @@ export function createTapDisambiguator(onSingle: () => void, onDouble: () => voi
     cancel,
   };
 }
-
-/** A drag whose vertical travel dominates; the calendar gestures ignore every other drag. */
-export function isVerticalDrag(deltaX: number, deltaY: number): boolean {
-  return Math.abs(deltaY) > 0 && Math.abs(deltaY) >= Math.abs(deltaX) * GESTURE_DOMINANCE;
-}

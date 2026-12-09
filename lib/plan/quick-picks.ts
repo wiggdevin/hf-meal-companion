@@ -17,9 +17,6 @@ export const QUICK_PICKS = [
 ] as const;
 export type QuickPick = (typeof QUICK_PICKS)[number];
 
-/** How many picks the sheet shows as chips; the rest stay one swipe away in the same row. */
-export const VISIBLE_PICKS = 4;
-
 /**
  * "Choose for me" always leads (it is also what the sheet runs on open). After it: a high protein
  * share puts "High protein" next, a weekday dinner window favours speed, a late slot favours light.

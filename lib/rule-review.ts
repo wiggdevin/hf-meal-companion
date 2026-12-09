@@ -1,6 +1,3 @@
-/** The prior backfill started at 05:36 UTC; this later cutoff errs toward review. */
-export const HISTORICAL_RULE_CUTOFF = "2026-09-21T05:40:00.000Z";
-
 const CANDIDATE_ALLERGENS = ["gluten", "dairy", "apple"] as const;
 const CANDIDATE_CATEGORIES = [
   "raw_cruciferous", "raw_leafy_greens", "onion_garlic", "beans", "simple_sugars",

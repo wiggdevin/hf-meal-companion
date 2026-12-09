@@ -21,8 +21,6 @@
 import { z } from "zod";
 
 export const ONBOARDING_EVENTS_MAX = 20;
-/** Rows live this long (`onboarding_events_purge`). */
-export const ONBOARDING_EVENTS_RETENTION_DAYS = 90;
 /** Request body ceiling: 20 events of a handful of short enum fields, with room to spare. */
 export const ONBOARDING_EVENTS_BODY_MAX_BYTES = 16 * 1024;
 

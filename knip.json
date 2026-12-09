@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "scripts/**/*.{ts,mjs}",
+    "tests/design/fixtures/**",
+    "tests/design/print-contrast-table.ts",
+    "public/sw.js"
+  ],
+  "ignore": [
+    "docs/**",
+    "tests/helpers/server-only.ts"
+  ],
+  "ignoreDependencies": [
+    "shadcn",
+    "postcss",
+    "playwright"
+  ],
+  "ignoreExportsUsedInFile": true
+}

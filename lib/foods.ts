@@ -331,27 +331,6 @@ export function rotationPool(
   return out;
 }
 
-/** Every protein × carb × fat combination. Used for tests and the API. */
-export function composedOptions(
-  dayType: DayType,
-  slot: SlotId,
-  foods: Record<string, Food>,
-  target: Macros | null
-): Meal[] {
-  // No revision, no numbers: composition never invents a gram target (design §5).
-  if (!target) return [];
-  const by = eatsByRole(foods);
-  if (by.protein.length === 0 || by.carb.length === 0 || by.fat.length === 0) return [];
-  const t = target;
-  const out: Meal[] = [];
-  for (const protein of by.protein.length ? by.protein : [null])
-    for (const carb of by.carb.length ? by.carb : [null])
-      for (const fat of by.fat.length ? by.fat : [null])
-        out.push(composeMeal(slot, t, { protein, carb, fat }));
-  void dayType;
-  return out;
-}
-
 function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }

@@ -303,10 +303,6 @@ export function forbiddenPairs(): Pair[] {
     ({ role, surface, use, ratio: worst(color, shades), allowed: false, why }));
 }
 
-export function allPairs(): Pair[] {
-  return [...allowedPairs(), ...glyphPairs(), ...noticePairs(), ...tagPairs(), ...forbiddenPairs()];
-}
-
 /** The table DESIGN.md §Contrast embeds: one row per role, its worst allowed surface. */
 export function markdownTable(): string {
   const rows = new Map<string, Pair>();

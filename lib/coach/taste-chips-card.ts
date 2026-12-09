@@ -50,9 +50,6 @@ export function hydrateTasteChipsProposal(
   return parsed.success ? parsed.data : null;
 }
 
-/** The coach action kind a confirmed card records (`coach_action_undos.kind`). */
-export const CONFIRM_TASTE_CHIPS = "confirm_taste_chips" as const;
-
 /**
  * The confirm request for the chips the user kept on one card, or null when they kept none or named
  * one the card did not offer. `actionId` is minted once per tap (lib/profile/taste-confirm-client.ts

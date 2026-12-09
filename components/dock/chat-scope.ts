@@ -9,10 +9,9 @@
  * the backend's `CoachScope` minus the meal-card kind; each object is strict there, so only these
  * keys are ever sent.
  */
-import { COACH_PAGES, type CoachPage, type CoachScope } from "@/lib/coach/types";
+import type { CoachPage, CoachScope } from "@/lib/coach/types";
 import { parseUrlDate } from "@/lib/url-date";
 
-export const CHAT_PAGES = COACH_PAGES;
 export type ChatPage = CoachPage;
 export type ChatScope = Extract<CoachScope, { kind: "page" } | { kind: "global" }>;
 
