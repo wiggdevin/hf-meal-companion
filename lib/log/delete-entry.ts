@@ -24,7 +24,7 @@ import { forgetDeferred } from "@/lib/log/deferred-store";
 import { isCommitting } from "@/lib/log/live-commits";
 import {
   clearPending, countAttempt, isDeleted, markDeleted, type PendingLogEntry, readPendingOrNull,
-  readyNow, recordFor,
+  readyNow, recordFor, retireExactDelete,
 } from "@/lib/log/pending";
 import { dropQueuedOps, hasQueuedOp } from "@/lib/log-commit-settle";
 import { readEntryRow, restoreEntry } from "@/lib/log/restore-entry";
@@ -119,15 +119,17 @@ async function completeExactDelete(
   const row = await readEntryRow(h, entryId);
   if (row === "unreadable") return false;
   if (row === "gone") {
-    await clearPending(h, entryId);
+    await retireExactDelete(h, entryId, expectRev);
     return true;
   }
   if (row.rev === expectRev) {
     if (!await queueDelete(h, entryId, expectRev, true)) return false;
-    await clearPending(h, entryId);
+    await retireExactDelete(h, entryId, expectRev);
     return true;
   }
-  await clearPending(h, entryId);
+  // Only while the record is still this delete's: a pulled tombstone (lib/sync/client.ts) or a
+  // newer delete of theirs settled it while this read was open, and this row is older than both.
+  if (!await retireExactDelete(h, entryId, expectRev)) return true;
   await restoreEntry(h, entryId, row);
   return "conflict";
 }

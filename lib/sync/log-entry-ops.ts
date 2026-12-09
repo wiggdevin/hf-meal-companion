@@ -16,7 +16,7 @@ import type { OpResult } from "./types";
 import { confirmEntry, isDeleted } from "@/lib/log/pending";
 import { finishDelete } from "@/lib/log/delete-entry";
 import { restoreEntry } from "@/lib/log/restore-entry";
-import { clearPending } from "@/lib/log/pending";
+import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { isCommitting } from "@/lib/log/live-commits";
 import { reconcileFromServer } from "@/lib/log/reconcile";
 import { markDrainedFlags } from "@/lib/log/drain-flags";
@@ -102,7 +102,10 @@ async function dropRefusedExactDelete(
   h: AccountHandle, op: OutboxOp, result: Extract<OpResult, { status: "conflict" }>,
 ): Promise<void> {
   await deleteOp(h, op.op_id);
-  await clearPending(h, op.entity_id);
+  // Its own record is normally gone once the op was queued. Any other record is a newer write or
+  // delete of theirs on this entry: it stays, and that write settles the card, not this refusal.
+  const held = await recordFor(h, op.entity_id);
+  if (held && !await retireExactDelete(h, op.entity_id, op.base_rev ?? undefined)) return;
   const current = result.current;
   if (current && typeof current === "object") {
     await restoreEntry(h, op.entity_id, current as Record<string, unknown>);

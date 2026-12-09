@@ -12,7 +12,7 @@ import { projectPulledEntry } from "@/lib/log/pulled-entry";
 import { storedRow } from "@/lib/log/reconcile";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { browserClient } from "@/lib/supabase/client";
-import { putRow } from "@/lib/sync/idb";
+import { getRow, putRow } from "@/lib/sync/idb";
 
 type Row = Record<string, unknown>;
 
@@ -36,13 +36,25 @@ export async function readEntryRow(h: AccountHandle, entryId: string): Promise<R
   return withinBudget(read(), "commit", "unreadable");
 }
 
-/** Put the server's row back in the mirror and its card on Today. False when the row is too thin. */
+/** Told Today that a re-log Undo was refused after it said "Undone." (`useRelogBatches`). */
+export const RELOG_UNDO_REFUSED = "meal-companion:relog-undo-refused";
+
+/**
+ * Put the server's row back in the mirror and its card on Today, and tell Today the Undo did not
+ * happen. False when the row is too thin, or older than the mirror's: a row this read brought
+ * back must never lower what the phone already has.
+ */
 export async function restoreEntry(h: AccountHandle, entryId: string, row: Row): Promise<boolean> {
   const stored = storedRow(row);
   if (!isCompleteEntryRow(stored) || !isCurrent(h)) return false;
+  const held = await getRow(h, "log_entries", entryId).catch(() => undefined);
+  if (typeof held?.rev === "number" && (stored.rev as number) < held.rev) return false;
   await putRow(h, "log_entries", entryId, stored);
   const store = loadStore();
   const days = projectPulledEntry(store.days, entryId, stored);
   if (days !== store.days) saveStoreFor(h, { ...store, days });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(RELOG_UNDO_REFUSED, { detail: { userId: h.userId, entryId } }));
+  }
   return true;
 }

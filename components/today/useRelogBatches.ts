@@ -10,7 +10,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { planRelog, runRelog, undoRelog, type RelogBatch, type RelogDeps } from "@/lib/log/relog-batch";
+import { planRelog, runRelog, undoRefused, undoRelog, type RelogBatch, type RelogDeps } from "@/lib/log/relog-batch";
+import { RELOG_UNDO_REFUSED } from "@/lib/log/restore-entry";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
 export type RelogStart = (entries: LoggedFood[], opts: { at?: Date; slot?: SlotId; durableKey?: string })
@@ -32,6 +33,19 @@ export function useRelogBatches(onChange: () => void, deps: RelogDeps = {}) {
     listRef.current = merge(listRef.current);
     setBatches(merge);
   }, []);
+
+  // An Undo the server refused after it was reported: the entry is back, and so is its Undo.
+  useEffect(() => {
+    const refused = (event: Event) => {
+      const { userId, entryId } = (event as CustomEvent<{ userId: string; entryId: string }>).detail;
+      const fixed = listRef.current.filter((b) => b.account.userId === userId)
+        .map((b) => undoRefused(b, entryId)).filter((b): b is RelogBatch => b !== null);
+      fixed.forEach(put);
+      if (fixed.length > 0) changeRef.current();
+    };
+    window.addEventListener(RELOG_UNDO_REFUSED, refused);
+    return () => window.removeEventListener(RELOG_UNDO_REFUSED, refused);
+  }, [put]);
 
   const claim = (key: string) => {
     if (busy.current.has(key)) return false;

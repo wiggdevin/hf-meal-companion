@@ -273,6 +273,22 @@ export async function clearPending(h: AccountHandle, entryId: string): Promise<v
 }
 
 /**
+ * Re-log Undo's own delete record, and no other, is settled: it goes only while it is still the
+ * `deleted` record pinned to `expectRev` (any pin when omitted), in one serialized write. A newer
+ * ordinary delete in its place is the user's and stays (audit 2026-12-08 DATA-1 review).
+ */
+export async function retireExactDelete(h: AccountHandle, entryId: string, expectRev?: number): Promise<boolean> {
+  let retired = false;
+  await mutate(h, (list) => list.filter((r) => {
+    const mine = r.entryId === entryId && r.state === "deleted" && r.expectRev !== undefined
+      && (expectRev === undefined || r.expectRev === expectRev);
+    if (mine) retired = true;
+    return !mine;
+  }));
+  return retired;
+}
+
+/**
  * A commit's own "nothing left to do", which is never the user's delete. Clears the record unless
  * it is `deleted`, in the same serialized write that reads it, and answers whether a delete stays.
  *

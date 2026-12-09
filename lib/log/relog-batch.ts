@@ -142,6 +142,15 @@ export async function planRelog(
       n += 1;
       entryId = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry);
     }
+    // An Undo spends its generation when it is reported; one the server refused later puts the
+    // entry back. That entry is still this tap's: find it, never log a second one beside it.
+    if (key && n > 0) {
+      const back = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n - 1).entry);
+      if (findCard(back, at.toISOString().slice(0, 10)) && !await isDeleted(account, back)) {
+        n -= 1;
+        entryId = back;
+      }
+    }
     generations.push(n);
     const names = idNames(base, entry.id, n);
     const itemIds = await Promise.all((entry.items ?? []).map((_, i) =>
@@ -217,10 +226,20 @@ export async function runRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise
 
 type UndoCheck = "ok" | "gone" | "changed" | "unknown";
 
-/** The revision this receipt's entry logged at: the only one its Undo may delete. */
-function createdRev(r: RelogReceipt): number | undefined {
+/**
+ * A re-log is always a create (no `base_rev`), and `apply_sync_op` creates at rev 1: the revision
+ * an entry this batch created holds until someone edits it, settled yet or not.
+ */
+const CREATED_REV = 1;
+
+/**
+ * The revision this receipt's entry logged at: the only one its Undo may delete. An entry still
+ * queued or posting has no revision on the receipt or the card yet; it is pinned to the one its
+ * create will produce, never to whatever the server holds later (audit 2026-12-08 DATA-1 review).
+ */
+function createdRev(r: RelogReceipt): number {
   const card = findCard(r.entryId, r.date)?.card;
-  return r.rev ?? (typeof card?.rev === "number" ? card.rev : undefined);
+  return r.rev ?? (typeof card?.rev === "number" ? card.rev : CREATED_REV);
 }
 
 /**
@@ -244,8 +263,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
     const unsent = local !== undefined && r.rev === undefined && typeof local.card.rev !== "number";
     return unsent ? "ok" : "unknown";
   }
-  const created = createdRev(r);
-  if (created !== undefined && server.rev !== created) return "changed";
+  if (server.rev !== createdRev(r)) return "changed";
   if (server.date !== null && server.date !== r.date) return "changed";
   return "ok";
 }
@@ -290,6 +308,20 @@ export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promis
     }
   }
   return { ...batch, receipts, note };
+}
+
+/**
+ * An Undo reported as done that the server refused later (another device edited the entry): the
+ * entry is back, so its receipt gets its Undo back and the batch says why. Null: not this batch's.
+ */
+export function undoRefused(b: RelogBatch, entryId: string): RelogBatch | null {
+  if (!b.receipts.some((r) => r.entryId === entryId && r.undone)) return null;
+  const receipts = b.receipts.map((r) => {
+    if (r.entryId !== entryId) return r;
+    const { undone: _undone, ...rest } = r;
+    return rest;
+  });
+  return { ...b, receipts, note: UNDO_CONFLICT };
 }
 
 export const canUndo = (b: RelogBatch) => b.receipts.some((r) => r.state === "done" && !r.undone);
