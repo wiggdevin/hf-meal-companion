@@ -1,0 +1,11 @@
+# Local toolchain for this repo (mise reads it when you cd in).
+# Node 22 matches .node-version, CI and Vercel; under Node 24 about 110 tests fail.
+[tools]
+node = "22"
+
+# ZS Vault's shell env exports other projects' Supabase values under these names
+# (SUPABASE_URL is the Broken English ops hub). Next.js lets the shell win over
+# .env.local, so unset them here; set this repo's values in .env.local.
+[env]
+SUPABASE_URL = false
+SUPABASE_SERVICE_ROLE_KEY = false

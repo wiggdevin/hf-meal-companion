@@ -8,7 +8,7 @@ Live: https://hf-mc-3320b3f7.vercel.app
 
 ## Stack
 
-- Next.js 16.4.2, React 19, TypeScript
+- Next.js 16.4.5, React 19, TypeScript
 - Tailwind 4
 - Supabase (project `fivatgdpuenszxxnijpc`) for sync and the MCP server
 - Vitest for tests
@@ -23,6 +23,18 @@ pnpm dev
 ```
 
 Open http://localhost:3000.
+
+Production: https://hf-mc-3320b3f7.vercel.app (built from `main` by Vercel; `GET /api/health`
+answers the deployed commit).
+
+### Verify a change by hand
+
+1. `pnpm dev`, open http://localhost:3000 and sign in (local Supabase: `scripts/test-stack.sh`).
+2. On Today, open a meal card and tick it eaten; the calories left in the Overview face drop.
+3. Tap +, "Log a food", pick one food and save; it shows on Today and survives a reload.
+
+`mise.toml` selects Node 22 (tests fail under Node 24) and unsets the shell's stray
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`; run `mise trust` once.
 
 Copy `.env.example` to `.env.local` and fill in real values for local
 Supabase sync. The app runs without them; sync stays off until they are
@@ -87,6 +99,10 @@ scripts/test-stack.sh stop         # tear down only this stack
 ```
 
 ## Docs
+
+- [`AGENTS.md`](AGENTS.md) — rules for every agent and contributor; start here.
+- [`docs/code-map.md`](docs/code-map.md) — where each module lives, with migration deploy order.
+- [`docs/phase-status.md`](docs/phase-status.md) — what each phase shipped.
 
 - [`docs/evals/capture-evaluation.md`](docs/evals/capture-evaluation.md) — capture evaluator commands, denominators, route provenance and smoke-set limits.
 - [`docs/architecture.md`](docs/architecture.md) — system architecture.
