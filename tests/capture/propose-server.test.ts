@@ -386,6 +386,19 @@ describe("proposeDraft", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
+  it("413s a photo over 2.5 MiB before the metadata strip or any model call", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async () => ({ items: [], notes: [] }));
+    const big = new Uint8Array(2.5 * 1024 * 1024 + 1);
+    big.set(syntheticJpegWithExif());
+    await expect(proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.jpg" } as never,
+      { runCapture: capture as never,
+        fetchOwnedObject: (async () => ({ bytes: big, mimeType: "image/jpeg" })) as never }))
+      .rejects.toMatchObject({ status: 413, code: "too_large" });
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   // Weak-spot audit 2026-11-17 item 7: a photo label's cut word moves to notes before grounding.
   it("searches a photo item by its food, with the cut word moved to notes", async () => {
     const db = fakeDb();
