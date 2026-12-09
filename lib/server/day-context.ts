@@ -12,6 +12,7 @@
  */
 
 import { amountLabel, entryMass, massOf } from "@/lib/log/mass";
+import { isCommitSlot } from "@/lib/log/contract";
 import { scopeDate } from "@/lib/coach/scope";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_TZ, localDateIn } from "@/lib/server/jobs";
@@ -201,8 +202,9 @@ export async function loggedEntries(
       slot: entry.slot,
       entry: {
         // The row's slot rides on the entry too, so resolveDay can see a same-slot log
-        // (lib/plan/eaten-estimate.ts); a value that is no slot or snack is dropped.
-        ...(/^(meal-[1-6]|snack)$/.test(entry.slot) ? { slot: entry.slot as LoggedFood["slot"] } : {}),
+        // (lib/plan/eaten-estimate.ts). Ritual slots count as well, as on the phone
+        // (lib/log/reconcile.ts) and in the chart reader; a value that is no slot or snack is dropped.
+        ...(isCommitSlot(entry.slot) ? { slot: entry.slot } : {}),
         id: entry.id, foodId: "meal", name: label, qty: 1,
         ...entryMassFields(items),
         portionLabel: label, macros, note: entry.note ?? undefined,
