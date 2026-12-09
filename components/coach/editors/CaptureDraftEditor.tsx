@@ -14,7 +14,7 @@ import DraftSlotPicker from "@/components/coach/editors/DraftSlotPicker";
 import SanityNotices from "@/components/coach/editors/SanityNotices";
 import ProjectedDayTotals, { type DayProjection } from "@/components/ProjectedDayTotals";
 import {
-  applyEdits, canSave, keptItems, LOW_CONFIDENCE, policyCopy,
+  applyEdits, canSave, keptItems, LOW_CONFIDENCE, policyCopy, swapEdit,
   type DraftEdits, type EditedItem,
 } from "@/lib/capture-client";
 import type { DraftItem, ProposeResponse } from "@/lib/capture/types";
@@ -137,10 +137,7 @@ function ItemRow({ item, portions, firstRef, onEdit }: {
           <div className="flex flex-wrap gap-1.5">
             {item.alternatives.slice(0, 3).map((alternative) => (
               <EditorPill key={alternative.foodRefId}
-                onClick={() => onEdit({ foodRefId: alternative.foodRefId, label: alternative.label,
-                  catalogFoodRevisionId: alternative.catalogFoodRevisionId ?? null,
-                  grams: alternative.grams ?? item.grams, qty: alternative.grams ?? item.grams,
-                  unit: "g", portionId: null })}>
+                onClick={() => onEdit(swapEdit(item, alternative))}>
                 {alternative.label}
               </EditorPill>
             ))}

@@ -192,13 +192,20 @@ describe("proposeDraft", () => {
     expect(db.updates).toEqual([]);
   });
 
-  it("leaves the input free to retry when the phone's propose deadline has already passed", async () => {
+  // The cutoff is the phone's 25 s propose deadline less role advice (2.5 s) and a 1 s margin.
+  it.each([
+    [20_000, 1, "stamps a draft built well inside the phone's deadline"],
+    [23_000, 0, "leaves the input free to retry when the phone may give up before the draft lands"],
+  ])("after %i ms of model time: %i stamp (%s)", async (elapsedMs, stamps) => {
     const db = fakeDb();
     let clock = 0;
-    const now = () => { const t = clock; clock += 13_000; return t; };
+    const slowCapture = async (...args: unknown[]) => {
+      clock = elapsedMs;
+      return (captureOk as (...a: unknown[]) => unknown)(...args);
+    };
     await proposeDraft(db.client, db.client, "u1", REQ,
-      { runCapture: captureOk as never, searchFoods: searchOk as never, now });
-    expect(db.updates).toEqual([]);
+      { runCapture: slowCapture as never, searchFoods: searchOk as never, now: () => clock });
+    expect(db.updates).toHaveLength(stamps);
   });
 
   it("429s at the hard cap and writes a blocked ai_calls row", async () => {

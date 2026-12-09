@@ -41,7 +41,7 @@ import {
   ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay,
 } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
+import { adviseDraftFoodRoles, ROLE_ADVICE_DEADLINE_MS } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
@@ -572,6 +572,9 @@ function capNotes(state: CapState): string[] {
     : [];
 }
 
+/** L4-1: the last moment a built draft still arms the repeat guard (see `markDraftReturned`). */
+const DRAFT_MARK_CUTOFF_MS = DEADLINES.propose - ROLE_ADVICE_DEADLINE_MS - 1_000;
+
 export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string,
   req: ProposeRequest, deps: CaptureDeps = {}
@@ -663,10 +666,11 @@ export async function proposeDraft(
     timings: { model: modelMs, ground: groundMs },
     ...(labelFood ? { labelFood } : {}),
   }, deterministicSanity);
-  // Audit 2026-12-08 L4-1: the draft is built, so this input now arms the repeat guard. Past the
-  // phone's own propose deadline the phone has already given up and holds no draft: leave the
-  // guard off so its retry runs. Stamped beside role advice, so it adds no hop.
-  const marked = now() - started < DEADLINES.propose
+  // Audit 2026-12-08 L4-1: the draft is built, so this input now arms the repeat guard. When role
+  // advice plus the trip back could still land past the phone's propose deadline, the phone may
+  // give up and hold no draft: leave the guard off so its retry runs. Stamped beside role advice,
+  // so it adds no hop.
+  const marked = now() - started < DRAFT_MARK_CUTOFF_MS
     ? markDraftReturned(admin, { userId, purposes: twin ? [purpose, twin] : [purpose], inputHash, since })
     : Promise.resolve();
   // Task t2c: a new food on the draft gets the coach's role advice; a failure is no advice.

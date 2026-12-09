@@ -59,8 +59,7 @@ const BASELINES: Record<string, number> = {
   /** +12 in W125: the meal's name, time and Save as recipe (CaptureMealDetails) when the capture sheet asks. */
   /** +6 (UI audit 2026-10-18 §6): an exact grams box beside the stepper (GramsField), and
    *  "Search manually" offered while nothing matched. */
-  /** +1 (audit 2026-12-08 L4-2): a swap takes the alternative's own grams. */
-  "components/coach/editors/CaptureDraftEditor.tsx": 280,
+  "components/coach/editors/CaptureDraftEditor.tsx": 279,
   "components/coach/editors/EditorPill.tsx": 27,
   "components/coach/editors/SanityNotices.tsx": 66,
   "components/coach/editors/not-verified.ts": 28,

@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, HAS_BRANCH, userClient } from "@/tests/helpers/supabase";
 import { dropCatalogFoods, pointRequestClientAtBranch, seedCatalogFood } from "@/tests/log/fixtures";
 import { inputHashFor } from "@/lib/ai/adapter";
-import { applyEdits } from "@/lib/capture-client";
+import { applyEdits, swapEdit } from "@/lib/capture-client";
 
 const profileReads = vi.hoisted(() => ({ n: 0, failOn: -1 }));
 vi.mock("@/lib/server/catalog", async (original) => {
@@ -117,9 +117,9 @@ describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", 
     const cookedAlt = altOf(cooked.revisionId);
     expect(cookedAlt?.grams).toBe(158);
 
-    const swap = (alt: NonNullable<typeof cookedAlt>) => applyEdits(draft.items, { [item.seq]: {
-      foodRefId: alt.foodRefId, label: alt.label, catalogFoodRevisionId: alt.catalogFoodRevisionId ?? null,
-      grams: alt.grams, qty: alt.grams, unit: "g", portionId: null } })[0];
+    // The sheet's own swap patch, on the item as drafted.
+    const swap = (alt: NonNullable<typeof cookedAlt>) => applyEdits(draft.items,
+      { [item.seq]: swapEdit(applyEdits(draft.items, {})[0], alt) })[0];
     expect(swap(cookedAlt!)).toMatchObject({ label: cookedAlt!.label, grams: 158, qty: 158, unit: "g",
       portionId: null, catalogFoodRevisionId: cooked.revisionId });
 

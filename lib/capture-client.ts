@@ -293,6 +293,13 @@ export function applyEdits(items: DraftItem[], edits: DraftEdits): EditedItem[] 
   });
 }
 
+/** A "Try another match" pill's edit (L4-2): typed grams stay; else (none, or an old-food portion)
+ *  the alternative's own grams. Swapping back to the drafted food restores its drafted amount. */
+export function swapEdit(item: EditedItem, alt: DraftItem["alternatives"][number]): DraftEdit {
+  return { foodRefId: alt.foodRefId, label: alt.label, catalogFoodRevisionId: alt.catalogFoodRevisionId ?? null,
+    qty: undefined, unit: undefined, portionId: undefined, ...(item.portionId !== null ? { grams: undefined } : {}) };
+}
+
 export function keptItems(items: EditedItem[]): EditedItem[] {
   return items.filter((item) => !item.removed);
 }
