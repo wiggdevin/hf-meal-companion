@@ -4,6 +4,7 @@ import NutritionTrendBlock from "@/components/coach/blocks/nutrition-trend";
 import DietaryProfileProposalBlock from "@/components/coach/blocks/dietary_profile";
 import FoodIdeasBlock from "@/components/coach/blocks/food_ideas";
 import FoodSearchBlock from "@/components/coach/blocks/food_search";
+import GutCheckinBlock from "@/components/coach/blocks/gut_checkin";
 import RecipeResultsBlock from "@/components/coach/blocks/recipe_results";
 import LogDraftBlock from "@/components/coach/blocks/log_draft";
 import NextActionChipBlock from "@/components/coach/blocks/next_action_chip";
@@ -32,6 +33,7 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   if (valid.kind === "ui") return <UiTreeBlock key={valid.id} block={valid} ctx={ctx} />;
   if (valid.kind === "dietary_profile_proposal") return <DietaryProfileProposalBlock key={valid.id} block={valid} />;
   if (valid.kind === "next_action_chip") return <NextActionChipBlock key={valid.id} block={valid} ctx={ctx} />;
+  if (valid.kind === "gut_checkin") return <GutCheckinBlock key={valid.id} block={valid} ctx={ctx} />;
   return <FoodIdeasBlock key={valid.id} block={valid} ctx={ctx} />;
 }
 export type { LogDraftBlockV1, UiBlock } from "@/lib/coach/ui-blocks";

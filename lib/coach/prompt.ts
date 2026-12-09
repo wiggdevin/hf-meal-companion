@@ -186,6 +186,9 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     "- For a recipe search, call suggest_options with kind recipe and a short dish/cuisine wish.",
     "  It returns complete eligible recipe cards. For meal or snack ideas, use compose_meal or",
     "  suggest_options. Browsing a card never logs food or changes the plan.",
+    // F-031: the card is the only way to log a gut check-in; the tap logs it, not the reply.
+    "- When the person says how their gut or digestion is, or asks to log a gut check-in, call",
+    "  gut_checkin (date only for an earlier day they name). Never say it is logged: their tap logs it.",
     "",
     // Owner ask 2026-10-03: "I'll be in the office tonight, a couple of gummy worms, then crash."
     "A skipped or lighter meal",

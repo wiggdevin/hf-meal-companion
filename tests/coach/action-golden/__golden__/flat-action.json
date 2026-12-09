@@ -134,7 +134,8 @@
         "add_to_shopping_list",
         "skip_slot",
         "restore_slot",
-        "set_shopping_focus"
+        "set_shopping_focus",
+        "log_gut"
       ],
       "type": "string"
     },
@@ -210,6 +211,10 @@
         "hot-chocolate",
         "snack"
       ],
+      "type": "string"
+    },
+    "state": {
+      "description": "Allowed values: \"good\", \"iffy\", \"flare\"; \"\" means absent.",
       "type": "string"
     },
     "stringArgs": {

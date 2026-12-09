@@ -1,6 +1,7 @@
 import { isFoodKey } from "@/lib/meals/food-key";
 import { shownReasonChips } from "@/lib/meals/reason-chips";
 import { z } from "zod";
+import { gutCheckinBlockV1Schema } from "@/lib/coach/blocks/gut-checkin";
 import type {
   SanityAnnotation, SanityWarning, TypicalServing,
 } from "@/lib/log/sanity-types";
@@ -471,6 +472,7 @@ export const uiBlockSchema = z.discriminatedUnion("kind", [
   recipeResultsBlockV1Schema,
   dietaryProfileProposalBlockV1Schema,
   nextActionChipBlockV1Schema,
+  gutCheckinBlockV1Schema,
 ]);
 
 export type LogDraftBlockV1 = z.infer<typeof logDraftBlockV1Schema>;

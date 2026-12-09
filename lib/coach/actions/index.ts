@@ -18,6 +18,7 @@ import { deleteEntry } from "@/lib/coach/actions/delete-entry";
 import {
   addToAvoid, addToEats, removeFromAvoid, removeFromEats,
 } from "@/lib/coach/actions/food-lists";
+import { logGut } from "@/lib/coach/actions/log-gut";
 import { logMeal } from "@/lib/coach/actions/log-meal";
 import { logWater } from "@/lib/coach/actions/log-water";
 import { logWeight } from "@/lib/coach/actions/log-weight";
@@ -43,6 +44,8 @@ export const ACTION_SPECS = [
   skipSlot, restoreSlot,
   // W11: "use my shopping list" / off, with Undo.
   setShoppingFocus,
+  // F-031: a gut check-in, only from the gut_checkin card's tap.
+  logGut,
 ] as const;
 
 export type RegisteredTypes = TypesOf<(typeof ACTION_SPECS)[number]>;

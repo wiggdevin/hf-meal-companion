@@ -16,7 +16,6 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { execSync } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { JSDOM } from "jsdom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POST as postOps } from "@/app/api/sync/ops/route";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -28,6 +27,7 @@ import { __resetStoreCache, getDay, loadStore } from "@/lib/store";
 import { computeWeekStats } from "@/lib/summary";
 import { cookieJar, createRequestClient } from "@/lib/supabase/server";
 import { pushOutbox } from "@/lib/sync/client";
+import { allOps } from "@/lib/sync/idb";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 import { accountHeaderFromCookie } from "@/tests/helpers/account-header";
@@ -36,6 +36,11 @@ import { adminClient, anonClient, HAS_BRANCH } from "@/tests/helpers/supabase";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 const TZ = "UTC";
+type JsdomModule = {
+  JSDOM: new (html: string, options: { url: string }) => { window: Window & typeof globalThis };
+};
+// @ts-expect-error jsdom ships no types here; JsdomModule is the one constructor the test uses.
+const { JSDOM } = (await import("jsdom")) as JsdomModule;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://app.test/" });
 const PHONE = { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage };
 type Rtl = typeof import("@testing-library/react");
@@ -60,7 +65,7 @@ async function cookieHeaderFor(client: SupabaseClient): Promise<string> {
 }
 
 run("gut check-in through the coach card (F-031)", () => {
-  const admin = adminClient();
+  let admin: SupabaseClient;
   const date = new Date().toISOString().slice(0, 10);
   let userId = "";
   let client: SupabaseClient;
@@ -82,6 +87,7 @@ run("gut check-in through the coach card (F-031)", () => {
   let blocks: Blocks;
 
   beforeAll(async () => {
+    admin = adminClient();
     process.env.NEXT_PUBLIC_SUPABASE_URL = process.env.SUPABASE_TEST_URL;
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_TEST_ANON_KEY;
     Object.assign(globalThis, PHONE);
@@ -127,6 +133,12 @@ run("gut check-in through the coach card (F-031)", () => {
     return queued[0];
   }
 
+  /** The outbox sends one op per row per push (A165): push until the phone has nothing queued. */
+  async function pushAll(): Promise<void> {
+    for (let pass = 0; pass < 5 && (await allOps(h)).length > 0; pass++) await pushOutbox(h, { fetchFn: syncFetch });
+    expect(await allOps(h), "the outbox drained").toEqual([]);
+  }
+
   const serverRow = () => asServer(async () => {
     const { data, error } = await admin.from("gut_log").select("state, local_date, deleted_at")
       .eq("user_id", userId).eq("local_date", date).maybeSingle();
@@ -155,7 +167,7 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(applied.status).toBe("applied");
     expect(getDay(date)?.gut).toBe("iffy");
 
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect(await serverRow()).toMatchObject({ state: "iffy", local_date: date, deleted_at: null });
     expect(await coachSees()).toEqual([{ local_date: date, state: "iffy", note: null }]);
     expect(weekGut()).toEqual({ good: 0, iffy: 1, flare: 0 });
@@ -165,19 +177,19 @@ run("gut check-in through the coach card (F-031)", () => {
     const first = tapCard(/good/i);
     const applied = await applyCoachAction(first, { tz: TZ, fetchImpl: noUndoServer });
     if (applied.status !== "applied") throw new Error(applied.reason);
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect(await serverRow()).toMatchObject({ state: "good", deleted_at: null });
 
     await undoCoachAction(first.actionId, applied.token, { fetchImpl: noUndoServer });
     expect(getDay(date)?.gut).toBeUndefined();
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect((await serverRow())?.deleted_at).not.toBeNull();
     expect(await coachSees()).toEqual([]);
     expect(weekGut()).toBeNull();
 
     const again = tapCard(/flare/i);
     expect((await applyCoachAction(again, { tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
     expect(await coachSees()).toEqual([{ local_date: date, state: "flare", note: null }]);
     expect(weekGut()).toEqual({ good: 0, iffy: 0, flare: 1 });
@@ -189,12 +201,12 @@ run("gut check-in through the coach card (F-031)", () => {
     const second = tapCard(/flare/i);
     const applied = await applyCoachAction(second, { tz: TZ, fetchImpl: noUndoServer });
     if (applied.status !== "applied") throw new Error(applied.reason);
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
 
     await undoCoachAction(second.actionId, applied.token, { fetchImpl: noUndoServer });
     expect(getDay(date)?.gut).toBe("good");
-    await pushOutbox(h, { fetchFn: syncFetch });
+    await pushAll();
     expect(await serverRow()).toMatchObject({ state: "good", deleted_at: null });
   });
 });

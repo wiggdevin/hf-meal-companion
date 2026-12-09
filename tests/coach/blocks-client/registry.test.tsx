@@ -68,7 +68,7 @@ describe("client block registry", () => {
   it("lists the supported versioned kinds", () => {
     expect(BLOCK_KINDS).toEqual([
       "log_draft", "chart", "quick_replies", "food_search", "food_ideas", "recipe_results", "ui",
-      "dietary_profile_proposal", "next_action_chip",
+      "dietary_profile_proposal", "next_action_chip", "gut_checkin",
     ]);
   });
 

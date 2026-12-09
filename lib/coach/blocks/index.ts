@@ -6,6 +6,7 @@ import {
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs }
   from "@/lib/coach/blocks/hydrate-food-search";
+import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { RecipeSuggestionResult } from "@/lib/coach/executors";
@@ -18,7 +19,7 @@ import { readIntakeWindow, recentRecordedDates } from "@/lib/server/intake-windo
 import { TREND_MAX_DAYS } from "@/lib/coach/chart-grammar";
 import { RECIPE_IDEAS_INSTEAD } from "@/lib/recipe-pilot-copy";
 
-export type DirectBlockToolName = "show_chart" | "quick_replies";
+export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin";
 export type BlockHydrationContext = {
   admin: SupabaseClient;
   userId: string;
@@ -154,7 +155,7 @@ function emptyChartMessage(chart: ChartArgs["chart"]): string {
 }
 
 export function isDirectBlockTool(name: string): name is DirectBlockToolName {
-  return name === "show_chart" || name === "quick_replies";
+  return name === "show_chart" || name === "quick_replies" || name === "gut_checkin";
 }
 
 export async function runDirectBlockTool(
@@ -162,6 +163,15 @@ export async function runDirectBlockTool(
   args: unknown,
   ctx: BlockHydrationContext,
 ): Promise<HydratedTool> {
+  if (name === "gut_checkin") {
+    // The model learns only that the card is shown: the person's tap is the write (F-031).
+    const today = ctx.today ?? ctx.date;
+    const date = (args as { date?: string }).date ?? (ctx.date < today ? ctx.date : today);
+    const card = validBlock(hydrateGutCheckin(ctx.newId(), { date }, today));
+    return card?.kind === "gut_checkin"
+      ? { block: card, data: { ok: true, block: "gut_checkin", date: card.date } }
+      : { block: null, data: { available: false, message: "A check-in is for today or an earlier day." } };
+  }
   const block = validBlock(name === "show_chart"
     ? await chartBlock(args as ChartArgs, ctx)
     : hydrateQuickReplies(ctx.newId(), (args as { options: string[] }).options));
