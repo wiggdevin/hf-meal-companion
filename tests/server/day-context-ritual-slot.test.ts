@@ -30,7 +30,8 @@ const LOG_ROW = {
       protein: { amount: 5, unit: "g", basis: "per_100g" } } }],
 };
 const PLAN_ROW = {
-  local_date: DATE, eaten_slots: { coffee: { eaten_at: TICKED_AT } }, swaps: { coffee: latte.id },
+  local_date: DATE, changed_at: TICKED_AT, eaten_slots: { coffee: { eaten_at: TICKED_AT } },
+  swaps: { coffee: latte.id },
 };
 
 /** A Supabase stand-in: every query on a table resolves to that table's rows. */
