@@ -4,6 +4,7 @@ import { runCapture } from "@/lib/ai/capture";
 import { proposeRequestSchema } from "@/lib/capture/types";
 import { proposeDraft } from "@/lib/server/capture";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
+import { syntheticJpegWithExif, syntheticPng } from "@/tests/helpers/synthetic-images";
 
 /** An awaited query result that a paged read can still chain `.order()`/`.range()` onto. */
 function settled(value: unknown) {
@@ -94,7 +95,16 @@ const searchAutoResolve = vi.fn(async () => ({
     description: "Egg, white, raw", score: 0.6 }],
   queryClass: "generic", autoResolve: null, catalogVersion: "v1" }));
 
+/** A complete PNG (IHDR, IDAT, IEND) so the capture metadata strip (audit L4-6) can parse it. */
 function png(width: number, height: number): Uint8Array {
+  const b = syntheticPng();
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+}
+
+/** Only the PNG signature and IHDR: validateImage reads its size, the metadata strip refuses it. */
+function pngHeaderOnly(width: number, height: number): Uint8Array {
   const b = new Uint8Array(24);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   b.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
@@ -346,6 +356,34 @@ describe("proposeDraft", () => {
       .rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
     expect(fetchOwned).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  // Audit L4-6: capture photos get the same server-side metadata strip as plan and pantry photos.
+  it("sends a photo to the model with its EXIF/GPS block stripped", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async (_payload: { media?: { bytes: Uint8Array } }) =>
+      ({ items: [], notes: [] }));
+    const jpeg = syntheticJpegWithExif();
+    expect(Buffer.from(jpeg).toString("latin1")).toContain("GPS_LAT_LONG");
+    await proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.jpg" } as never,
+      { runCapture: capture as never, searchFoods: searchOk as never,
+        fetchOwnedObject: (async () => ({ bytes: jpeg, mimeType: "image/jpeg" })) as never });
+    const sent = Buffer.from(capture.mock.calls[0][0].media!.bytes).toString("latin1");
+    expect(sent).not.toContain("Exif");
+    expect(sent).not.toContain("GPS_LAT_LONG");
+    expect(sent.endsWith("\xff\xd9")).toBe(true);
+  });
+
+  it("415s a photo the metadata strip cannot parse, before any model call", async () => {
+    const db = fakeDb();
+    const capture = vi.fn(async () => ({ items: [], notes: [] }));
+    const fetchOwned = vi.fn(async () => ({ bytes: pngHeaderOnly(10, 10), mimeType: "image/png" }));
+    await expect(proposeDraft(db.client, db.client, "u1",
+      { ...REQ, method: "photo", text: undefined, mediaPath: "media/u1/a.png" } as never,
+      { runCapture: capture as never, fetchOwnedObject: fetchOwned as never }))
+      .rejects.toMatchObject({ status: 415, code: "unsupported_media" });
+    expect(capture).not.toHaveBeenCalled();
   });
 
   // Weak-spot audit 2026-11-17 item 7: a photo label's cut word moves to notes before grounding.
