@@ -234,12 +234,12 @@ const CREATED_REV = 1;
 
 /**
  * The revision this receipt's entry logged at: the only one its Undo may delete. An entry still
- * queued or posting has no revision on the receipt or the card yet; it is pinned to the one its
- * create will produce, never to whatever the server holds later (audit 2026-12-08 DATA-1 review).
+ * queued or posting when the batch ran has no revision on its receipt; it is pinned to the one its
+ * create produces, never to the card's, which a pulled edit from another device raises (audit
+ * 2026-12-08 DATA-1 review).
  */
 function createdRev(r: RelogReceipt): number {
-  const card = findCard(r.entryId, r.date)?.card;
-  return r.rev ?? (typeof card?.rev === "number" ? card.rev : CREATED_REV);
+  return r.rev ?? CREATED_REV;
 }
 
 /**
@@ -251,7 +251,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
   const local = findCard(r.entryId, r.date);
   if (local && local.date !== r.date) return "changed";
   if (local) {
-    const revMoved = r.rev !== undefined && local.card.rev !== undefined && local.card.rev !== r.rev;
+    const revMoved = typeof local.card.rev === "number" && local.card.rev !== createdRev(r);
     if (revMoved || entryFingerprint(local.card) !== r.fingerprint) return "changed";
   } else if (await isDeleted(batch.account, r.entryId)) {
     return "gone";

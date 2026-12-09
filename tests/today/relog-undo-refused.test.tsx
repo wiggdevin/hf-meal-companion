@@ -58,7 +58,7 @@ vi.mock("@/lib/log/delete-entry", () => ({
 
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { RELOG_UNDO_REFUSED } from "@/lib/log/restore-entry";
-import { UNDO_CONFLICT, canUndo, type RelogBatch } from "@/lib/log/relog-batch";
+import { CHANGED, UNDO_CONFLICT, canUndo, planRelog, runRelog, undoRelog, type RelogBatch } from "@/lib/log/relog-batch";
 
 type Req = { entry_id: string; eaten_at: string; tz: string; local_date: string; slot: string; items: { id: string }[] };
 type Opts = { optimistic: { date: string; entry: LoggedFood }; account: unknown };
@@ -118,5 +118,24 @@ describe("an Undo refused after it was reported", () => {
     expect(commit).toHaveBeenCalledTimes(1);
     expect(state.days["2026-11-21"].extras).toHaveLength(1);
     expect(result.current.batches).toHaveLength(1);
+  });
+});
+
+describe("an unsettled re-log's Undo", () => {
+  it("is aimed at the revision its create made, not at a later edit pulled onto the card", async () => {
+    vi.mocked(forgetLoggedEntry).mockClear();
+    const commit = committer(() => ({ status: "queued" }));
+    const batch = await runRelog(await planRelog([eggs], { at: AT, slot: "meal-1" }), { commit: commit as never });
+    const id = batch.receipts[0].entryId;
+    expect(batch.receipts[0].rev).toBeUndefined();
+    // The create settles at rev 1; another device's edit (no field the fingerprint covers) pulls in as rev 2.
+    const day = state.days["2026-11-21"];
+    day.extras = day.extras.map((e) => (e.id === id ? { ...e, rev: 2 } : e));
+    state.server.set(id, { rev: 2, date: "2026-11-21" });
+
+    const out = await undoRelog(batch);
+
+    expect(forgetLoggedEntry).not.toHaveBeenCalled();
+    expect(out.note).toBe(CHANGED);
   });
 });
