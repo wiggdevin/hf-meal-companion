@@ -32,7 +32,9 @@ const DEFAULT_MEDIA_OBJECT = { path: "unused", user_id: "u1", deleted_at: null a
 const RULES = { user_id: "u1", ...DEFAULT_PROFILE };
 
 /** Only the surface proposeDraft uses: two rpcs, three table reads, one insert. */
-function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; portions?: unknown[];
+function fakeDb(opts: { today?: number; portions?: unknown[];
+  /** capture_attempt_claim's answer (L4-1); the default claims the input. "error" fails the call. */
+  claim?: { claimed: boolean; state: string; draft: unknown } | "error";
   portionRows?: unknown[]; portionsError?: boolean; mediaObject?: typeof DEFAULT_MEDIA_OBJECT | null; mediaObjectError?: boolean;
   constraints?: Record<string, unknown> | null; timeZone?: string | null;
   /** One answer per constraint_profiles read, in order; "error" fails that read. */
@@ -44,19 +46,21 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
     return next === "error" ? { data: null, error: { message: "rules down" } } : { data: next ?? null, error: null };
   };
   const inserts: Record<string, unknown>[] = [];
-  /** ai_calls updates (the L4-1 draft stamp) and the probe's filters, by method and arguments. */
-  const updates: Record<string, unknown>[] = [];
-  const probeFilters: unknown[][] = [];
+  /** capture_attempts writes (L4-1): the store and the release, each with the claim it matched. */
+  const attempts: { op: string; row?: Record<string, unknown>; match: Record<string, unknown> }[] = [];
   const rpc = vi.fn(async (name: string) => {
     if (name === "ai_calls_today") return { data: opts.today ?? 0, error: null };
+    if (name === "capture_attempt_claim") {
+      return opts.claim === "error" ? { data: null, error: { message: "claim down" } }
+        : { data: [opts.claim ?? { claimed: true, state: "pending", draft: null }], error: null };
+    }
     if (name === "get_or_create_food_ref") return { data: "ref-70", error: null };
     return { data: null, error: null };
   });
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     const self = () => chain;
-    for (const m of ["select", "neq", "order", "limit"]) chain[m] = vi.fn(self);
-    chain.gte = vi.fn((...args: unknown[]) => { if (table === "ai_calls") probeFilters.push(["gte", ...args]); return chain; });
+    for (const m of ["select", "neq", "gte", "order", "limit"]) chain[m] = vi.fn(self);
     // The paged ingredient read (t18) resolves at `.range()`: an empty, successful read.
     chain.range = vi.fn(() => settled({ data: [], error: null }));
     // catalog_portions.eq resolves a real query result (portionsFor awaits it directly); every
@@ -66,24 +70,25 @@ function fakeDb(opts: { today?: number; duplicate?: { id: string } | null; porti
       : table === "catalog_portions" && opts.portionRows
         ? vi.fn().mockResolvedValue({ data: opts.portionRows, error: null })
         : vi.fn(self);
-    // The ai_calls duplicate probe chains past `.in("purpose", [twin pair])`; every other table's
-    // `in` resolves a query result.
-    chain.in = table === "ai_calls" ? vi.fn(self)
-      : vi.fn(() => settled({ data: opts.portions ?? [], error: null }));
+    chain.in = vi.fn(() => settled({ data: opts.portions ?? [], error: null }));
     chain.maybeSingle = table === "constraint_profiles" ? vi.fn(async () => constraintRead()) : vi.fn().mockResolvedValue(
-      table === "ai_calls" ? { data: opts.duplicate ?? null, error: null }
-      : table === "media_objects" ? (opts.mediaObjectError
+      table === "media_objects" ? (opts.mediaObjectError
           ? { data: null, error: { message: "boom" } }
           : { data: opts.mediaObject === undefined ? DEFAULT_MEDIA_OBJECT : opts.mediaObject, error: null })
       : table === "constraint_profiles" ? { data: opts.constraints ?? null, error: null }
       : table === "user_settings" ? { data: opts.timeZone ? { time_zone: opts.timeZone } : null, error: null }
       : { data: null, error: null });
     chain.insert = vi.fn(async (row: Record<string, unknown>) => { inserts.push(row); return { error: null }; });
-    chain.update = vi.fn((row: Record<string, unknown>) => { updates.push(row); return chain; });
-    chain.is = vi.fn(async () => ({ error: null }));
+    let pending: { op: string; row?: Record<string, unknown> } = { op: "?" };
+    chain.update = vi.fn((row: Record<string, unknown>) => { pending = { op: "update", row }; return chain; });
+    chain.delete = vi.fn(() => { pending = { op: "delete" }; return chain; });
+    chain.match = vi.fn(async (match: Record<string, unknown>) => {
+      if (table === "capture_attempts") attempts.push({ ...pending, match });
+      return { error: null };
+    });
     return chain;
   });
-  return { inserts, updates, probeFilters, rpc, client: withSpendRpc({ rpc, from }) as never };
+  return { inserts, attempts, rpc, client: withSpendRpc({ rpc, from }) as never };
 }
 
 const captureOk = vi.fn(async () => ({
@@ -167,45 +172,57 @@ describe("proposeDraft", () => {
     expect(captureOk).not.toHaveBeenCalled();
   });
 
-  it("409s a repeat inside ten minutes and names the original ai_calls row", async () => {
-    const db = fakeDb({ duplicate: { id: "call-1" } });
+  // Audit 2026-12-08 L4-1, reworked in the review of PR #297: one capture per input.
+  it("409s a repeat while the same input is still running, before any model call", async () => {
+    captureOk.mockClear();
+    const db = fakeDb({ claim: { claimed: false, state: "pending", draft: null } });
     const rejection = await proposeDraft(db.client, db.client, "u1", REQ,
       { runCapture: captureOk as never, searchFoods: searchOk as never }).catch((e) => e);
-    expect(rejection).toMatchObject({ status: 409, code: "duplicate_request", aiCallId: "call-1" });
+    expect(rejection).toMatchObject({ status: 409, code: "duplicate_request", aiCallId: null });
+    expect(captureOk).not.toHaveBeenCalled();
+    expect(db.attempts).toEqual([]);
   });
 
-  // Audit 2026-12-08 L4-1: only a call whose draft came back arms the repeat guard.
-  it("counts only a returned draft as a repeat, and stamps the draft it returns", async () => {
+  it("returns the draft this input already built, with no model call", async () => {
+    captureOk.mockClear();
+    const stored = { draftId: "draft-1", method: "text", items: [] };
+    const db = fakeDb({ claim: { claimed: false, state: "ready", draft: stored } });
+    const out = await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(out).toEqual(stored);
+    expect(captureOk).not.toHaveBeenCalled();
+  });
+
+  it("stores the built draft against its own claim", async () => {
     const db = fakeDb();
+    const out = await proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never });
+    expect(db.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: out }),
+      match: expect.objectContaining({ user_id: "u1", purpose: "textToItems", claim_id: expect.any(String) }) }]);
+  });
+
+  it.each([
+    ["a step after the model fails", { constraintReads: [RULES, "error"] as const }, "policy_failed", {}],
+    ["the hard cap refuses", { today: 100 }, "spend_cap", { CAPTURE_DAILY_HARD_CAP: "100" }],
+  ])("frees the input for a retry when %s", async (_why, opts, code, env) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const db = fakeDb(opts as never);
+    await expect(proposeDraft(db.client, db.client, "u1", REQ,
+      { runCapture: captureOk as never, searchFoods: searchOk as never })).rejects.toMatchObject({ code });
+    expect(db.attempts).toEqual([{ op: "delete",
+      match: expect.objectContaining({ user_id: "u1", claim_id: expect.any(String) }) }]);
+  });
+
+  it.each([
+    ["the claim call fails", "error" as const],
+    ["the claim answer is not recognised", { claimed: false, state: "ready", draft: null }],
+  ])("runs unguarded when %s", async (_why, claim) => {
+    captureOk.mockClear();
+    const db = fakeDb({ claim });
     await proposeDraft(db.client, db.client, "u1", REQ,
       { runCapture: captureOk as never, searchFoods: searchOk as never });
-    expect(db.probeFilters).toContainEqual(["gte", "draft_returned_at", expect.any(String)]);
-    expect(db.updates).toHaveLength(1);
-    expect(db.updates[0]).toEqual({ draft_returned_at: expect.any(String) });
-  });
-
-  it("leaves the input free to retry when a step after the model fails", async () => {
-    const db = fakeDb({ constraintReads: [RULES, "error"] });
-    await expect(proposeDraft(db.client, db.client, "u1", REQ,
-      { runCapture: captureOk as never, searchFoods: searchOk as never }))
-      .rejects.toMatchObject({ code: "policy_failed" });
-    expect(db.updates).toEqual([]);
-  });
-
-  // The cutoff is the phone's 25 s propose deadline less role advice (2.5 s) and a 1 s margin.
-  it.each([
-    [20_000, 1, "stamps a draft built well inside the phone's deadline"],
-    [23_000, 0, "leaves the input free to retry when the phone may give up before the draft lands"],
-  ])("after %i ms of model time: %i stamp (%s)", async (elapsedMs, stamps) => {
-    const db = fakeDb();
-    let clock = 0;
-    const slowCapture = async (...args: unknown[]) => {
-      clock = elapsedMs;
-      return (captureOk as (...a: unknown[]) => unknown)(...args);
-    };
-    await proposeDraft(db.client, db.client, "u1", REQ,
-      { runCapture: slowCapture as never, searchFoods: searchOk as never, now: () => clock });
-    expect(db.updates).toHaveLength(stamps);
+    expect(captureOk).toHaveBeenCalledTimes(1);
+    expect(db.attempts).toEqual([]);
   });
 
   it("429s at the hard cap and writes a blocked ai_calls row", async () => {

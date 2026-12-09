@@ -333,15 +333,18 @@ OpenRouter answered 44 of 46 coach calls (96 %, p50 2.4 s).
   transport here sends text and images only). They still need the Gemini attestation pair above.
   `coach-transcribe` retries a provider failure once on the capture lane's Gemini backup pin;
   there is no pinned OpenRouter audio model. Both calls share the server's 7.5 s budget.
-- **Ledger:** the OpenRouter row records the Gemini payload's input hash, so the ten-minute
-  duplicate probe (`lib/server/capture.ts`) finds a repeat whichever provider answered. It counts
-  only a call whose draft the server returned (`ai_calls.draft_returned_at`, audit 2026-12-08 L4-1),
-  so a capture that failed after the model answered can be retried at once.
+- **Ledger:** the OpenRouter row records the Gemini payload's input hash, the same hash both
+  providers log.
+- **Repeat guard (audit 2026-12-08 L4-1):** `lib/server/capture-claim.ts` claims each input hash
+  in `capture_attempts` before the model call. A repeat within ten minutes gets the stored draft
+  back with no second model call. A repeat while the first is still running gets 409. A capture
+  that fails before it has a draft frees the input, so it can be retried at once. The row holds
+  the built draft (health data) for up to ten minutes, is service-role only, and is not backed up.
 - **Unreadable labels:** the label schema requires `labelReadable`. The prompt makes it `false`
   when no nutrition panel is clearly visible (live 2026-10-03: a blank image had come back as an
   invented "Organic Whole Milk"). Both transports refuse that reply at parse time
   (`UnusableReply`, no retry), so the `ai_calls` row reads `schema_invalid` with its tokens still
-  billed. The duplicate probe therefore never blocks a retry of the same photo. The user gets the
+  billed. The 422 frees the repeat guard, so a retry of the same photo runs. The user gets the
   existing 422 `schema_invalid`, with no draft, on either provider.
 
 

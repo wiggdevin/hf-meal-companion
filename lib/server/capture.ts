@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inputHashFor, installedGenai, MODELS, type Media } from "@/lib/ai/adapter";
-import { markDraftReturned, writeBlockedCall } from "@/lib/ai/call-ledger";
+import { writeBlockedCall } from "@/lib/ai/call-ledger";
 import { captureOpenRouterReady, PURPOSE_BY_METHOD, runCapture as runCaptureImpl } from "@/lib/ai/capture";
 import { assertGeminiAttested } from "@/lib/ai/attestation";
 import { byModel } from "@/lib/provenance";
@@ -22,7 +22,6 @@ import type { CaptureItem, CaptureItems, CapturePurpose, LabelNutrients } from "
 import { capState, hardCap, softCap, type CapState } from "@/lib/ai/spend";
 import { isMethodEnabled } from "@/lib/capture/flags";
 import { withoutCutWords } from "@/lib/capture/photo-names";
-import { DEADLINES } from "@/lib/fetch-with-deadline";
 import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/grounding";
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
@@ -41,16 +40,17 @@ import {
   ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay,
 } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { adviseDraftFoodRoles, ROLE_ADVICE_DEADLINE_MS } from "@/lib/server/food-role-advice";
+import { claimCapture, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
+import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 
-const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
-
+/** A capture of this same input is still running (lib/server/capture-claim.ts). `aiCallId` stays on
+ *  the wire for older clients; no ai_calls row exists yet, so it is null. */
 export class DuplicateRequest extends HttpError {
-  constructor(public aiCallId: string) {
+  constructor(public aiCallId: string | null = null) {
     super(409, "duplicate_request", "That capture is already open. Check the draft you have.");
   }
 }
@@ -59,7 +59,6 @@ export type CaptureDeps = {
   runCapture?: typeof runCaptureImpl;
   searchFoods?: typeof searchFoodsImpl;
   fetchOwnedObject?: typeof fetchOwnedObjectImpl;
-  now?: () => number;
   /** Role advice per grounded food (lib/server/food-role-advice.ts); fails soft to none. */
   adviseRoles?: (foodRefIds: (string | null)[]) => Promise<Map<string, MealComponentRoleAdvice>>;
 };
@@ -173,28 +172,6 @@ async function allergenTagsFor(
   };
 }
 
-/**
- * Same purpose and input hash, succeeded, inside the last ten minutes — the repeat-tap guard. Only
- * a call whose draft the server returned counts (`draft_returned_at`, audit 2026-12-08 L4-1): a
- * capture that failed after the model answered left no draft on the phone, so its retry must run.
- */
-async function assertNotDuplicate(
-  client: SupabaseClient, userId: string, purpose: CapturePurpose, inputHash: string, since: string
-): Promise<void> {
-  // The OpenRouter twin records the same input hash (lib/ai/capture.ts), so one probe finds the
-  // request whichever provider answered it.
-  const twin = openRouterCapturePurpose(purpose);
-  const priorCall = await client.from("ai_calls").select("id")
-    .eq("user_id", userId).in("purpose", twin ? [purpose, twin] : [purpose]).eq("input_hash", inputHash)
-    .eq("status", "ok").gte("created_at", since).gte("draft_returned_at", since)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (priorCall.error) {
-    console.error("ai_calls duplicate probe failed", { userId, purpose, error: priorCall.error });
-    return;
-  }
-  if (priorCall.data) throw new DuplicateRequest((priorCall.data as { id: string }).id);
-}
-
 type CapRead = { usedToday: number; soft: number; hard: number; state: CapState };
 
 /**
@@ -230,23 +207,6 @@ async function enforceCaps(
     throw new HttpError(429, "spend_cap", "That is today's capture limit. Search still works.");
   }
   return { usedToday: caps.usedToday, soft: caps.soft, state: caps.state };
-}
-
-/**
- * The two pre-model checks, read together: the duplicate probe and the cap read do not depend on
- * each other. The order of the ANSWERS is unchanged: a duplicate is answered first and writes
- * nothing, without waiting on the cap read; then the cap refuses and writes its `blocked` row. A cap
- * read that fails while the probe is still out is marked handled at once, and thrown only once the
- * probe has cleared. Both are settled before this returns, so the model is never called past the cap.
- */
-async function assertUnderCaps(
-  client: SupabaseClient, admin: SupabaseClient, userId: string, purpose: CapturePurpose,
-  inputHash: string, since: string,
-): Promise<{ usedToday: number; soft: number; state: CapState }> {
-  const capsRead = readCaps(admin, userId);
-  capsRead.catch(() => undefined);
-  await assertNotDuplicate(client, userId, purpose, inputHash, since);
-  return enforceCaps(admin, userId, purpose, inputHash, await capsRead);
 }
 
 async function resolveFoodRef(
@@ -572,9 +532,6 @@ function capNotes(state: CapState): string[] {
     : [];
 }
 
-/** L4-1: the last moment a built draft still arms the repeat guard (see `markDraftReturned`). */
-const DRAFT_MARK_CUTOFF_MS = DEADLINES.propose - ROLE_ADVICE_DEADLINE_MS - 1_000;
-
 export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string,
   req: ProposeRequest, deps: CaptureDeps = {}
@@ -584,10 +541,6 @@ export async function proposeDraft(
   }
   assertKnownTimeZone(req.tz);
   const purpose = PURPOSE_BY_METHOD[req.method];
-  const runCapture = deps.runCapture ?? runCaptureImpl;
-  const searchFoods = deps.searchFoods ?? searchFoodsImpl;
-  const now = deps.now ?? Date.now;
-  const started = now();
 
   // The hash must be the one the adapter will write, so the index finds it next time. Media is
   // hashed by its bytes, so the same photo twice collides even though the object path differs.
@@ -600,8 +553,38 @@ export async function proposeDraft(
     { text, slot: req.slot, localDate: req.localDate }, media ?? undefined);
   const inputHash = inputHashFor(payload.parts, payload.media);
 
-  const since = new Date(now() - DUPLICATE_WINDOW_MS).toISOString();
-  const { usedToday, soft, state } = await assertUnderCaps(client, admin, userId, purpose, inputHash, since);
+  // Audit 2026-12-08 L4-1 (review of PR #297): the input is claimed before the paid call. A repeat
+  // gets the draft this input already built, with no model call, or 409 while it still runs; a
+  // capture that fails before its draft exists frees the input. The cap read runs beside the claim,
+  // and a repeat answered here is never refused by the cap: it costs nothing.
+  const capsRead = readCaps(admin, userId);
+  capsRead.catch(() => undefined);
+  const key: ClaimKey = { userId, purpose, inputHash };
+  const claim = await claimCapture(admin, key);
+  if (claim.kind === "ready") return claim.draft;
+  if (claim.kind === "running") throw new DuplicateRequest();
+  const claimId = claim.kind === "claimed" ? claim.claimId : null;
+  try {
+    const response = await proposeClaimed(client, admin, userId, req, deps,
+      { purpose, media, text, payload, inputHash, capsRead });
+    if (claimId) await storeDraft(admin, key, claimId, response);
+    return response;
+  } catch (error) {
+    if (claimId) await releaseClaim(admin, key, claimId);
+    throw error;
+  }
+}
+
+/** A capture past its claim: the cap, the paid model call, grounding and the draft. */
+async function proposeClaimed(
+  client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
+  c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
+    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead> },
+): Promise<ProposeResponse> {
+  const { purpose, media, text, payload, inputHash } = c;
+  const runCapture = deps.runCapture ?? runCaptureImpl;
+  const searchFoods = deps.searchFoods ?? searchFoodsImpl;
+  const { usedToday, soft, state } = await enforceCaps(admin, userId, purpose, inputHash, await c.capsRead);
   // The account's food rules are read once the media and the caps have passed, and before the paid
   // model call: a refused request reads nothing more, and a failed read stops before any spend.
   // This read only proves the rules are readable; the draft is judged by the read after the model.
@@ -666,17 +649,10 @@ export async function proposeDraft(
     timings: { model: modelMs, ground: groundMs },
     ...(labelFood ? { labelFood } : {}),
   }, deterministicSanity);
-  // Audit 2026-12-08 L4-1: the draft is built, so this input now arms the repeat guard. When role
-  // advice plus the trip back could still land past the phone's propose deadline, the phone may
-  // give up and hold no draft: leave the guard off so its retry runs. Stamped beside role advice,
-  // so it adds no hop.
-  const marked = now() - started < DRAFT_MARK_CUTOFF_MS
-    ? markDraftReturned(admin, { userId, purposes: twin ? [purpose, twin] : [purpose], inputHash, since })
-    : Promise.resolve();
   // Task t2c: a new food on the draft gets the coach's role advice; a failure is no advice.
-  const [advice] = await Promise.all([(deps.adviseRoles
+  const advice = await (deps.adviseRoles
     ?? ((ids) => adviseDraftFoodRoles(client, userId, ids)))(draft.items.map((item) => item.foodRefId))
-    .catch(() => new Map<string, MealComponentRoleAdvice>()), marked]);
+    .catch(() => new Map<string, MealComponentRoleAdvice>());
   const items = advice.size === 0 ? draft.items : draft.items.map((item) => {
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;

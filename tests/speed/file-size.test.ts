@@ -113,10 +113,8 @@ const BASELINES: Record<string, number> = {
   /** +21 (2026-10-01): the row takes its cost from callModel, and capture's blocked row moved here
    *  from lib/server/capture.ts so the ledger is the only `ai_calls` writer. Scale S2 removed the
    *  per-instance spend lock (lib/ai/spend.ts reserves in the database), and the baseline followed.
-   *  +3: each row names its spend reservation, so a sweep can reconcile an unsettled hold.
-   *  +13 (audit 2026-12-08 L4-1): the capture draft stamp, here because the ledger is the only
-   *  `ai_calls` writer. */
-  "lib/ai/call-ledger.ts": 77,
+   *  +3: each row names its spend reservation, so a sweep can reconcile an unsettled hold. */
+  "lib/ai/call-ledger.ts": 64,
   /**
    * 2026-10-02, owner decision (plain whole foods clear for allergens they cannot contain): this
    * file was 424 on main, already past the 400 aim, before escalation-by-name and the whole-food

@@ -35,12 +35,15 @@ function png(width: number, height: number): Uint8Array {
 function fakeDb() {
   const inserts: Record<string, unknown>[] = [];
   const rpc = vi.fn(async (name: string) => ({
-    data: name === "ai_calls_today" ? 0 : name === "get_or_create_food_ref" ? "ref-1" : null, error: null,
+    data: name === "ai_calls_today" ? 0 : name === "get_or_create_food_ref" ? "ref-1"
+      : name === "capture_attempt_claim" ? [{ claimed: true, state: "pending", draft: null }] : null, error: null,
   }));
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "gte", "order", "limit"]) chain[m] = vi.fn(() => chain);
+    for (const m of ["select", "eq", "neq", "gte", "order", "limit", "delete"]) chain[m] = vi.fn(() => chain);
     chain.in = table === "ai_calls" ? vi.fn(() => chain) : vi.fn(async () => ({ data: [], error: null }));
+    // The 422 frees the input's claim (audit L4-1), so the same photo again runs.
+    chain.match = vi.fn(async () => ({ error: null }));
     chain.maybeSingle = vi.fn(async () => (table === "media_objects"
       ? { data: { path: REQ.mediaPath, user_id: "u1", deleted_at: null }, error: null }
       // The account's stored zone dates the capture cap (no last-resort warning).

@@ -2,8 +2,9 @@
  * Audit 2026-12-08 L4-1 and L4-2, against the local database with a mocked model (no provider
  * call). Own random users and nonce-named catalog rows, so parallel lanes do not collide.
  *
- * L4-1: a capture whose draft never reached the phone must not lock the same input out for ten
- * minutes; a capture whose draft did come back still answers a repeat with 409.
+ * L4-1: a capture that failed after the model answered must not lock the same input out for ten
+ * minutes. A repeat of a capture that built its draft gets that same draft back with no second
+ * model call, and a repeat while the first is still running pays nothing (review of PR #297).
  * L4-2: swapping to an alternative takes that food's own grams for the spoken amount, never the
  * top hit's.
  */
@@ -13,6 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, HAS_BRANCH, userClient } from "@/tests/helpers/supabase";
 import { dropCatalogFoods, pointRequestClientAtBranch, seedCatalogFood } from "@/tests/log/fixtures";
 import { inputHashFor } from "@/lib/ai/adapter";
+import { capturePayload } from "@/lib/ai/gemini-payloads";
 import { applyEdits, swapEdit } from "@/lib/capture-client";
 
 const profileReads = vi.hoisted(() => ({ n: 0, failOn: -1 }));
@@ -56,6 +58,11 @@ function ledgeredModel(userId: string, items: unknown[]) {
 
 const req = (text: string) => ({ method: "text" as const, localDate: "2026-12-08", tz: "UTC",
   slot: "meal-1", text });
+/** The hash proposeDraft computes for a text request (the same payload builder). */
+const hashParts = (input: ReturnType<typeof req>) => {
+  const payload = capturePayload("textToItems", { text: input.text, slot: input.slot, localDate: input.localDate });
+  return [payload.parts, payload.media] as const;
+};
 const outcome = (p: Promise<unknown>) => p.then(() => "draft",
   (e: { status?: number; code?: string }) => `error ${e.status} ${e.code}`);
 
@@ -82,16 +89,52 @@ describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", 
     expect(runCapture).toHaveBeenCalledTimes(2);
   });
 
-  it("L4-1: a draft that came back still answers a repeat of the same input with 409", async () => {
+  it("L4-1: a repeat after a built draft gets that same draft back, with no second model call", async () => {
     const u = await makeUser();
     const runCapture = ledgeredModel(u.userId,
       [{ label: "oat drink", grams: 240, qty: 1, unit: "cup", confidence: 0.8 }]);
     const deps = { runCapture: runCapture as never, adviseRoles: async () => new Map() };
     const input = req(`oat drink ${randomUUID()}`);
-    const first = await outcome(proposeDraft(u.client, admin, u.userId, input, deps));
-    const repeat = await outcome(proposeDraft(u.client, admin, u.userId, input, deps));
-    expect(first).toBe("draft");
-    expect(repeat).toBe("error 409 duplicate_request");
+    const first = await proposeDraft(u.client, admin, u.userId, input, deps);
+    const repeat = await outcome(proposeDraft(u.client, admin, u.userId, input, deps)
+      .then((draft) => { expect(draft).toEqual(first); }));
+    expect(repeat).toBe("draft");
+    expect(runCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("L4-1: a repeat while the first is still running gets 409 and pays nothing", async () => {
+    const u = await makeUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const ledgered = ledgeredModel(u.userId,
+      [{ label: "oat drink", grams: 240, qty: 1, unit: "cup", confidence: 0.8 }]);
+    const runCapture = vi.fn(async (payload: never) => { await gate; return ledgered(payload); });
+    const deps = { runCapture: runCapture as never, adviseRoles: async () => new Map() };
+    const input = req(`oat drink ${randomUUID()}`);
+    const first = proposeDraft(u.client, admin, u.userId, input, deps);
+    await vi.waitFor(() => expect(runCapture).toHaveBeenCalledTimes(1));
+    // Before the fix the second call reached the model too, and waited on the same gate.
+    const secondModelCall = vi.waitFor(() => expect(runCapture).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+      .then(() => "a second model call", () => "never");
+    const second = await Promise.race([outcome(proposeDraft(u.client, admin, u.userId, input, deps)),
+      secondModelCall]);
+    release();
+    expect(await outcome(first)).toBe("draft");
+    expect(second).toBe("error 409 duplicate_request");
+    expect(runCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("L4-1: a claim left by a stopped function frees the input once it is stale", async () => {
+    const u = await makeUser();
+    const runCapture = ledgeredModel(u.userId,
+      [{ label: "oat drink", grams: 240, qty: 1, unit: "cup", confidence: 0.8 }]);
+    const input = req(`oat drink ${randomUUID()}`);
+    const { error } = await admin.from("capture_attempts").insert({ user_id: u.userId, purpose: "textToItems",
+      input_hash: inputHashFor(...hashParts(input)), claim_id: randomUUID(), state: "pending",
+      updated_at: new Date(Date.now() - 120_000).toISOString() });
+    expect(error).toBeNull();
+    expect(await outcome(proposeDraft(u.client, admin, u.userId, input,
+      { runCapture: runCapture as never, adviseRoles: async () => new Map() }))).toBe("draft");
     expect(runCapture).toHaveBeenCalledTimes(1);
   });
 

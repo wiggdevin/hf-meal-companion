@@ -1,5 +1,7 @@
 /**
  * Fast logging: proposeDraft's duplicate probe and cap read run together, not one after another.
+ * The probe is the input's claim (`capture_attempt_claim`, audit 2026-12-08 L4-1): `duplicate`
+ * below is a capture of the same input still running.
  *
  * What must NOT change: a duplicate answers 409 before the cap writes its `blocked` row (and without
  * waiting on the cap read), the cap is decided before the model is called, a blocked cap never
@@ -37,17 +39,20 @@ function fakeDb(log: string[], opts: Opts = {}) {
       }
       return timed("caps", { data: opts.used ?? 0, error: null });
     }
+    if (name === "capture_attempt_claim") {
+      return timed("duplicate", { data: [opts.duplicate ? { claimed: false, state: "pending", draft: null }
+        : { claimed: true, state: "pending", draft: null }], error: null });
+    }
     if (name === "get_or_create_food_ref") return { data: "ref-70", error: null };
     return { data: null, error: null };
   });
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     const self = () => chain;
-    for (const m of ["select", "gte", "order", "limit", "in", "range", "eq"]) chain[m] = vi.fn(self);
+    for (const m of ["select", "gte", "order", "limit", "in", "range", "eq", "update", "delete", "match"]) {
+      chain[m] = vi.fn(self);
+    }
     chain.maybeSingle = vi.fn(async () => {
-      if (table === "ai_calls") {
-        return timed("duplicate", { data: opts.duplicate ? { id: "call-1" } : null, error: null });
-      }
       if (table === "constraint_profiles") {
         return timed("profile", opts.failProfile
           ? { data: null, error: { message: "rules down" } } : { data: null, error: null });

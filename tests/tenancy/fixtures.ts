@@ -93,6 +93,12 @@ export const BUILDERS: Record<string, Builder> = {
   },
   api_tokens: async (owner) => withId("api_tokens", { user_id: owner, label: "tenancy",
     token_hash: hex() }, { label: "touched" }),
+  // Audit L4-1: written only by capture_attempt_claim and the service-role capture path.
+  capture_attempts: async (owner) => {
+    const key = { user_id: owner, purpose: "tenancy", input_hash: hex() };
+    return { table: "capture_attempts", row: { ...key, claim_id: randomUUID(), state: "pending" },
+      match: key, touch: () => ({ updated_at: new Date().toISOString() }) };
+  },
   change_log: async (owner) => {
     const seq = randomInt(1_000_000, 2_000_000_000);
     return { table: "change_log", row: { user_id: owner, seq, entity: "water_log",
