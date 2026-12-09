@@ -8,7 +8,10 @@
  *
  * - the account has a rule this module cannot judge from text alone (a confirmed dietary-profile
  *   hard rule, a stated condition, a custom rule, a food on its Avoid list, a banned food
- *   category): no draft for the whole turn;
+ *   category, an avoided allergen): no draft for the whole turn. An allergen is in this list
+ *   because its keywords miss dishes and brands made from it (AI-6, audit 2026-12-08); the Avoid
+ *   list in `user_food_prefs` needs a read, so the stream itself waits on that
+ *   (lib/server/coach-turn/draft.ts);
  * - the draft names an allergen the account avoids, by the same whole-word keywords the allergen
  *   scan uses (lib/policy/allergens.ts `textNames`);
  * - the draft names a food this turn already looked up that the policy blocks for this account.
@@ -28,7 +31,8 @@ export function draftsHeldFor(profile: ConstraintProfile): boolean {
     || (profile.conditions ?? []).some((text) => text.trim() !== "")
     || (profile.custom_rules?.length ?? 0) > 0
     || profile.avoid_food_ref_ids.length > 0
-    || profile.banned_categories.length > 0;
+    || profile.banned_categories.length > 0
+    || profile.avoid_allergens.some((allergen) => allergen.trim() !== "");
 }
 
 /** True when this draft names something the account must not be shown before the check. */

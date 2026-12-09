@@ -230,12 +230,21 @@ export type ConstraintsPut = {
   customRules?: { id: string; kind: "ingredient" | "cuisine" | "guidance"; text: string }[];
 };
 
+/**
+ * AI-4 (audit 2026-12-08): an allergen or category is one name on one line. Control characters,
+ * C1 controls and the Unicode line and paragraph separators are refused on write; the prompt
+ * still fences every stored value (lib/coach/prompt.ts), since older rows predate this check.
+ */
+const ruleName = z.string().min(1).max(40)
+  .refine((text) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(text),
+    "Enter one name on one line, without control characters.");
+
 export const constraintsPutSchema: z.ZodType<ConstraintsPut> = z.object({
   baseRev: z.number().int().min(0),
   conditions: z.array(z.string().min(1).max(64)).max(20).optional(),
-  avoidAllergens: z.array(z.string().min(1).max(40)).max(40).optional(),
+  avoidAllergens: z.array(ruleName).max(40).optional(),
   avoidFoodRefIds: z.array(z.uuid()).max(200).optional(),
-  bannedCategories: z.array(z.string().min(1).max(40)).max(40).optional(),
+  bannedCategories: z.array(ruleName).max(40).optional(),
   notes: z.string().max(4000).nullable().optional(),
   customRules: z.array(z.object({
     id: z.uuid(), kind: z.enum(["ingredient", "cuisine", "guidance"]),

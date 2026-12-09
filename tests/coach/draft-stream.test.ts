@@ -100,7 +100,25 @@ describe("draftStream", () => {
     expect(sent).toEqual(["A"]);
   });
 
-  it("clears and stops for the rest of the turn when a draft names an avoided allergen", () => {
+  it("clears and stops for the rest of the turn when a draft names a food this turn found blocked", () => {
+    const evidence: EvidenceByName = { Tofu: { foodRefId: "f1",
+      allergenTags: [], category: null, onEatsList: false, onAvoidList: true } };
+    const { sent, clock, stream } = setup(EMPTY_PROFILE, evidence);
+    stream.onText(raw("Try a "));
+    clock.advance(DRAFT_INTERVAL_MS);
+    stream.onText(raw("Try a tof"));
+    stream.onText(raw("Try a tofu"));
+    clock.advance(DRAFT_INTERVAL_MS);
+    stream.reset();
+    stream.onText(raw("Try oats."));
+    stream.flush();
+    expect(sent).toEqual(["Try a", ""]);
+    expect(sent.some((text) => text.includes("tof"))).toBe(false);
+  });
+
+  // AI-6 (audit 2026-12-08): an account that avoids an allergen gets no draft at all, so not
+  // even the words before the allergen show.
+  it("sends nothing at all for an account that avoids an allergen", () => {
     const { sent, clock, stream } = setup({ ...EMPTY_PROFILE, avoid_allergens: ["peanut"] });
     stream.onText(raw("Try a "));
     clock.advance(DRAFT_INTERVAL_MS);
@@ -111,8 +129,7 @@ describe("draftStream", () => {
     stream.reset();
     stream.onText(raw("Try oats."));
     stream.flush();
-    expect(sent).toEqual(["Try a", ""]);
-    expect(sent.some((text) => text.includes("pean"))).toBe(false);
+    expect(sent).toEqual([]);
   });
 
   it("holds every draft for an account with a rule the guard cannot read from text", () => {
@@ -128,8 +145,45 @@ describe("draftStream", () => {
   });
 });
 
+describe("draftStream with the Avoid-list lookup (AI-6)", () => {
+  const gated = (avoidFoods: Promise<boolean>) => {
+    const sent: string[] = [];
+    const clock = fakeClock();
+    const stream = draftStream((text) => sent.push(text), EMPTY_PROFILE, () => ({}), clock, avoidFoods);
+    return { sent, stream };
+  };
+
+  it("sends nothing while the lookup is open, then the latest text once it finds no Avoid foods", async () => {
+    let answer: (value: boolean) => void = () => {};
+    const { sent, stream } = gated(new Promise((resolve) => { answer = resolve; }));
+    stream.onText(raw("Oats with berries."));
+    stream.flush();
+    expect(sent).toEqual([]);
+    answer(false);
+    await Promise.resolve(); await Promise.resolve();
+    expect(sent).toEqual(["Oats with berries."]);
+  });
+
+  it("never sends once the lookup finds Avoid foods", async () => {
+    const { sent, stream } = gated(Promise.resolve(true));
+    await Promise.resolve(); await Promise.resolve();
+    stream.onText(raw("Oats with berries."));
+    stream.flush();
+    expect(sent).toEqual([]);
+  });
+
+  it("never sends when the lookup fails", async () => {
+    const { sent, stream } = gated(Promise.reject(new Error("unavailable")));
+    stream.onText(raw("Oats with berries."));
+    await Promise.resolve(); await Promise.resolve();
+    stream.onText(raw("Oats with berries and nuts."));
+    stream.flush();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("draft guard", () => {
-  it("holds a whole turn for rules it cannot read from text, not for allergens or an empty profile", () => {
+  it("holds a whole turn for any avoid rule, including an avoided allergen, not for an empty profile", () => {
     expect(draftsHeldFor(EMPTY_PROFILE)).toBe(false);
     expect(draftsHeldFor({ ...EMPTY_PROFILE, conditions: ["  "] })).toBe(false);
     expect(draftsHeldFor({ ...EMPTY_PROFILE, conditions: ["kidney disease"] })).toBe(true);
@@ -138,7 +192,9 @@ describe("draft guard", () => {
     expect(draftsHeldFor({ ...EMPTY_PROFILE, custom_rules: [{}] as never })).toBe(true);
     expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_food_ref_ids: ["r1"] })).toBe(true);
     expect(draftsHeldFor({ ...EMPTY_PROFILE, banned_categories: ["beans"] })).toBe(true);
-    expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_allergens: ["peanut"] })).toBe(false);
+    // AI-6 (audit 2026-12-08): allergen keywords miss dishes and brands, so an allergen holds too.
+    expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_allergens: ["peanut"] })).toBe(true);
+    expect(draftsHeldFor({ ...EMPTY_PROFILE, avoid_allergens: [" "] })).toBe(false);
   });
 
   it("finds an avoided allergen by its keywords and a blocked food this turn looked up", () => {

@@ -22,6 +22,7 @@ import {
 } from "@/lib/coach/turn";
 import { HttpError } from "@/lib/server/auth";
 import { withWallClock } from "@/lib/server/coach-turn/deadline";
+import { draftsHeldFor } from "@/lib/coach/draft-guard";
 import { draftStream, type DraftStream } from "@/lib/server/coach-turn/draft";
 import { settleFinalStep } from "@/lib/server/coach-turn/final-step";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
@@ -34,8 +35,13 @@ export async function runModelLoop(
 ): Promise<void> {
   const { now } = turn;
   const { startedAt } = kit;
-  // OD06: the final step's text streams as a draft while the model writes it (draft.ts).
-  const draft = draftStream(turn.deps.draft, kit.profile, () => mergeFoodEvidence(state.evidence, kit.foodEvidence));
+  // OD06: the final step's text streams as a draft while the model writes it (draft.ts). AI-6:
+  // the Avoid-list read runs beside the first model call; no read port means no draft.
+  const avoidFoods = turn.deps.draft && !draftsHeldFor(kit.profile)
+    ? Promise.resolve().then(() => kit.replyPorts.hasAvoidFoods?.(turn.userId) ?? true)
+    : undefined;
+  const draft = draftStream(turn.deps.draft, kit.profile,
+    () => mergeFoodEvidence(state.evidence, kit.foodEvidence), undefined, avoidFoods);
   try {
     for (let round = 0; round <= TURN_LIMITS.maxToolCalls; round += 1) {
       const output = await nextStep(turn, kit, state, model, draft);

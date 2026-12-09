@@ -40,6 +40,49 @@ describe("hasActiveHardRules", () => {
   });
 });
 
+describe("hasActiveHardRules: conditions and custom rules (AI-5)", () => {
+  const PREGNANT = { ...EMPTY_PROFILE, conditions: ["pregnant"] };
+  const CILANTRO = { ...EMPTY_PROFILE, custom_rules: [
+    { id: "11111111-1111-4111-8111-111111111111", kind: "ingredient" as const, text: "cilantro" }] };
+
+  it("is true for a stated condition or a custom rule, false for a blank condition", () => {
+    expect(hasActiveHardRules(PREGNANT)).toBe(true);
+    expect(hasActiveHardRules(CILANTRO)).toBe(true);
+    expect(hasActiveHardRules({ ...EMPTY_PROFILE, conditions: ["  "] })).toBe(false);
+  });
+
+  it("scans and replaces unverified tuna advice for an account whose only rule is a condition", async () => {
+    const searchFoods = vi.fn(async () => [hit({ name: "Tuna, light, canned", allergenTags: ["fish"],
+      checkedAllergens: ["fish"] })]);
+    const text = "Try canned tuna for lunch today.";
+    const checked = await live(baseInput({ text, profile: PREGNANT }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(searchFoods).toHaveBeenCalled();
+    expect(checked.replaced).toBeDefined();
+    expect(checked.content).not.toBe(text);
+  });
+
+  it("scans and replaces advice naming an ingredient a custom rule excludes", async () => {
+    const searchFoods = vi.fn(async () => []);
+    const text = "Try grilled chicken with fresh cilantro salsa.";
+    const checked = await live(baseInput({ text, profile: CILANTRO }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(searchFoods).toHaveBeenCalled();
+    expect(checked.replaced).toBeDefined();
+    expect(checked.content).not.toBe(text);
+  });
+
+  it("leaves a clean reply alone for a condition-only account", async () => {
+    const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
+      checkedAllergens: [] })]);
+    const text = "Try rolled oats for breakfast.";
+    const checked = await live(baseInput({ text, profile: PREGNANT }),
+      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
+    expect(checked.replaced).toBeUndefined();
+    expect(checked.content).toBe(text);
+  });
+});
+
 describe("reply mentions", () => {
   it("finds every lexicon food however long the reply, longest match first", () => {
     const filler = Array.from({ length: 30 }, (_, i) => `wordnum${i}`).join(" ");

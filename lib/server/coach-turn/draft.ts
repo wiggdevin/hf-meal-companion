@@ -13,6 +13,10 @@
  * attempt and clears too. A draft shows whole words only: a word still being written waits for
  * the space or punctuation after it, while the guard reads the text as written, so a fragment of
  * a blocked word never reaches the screen.
+ *
+ * AI-6 (audit 2026-12-08): `avoidFoods` is the account's Avoid-list read (`user_food_prefs`
+ * status `avoid`; the model loop always passes it). Until it answers no, nothing is sent; an
+ * answer of yes, or a failed read, holds the turn.
  */
 
 import { draftNamesBlocked, draftsHeldFor } from "@/lib/coach/draft-guard";
@@ -46,14 +50,19 @@ export function draftStream(
     now: () => Date.now(),
     setTimer: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
   },
+  avoidFoods?: Promise<boolean>,
 ): DraftStream {
-  if (!sink || draftsHeldFor(profile)) return SILENT;
+  if (!sink || draftsHeldFor(profile)) {
+    avoidFoods?.catch(() => {});
+    return SILENT;
+  }
   let shown = "";
   let pending: string | null = null;
   let lastSent = -Infinity;
   let cancelTimer: (() => void) | null = null;
   let held = false;
   let closed = false;
+  let cleared = avoidFoods === undefined;
 
   const send = (text: string) => {
     if (text === shown) return;
@@ -78,12 +87,20 @@ export function draftStream(
   const offer = (text: string) => {
     if (closed || held) return;
     pending = text;
+    if (!cleared) return;
     const wait = lastSent + DRAFT_INTERVAL_MS - clock.now();
     if (wait <= 0) { cancelTimer?.(); flush(); return; }
     cancelTimer ??= clock.setTimer(flush, wait);
   };
 
   const reset = () => { if (shown !== "" || pending !== null) offer(""); };
+
+  avoidFoods?.then((has) => {
+    if (closed) return;
+    if (has) { hold(); return; }
+    cleared = true;
+    flush();
+  }, () => { if (!closed) hold(); });
 
   return {
     onText: (raw) => {
@@ -96,7 +113,7 @@ export function draftStream(
       if (clean !== (pending ?? shown)) offer(clean);
     },
     reset,
-    flush: () => { cancelTimer?.(); flush(); },
+    flush: () => { if (!cleared) return; cancelTimer?.(); flush(); },
     close: () => {
       closed = true;
       pending = null;

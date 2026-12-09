@@ -197,8 +197,10 @@ describe("buildSystemPrompt", () => {
   it("fences her conditions and notes inside the untrusted-data delimiter, like every tool result", () => {
     const prompt = buildSystemPrompt({ ...CTX, constraints: { ...CTX.constraints, notes: "flare 9/12" } });
     const constraintsSection = prompt.slice(prompt.indexOf("YOUR CONSTRAINTS"), prompt.indexOf("RULES"));
-    const openIdx = constraintsSection.indexOf(DELIMITER_OPEN);
-    const closeIdx = constraintsSection.indexOf(DELIMITER_CLOSE);
+    // The food-rule values have their own fence first (AI-4); this one follows its heading.
+    const openIdx = constraintsSection.indexOf(DELIMITER_OPEN,
+      constraintsSection.indexOf("Conditions and notes"));
+    const closeIdx = constraintsSection.indexOf(DELIMITER_CLOSE, openIdx);
     const conditionIdx = constraintsSection.indexOf("ulcerative colitis");
     const notesIdx = constraintsSection.indexOf("flare 9/12");
     expect(openIdx).toBeGreaterThan(-1);

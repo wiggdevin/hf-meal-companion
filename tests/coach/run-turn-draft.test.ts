@@ -8,13 +8,13 @@ import { runTurn } from "@/tests/coach/fixtures/run-turn";
 const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000012",
   text: "what should I have for breakfast" };
 
-function db() {
-  const api = () => {
+function db(profileRow: Record<string, unknown> | null = null) {
+  const api = (table?: string) => {
     const chain: Record<string, unknown> = {};
     Object.assign(chain, {
       select: () => chain, eq: () => chain, neq: () => chain, lte: () => chain, in: () => chain,
       is: () => chain, gte: () => chain, order: () => chain, limit: () => chain,
-      maybeSingle: async () => ({ data: null, error: null }),
+      maybeSingle: async () => ({ data: table === "constraint_profiles" ? profileRow : null, error: null }),
       single: async () => ({ data: null, error: null }),
       then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
         Promise.resolve({ data: [], error: null }).then(resolve),
@@ -22,7 +22,7 @@ function db() {
     });
     return chain;
   };
-  return { from: () => api(), rpc: async () => ({ data: [], error: null }) } as never;
+  return { from: (table: string) => api(table), rpc: async () => ({ data: [], error: null }) } as never;
 }
 
 const ports = {
@@ -101,6 +101,41 @@ describe("a coach turn with a draft sink", () => {
       now: () => 0, newId: () => "id-1", draft: (text) => drafts.push(text),
     });
     expect(drafts.some((text) => /tofu/i.test(text))).toBe(false);
+  });
+
+  // AI-6 (audit 2026-12-08): no tool lookup ran, so the turn has no food evidence; the hold must
+  // come from the account's own rules, not from what the model happened to look up.
+  const heldTurn = async (avoidAllergens: string[], hasAvoidFoods: () => Promise<boolean>) => {
+    const row = avoidAllergens.length === 0 ? null : { rev: 1, conditions: [], notes: null,
+      avoid_allergens: avoidAllergens, avoid_food_ref_ids: [], banned_categories: [], custom_rules: [],
+      rule_review_required: false, rule_reviewed_at: null, condition_review_required: false };
+    const drafts: string[] = [];
+    const reply = "Greek yogurt with berries fits your morning.";
+    await runTurn(db(row), db(), "u1", REQ, {
+      classifyIntent: vi.fn().mockResolvedValue(null) as never,
+      verifyReply: vi.fn().mockResolvedValue({ flagged: false, p: null }) as never,
+      generate: streamingModel([{ kind: "final", text: reply }]) as never,
+      ports: ports as never,
+      replyCheck: { searchFoods: async () => [], profileRules: async () => null, hasAvoidFoods },
+      now: () => 0, newId: () => "id-1", draft: (text) => drafts.push(text),
+    });
+    return drafts.filter((text) => text !== "");
+  };
+
+  it("shows a draft when the account has nothing to avoid", async () => {
+    expect(await heldTurn([], async () => false)).not.toEqual([]);
+  });
+
+  it("shows no draft when the account's Avoid list has foods", async () => {
+    expect(await heldTurn([], async () => true)).toEqual([]);
+  });
+
+  it("shows no draft when the Avoid list cannot be read", async () => {
+    expect(await heldTurn([], async () => { throw new Error("unavailable"); })).toEqual([]);
+  });
+
+  it("shows no draft when the account avoids an allergen, even one the text never names", async () => {
+    expect(await heldTurn(["dairy"], async () => false)).toEqual([]);
   });
 
   it("changes nothing without a sink", async () => {
