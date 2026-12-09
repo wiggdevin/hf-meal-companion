@@ -13,7 +13,9 @@
  * A header is a claim too (audit L4-3): an MP4 also has to pass that byte lower bound, so an
  * 8 MB file whose mvhd says 1 s is refused (30 s at 256 kbit/s is 960,000 bytes). A WAV is PCM,
  * far above 256 kbit/s, so it gets no bitrate bound; its data size is the larger of what the
- * `data` chunk declares and the bytes that actually follow it.
+ * `data` chunk declares and the bytes that actually follow it. Its byte rate is a claim too: it
+ * must equal sampleRate × channels × bits / 8, with each field inside what a voice clip can be
+ * (8–48 kHz, mono or stereo, 8–32 bit), or the WAV is refused as unreadable.
  */
 
 export const MAX_IMAGE_PIXELS = 4000;
@@ -95,6 +97,17 @@ function sniffAudio(b: Uint8Array): "audio/wav" | "audio/mp4" | "audio/mpeg" | "
   return null;
 }
 
+/** The fmt chunk's byte rate when every field is a plausible voice clip and they agree, else 0. */
+function wavByteRate(v: DataView, fmt: number): number {
+  const channels = v.getUint16(fmt + 2, true);
+  const sampleRate = v.getUint32(fmt + 4, true);
+  const byteRate = v.getUint32(fmt + 8, true);
+  const bits = v.getUint16(fmt + 14, true);
+  const plausible = channels >= 1 && channels <= 2 && sampleRate >= 8_000 && sampleRate <= 48_000
+    && [8, 16, 24, 32].includes(bits);
+  return plausible && byteRate === sampleRate * channels * (bits / 8) ? byteRate : 0;
+}
+
 function wavSeconds(b: Uint8Array): number | null {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let at = 12;
@@ -102,7 +115,7 @@ function wavSeconds(b: Uint8Array): number | null {
   while (at + 8 <= b.length) {
     const id = ascii(b, at, 4);
     const size = v.getUint32(at + 4, true);
-    if (id === "fmt " && at + 20 <= b.length) byteRate = v.getUint32(at + 16, true);
+    if (id === "fmt " && at + 24 <= b.length) byteRate = wavByteRate(v, at + 8);
     if (id === "data") return byteRate > 0 ? Math.max(size, b.length - (at + 8)) / byteRate : null;
     at += 8 + size + (size % 2);
   }
@@ -144,8 +157,11 @@ export function validateAudio(bytes: Uint8Array, declared: string): AudioResult 
     return { ok: false, kind: "type", reason: `declared ${declared} but the bytes are ${actual}` };
   }
   const byteBound = (bytes.length * 8) / MAX_BITRATE_BPS;
-  const seconds = actual === "audio/wav" ? wavSeconds(bytes) ?? byteBound
-    : actual === "audio/mp4" ? Math.max(mp4Seconds(bytes) ?? 0, byteBound) : byteBound;
+  const wav = actual === "audio/wav" ? wavSeconds(bytes) : null;
+  if (actual === "audio/wav" && wav === null) {
+    return { ok: false, kind: "type", reason: "the WAV header is not one this can read" };
+  }
+  const seconds = wav ?? (actual === "audio/mp4" ? Math.max(mp4Seconds(bytes) ?? 0, byteBound) : byteBound);
   if (seconds > MAX_AUDIO_SECONDS) {
     return { ok: false, kind: "duration",
       reason: `audio is ${seconds.toFixed(1)} s; the limit is ${MAX_AUDIO_SECONDS} s` };

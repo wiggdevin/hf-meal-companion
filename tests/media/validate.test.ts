@@ -27,7 +27,12 @@ function wav(seconds: number): Uint8Array {
   b.set([0x57, 0x41, 0x56, 0x45], 8);           // WAVE
   b.set([0x66, 0x6d, 0x74, 0x20], 12);          // "fmt "
   v.setUint32(16, 16, true);                    // fmt chunk size
+  v.setUint16(20, 1, true);                     // PCM
+  v.setUint16(22, 1, true);                     // mono
+  v.setUint32(24, 16000, true);                 // sample rate
   v.setUint32(28, 32000, true);                 // byteRate
+  v.setUint16(32, 2, true);                     // block align
+  v.setUint16(34, 16, true);                    // bits per sample
   b.set([0x64, 0x61, 0x74, 0x61], 36);          // "data"
   v.setUint32(40, data, true);                  // data size
   return b;
@@ -127,6 +132,21 @@ describe("validateAudio", () => {
   it("fails a WAV whose data runs past the size its header declares", () => {
     expect(validateAudio(wavWithData(1, 60), "audio/wav"))
       .toEqual({ ok: false, kind: "duration", reason: "audio is 60.0 s; the limit is 30 s" });
+  });
+
+  // Sol review of audit L4-3: the WAV byteRate is a claim as well.
+  it("fails an 8 MiB WAV whose header claims a 10 MB/s byte rate", () => {
+    const b = wavWithData(0.01, 8 * 1024 * 1024 / 32000);
+    new DataView(b.buffer).setUint32(28, 10_000_000, true);
+    expect(validateAudio(b, "audio/wav")).toMatchObject({ ok: false });
+  });
+
+  it("fails a WAV whose sample rate is over 48 kHz, even with a consistent byte rate", () => {
+    const b = wavWithData(1, 1);
+    const v = new DataView(b.buffer);
+    v.setUint32(24, 384_000, true); v.setUint16(22, 2, true); v.setUint16(34, 32, true);
+    v.setUint32(28, 384_000 * 2 * 4, true);
+    expect(validateAudio(b, "audio/wav")).toMatchObject({ ok: false, kind: "type" });
   });
 
   it("fails an audio MIME the bucket does not allow", () => {
