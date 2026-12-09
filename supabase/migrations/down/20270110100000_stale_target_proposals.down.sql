@@ -16,7 +16,9 @@ declare
   anchor constant text := 'perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));';
   backstop constant text := anchor || $block$
   -- 20270110100000 (audit 2026-12-08 L5-1, L5-2): the proposal's base must still be the revision in
-  -- force on the account's day. Read again here, under the target lock every revision writer takes.
+  -- force on the account's day. Both read again here, under the target lock every revision writer
+  -- takes (the day too: a time-zone change may have committed while this call waited).
+  v_day := public._account_local_date(p_user_id);
   select * into v_active from target_profiles
     where user_id = p_user_id and effective_from <= v_day
     order by effective_from desc, rev desc limit 1;

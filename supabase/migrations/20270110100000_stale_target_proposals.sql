@@ -32,9 +32,11 @@
 -- write_target_proposal touches proposal rows before it takes the target lock, and the trigger
 -- (which runs under the target lock) skips locked proposal rows, so no cycle forms.
 --
--- Deploy order: apply this before (or with) the app build that passes p_base_target_profile_id.
--- The old build keeps running after it: its 4-argument call resolves to the new function with a
--- null base, and that proposal is rejected at once (no card), never approved stale.
+-- Deploy order: apply right after the app build that passes p_base_target_profile_id is live, and
+-- not across the weekly job's run (Monday 01:00 UTC). New build first: its 5-argument call fails
+-- until this applies, and the job retries those accounts. This first: the old build's 4-argument
+-- call resolves here with a null base, and that proposal is rejected at once (never approved
+-- stale) but holds its week, so that account gets no proposal that week.
 -- Live-safe: a nullable column with no default (no rewrite), function DDL, one trigger on
 -- target_profiles, and one UPDATE of pending target_proposals rows (at most one per account);
 -- lock_timeout bounds each lock.
@@ -100,7 +102,9 @@ declare
   anchor constant text := 'perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));';
   backstop constant text := anchor || $block$
   -- 20270110100000 (audit 2026-12-08 L5-1, L5-2): the proposal's base must still be the revision in
-  -- force on the account's day. Read again here, under the target lock every revision writer takes.
+  -- force on the account's day. Both read again here, under the target lock every revision writer
+  -- takes (the day too: a time-zone change may have committed while this call waited).
+  v_day := public._account_local_date(p_user_id);
   select * into v_active from target_profiles
     where user_id = p_user_id and effective_from <= v_day
     order by effective_from desc, rev desc limit 1;

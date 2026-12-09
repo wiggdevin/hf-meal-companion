@@ -241,6 +241,18 @@ run("stale target proposals (L5-1, L5-2)", () => {
     expect(await statusOf(second)).toBe("rejected");
   });
 
+  // The base is the guarantee, so the user's own client must not be able to move it.
+  it("a signed-in user cannot change a proposal's base revision", async () => {
+    const { userId, client, base } = await account("rebase", { goal: "maintain", goal_rate_bp_week: 0 });
+    const proposalId = await insertProposal(userId, proposalOn(base, 150), null);
+    const own = await client.from("target_proposals")
+      .update({ base_target_profile_id: base.id }).eq("id", proposalId);
+    expect(own.error).not.toBeNull();
+    const { data } = await admin.from("target_proposals").select("base_target_profile_id")
+      .eq("id", proposalId).single();
+    expect(data).toEqual({ base_target_profile_id: null });
+  });
+
   it("still approves a proposal built on the revision in force", async () => {
     const { userId, client, today, base } = await account("normal", { goal: "maintain", goal_rate_bp_week: 0 });
     const proposalId = await insertProposal(userId, proposalOn(base, 150), base.id as string);
