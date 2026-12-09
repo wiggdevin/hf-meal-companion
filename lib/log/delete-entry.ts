@@ -299,9 +299,3 @@ async function mirrorRow(h: AccountHandle, entryId: string): Promise<Row | undef
     return "unreadable";
   }
 }
-
-/** Whether the mirror still holds this entry — used only to decide if a delete is worth queuing. */
-export async function mirrorRevOf(h: AccountHandle, entryId: string): Promise<number | null> {
-  const row = await getRow(h, "log_entries", entryId).catch(() => undefined);
-  return typeof row?.rev === "number" ? row.rev : null;
-}

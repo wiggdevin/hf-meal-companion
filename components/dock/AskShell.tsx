@@ -5,9 +5,9 @@
  * basalt composer skin, its bone hairline rim and focus ring, the bone text, the light under the finger
  * and the springs a control pops in on stay one thing. Styles live in TabBar.module.css only.
  */
-import { forwardRef, type FormEvent, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { INSTANT, PRESS, sheen, sheenOff } from "@/components/dock/dock-motion";
+import { INSTANT, PRESS } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
 
 /** The composer skin under an open field; fades in as the dock bubble opens. */
@@ -51,19 +51,3 @@ export function AskIconButton({ label, onClick, disabled, children }: {
  *  into the field and every ask tier reads at the same size (U12, 2026-10-04). */
 export const ASK_INPUT_CLASS =
   `${styles.coachInput} min-w-0 flex-1 resize-none bg-transparent px-1 py-3 text-body font-normal outline-none disabled:opacity-40`;
-
-/**
- * A standing (always open) ask field in the dock's material: the glass body, the composer skin and
- * the focus ring, as a form. `matte` maps the text roles to cream as they are inside the dock.
- */
-export const AskField = forwardRef<HTMLFormElement, {
-  label: string; onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode;
-}>(function AskField({ label, onSubmit, children }, ref) {
-  return <form ref={ref} aria-label={label} onSubmit={onSubmit} data-open="true" data-ask-field="true"
-    onPointerMove={sheen} onPointerLeave={sheenOff}
-    className={`${styles.glass} ${styles.assistant} matte relative flex h-16 min-w-0 items-center gap-0.5 overflow-hidden pl-2.5 pr-2.5`}
-    style={{ borderRadius: 32 }}>
-    <AskSkin />
-    <div className="relative z-[1] flex min-w-0 flex-1 items-center gap-0.5">{children}</div>
-  </form>;
-});

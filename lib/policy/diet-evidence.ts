@@ -318,10 +318,3 @@ function ownFacetOutcome(facet: Facet, e: DietEvidence): FacetOutcome {
       return "unknown";
   }
 }
-
-/** The facets this module decides from deterministic evidence (every other one is `unknown`). */
-export const DIET_DECIDED_FACETS: readonly Facet[] = [
-  ...(Object.keys(ALLERGEN_FACETS) as Facet[]),
-  "meat", "pork", "beef", "shellfish", "fish_seafood", "animal_product", "alcohol", "onion_garlic",
-  "beans",
-];

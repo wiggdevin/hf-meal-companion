@@ -35,9 +35,6 @@ import type { DayType } from "@/lib/types";
 
 export { dayTypeOverrides };
 
-/** The `plan_days` rows for exactly these dates, so the query never scans the whole history. */
-export const loadWaterOverrides = loadDayTypeOverrides;
-
 export type ExportWaterGoals = {
   goal_training_cups: number;
   goal_rest_cups: number;

@@ -66,10 +66,6 @@ export function sleepAmount(minutes: number): string {
   return h === 0 ? `${m}m` : `${h}h ${String(m).padStart(2, "0")}m`;
 }
 
-export function cupsText(cups: number): string {
-  return `${cups} ${cups === 1 ? "cup" : "cups"}`;
-}
-
 /** `partial`: the day holds a partly measured recipe serving (#21), so every eaten figure is a
  *  lower bound. Spoken in full; every nutrient node's label says it ("At least", which fits the 72 px
  *  node where "At least eaten" would not; the mark names the nutrient), and an over node keeps the

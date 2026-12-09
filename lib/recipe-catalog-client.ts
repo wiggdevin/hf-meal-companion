@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { RecipeCandidate, RecipeSearch } from "@/lib/recipe-catalog/types";
 import { accountFetch, accountHandle, accountJson, assertCurrent } from "@/lib/device/account";
 import { withRecipeRuleMark } from "@/lib/recipes/rule-mark-wire";
@@ -26,37 +25,6 @@ export type RecipeCatalogState = {
   error: string | null;
   retry: () => void;
 };
-
-export function useRecipeCatalog(scopeKey: string, query: RecipeSearch | null,
-  read: RecipeCatalogReader): RecipeCatalogState {
-  const [result, setResult] = useState<{ key: string; attempt: number; recipes: RecipeCandidate[];
-    status: "ready" | "error"; error: string | null; limitations: string[] }>({
-    key: "", attempt: -1, recipes: [], limitations: [], status: "ready", error: null,
-  });
-  const [attempt, setAttempt] = useState(0);
-  const request = useRef(0);
-  const key = JSON.stringify([scopeKey, query]);
-  useEffect(() => {
-    const parsed = JSON.parse(key) as [string, RecipeSearch | null];
-    if (!parsed[1]) return;
-    const controller = new AbortController();
-    const current = ++request.current;
-    void read(parsed[1], controller.signal).then((response) => {
-      if (current !== request.current || controller.signal.aborted) return;
-      setResult({ key, attempt, recipes: response.recipes, limitations: response.limitations, status: "ready", error: null });
-    }).catch((cause) => {
-      if (current !== request.current || controller.signal.aborted) return;
-      setResult({ key, attempt, recipes: [], limitations: [], status: "error",
-        error: cause instanceof Error ? cause.message : "Recipes could not load." });
-    });
-    return () => { controller.abort(); request.current += 1; };
-  }, [key, read, attempt]);
-  const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  if (!query) return { recipes: [], limitations: [], status: "idle", error: null, retry };
-  if (result.key !== key || result.attempt !== attempt)
-    return { recipes: [], limitations: [], status: "loading", error: null, retry };
-  return { recipes: result.recipes, limitations: result.limitations, status: result.status, error: result.error, retry };
-}
 
 /** Authenticated route reads use the bound account and the existing search deadline. */
 export const searchCatalogRecipes: RecipeCatalogReader = async (query, signal) => {

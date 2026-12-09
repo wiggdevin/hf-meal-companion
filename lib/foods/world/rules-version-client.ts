@@ -12,18 +12,6 @@
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { freshness, parseRulesToken, sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 
-/** The server's current token, or null when it cannot be read (offline, an error, a bad body). */
-export async function readRulesToken(account: AccountHandle): Promise<RulesToken | null> {
-  try {
-    const res = await accountFetch(account, "/api/foods/rules-version", { cache: "no-store" },
-      { budget: "prefs" });
-    if (!res.ok) return null;
-    return parseRulesToken(await accountJson<unknown>(account, res));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The token plus the account's effective food world (`world`, Sol r2 BLOCK): the server reads it
  * through `effectiveFoodWorld`, so an account taken off the release list or put on hold answers

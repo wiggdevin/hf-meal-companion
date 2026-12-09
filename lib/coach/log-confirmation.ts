@@ -30,13 +30,6 @@ export function withoutLogConfirmations(
   return projectLogText(text, items, evidence, notices).advice;
 }
 
-/** Replace model ingredient warnings with the actual server notice, keeping the bound record. */
-export function withoutLogPolicyWarnings(
-  text: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName, notices: readonly string[] = [],
-): string {
-  return projectLogText(text, items, evidence, notices).display;
-}
-
 function confirmation(sentence: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName): number[] {
     const match = /^\s*(?:i(?:['’]ve| have)?\s+)?logged\s+(.+?)(?:\s+(?:for|as|at)\s+(breakfast|lunch|dinner|a snack|snack|meal[-\s]*[1-6]|[0-2]\d:[0-5]\d))?(?:\s+at\s+([0-2]\d:[0-5]\d))?[.!]?\s*$/i.exec(sentence);
     if (!match) return [];

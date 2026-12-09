@@ -12,8 +12,6 @@ export const DEVICE_KEYS: readonly string[] = [
   "smc:device:signal", "smc:device:ground",
 ];
 
-export const LEGACY_PREFIX = "smc:legacy:";
-
 function storage(): Storage | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
@@ -67,11 +65,4 @@ export function listAccountKeys(userId: string): string[] {
     return [];
   }
   return keys;
-}
-
-/** The names (after `smc:u:<id>:`) of one account's keys that start with `namePrefix`. */
-export function accountItemNames(h: AccountHandle, namePrefix: string): string[] {
-  const prefix = `${ACCOUNT_KEY_PREFIX}${h.userId}:`;
-  return listAccountKeys(h.userId).map((k) => k.slice(prefix.length))
-    .filter((name) => name.startsWith(namePrefix));
 }

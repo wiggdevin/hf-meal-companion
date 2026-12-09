@@ -49,8 +49,6 @@ function warnMissingUserId(): void {
   warn("systemOne without userId: daily cap not enforced");
 }
 
-export const TYPESAFE_ENABLED = Boolean(process.env.TYPESAFE_API_KEY);
-
 // The question and answer shapes live in lib/ai/jev-types.ts, which has no runtime imports, so the
 // payload builders (lib/ai/payloads.ts) can name them from client-reachable code.
 export type {

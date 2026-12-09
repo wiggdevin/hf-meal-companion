@@ -36,7 +36,3 @@ export function localIsoDay(isoTimestamp: string): string {
 export function isSameLocalDay(isoTimestamp: string, isoDate: string): boolean {
   return localIsoDay(isoTimestamp) === isoDate;
 }
-
-export function formatKcal(n: number): string {
-  return n.toLocaleString("en-US");
-}

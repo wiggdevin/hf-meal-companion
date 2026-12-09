@@ -27,8 +27,6 @@ export const SIGNAL_SLATE_MAX = 8;
 export const SIGNAL_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 /** A phone clock this far ahead is wrong; its events are rejected. */
 export const SIGNAL_MAX_AHEAD_MS = 10 * 60 * 1000;
-/** Rows live this long (`food_signal_events_purge`). */
-export const SIGNAL_RETENTION_DAYS = 180;
 /** Request body ceiling: 20 events of 8 keys of up to 160 characters, with room to spare. */
 export const SIGNAL_BODY_MAX_BYTES = 48 * 1024;
 

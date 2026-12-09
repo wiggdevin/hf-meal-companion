@@ -107,16 +107,6 @@ export function macroFacts(recipe: Pick<RecipeCandidate, "nutritionPerServing">)
   })) as Record<RecipeMacroKey, MacroFact>;
 }
 
-const KCAL_PER_GRAM = { protein: 4, carbs: 4, fat: 9 } as const;
-
-/** The share of a serving's energy one macro carries (4 / 4 / 9 kcal per gram), 0–1; null if unknown. */
-export function energyShare(facts: Record<RecipeMacroKey, MacroFact>, key: keyof typeof KCAL_PER_GRAM): number | null {
-  const grams = facts[key].value;
-  const kcal = facts.kcal.value;
-  if (grams === null || kcal === null || kcal <= 0) return null;
-  return Math.min(1, Math.max(0, (grams * KCAL_PER_GRAM[key]) / kcal));
-}
-
 /** The limits a serving can go over. Protein is the day's floor, not a cap: more never fails. */
 type FitMacro = "kcal" | "fat" | "carbs";
 

@@ -31,7 +31,6 @@
  */
 import { z } from "zod";
 
-export const UNDO_TTL_DAYS = 7;
 /** The largest inverse the table accepts (`pg_column_size(inverse) <= 32768`), checked first here. */
 export const UNDO_INVERSE_MAX_BYTES = 32_000;
 

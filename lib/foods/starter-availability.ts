@@ -61,10 +61,3 @@ export function starterReadiness(
     proteins,
   };
 }
-
-/** The eligible foods a save writes: marked "eats", and inside the eligible list. */
-export function starterEatsIds(
-  marks: Readonly<Record<string, StarterMark>>, choices: readonly Starter[],
-): string[] {
-  return choices.filter((item) => marks[item.id] === "eats").map((item) => item.id);
-}

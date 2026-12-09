@@ -24,12 +24,6 @@ export const PERMISSION_COPY = "Microphone access is off. Allow it in Settings, 
 /** §2: the server fallback ran out of its 8 s budget. */
 export const SLOW_COPY = "Transcribing is slow right now. Type it, or try again.";
 
-/**
- * The three recognition errors §3 answers by switching this session to the server fallback and
- * saying nothing: the next press records instead of listening. A page reload tries on-device again.
- */
-export const FALLBACK_ERRORS: readonly string[] = ["network", "service-not-allowed", "audio-capture"];
-
 /** Raised by our own `stop()`; it is the end of a session, not a failure. */
 const IGNORED_ERRORS: readonly string[] = ["aborted"];
 

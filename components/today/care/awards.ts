@@ -66,14 +66,4 @@ export const AWARDS: readonly Award[] = [
     trigger: "opt-in AND a loss goal: the trend stays 5 lb below the opt-in baseline across seven days with 3+ weigh-ins" },
 ];
 
-/** Glow and spark colours by material, as design tokens (Island and nutrition tokens). */
-export const MATERIAL_TONE: Record<Material, string> = {
-  stone: "var(--color-on-olive)",
-  earth: "var(--color-gauge-calories-end)",
-  grass: "var(--color-gauge-carbs-end)",
-  wood: "var(--color-gauge-fat-end)",
-  metal: "var(--color-gauge-water-end)",
-  neon: "var(--color-gauge-protein-end)",
-};
-
 export const awardByKey = (key: string): Award | undefined => AWARDS.find((award) => award.key === key);

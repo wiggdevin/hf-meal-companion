@@ -19,7 +19,6 @@ import { totalsFor, type NutrientTotal } from "./nutrients/totals";
 import { resolveSlotTimes, shiftTime } from "./plan";
 import { BASE_SLOT_TIMES } from "./plan-legacy";
 import { rotationIndex } from "./rotation";
-import { scaleComponents, scaleProteinComponents } from "./scaling";
 import type {
   DayType,
   FoodComponent,
@@ -40,7 +39,7 @@ import {
 import { livePool, type OpenWorldInputs } from "./meals/open-world";
 import { entryMacros } from "./plan/entry-macros";
 import {
-  frozenEatenShare, plannedSlotIds, ratiosFor, scaledSlotTarget, sumMacros, zeroMacros, type Ratios,
+  frozenEatenShare, plannedSlotIds, ratiosFor, scaledSlotTarget, sumMacros, zeroMacros,
 } from "./plan/slot-share";
 
 export { entryMacros, measuredItems, snapshotMacros } from "./plan/entry-macros";
@@ -48,21 +47,6 @@ export {
   frozenEatenShare, loggedOutsideSlots, planningSlotTarget, plannedSlotIds, ratiosFor, scaledSlotTarget, type Ratios,
 } from "./plan/slot-share";
 
-
-/**
- * Meals are authored against the slot library. Active revision ratios resize the library.
- */
-export function scaleMealComponents(meal: Meal, r: Ratios): FoodComponent[] {
-  const carbPass = scaleComponents(meal.components, r.carbRatio);
-  const fatPass = scaleComponents(meal.components, r.fatRatio);
-  const proteinPass = scaleProteinComponents(meal.components, r.proteinRatio);
-  return meal.components.map((component, i) => {
-    if (component.role === "carb") return carbPass[i];
-    if (component.role === "fat") return fatPass[i];
-    if (component.role === "protein") return proteinPass[i];
-    return component;
-  });
-}
 
 
 const HISTORICAL_RITUAL_IDS: SlotId[] = ["coffee", "pouches-pre", "post-refuel", "hot-chocolate"];
