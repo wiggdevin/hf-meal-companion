@@ -717,12 +717,26 @@ export async function syncOnce(
   // Only after a pass that worked: a failed one leaves the write queued, and the outbox's own
   // backoff decides when it is tried again — running straight into the same failure is a loop.
   void pass.promise.then(
-    () => {
-      if (!pass.runAgain || !isCurrent(h)) return;
+    async ({ push }) => {
+      if (!isCurrent(h)) return;
+      const again = pass.runAgain || await dueAfterProgress(h, push).catch(() => false);
       pass.runAgain = false;
-      void syncOnce(h, options).catch(() => undefined);
+      if (again && isCurrent(h)) void syncOnce(h, options).catch(() => undefined);
     },
     () => { pass.runAgain = false; },
   );
   return pass.promise;
+}
+
+/**
+ * E2E-2 (audit 2026-12-08): the drain sends one op per row per push (lib/sync/row-queue.ts), so a
+ * tick and its Undo 200 ms later went out one pass apart, and the pass that sent the tick left the
+ * Undo due with nothing to wake the sync. A pass that took an op off the queue earns one more while
+ * ops are still due. One that took none off (every op refused, backing off, or put back due at once)
+ * does not, so a server that keeps refusing costs the outbox's backoff, never a loop.
+ */
+async function dueAfterProgress(h: AccountHandle, push: DrainResult): Promise<boolean> {
+  if (push.applied + push.dropped === 0) return false;
+  const at = Date.now();
+  return (await allOps(h)).some((op) => op.next_attempt_at <= at);
 }
