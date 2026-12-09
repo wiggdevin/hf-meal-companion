@@ -7,7 +7,8 @@
  * that meets `AccountChanged` stops without saving a cursor, a sync time or an error.
  */
 import {
-  AccountChanged, assertCurrent, isCurrent, accountFetch, accountJson, type AccountHandle,
+  AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson,
+  type AccountHandle,
 } from "@/lib/device/account";
 import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
@@ -687,7 +688,10 @@ export async function syncOnce(
     return running.promise;
   }
   const pass: SyncPass = { promise: Promise.resolve() as never, runAgain: false };
+  /** The ops queued when this pass began (E2E-2), or null when the outbox could not be read. */
+  let queuedAtStart: ReadonlySet<string> | null = null;
   pass.promise = (async () => {
+    queuedAtStart = await queuedOpIds(h);
     // W047: listeners re-read on SYNCED_EVENT, so a pass that changed nothing stays quiet. It fires
     // when the pull applied or projected rows, the push settled ops, the error line changed, or this
     // is the account's first pass on this page.
@@ -716,27 +720,45 @@ export async function syncOnce(
   passes.set(h.epoch, pass);
   // Only after a pass that worked: a failed one leaves the write queued, and the outbox's own
   // backoff decides when it is tried again — running straight into the same failure is a loop.
+  // A departing account (lib/device/departure.ts) lets running work finish but starts none.
+  const leaving = () => !isCurrent(h) || isAccountClosing();
   void pass.promise.then(
-    async ({ push }) => {
-      if (!isCurrent(h)) return;
-      const again = pass.runAgain || await dueAfterProgress(h, push).catch(() => false);
+    async () => {
+      if (leaving()) return;
+      const again = pass.runAgain || await dueAfterProgress(h, queuedAtStart).catch(() => false);
       pass.runAgain = false;
-      if (again && isCurrent(h)) void syncOnce(h, options).catch(() => undefined);
+      if (again && !leaving()) void syncOnce(h, options).catch(() => undefined);
     },
     () => { pass.runAgain = false; },
   );
   return pass.promise;
 }
 
+async function queuedOpIds(h: AccountHandle): Promise<ReadonlySet<string> | null> {
+  try {
+    return new Set((await allOps(h)).map((op) => op.op_id));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * E2E-2 (audit 2026-12-08): the drain sends one op per row per push (lib/sync/row-queue.ts), so a
  * tick and its Undo 200 ms later went out one pass apart, and the pass that sent the tick left the
  * Undo due with nothing to wake the sync. A pass that took an op off the queue earns one more while
- * ops are still due. One that took none off (every op refused, backing off, or put back due at once)
- * does not, so a server that keeps refusing costs the outbox's backoff, never a loop.
+ * ops are still due. Progress is read from the queue itself, not from the answer classes: a terminal
+ * refusal (a membership `rejected`) removes its op as surely as `applied` does, while a rebase or a
+ * `gone` re-queue keeps it. A pass that took none off (every op refused, backing off, or put back
+ * due at once) does not run again, so a server that keeps refusing costs the outbox's backoff,
+ * never a loop: each follow-up needs one more op to have left the queue.
  */
-async function dueAfterProgress(h: AccountHandle, push: DrainResult): Promise<boolean> {
-  if (push.applied + push.dropped === 0) return false;
+async function dueAfterProgress(
+  h: AccountHandle, queuedAtStart: ReadonlySet<string> | null,
+): Promise<boolean> {
+  if (queuedAtStart === null || queuedAtStart.size === 0) return false;
+  const now = await allOps(h);
+  const left = new Set(now.map((op) => op.op_id));
+  if (![...queuedAtStart].some((id) => !left.has(id))) return false;
   const at = Date.now();
-  return (await allOps(h)).some((op) => op.next_attempt_at <= at);
+  return now.some((op) => op.next_attempt_at <= at);
 }

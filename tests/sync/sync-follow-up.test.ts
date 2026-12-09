@@ -12,12 +12,13 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSyncPasses, syncOnce } from "@/lib/sync/client";
-import { allOps } from "@/lib/sync/idb";
+import { allOps, appendOp } from "@/lib/sync/idb";
+import { MAX_OPS_PER_PUSH } from "@/lib/sync/outbox";
 import { enqueue } from "@/lib/sync/outbox";
 import type { OpsResponse, SyncOp } from "@/lib/sync/types";
 import { defaultStore, saveStore } from "@/lib/store";
 import { resetTestAccount } from "@/tests/helpers/account";
-import type { AccountHandle } from "@/lib/device/account";
+import { closeAccount, type AccountHandle } from "@/lib/device/account";
 
 const foodSpies = vi.hoisted(() => ({ loadAccountFoodSnapshot: vi.fn() }));
 vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: foodSpies.loadAccountFoodSnapshot }));
@@ -26,7 +27,7 @@ let h: AccountHandle;
 /** Every push the server double received, as the ops it carried. */
 let pushes: SyncOp[][] = [];
 /** How the server answers one op. Default: applied. */
-let answer: (op: SyncOp) => "applied" | "error" | "gone" = () => "applied";
+let answer: (op: SyncOp) => "applied" | "error" | "gone" | "rejected" = () => "applied";
 /** When set, the first push waits until the test releases it. */
 let hold: Promise<void> | null = null;
 let seq = 0;
@@ -45,9 +46,12 @@ const fetchFn = (async (url: string, init?: RequestInit) => {
   return json({
     results: body.ops.map((o) => {
       const status = answer(o);
-      return status === "error"
-        ? { op_id: o.op_id, status, message: "refused" }
-        : { op_id: o.op_id, status, rev: (o.base_rev ?? 0) + 1, seq: ++seq };
+      if (status === "error") return { op_id: o.op_id, status, message: "refused" };
+      if (status === "rejected") {
+        return { op_id: o.op_id, status, user_id: h.userId, name_norm: String(o.payload.name_norm),
+          current_status: "avoid", current_rev: 1_000 };
+      }
+      return { op_id: o.op_id, status, rev: (o.base_rev ?? 0) + 1, seq: ++seq };
     }) as OpsResponse["results"],
     server_time: "2026-12-08T08:00:01.000Z",
   } satisfies OpsResponse);
@@ -133,6 +137,45 @@ describe("a sync pass that settled an op runs again for the ops still due (E2E-2
     await settle();
     expect(pushes).toHaveLength(2);
     expect(pushes[1].map((o) => o.entity_id)).toEqual(["2026-12-07"]);
+  });
+
+  it("counts a terminal refusal that removes its op as progress (a full push of rejections)", async () => {
+    // A membership `rejected` is terminal: the op leaves the queue, though the answer class is
+    // counted with the conflicts. A full push of them must not strand the op past the cap.
+    answer = () => "rejected";
+    const total = MAX_OPS_PER_PUSH + 1;
+    for (let i = 0; i < total; i += 1) {
+      await appendOp(h, {
+        op_id: crypto.randomUUID(), entity: "food_membership", entity_id: `food-${i}`, kind: "update",
+        base_rev: null, payload: { name_norm: `food ${i}`, status: "eats", rev: 1 },
+        client_ts: "2026-12-08T08:00:00.000Z",
+      }, Date.now());
+    }
+
+    await syncOnce(h, { fetchFn });
+    expect(pushes[0]).toHaveLength(MAX_OPS_PER_PUSH);
+    await vi.waitFor(() => { expect(pushes).toHaveLength(2); });
+    expect(pushes[1]).toHaveLength(1);
+    await settle();
+    expect(pushes).toHaveLength(2);
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("starts no follow-up once the account is leaving", async () => {
+    // closeAccount() stops sync but keeps the handle, so work already running can finish
+    // (lib/device/departure.ts). A follow-up is new work and must not start.
+    let release!: () => void;
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    await enqueue(h, water("2026-12-08", 1, 1));
+    await enqueue(h, water("2026-12-08", 0, 2));
+    const pass = syncOnce(h, { fetchFn });
+    await vi.waitFor(() => { expect(pushes).toHaveLength(1); });
+
+    closeAccount();
+    release();
+    await pass.catch(() => undefined);
+    await settle();
+    expect(pushes).toHaveLength(1);
   });
 
   it("does not run again after a refused request: the outbox backs off", async () => {
