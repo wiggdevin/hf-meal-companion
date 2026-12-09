@@ -83,14 +83,16 @@ describe("hasActiveHardRules: conditions and custom rules (AI-5)", () => {
     expect(checked.content).toContain("matches your rule");
   });
 
-  it("leaves a clean reply alone for a custom-rule account", async () => {
+  // #303 (fail closed, owner-accepted 2026-12-08): with a custom ingredient rule, a whole food with
+  // no complete label is unverified, so the scan holds it and offers Eats instead of passing it.
+  it("holds an unverified food in a reply for a custom-rule account", async () => {
     const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
       checkedAllergens: [] })]);
     const text = "Try rolled oats for breakfast.";
     const checked = await live(baseInput({ text, profile: CILANTRO }),
       { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(checked.replaced).toBeUndefined();
-    expect(checked.content).toBe(text);
+    expect(checked.replaced?.by).toBe("reply_scan");
+    expect(checked.replaced?.held?.every((h) => h.offerEats)).toBe(true);
   });
 
   it("leaves a clean reply alone for a condition-only account", async () => {

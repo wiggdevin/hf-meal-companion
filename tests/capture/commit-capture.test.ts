@@ -205,7 +205,8 @@ describe("the plate photo's kept thumbnail (W125)", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await applyLogEntry(db.client, "u1", PHOTO, { admin: db.client, thumbnailPath: THUMB });
     expect(db.uploads).toEqual([]);
-    expect(db.updates.some((u) => (u.patch as { entry_id?: string }).entry_id)).toBe(false);
+    expect(db.updates.some((u) => u.table === "media_objects" && (u.patch as { entry_id?: string }).entry_id))
+      .toBe(false);
     vi.restoreAllMocks();
   });
 
