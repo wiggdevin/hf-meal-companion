@@ -146,6 +146,13 @@ describe("putProfile: one-line rule names", () => {
     }
   });
 
+  it("answers a stale editor with a conflict, not an error, for a name another tab removed", async () => {
+    const { client: c, writes } = writable({ ...stored, avoid_allergens: ["peanut"] });
+    const result = await putProfile(c, "u1", { baseRev: 1, avoidAllergens: [LEGACY, "peanut"] });
+    expect(result.status).toBe("conflict");
+    expect(writes).toEqual([]);
+  });
+
   it("accepts ordinary names with spaces and hyphens", async () => {
     const { client: c } = writable({ ...stored, avoid_allergens: [], banned_categories: [] });
     await expect(putProfile(c, "u1", { baseRev: 2, avoidAllergens: ["tree-nut"],

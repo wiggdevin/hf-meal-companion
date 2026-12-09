@@ -145,8 +145,6 @@ export async function putProfile(
   | { status: "conflict"; current_rev: number; entity: "constraint_profiles"; value: StoredProfile }
 > {
   const { profile: current, rev, reviewRequired, reviewedAt } = await getProfile(client, userId);
-  assertOneLineNames(req.avoidAllergens, current.avoid_allergens, normalizeAllergens);
-  assertOneLineNames(req.bannedCategories, current.banned_categories, (names) => names);
 
   // Every allergen may be removed now (D1 §6.1): the rules belong to the account, so the server
   // has no list of its own to defend. Normalization still happens here, so the value stored is
@@ -166,6 +164,10 @@ export async function putProfile(
   if (req.baseRev !== rev) {
     return { status: "conflict", current_rev: rev, entity: "constraint_profiles", value: current };
   }
+  // After the conflict return: a stale editor reloads instead of seeing an error about a name
+  // another tab already removed.
+  assertOneLineNames(req.avoidAllergens, current.avoid_allergens, normalizeAllergens);
+  assertOneLineNames(req.bannedCategories, current.banned_categories, (names) => names);
 
   const next = {
     user_id: userId,
