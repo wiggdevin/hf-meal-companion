@@ -39,7 +39,7 @@ const GATED: CoachAction[] = [
   { actionId: "g1", kind: "remove_from_avoid", flagged: [], verdict: "blocked", ...peanut },
   { actionId: "g2", kind: "add_to_eats", flagged: ["Peanuts, roasted"], verdict: "blocked", ...peanut },
   { actionId: "g3", kind: "set_targets", dayType: "both", kcal: 1000, proteinG: 50, flagged: [] },
-  { actionId: "g4", kind: "update_profile", weightKg: 50, flagged: [] },
+  { actionId: "g4", kind: "update_profile", weightKg: 50, trainingWeekdays: [1, 3], flagged: [] },
   { actionId: "g5", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
 ] as CoachAction[];
 
@@ -99,6 +99,14 @@ describe("coach screen: gated actions need a Confirm tap", () => {
       expect(mocks.applyCoachAction).not.toHaveBeenCalled();
       expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     });
+
+  it("an update_profile proposal names the values it would write", async () => {
+    mocks.postTurn.mockResolvedValue(turnWith(GATED[3]));
+    renderShell();
+    await screen.findByRole("button", { name: "Confirm" });
+    expect(screen.getByText("Weight: 50 kg")).toBeTruthy();
+    expect(screen.getByText("Training days: Mon, Wed")).toBeTruthy();
+  });
 
   it("an ungated action still applies without a tap", async () => {
     mocks.postTurn.mockResolvedValue(turnWith({ actionId: "u1", kind: "move_slot", date: "2026-12-08",

@@ -10,6 +10,7 @@ import { actionSpecFor, type CoachAction, type GroundedActionItem } from "@/lib/
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
+import { proposalLines } from "@/lib/coach/actions/confirm";
 
 export { ALREADY_UNDONE_COPY, type CoachActionStatus };
 
@@ -102,7 +103,8 @@ export default function CoachActionCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
-            {asked && <p className="m-0 text-tiny font-normal text-on-charcoal">{actionTitle(action)}</p>}
+            {asked && [actionTitle(action), ...proposalLines(action)].map((line) =>
+              <p key={line} className="m-0 text-tiny font-normal text-on-charcoal">{line}</p>)}
             <ItemLines action={action} server={server} />
           </div>
           <span role="status" className="flex shrink-0 items-center gap-1.5 text-tiny font-normal text-on-charcoal-muted">

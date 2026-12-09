@@ -86,10 +86,11 @@ const BASELINES: Record<string, number> = {
    * 124 in architecture step 4: each kind's copy is its spec's `card` (lib/coach/actions/).
    * 135 in t23 #7/#8: the "Saved. Nutrition not fully checked." line and the "already undone"
    * line and their two props, plus the ALREADY_UNDONE_COPY constant and its import.
-   * 146 in audit 2026-12-08 AI-3: a gated action's proposal state (heading, its own title as the
-   * line under it, "Waiting for you" / "Dismissed", and the Confirm and Dismiss buttons).
+   * 148 in audit 2026-12-08 AI-3: a gated action's proposal state (heading, its own title and the
+   * values it would write as the lines under it, "Waiting for you" / "Dismissed", and the Confirm
+   * and Dismiss buttons).
    */
-  "components/CoachActionCard.tsx": 146,
+  "components/CoachActionCard.tsx": 148,
   /** +11 in W124: the scanned food's star works with no caller wiring (starScanned). */
   "components/ScanConfirmSheet.tsx": 109,
   /** +5 in W125: the details spec in, and the details out to the save. */
