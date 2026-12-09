@@ -86,17 +86,32 @@ describe("starter membership persistence", () => {
   it("blocks the whole write, not just the excluded item, when a fresh rule drops the selection below the floor", async () => {
     bindAccount("11111111-1111-4111-8111-111111111111");
     const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    // Both proteins in `base` are land-animal meat; a fresh "no beef/poultry" rule (e.g. a
-    // just-saved halal/kosher flag) drops the selection to zero proteins — below the two-per-role
-    // floor `starterSelectionValid` enforces. That must fail the whole write up front, not write
-    // the (now unsafe) carb/fat picks while silently skipping both proteins (Sol r1 WARN).
+    // A fresh rule that drops the selection below the two-per-role floor `starterSelectionValid`
+    // enforces must fail the whole write up front, not write the remaining picks while silently
+    // skipping the excluded ones (Sol r1 WARN). "beans" (one of the five keys the app offers)
+    // takes out both proteins picked here and leaves others, so the floor stays two.
+    const beanPicks = { ...base, "chicken-breast-roasted": "neutral", "turkey-breast-roasted": "neutral",
+      "lentils-cooked": "eats", "black-beans-cooked": "eats" } as const;
+    const freshRules = vi.fn(async () => ({
+      profile: { ...rules, banned_categories: ["beans"] }, instances: [],
+    }));
+    const deps = { existing: () => ({}), mark, save: vi.fn(), freshRules };
+    await expect(persistStarterSelection(beanPicks, choices, deps)).rejects.toThrow(
+      "A rule just changed what's safe to eat — go back to Foods and choose again.");
+    expect(mark).not.toHaveBeenCalled();
+    unbindAccount();
+  });
+
+  it("writes no Eats mark when a fresh category key the app cannot judge excludes every starter", async () => {
+    // Audit AI-9 (2026-12-08): a banned key outside the five the app offers leaves every starter
+    // unverified, so nothing is left to fall below a floor; the write keeps only the Avoid mark.
+    bindAccount("11111111-1111-4111-8111-111111111111");
+    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
     const freshRules = vi.fn(async () => ({
       profile: { ...rules, banned_categories: ["poultry", "beef"] }, instances: [],
     }));
-    const deps = { existing: () => ({}), mark, save: vi.fn(), freshRules };
-    await expect(persistStarterSelection(base, choices, deps)).rejects.toThrow(
-      "A rule just changed what's safe to eat — go back to Foods and choose again.");
-    expect(mark).not.toHaveBeenCalled();
+    await persistStarterSelection(base, choices, { existing: () => ({}), mark, save: vi.fn(), freshRules });
+    expect(mark.mock.calls.map(([food]) => food.status)).toEqual(["avoid"]);
     unbindAccount();
   });
 
