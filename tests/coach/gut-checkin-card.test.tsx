@@ -262,4 +262,18 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(await serverRow()).toMatchObject({ id: legacy, state: "iffy", deleted_at: null });
     expect(await allOps(h)).toEqual([]);
   });
+
+  it("first tap revives a deleted legacy-id row for the day in one push", async () => {
+    await asServer(async () => {
+      const { error } = await admin.from("gut_log").insert({
+        id: crypto.randomUUID(), user_id: userId, local_date: date, tz: TZ, state: "good",
+        deleted_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+    });
+    const action = tapCard(/flare/i);
+    expect((await applyCoachAction(action, { tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await pushOutbox(h, { fetchFn: syncFetch })).errored).toBe(0);
+    expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
+  });
 });

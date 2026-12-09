@@ -496,7 +496,11 @@ export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): P
     }
     return accountJson<OpsResponse>(h, res);
   });
-  if (gut) await projectGutDays(h);
+  // A projection, not the push: a failure here is logged and never fails ops already sent.
+  if (gut) await projectGutDays(h).catch((e: unknown) => {
+    if (e instanceof AccountChanged || !isCurrent(h)) throw e;
+    console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
+  });
   return result;
 }
 

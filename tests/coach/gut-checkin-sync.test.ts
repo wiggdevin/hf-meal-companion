@@ -59,9 +59,11 @@ describe("F-031 sync and Undo", () => {
     expect(server.row("gut_log", rowId)?.deleted_at).toBeTruthy();
     await pull(); // normal sync, or a fresh phone that pulls the entire feed
     expect(await allRows(h, "gut_log")).toEqual([]);
-    await log("flare");
+    const revived = await log("flare");
     await drain();
     expect(server.row("gut_log", rowId)).toMatchObject({ state: "flare", deleted_at: null });
+    // Known limit: the revive landed at a revision the token never wrote, so this Undo refuses.
+    await expect(undoLogGut(revived)).rejects.toThrow(/changed since/);
   });
 
   it("projects a pulled gut check-in into another phone's day", async () => {
@@ -190,5 +192,24 @@ describe("F-031 sync and Undo", () => {
     expect(server.row("gut_log", rowId)).toMatchObject({ state: "good" });
     expect(server.row("gut_log", rowId)?.deleted_at ?? null).toBeNull();
     expect(getDay(DAY)?.gut).toBe("good");
+  });
+
+  it("a tap on a phone that has not pulled another phone's Undo revives the row", async () => {
+    await onDevice(b);
+    const t = await log("good");
+    const rowId = await id();
+    await drain();
+    await onDevice(a);
+    await pull();
+    await onDevice(b);
+    await undoLogGut(t);
+    await drain();
+    await onDevice(a); // still holds Good at rev 1; the server holds a tombstone
+    vi.setSystemTime(Date.now() + 120000);
+    await log("iffy");
+    await drain();
+    await pull();
+    expect(server.row("gut_log", rowId)).toMatchObject({ state: "iffy", deleted_at: null });
+    expect(getDay(DAY)?.gut).toBe("iffy");
   });
 });
