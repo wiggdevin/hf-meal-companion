@@ -1,7 +1,6 @@
 /** Resolve the effective server target revision for a day. No numeric fallback exists. */
-import type { DayType, Macros, Settings, TargetRevision, TargetSet } from "./types";
+import type { DayType, Macros, Settings } from "./types";
 import { deriveTargetRevision } from "./profile/derive";
-import { deriveTargets, energyProfileFrom, isProfileComplete } from "./profile/energy";
 import type { TargetEligibility } from "./profile/rate-eligibility";
 import { dayTypeFor } from "./plan";
 import { targetRevisionOn } from "./targets/revision";
@@ -76,27 +75,4 @@ export function applyDerivedProfile(
   // revision is the sole authority; this preview is not a target).
   const { revision: _revision, id: _id, ...candidate } = revision;
   return { ...settings, activeTargetProfile: candidate };
-}
-
-/**
- * The revision's numbers without the user's pins: its own inputs (weight, activity, goal, rate,
- * training days, date) derived again. The revision's resolved numbers already include a pin, so
- * the Settings pin caption ("your plan was …") reads this instead (browser walk 2026-12-08 E2E-5).
- * Null when the profile is incomplete or the revision has no inputs: no caption beats a wrong one.
- */
-export function unpinnedTargets(
-  settings: Settings, revision: Pick<TargetRevision, "inputs"> | null | undefined,
-): TargetSet | null {
-  const inputs = revision?.inputs;
-  if (!inputs) return null;
-  const basis = { ...settings, weightKg: inputs.weightKg, activityLevel: inputs.activity,
-    goal: inputs.goal, goalRateBpWeek: inputs.goalRateBpWeek };
-  if (!isProfileComplete(basis)) return null;
-  try {
-    const { training, rest } = deriveTargets(energyProfileFrom(basis),
-      new Date(`${inputs.effectiveDate}T12:00:00.000Z`), inputs.trainingWeekdays.length);
-    return { training, rest };
-  } catch {
-    return null;
-  }
 }
