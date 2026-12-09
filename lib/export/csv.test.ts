@@ -9,6 +9,22 @@ describe("escapeCell", () => {
     expect(escapeCell("@SUM(A1)")).toBe("'@SUM(A1)");
   });
 
+  // OWASP CSV injection: a leading TAB or CR is a formula lead of its own, and a spreadsheet may
+  // trim leading whitespace before it reads a formula.
+  it("prefixes a leading tab, a leading carriage return and whitespace before a formula", () => {
+    expect(escapeCell("\t=1+1")).toBe("'\t=1+1");
+    expect(escapeCell("\tplain")).toBe("'\tplain");
+    expect(escapeCell("\r=1+1")).toBe("\"'\r=1+1\"");
+    expect(escapeCell(" =1+1")).toBe("' =1+1");
+    expect(escapeCell("  @SUM(A1)")).toBe("'  @SUM(A1)");
+    expect(escapeCell("\n-2+3")).toBe("\"'\n-2+3\"");
+  });
+
+  it("leaves leading whitespace before plain text alone", () => {
+    expect(escapeCell(" rice")).toBe(" rice");
+    expect(escapeCell("rice =1")).toBe("rice =1");
+  });
+
   it("quotes a cell holding a comma, a quote or a newline", () => {
     expect(escapeCell("rice, cooked")).toBe('"rice, cooked"');
     expect(escapeCell('he said "hi"')).toBe('"he said ""hi"""');
