@@ -5,6 +5,7 @@
  * L4-1: a capture that failed after the model answered must not lock the same input out for ten
  * minutes. A repeat of a capture that built its draft gets that same draft back with no second
  * model call, and a repeat while the first is still running pays nothing (review of PR #297).
+ * Once that draft is saved, a repeat gets 409 again and a second save of it adds no entry.
  * L4-2: swapping to an alternative takes that food's own grams for the spoken amount, never the
  * top hit's.
  */
@@ -30,6 +31,7 @@ vi.mock("@/lib/server/catalog", async (original) => {
   } };
 });
 const { proposeDraft } = await import("@/lib/server/capture");
+const { applyLogEntry } = await import("@/lib/server/log");
 
 const N = `cr${randomUUID().slice(0, 6)}`;
 const created: string[] = [];
@@ -99,6 +101,33 @@ describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", 
     const repeat = await outcome(proposeDraft(u.client, admin, u.userId, input, deps)
       .then((draft) => { expect(draft).toEqual(first); }));
     expect(repeat).toBe("draft");
+    expect(runCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("L4-1: once the draft is saved, a repeat gets 409 and a second save of it adds no entry", async () => {
+    const u = await makeUser();
+    const food = await seedCatalogFood(admin, u.userId, { sourceId: `${N}-oat`,
+      description: `${N} oat drink`, per100g: { energy_kcal: 45 } });
+    const runCapture = ledgeredModel(u.userId,
+      [{ label: `${N} oat drink`, grams: 240, qty: 240, unit: "g", confidence: 0.8 }]);
+    const deps = { runCapture: runCapture as never, adviseRoles: async () => new Map() };
+    const input = req(`${N} oat drink ${randomUUID()}`);
+    const draft = await proposeDraft(u.client, admin, u.userId, input, deps);
+    // Each tap of Save sends a fresh entry_id; only the draft_id is the same.
+    const save = () => applyLogEntry(u.client, u.userId, { entry_id: randomUUID(),
+      eaten_at: "2026-12-08T12:00:00.000Z", tz: "UTC", local_date: "2026-12-08", slot: "meal-1",
+      method: "text", draft_id: draft.draftId, items: [{ id: randomUUID(), seq: 0,
+        food_ref_id: food.foodRefId, qty: 240, unit: "g", grams: 240 }] }, { admin });
+    const first = await save();
+    expect(first.status).toBe("ok");
+    expect(await outcome(proposeDraft(u.client, admin, u.userId, input, deps)))
+      .toBe("error 409 duplicate_request");
+    const second = await save();
+    expect(second).toMatchObject({ status: "ok", replayed: true,
+      entry_id: first.status === "ok" ? first.entry_id : "none" });
+    const entries = await admin.from("log_entries").select("id").eq("user_id", u.userId)
+      .is("deleted_at", null);
+    expect(entries.data).toHaveLength(1);
     expect(runCapture).toHaveBeenCalledTimes(1);
   });
 

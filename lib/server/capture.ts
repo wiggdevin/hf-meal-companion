@@ -47,8 +47,8 @@ import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/ca
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 
-/** A capture of this same input is still running (lib/server/capture-claim.ts). `aiCallId` stays on
- *  the wire for older clients; no ai_calls row exists yet, so it is null. */
+/** A capture of this same input is still running, or its draft is already saved
+ *  (lib/server/capture-claim.ts). `aiCallId` stays on the wire for older clients; it is null. */
 export class DuplicateRequest extends HttpError {
   constructor(public aiCallId: string | null = null) {
     super(409, "duplicate_request", "That capture is already open. Check the draft you have.");
@@ -562,7 +562,8 @@ export async function proposeDraft(
   const key: ClaimKey = { userId, purpose, inputHash };
   const claim = await claimCapture(admin, key);
   if (claim.kind === "ready") return claim.draft;
-  if (claim.kind === "running") throw new DuplicateRequest();
+  // Saved already: the client's "If you saved it, it is on Today" (lib/capture/drafts.ts).
+  if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
     const response = await proposeClaimed(client, admin, userId, req, deps,

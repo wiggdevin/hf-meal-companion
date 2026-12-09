@@ -17,6 +17,9 @@
 --   * The server releases its claim (deletes the row it holds, by claim_id) when the capture
 --     fails before a draft exists, and stores the draft by claim_id, so a request whose stale
 --     claim was taken over cannot touch the new holder's row.
+--   * A commit of the draft (POST /api/log/commit) marks the row `saved` with its entry_id and
+--     drops the draft. A repeat of the input then gets 409 again, as before this guard, and a
+--     second commit of the same draft_id returns that entry instead of writing a second one.
 --   * The draft is health data (foods and allergen verdicts): service_role only, as
 --     ai_spend_reservations. RLS forced with no policy, client grants revoked, EXECUTE revoked from
 --     public, anon and authenticated. The user_id key cascades on account delete.
@@ -32,14 +35,18 @@ create table if not exists public.capture_attempts (
   purpose text not null,
   input_hash text not null,
   claim_id uuid not null,
-  state text not null check (state in ('pending', 'ready')),
+  state text not null check (state in ('pending', 'ready', 'saved')),
   draft jsonb,
+  draft_id text,
+  entry_id uuid,
   updated_at timestamptz not null default now(),
   primary key (user_id, purpose, input_hash),
-  check ((state = 'ready') = (draft is not null))
+  check ((state = 'ready') = (draft is not null)),
+  check ((state = 'saved') = (entry_id is not null)),
+  check (state = 'pending' or draft_id is not null)
 );
 comment on table public.capture_attempts is
-  'One capture per input for ten minutes (audit L4-1): the running claim, then the built draft. Written only by lib/server/capture-claim.ts and capture_attempt_claim.';
+  'One capture per input for ten minutes (audit L4-1): the running claim, the built draft, then the entry it was saved as. Written only by lib/server/capture-claim.ts and capture_attempt_claim.';
 create index if not exists capture_attempts_updated_at on public.capture_attempts (updated_at);
 
 alter table public.capture_attempts enable row level security;
@@ -66,6 +73,6 @@ begin
     where a.user_id = p_user_id and a.purpose = p_purpose and a.input_hash = p_input_hash;
 end $$;
 comment on function public.capture_attempt_claim(uuid, text, text, uuid) is
-  'Claims one capture input (audit L4-1): claimed = true, else the pending or ready row that holds it.';
+  'Claims one capture input (audit L4-1): claimed = true, else the pending, ready or saved row that holds it.';
 revoke all on function public.capture_attempt_claim(uuid, text, text, uuid) from public, anon, authenticated;
 grant execute on function public.capture_attempt_claim(uuid, text, text, uuid) to service_role;
