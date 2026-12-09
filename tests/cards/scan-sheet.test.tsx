@@ -23,9 +23,10 @@ vi.mock("@/lib/barcode/client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   scanGtin: (...args: unknown[]) => scanGtin(...args),
 }));
+const resolveOffline = vi.fn();
 vi.mock("@/lib/barcode/scan-cache", () => ({
   rememberScan: vi.fn(async () => {}),
-  resolveOffline: vi.fn(async () => null),
+  resolveOffline: (...args: unknown[]) => resolveOffline(...args),
   addPendingScan: vi.fn(),
 }));
 
@@ -33,16 +34,24 @@ const BarcodeScanSheet = (await import("@/components/BarcodeScanSheet")).default
 const ScanConfirmSheet = (await import("@/components/ScanConfirmSheet")).default;
 
 /** The one worker the sheet constructs, captured so a test can post a reading into it. */
-let worker: { listeners: ((e: { data: unknown }) => void)[]; terminated: boolean };
+let worker: {
+  listeners: ((e: { data: unknown }) => void)[];
+  errorListeners: (() => void)[];
+  posted: unknown[];
+  terminated: boolean;
+};
 
 function FakeWorker(this: unknown) {
   const made = {
     listeners: [] as ((e: { data: unknown }) => void)[],
+    errorListeners: [] as (() => void)[],
+    posted: [] as unknown[],
     terminated: false,
-    addEventListener(_type: string, fn: (e: { data: unknown }) => void) {
-      made.listeners.push(fn);
+    addEventListener(type: string, fn: (e: { data: unknown }) => void) {
+      if (type === "message") made.listeners.push(fn);
+      else if (type === "error") made.errorListeners.push(fn as () => void);
     },
-    postMessage() {},
+    postMessage(message: unknown) { made.posted.push(message); },
     terminate() { made.terminated = true; },
   };
   worker = made;
@@ -79,6 +88,7 @@ beforeEach(() => {
   vi.stubGlobal("Worker", FakeWorker as unknown as typeof Worker);
   camera(async () => fakeStream());
   scanGtin.mockReset().mockResolvedValue({ status: "not_found", gtin14: "05000000000000" });
+  resolveOffline.mockReset().mockResolvedValue(null);
   window.HTMLMediaElement.prototype.play = vi.fn(async () => {});
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -246,5 +256,83 @@ describe("BarcodeScanSheet's lifecycle", () => {
     await waitFor(() => expect(opened).toBe(2));
     expect(screen.getByText(/That is not a barcode we can read/)).toBeTruthy();
     visibility.mockRestore();
+  });
+});
+
+/** Audit 2026-12-08 L3-6 / L3-7: a failure never leaves the sheet stuck on one line. */
+describe("BarcodeScanSheet's error paths", () => {
+  const SCANNER_ERROR = "The scanner isn't reading right now. Search for the food instead.";
+
+  it("says offline when the lookup is unreachable and the phone's cache cannot be read", async () => {
+    scanGtin.mockRejectedValue(new ScanUnavailable("05000000000000"));
+    resolveOffline.mockRejectedValue(new Error("IndexedDB unavailable"));
+    sheet();
+    await screen.findByText("Point the camera at the barcode.");
+    await readTwice();
+    await screen.findByText(
+      "No connection, and this one is not on the phone yet. It will retry when you are back.");
+  });
+
+  it("leaves resolving for the manual fallback when the lookup throws, and reads again", async () => {
+    scanGtin.mockRejectedValue(new Error("unexpected"));
+    sheet();
+    await screen.findByText("Point the camera at the barcode.");
+    await readTwice();
+    await screen.findByText(SCANNER_ERROR);
+    await readTwice("05000000000001");
+    await waitFor(() => expect(scanGtin).toHaveBeenCalledTimes(2));
+  });
+
+  it("leaves resolving for the manual fallback when no account is bound", async () => {
+    sheet();
+    await screen.findByText("Point the camera at the barcode.");
+    unbindAccount();
+    await readTwice();
+    await screen.findByText(SCANNER_ERROR);
+    expect(scanGtin).not.toHaveBeenCalled();
+  });
+
+  it("falls back to manual search when the decoder worker fails to load", async () => {
+    sheet();
+    await screen.findByText("Point the camera at the barcode.");
+    expect(worker.errorListeners).toHaveLength(1);
+    await act(async () => { for (const listener of worker.errorListeners) listener(); });
+    await screen.findByText(SCANNER_ERROR);
+  });
+
+  it("posts no new frame while the decoder has not answered the last one", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const media = window.HTMLMediaElement.prototype;
+    const video = window.HTMLVideoElement.prototype;
+    const restore = [
+      vi.spyOn(media, "readyState", "get").mockReturnValue(4),
+      vi.spyOn(video, "videoWidth", "get").mockReturnValue(1280),
+      vi.spyOn(video, "videoHeight", "get").mockReturnValue(720),
+      vi.spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+        { drawImage: () => {}, getImageData: () => ({}) } as never),
+    ];
+    let now = 0;
+    const tick = async (): Promise<void> => {
+      now += 200;
+      await act(async () => { frames.shift()?.(now); });
+    };
+    try {
+      sheet();
+      await screen.findByText("Point the camera at the barcode.");
+      await tick();
+      expect(worker.posted).toHaveLength(1);
+      await tick();
+      await tick();
+      expect(worker.posted).toHaveLength(1);
+      await act(async () => {
+        for (const listener of worker.listeners) listener({ data: { id: 1, results: [] } });
+      });
+      await tick();
+      expect(worker.posted).toHaveLength(2);
+    } finally {
+      restore.forEach((spy) => spy.mockRestore());
+    }
   });
 });
