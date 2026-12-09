@@ -22,7 +22,7 @@
  * the save failed. The backfill catches that error, leaves the food uncached, and retries later.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
+import { accountPerUnit, omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import {
@@ -750,6 +750,9 @@ async function userFoodRowFor(
     .upsert({
       id, user_id: owner, name: food.name, kind: "custom",
       per_100g: per100gFor(food), allergen_tags: [],
+      // No unit weight (E2E-1): the unit and its per-unit numbers, so the row is not "1 g · 0 kcal".
+      ...(accountUnitGrams(food) === null
+        ? { unit: food.unit, per_unit: accountPerUnit(food) ?? null } : {}),
     }, { onConflict: "id" })
     .select("id, catalog_food_id, rev")
     .maybeSingle());

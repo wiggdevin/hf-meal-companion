@@ -9,6 +9,7 @@
 import { AccountChanged } from "@/lib/device/account";
 import { loggedFoodFor, mineAsDb, type DbFood, type DbPortion } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
+import { syncFoodPref } from "@/lib/foods/prefs-client";
 import { committedEntry, outcomeFor } from "@/lib/log-commit-client";
 import {
   commitPickedFoods, localOnlyCard, sheetPreview, type LogPick, type NotSent,
@@ -78,6 +79,15 @@ export type LabelLog =
  * keeps nothing, since the server said no. Nothing is ever both committed and added locally.
  */
 export async function logLabelFood(food: Food, slot: SlotId, at = new Date()): Promise<LabelLog> {
+  const logged = await commitLabelServing(food, slot, at);
+  // The typed food's pref goes to the server now rather than at the next backfill run, and only
+  // AFTER the commit adopted the food's row: run alongside it, each minted its own `user_foods`
+  // row (and so its own ref and "eats" pref) for one save (E2E-6). Now it finds and reuses it.
+  if (logged.kind !== "stopped") void syncFoodPref(food);
+  return logged;
+}
+
+async function commitLabelServing(food: Food, slot: SlotId, at: Date): Promise<LabelLog> {
   const card = labelCard(food, at);
   try {
     const sent = await commitPickedFoods({ picks: [{ source: "account", food, card }], slot, at });

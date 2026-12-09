@@ -6,7 +6,7 @@ import { browserClient } from "@/lib/supabase/client";
 export type OwnedFoodRef = { id: string; user_food_id: string };
 export type AccountFoodSnapshot = {
   foods: { id: string; name: string; per_100g: Record<string, unknown> | null;
-    catalog_food_id: number | null; deleted_at: string | null; note: string | null;
+    unit?: string | null; per_unit?: Record<string, unknown> | null; catalog_food_id: number | null; deleted_at: string | null; note: string | null;
     updated_at: string }[];
   prefs: { food_ref_id: string; status: string; role: string | null;
     no_cook: boolean | null; note: string | null; updated_at: string }[];
@@ -55,7 +55,7 @@ export async function loadAccountFoodSnapshot(
   const [foodRows, prefRows] = await Promise.all([
     allSnapshotPages<RawFoodRow, "id">(account, "id", (userId, after) => {
       let query = supabase.from("user_foods")
-        .select("id,user_id,name,brand,ingredients_text,allergen_tags,kind,rev,per_100g,catalog_food_id,deleted_at,note,created_at")
+        .select("id,user_id,name,brand,ingredients_text,allergen_tags,kind,rev,per_100g,unit,per_unit,catalog_food_id,deleted_at,note,created_at")
         .eq("user_id", userId).order("id", { ascending: true });
       if (after !== null) query = query.gt("id", after);
       return query.limit(SNAPSHOT_PAGE_SIZE);

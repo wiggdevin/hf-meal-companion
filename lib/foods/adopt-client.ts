@@ -124,11 +124,14 @@ export async function adoptedSnapshot(
 /** What an adopted `user_foods` row holds: its deterministic id, its name and its numbers. */
 export type AdoptableFood = {
   id: string; name: string; per100g: Partial<Record<NutrientCode, number>>;
+  /** An account food with no unit weight (E2E-1): its own unit and its numbers per one unit. */
+  unit?: string; perUnit?: Partial<Record<NutrientCode, number>>;
 };
 
 /** The `user_foods` row both write paths carry: the direct upsert and the op-log payload. */
 function userFoodRow(userId: string, food: AdoptableFood): Record<string, unknown> {
-  return { id: food.id, user_id: userId, kind: "custom", name: food.name, per_100g: food.per100g };
+  return { id: food.id, user_id: userId, kind: "custom", name: food.name, per_100g: food.per100g,
+    ...(food.unit === undefined ? {} : { unit: food.unit, per_unit: food.perUnit ?? null }) };
 }
 
 /**

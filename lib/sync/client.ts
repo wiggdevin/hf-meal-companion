@@ -13,7 +13,7 @@ import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
   setLastError, setLastSyncAt, type OutboxOp,
 } from "./idb";
-import { foodsFromSyncRows, loadStore, saveStoreFor } from "../store";
+import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { loadAccountFoodSnapshot } from "./food-refs";
 import { applyPulledPlanDay, applyReplayedPlanDay } from "./plan-days";
@@ -236,7 +236,9 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   const snapshot = await loadAccountFoodSnapshot(h);
   const pending = await allOps(h);
   const store = loadStore();
-  const foods = foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs);
+  // A row with no nutrition never replaces a local food that has some (E2E-1).
+  const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
+    store.foods);
   const membership = new Map<string, { status: "eats" | "avoid" | null;
     note: string | null; rev: number }>();
   for (const op of pending) {

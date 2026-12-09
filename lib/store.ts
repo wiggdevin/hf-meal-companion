@@ -19,7 +19,10 @@ import {
 import { writerFenceOk } from "./device/writer-lock";
 import { noteDietFlagsChanged, noteFoodStatuses } from "./foods/rules-epoch";
 import { scheduleSignature } from "./plan-schedule";
-import { MACRO_NUTRIENT_CODES, type Food, type FoodRole, type FoodStatus, type MacroKey } from "./foods";
+import {
+  MACRO_NUTRIENT_CODES, UNIT_LABELS, type Food, type FoodRole, type FoodStatus, type FoodUnit, type MacroKey,
+} from "./foods";
+import { normalizeFoodName } from "./foods/normalize";
 import { starterForName } from "./foods/starter";
 import { inferFoodRole } from "./foods/role";
 import { accountFoodKcalPer100g } from "./catalog/account-food-nutrients";
@@ -327,6 +330,9 @@ type SyncedFoodRow = {
   id?: unknown;
   name?: unknown;
   per_100g?: unknown;
+  /** E2E-1: set only for a food with no unit weight — its own unit and its numbers per unit. */
+  unit?: unknown;
+  per_unit?: unknown;
   catalog_food_id?: unknown;
   deleted_at?: unknown;
   note?: unknown;
@@ -378,12 +384,35 @@ function unmeasuredOf(row: Record<string, unknown>): Pick<Food, "unmeasured"> {
  * is read as macro energy too. Remove this heuristic once W005's production backfill has run.
  */
 function measuredKcalPerGram(row: Record<string, unknown>): number | undefined {
-  const per100 = accountFoodKcalPer100g(row);
-  if (per100 === null) return undefined;
+  const per100 = measuredKcal(row);
+  return per100 === undefined ? undefined : per100 / 100;
+}
+
+/** The map's measured energy, in the map's own basis (per 100 g, or per unit for `per_unit`). */
+function measuredKcal(row: Record<string, unknown>): number | undefined {
+  const kcal = accountFoodKcalPer100g(row);
+  if (kcal === null) return undefined;
   const macros = { protein: finiteNutrient(row, "protein"), carbs: finiteNutrient(row, "carbohydrate"),
     fat: finiteNutrient(row, "fat_total") };
-  if (per100 === 0 && macroKcal(macros) > 0) return undefined;
-  return per100 / 100;
+  if (kcal === 0 && macroKcal(macros) > 0) return undefined;
+  return kcal;
+}
+
+/**
+ * E2E-1: the numbers per ONE of the food's own units, for a row whose food has no unit weight
+ * (`user_foods.unit` + `per_unit`, migration 20270110120000). Null when the row has none.
+ */
+function perUnitNutrition(row: SyncedFoodRow): { unit: FoodUnit; values: Record<string, unknown> } | null {
+  if (typeof row.unit !== "string" || !Object.hasOwn(UNIT_LABELS, row.unit)) return null;
+  const values = row.per_unit;
+  if (typeof values !== "object" || values === null || Array.isArray(values)) return null;
+  const map = values as Record<string, unknown>;
+  return NUTRITION_KEYS.some((key) => hasNutrient(map, key)) ? { unit: row.unit as FoodUnit, values: map } : null;
+}
+
+/** One measured per-unit amount, or 0 when the map never measured it. */
+function unitAmount(values: Record<string, unknown>, key: string): number {
+  return hasNutrient(values, key) ? Number(values[key]) : 0;
 }
 
 /**
@@ -417,28 +446,40 @@ export function foodsFromSyncRows(
     const nutrients = typeof row.per_100g === "object" && row.per_100g !== null
       ? row.per_100g as Record<string, unknown>
       : {};
+    // A row with no per-100 g numbers may hold them per unit instead (E2E-1).
+    const own = starter || NUTRITION_KEYS.some((key) => hasNutrient(nutrients, key))
+      ? null : perUnitNutrition(row);
+    const ownPerUnit = own ? { protein: unitAmount(own.values, "protein"),
+      carbs: unitAmount(own.values, "carbohydrate"), fat: unitAmount(own.values, "fat_total") } : null;
     // A stored role wins; with none, the curated starter's, then the name and calorie rule
     // (lib/foods/role.ts) — never a blanket "carb", which put "Soup, beef" under Carbs.
     const role: FoodRole = pref?.role === "protein" || pref?.role === "carb" || pref?.role === "fat"
-      ? pref.role as FoodRole : starter?.role ?? inferFoodRole(row.name, {
+      ? pref.role as FoodRole : starter?.role ?? inferFoodRole(row.name, ownPerUnit ?? {
         protein: finiteNutrient(nutrients, "protein"), carbs: finiteNutrient(nutrients, "carbohydrate"),
         fat: finiteNutrient(nutrients, "fat_total") });
     const kcalPerGram = measuredKcalPerGram(nutrients);
+    const ownKcal = own ? measuredKcal(own.values) : undefined;
     foods[row.id] = {
       id: row.id,
       name: row.name,
       role,
-      unit: starter?.unit ?? "g",
-      perUnit: {
-        protein: finiteNutrient(nutrients, "protein") * (starter?.grams ?? 1),
-        carbs: finiteNutrient(nutrients, "carbohydrate") * (starter?.grams ?? 1),
-        fat: finiteNutrient(nutrients, "fat_total") * (starter?.grams ?? 1),
-      },
-      ...(kcalPerGram === undefined ? {} : { kcalPerUnit: kcalPerGram * (starter?.grams ?? 1) }),
-      // Water and diet soda store real zeros; a row with no macro and no energy (reported or
-      // calculated) says nothing. A row that measured some macros keeps the rest unmeasured.
-      ...(NUTRITION_KEYS.some((key) => hasNutrient(nutrients, key))
-        ? unmeasuredOf(nutrients) : { nutritionUnknown: true }),
+      ...(own && ownPerUnit ? {
+        unit: own.unit, perUnit: ownPerUnit,
+        ...(ownKcal === undefined ? {} : { kcalPerUnit: ownKcal }),
+        ...unmeasuredOf(own.values),
+      } : {
+        unit: starter?.unit ?? "g",
+        perUnit: {
+          protein: finiteNutrient(nutrients, "protein") * (starter?.grams ?? 1),
+          carbs: finiteNutrient(nutrients, "carbohydrate") * (starter?.grams ?? 1),
+          fat: finiteNutrient(nutrients, "fat_total") * (starter?.grams ?? 1),
+        },
+        ...(kcalPerGram === undefined ? {} : { kcalPerUnit: kcalPerGram * (starter?.grams ?? 1) }),
+        // Water and diet soda store real zeros; a row with no macro and no energy (reported or
+        // calculated) says nothing. A row that measured some macros keeps the rest unmeasured.
+        ...(NUTRITION_KEYS.some((key) => hasNutrient(nutrients, key))
+          ? unmeasuredOf(nutrients) : { nutritionUnknown: true }),
+      }),
       status,
       noCook: pref?.no_cook === true,
       ...(typeof pref?.note === "string" && pref.note ? { note: pref.note }
@@ -456,6 +497,32 @@ export function foodsFromSyncRows(
     };
   }
   return foods;
+}
+
+/**
+ * E2E-1: a server row that records no nutrition never replaces a local food that has some. The
+ * local food is matched by id (a later pass), else by name (the first pass after a save, while the
+ * local food still has its client id); the server food keeps its own id, status and note and takes
+ * the local food's unit and numbers. Every other server food is returned as it came.
+ */
+export function keepKnownNutrition(
+  server: Record<string, Food>, local: Record<string, Food>,
+): Record<string, Food> {
+  const known = Object.values(local).filter((food) => !food.nutritionUnknown);
+  const out: Record<string, Food> = { ...server };
+  for (const [id, food] of Object.entries(server)) {
+    if (!food.nutritionUnknown) continue;
+    const name = normalizeFoodName(food.name);
+    const mine = local[id] && !local[id].nutritionUnknown ? local[id]
+      : known.find((item) => normalizeFoodName(item.name) === name);
+    if (!mine) continue;
+    const { nutritionUnknown: _unknown, kcalPerUnit: _kcal, unmeasured: _unmeasured, ...rest } = food;
+    void _unknown; void _kcal; void _unmeasured;
+    out[id] = { ...rest, unit: mine.unit, perUnit: mine.perUnit,
+      ...(mine.kcalPerUnit === undefined ? {} : { kcalPerUnit: mine.kcalPerUnit }),
+      ...(mine.unmeasured ? { unmeasured: mine.unmeasured } : {}) };
+  }
+  return out;
 }
 
 export function replaceFoodsFromSync(

@@ -36,7 +36,7 @@ import {
 } from "@/lib/device/account";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
 import { dbFood } from "@/lib/food-db";
-import { foodKcalPerUnit, omitUnmeasured, type Food } from "@/lib/foods";
+import { accountPerUnit as sharedAccountPerUnit, foodKcalPerUnit, omitUnmeasured, type Food } from "@/lib/foods";
 import {
   adoptUserFood, bundledFoodUserId, numbersKey, per100gFromBundled, type AdoptableFood,
 } from "@/lib/foods/adopt-client";
@@ -240,16 +240,9 @@ function plannedSnapshot(plan: {
   });
 }
 
-/**
- * An account food's own numbers for ONE of its units, when it has any (t17 gap 1): the facts the
- * user entered, needed exactly when the unit weight is unknown and per-100 g cannot be had.
- */
+/** An account food's own numbers for ONE of its units (lib/foods.ts, shared with the row writer). */
 export function accountPerUnit(food: Food): Per100g | undefined {
-  if (food.nutritionUnknown) return undefined;
-  const { protein, carbs, fat } = food.perUnit;
-  if (![protein, carbs, fat].every((n) => Number.isFinite(n) && n >= 0)) return undefined;
-  return omitUnmeasured(food, { energy_kcal: round4(foodKcalPerUnit(food)), protein: round4(protein),
-    carbohydrate: round4(carbs), fat_total: round4(fat) });
+  return sharedAccountPerUnit(food) as Per100g | undefined;
 }
 
 /**
@@ -416,7 +409,10 @@ async function resolvePick(
       ? `log-food:${h.userId}:${pick.food.id}:${pick.food.unit}:${basis.unitGrams}:${
         numbersKey(basis.per100g)}`
       : `log-food-unit:${h.userId}:${pick.food.id}:${pick.food.unit}`),
-    name: pick.food.name, per100g: plan.per100g };
+    name: pick.food.name, per100g: plan.per100g,
+    // No unit weight: the row keeps the unit and its per-unit numbers (E2E-1), or the next sync
+    // pass would rebuild the food from an empty per_100g as "1 g · 0 kcal".
+    ...(basis ? {} : { unit: pick.food.unit, ...(plan.perUnit ? { perUnit: plan.perUnit } : {}) }) };
     foodId = pick.food.id;
   }
   const line = { food, card: pick.card, itemId, grams: plan.grams, qty: pick.card.qty,
