@@ -21,6 +21,7 @@ vi.mock("@/lib/estimator-client", async (importOriginal) => ({
 }));
 
 const { default: ProposalCard, deltaSentence } = await import("@/components/ProposalCard");
+const { ProposalRefusedError } = await import("@/lib/estimator-client");
 
 const proposed = (over: Partial<ProposedTargets> = {}): ProposedTargets => ({
   kcalTrain: 2250, kcalRest: 1800, proteinG: 135, fatG: 85, carbG: 210,
@@ -86,15 +87,49 @@ describe("ProposalCard's states", () => {
     async () => {
       const vibrate = vi.fn(() => true);
       Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-      decideProposalOnline.mockRejectedValue(new Error("decide failed: 409"));
+      decideProposalOnline.mockRejectedValue(new Error("decide failed: 500"));
       card();
       fireEvent.click(screen.getByRole("button", { name: "Use these" }));
       expect((await screen.findByRole("alert")).textContent)
-        .toContain("This proposal changed — reload to see the latest.");
+        .toContain("Couldn't save. Try again.");
       expect((screen.getByRole("button", { name: "Use these" }) as HTMLButtonElement).disabled)
         .toBe(false);
       expect(vibrate).not.toHaveBeenCalled();
     });
+
+  // Audit 2026-12-08 L5-1/L5-2: a proposal a newer revision replaced cannot be approved; the card
+  // says so and goes away instead of offering the same stale numbers again.
+  it("says a stale proposal changed and drops the card", async () => {
+    vi.useFakeTimers();
+    const onDecided = vi.fn();
+    const sentence = "Your targets changed after this suggestion was made. A new one will follow.";
+    decideProposalOnline.mockRejectedValue(new ProposalRefusedError(409, "stale_proposal", sentence));
+    card({ onDecided });
+    fireEvent.click(screen.getByRole("button", { name: "Use these" }));
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain(sentence);
+    expect((screen.getByRole("button", { name: "Use these" }) as HTMLButtonElement).disabled)
+      .toBe(true);
+    expect(onDecided).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(COMMIT_FEEDBACK_MS); });
+    expect(onDecided).toHaveBeenCalledWith("reject");
+  });
+
+  // Sol review of PR #296: a 409 rate_not_eligible leaves the proposal pending, so the card stays.
+  it("keeps the card when the approval is refused but the proposal stays pending", async () => {
+    vi.useFakeTimers();
+    const onDecided = vi.fn();
+    const sentence = "Your health answers changed. A new suggestion will follow at maintenance.";
+    decideProposalOnline.mockRejectedValue(new ProposalRefusedError(409, "rate_not_eligible", sentence));
+    card({ onDecided });
+    fireEvent.click(screen.getByRole("button", { name: "Use these" }));
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain(sentence);
+    expect((screen.getByRole("button", { name: "Use these" }) as HTMLButtonElement).disabled)
+      .toBe(false);
+    await act(async () => { vi.advanceTimersByTime(COMMIT_FEEDBACK_MS); });
+    expect(onDecided).not.toHaveBeenCalled();
+  });
 
   it("confirms an accepted proposal only after the decision reaches the server", async () => {
     vi.useFakeTimers();

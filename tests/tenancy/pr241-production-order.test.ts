@@ -194,10 +194,16 @@ describe.skipIf(!(HAS_DB && HAS_BRANCH))("PR #241 applied in production order, a
       `insert into expenditure_estimates (id, user_id, local_date, status, tdee_kcal, confidence, `
         + `engine_version, weight_trend_kg) select estimate, '${owner}', '2041-03-04', `
         + `'estimating', 2250, 1, 'exp-1.0.0', 80.4 from prod_order_ids;`,
+      // The job proposes only on a revision in force, and records it (20270110100000).
+      `insert into target_profiles (user_id, effective_from, kcal_train, kcal_rest, authored_by, mode, `
+        + `protein_g, fat_g, carb_g, protein_g_min) values ('${owner}', '2026-09-01', 2200, 1750, 'user', `
+        + `'grams', 135, 85, 200, 135);`,
       `insert into target_proposals (id, user_id, week_start, status, proposed, `
-        + `based_on_estimate_id) select proposal, '${owner}', '2041-03-04', 'pending', `
-        + `'{"kcalTrain":2250,"kcalRest":1800,"proteinG":135,"fatG":85,"carbG":236}'::jsonb, `
-        + `estimate from prod_order_ids;`,
+        + `based_on_estimate_id, base_target_profile_id) select proposal, '${owner}', '2041-03-04', `
+        + `'pending', '{"kcalTrain":2250,"kcalRest":1800,"proteinG":135,"fatG":85,"carbG":236}'::jsonb, `
+        + `estimate, (select t.id from target_profiles t where t.user_id = '${owner}' `
+        + `and t.effective_from <= public._account_local_date('${owner}') `
+        + `order by t.effective_from desc, t.rev desc limit 1) from prod_order_ids;`,
       tag("approval", `select r->>'status' || '/' || coalesce(r->'profile'->>'input_weight_source', `
         + `'none') from (select approve_target_proposal('${owner}', proposal) as r `
         + `from prod_order_ids) x`),

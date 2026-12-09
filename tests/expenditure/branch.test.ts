@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { adminClient, createTestUsers, HAS_BRANCH, resetUser } from "@/tests/helpers/supabase";
 import { ensureJobRuns } from "./job-runs-fixture";
+import { proposalBase, seedRevision } from "@/tests/helpers/proposal-base";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 
@@ -82,9 +83,12 @@ run("the weekly job on a real branch", () => {
 
     const proposed = { kcalTrain: 2250, kcalRest: 1800, proteinG: 135, fatG: 85, carbG: 210,
       deltaKcalTrain: 50, deltaKcalRest: 50, raisedToFloor: false };
+    // The job proposes only on a revision in force, and records it (migration 20270110100000).
+    await seedRevision(admin, userId);
     const { data: proposalId, error: proposalError } = await admin.rpc("write_target_proposal", {
       p_user_id: userId, p_week_start: "2026-12-07",
       p_based_on_estimate_id: estimateId, p_proposed: proposed,
+      p_base_target_profile_id: await proposalBase(admin, userId),
     });
     expect(proposalError).toBeNull();
     const { data: proposal } = await admin.from("target_proposals")

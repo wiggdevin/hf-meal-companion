@@ -115,9 +115,22 @@ describe("decideProposalOnline refusals", () => {
       .rejects.toMatchObject({ name: "ProposalRefusedError", code: "profile_required" });
     await expect(decideProposalOnline("pr1", "approve",
       answer(409, { error: "conflict", message: "This proposal was already decided." })))
+      .rejects.toMatchObject({ name: "ProposalRefusedError", code: "conflict" });
+    await expect(decideProposalOnline("pr1", "approve", answer(409, { error: "rate_not_eligible",
+      message: "Your health answers changed. A new suggestion will follow at maintenance." })))
+      .rejects.toMatchObject({ name: "ProposalRefusedError", code: "rate_not_eligible" });
+    await expect(decideProposalOnline("pr1", "approve", answer(409, { error: "other" })))
       .rejects.toThrow("decide failed: 409");
     await expect(decideProposalOnline("pr1", "approve", answer(500, { error: "internal" })))
       .rejects.toThrow("decide failed: 500");
+  });
+
+  it("keeps the stale-proposal sentence (audit 2026-12-08 L5-1/L5-2)", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    const sentence = "Your targets changed after this suggestion was made. A new one will follow.";
+    await expect(decideProposalOnline("pr1", "approve",
+      answer(409, { error: "stale_proposal", message: sentence })))
+      .rejects.toMatchObject({ name: "ProposalRefusedError", code: "stale_proposal", message: sentence });
   });
 });
 

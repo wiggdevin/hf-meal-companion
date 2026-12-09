@@ -79,9 +79,12 @@ async function writeProposal(
   // inserts the new one in one transaction — no more separate insert-then-update. `on conflict
   // (user_id, week_start) do nothing` keeps the same-week idempotency the spec's acceptance
   // criterion 5 measures: a retry for a week that already has a row returns null, not an error.
+  // The base revision (20270110100000): approval refuses the proposal once another revision is in
+  // force, and the RPC rejects it at once if one landed while this proposal was being built.
   const { data, error } = await admin.rpc("write_target_proposal", {
     p_user_id: userId, p_week_start: weekStart,
     p_based_on_estimate_id: est?.id ?? null, p_proposed: built.proposed,
+    p_base_target_profile_id: active.id,
   });
   if (error) throw error;
   return data ? "proposed" : "none";

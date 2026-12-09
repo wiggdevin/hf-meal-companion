@@ -9,6 +9,7 @@ import { deriveTargetRevision } from "@/lib/profile/derive";
 import { macroMinimumKcal, proteinBasisKg } from "@/lib/profile/rate-goal";
 import { TargetBelowFloorError } from "@/lib/server/target-write-errors";
 import type { Settings } from "@/lib/types";
+import { proposalBase, seedRevision } from "@/tests/helpers/proposal-base";
 
 const run = HAS_BRANCH ? describe : describe.skip;
 
@@ -525,6 +526,7 @@ run("approve_target_proposal through the checked writer (database)", () => {
   async function proposal(proposed: Record<string, unknown>): Promise<string> {
     const made = await admin.from("target_proposals").insert({
       user_id: userId, status: "pending", week_start: "2026-09-28", proposed,
+      base_target_profile_id: await proposalBase(admin, userId),
     } as never).select("id").single();
     expect(made.error).toBeNull();
     return (made.data as { id: string }).id;
@@ -552,6 +554,7 @@ run("approve_target_proposal through the checked writer (database)", () => {
   });
 
   it("approves a proposal at the minima, stamped with the computed floors", async () => {
+    await seedRevision(admin, userId);
     const id = await proposal({ kcalTrain: 1430, kcalRest: 1430, proteinG: 145, fatG: 50, carbG: 100 });
     const out = await admin.rpc("approve_target_proposal", { p_user_id: userId, p_proposal_id: id });
     expect(out.error).toBeNull();
@@ -560,6 +563,7 @@ run("approve_target_proposal through the checked writer (database)", () => {
   });
 
   it("refuses a proposal below the floor and leaves it pending", async () => {
+    await seedRevision(admin, userId);
     const id = await proposal({ kcalTrain: 1340, kcalRest: 1340, proteinG: 145, fatG: 50, carbG: 78 });
     const out = await admin.rpc("approve_target_proposal", { p_user_id: userId, p_proposal_id: id });
     expect(out.error?.code).toBe("SF001");
@@ -567,6 +571,6 @@ run("approve_target_proposal through the checked writer (database)", () => {
     expect(data?.status).toBe("pending");
     const { count } = await client.from("target_profiles")
       .select("id", { count: "exact", head: true }).eq("user_id", userId);
-    expect(count).toBe(0);
+    expect(count).toBe(1);
   });
 });
