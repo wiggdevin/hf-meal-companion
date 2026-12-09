@@ -48,8 +48,11 @@ export const setTargets: ActionSpec<Types> = {
   card: {
     title: (action) => {
       const day = action.dayType === "both" ? "Both days" : `${displayName(action.dayType)} day`;
-      const values = [action.kcal == null ? null : `${action.kcal.toLocaleString()} kcal`,
-        action.proteinG == null ? null : `${action.proteinG} g protein`]
+      // null clears the pin: the target goes back to the automatic one, and the card says so.
+      const pin = (value: number | null | undefined, shown: (n: number) => string, what: string) =>
+        value === undefined ? null : value === null ? `${what} back to automatic` : shown(value);
+      const values = [pin(action.kcal, (n) => `${n.toLocaleString()} kcal`, "kcal"),
+        pin(action.proteinG, (n) => `${n} g protein`, "protein")]
         .filter((value): value is string => value !== null);
       return `${day} ${values.join(" · ")}`;
     },

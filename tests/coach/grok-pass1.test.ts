@@ -174,6 +174,7 @@ describe("HIGH 1 — an avoid mark writes the ref the server grounded", () => {
   it("carries the grounded foodRefId on the undo token, never a name", async () => {
     vi.resetModules();
     const { applyAvoidMark } = await import("@/lib/coach/apply-prefs");
-    expect(applyAvoidMark.length).toBe(1);
+    // The grounded action and the apply context (F-119 Confirm); never a name.
+    expect(applyAvoidMark.length).toBe(2);
   });
 });
