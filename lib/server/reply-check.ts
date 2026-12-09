@@ -130,7 +130,7 @@ export function hasActiveHardRules(profile: ConstraintProfile): boolean {
 function toEvidenceEntry(hit: FoodHit): Entry {
   return {
     foodRefId: hit.foodRefId, allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit),
-    category: hit.category ?? null, onEatsList: hit.prefStatus === "eats",
+    category: hit.category ?? null, rowRead: hit.rowRead, onEatsList: hit.prefStatus === "eats",
     onAvoidList: hit.prefStatus === "avoid", catalogFoodRevisionId: hit.catalogFoodRevisionId ?? null,
   };
 }

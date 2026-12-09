@@ -20,6 +20,8 @@ export type PolicyItem = {
   allergenTags: string[] | null;
   /** The revision's `policy_categories`, not the provider's own category text. */
   category: string[] | null;
+  /** The catalog row was read, so a `null` category is undetermined, not unread. */
+  rowRead?: true;
   onEatsList: boolean; onAvoidList: boolean;
   /** Phase 13 §5: stored per-allergen evidence, the user's product checks, the ingredient text. */
   allergenEvidence?: Readonly<Record<string, StoredAllergenEvidence>>;
@@ -100,9 +102,10 @@ function itemEvidence(
   item: PolicyItem, profile: ConstraintProfile, withProfileRules: boolean,
 ): PolicyEvidence {
   return {
-    ...(withProfileRules ? { profileRules: profile.profileRules } : {}),
+    // An explicit `undefined` opts out; evaluatePolicy applies the profile's rules when the key is absent.
+    profileRules: withProfileRules ? profile.profileRules : undefined,
     foodRefId: item.foodRefId, allergenTags: item.allergenTags,
-    category: item.category, onEatsList: item.onEatsList, onAvoidList: item.onAvoidList,
+    category: item.category, rowRead: item.rowRead, onEatsList: item.onEatsList, onAvoidList: item.onAvoidList,
     allergenEvidence: item.allergenEvidence, checkedAllergens: item.checkedAllergens,
     ingredientsText: item.ingredientsText ?? null,
     ingredientsTextIsLabel: item.ingredientsTextIsLabel,

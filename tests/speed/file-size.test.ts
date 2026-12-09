@@ -116,21 +116,6 @@ const BASELINES: Record<string, number> = {
    *  +3: each row names its spend reservation, so a sweep can reconcile an unsettled hold. */
   "lib/ai/call-ledger.ts": 64,
   /**
-   * 2026-10-02, owner decision (plain whole foods clear for allergens they cannot contain): this
-   * file was 424 on main, already past the 400 aim, before escalation-by-name and the whole-food
-   * clearance call added foodName/brand threading. The whole-food class table itself moved to its
-   * own module (lib/policy/whole-foods.ts) to keep this file's own growth to the call site; the
-   * next lane to touch it should split the evidence-level derivation out to bring it under 400.
-   * +6 (2026-10-02 DeepSeek audit, finding #2): `packaged` threaded alongside `brand` so a
-   * scanned barcode/label can never read as a generic unbranded whole food.
-   */
-  /** +2 (2026-10-02, live warm): name and brand reach deriveEvidence, so a plain whole food's
-    *  class bounds what Jev may list (jasmine rice had been stored as gluten "listed"). +2
-   *  (W022): the "sesame butter" exclusion and the import of the name scan, which lives in its
-   *  own module (lib/policy/allergen-name.ts). */
-  /** +6 (W014, audit 2026-10-10 A026): an OFF `en:crustaceans` class tag is crustacean evidence. */
-  "lib/policy/allergens.ts": 473,
-  /**
    * 2026-10-02 DeepSeek audit (HIGH, finding #2): was exactly 400 before `toMatch` and
    * `matchFromDraft` both gained `foodBrand`/`packaged` on their evaluatePolicy call, so a scanned
    * barcode's whole-food check sees this row's real brand and is never cleared as a generic
@@ -287,6 +272,13 @@ const MODULES = [
   "lib/policy/facet-rules.ts",
   "lib/policy/condition-rules.ts",
   "lib/policy/constraints.ts",
+  // 2026-12-08: allergens.ts is back under 400 with its rule table and the custom-allergen food
+  // identity in modules of their own (it had a 473-line baseline until then).
+  "lib/policy/allergens.ts",
+  "lib/policy/allergen-rules.ts",
+  "lib/policy/food-identity.ts",
+  // 2026-12-08: the banned-category marks, split out to keep constraints.ts under 400.
+  "lib/policy/category-marks.ts",
   // 2026-10-02: the whole-food class table and its own focused unit test stay independently small.
   "lib/policy/whole-foods.ts",
   "lib/policy/whole-food-classes.ts",

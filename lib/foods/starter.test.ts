@@ -113,14 +113,16 @@ describe("account-safe starter foods", () => {
   });
 
   it("lowers the floor to what a role has, and names the problem when a pick breaks a rule", () => {
-    const poultryFree = starterChoices([], { ...emptyRules, banned_categories: ["poultry"] });
-    expect(starterRoleRequirement("protein", poultryFree)).toBe(2);
-    const one = poultryFree.filter((item) => item.role === "protein").slice(0, 1);
+    // "beans", not "poultry": a key outside the five the app offers leaves every starter
+    // unverified (audit AI-9), so it would leave no protein at all.
+    const beanFree = starterChoices([], { ...emptyRules, banned_categories: ["beans"] });
+    expect(starterRoleRequirement("protein", beanFree)).toBe(2);
+    const one = beanFree.filter((item) => item.role === "protein").slice(0, 1);
     expect(starterRoleRequirement("protein", one)).toBe(1);
     expect(starterRoleRequirement("fat", [])).toBe(0);
-    const problem = starterSelectionProblem(["chicken-breast-roasted"], [],
-      { ...emptyRules, banned_categories: ["poultry"] });
-    expect(problem).toMatchObject({ kind: "rule", foodName: expect.stringMatching(/^Chicken breast/) });
+    const problem = starterSelectionProblem(["lentils-cooked"], [],
+      { ...emptyRules, banned_categories: ["beans"] });
+    expect(problem).toMatchObject({ kind: "rule", foodName: expect.stringMatching(/^Lentils/) });
     expect(starterProblemMessage(problem!)).toMatch(/doesn't fit your .*Go back to Foods/);
   });
 

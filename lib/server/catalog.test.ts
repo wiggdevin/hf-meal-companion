@@ -334,7 +334,7 @@ describe("searchFoods", () => {
       rpc: { data: [row], error: null },
       ingredients: { data: [{ food_revision_id: 90, allergen_tags: [] }], error: null },
     }), { q: "honey drink" });
-    expect(out.hits[0].policyCategories).toEqual([]);
+    expect(out.hits[0].policyCategories).toBeNull();
     expect(out.hits[0].policy).toEqual({ verdict: "allowed" });
   });
 

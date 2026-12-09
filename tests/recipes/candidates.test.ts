@@ -60,8 +60,8 @@ describe("candidate search", () => {
     const first = recipe({ recipeId: "a", revisionId: "a-v1" });
     const second = recipe({ recipeId: "b", revisionId: "b-v1" });
     const result = findRecipeCandidates([first, second], { query: "stew" },
-      (row) => ({ profile: { ...EMPTY_PROFILE, banned_categories: ["sugary"] },
-        evidenceBySeq: { 1: { category: row.recipeId === "a" ? ["sugary"] : [] },
+      (row) => ({ profile: { ...EMPTY_PROFILE, banned_categories: ["simple_sugars"] },
+        evidenceBySeq: { 1: { category: row.recipeId === "a" ? ["simple_sugars"] : [] },
           2: { category: [] } } }));
     expect(result.candidates.map((row) => row.recipeId)).toEqual(["b"]);
   });

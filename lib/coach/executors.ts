@@ -75,6 +75,8 @@ export type FoodHit = {
   ingredientsTextIsLabel?: boolean;
   /** The revision's `policy_categories` (lib/catalog/category-map.ts), never provider text. */
   category?: string[] | null;
+  /** The catalog row was read, so a `null` category is undetermined, not unread (PolicyEvidence). */
+  rowRead?: true;
   /**
    * The catalog's default household portion in grams — "1 cup", "1 medium" — so a coach action
    * that names a food and no quantity has one real number to use instead of the model's priors

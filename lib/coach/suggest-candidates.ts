@@ -298,7 +298,7 @@ export async function verdictsAt(
       .find((row) => row.foodRefId === item.foodRefId);
     const verdict = !hit ? "unverified" as const : checkItem({
       foodRefId: hit.foodRefId, name: hit.name, grams: item.grams,
-      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
       onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
     }, ports.profile).verdict;
     return { ...item, verdict };
@@ -354,7 +354,7 @@ function verdictOf(hit: FoodHit, ports: SuggestPorts): "allowed" | "blocked" | "
   if (!protein) return null;
   return checkItem({
     foodRefId: hit.foodRefId, name: hit.name, grams: null,
-    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: true, onAvoidList: false,
   }, ports.profile).verdict;
 }

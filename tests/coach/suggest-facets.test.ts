@@ -364,6 +364,9 @@ describe("suggestion facet gate", () => {
     ));
     const { ports, rank } = fixture([catalog, userFood], () => facts());
     delete ports.suggestionEvidence;
+    // A user food has no category evidence, so any banned category would leave it unverified;
+    // this case is about cache keys, not categories.
+    ports.profile = { ...DEFAULT_PROFILE, banned_categories: [] };
 
     const cards = await suggestOptions({ kind: "meal", count: 2 }, ports);
 

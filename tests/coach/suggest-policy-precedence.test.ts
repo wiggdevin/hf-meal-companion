@@ -350,7 +350,8 @@ describe("account-owned bundled starter evidence", () => {
 
 describe("sol BLOCK (r5): a custom user food's own ingredient text is never a label (§9 R2)",
   () => {
-    const DAIRY_ONLY = { ...DEFAULT_PROFILE, avoid_allergens: ["dairy"] };
+    // Dairy only: a user food has no category evidence, so a banned category would stay unknown.
+    const DAIRY_ONLY = { ...DEFAULT_PROFILE, avoid_allergens: ["dairy"], banned_categories: [] };
 
     function stubUserFood(kind: string) {
       const food = item(3, "User protein", null);

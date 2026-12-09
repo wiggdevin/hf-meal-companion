@@ -280,7 +280,7 @@ export async function composeMeal(
   const selected = new Set<string>();
   const verdictOf = (hit: FoodHit) => checkItem({
     foodRefId: hit.foodRefId, name: hit.name, grams: null,
-    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+    allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
   }, profile).verdict;
   /** Avoid stays visible only long enough for the recipe gate to name its refusal. */
@@ -329,7 +329,7 @@ export async function composeMeal(
   const items: ComposedItem[] = chosen.map(({ hit, insteadOf }, index) => {
     const verdict = checkItem({
       foodRefId: hit.foodRefId, name: hit.name, grams: grams[index],
-      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
+      allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
       onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
     }, profile).verdict;
     return {
