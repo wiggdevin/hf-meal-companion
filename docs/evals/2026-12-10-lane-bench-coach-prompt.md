@@ -130,10 +130,9 @@ How to read the columns:
 **Decision: no pin change.** The pin with this prompt is the best row on accuracy, latency and
 cost. Both runs together cost about $1.73 (OpenRouter `usage.cost`).
 
-**Not yet measured:** after this run, a GPT-6.2 Sol review added three exceptions to the card rule:
-no card when the turn also logs or changes something, when the person names a symptom, or for
-meal ideas. It also said that block tool steps do not override rule 11's "answer reads from YOUR
-DAY". The 100 % above was measured on the wording before those exceptions. A re-run was skipped
-because the OpenRouter account had about $0.20 of prepaid credit left. Run it again once the
-account has credit:
-`zsvault run --env OPENROUTER_API_KEY=openrouter_api_key -- mise exec -- pnpm exec tsx --conditions=react-server scripts/eval/lane-bench.ts --runs 3 --lanes coach_tools`.
+**Re-run on the final wording (2026-12-10):** after this run, a GPT-6.2 Sol review added three
+exceptions to the card rule: no card when the turn also logs or changes something, when the person
+names a symptom, or for meal ideas. It also said that block tool steps do not override rule 11's
+"answer reads from YOUR DAY". The pin was benched again alone on that final prompt (3 × 9, $0.09):
+27 / 27 correct, p50 2.4 s, p95 3.1 s, $0.0035 per step. The table above is the run before those
+exceptions. The other models were not run again.
