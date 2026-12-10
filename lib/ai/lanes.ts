@@ -106,6 +106,7 @@ export const LANES = {
  */
 export const OPENROUTER_COACH_CANDIDATES = [
   "google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-neon",
+  "deepseek/deepseek-v4.1-flash",
 ] as const;
 
 export const OPENROUTER_PINS = {
