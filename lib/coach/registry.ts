@@ -11,13 +11,14 @@
 
 import { z } from "zod";
 import { MEAL_SLOT_IDS, SLOT_IDS } from "@/lib/coach/types";
+import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
   | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup"
   | "preview_skip";
-export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
 export type RegistryToolName = ToolName | BlockToolName;
 
 export type CoachTool = {
@@ -270,6 +271,19 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
       + "person names. Call it when they say how their gut or digestion is, or ask to log a "
       + "check-in. The card logs nothing until they tap a state.",
     input: z.object({ date: z.string().regex(LOCAL_DATE).optional() }),
+    effect: "read",
+    maxCallsPerTurn: 1,
+  },
+  {
+    // Generative cards (2026-12-09): the model picks parts and order; the server fills every number.
+    name: "show_card",
+    description:
+      "Show a card built from parts you pick, in your order: progress (today's calories and macros "
+      + "against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY), "
+      + "note (one short line you write, with an optional eyebrow) and replies (1-3 short choices "
+      + "that send their text as the person's next message). Never supply numbers, foods or "
+      + "macros: the server fills them. The card writes nothing.",
+    input: showCardArgsSchema,
     effect: "read",
     maxCallsPerTurn: 1,
   },

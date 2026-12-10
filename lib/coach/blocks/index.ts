@@ -8,9 +8,10 @@ import { hydrateFoodSearch, type FoodSearchArgs }
   from "@/lib/coach/blocks/hydrate-food-search";
 import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
+import { hydrateShowCard, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { RecipeSuggestionResult } from "@/lib/coach/executors";
-import { uiBlockSchema, type UiBlock } from "@/lib/coach/ui-blocks";
+import { uiBlockSchema, type UiBlock, type UiNode } from "@/lib/coach/ui-blocks";
 import type { NormalizedSample } from "@/lib/health/contract";
 import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -19,7 +20,7 @@ import { readIntakeWindow, recentRecordedDates } from "@/lib/server/intake-windo
 import { TREND_MAX_DAYS } from "@/lib/coach/chart-grammar";
 import { RECIPE_IDEAS_INSTEAD } from "@/lib/recipe-pilot-copy";
 
-export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin";
+export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
 export type BlockHydrationContext = {
   admin: SupabaseClient;
   userId: string;
@@ -155,7 +156,7 @@ function emptyChartMessage(chart: ChartArgs["chart"]): string {
 }
 
 export function isDirectBlockTool(name: string): name is DirectBlockToolName {
-  return name === "show_chart" || name === "quick_replies" || name === "gut_checkin";
+  return name === "show_chart" || name === "quick_replies" || name === "gut_checkin" || name === "show_card";
 }
 
 export async function runDirectBlockTool(
@@ -171,6 +172,13 @@ export async function runDirectBlockTool(
     return card?.kind === "gut_checkin"
       ? { block: card, data: { ok: true, block: "gut_checkin", date: card.date } }
       : { block: null, data: { available: false, message: "A check-in is for today or an earlier day." } };
+  }
+  if (name === "show_card") {
+    // The model learns which parts it got, never the numbers it did not supply.
+    const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context));
+    return card?.kind === "ui" && card.root.type === "card"
+      ? { block: card, data: { ok: true, block: "card", parts: (card.root.children as UiNode[]).map((child) => child.type) } }
+      : { block: null, data: { available: false, message: "None of those parts has anything to show yet." } };
   }
   const block = validBlock(name === "show_chart"
     ? await chartBlock(args as ChartArgs, ctx)

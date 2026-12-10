@@ -26,7 +26,7 @@ import { useIngredientDraft, useMealDetail, type DayTotals } from "./SlotCardDet
 import { feedbackStateProps, type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
 import { InsetSheetHost } from "@/components/Sheet";
 import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
-import Notice from "@/components/ui/Notice";
+import Notice from "@/components/ui/Notice"; import MealDayNote from "@/components/today/MealDayNote";
 
 /* DESIGN.md Motion > Card entrance: 500–800 ms on
    cubic-bezier(0.2, 0.8, 0.2, 1), translateY 16 px, scale 0.98,
@@ -384,8 +384,8 @@ export default function SlotCard({
               {attached ? flowFace(dark.flowFace) : <TrayFace key="detail" className={dark.detailFace}>
                 {/* Saved content against the current food rules: on the beige tray, never on the hero. */}
                 <SlotRuleMarkLine mark={meal.ruleMark} />
-                {/* Why a generated plate was offered (W099); an eaten meal is history, not an offer. */}
-                {!slot.eaten && <ReasonChips reasons={slot.meal.reasons} className="self-start" />}
+                {/* Why a generated plate was offered (W099), and on the focus card where it leaves the day; an eaten meal is history. */}
+                {!slot.eaten && <><ReasonChips reasons={slot.meal.reasons} className="self-start" />{variant === "focus" && <MealDayNote macros={shownMacros} day={dayTotals} eaten={false} />}</>}
                 {missLine}
                 <AnimatePresence initial={false}>{meal.detail}</AnimatePresence>
                 {meal.footer}

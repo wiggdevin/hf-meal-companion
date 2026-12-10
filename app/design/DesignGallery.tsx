@@ -176,6 +176,23 @@ export default function DesignGallery() {
           markAvoid: () => {}, commitLogDraft: () => {}, openFood: () => {} } as never)}
       </Block>
 
+      <Block title="Generative card (the coach's show_card: model picks parts, code fills numbers)">
+        {renderBlock({
+          kind: "ui", v: 1, id: "gallery-show-card",
+          root: { type: "card", title: "Your day so far", children: [
+            { type: "progress", items: [
+              { nutrient: "kcal", value: 820, target: 2000 }, { nutrient: "protein", value: 66, target: 140 },
+              { nutrient: "carbs", value: 90, target: 200 }, { nutrient: "fat", value: 25, target: 70 }] },
+            { type: "meal", eyebrow: "Meal 2 · 12:30 PM", name: "Chicken, brown rice and broccoli",
+              kcal: 541, protein: 52, carbs: 56, fat: 13, items: ["150 g Chicken breast", "1 cup Brown rice", "1 cup Broccoli"] },
+            { type: "note", eyebrow: "Next", text: "Lunch covers most of the protein you still need." },
+            { type: "button_group", actions: [
+              { id: "log", label: "Log lunch", variant: "primary" }, { id: "swap", label: "Something lighter", variant: "outline" }] },
+          ] },
+        }, { isLatestAssistant: true, sendText: () => {}, logFood: () => {}, markEats: () => {},
+          markAvoid: () => {}, commitLogDraft: () => {}, openFood: () => {} } as never)}
+      </Block>
+
       <Block title="Toast">
         <div><Toast>Logged 1 egg, 50 g, at 09:00.</Toast></div>
       </Block>
