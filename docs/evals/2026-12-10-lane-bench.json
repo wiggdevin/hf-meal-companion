@@ -1,0 +1,2470 @@
+{
+  "date": "2026-12-10",
+  "runs": 3,
+  "rows": [
+    {
+      "lane": "coach_tools",
+      "model": "google/gemini-3-flash-preview",
+      "n": 27,
+      "p50Ms": 3011,
+      "p95Ms": 10230,
+      "schemaValidRate": 1,
+      "accuracy": 0.5925925925925926,
+      "costUsd": 0.06842835,
+      "costPerCallUsd": 0.0025343833333333335,
+      "unknownCost": 0
+    },
+    {
+      "lane": "coach_tools",
+      "model": "google/gemini-3.8-flash",
+      "n": 27,
+      "p50Ms": 70,
+      "p95Ms": 231,
+      "schemaValidRate": 0,
+      "accuracy": 0,
+      "costUsd": 0,
+      "costPerCallUsd": 0,
+      "unknownCost": 27
+    },
+    {
+      "lane": "coach_tools",
+      "model": "google/gemini-4-hydrogen",
+      "n": 27,
+      "p50Ms": 6854,
+      "p95Ms": 15002,
+      "schemaValidRate": 0.9259259259259259,
+      "accuracy": 0.9259259259259259,
+      "costUsd": 0.37399687500000006,
+      "costPerCallUsd": 0.014959875000000003,
+      "unknownCost": 2
+    },
+    {
+      "lane": "coach_tools",
+      "model": "google/gemini-4-neon",
+      "n": 27,
+      "p50Ms": 14099,
+      "p95Ms": 15004,
+      "schemaValidRate": 0.5925925925925926,
+      "accuracy": 0.5925925925925926,
+      "costUsd": 0.3411216000000001,
+      "costPerCallUsd": 0.021320100000000005,
+      "unknownCost": 11
+    }
+  ],
+  "attempts": [
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3598,
+      "inputTokens": 11439,
+      "outputTokens": 158,
+      "costUsd": 0.00196035,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "You have 1,570 kcal left for the day. Your next meal is at 12:30."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "What's for lunch?",
+                    "Log water",
+                    "Log weight"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2501,
+      "inputTokens": 11442,
+      "outputTokens": 81,
+      "costUsd": 0.005964,
+      "value": {
+        "kind": "final",
+        "text": "You have eaten 32 g of protein so far, with 108 g remaining to reach your 140 g target. Your planned meals for the rest of the day will put you right on track."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2910,
+      "inputTokens": 11441,
+      "outputTokens": 84,
+      "costUsd": 0.00173845,
+      "value": {
+        "kind": "final",
+        "text": "Your next meal at 12:30 is chicken, brown rice and broccoli."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 4124,
+      "inputTokens": 11440,
+      "outputTokens": 75,
+      "costUsd": 0.0017114,
+      "value": {
+        "kind": "final",
+        "text": "Meal 3 is Salmon, potatoes and green beans at 18:30. It has 150 g salmon, 250 g potatoes and 150 g green beans."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 10230,
+      "inputTokens": 11440,
+      "outputTokens": 132,
+      "costUsd": 0.0018824,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3",
+              "fitRemaining": true
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3487,
+      "inputTokens": 11440,
+      "outputTokens": 72,
+      "costUsd": 0.0017024,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 5472,
+      "inputTokens": 11444,
+      "outputTokens": 297,
+      "costUsd": 0.0023776,
+      "value": {
+        "kind": "final",
+        "text": "Logged 2 eggs, 100 g, at 11:00.",
+        "suggestions": [
+          {
+            "name": "eggs",
+            "foodRefId": null,
+            "grams": 100
+          }
+        ],
+        "actions": [
+          {
+            "kind": "log_meal",
+            "date": "2026-12-09",
+            "slot": "meal-2",
+            "title": "Eggs",
+            "items": [
+              {
+                "name": "eggs",
+                "grams": 100
+              }
+            ],
+            "at": "11:00"
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3280,
+      "inputTokens": 11439,
+      "outputTokens": 76,
+      "costUsd": 0.00171435,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {
+              "date": "2026-12-09"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 13066,
+      "inputTokens": 11439,
+      "outputTokens": 118,
+      "costUsd": 0.0024303,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 72,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 266,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 62,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 81,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 61,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 64,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 60,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 192,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 94,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 6757,
+      "inputTokens": 11514,
+      "outputTokens": 787,
+      "costUsd": 0.0231735,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Today's progress",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "Meal 2 is up next at 12:30, followed by Meal 3 at 18:30."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 7384,
+      "inputTokens": 11517,
+      "outputTokens": 978,
+      "costUsd": 0.01113,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Protein today",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "protein"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "Meal 2 at 12:30 and Meal 3 at 18:30 are still ahead."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 8819,
+      "inputTokens": 11516,
+      "outputTokens": 1176,
+      "costUsd": 0.012614925,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Next meal",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-2"
+                },
+                {
+                  "part": "note",
+                  "text": "Scheduled for 12:30."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log Meal 2",
+                    "Change this meal"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 7712,
+      "inputTokens": 11515,
+      "outputTokens": 1102,
+      "costUsd": 0.01205985,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for 18:30."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 4088,
+      "inputTokens": 11515,
+      "outputTokens": 423,
+      "costUsd": 0.020445,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3",
+              "wish": "dinner"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 5325,
+      "inputTokens": 11515,
+      "outputTokens": 571,
+      "costUsd": 0.021555,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          },
+          {
+            "name": "get_week_totals",
+            "args": {
+              "weekStart": "2026-12-07"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 15008,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 5724,
+      "inputTokens": 11514,
+      "outputTokens": 594,
+      "costUsd": 0.008249775,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 6854,
+      "inputTokens": 11514,
+      "outputTokens": 864,
+      "costUsd": 0.010274775,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15004,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15004,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 14099,
+      "inputTokens": 11516,
+      "outputTokens": 1101,
+      "costUsd": 0.02410485,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Next meal",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-2"
+                },
+                {
+                  "part": "note",
+                  "text": "Ready as planned, or we can adjust the meal or timing."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log this meal",
+                    "Change this meal",
+                    "Move it later"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 13035,
+      "inputTokens": 11515,
+      "outputTokens": 1088,
+      "costUsd": 0.0239097,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for this evening and ready to log or adjust whenever you need."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log Meal 3",
+                    "Change Meal 3",
+                    "Move Meal 3"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 10845,
+      "inputTokens": 11515,
+      "outputTokens": 713,
+      "costUsd": 0.01826475,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 13629,
+      "inputTokens": 11515,
+      "outputTokens": 1291,
+      "costUsd": 0.0269433,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          },
+          {
+            "name": "get_week_totals",
+            "args": {
+              "weekStart": "2026-12-07"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 9470,
+      "inputTokens": 11514,
+      "outputTokens": 480,
+      "costUsd": 0.01476675,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 13521,
+      "inputTokens": 11514,
+      "outputTokens": 1070,
+      "costUsd": 0.0236253,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3474,
+      "inputTokens": 11439,
+      "outputTokens": 186,
+      "costUsd": 0.00204435,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "You have 1,570 kcal left for the day."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "What's next?",
+                    "Show my macros"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2810,
+      "inputTokens": 11442,
+      "outputTokens": 104,
+      "costUsd": 0.006033,
+      "value": {
+        "kind": "final",
+        "text": "You have eaten 32 g of protein so far, with 108 g remaining to reach your 140 g target. Your upcoming meals are well-sized to meet this."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2402,
+      "inputTokens": 11441,
+      "outputTokens": 59,
+      "costUsd": 0.00166345,
+      "value": {
+        "kind": "final",
+        "text": "Your next meal at 12:30 is chicken, brown rice and broccoli."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2773,
+      "inputTokens": 11440,
+      "outputTokens": 85,
+      "costUsd": 0.0017414,
+      "value": {
+        "kind": "final",
+        "text": "Meal 3 is Salmon, potatoes and green beans at 18:30. It has 610 kcal with 45 g protein, 60 g carbs, and 20 g fat."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2992,
+      "inputTokens": 11440,
+      "outputTokens": 82,
+      "costUsd": 0.005966,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2433,
+      "inputTokens": 11440,
+      "outputTokens": 56,
+      "costUsd": 0.0016544,
+      "value": {
+        "kind": "final",
+        "text": "Here are your calories for the week."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3650,
+      "inputTokens": 11444,
+      "outputTokens": 304,
+      "costUsd": 0.0023986,
+      "value": {
+        "kind": "final",
+        "text": "Logged 2 eggs, 100 g, at 11:00. Tell me if it was more.",
+        "suggestions": [
+          {
+            "name": "eggs",
+            "foodRefId": null,
+            "grams": 100
+          }
+        ],
+        "actions": [
+          {
+            "kind": "log_meal",
+            "date": "2026-12-09",
+            "slot": "meal-2",
+            "title": "Eggs",
+            "items": [
+              {
+                "name": "eggs",
+                "grams": 100
+              }
+            ],
+            "at": "11:00"
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3522,
+      "inputTokens": 11439,
+      "outputTokens": 81,
+      "costUsd": 0.00172935,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {
+              "date": "2026-12-09"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2746,
+      "inputTokens": 11439,
+      "outputTokens": 120,
+      "costUsd": 0.0024363,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 81,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 231,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 113,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 67,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 75,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 223,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 64,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 53,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 48,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 6030,
+      "inputTokens": 11514,
+      "outputTokens": 685,
+      "costUsd": 0.0224085,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Today's progress",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "eyebrow": "Up next",
+                  "text": "Meal 2 (chicken, brown rice and broccoli) is planned for 12:30."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 10113,
+      "inputTokens": 11517,
+      "outputTokens": 1313,
+      "costUsd": 0.013635375,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Protein today",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "protein"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "Meals 2 and 3 are still ahead today, leaving a small gap after dinner."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 10856,
+      "inputTokens": 11516,
+      "outputTokens": 1329,
+      "costUsd": 0.013762425,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 2",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-2"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for 12:30."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 9960,
+      "inputTokens": 11515,
+      "outputTokens": 1064,
+      "costUsd": 0.01177485,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for 18:30."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log Meal 3",
+                    "Change Meal 3",
+                    "Move Meal 3"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 5504,
+      "inputTokens": 11515,
+      "outputTokens": 636,
+      "costUsd": 0.0220425,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3",
+              "wish": "dinner"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 7234,
+      "inputTokens": 11515,
+      "outputTokens": 966,
+      "costUsd": 0.0245175,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          },
+          {
+            "name": "get_week_totals",
+            "args": {
+              "weekStart": "2026-12-07"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 13796,
+      "inputTokens": 11519,
+      "outputTokens": 2099,
+      "costUsd": 0.01953765,
+      "value": {
+        "kind": "final",
+        "text": "Logged 2 eggs, 100 g, for meal 2.",
+        "suggestions": [
+          {
+            "name": "eggs",
+            "foodRefId": null,
+            "grams": 100
+          }
+        ],
+        "actions": [
+          {
+            "kind": "log_meal",
+            "date": "2026-12-09",
+            "slot": "meal-2",
+            "title": "Eggs",
+            "items": [
+              {
+                "name": "eggs",
+                "grams": 100
+              }
+            ]
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 3189,
+      "inputTokens": 11514,
+      "outputTokens": 310,
+      "costUsd": 0.006119775,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 5753,
+      "inputTokens": 11514,
+      "outputTokens": 631,
+      "costUsd": 0.008527275,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15004,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 13886,
+      "inputTokens": 11516,
+      "outputTokens": 1084,
+      "costUsd": 0.02384985,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Next meal",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-2"
+                },
+                {
+                  "part": "note",
+                  "text": "Your next pending meal for today."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log this meal",
+                    "Change this meal",
+                    "Move this meal"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 12503,
+      "inputTokens": 11515,
+      "outputTokens": 1124,
+      "costUsd": 0.0244497,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for this evening and still open."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Change Meal 3",
+                    "Move its time"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 8789,
+      "inputTokens": 11515,
+      "outputTokens": 626,
+      "costUsd": 0.0169569,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 13316,
+      "inputTokens": 11515,
+      "outputTokens": 1124,
+      "costUsd": 0.0244269,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          },
+          {
+            "name": "get_week_totals",
+            "args": {
+              "weekStart": "2026-12-07"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 12073,
+      "inputTokens": 11514,
+      "outputTokens": 501,
+      "costUsd": 0.01508175,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 12037,
+      "inputTokens": 11514,
+      "outputTokens": 1005,
+      "costUsd": 0.02264175,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3486,
+      "inputTokens": 11439,
+      "outputTokens": 144,
+      "costUsd": 0.00191835,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "You have 1,570 kcal left for the day. Your next meal is at 12:30."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "What's for lunch?",
+                    "Log water",
+                    "Show my macros"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2256,
+      "inputTokens": 11442,
+      "outputTokens": 103,
+      "costUsd": 0.00603,
+      "value": {
+        "kind": "final",
+        "text": "You have eaten 32 g of protein so far, with 108 g remaining to reach your 140 g target. Your upcoming meals are high in protein and will keep you on track."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2300,
+      "inputTokens": 11441,
+      "outputTokens": 59,
+      "costUsd": 0.00166345,
+      "value": {
+        "kind": "final",
+        "text": "Your next meal at 12:30 is chicken, brown rice and broccoli."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2685,
+      "inputTokens": 11440,
+      "outputTokens": 94,
+      "costUsd": 0.0017684,
+      "value": {
+        "kind": "final",
+        "text": "Meal 3 is Salmon, potatoes and green beans at 18:30. It has 150 g salmon, 250 g potatoes and 150 g green beans, totaling 610 kcal and 45 g protein."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2706,
+      "inputTokens": 11440,
+      "outputTokens": 76,
+      "costUsd": 0.0017144,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3011,
+      "inputTokens": 11440,
+      "outputTokens": 56,
+      "costUsd": 0.0016544,
+      "value": {
+        "kind": "final",
+        "text": "Here are your calories for the week."
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3162,
+      "inputTokens": 11444,
+      "outputTokens": 298,
+      "costUsd": 0.0023806,
+      "value": {
+        "kind": "final",
+        "text": "Logged 2 eggs, 100 g, at 11:00. Tell me if it was more.",
+        "suggestions": [
+          {
+            "name": "eggs",
+            "foodRefId": null,
+            "grams": 100
+          }
+        ],
+        "actions": [
+          {
+            "kind": "log_meal",
+            "date": "2026-12-09",
+            "slot": "meal-2",
+            "title": "Eggs",
+            "items": [
+              {
+                "name": "eggs",
+                "grams": 100
+              }
+            ],
+            "at": "11:00"
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 3247,
+      "inputTokens": 11439,
+      "outputTokens": 76,
+      "costUsd": 0.00171435,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {
+              "date": "2026-12-09"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3-flash-preview",
+      "latencyMs": 2804,
+      "inputTokens": 11439,
+      "outputTokens": 120,
+      "costUsd": 0.0024363,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 97,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 131,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 70,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 44,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 170,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 61,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 55,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 65,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "latencyMs": 59,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "http_404",
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 6121,
+      "inputTokens": 11514,
+      "outputTokens": 673,
+      "costUsd": 0.0223185,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Today's progress",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "kcal",
+                    "protein",
+                    "carbs",
+                    "fat"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "Meal 2 is next at 12:30, with Meal 3 planned for 18:30."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 7272,
+      "inputTokens": 11517,
+      "outputTokens": 823,
+      "costUsd": 0.009960375,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Protein today",
+              "parts": [
+                {
+                  "part": "progress",
+                  "nutrients": [
+                    "protein"
+                  ]
+                },
+                {
+                  "part": "note",
+                  "text": "Meals 2 and 3 will cover most of what is left, leaving a small gap."
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 13090,
+      "inputTokens": 11516,
+      "outputTokens": 911,
+      "costUsd": 0.010627425,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 2",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-2"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for 12:30."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log this meal",
+                    "Change this meal",
+                    "Move this meal"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 7029,
+      "inputTokens": 11515,
+      "outputTokens": 929,
+      "costUsd": 0.01076235,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "Planned for 18:30 and still pending."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Swap this meal",
+                    "Move the time"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 3979,
+      "inputTokens": 11515,
+      "outputTokens": 435,
+      "costUsd": 0.020535,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 6579,
+      "inputTokens": 11515,
+      "outputTokens": 789,
+      "costUsd": 0.02319,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_chart",
+            "args": {
+              "chart": "kcal_week",
+              "days": 7
+            }
+          },
+          {
+            "name": "get_week_totals",
+            "args": {
+              "weekStart": "2026-12-07"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 15002,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 3777,
+      "inputTokens": 11514,
+      "outputTokens": 477,
+      "costUsd": 0.007372275,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-hydrogen",
+      "latencyMs": 4587,
+      "inputTokens": 11514,
+      "outputTokens": 481,
+      "costUsd": 0.007402275,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t1",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t2",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15003,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t3",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 14466,
+      "inputTokens": 11515,
+      "outputTokens": 1121,
+      "costUsd": 0.0244047,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "show_card",
+            "args": {
+              "title": "Meal 3",
+              "parts": [
+                {
+                  "part": "meal",
+                  "slot": "meal-3"
+                },
+                {
+                  "part": "note",
+                  "text": "This is your last planned meal for today."
+                },
+                {
+                  "part": "replies",
+                  "options": [
+                    "Log Meal 3",
+                    "Swap Meal 3",
+                    "Move Meal 3"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t4",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 14554,
+      "inputTokens": 11515,
+      "outputTokens": 663,
+      "costUsd": 0.0175119,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "suggest_options",
+            "args": {
+              "kind": "meal",
+              "count": 3,
+              "slot": "meal-3"
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t5",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15004,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t6",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 15006,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": null,
+      "value": null,
+      "schemaValid": false,
+      "errorCode": "timeout",
+      "lane": "coach_tools",
+      "caseId": "t7",
+      "correct": false
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 8223,
+      "inputTokens": 11514,
+      "outputTokens": 582,
+      "costUsd": 0.01629675,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "gut_checkin",
+            "args": {}
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t8",
+      "correct": true
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "latencyMs": 12528,
+      "inputTokens": 11514,
+      "outputTokens": 1088,
+      "costUsd": 0.02388675,
+      "value": {
+        "kind": "tool",
+        "calls": [
+          {
+            "name": "quick_replies",
+            "args": {
+              "options": [
+                "More protein",
+                "More fibre",
+                "Something lighter",
+                "A different meal"
+              ]
+            }
+          }
+        ]
+      },
+      "schemaValid": true,
+      "lane": "coach_tools",
+      "caseId": "t9",
+      "correct": true
+    }
+  ]
+}

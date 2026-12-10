@@ -99,6 +99,15 @@ export const LANES = {
  */
 // 2026-11-16: the 2.5 route returned HTTP 404 under unchanged deny/ZDR/strict-schema flags.
 // The already-vetted 3 Flash route passed the same probe; see the remediation lane bench.
+/**
+ * 2026-12-09: OpenRouter models the lane bench compares with `OPENROUTER_PINS.coach` on the coach's
+ * first step (scripts/eval/lane-bench.ts, lane coach_tools). Bench candidates only: no runtime path
+ * reads this list, and none of them is a pin.
+ */
+export const OPENROUTER_COACH_CANDIDATES = [
+  "google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-neon",
+] as const;
+
 export const OPENROUTER_PINS = {
   coach: "google/gemini-3-flash-preview",
   coachFallback: "google/gemini-3-flash-preview",

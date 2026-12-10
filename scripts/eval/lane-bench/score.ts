@@ -5,8 +5,17 @@
  * projects (Phase 13 §3.2).
  */
 
+import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
+
 /** Case-specific expectations: exact values, not substrings (Sol r1 finding 4). */
 export type Expect =
+  /**
+   * coach_tools (2026-12-09): the first step of a coach turn. `tools`: the step must call one of
+   * them (or, with `finalAction`, may instead be a final reply carrying an action). `parts`: the
+   * show_card call's args must parse and include every one of these part types. `noTools`: the
+   * step calls none of these.
+   */
+  | { coach: { tools?: string[]; parts?: string[]; noTools?: string[]; finalAction?: boolean } }
   | { number: number; tolerance?: number }
   | { boolean: boolean }
   | { word: string }
@@ -204,6 +213,7 @@ const CONTRADICTING_QUALIFIERS = ["burned", "burnt", "expended", "spent"];
 
 /** Whether one schema-valid answer meets its fixture's labelled expectation, exactly. */
 export function isCorrect(expect: Expect, answer: unknown): boolean {
+  if ("coach" in expect) return coachStepCorrect(expect.coach, answer);
   const value = record(answer).value;
   if ("number" in expect) {
     // The whole value must be one number ("2000" or "2,000"); "5500" or "550 kcal" is wrong.
@@ -342,4 +352,25 @@ export function markdownReport(rows: readonly LaneRow[], meta: { date: string; r
       usd(row.costPerCallUsd)} | ${row.unknownCost} |`),
     "",
   ].join("\n");
+}
+
+/** Scores one coach step (a TurnStep) against a coach_tools expectation. */
+function coachStepCorrect(
+  expect: Extract<Expect, { coach: unknown }>["coach"], answer: unknown,
+): boolean {
+  const step = record(answer);
+  const calls = step.kind === "tool" && Array.isArray(step.calls) ? step.calls.map(record) : [];
+  const names = calls.map((call) => call.name);
+  if (expect.noTools?.some((tool) => names.includes(tool))) return false;
+  const actionFinal = step.kind === "final" && Array.isArray(step.actions) && step.actions.length > 0;
+  const called = expect.tools ? names.some((name) => expect.tools!.includes(name as string)) : true;
+  if (!called && !(expect.finalAction && actionFinal)) return false;
+  if (expect.parts) {
+    const card = calls.find((call) => call.name === "show_card");
+    const args = showCardArgsSchema.safeParse(card?.args);
+    if (!args.success) return false;
+    const got = new Set(args.data.parts.map((part) => part.part as string));
+    if (!expect.parts.every((part) => got.has(part))) return false;
+  }
+  return true;
 }
