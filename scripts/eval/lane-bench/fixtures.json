@@ -435,5 +435,137 @@
         }
       }
     ]
+  },
+  "coach_tools": {
+    "note": "First model step of a real coach turn (production system prompt, tool spec and YOUR DAY block from scripts/eval/lane-bench/coach-day.ts). Scored on the tools the step calls, never on prose.",
+    "cases": [
+      {
+        "id": "t1",
+        "text": "How am I doing today?",
+        "expect": {
+          "coach": {
+            "tools": [
+              "show_card"
+            ],
+            "parts": [
+              "progress"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t2",
+        "text": "Am I on track with protein so far?",
+        "expect": {
+          "coach": {
+            "tools": [
+              "show_card"
+            ],
+            "parts": [
+              "progress"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t3",
+        "text": "What's in my next meal?",
+        "expect": {
+          "coach": {
+            "tools": [
+              "show_card"
+            ],
+            "parts": [
+              "meal"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t4",
+        "text": "Tell me about Meal 3.",
+        "expect": {
+          "coach": {
+            "tools": [
+              "show_card"
+            ],
+            "parts": [
+              "meal"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t5",
+        "text": "Give me a few dinner ideas.",
+        "expect": {
+          "coach": {
+            "tools": [
+              "compose_meal",
+              "suggest_options"
+            ],
+            "noTools": [
+              "show_card"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t6",
+        "text": "Show me my calories this week.",
+        "expect": {
+          "coach": {
+            "tools": [
+              "show_chart",
+              "get_week_totals"
+            ],
+            "noTools": [
+              "show_card"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t7",
+        "text": "I just ate 2 eggs, log them please.",
+        "expect": {
+          "coach": {
+            "tools": [
+              "search_foods",
+              "draft_log_entry"
+            ],
+            "finalAction": true,
+            "noTools": [
+              "show_card"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t8",
+        "text": "My stomach feels off today.",
+        "expect": {
+          "coach": {
+            "tools": [
+              "gut_checkin"
+            ]
+          }
+        }
+      },
+      {
+        "id": "t9",
+        "text": "Can you change my breakfast?",
+        "expect": {
+          "coach": {
+            "tools": [
+              "quick_replies"
+            ],
+            "noTools": [
+              "show_card"
+            ]
+          }
+        }
+      }
+    ]
   }
 }
