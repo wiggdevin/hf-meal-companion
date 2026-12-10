@@ -385,7 +385,7 @@ export default function SlotCard({
                 {/* Saved content against the current food rules: on the beige tray, never on the hero. */}
                 <SlotRuleMarkLine mark={meal.ruleMark} />
                 {/* Why a generated plate was offered (W099), and on the focus card where it leaves the day; an eaten meal is history. */}
-                {!slot.eaten && <><ReasonChips reasons={slot.meal.reasons} className="self-start" />{variant === "focus" && <MealDayNote macros={shownMacros} day={dayTotals} eaten={false} />}</>}
+                {!slot.eaten && <><ReasonChips reasons={slot.meal.reasons} className="self-start" />{variant === "focus" && <MealDayNote macros={shownMacros} day={dayTotals} eaten={false} slot={slot.slot} />}</>}
                 {missLine}
                 <AnimatePresence initial={false}>{meal.detail}</AnimatePresence>
                 {meal.footer}

@@ -19,4 +19,9 @@ describe("the meal card's note", () => {
     expect(mealNote(meal, { consumed, targets: null }, false)).toBeNull();
     expect(mealNote({ kcal: 0, protein: 0, carbs: 0, fat: 0 }, { consumed, targets }, false)).toBeNull();
   });
+  it("is absent on a partly measured day or when the slot already has its own log", () => {
+    expect(mealNote(meal, { consumed, targets, partial: true }, false)).toBeNull();
+    expect(mealNote(meal, { consumed, targets, loggedSlots: ["meal-2"] }, false, "meal-2")).toBeNull();
+    expect(mealNote(meal, { consumed, targets, loggedSlots: ["meal-1"] }, false, "meal-2")).not.toBeNull();
+  });
 });

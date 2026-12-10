@@ -175,7 +175,7 @@ export async function runDirectBlockTool(
   }
   if (name === "show_card") {
     // The model learns which parts it got, never the numbers it did not supply.
-    const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context));
+    const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context, ctx.today));
     return card?.kind === "ui" && card.root.type === "card"
       ? { block: card, data: { ok: true, block: "card", parts: (card.root.children as UiNode[]).map((child) => child.type) } }
       : { block: null, data: { available: false, message: "None of those parts has anything to show yet." } };

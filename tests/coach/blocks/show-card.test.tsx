@@ -70,6 +70,30 @@ describe("show_card hydration", () => {
     ] });
   });
 
+  it("keeps numbers out of the model's words: a title or note with a digit is dropped", () => {
+    const block = hydrateShowCard("card-1", { title: "Day 3", parts: [
+      { part: "note", text: "You have 900 kcal left." }, { part: "note", text: "Dinner is the big one." },
+    ] }, context);
+    expect(block?.root).toMatchObject({ type: "card" });
+    expect((block?.root as { title?: string }).title).toBeUndefined();
+    expect(children({ parts: [{ part: "note", text: "You have 900 kcal left." }] })).toBeNull();
+  });
+
+  it("shows only a pending meal: an eaten or empty slot is dropped", () => {
+    for (const state of ["eaten", "empty"]) {
+      const day = { ...context.day, slots: [{ ...context.day.slots[0], state }] };
+      expect(children({ parts: [{ part: "meal", slot: "meal-2" }] }, { ...context, day } as CoachContext)).toBeNull();
+    }
+  });
+
+  it("names the day when the card is not about today", () => {
+    const past = hydrateShowCard("card-1", { parts: [{ part: "progress" }] }, context, "2026-12-10");
+    const nodes = (past?.root as { children: UiNode[] }).children;
+    expect(nodes[0]).toEqual({ type: "text", variant: "eyebrow", text: "Wed, Dec 9" });
+    const today = hydrateShowCard("card-1", { parts: [{ part: "progress" }] }, context, "2026-12-09");
+    expect((today?.root as { children: UiNode[] }).children[0]?.type).toBe("progress");
+  });
+
   it("is a registered direct block tool that tells the model only which parts it got", async () => {
     expect(isDirectBlockTool("show_card")).toBe(true);
     expect(lookupTool("show_card")?.effect).toBe("read");
@@ -93,5 +117,15 @@ describe("the generative parts render", () => {
     expect(html).toContain('aria-valuenow="47"');
     expect(html).toContain("Lunch covers most of your protein.");
     expect(html).not.toMatch(/style="[^"]*color/);
+  });
+
+  it("shows the reply buttons only on the latest coach message", () => {
+    const block = hydrateShowCard("card-1", { parts: [
+      { part: "note", text: "Lunch is next." }, { part: "replies", options: ["Log lunch"] },
+    ] }, context);
+    const render = (isLatestAssistant: boolean) =>
+      renderToStaticMarkup(renderBlock(block, { sendText: vi.fn(), isLatestAssistant } as never)!);
+    expect(render(true)).toContain("Log lunch");
+    expect(render(false)).not.toContain("Log lunch");
   });
 });

@@ -11,10 +11,16 @@ import type { Macros } from "@/lib/types";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
-/** Null for an eaten meal, a day with no targets, or a meal with nothing in it. */
-export function mealNote(meal: Macros, day: { consumed: Macros; targets: Macros | null }, eaten: boolean): UiNoteNode | null {
+/**
+ * Null for an eaten meal, a day with no targets, a meal with nothing in it, a day whose intake is
+ * only partly measured, or a slot with a log of its own (the meal may already be counted).
+ */
+export function mealNote(meal: Macros, day: {
+  consumed: Macros; targets: Macros | null; partial?: boolean; loggedSlots?: readonly string[];
+}, eaten: boolean, slot?: string): UiNoteNode | null {
   const targets = day.targets;
-  if (eaten || !targets || meal.kcal <= 0 || targets.kcal <= 0) return null;
+  if (eaten || !targets || meal.kcal <= 0 || targets.kcal <= 0 || day.partial) return null;
+  if (slot && day.loggedSlots?.includes(slot)) return null;
   const lines: string[] = [];
   if (targets.protein > 0 && meal.protein > 0) {
     lines.push(`Covers ${Math.round((meal.protein / targets.protein) * 100)}% of today's protein.`);

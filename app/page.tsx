@@ -544,6 +544,9 @@ export default function Today() {
   // The one builder applies the dated recipe overlay and the live readiness (lib/today/resolve-inputs.ts).
   const { store: planStore, args: resolveArgs } = todayResolveInputs(store, viewedDate, live);
   const resolved = resolveDay(...resolveArgs);
+  // The focus card's "In your day" note reads these (lib/today/meal-note.ts).
+  const dayTotals = { consumed: resolved.consumed, targets: resolved.targets, partial: dayHasPartialNutrition(resolved),
+    loggedSlots: resolved.extras.flatMap((entry) => entry.slot ? [entry.slot] : []) };
   // One generator run per render serves the protein notice and every card's quiet line (U28–U30).
   const generatedNotes = starterGate === "ready"
     ? generatedNotesForDay(planStore, viewedDate, eligibleFoodIds ?? undefined) : null;
@@ -1185,7 +1188,7 @@ export default function Today() {
                     onLog={() => void relogs.start(yesterday.copy, { at: logAtFor(slot.slot), slot: slot.slot,
                       durableKey: sameAsYesterdayKey(viewedDate, slot.slot) })} /> : undefined}
                   attachment={cardAttachment(slot.slot)}
-                  dayTotals={{ consumed: resolved.consumed, targets: resolved.targets }}
+                  dayTotals={dayTotals}
                   eatenFeedback={todayFeedback.phaseFor(`eaten:${slot.slot}`)}
                   mealFeedback={todayFeedback.phaseFor(`meal:${slot.slot}`)}
                   emptyReason={note.emptyReason}

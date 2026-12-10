@@ -99,6 +99,7 @@ function Node({ node, ctx }: { node: UiNode; ctx: CoachBlockContext }) {
                   </dd>
                 </div>
                 <div role="progressbar" aria-label={meta.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}
+                  aria-valuetext={`${fmt(item.value)} of ${fmt(item.target)} ${meta.unit === "g" ? "grams" : "kcal"}`}
                   className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
                   <div className={`h-full rounded-full bg-current ${meta.role}`} style={{ width: `${share}%` }} />
                 </div>
@@ -110,6 +111,8 @@ function Node({ node, ctx }: { node: UiNode; ctx: CoachBlockContext }) {
     case "note":
       return <UiNote node={node} />;
     case "button_group":
+      // Choices answer the latest reply only, like quick_replies (review s1 #10).
+      if (!ctx.isLatestAssistant) return null;
       return (
         <div className="flex flex-col gap-2">
           {node.actions.map((action) => (
