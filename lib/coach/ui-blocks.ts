@@ -405,7 +405,40 @@ const uiButtonGroup = z.object({
     variant: z.enum(["primary", "outline", "quiet"]).default("outline"),
   }).strict()).min(1).max(3),
 }).strict();
-const uiLeaf = z.discriminatedUnion("type", [uiText, uiMetricRow, uiFoodItem, uiList, uiButtonGroup]);
+/**
+ * Generative parts (2026-12-09): a meal with its macros, progress toward today's targets and a short
+ * note. Every number is filled in by code from the account's own day (lib/coach/blocks/show-card.ts);
+ * the model only picks which parts appear and in what order.
+ */
+const grams = z.number().finite().nonnegative().max(5000);
+const uiMeal = z.object({
+  type: z.literal("meal"),
+  eyebrow: z.string().max(40).optional(),
+  name: z.string().min(1).max(160),
+  kcal: z.number().finite().nonnegative().max(10000),
+  protein: grams, carbs: grams, fat: grams,
+  items: z.array(z.string().min(1).max(120)).max(8).optional(),
+}).strict();
+export const UI_NUTRIENTS = ["kcal", "protein", "carbs", "fat"] as const;
+const uiProgress = z.object({
+  type: z.literal("progress"),
+  items: z.array(z.object({
+    nutrient: z.enum(UI_NUTRIENTS),
+    value: z.number().finite().nonnegative().max(20000),
+    target: z.number().finite().positive().max(20000),
+  }).strict()).min(1).max(4),
+}).strict();
+const uiNote = z.object({
+  type: z.literal("note"),
+  eyebrow: z.string().max(40).optional(),
+  text: z.string().min(1).max(280),
+}).strict();
+const uiLeaf = z.discriminatedUnion("type", [
+  uiText, uiMetricRow, uiFoodItem, uiList, uiButtonGroup, uiMeal, uiProgress, uiNote,
+]);
+export type UiMealNode = z.infer<typeof uiMeal>;
+export type UiProgressNode = z.infer<typeof uiProgress>;
+export type UiNoteNode = z.infer<typeof uiNote>;
 const uiCard = (children: z.ZodTypeAny) => z.object({
   type: z.literal("card"),
   title: z.string().max(80).optional(),

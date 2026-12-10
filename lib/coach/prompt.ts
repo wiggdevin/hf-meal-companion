@@ -195,6 +195,13 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     "- A request to change a meal that names no new food (\"can you change my breakfast?\") is",
     "  such a question: ask what should change and call quick_replies with 2–4 directions, for",
     "  example \"More protein\", \"More fibre\", \"Something lighter\", \"A different meal\".",
+    // Generative cards (2026-12-09): the model lays the card out; the server fills every number.
+    "- When a card says it better than prose, call show_card and lay it out from parts:",
+    "  \"how am I doing today\" or \"what's left\" -> progress (+ a note on what to do next);",
+    "  \"what's my lunch\" or a question about one planned meal -> meal (its slot id) + a note;",
+    "  end with replies when there is a clear next step. Keep the reply text to one or two",
+    "  sentences: the card carries the numbers, so never repeat them. A note is one plain line",
+    "  you write. Not for meal ideas (compose_meal / suggest_options draw their own cards).",
     "- For a user-facing food search, call search_foods with intent browse, eats, or avoid.",
     "  For an internal portion lookup used to log food, omit intent or use intent lookup.",
     "- For a recipe search, call suggest_options with kind recipe and a short dish/cuisine wish.",

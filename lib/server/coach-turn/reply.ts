@@ -4,7 +4,7 @@
  * (lib/server/reply-check.ts, §9 R7), and the next-best-action chip.
  */
 
-import { withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
+import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction } from "@/lib/coach/actions";
 import { occasionAt } from "@/lib/meals/occasion";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
@@ -15,6 +15,8 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
+import { cardWords } from "@/lib/coach/blocks/show-card";
+import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
 import { accountFoodNames, nextMemory } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
@@ -195,6 +197,27 @@ export async function modelReply(
       content = reaskMessage(held, next.foods);
       blocks = [...blocks, chips];
     }
+  }
+
+  // Generative cards (2026-12-09, review s1 #1 #2 #8): a show_card's words — the model's title,
+  // notes and labels, and the planned meals' names and foods — pass the same food-rule scan as the
+  // reply. A card that fails it, whose scan throws, that claims a write, or that sits beside this
+  // turn's actions (its numbers predate them) is dropped: fail closed, the reply still stands.
+  const shownCard = state.toolCalls.some((call) => call.name === "show_card")
+    ? blocks.find((block) => block.kind === "ui") : undefined;
+  if (shownCard?.kind === "ui") {
+    const words = cardWords(shownCard);
+    let keep = actions.length === 0 && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
+    if (keep) {
+      try {
+        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null,
+          actions: [], evidence, profile }, scanReply(turn, kit, state, words, []).scan);
+        keep = !cardCheck.replaced && cardCheck.content === words;
+      } catch {
+        keep = false;
+      }
+    }
+    if (!keep) blocks = blocks.filter((block) => block !== shownCard);
   }
 
   // Phase 18 W5b-2 (D9 item 3): a stated taste — a texture or flavour the user cannot stand, a

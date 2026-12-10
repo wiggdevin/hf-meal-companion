@@ -35,7 +35,13 @@ export function formatQty(qty: number): string {
   return String(Math.round(qty * 100) / 100);
 }
 
-export type DayTotals = { consumed: Macros; targets: Macros | null };
+export type DayTotals = {
+  consumed: Macros; targets: Macros | null;
+  /** A partly measured entry makes `consumed` a lower bound (lib/resolve.ts dayHasPartialNutrition). */
+  partial?: boolean;
+  /** Slots with a logged entry of their own: that meal may already be in `consumed`. */
+  loggedSlots?: readonly string[];
+};
 
 type IngredientEditor = {
   foods: Record<string, Food>;

@@ -179,6 +179,9 @@ export async function runToolBatch(
     if (name === "show_chart" && outcome.block && !attached) {
       data = { available: false, message: "Only one chart can be shown in a reply." };
     }
+    if (name === "show_card" && outcome.block && !attached) {
+      data = { available: false, message: "Another card holds this reply's one slot, so this card was not shown." };
+    }
     if (name === "gut_checkin" && outcome.block && !attached) {
       data = { available: false, message: "Another card holds this reply's one slot, so the check-in card was not shown." };
     }
