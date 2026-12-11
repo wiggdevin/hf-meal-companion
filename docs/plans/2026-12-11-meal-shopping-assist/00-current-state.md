@@ -52,9 +52,9 @@ account by `RECIPE_PLANNING_USER_IDS` (closed by default in production).
 | Capability | Files | State |
 |---|---|---|
 | Weigh-in, Apple Health ingest | `components/BodyWeightHero.tsx`, `app/api/health/ingest/route.ts` (F-032, F-079) | Shipped |
-| 20-day EMA trend, outlier hold, trend line gated until estimator leaves `burn_in` | `lib/expenditure.ts`, `components/WeightTrend.tsx` (F-084, F-091) | Shipped |
+| Weight trend: engine `exp-3.1.0` (Theil–Sen slope, cycle-aware fit); the trend line mounts only in phase `provisional` or `adaptive` with two stored trend points (exp-2 rows keep the old `burn_in` + 20 weigh-ins rule). No reusable 4-week loss-rate value exists yet | `lib/expenditure.ts`, `lib/expenditure-slope.ts`, `components/WeightTrend.tsx` (F-084, F-091) | Shipped |
 | Rate goals (`lose_fat`, `recomp`, `maintain`, `gain_muscle`) | migration `20261029090000_rate_goals.sql` | Shipped |
-| Birth year and minor check | `lib/profile/derive.ts` (`isMinorOn`) | Shipped (usable for an 18+ gate) |
+| Birth year and minor check; rate holds (`pregnancy`, `breastfeeding`, `eating_disorder`, `kidney`, `clinician_diet`) | `isMinorOn` and `RATE_HOLDS` in `lib/profile/rate-eligibility.ts`; `eligibleSettings` in `lib/profile/derive.ts` also checks the minor profile | Shipped (inputs for an 18+ and hold gate) |
 | Weekly insights without guilt | Today → "Your week" | Shipped |
 | Streaks as guilt | `docs/features.md` "Rejected" | Rejected (still in force) |
 | Milestones, safe-pace guard, accolade cards | — | Not built |
