@@ -385,3 +385,15 @@ an unsaved edit stays visible for retry. A manual add keeps its request ID acros
 an uncertain response. The
 account's no-cook preference constrains planning;
 the app does not impose any person's food preferences on a new account.
+
+Shopping shows an FDA recall report on a list line or pantry row when the row names exactly one
+catalog food that has exactly one barcode, and that barcode is in an FDA food enforcement report
+filed in the last 365 days (Phase 20 2a, S9). The row shows a "Recall report" tag. Its details
+carry FDA's own scope text (lots and dates), the reason, the class, the report's status and date,
+and a link to the FDA record, under "An FDA enforcement report names this product. Check the lot
+and date on your package." A match is on the barcode only: a brand and name match, a food with two
+barcodes, a bundled food, a user food, a row whose food reference and revision disagree, a code
+that is not printed after a UPC/GTIN/EAN label, and a report older than 365 days all show nothing.
+The app never says a product is recalled, or that nothing is. A daily job
+(`/api/cron/food-recalls`) reads new and corrected reports from openFDA; a failed read changes
+nothing and a failed read on the phone shows nothing.
