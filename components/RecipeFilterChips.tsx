@@ -9,7 +9,7 @@ export default function RecipeFilterChips({ chips, cuisine, priceShown, disabled
   onChips: (next: RecipeChips) => void; onCuisine: (next: string) => void;
 }) {
   const keys = (Object.keys(CHIP_LABELS) as (keyof RecipeChips)[])
-    .filter((key) => key !== "cheap" || priceShown || chips.cheap);
+    .filter((key) => key !== "cheap" || priceShown);
   const chip = (label: string, on: boolean, toggle: () => void) =>
     <Button key={label} size="sm" aria-pressed={on} variant={on ? "primary" : "secondary"}
       disabled={disabled} className="shrink-0" onClick={toggle}>{label}</Button>;

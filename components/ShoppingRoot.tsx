@@ -517,6 +517,12 @@ export default function ShoppingRoot() {
       const saved = await reconfirmPantryItem(item).catch((cause) => recoverStaleEdit(account, cause));
       assertCurrent(account);
       setPantry((current) => current.map((row) => row.id === saved.id ? saved : row));
+      // The write moved the server's preview revision, so an open preview can no longer be accepted.
+      // The refresh after it also supersedes any older pantry read still in flight.
+      setInvalidateRevision((value) => value + 1);
+      try { await update(); }
+      catch { if (currentAccountOrNull()?.epoch === account.epoch)
+        setError("Stock confirmed. The latest shopping list could not refresh yet."); }
     },
     refresh: update,
   };

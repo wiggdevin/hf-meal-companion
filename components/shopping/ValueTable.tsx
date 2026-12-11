@@ -6,10 +6,14 @@ import type { ShoppingLine } from "@/lib/shopping/types";
 import { lineValue } from "@/lib/shopping/value";
 
 /** B3 on Budget: each open line's cost per 100 g and per 30 g protein, `—` when unknown. */
-export default function ValueTable({ lines, quotes, currency, asOf }: {
+export default function ValueTable({ lines, quotes, currency, asOf, weekChecked }: {
   lines: readonly ShoppingLine[]; quotes: readonly PriceBookQuote[]; currency: string | null; asOf: string;
+  /** The List panel's window-aware tick for a monthly plan item (null: no weeks, use `checked`). */
+  weekChecked?: (line: ShoppingLine) => boolean | null;
 }) {
-  const open = lines.filter((line) => !line.checked);
+  const done = (line: ShoppingLine) =>
+    (line.origin === "plan" ? weekChecked?.(line) ?? null : null) ?? line.checked;
+  const open = lines.filter((line) => !done(line));
   if (open.length === 0) return null;
   const cell = (amount: number | null) => amount === null ? "—" : formatMoney(amount, currency);
   return <section className="shell" aria-label="Value"><div className="surface flex flex-col gap-3 p-4">

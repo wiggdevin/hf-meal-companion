@@ -12,7 +12,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
 import RecipeFilterChips from "@/components/RecipeFilterChips";
-import { anyChip, chipResults, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
+import { anyChip, carriesQuery, chipResults, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
 
 type Found = { recipes: RecipeCandidate[]; limitations: string[];
   /** False when no recipe carries every searched word: `recipes` is the closest match, not exact. */
@@ -47,7 +47,11 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
   const { reader, stale } = useRecipeReader<Found>({
     apply: (result) => {
       setRecipes(result.recipes); setLimitations(result.limitations); setExactMatch(result.exactMatch);
-      if (result.priceSeen !== undefined) setPriceShown(result.priceSeen);
+      if (result.priceSeen !== undefined) {
+        setPriceShown(result.priceSeen);
+        // No usable price in the answer: a price filter left on would only hide every recipe.
+        if (!result.priceSeen) setChips((now) => (now.cheap ? { ...now, cheap: false } : now));
+      }
       setResultEpoch(currentAccountOrNull()?.epoch ?? null);
     },
     judged: (result) => recipesJudgedNow(result.recipes),
@@ -112,8 +116,15 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
       ...(effort !== "any" ? { effort } : {}),
     }, chips);
     const outcome = await reader.read(forAccount(account, (signal) => searchCatalogRecipes(search, signal)
-      .then((response) => ({ recipes: chipResults(response.recipes, chips, 3), limitations: response.limitations,
-        exactMatch: response.exactMatch ?? true, priceSeen: priceChipShown(response.recipes) }))));
+      .then((response) => {
+        const priceSeen = priceChipShown(response.recipes);
+        // Without a usable price the price chip cannot filter: show the pool as it came.
+        const active = priceSeen ? chips : { ...chips, cheap: false };
+        const shown = chipResults(response.recipes, active, 3).slice(0, 3);
+        // The server judged exactness on the whole pool; the price chip then removed recipes from it.
+        const exact = active.cheap ? carriesQuery(shown, next) : response.exactMatch ?? true;
+        return { recipes: shown, limitations: response.limitations, exactMatch: exact, priceSeen };
+      })));
     if (outcome.status === "superseded") return;
     setBusy(false);
     if (outcome.status === "failed") {

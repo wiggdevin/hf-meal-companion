@@ -9,9 +9,9 @@ import { dbFood } from "@/lib/food-db";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { dateIn, pantryAmountCounts } from "./focus";
 import {
-  costOfNet, foodItemGrams, pickQuote, quoteKeyForLine, type PriceBookQuote, type RecipeCost,
+  foodItemGrams, lineCost, pickQuote, quoteKeyForLine, type PriceBookQuote, type RecipeCost,
 } from "./pricing";
-import type { PantryItem, ShoppingLine } from "./types";
+import type { PantryItem, ShoppingLine, ShoppingPurchaseWindow } from "./types";
 
 export type LineValue = { per100g: number | null; per30gProtein: number | null };
 
@@ -57,27 +57,35 @@ export function recipeProteinValue(cost: Pick<RecipeCost, "status" | "perServing
 export type PantrySavings = { amount: number; pricedLines: number; unpricedLines: number };
 
 /**
- * D5. For each open line with confirmed stock: the cost of the full need less the cost of what is
- * still to buy, under the same quote and the same package rounding as the list. A line that cannot
- * be priced counts as unpriced. Null when no line has stock or the list has no currency.
+ * D5. For each open line with confirmed stock: what the list costs with no stock less what it
+ * costs now, both through the meter's own `lineCost` (same quote, purchase windows, package
+ * rounding and "estimated conversion is unpriced" rule). A line that cannot be priced counts as
+ * unpriced. Null when no line has stock or the list has no currency.
  */
 export function pantrySavings(input: {
-  lines: readonly ShoppingLine[]; quotes: readonly PriceBookQuote[]; currency: string | null;
-  asOf: string; storeId?: string | null;
+  lines: readonly ShoppingLine[]; windows?: readonly ShoppingPurchaseWindow[];
+  quotes: readonly PriceBookQuote[]; currency: string | null; asOf: string; storeId?: string | null;
 }): PantrySavings | null {
-  if (!input.currency) return null;
+  const { currency } = input;
+  if (!currency) return null;
   let amount = 0;
   let priced = 0;
   let unpriced = 0;
   for (const line of input.lines) {
-    const stock = line.confirmedStockGrams;
-    if (line.checked || stock === null || !(stock > 0)) continue;
-    const need = line.needGrams;
-    const itemGrams = foodItemGrams(line.identity?.foodDbId);
-    const { quote } = pickQuote(input.quotes, { key: quoteKeyForLine(line), currency: input.currency,
-      storeId: input.storeId, asOf: input.asOf, itemGrams });
-    const full = quote && need !== null ? costOfNet(need, quote, itemGrams) : null;
-    const rest = quote && need !== null ? costOfNet(Math.max(0, need - stock), quote, itemGrams) : null;
+    const all = line.origin === "manual" ? [] : (input.windows ?? []).filter((w) => w.lineId === line.id);
+    // A windowed line is open while any week is unticked; a plain line while it is unticked.
+    const open = all.filter((w) => !w.checked);
+    if (all.length > 0 ? open.length === 0 : line.checked) continue;
+    const stocked = all.length > 0 ? open.some((w) => (w.confirmedStockGrams ?? 0) > 0)
+      : (line.confirmedStockGrams ?? 0) > 0;
+    if (!stocked) continue;
+    const price = (withStock: boolean) => lineCost({ currency, quotes: input.quotes,
+      storeId: input.storeId, asOf: input.asOf,
+      line: { ...line, buyGrams: null, confirmedStockGrams: withStock ? line.confirmedStockGrams : null },
+      windows: open.map((w) => ({ ...w, buyGrams: null,
+        confirmedStockGrams: withStock ? w.confirmedStockGrams : null })) }).amount;
+    const full = price(false);
+    const rest = price(true);
     if (full === null || rest === null) { unpriced++; continue; }
     priced++;
     amount += full - rest;

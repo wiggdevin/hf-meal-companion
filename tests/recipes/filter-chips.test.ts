@@ -67,9 +67,9 @@ describe("chips (D8)", () => {
     expect(chipResults(rows, { ...NO_CHIPS, cheap: true }, 3)).toEqual([rows[1], rows[2], rows[3]]);
     expect(chipResults(rows, NO_CHIPS, 3)).toEqual(rows);
   });
-  it("shows the price chip only when a result carries a USD cost", () => {
+  it("shows the price chip only when a result has a fully priced USD serving", () => {
     expect(priceChipShown([{}])).toBe(false);
     expect(priceChipShown([{ cost: { currency: "EUR" } as never }])).toBe(false);
-    expect(priceChipShown([{}, { cost: { currency: "USD" } as never }])).toBe(true);
+    expect(priceChipShown([{}, { cost: { status: "priced", perServing: 9, currency: "USD" } as never }])).toBe(true);
   });
 });

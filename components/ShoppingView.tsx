@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
@@ -109,6 +109,17 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [tab, setTab] = useState<ShopTab>("list");
+  /** The page scroll when List was left. A short panel clamps it; List scrolls back when it returns. */
+  const listScroll = useRef(0);
+  function selectTab(next: ShopTab) {
+    if (tab === "list" && next !== "list") listScroll.current = window.scrollY;
+    setTab(next);
+  }
+  useLayoutEffect(() => {
+    if (tab !== "list" || listScroll.current <= 0) return;
+    window.scrollTo({ top: listScroll.current, behavior: "instant" });
+    listScroll.current = 0;
+  }, [tab]);
   const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
   const preview = prepared?.revision === invalidateRevision ? prepared.data : null;
   const setPreview = (next: ShoppingPreviewData | null) => setPrepared(next
@@ -164,16 +175,18 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const today = localToday();
   const planLines = lines.filter((line) => line.origin === "plan");
   const windowed = monthly && purchaseWindows.length > 0;
+  /** A plan item's tick for the current purchase week; the List and Budget panels both read it. */
+  const weekChecked = (line: ShoppingLine) => currentWindowChecked(line.id, purchaseWindows, today);
   return <div ref={topRef} className="flex flex-col gap-4" aria-label="Shopping">
     {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
     {buildSlot === undefined ? <BuildListSlot periodId={period?.id ?? null} /> : buildSlot}
     {switcher}
-    <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={setTab} panel={PANEL_ID} />
+    <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={selectTab} panel={PANEL_ID} />
     <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="flex flex-col gap-4">
     <div hidden={tab !== "list"} className="flex flex-col gap-4">
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines}
       empty={emptyList} showChecks={!windowed}
-      weekChecked={(line) => currentWindowChecked(line.id, purchaseWindows, today)}
+      weekChecked={weekChecked}
       overrides={extras?.overrides}
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
@@ -253,7 +266,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       <PantryPanel pantry={pantry} removing={removing} error={pantryError}
         onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
         capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>
-        {extras && <PantrySavingsLine lines={lines} prices={extras.prices}
+        {extras && <PantrySavingsLine lines={lines} windows={windowed ? purchaseWindows : []} prices={extras.prices}
           currency={period?.currency ?? null} asOf={today} />}
         <StillHaveIt pantry={pantry} today={today} onReconfirm={actions.reconfirmPantry} />
       </PantryPanel>
@@ -266,7 +279,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
           windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
           readComplete: extras.readComplete }))}</p> : null}
     {extras?.prices.status === "ready" && <ValueTable lines={lines} quotes={extras.prices.quotes}
-      currency={period?.currency ?? null} asOf={today} />}
+      weekChecked={windowed ? weekChecked : undefined} currency={period?.currency ?? null} asOf={today} />}
     </div>
     </div>
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
