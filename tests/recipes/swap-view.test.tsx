@@ -11,7 +11,7 @@ import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap"
 import { resetFlightsForTests } from "@/components/single-flight";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types";
-import { currentSwapCandidates, parseSwapAnswer, recheckSwaps } from "@/lib/recipes/swap-client";
+import { currentSwapCandidates, currentSwapOffer, parseSwapAnswer, recheckSwaps } from "@/lib/recipes/swap-client";
 import { swappedServing } from "@/lib/recipes/swap-contract";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -42,7 +42,8 @@ function recipe(): RecipeCandidate {
   };
 }
 
-type Server = { token: typeof TOKEN | null; answers: (body: { seq: number; applied: unknown[] }) => unknown; swapCalls: number };
+type Server = { token: typeof TOKEN | null; boundary?: string | null; answers: (body: { seq: number; applied: unknown[] }) => unknown;
+  swapCalls: number; afterSwap?: () => void };
 let server: Server;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const candidate = (food: typeof LENTILS, token = TOKEN) => ({ ...food, token });
@@ -50,13 +51,18 @@ const candidate = (food: typeof LENTILS, token = TOKEN) => ({ ...food, token });
 beforeEach(() => {
   resetFlightsForTests();
   unbindAccount(); bindAccount(USER);
-  server = { token: TOKEN, answers: () => ({ token: TOKEN, candidates: [candidate(LENTILS), candidate(TOFU)] }), swapCalls: 0 };
+  server = { token: TOKEN, boundary: null, answers: () => ({ token: TOKEN, candidates: [candidate(LENTILS), candidate(TOFU)] }), swapCalls: 0 };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.includes("/api/foods/rules-version")) return server.token ? json({ ...server.token, world: "open" }) : json({}, 503);
+    if (url.includes("/api/foods/rules-version")) {
+      return server.token ? json({ ...server.token, world: "open",
+        ...(server.boundary === undefined ? {} : { ruleBoundaryAt: server.boundary }) }) : json({}, 503);
+    }
     if (url.includes(`/api/recipes/${RECIPE_ID}/swaps`)) {
       server.swapCalls += 1;
-      return json(server.answers(JSON.parse(String(init?.body))));
+      const answer = server.answers(JSON.parse(String(init?.body)));
+      server.afterSwap?.();
+      return json(answer);
     }
     return json({}, 404);
   }));
@@ -191,5 +197,97 @@ describe("a kept swap", () => {
     const ingredients = [{ ...base.ingredients[0], nutrition: { ...base.ingredients[0].nutrition, fat: undefined as never } }];
     expect(swappedServing({ kcal: 260, protein: 12, carbs: 51, fat: 1 }, ingredients, 2,
       [{ seq: 1, ...candidate(LENTILS) }]).fat).toBeNull();
+  });
+});
+
+describe("the swap set lives only under the account, token and boundary that made it (Sol BLOCK 2)", () => {
+  async function keepLentils() {
+    await openSwap();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Lentils" }));
+    const list = screen.getByRole("region", { name: "Ingredients" });
+    await within(list).findByText("Swapped for Black beans");
+    return list;
+  }
+
+  it("a re-check whose foods return under a newer token is not kept", async () => {
+    const account = bindAccount(USER);
+    const set = [{ seq: 1, ...candidate(LENTILS, OLD) }];
+    const fetchImpl = (async () => json({ token: TOKEN, candidates: [candidate(LENTILS)] })) as typeof fetch;
+    expect(await recheckSwaps(account, recipe(), set, { fetchImpl, readToken: async () => TOKEN })).toBeNull();
+    // Under its own token the same set is kept.
+    expect(await recheckSwaps(account, recipe(), [{ seq: 1, ...candidate(LENTILS) }],
+      { fetchImpl, readToken: async () => TOKEN })).toEqual({ swaps: [{ seq: 1, ...candidate(LENTILS) }], validUntil: null });
+  });
+
+  it("an answer whose token moved after the request offers none", async () => {
+    const account = bindAccount(USER);
+    let token = TOKEN;
+    const fetchImpl = (async () => { token = { rulesVersion: 4, evidenceVersion: 5 };
+      return json({ token: TOKEN, candidates: [candidate(TOFU)] }); }) as typeof fetch;
+    expect(await currentSwapOffer(account, recipe(), 1, [], { fetchImpl, readToken: async () => token })).toBeNull();
+  });
+
+  it("a server that names no rule boundary offers none; a passed boundary offers none", async () => {
+    const account = bindAccount(USER);
+    const fetchImpl = (async () => json({ token: TOKEN, candidates: [candidate(TOFU)] })) as typeof fetch;
+    const state = (ruleBoundaryAt?: number | null) => async () => ({ token: TOKEN, world: "open" as const,
+      ...(ruleBoundaryAt === undefined ? {} : { ruleBoundaryAt }) });
+    expect(await currentSwapOffer(account, recipe(), 1, [], { fetchImpl, readState: state(undefined) })).toBeNull();
+    expect(await currentSwapOffer(account, recipe(), 1, [], { fetchImpl, readState: state(1000), now: () => 1000 })).toBeNull();
+    expect(await currentSwapOffer(account, recipe(), 1, [], { fetchImpl, readState: state(2000), now: () => 1000 }))
+      .toEqual({ token: TOKEN, validUntil: 2000, candidates: [candidate(TOFU)] });
+  });
+
+  it("a new offer that fails clears the swaps already applied", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    const list = await keepLentils();
+    server.answers = () => ({ error: "admission_unavailable" });
+    fireEvent.click(screen.getByRole("button", { name: "More for Rice" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Swap Rice" }));
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(within(list).queryByText("Lentils")).toBeNull();
+  });
+
+  it("the set clears at the server's next rule boundary, with no token change", async () => {
+    server.boundary = new Date(Date.now() + 400).toISOString();
+    render(<RecipeDetails recipe={recipe()} />);
+    const list = await keepLentils();
+    expect(await screen.findByText(SWAPS_CLEARED, undefined, { timeout: 2000 })).toBeTruthy();
+    expect(within(list).queryByText("Lentils")).toBeNull();
+  });
+
+  it("Reset while Cook is opening never brings the swaps back into Cook", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    render(<RecipeDetails recipe={recipe()} />);
+    const list = await keepLentils();
+    // Cook's re-check waits on the route; Reset lands before it answers.
+    server.answers = (body) => ({ token: TOKEN, candidates: body.seq === 1 ? [candidate(LENTILS)] : [] });
+    const fetchMock = vi.mocked(fetch);
+    const original = fetchMock.getMockImplementation()!;
+    let waiting = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes("/swaps")) { waiting = true; await held; }
+      return original(input, init);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cook" }));
+    await waitFor(() => expect(waiting).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
+    await waitFor(() => expect(within(list).queryByText("Lentils")).toBeNull());
+    release();
+    const dialog = await screen.findByRole("dialog", { name: "Cook mode" });
+    expect(within(dialog).queryByText("Lentils")).toBeNull();
+    expect(within(dialog).getByText("Black beans")).toBeTruthy();
+  });
+
+  it("a clear while Cook is open drops the swaps from Cook", async () => {
+    server.boundary = new Date(Date.now() + 600).toISOString();
+    render(<RecipeDetails recipe={recipe()} />);
+    await keepLentils();
+    fireEvent.click(screen.getByRole("button", { name: "Cook" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cook mode" });
+    expect(within(dialog).getByText("Lentils")).toBeTruthy();
+    await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull(), { timeout: 2000 });
+    expect(within(dialog).getByText("Black beans")).toBeTruthy();
   });
 });

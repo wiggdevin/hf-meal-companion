@@ -210,7 +210,7 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
       : undefined} />
     {actions}
     {!sourceOnly && recipe.steps.length > 0 && <div className="flex">
-      <RecipeCookButton recipe={recipe} date={date} swaps={swaps.swaps} onSwapsCleared={swaps.cleared} /></div>}
+      <RecipeCookButton recipe={recipe} date={date} swaps={swaps} /></div>}
     {sourceOnly ? <p className="m-0 text-caption text-graphite">This source permits a link only. Open it for the full recipe.</p> : <>
       <Ingredients recipe={recipe} swaps={swaps} />
       <Method recipe={recipe} />

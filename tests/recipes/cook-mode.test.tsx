@@ -169,7 +169,7 @@ describe("entry points", () => {
 
   it("recipe view: two selections of the revision on the date open one serving", async () => {
     const loadSelections = vi.fn(async () => [selection("a"), selection("b", { slotId: "meal-3" })]);
-    render(<RecipeCookButton recipe={stew} date={DATE} swaps={[]} onSwapsCleared={vi.fn()} loadSelections={loadSelections} />);
+    render(<RecipeCookButton recipe={stew} date={DATE} loadSelections={loadSelections} />);
     fireEvent.click(screen.getByRole("button", { name: "Cook" }));
     expect(await screen.findByText(ONE_SERVING_NOTE)).toBeTruthy();
     expect(loadSelections).toHaveBeenCalledWith(DATE, DATE);
@@ -177,21 +177,22 @@ describe("entry points", () => {
   });
 
   it("recipe view: exactly one selection opens its snapshot", async () => {
-    render(<RecipeCookButton recipe={stew} date={DATE} swaps={[]} onSwapsCleared={vi.fn()}
+    render(<RecipeCookButton recipe={stew} date={DATE}
       loadSelections={async () => [selection("a")]} />);
     fireEvent.click(screen.getByRole("button", { name: "Cook" }));
     expect(await screen.findByText(PLANNED_NOTE)).toBeTruthy();
     expect(screen.getByText("150 g")).toBeTruthy();
   });
 
-  it("recipe view: swaps whose re-check cannot run are cleared, never carried into Cook", async () => {
-    const cleared = vi.fn();
-    render(<RecipeCookButton recipe={stew} date={DATE} onSwapsCleared={cleared} loadSelections={async () => []}
-      swaps={[{ seq: 1, foodRefId: "r", name: "Lentils", perGram: { protein: 0, carbs: 0, fat: 0, kcal: 0 },
-        token: { rulesVersion: 1, evidenceVersion: 1 } }]} />);
+  it("recipe view: swaps whose re-check fails are cleared, never carried into Cook", async () => {
+    const lentils = { seq: 1, foodRefId: "r", name: "Lentils", perGram: { protein: 0, carbs: 0, fat: 0, kcal: 0 },
+      token: { rulesVersion: 1, evidenceVersion: 1 } };
+    const recheck = vi.fn(async () => ({ version: -1, cleared: true }));
+    render(<RecipeCookButton recipe={stew} date={DATE} loadSelections={async () => []}
+      swaps={{ swaps: [lentils], version: 1, recheck }} />);
     fireEvent.click(screen.getByRole("button", { name: "Cook" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(cleared).toHaveBeenCalled();
+    expect(recheck).toHaveBeenCalled();
     expect(screen.queryByText("Lentils")).toBeNull();
     expect(screen.getByText("beans")).toBeTruthy();
   });

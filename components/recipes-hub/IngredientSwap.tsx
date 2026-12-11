@@ -3,71 +3,131 @@
  * Ingredient swaps in a recipe's details (Phase 20 2a R6, D11). View state only: nothing is saved,
  * planned or sent to the list, and Reset restores the published recipe.
  *
- * `useRecipeSwaps` holds the swaps and the one line's offer. Candidates show only when the route
- * answered under the server's current rules token (`currentSwapCandidates`); a pick is kept only when
- * the re-check of the whole set passes (`recheckSwaps`). A failed or stale re-check, a change of the
- * phone's rule inputs, a new revision or the account leaving clears every swap.
+ * `useRecipeSwaps` holds the swaps and the one line's offer, each with the instant it lapses (the
+ * server's next rule boundary, which moves no token). Candidates show only when the route answered
+ * under the server's current rules token, read before and after the request
+ * (`currentSwapOffer`); a pick is kept only when the re-check of the whole set passes under the
+ * set's own token (`recheckSwaps`). A failed or stale re-check, a moved token, a passed boundary, a
+ * change of the phone's rule inputs, a new revision or the account leaving clears every swap.
+ * `version` changes with every change of the set, so Cook mode (which reads the live set) drops
+ * swaps that were cleared or reset while it was opening or open.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull, onAccountGone } from "@/lib/device/account";
 import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
 import { useRecipeRuleInputs } from "@/lib/recipes/recipe-freshness";
-import { currentSwapCandidates, recheckSwaps, type SwapClientDeps, type SwapRecipe } from "@/lib/recipes/swap-client";
+import { currentSwapOffer, recheckSwaps, type SwapClientDeps, type SwapRecipe } from "@/lib/recipes/swap-client";
 import type { AppliedSwap, SwapCandidate } from "@/lib/recipes/swap-contract";
 
 export const SWAPS_CLEARED = "Swaps cleared: they could not be checked against your current food rules.";
 export const NO_SWAP = "No swap fits your food rules for this ingredient.";
 
-type Offer = { seq: number; candidates: SwapCandidate[] | null };
+type Offer = { seq: number; candidates: SwapCandidate[] | null; validUntil: number | null };
+type Held = { swaps: AppliedSwap[]; validUntil: number | null; version: number };
 
 export type RecipeSwaps = ReturnType<typeof useRecipeSwaps>;
+/** What Cook mode needs from the swaps: the live set, its version and a lifecycle re-check. */
+export type SwapLifecycle = Pick<RecipeSwaps, "swaps" | "version" | "recheck">;
+
+const NONE: Held = { swaps: [], validUntil: null, version: 0 };
+const lapsed = (validUntil: number | null, now: number) => validUntil !== null && now >= validUntil;
 
 export function useRecipeSwaps(recipe: SwapRecipe, deps: SwapClientDeps = {}) {
-  const [swaps, setSwaps] = useState<AppliedSwap[]>([]);
+  const [held, setHeld] = useState<Held>(NONE);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const generation = useRef(0);
+  const heldRef = useRef(held);
+  useLayoutEffect(() => { heldRef.current = held; }, [held]);
+  const now = deps.now ?? Date.now;
   const inputs = useRecipeRuleInputs();
   const key = `${recipe.recipeId}|${recipe.revisionId}|${inputs}`;
   const [seen, setSeen] = useState(key);
   if (seen !== key) {
     setSeen(key);
-    if (swaps.length > 0) setNotice(SWAPS_CLEARED);
-    setSwaps([]); setOffer(null); setPicking(null);
+    if (held.swaps.length > 0) setNotice(SWAPS_CLEARED);
+    setHeld({ swaps: [], validUntil: null, version: held.version + 1 }); setOffer(null); setPicking(null);
   }
   useEffect(() => { generation.current += 1; }, [key]);
-  useEffect(() => onAccountGone(() => {
-    generation.current += 1;
-    setSwaps([]); setOffer(null); setPicking(null); setNotice(null);
-  }), []);
 
   function clearAll(message: string | null) {
     generation.current += 1;
-    setSwaps([]); setOffer(null); setPicking(null); setNotice(message);
+    setHeld((current) => ({ swaps: [], validUntil: null, version: current.version + 1 }));
+    setOffer(null); setPicking(null); setNotice(message);
+  }
+  const clearRef = useRef(clearAll);
+  useLayoutEffect(() => { clearRef.current = clearAll; });
+  useEffect(() => onAccountGone(() => clearRef.current(null)), []);
+
+  // The rule boundary moves no token: at it, the set and any offer lapse (also on return to the tab).
+  const until = [held.swaps.length > 0 ? held.validUntil : null, offer?.validUntil ?? null]
+    .filter((at): at is number => at !== null);
+  const next = until.length ? Math.min(...until) : null;
+  useEffect(() => {
+    if (next === null) return;
+    const expire = () => {
+      if (now() < next) return;
+      clearRef.current(heldRef.current.swaps.length > 0 ? SWAPS_CLEARED : null);
+    };
+    const id = window.setTimeout(expire, Math.max(0, next - now()));
+    document.addEventListener("visibilitychange", expire);
+    return () => { window.clearTimeout(id); document.removeEventListener("visibilitychange", expire); };
+  }, [next, now]);
+
+  /** True when the held set has lapsed; then it is cleared. */
+  function expiredNow(): boolean {
+    const current = heldRef.current;
+    if (current.swaps.length === 0 || !lapsed(current.validUntil, now())) return false;
+    clearAll(SWAPS_CLEARED);
+    return true;
   }
 
   async function ask(seq: number) {
+    if (expiredNow()) return;
     const mine = ++generation.current;
     const account = currentAccountOrNull();
-    setOffer({ seq, candidates: null }); setNotice(null);
-    const candidates = account ? await currentSwapCandidates(account, recipe, seq, swaps, deps) : [];
-    if (mine === generation.current) setOffer({ seq, candidates });
+    setOffer({ seq, candidates: null, validUntil: null }); setNotice(null);
+    const got = account ? await currentSwapOffer(account, recipe, seq, heldRef.current.swaps, deps) : null;
+    if (mine !== generation.current) return;
+    // A new offer that cannot be used under the current rules cannot vouch for the set either.
+    if (!got && heldRef.current.swaps.length > 0) { clearAll(SWAPS_CLEARED); return; }
+    setOffer({ seq, candidates: got?.candidates ?? [], validUntil: got?.validUntil ?? null });
   }
 
   async function pick(candidate: SwapCandidate, seq: number) {
+    if (expiredNow()) return;
     const mine = ++generation.current;
     const account = currentAccountOrNull();
     setPicking(seq);
-    const next = [...swaps.filter((swap) => swap.seq !== seq), { seq, ...candidate }];
-    const kept = account ? await recheckSwaps(account, recipe, next, deps) : null;
+    const set = [...heldRef.current.swaps.filter((swap) => swap.seq !== seq), { seq, ...candidate }];
+    const kept = account ? await recheckSwaps(account, recipe, set, deps) : null;
     if (mine !== generation.current) return;
-    if (kept) { setSwaps(kept); setOffer(null); setPicking(null); setNotice(null); }
-    else clearAll(SWAPS_CLEARED);
+    if (kept && !lapsed(kept.validUntil, now())) {
+      setHeld((current) => ({ swaps: kept.swaps, validUntil: kept.validUntil, version: current.version + 1 }));
+      setOffer(null); setPicking(null); setNotice(null);
+    } else clearAll(SWAPS_CLEARED);
   }
 
-  return { swaps, offer, picking, notice, ask, pick,
+  /**
+   * Cook's re-check, through the same lifecycle: the fresh set replaces the held one, a failure
+   * clears it. The version it set, or null when there were no swaps, it failed or was superseded.
+   */
+  async function recheck(): Promise<{ version: number; cleared: boolean } | null> {
+    if (heldRef.current.swaps.length === 0) return null;
+    if (expiredNow()) return { version: -1, cleared: true };
+    const mine = ++generation.current;
+    const account = currentAccountOrNull();
+    const kept = account ? await recheckSwaps(account, recipe, heldRef.current.swaps, deps) : null;
+    if (mine !== generation.current) return null;
+    if (!kept || lapsed(kept.validUntil, now())) { clearAll(SWAPS_CLEARED); return { version: -1, cleared: true }; }
+    const version = heldRef.current.version + 1;
+    setHeld({ swaps: kept.swaps, validUntil: kept.validUntil, version });
+    return { version, cleared: false };
+  }
+
+  return { swaps: held.swaps, version: held.version, offer, picking, notice, ask, pick, recheck,
     reset: () => clearAll(null), cleared: () => clearAll(SWAPS_CLEARED), close: () => setOffer(null) };
 }
 

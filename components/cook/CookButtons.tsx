@@ -4,7 +4,8 @@
  *
  * - `RecipeCookButton`, in a recipe's details (the carousel and the result card). Amounts are the
  *   accepted snapshot only when exactly one selection of this revision is on the viewed date, else
- *   one serving. Swaps come along only after the D11 re-check passes; a failed one clears them.
+ *   one serving. Swaps come along only after the D11 re-check passes, run through the view's own
+ *   swap lifecycle; a failed one clears them, and a clear or Reset while Cook opens or is open drops them.
  * - `TodayCookButton`, under an accepted recipe meal on Today: that selection's own snapshot, by its
  *   id, and the recipe's current steps.
  */
@@ -16,8 +17,7 @@ import { getCatalogRecipe } from "@/lib/recipe-catalog-client";
 import type { CatalogRecipe } from "@/lib/recipe-catalog/types";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { recipeViewAmounts, selectionAmounts, withSwaps } from "@/lib/recipes/cook-amounts";
-import { recheckSwaps } from "@/lib/recipes/swap-client";
-import type { AppliedSwap } from "@/lib/recipes/swap-contract";
+import type { SwapLifecycle } from "@/components/recipes-hub/IngredientSwap";
 import { localToday } from "@/lib/shopping/labels";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
@@ -27,38 +27,40 @@ export const ONE_SERVING_NOTE = "Amounts for one serving.";
 export const PLANNED_NOTE = "Amounts for the serving you planned.";
 export const SWAPS_CLEARED_NOTE = "Your swaps were cleared: they could not be checked against your current food rules.";
 
-export function RecipeCookButton({ recipe, date, swaps, onSwapsCleared, loadSelections = loadAcceptedRecipeSelections }: {
+const NO_SWAPS: SwapLifecycle = { swaps: [], version: 0, recheck: async () => null };
+
+export function RecipeCookButton({ recipe, date, swaps = NO_SWAPS, loadSelections = loadAcceptedRecipeSelections }: {
   recipe: Pick<CatalogRecipe, "recipeId" | "revisionId" | "name" | "ingredients" | "servings" | "steps">;
-  date?: string; swaps: readonly AppliedSwap[]; onSwapsCleared: () => void;
+  date?: string;
+  /** The recipe view's live swaps (`useRecipeSwaps`); Cook shows them only while that set stands. */
+  swaps?: SwapLifecycle;
   loadSelections?: (start: string, end: string) => Promise<AcceptedRecipeSelection[]>;
 }) {
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<Open | null>(null);
+  const [open, setOpen] = useState<(Omit<Open, "note"> & { version: number; basis: string; cleared: boolean }) | null>(null);
   async function start() {
     const account = currentAccountOrNull();
     const day = date ?? localToday();
     setBusy(true);
     try {
       const selections = await loadSelections(day, day).catch(() => null);
-      let kept: readonly AppliedSwap[] = [];
-      let cleared = false;
-      if (swaps.length > 0) {
-        const checked = account ? await recheckSwaps(account, recipe, swaps) : null;
-        if (checked) kept = checked;
-        else { cleared = true; onSwapsCleared(); }
-      }
+      // The re-check runs through the view's own lifecycle: a failure clears the view's swaps too.
+      const checked = await swaps.recheck();
       if (account && !isCurrent(account)) return;
       const amounts = recipeViewAmounts(recipe, selections, day);
-      setOpen({ title: recipe.name, lines: withSwaps(amounts.lines, kept), steps: [...recipe.steps],
-        note: [amounts.basis === "selection" ? PLANNED_NOTE : ONE_SERVING_NOTE, cleared ? SWAPS_CLEARED_NOTE : null]
-          .filter(Boolean).join(" ") });
+      setOpen({ title: recipe.name, lines: amounts.lines, steps: [...recipe.steps], version: checked?.version ?? -1,
+        basis: amounts.basis === "selection" ? PLANNED_NOTE : ONE_SERVING_NOTE, cleared: checked?.cleared ?? false });
     } finally {
       setBusy(false);
     }
   }
+  // Lines follow the live set: a clear or Reset (a new version) while opening or open drops every swap.
+  const live = open && open.version === swaps.version ? swaps.swaps : [];
+  const cleared = open !== null && (open.cleared || (open.version !== -1 && open.version !== swaps.version));
   return <>
     <Button variant="secondary" status={busy ? "pending" : undefined} disabled={busy} onClick={() => void start()}>Cook</Button>
-    {open && <CookMode {...open} onExit={() => setOpen(null)} />}
+    {open && <CookMode title={open.title} lines={withSwaps(open.lines, live)} steps={open.steps}
+      note={[open.basis, cleared ? SWAPS_CLEARED_NOTE : null].filter(Boolean).join(" ")} onExit={() => setOpen(null)} />}
   </>;
 }
 
