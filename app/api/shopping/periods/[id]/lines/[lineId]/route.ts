@@ -4,7 +4,8 @@ import { requireRecipeUser } from "@/lib/server/recipe-access";
 import { jsonError, readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
-import { patchLine, requireSavedStore } from "@/lib/shopping/repository";
+import { patchLine } from "@/lib/shopping/repository";
+import { requireSavedStore } from "@/lib/shopping/saved-store-check";
 import { id, linePatch, requestId, revision } from "@/lib/shopping/validation";
 
 export const runtime = "nodejs";

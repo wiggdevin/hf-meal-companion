@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { readAllPages, type PageOf } from "./period-read";
+import { unknownStore } from "./saved-store-check";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
 
 type Db = Record<string, unknown>;
@@ -16,8 +17,6 @@ function keyConflict(): never { throw new HttpError(409, "idempotency_conflict",
   "This request ID was already used with different shopping details."); }
 function duplicateStock(): never { throw new HttpError(409, "pantry_identity_exists",
   "This food is already in your pantry. Reload and edit its confirmed amount."); }
-function unknownStore(): never { throw new HttpError(422, "unknown_store",
-  "That store is not one of your saved stores."); }
 function absent(): never { throw new HttpError(404, "not_found", "Shopping item not found."); }
 
 function canonical(value: unknown): string {
@@ -299,11 +298,7 @@ export async function patchLine(client: SupabaseClient, userId: string, periodId
   const result = await client.from("shopping_lines").update(p)
     .eq("id", id).eq("user_id", userId).eq("period_id", periodId)
     .eq("rev", expectedRevision).is("deleted_at", null).select("*").maybeSingle();
-  if (result.error) {
-    // The composite key into the account's saved stores is the backstop for a store that is gone.
-    if ((result.error as { code?: string }).code === "23503") unknownStore();
-    issue(result.error);
-  }
+  if (result.error) issue(result.error.code === "23503" ? unknownStore() : result.error); // FK: store gone
   if (result.data) return line(result.data as Db);
   const current = await client.from("shopping_lines").select("*")
     .eq("id", id).eq("user_id", userId).eq("period_id", periodId).maybeSingle();
@@ -316,14 +311,6 @@ export async function patchLine(client: SupabaseClient, userId: string, periodId
   }
   if (!remove && current.data.last_request_id === requestId) return line(current.data as Db);
   stale();
-}
-
-/** Throws 422 unless `placeId` is one of this account's saved stores (a read under the caller's own session). */
-export async function requireSavedStore(client: SupabaseClient, userId: string, placeId: string): Promise<void> {
-  const result = await client.from("user_stores").select("place_id")
-    .eq("user_id", userId).eq("place_id", placeId).maybeSingle();
-  if (result.error) issue(result.error);
-  if (!result.data) unknownStore();
 }
 
 /** Throws 404 unless the list exists for this account and is not deleted. */

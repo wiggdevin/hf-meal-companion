@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/lib/server/auth";
-import { patchLine } from "@/lib/shopping/repository";
+import { getPeriod, patchLine } from "@/lib/shopping/repository";
 import { makeStoresFake } from "@/tests/helpers/user-stores-fake";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -104,5 +104,30 @@ describe("the foreign key backstop", () => {
       .catch((cause: unknown) => cause);
     expect(failure).toBeInstanceOf(HttpError);
     expect(failure).toMatchObject({ status: 422, code: "unknown_store" });
+  });
+});
+
+describe("a list read", () => {
+  it("carries each line's saved store, and none for a line without one", async () => {
+    const lineRow = (id: string, name: string, store: string | null) => ({ id, period_id: PERIOD, user_id: "user-a",
+      origin: "manual", name, identity: null, category: "manual", need_grams: null, confirmed_stock_grams: null,
+      buy_grams: null, package_grams: null, purchase_conversion_status: "unknown", sources: [], pinned: false,
+      checked: false, note: null, rev: 1, store_place_id: store });
+    const rows: Record<string, unknown[]> = {
+      shopping_lines: [lineRow("a", "Apples", "osm:node/1"), lineRow("b", "Bread", null)],
+      shopping_purchase_windows: [],
+    };
+    const reading = { from: (table: string) => {
+      const chain: Record<string, unknown> = {};
+      for (const method of ["select", "eq", "is", "gt", "order", "limit"]) chain[method] = () => chain;
+      chain.maybeSingle = async () => ({ data: { id: PERIOD, user_id: "user-a", start_date: "2026-12-01",
+        end_date: "2026-12-07", timezone: "UTC", people: 1, meal_coverage: [], mode: "simple", effort: "none",
+        variety: "balanced", lock_mode: "none", plan_revision: 1, rev: 1 }, error: null });
+      chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows[table] ?? [],
+        count: (rows[table] ?? []).length, error: null }).then(resolve);
+      return chain;
+    } } as unknown as SupabaseClient;
+    const { lines } = await getPeriod(reading, "user-a", PERIOD);
+    expect(lines.map((row) => [row.name, row.storePlaceId])).toEqual([["Apples", "osm:node/1"], ["Bread", undefined]]);
   });
 });
