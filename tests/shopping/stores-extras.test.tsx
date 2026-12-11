@@ -8,25 +8,25 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 
-const client = vi.hoisted(() => ({ load: vi.fn(), imp: vi.fn() }));
+const client = vi.hoisted(() => ({ load: vi.fn(), imp: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/shopping/price-book-client", () => ({
   loadPriceBook: vi.fn(async () => ({ status: "ready", quotes: [] })),
   loadOverrides: vi.fn(async () => new Map()), writeOverride: vi.fn(), saveQuote: vi.fn(), deleteQuote: vi.fn(),
 }));
 vi.mock("@/lib/shopping/stores-client", async (original) => ({
   ...(await original<typeof import("@/lib/shopping/stores-client")>()),
-  loadStores: client.load, importStores: client.imp,
+  loadStores: client.load, importStores: client.imp, patchStore: client.patch,
 }));
 
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
-import { saveStore } from "@/lib/shopping/stores-client";
+import { saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 
 const KEY = "shopping-picked-stores:u1";
 const owner = { userId: "u1", epoch: 1 };
 const store = (placeId: string, name: string): SavedStore => ({ placeId, name, lat: null, lon: null,
   aisleOrder: null, suggestedOrder: null, suggestedAt: null, rev: 1 });
 
-beforeEach(() => { window.localStorage.clear(); client.load.mockReset(); client.imp.mockReset(); });
+beforeEach(() => { window.localStorage.clear(); client.load.mockReset(); client.imp.mockReset(); client.patch.mockReset(); });
 afterEach(() => { window.localStorage.clear(); });
 
 describe("saved stores in the Shopping extras", () => {
@@ -74,5 +74,20 @@ describe("saved stores in the Shopping extras", () => {
     expect(result.current.stores).toEqual([]);
     vi.unstubAllGlobals();
     unbindAccount();
+  });
+
+  it("reads the stores again when an order edit is stale, then lets the caller say so", async () => {
+    client.load.mockResolvedValueOnce([store("a", "Alder")])
+      .mockResolvedValueOnce([{ ...store("a", "Alder"), aisleOrder: ["frozen"], rev: 2 }]);
+    client.patch.mockRejectedValue(new StoreRequestFailed("changed", 409, "stale_store"));
+    const { result } = renderHook(() => useShoppingExtras(owner));
+    await waitFor(() => expect(result.current.stores).toHaveLength(1));
+    let failure: unknown;
+    await act(async () => {
+      failure = await result.current.editStore({ op: "set_order", placeId: "a", order: ["drinks"], rev: 1 })
+        .catch((cause: unknown) => cause);
+    });
+    expect(failure).toMatchObject({ code: "stale_store" });
+    expect(result.current.stores[0]).toMatchObject({ rev: 2, aisleOrder: ["frozen"] });
   });
 });

@@ -194,7 +194,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
         prices: extras.prices, period, readComplete: extras.readComplete,
-        stores: extras.stores.map((row) => ({ id: row.placeId, name: row.name })),
+        stores: extras.stores, editStore: extras.editStore,
         recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
       onSelectedChange={(line, selected) => {

@@ -9,7 +9,7 @@ import { deleteQuote, loadOverrides, loadPriceBook, saveQuote, writeOverride, ty
 import type { PriceBookQuote } from "@/lib/shopping/pricing";
 import { clearLegacyPicks, legacyPicks } from "@/lib/shopping/legacy-store-picks";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
-import { byName, importStores, loadStores, onStoresChange, patchStore, type StoreOp,
+import { byName, importStores, loadStores, onStoresChange, patchStore, StoreRequestFailed, type StoreOp,
   type StoresChange } from "@/lib/shopping/stores-client";
 
 /** `overridesRead`: the account's section read has settled, so a move can no longer be overwritten by it. */
@@ -122,7 +122,15 @@ export function useShoppingExtras(owner: AccountHandle | null) {
   /** Edits one saved store's walk order under the account bound now. */
   const editStore = useCallback((op: StoreOp): Promise<SavedStore> => {
     if (!owner) return Promise.reject(new AccountChanged());
-    return patchStore(owner, op);
+    return patchStore(owner, op).catch(async (cause: unknown) => {
+      // A stale revision or suggestion means another device changed this store: read the list again
+      // so the screen shows what is there now, then let the caller say so.
+      if (cause instanceof StoreRequestFailed && (cause.code === "stale_store" || cause.code === "stale_suggestion")) {
+        const rows = await loadStores(owner).catch(() => null);
+        if (rows) setExtras((current) => current?.epoch === owner.epoch ? { ...current, stores: byName(rows) } : current);
+      }
+      throw cause;
+    });
   }, [owner]);
 
   return { prices: mine?.prices ?? LOADING, overrides: mine?.overrides ?? NO_OVERRIDES, moveSection, recordQuote,
