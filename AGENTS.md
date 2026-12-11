@@ -64,8 +64,8 @@ Codex/Grok, the local proxies) and no production credentials. The section above 
 Mac; in a cloud thread these rules replace it:
 - Work on one `feat/`, `fix/` or `chore/` branch in the thread's own clone. No `git worktree`, no
   `wip/` parking: push the branch and open a **draft** PR before the thread stops.
-- Mark the PR ready only when it is done and CI is green. **Never merge**: a merge to `main`
-  deploys production. The owner (or a Mac session with zs-land) merges.
+- Mark the PR ready only when it is done and CI is green, then stop: a cloud thread leaves the
+  merge to the owner or a Mac session with zs-land, because a merge to `main` deploys production.
 - Run `pnpm lint`, `pnpm exec tsc --noEmit` and the targeted `vitest` specs locally. The full
   suite, the integration tests (local Supabase) and the build run in CI; read CI, don't rerun it all.
 - Never apply a migration, touch Vercel env, or call production Supabase. A PR that needs a
