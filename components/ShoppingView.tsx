@@ -26,7 +26,8 @@ import { currentWindowChecked, localToday, shoppingDate, shoppingRange } from "@
 import type { Aisle } from "@/lib/foods/aisle";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
-import type { ShopStore } from "@/components/shopping/ShopMode";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
+import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { RecipeCatalogReader } from "@/lib/recipe-catalog-client";
 
 /** Phase 20 1a: sections, prices and Shop mode (ShoppingRoot fills it; older callers omit it). */
@@ -39,7 +40,9 @@ export type ShoppingExtras = {
   recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote: (id: string) => Promise<void>;
   setCurrency: (currency: string) => Promise<void>;
-  stores: readonly ShopStore[];
+  /** The account's saved stores (Phase 20 2a), in name order. */
+  stores: readonly SavedStore[];
+  editStore: (op: StoreOp) => Promise<SavedStore>;
 };
 
 // The preview input lives in lib/shopping/contracts; kept here for importers.
@@ -190,7 +193,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       overrides={extras?.overrides}
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
-        prices: extras.prices, period, readComplete: extras.readComplete, stores: extras.stores,
+        prices: extras.prices, period, readComplete: extras.readComplete,
+        stores: extras.stores.map((row) => ({ id: row.placeId, name: row.name })),
         recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
       onSelectedChange={(line, selected) => {

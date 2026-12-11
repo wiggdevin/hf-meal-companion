@@ -27,7 +27,6 @@ import { ruleMarkKey } from "@/lib/rule-mark";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency } from "@/lib/shopping/list-client";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
-import { savedPickedStoreRefs } from "@/components/shopping/build/StepStores";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
 
@@ -549,7 +548,7 @@ export default function ShoppingRoot() {
       initialDraft={draft ?? initialDraft()} actions={actions}
       extras={{ prices: extras.prices, overrides: extras.overrides, readComplete: snapshot.readComplete === true,
         moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency,
-        stores: savedPickedStoreRefs(owner.userId) }}
+        stores: extras.stores, editStore: extras.editStore }}
       storeNotes={storeNotes} onStoreNotesChange={(value) => {
         setStoreNotes(value); rememberStores(owner.userId, value);
       }}

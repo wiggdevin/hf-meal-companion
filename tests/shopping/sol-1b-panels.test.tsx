@@ -32,7 +32,7 @@ const quote: PriceBookQuote = { id: "q1", key: identityKey(eggs), storeId: null,
   basis: "package", amount: 6, quantity: 500, unit: "g", gramsPerUnit: 500, currency: "USD", source: "manual",
   observedAt: today, createdAt: `${today}T10:00:00Z` };
 const extras = (): ShoppingExtras => ({ prices: { status: "ready", quotes: [quote] }, overrides: new Map(),
-  readComplete: true, moveSection: vi.fn(), recordQuote: vi.fn(), removeQuote: vi.fn(), setCurrency: vi.fn(), stores: [] });
+  readComplete: true, moveSection: vi.fn(), recordQuote: vi.fn(), removeQuote: vi.fn(), setCurrency: vi.fn(), stores: [], editStore: vi.fn() });
 const actions = () => ({ preview: vi.fn(), patchLine: vi.fn(), confirmPantry: vi.fn(), addItems: vi.fn(),
   removeLine: vi.fn(), refresh: vi.fn() });
 const originalScrollTo = window.scrollTo;

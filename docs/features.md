@@ -343,6 +343,8 @@ led this tab was removed on 2026-09-18 with the pouches themselves (F-019). The 
 section and the catalog "avoided foods" search are dropped. Today's macro triangle puts protein
 alone on top. Details: [Foods tab: Eats / Avoids](plans/2026-09-16-foods-eats-avoids.md).
 
+**Saved stores (Phase 20 2a).** Stores a person picks in the shopping build are saved on the account (up to 12), so every device shows the same list and Shop mode can use them. The store step lists them above the nearby search with Remove; picking a search result saves it; the build still uses at most five. Earlier picks kept in the browser move to the account once, then the browser copy is removed.
+
 The pilot source merged to `main` in PR #282, the integrated Foods and Shopping release merged in
 PR #284, and its six migrations are recorded in the production ledger. Production preflight found
 all 12 pilot recipes present. PR #286 deployed main SHA `2dcceea` and enabled one approved QA account;

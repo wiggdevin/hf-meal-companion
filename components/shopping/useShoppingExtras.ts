@@ -7,15 +7,26 @@ import { normalizedNameKey } from "@/lib/shopping/name-key";
 import { deleteQuote, loadOverrides, loadPriceBook, saveQuote, writeOverride, type PriceBookState,
   type QuoteInput } from "@/lib/shopping/price-book-client";
 import type { PriceBookQuote } from "@/lib/shopping/pricing";
+import { clearLegacyPicks, legacyPicks } from "@/lib/shopping/legacy-store-picks";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
+import { byName, importStores, loadStores, onStoresChange, patchStore, type StoreOp,
+  type StoresChange } from "@/lib/shopping/stores-client";
 
 /** `overridesRead`: the account's section read has settled, so a move can no longer be overwritten by it. */
-type Extras = { epoch: number; prices: PriceBookState; overrides: ReadonlyMap<string, Aisle>; overridesRead: boolean };
+type Extras = { epoch: number; prices: PriceBookState; overrides: ReadonlyMap<string, Aisle>; overridesRead: boolean;
+  stores: readonly SavedStore[] };
+const NO_STORES: readonly SavedStore[] = [];
+function applyChange(rows: readonly SavedStore[], change: StoresChange): readonly SavedStore[] {
+  if (change.kind === "replace") return byName(change.stores);
+  if (change.kind === "remove") return rows.filter((row) => row.placeId !== change.placeId);
+  return byName([...rows.filter((row) => row.placeId !== change.store.placeId), change.store]);
+}
 const LOADING: PriceBookState = { status: "loading", quotes: [] };
 const NO_OVERRIDES: ReadonlyMap<string, Aisle> = new Map();
 
 /**
- * The account's quotes and section moves on Shopping (Phase 20 1a, D9-D11). Both are read once per
- * bound account and belong to it: a new account epoch shows none of the last account's data, and
+ * The account's quotes, section moves and saved stores on Shopping (Phase 20 1a D9-D11, 2a D3). Each
+ * is read once per bound account and belongs to it: a new account epoch shows none of the last account's data, and
  * an answer that arrives after the switch is dropped (D10).
  */
 export function useShoppingExtras(owner: AccountHandle | null) {
@@ -31,7 +42,8 @@ export function useShoppingExtras(owner: AccountHandle | null) {
       if (live) setExtras((current) => ({ epoch: owner.epoch,
         prices: current?.epoch === owner.epoch ? current.prices : LOADING,
         overrides: current?.epoch === owner.epoch ? current.overrides : NO_OVERRIDES,
-        overridesRead: current?.epoch === owner.epoch ? current.overridesRead : false, ...change }));
+        overridesRead: current?.epoch === owner.epoch ? current.overridesRead : false,
+        stores: current?.epoch === owner.epoch ? current.stores : NO_STORES, ...change }));
     };
     void loadPriceBook(owner).then((prices) => patch({ prices }), (cause) => {
       if (!(cause instanceof AccountChanged)) patch({ prices: { status: "failed", quotes: [] } });
@@ -39,7 +51,25 @@ export function useShoppingExtras(owner: AccountHandle | null) {
     // Moves wait for this read, so an older answer can never replace a newer move.
     void loadOverrides(owner).then((overrides) => patch(overrides ? { overrides, overridesRead: true }
       : { overridesRead: true }), () => patch({ overridesRead: true }));
-    return () => { live = false; };
+    // Picks an earlier build kept in this browser go up once; the old copy goes only after a 200, so
+    // Shop mode sees them even when the build flow never opens.
+    void (async () => {
+      let rows = await loadStores(owner);
+      const picks = legacyPicks(owner.userId);
+      if (picks.length) {
+        const merged = await importStores(owner, picks);
+        if (merged) { clearLegacyPicks(owner.userId); rows = merged; }
+      }
+      if (rows) patch({ stores: byName(rows) });
+    })().catch(() => undefined);
+    // Writes made anywhere (the build flow's store step, the order sheet) reach this list at once.
+    const unsubscribe = onStoresChange((change, changeEpoch) => {
+      if (live && changeEpoch === owner.epoch) {
+        setExtras((current) => current?.epoch === owner.epoch
+          ? { ...current, stores: applyChange(current.stores, change) } : current);
+      }
+    });
+    return () => { live = false; unsubscribe(); };
     // The handle is fixed per epoch: re-reading on the epoch alone is the account binding.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [epoch]);
@@ -89,6 +119,12 @@ export function useShoppingExtras(owner: AccountHandle | null) {
       : { ...current, prices: { status: "ready", quotes: current.prices.quotes.filter((row) => row.id !== id) } });
   }, [owner]);
 
+  /** Edits one saved store's walk order under the account bound now. */
+  const editStore = useCallback((op: StoreOp): Promise<SavedStore> => {
+    if (!owner) return Promise.reject(new AccountChanged());
+    return patchStore(owner, op);
+  }, [owner]);
+
   return { prices: mine?.prices ?? LOADING, overrides: mine?.overrides ?? NO_OVERRIDES, moveSection, recordQuote,
-    removeQuote };
+    removeQuote, stores: mine?.stores ?? NO_STORES, editStore };
 }

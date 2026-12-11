@@ -2,6 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { MAX_SAVED_STORES, type SavedStore } from "@/lib/shopping/saved-stores";
+import { loadStores as loadSavedStores, onStoresChange, removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
@@ -19,7 +22,6 @@ const StoreMap = dynamic(() => import("@/components/shopping/StoreMap"), {
 const COUNTRIES = ["US", "CA", "GB", "IE", "AU", "NZ"] as const;
 
 function locationKey(accountId: string): string { return `shopping-location:${accountId}`; }
-function pickedKey(accountId: string): string { return `shopping-picked-stores:${accountId}`; }
 /* Its own key: `shopping-location` becomes a list's `locale` on the server, and the store area
    must never leave the device except in the geocode call itself. */
 function areaKey(accountId: string): string { return `shopping-build-area:${accountId}`; }
@@ -35,38 +37,6 @@ export function savedArea(accountId: string): string {
 function saveArea(accountId: string, area: string) {
   try { window.localStorage.setItem(areaKey(accountId), area.trim().slice(0, MAX_AREA)); } catch { /* storage blocked */ }
 }
-/** A store picked in the build flow. An entry saved before store ids (a bare name) has `id: null`. */
-export type PickedStore = { id: string | null; name: string };
-
-/** The stores this account picked last time, at most five. */
-export function savedPickedStoreRefs(accountId: string): PickedStore[] {
-  try {
-    const raw = window.localStorage.getItem(pickedKey(accountId));
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((entry): PickedStore[] => {
-      if (typeof entry === "string") return [{ id: null, name: entry }];
-      if (entry && typeof entry === "object" && typeof (entry as PickedStore).name === "string") {
-        const id = (entry as PickedStore).id;
-        return [{ id: typeof id === "string" && id ? id : null, name: (entry as PickedStore).name }];
-      }
-      return [];
-    }).slice(0, MAX_STORES);
-  } catch { return []; }
-}
-/** Store names this account picked last time, at most five. */
-export function savedPickedStores(accountId: string): string[] {
-  return savedPickedStoreRefs(accountId).map((store) => store.name);
-}
-export function rememberPickedStores(accountId: string, stores: readonly PickedStore[]): void {
-  try {
-    if (stores.length) {
-      window.localStorage.setItem(pickedKey(accountId), JSON.stringify(stores.slice(0, MAX_STORES)
-        .map((store) => ({ id: store.id, name: store.name }))));
-    } else window.localStorage.removeItem(pickedKey(accountId));
-  } catch { /* Picks are a convenience; the list saves without them. */ }
-}
-
 export type PlacesPort = {
   geocode: (q: string, country: string) => Promise<GeocodeAnswer>;
   stores: (lat: number, lon: number) => Promise<StoresAnswer>;
@@ -90,6 +60,10 @@ export const DEFAULT_PLACES: PlacesPort = {
   locate: browserLocate,
 };
 
+/** A saved store as the build's pick list holds it. A store saved without a position has none to show. */
+const asPlace = (store: SavedStore): PlaceStore => ({ id: store.placeId, name: store.name, lat: store.lat ?? 0,
+  lon: store.lon ?? 0, distanceM: 0 });
+
 type Phase =
   | { kind: "area" }
   | { kind: "busy"; text: string }
@@ -100,7 +74,8 @@ type Phase =
 /**
  * Step 4, Stores (optional, UI makeover §7.4): a typed area and a country, or the phone's coarse
  * location after a direct tap; "Near … Is this right?" before any store search; then the map.
- * Nothing about the place is stored on the server; the picked names stay on this phone.
+ * The typed area stays on this phone. Stores a person picks are saved on the account (up to 12), so
+ * the list is the same on every device; the build's own five picks are chosen from them.
  */
 export default function StepStores({ accountId, countryCode, picked, onToggle, onNext, onSkip,
   places = DEFAULT_PLACES }: {
@@ -116,6 +91,29 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
   const [country, setCountry] = useState<string | null>(countryCode);
   const [phase, setPhase] = useState<Phase>({ kind: "area" });
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<readonly SavedStore[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  // The handle for this account, if it is the one bound now; saved stores need it.
+  const handle = (): AccountHandle | null => {
+    const bound = currentAccountOrNull();
+    return bound && bound.userId === accountId ? bound : null;
+  };
+  useEffect(() => {
+    const owner = handle();
+    if (!owner) return;
+    let live = true;
+    void loadSavedStores(owner).then((rows) => { if (live && rows) setSaved(rows); }, () => undefined);
+    const off = onStoresChange((change, epoch) => {
+      if (!live || epoch !== owner.epoch) return;
+      setSaved((rows) => change.kind === "replace" ? change.stores
+        : change.kind === "remove" ? rows.filter((row) => row.placeId !== change.placeId)
+          : [...rows.filter((row) => row.placeId !== change.store.placeId), change.store]
+            .sort((a, b) => a.name.localeCompare(b.name)));
+    });
+    return () => { live = false; off(); };
+    // The handle is fixed per account; reading again on the account id is the binding.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
   // Each search takes a ticket; an answer for an older ticket (or after the step closed) is dropped.
   const seq = useRef(0);
   useEffect(() => () => { seq.current += 1; }, []);
@@ -155,25 +153,54 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
     if (!current()) return;
     if (answer.status === "ok") {
       setPhase({ kind: "map", place, stores: answer.stores });
-      // Last time's picks, by name, when the same stores turn up again.
-      const remembered = savedPickedStores(accountId);
+      // The stores already saved, when the same ones turn up again.
       if (!picked.length) {
-        for (const store of answer.stores.filter((row) => remembered.includes(row.name)).slice(0, MAX_STORES)) onToggle(store);
+        for (const store of answer.stores.filter((row) => saved.some((own) => own.placeId === row.id))
+          .slice(0, MAX_STORES)) onToggle(store);
       }
     } else if (answer.status === "unavailable") setPhase({ kind: "unavailable" });
     else { setPhase({ kind: "confirm", place }); setError("Stores didn't load. Try again."); }
   }
   function toggle(store: PlaceStore) {
     const on = picked.some((row) => row.id === store.id);
-    const next = on ? picked.filter((row) => row.id !== store.id)
-      : picked.length < MAX_STORES ? [...picked, store] : picked;
-    rememberPickedStores(accountId, next);
     onToggle(store);
+    const owner = handle();
+    if (on || picked.length >= MAX_STORES || !owner || saved.some((row) => row.placeId === store.id)) return;
+    // Picking a search result saves it. A full list or a failed save never blocks this build's pick.
+    setNote(null);
+    void saveStore(owner, { placeId: store.id, name: store.name, lat: store.lat, lon: store.lon })
+      .catch((cause: unknown) => {
+        if (cause instanceof StoreRequestFailed) setNote(cause.message);
+      });
+  }
+  function drop(store: SavedStore) {
+    const owner = handle();
+    if (!owner) return;
+    setNote(null);
+    if (picked.some((row) => row.id === store.placeId)) onToggle(asPlace(store));
+    void removeStore(owner, store.placeId).catch((cause: unknown) => {
+      if (cause instanceof StoreRequestFailed) setNote(cause.message);
+    });
   }
 
   return (
     <div className="flex flex-col gap-3">
       <h3 className="m-0 text-body font-semibold text-charcoal">Stores near you</h3>
+      {saved.length > 0 && (
+        <section aria-label="Your stores" className="flex flex-col gap-2">
+          <p className="m-0 text-caption text-muted">Your stores ({saved.length} of {MAX_SAVED_STORES})</p>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {saved.map((store) => (
+              <li key={store.placeId} className="flex items-center justify-between gap-2">
+                <Chip selected={picked.some((row) => row.id === store.placeId)}
+                  onClick={() => onToggle(asPlace(store))}>{store.name}</Chip>
+                <Button variant="tertiary" aria-label={`Remove ${store.name}`} onClick={() => drop(store)}>Remove</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {note && <p role="alert" className="m-0 text-caption text-alert">{note}</p>}
       {phase.kind === "area" && <>
         <Field id="build-area" label="ZIP code or area" autoComplete="postal-code" value={area} error={error}
           maxLength={MAX_AREA}
