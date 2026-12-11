@@ -22,6 +22,8 @@ export async function coachRecipeSuggestions(client: SupabaseClient, userId: str
     return { candidates: [], noResultReasons: [unavailable] };
   }
   const { loadRecipeCandidates } = await import("@/lib/server/recipe-candidates");
-  const result = await loadRecipeCandidates(client, userId, search, now ? new Date(now) : new Date());
+  const { accountTasteValues } = await import("@/lib/server/meal-snapshot-v3");
+  const asOf = now ? new Date(now) : new Date();
+  const result = await loadRecipeCandidates(client, userId, search, asOf, () => accountTasteValues(client, userId, asOf));
   return { candidates: result.candidates, noResultReasons: result.noResultReasons, exactMatch: result.exactMatch };
 }
