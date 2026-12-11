@@ -1,6 +1,6 @@
 # Phase 20 (1a): Shop with real prices
 
-Date: 2026-12-11. Revision 2. Owner: Devin.
+Date: 2026-12-11. Revision 3 (GPT-6.2 Sol review applied). Owner: Devin.
 Status: spec only. Nothing here is built. Base: `main` at 9b5c173. Every file:line citation in
 §Further notes was checked against that commit.
 Plan: `docs/plans/2026-12-11-meal-shopping-assist/` (07-roadmap Phase 1a: S1, S2, S3, B1, B2, R1).
@@ -120,8 +120,9 @@ Four changes make the list a tool to shop with:
 32. As a shopper, I want the price field to open with my last price for this food at this store, so
     that a repeat shop takes one tap.
 33. As a shopper, I want to skip the price, so that pricing never slows down a tick.
-34. As a shopper with no signal in the store, I want the tick to work and the unsaved price to show
-    "Not saved" with a Retry, so that I know which prices did not reach my account.
+34. As a shopper with a weak signal, I want a price that fails to save never to undo a tick that
+    saved, and the unsaved price to show "Not saved" with a Retry, so that I know which prices did
+    not reach my account. (A tick itself still needs a connection, as every shopping edit does.)
 35. As a shopper, I want a retried price saved once, never twice, so that a bad connection does not
     double my prices.
 36. As a shopper, I want to delete a price I typed wrong, so that a typo does not price my lists.
@@ -131,8 +132,8 @@ Four changes make the list a tool to shop with:
     so that the total fits where I shop.
 39. As a shopper, I want the app to say which store and date a price came from, so that I can judge
     it.
-40. As a shopper with no currency set on my list, I want the price field to ask me to set one in
-    Budget, so that a price is never stored in a guessed currency.
+40. As a shopper with no currency set on my list, I want the price row to ask me for one once and
+    save it on the list, so that a price is never stored in a guessed currency.
 41. As a person on another account, I want my prices to stay private, so that nobody sees where I
     shop or what I pay.
 
@@ -185,8 +186,9 @@ is route, UI or SQL around those two.
 - `priceList` is a new function beside them. It prices a saved or previewed list from its lines,
   windows and quotes. The list, Shop mode, the preview's budget line and the recipe cost use it.
 - With `PRICE_BOOK_ENABLED` on, the preview response drops the planner's two budget notes
-  ("Price coverage is incomplete…" and "Estimated checkout cost exceeds…") from its notes and
-  shows the `priceList` budget line in their place, so the preview, the list and Shop mode use one
+  ("Price coverage is incomplete…" and "Estimated checkout cost exceeds…") and the planner's
+  per-line price reasons (`price.unknownReasons`, which the accept step also adds to its
+  informational issues), and shows the `priceList` budget line and reasons in their place, so the preview, the list and Shop mode use one
   copy function. With the flag off, the preview is byte-identical to today.
 
 ### D2. Store identity in 1a
@@ -198,7 +200,12 @@ is route, UI or SQL around those two.
   entry to `{ id, name }` pairs. An old name-only entry still shows, but prices typed under it are
   saved with no store until the person picks the store again. Saved stores on the account (S6)
   stay Release 2a.
-- Shop mode holds the current store for the session. Price entry stamps it on the quote.
+- Shop mode holds the current store for the session. Price entry stamps it on the quote, and Shop
+  mode's meter prices with that store first.
+- Every other surface (the list outside Shop mode, the preview, accept, recipe cost) is
+  store-neutral: it passes no store, so the newest fresh quote from any store wins. The meter says
+  which: "at <store>" in Shop mode, "any store" elsewhere. The same inputs give the same numbers
+  on the server and the phone.
 - S6 maps the same place ids onto account rows later, so 1a quotes keep their store.
 
 ### D3. The quote and its pick
@@ -213,21 +220,27 @@ type PriceQuote = {
   storeId: string | null; storeName: string | null;
   basis: QuoteBasis;
   amount: number;              // > 0, in `currency`
+  quantity: number; unit: PriceUnit; // as typed, for the prefill
   gramsPerUnit: number | null; // package: package grams; per_weight: grams per unit (lb = 453.592);
                                // each: null (item grams come from the food, D5)
   currency: string;            // ISO 4217, upper case
   source: "manual" | "receipt" | "api" | "crowd"; // 1a writes "manual" only
   observedAt: string; createdAt: string;
 };
+type PriceUnit = "g" | "kg" | "oz" | "lb" | "ml" | "l" | "fl_oz" | "each";
+// Valid pairs: package → any unit but each; per_weight → g, kg, oz, lb; each → each.
 ```
 
-`pickQuote(quotes, { key, currency, storeId, asOf })` returns one quote or null, by this rule:
+`pickQuote(quotes, { key, currency, storeId, asOf, itemGrams })` returns one quote or null, by this
+rule. `itemGrams` is the line's item weight (D5) or null. The item-weight and volume lookups are
+pure functions over the bundled `FOOD_DB`, shared by the server and the phone, so both convert the
+same way.
 
 1. Keep a quote only if `key` and `currency` match, `amount > 0`, `source` is set, and
    `observedAt` is no more than 30 days before `asOf`. An older quote is stale. It is reported for
    display and never used for a total.
-2. Keep a quote only if it is compatible: a package or per-weight quote with `gramsPerUnit > 0`, or
-   an each quote when the line has item grams (D5).
+2. Keep a quote only if it is compatible: a package or per-weight quote with `gramsPerUnit > 0`, an
+   each quote when `itemGrams` is set, or any quote for a manual line without grams (D5).
 3. When `storeId` is given, take that store's quotes if any remain. Otherwise take every store's.
 4. Order by newest `observedAt`, then newest `createdAt`, then lowest `id`. Take the first.
 
@@ -247,8 +260,9 @@ formatting, not price.
 - Net grams for a line are `buyGrams` when set. Otherwise they are `max(0, needGrams −
   confirmedStockGrams)`. Saved lines usually have `buyGrams` null, because no package size reached
   the planner.
-- A line is priceable only when its purchase conversion is `known` and its net grams are known.
-  This is today's rule, and it stays.
+- A plan line is priceable only when its purchase conversion is `known` and its net grams are
+  known. This is today's rule, and it stays. A plan line whose net grams are unknown is required
+  and unpriced, never left out.
 - Package price: `packageCount(net, gramsPerUnit) × amount`, which reuses today's whole-package
   rounding.
 - Weight price: `net / gramsPerUnit × amount`. Loose produce and meat are bought by exact weight.
@@ -261,18 +275,21 @@ formatting, not price.
   unit converts only through the food's own `FOOD_DB` volume portion (a cup, tablespoon, teaspoon,
   fl oz or ml portion with grams). When there is none, the quote is stored but cannot price a gram
   line ("Priced by volume, weight unknown"). Milk, juice and oil have such portions.
-- A manual line with no grams counts as one package or one item of its quote. The price typed is
-  the price for that line.
+- A manual line is the one exception to the conversion rule. Manual lines are saved with null
+  grams and conversion `unknown`. Such a line costs `amount` of its quote, whatever the basis: the
+  price typed is the price for that line, and the price row says so.
 - Monthly lists: a plan line with purchase windows is priced window by window. Each window's net
-  grams follow the same rule, and the line cost is the sum. A window is in the cart when it is
-  ticked.
+  grams follow the same rule. The line is priced only when every window that needs buying is
+  priced; its known amount is the sum of the priced windows either way. A window is in the cart
+  when it is ticked.
 
 ### D6. The list price summary
 
 ```ts
 type PriceSummary = {
   currency: string | null;
-  requiredLines: number;       // plan lines with net > 0, plus every manual line
+  requiredLines: number;       // every plan line not known to need 0 g (unknown counts),
+                               // plus every manual line
   pricedLines: number;
   unpricedLines: number;
   manualLines: number;
@@ -284,18 +301,23 @@ type PriceSummary = {
   overBudgetAtLeast: number | null; // knownSubtotal − budget, when already over and incomplete
   staleLines: number;          // lines whose only matching quotes are stale
   unknownReasons: string[];
-  lineCost: Record<string, { amount: number | null; quoteId: string | null; stale: boolean }>;
+  readComplete: boolean;       // false when the list read was partial: nothing is complete then
+  lineCost: Record<string, { amount: number | null; knownAmount: number; quoteId: string | null;
+    stale: boolean; windows?: Record<string, { amount: number | null; quoteId: string | null }> }>;
 };
 ```
 
-`priceList({ period, lines, windows, quotes, storeId, asOf })` returns it. A list with no currency
-prices nothing. Its reason is "Set a currency in Budget to price this list."
+`priceList({ period, lines, windows, quotes, storeId, asOf, readComplete })` returns it. A list
+with no currency prices nothing. Its reason is "Set a currency to price this list." The list read
+pages its lines and windows with the paged-read helpers (today it reads them in one unpaged
+select) and passes `readComplete: false` after any failed or short page, so a cut-off read never
+shows a complete total or "Under budget".
 
 The meter has these states, and one copy function writes the words:
 
 | State | Words (draft) |
 |---|---|
-| No currency | Set a currency in Budget to see prices. |
+| No currency | Set a currency to see prices. |
 | No budget, some priced | Known so far $X · 11 of 14 priced |
 | Budget, all priced, under | $X of $B · Under budget |
 | Budget, all priced, over | $X of $B · Over budget by $Y |
@@ -313,14 +335,15 @@ The meter has these states, and one copy function writes the words:
 - `perServing` = Σ (purchaseGrams ÷ servings) × unit price. This is the cost of the grams eaten,
   with no package rounding. Unit price is `amount ÷ gramsPerUnit` for package and weight quotes,
   and `amount ÷ itemGrams` for each quotes.
-- `wholePackages` = Σ the D5 cost of one authored batch's `purchaseGrams`. It is the checkout cost
-  of cooking the recipe once, shown apart.
+- `wholePackages`: group the required ingredients by purchase identity and sum their
+  `purchaseGrams` first, as the shopping list does, then take the D5 cost of each group. It is the
+  checkout cost of cooking the recipe once, shown apart.
 - Both numbers appear only when `status` is `priced`. Partial shows "Partial: 4 of 5 priced", and
   zero priced shows "Price unknown".
 - The server computes it in the recipe catalog read for accounts with Shopping access and the
   price-book flag. The plan builder's private ingredient → identity rule moves to a shared module
-  so the recipe read and the plan use one rule. Currency is the currency of the account's newest
-  shopping period that has one. With none, every recipe shows "Price unknown". `asOf` is the
+  so the recipe read and the plan use one rule. Currency is the currency of the first period with
+  one, in the order the list picker uses (start date newest first, then last updated, then id). With none, every recipe shows "Price unknown". `asOf` is the
   account day (`lib/server/account-day.ts` rule).
 
 ### D8. Sections (S1)
@@ -369,9 +392,12 @@ The meter has these states, and one copy function writes the words:
 
 ### D9. Overrides (S2)
 
-- Table `user_aisle_overrides (user_id, name_key, section, updated_at)`, primary key
-  `(user_id, name_key)`. `section` is checked against the 12 ids. `name_key` is 1–200 characters.
-  RLS is owner-only for every operation, like the shopping tables.
+- Table `user_aisle_overrides`: `user_id uuid not null` (references `auth.users`, cascade on
+  delete), `name_key text not null` (1–200), `section text not null` (checked against the 12 ids),
+  `updated_at timestamptz not null default now()`. Primary key `(user_id, name_key)`, which is also
+  its backup key. RLS is owner-only for every operation, like `shopping_lines`. The Shopping flag
+  gates the routes, not the table, as for every shopping table today: an override only orders the
+  person's own list.
 - `GET /api/shopping/aisles` returns the account's overrides. `PUT` takes `{ nameKey, section }`
   and upserts. `DELETE` takes `{ nameKey }` and resets. These are online writes, like every
   shopping edit (`docs/features.md`). A failed write rolls the move back and shows an error.
@@ -380,17 +406,25 @@ The meter has these states, and one copy function writes the words:
 
 ### D10. Price book storage and API (B1)
 
-- Table `user_price_quotes`: `id uuid`, `user_id uuid` (cascade on account delete), `request_id
-  uuid`, `food_key text` (1–400), `name text` (1–160), `store_id text` null (1–200), `store_name
+- Table `user_price_quotes` (backup key `id`): `id uuid primary key default gen_random_uuid()`,
+  `user_id uuid not null` (references `auth.users`, cascade on delete), `request_id uuid not null`,
+  `request_fingerprint text not null`, `deleted_at timestamptz` null; every column below is
+  `not null` unless it says null: `food_key text` (1–400), `name text` (1–160), `store_id text` null (1–200), `store_name
   text` null (1–120), `basis` (package | per_weight | each), `amount numeric` (> 0, ≤ 100000),
   `quantity numeric > 0` and `unit` (g | kg | oz | lb | ml | l | fl_oz | each) as typed,
   `grams_per_unit numeric` null (> 0), `currency` (`^[A-Z]{3}$`), `source` (manual | receipt | api |
   crowd, default manual), `observed_at`, `created_at`. The route refuses an `observed_at` more than
   10 minutes ahead; a check constraint cannot read the clock.
   `unique (user_id, request_id)`. Index `(user_id, food_key, observed_at desc)`.
-- RLS: the owner may select, insert and delete their own rows. The insert check also requires
-  `source = 'manual'`, so no client can claim a receipt, API or crowd source before those
-  releases. There is no update: a new price is a new row.
+- Access: RLS lets the owner select their own rows. `authenticated` has no insert, update or
+  delete grant, like `shopping_purchase_windows`. Writes go through two service-role functions
+  (record a quote, delete a quote) that the routes call with the session user's id after the
+  Shopping and price-book checks. So the flags gate the data, the function sets
+  `source = 'manual'`, and no client can claim a receipt, API or crowd source. There is no update:
+  a new price is a new row.
+- Delete is soft (`deleted_at`), so the request id stays used: a late retry of a deleted price
+  answers 200 with the deleted quote and never brings it back. A repeated `requestId` with a
+  different body answers 409, by the same fingerprint check shopping line creation uses.
 - `GET /api/shopping/prices` returns the account's quotes observed in the last 90 days, read
   through the paged-read helpers, never a capped partial set. `POST` takes `{ requestId, key, name,
   storeId?, storeName?, basis, amount, quantity, unit, currency, observedAt? }`. It answers 201 with
@@ -400,13 +434,21 @@ The meter has these states, and one copy function writes the words:
   access. The price routes also answer 404 `price_book_unavailable` while `PRICE_BOOK_ENABLED` is
   off. They use the shared limiter (60/min per account), and every response is no-store.
 - The phone computes `priceList` from the lines and the quotes it read. It recomputes after each
-  quote saves. The preview and accept responses carry the same summary, computed on the server.
+  quote saves. The preview and accept responses carry the same store-neutral summary, computed on
+  the server.
+- Quotes, overrides and every unsaved price row belong to one account. The phone clears them, and
+  drops any pending retry, when the signed-in account changes, through the account binding the
+  shopping client already uses.
   The new price fields are optional in the preview contract, so an older phone ignores them.
 
 ### D11. Shop mode (S3)
 
-- A "Shop" button in the list header opens a full-height view of the same list. Ticks use the
-  existing tick queue unchanged.
+- A "Shop" button in the list header opens a full-height view of the same list. A weekly list,
+  and every manual line, ticks through the existing tick queue, unchanged. A monthly list's plan
+  lines tick their purchase window through the existing window update, unchanged: the window whose
+  dates hold today, else the earliest window not yet ticked. A plan line with no window falls back
+  to the line tick.
+- Each row keeps its rule mark ("Not verified" and the other tags), as the list does.
 - After a tick (never before it, and never blocking it) an inline price row opens under the
   line. It has the amount, the quantity and unit, and the basis, prefilled from the newest quote
   for this key and store. Save or Skip closes it. A failed save marks the row "Not saved · Retry"
@@ -416,7 +458,11 @@ The meter has these states, and one copy function writes the words:
 - The Screen Wake Lock is taken on entry, taken again when the page becomes visible, and released
   on exit. Where it is unsupported, one quiet line says the screen may lock.
 - Rows are at least 56 px tall. A section whose open lines are all ticked folds into a one-line
-  "Produce · done" row that opens on tap.
+  "Produce · done" row that opens on tap. A section does not fold while a price row or a
+  "Not saved" retry is open in it.
+- When the list has no currency, the price row first asks for one and saves it on the list
+  through the existing list update. The build flow's Budget step also keeps a chosen currency
+  when the budget is left blank (today a blank budget drops both).
 - The meter (D6) sits at the top, with the in-cart amount.
 
 ### D12. Flags, rollout and data lifecycle
@@ -447,8 +493,13 @@ The meter has these states, and one copy function writes the words:
   - `priceList`:
     - an unpriced plan line, and separately an unpriced manual line, keeps
       `estimatedCheckoutAmount` and `budgetMet` null while `knownSubtotal` is exact;
-    - with every line priced, the total equals Σ packageCount × amount and `budgetMet` is right on
-      both sides of the budget and at equality;
+    - a plan line with unknown grams counts as required and unpriced;
+    - with every line priced by package quotes, the total equals Σ packageCount × amount, and
+      `budgetMet` is right on both sides of the budget and at equality;
+    - a gram-less manual line costs its quote's amount;
+    - a monthly line with one unpriced window is unpriced, and its known amount is the priced
+      windows' sum;
+    - `readComplete: false` never gives a total or a budget verdict;
     - `overBudgetAtLeast` is set only when the subtotal already passes the budget;
     - a monthly list priced per window differs from pricing the whole period at once, using
       `purchase-windows-a` style fixtures;
@@ -456,7 +507,8 @@ The meter has these states, and one copy function writes the words:
     - `inCartAmount` counts ticked lines and windows only;
     - a list with no currency prices nothing.
   - `recipeServingCost`: `perServing` and `wholePackages` differ on a recipe whose package is
-    larger than one batch needs; partial and unknown states; optional ingredients ignored.
+    larger than one batch needs; one food used twice in a recipe is rounded to packages once;
+    partial and unknown states; optional ingredients ignored.
   - Prior art: `tests/shopping/aggregate.test.ts`, `tests/shopping/purchase-windows-a.test.ts`.
 - **Planner guard:** the existing planner and aggregate tests pass unchanged. A route test checks
   that the server's plan call passes no quotes even when the account has some, and that with the
@@ -473,17 +525,21 @@ The meter has these states, and one copy function writes the words:
   - "Broccoli, frozen" and "Broccoli, raw" keep separate overrides.
   - Prior art: `tests/foods/aisle.test.ts`.
 - **RLS (integration, local Supabase):** another account cannot select, insert, update or delete
-  rows in either table, and an authenticated insert with `source` other than manual is refused.
+  rows in either table; an authenticated client cannot insert, update or delete a price quote at
+  all, even its own; the quote write functions refuse `authenticated` and run only as
+  `service_role`.
   Prior art: `tests/rls/cross-user.test.ts`.
-- **Routes:** validation (units, currency, amount bounds, future `observedAt`); idempotent
-  `requestId`; 404 without Shopping access or with the flag off; no-store headers. Prior art:
+- **Routes:** validation (units, basis and unit pairs, currency, amount bounds, future
+  `observedAt`); idempotent `requestId`, 409 on a reused id with another body, and a retry after a
+  delete that does not bring the price back; 404 without Shopping access or with the flag off; no-store headers. Prior art:
   `tests/shopping/rule-marks-routes.test.ts`.
 - **UI (component):** in Shop mode a tick saves even when the price row is open, is skipped or
-  fails; a failed price shows "Not saved · Retry"; a done section folds; moving a line rolls back
-  on a failed save. Prior art: `tests/shopping/pick-list.test.tsx`,
+  fails; a failed price shows "Not saved · Retry"; a done section folds, but not while a price row
+  is open in it; a monthly list ticks the current week's window; rule marks show in Shop mode;
+  switching account clears quotes and pending retries; moving a line rolls back on a failed save. Prior art: `tests/shopping/pick-list.test.tsx`,
   `tests/shopping/rule-mark-ui.test.tsx`.
-- **Done check (from the roadmap, unchanged):** the unit and RLS checks above; `pnpm lint`,
-  `pnpm exec tsc --noEmit`, the targeted specs and CI pass. Then a 390 px smoke: build a 7-day
+- **Done check (the roadmap's, plus the repo's Mac rule):** the unit and RLS checks above;
+  `pnpm lint`, `pnpm exec tsc --noEmit`, one local `pnpm test` before the PR, and CI pass. Then a 390 px smoke: build a 7-day
   list with a budget, add a manual line, price items at check-off in Shop mode, reload, and see
   the same known subtotal and unpriced count.
 
@@ -538,6 +594,11 @@ The meter has these states, and one copy function writes the words:
 - `RecipeIngredient.required` is a boolean (`lib/recipe-catalog/types.ts:30`). Recipe cards read
   `GET /api/recipes` through `lib/recipe-catalog-client.ts:40`.
 - The account export reads no shopping table; the backup does.
+- `getPeriod` reads lines and windows in one unpaged select each (`lib/shopping/repository.ts:122–128`).
+- A failed weekly tick rolls back (`components/ShoppingList.tsx:93–110`); monthly ticks go through
+  `ShoppingPurchaseWindowCard` and the window update (`components/ShoppingView.tsx:152–159`).
+- Manual lines are created with null grams and conversion `unknown` (`lib/shopping-client.ts:134–140`).
+- A blank budget drops the chosen currency (`components/shopping/build/StepBudget.tsx:31–37`).
 - Saved shopping lines usually carry `buyGrams` null, because `packageBuyGrams` returns null with
   no package size (`aggregate.ts:64–67`).
 - Shopping RLS pattern: `supabase/migrations/20261127090000_recipe_catalog_shopping.sql:414–425`.
@@ -552,3 +613,11 @@ The meter has these states, and one copy function writes the words:
 
 **Tracker:** this repo has no `docs/agents/issue-tracker.md`, so the spec is not published to a
 tracker. Tickets come from `to-tickets` against this file.
+
+**Review (Revision 3):** GPT-6.2 Sol reviewed Revision 2 (6 BLOCK, 11 WARN, 1 NIT). Each finding
+was checked against the code at 9b5c173 and all 18 hold. Main changes: unknown-gram plan lines
+count as unpriced; gram-less manual lines are an explicit exception; the period read is paged and
+a partial read is never complete; a failed tick still rolls back (only a failed price never undoes
+a saved tick); monthly Shop-mode ticks use the window update; quote writes go through service-role
+functions so the flags gate the data; store-neutral totals outside Shop mode; soft-deleted quotes
+keep their request id; currency can be set without a budget. No second review round was run.
