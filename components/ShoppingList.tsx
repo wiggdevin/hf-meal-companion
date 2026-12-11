@@ -13,6 +13,9 @@ import Notice from "@/components/ui/Notice";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import ShopMode from "@/components/shopping/ShopMode";
 import AisleChips from "@/components/shopping/AisleChips";
+import StoreGroups from "@/components/shopping/StoreGroups";
+import Segmented, { tabId } from "@/components/Segmented";
+import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 
 /** What Shop mode needs beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
@@ -54,6 +57,10 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
+  /** S8: the list by aisle (default) or by saved store; only offered while a store is saved. */
+  const [view, setView] = useState<"aisle" | "store">("aisle");
+  const stores = shop?.stores ?? [];
+  const byStore = view === "store" && stores.length > 0;
   /** A tick shows at once and holds only while the line is still the revision it was made on: any
    *  newer read of the line (this save's answer, another device) is the truth from then on. */
   const [ticks, setTicks] = useState<Record<string, { revision: number; value: boolean; seq: number; hold?: boolean }>>({});
@@ -145,6 +152,11 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     try { await onMoveSection(line, section === defaultAisle(line) ? null : section); }
     catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
   }
+  async function moveStore(line: ShoppingLine, placeId: string | null) {
+    setError(null);
+    try { await actions.patchLine(line, { storePlaceId: placeId }); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
+  }
   async function share() {
     const body = listAsText(title, shown.map((line) => ({ ...line, checked: isChecked(line) })));
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
@@ -159,9 +171,12 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     onDelete={line.origin === "manual" ? () => void remove([line]) : undefined}
     onPatch={actions.patchLine} onConfirmPantry={actions.confirmPantry}
     selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
-    section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined} />;
+    section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined}
+    store={stores.length ? { current: storeOfLine(line, stores)?.placeId ?? "", onMove: (placeId) => void moveStore(line, placeId),
+      options: [{ value: "", label: "No store" }, ...stores.map((store) => ({ value: store.placeId, label: store.name }))] } : undefined} />;
 
   const groups = groupByAisle(open, aisleFor);
+  const storeGroups = byStore ? groupByStore(open, stores, aisleFor) : [];
   const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
   return <section className="shell" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
     <div className="flex items-start justify-between gap-2">
@@ -180,6 +195,11 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     {switcher}
     {error && <Notice tone="error" title={error} />}
     {shown.length === 0 ? empty : <>
+      {stores.length > 0 && <Segmented label="List layout" panel={`${idPrefix}-groups`} value={view} onChange={setView}
+        options={[{ value: "aisle", label: "By aisle" }, { value: "store", label: "By store" }]} />}
+      <div id={`${idPrefix}-groups`} className="flex flex-col gap-3" {...(stores.length > 0
+        ? { role: "tabpanel", "aria-labelledby": tabId(view) } : {})}>
+      {byStore ? <StoreGroups groups={storeGroups} idPrefix={idPrefix} row={row} /> : <>
       <AisleChips groups={groups.map((group) => ({ aisle: group.aisle, label: group.label, count: group.items.length }))}
         sectionId={sectionId} />
       {groups
@@ -187,7 +207,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
           className="flex scroll-mt-4 flex-col">
           <h3 className="m-0 pb-1 text-overline uppercase text-muted">{group.label}</h3>
           <ul className="m-0 flex list-none flex-col p-0">{group.items.map(row)}</ul>
-        </section>)}
+        </section>)}</>}</div>
       {open.length === 0 && <Notice tone="success" title="Everything is in the cart." />}
       {done.length > 0 && <Disclosure variant="row" title="In cart" count={done.length}>
         <ul className="m-0 flex list-none flex-col p-0">{done.map(row)}</ul>

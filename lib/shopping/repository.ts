@@ -16,6 +16,8 @@ function keyConflict(): never { throw new HttpError(409, "idempotency_conflict",
   "This request ID was already used with different shopping details."); }
 function duplicateStock(): never { throw new HttpError(409, "pantry_identity_exists",
   "This food is already in your pantry. Reload and edit its confirmed amount."); }
+function unknownStore(): never { throw new HttpError(422, "unknown_store",
+  "That store is not one of your saved stores."); }
 function absent(): never { throw new HttpError(404, "not_found", "Shopping item not found."); }
 
 function canonical(value: unknown): string {
@@ -52,7 +54,8 @@ function line(row: Db): ShoppingLine {
     buyGrams: number(row.buy_grams), packageGrams: number(row.package_grams),
     purchaseConversionStatus: row.purchase_conversion_status as ShoppingLine["purchaseConversionStatus"],
     sources: row.sources as ShoppingLine["sources"], pinned: Boolean(row.pinned),
-    checked: Boolean(row.checked), note: row.note as string | null, revision: Number(row.rev) };
+    checked: Boolean(row.checked), note: row.note as string | null, revision: Number(row.rev),
+    ...(typeof row.store_place_id === "string" ? { storePlaceId: row.store_place_id } : {}) };
 }
 function pantry(row: Db): PantryItem {
   return { id: String(row.id), userId: String(row.user_id), name: String(row.name),
@@ -276,7 +279,7 @@ export async function createLine(client: SupabaseClient, userId: string, periodI
 
 export type LinePatch = Partial<Pick<ShoppingLine, "name" | "identity" | "category" |
   "needGrams" | "confirmedStockGrams" | "buyGrams" | "packageGrams" |
-  "purchaseConversionStatus" | "sources" | "pinned" | "checked" | "note">>;
+  "purchaseConversionStatus" | "sources" | "pinned" | "checked" | "note" | "storePlaceId">>;
 export async function patchLine(client: SupabaseClient, userId: string, periodId: string,
   id: string, expectedRevision: number, requestId: string, patch: LinePatch,
   remove = false): Promise<ShoppingLine> {
@@ -284,7 +287,7 @@ export async function patchLine(client: SupabaseClient, userId: string, periodId
     category: "category", needGrams: "need_grams", confirmedStockGrams: "confirmed_stock_grams",
     buyGrams: "buy_grams", packageGrams: "package_grams",
     purchaseConversionStatus: "purchase_conversion_status", sources: "sources",
-    pinned: "pinned", checked: "checked", note: "note" };
+    pinned: "pinned", checked: "checked", note: "note", storePlaceId: "store_place_id" };
   const p: Db = { rev: expectedRevision + 1, last_request_id: requestId,
     updated_at: new Date().toISOString() };
   for (const [key, value] of Object.entries(patch) as [keyof LinePatch, unknown][]) {
@@ -296,7 +299,11 @@ export async function patchLine(client: SupabaseClient, userId: string, periodId
   const result = await client.from("shopping_lines").update(p)
     .eq("id", id).eq("user_id", userId).eq("period_id", periodId)
     .eq("rev", expectedRevision).is("deleted_at", null).select("*").maybeSingle();
-  if (result.error) issue(result.error);
+  if (result.error) {
+    // The composite key into the account's saved stores is the backstop for a store that is gone.
+    if ((result.error as { code?: string }).code === "23503") unknownStore();
+    issue(result.error);
+  }
   if (result.data) return line(result.data as Db);
   const current = await client.from("shopping_lines").select("*")
     .eq("id", id).eq("user_id", userId).eq("period_id", periodId).maybeSingle();
@@ -309,6 +316,14 @@ export async function patchLine(client: SupabaseClient, userId: string, periodId
   }
   if (!remove && current.data.last_request_id === requestId) return line(current.data as Db);
   stale();
+}
+
+/** Throws 422 unless `placeId` is one of this account's saved stores (a read under the caller's own session). */
+export async function requireSavedStore(client: SupabaseClient, userId: string, placeId: string): Promise<void> {
+  const result = await client.from("user_stores").select("place_id")
+    .eq("user_id", userId).eq("place_id", placeId).maybeSingle();
+  if (result.error) issue(result.error);
+  if (!result.data) unknownStore();
 }
 
 /** Throws 404 unless the list exists for this account and is not deleted. */

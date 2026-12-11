@@ -41,7 +41,8 @@ const lineFields = z.object({
 });
 export const lineDraft = lineFields.refine((row) => row.origin !== "manual" || row.category === "manual",
   "Manual lines need manual category");
-export const linePatch = lineFields.partial().refine((row) => row.origin !== "manual"
+export const linePatch = lineFields.partial()
+  .extend({ storePlaceId: z.string().min(1).max(200).nullable() }).partial().refine((row) => row.origin !== "manual"
   || row.category === undefined || row.category === "manual",
 "Manual lines need manual category");
 export const pantryDraft = z.object({ id: id.optional(), name: z.string().min(1).max(160),
