@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   // (lib/foods/universe/artifacts.ts): without them in the bundle the prior reads as neutral.
   outputFileTracingIncludes: {
     "/api/foods/eligible": ["./lib/foods/universe/artifacts/**", "./docs/decisions/2026-10-05-nhanes-aggregate-use.md"],
+    // 2a R6: the swap route orders candidates by the substitute graph, read from disk the same way.
+    "/api/recipes/[id]/swaps": ["./lib/foods/universe/artifacts/substitute-graph.json"],
   },
   // /scan lives inside the coach now. A config redirect runs before the auth middleware, so a
   // deep link or QR code lands in the chat after sign-in instead of on a retired page.
