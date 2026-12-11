@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import StoreGroups, { domSafe } from "@/components/shopping/StoreGroups";
 import ShoppingList, { type ShoppingListActions, type ShopConfig } from "@/components/ShoppingList";
 import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 import type { Aisle } from "@/lib/foods/aisle";
@@ -99,7 +100,7 @@ describe("By store", () => {
     // The jump chips name the stores and scroll to a store's own anchor.
     const chip = within(screen.getByRole("navigation", { name: "Jump to a section" })).getByText(/Birch Grocer 1/);
     const scroll = vi.fn();
-    const target = document.getElementById(ids.find((id) => id.includes("osm_node_2") && !id.endsWith("dairy_eggs"))!)!;
+    const target = document.querySelector<HTMLElement>('section[id][aria-label="Birch Grocer"]')!;
     target.scrollIntoView = scroll;
     fireEvent.click(chip);
     expect(scroll).toHaveBeenCalled();
@@ -166,5 +167,43 @@ describe("groupByStore", () => {
     expect(storeOfLine({ storePlaceId: null }, [ALDER])).toBeNull();
     expect(storeOfLine({}, [ALDER])).toBeNull();
     expect(storeOfLine({ storePlaceId: "x" }, [ALDER])).toBeNull();
+  });
+});
+
+describe("anchors by store", () => {
+  const ids = () => [...document.querySelectorAll("[id]")].map((el) => el.id);
+
+  it("never gives two groups one anchor, whatever the place ids are", () => {
+    // A real store may be called "none", "a" or "a-produce"; ids are free text.
+    const odd = [store("none", "Store None"), store("a", "Store A"), store("a-produce", "Store A-Produce"),
+      store("a_produce", "Store A_Produce"), store("a b", "Store AB"), store("a.b", "Store A.B")];
+    const items = [...odd.map((row) => line(`Apples ${row.placeId}`, { storePlaceId: row.placeId })),
+      line("Apples loose")];
+    const groups = groupByStore(items, odd, () => "produce");
+    expect(new Set(groups.map((group) => group.key)).size).toBe(groups.length);
+    render(<StoreGroups groups={groups} idPrefix="t" row={(item) => <li key={item.id}>{item.name}</li>} />);
+    const all = ids();
+    expect(all.length).toBeGreaterThan(odd.length);
+    expect(new Set(all).size).toBe(all.length);
+    // The no-store group is its own: the store called "none" does not share its anchor.
+    expect(groups.at(-1)?.store).toBeNull();
+    expect(groups.filter((group) => group.store?.placeId === "none")).toHaveLength(1);
+  });
+
+  it("encodes text one way only", () => {
+    const samples = ["a", "a-produce", "a_produce", "a b", "a.b", "a/b", "é", "a_20_b", "_", ""];
+    expect(new Set(samples.map(domSafe)).size).toBe(samples.length);
+    expect(samples.map(domSafe).every((part) => /^[a-zA-Z0-9_]*$/.test(part))).toBe(true);
+  });
+
+  it("jumps from a chip to the group it names, for the no-store group and a store called none", () => {
+    const odd = [store("none", "Store None")];
+    const groups = groupByStore([line("Apples", { storePlaceId: "none" }), line("Peas")], odd, () => "produce");
+    const scrolled: string[] = [];
+    window.HTMLElement.prototype.scrollIntoView = function scroll(this: HTMLElement) { scrolled.push(this.getAttribute("aria-label") ?? ""); };
+    render(<StoreGroups groups={groups} idPrefix="t" row={(item) => <li key={item.id}>{item.name}</li>} />);
+    fireEvent.click(screen.getByRole("button", { name: /^No store/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Store None/ }));
+    expect(scrolled).toEqual(["No store", "Store None"]);
   });
 });

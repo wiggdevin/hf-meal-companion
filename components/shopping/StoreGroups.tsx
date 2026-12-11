@@ -5,6 +5,14 @@ import AisleChips from "@/components/shopping/AisleChips";
 import { type StoreGroup } from "@/lib/shopping/by-store";
 
 /**
+ * An id part from free text, one text to one part: every character that is not a letter or a digit
+ * becomes `_`, its code in hex and `_`. The result has no `-`, so a section's `-<aisle>` suffix can
+ * never be read as part of a store, and two different keys never share an anchor.
+ */
+export const domSafe = (text: string): string =>
+  [...text].map((ch) => /[a-zA-Z0-9]/.test(ch) ? ch : `_${ch.codePointAt(0)!.toString(16)}_`).join("");
+
+/**
  * The list by store (2a S8): one group per saved store with open lines, then "No store". Inside a
  * group the sections follow that store's walk order. Every id carries the store key, so the same
  * aisle in two stores is two anchors.
@@ -12,7 +20,7 @@ import { type StoreGroup } from "@/lib/shopping/by-store";
 export default function StoreGroups<T>({ groups, idPrefix, row }: {
   groups: readonly StoreGroup<T>[]; idPrefix: string; row: (item: T) => ReactNode;
 }) {
-  const storeId = (key: string) => `${idPrefix}-store-${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const storeId = (key: string) => `${idPrefix}-store-${domSafe(key)}`;
   return <>
     <AisleChips groups={groups.map((group) => ({ aisle: group.key, label: group.label, count: group.count }))}
       sectionId={storeId} />
