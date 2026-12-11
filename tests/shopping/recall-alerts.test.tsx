@@ -11,9 +11,9 @@ import ShoppingRow from "@/components/ShoppingRow";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { RECALL_INTRO, RECALL_TAG } from "@/components/shopping/RecallReport";
 import { indexRecall, matchRecalls, type RecallRecord } from "@/lib/shopping/recall-match";
-import { buildAlerts, catalogFoodOf, fdaRecordLink, singleGtinFoods, type CatalogLookup,
+import { buildAlerts, catalogFoodOf, fdaRecordLink, identityKey, singleGtinFoods, type CatalogLookup,
   type RecallRowInput, type StoredRecall } from "@/lib/shopping/recall-alerts";
-import { asRecallAlert } from "@/lib/shopping/recall-client";
+import { asRecallAlert, groupAlerts } from "@/lib/shopping/recall-client";
 import { toRow } from "@/lib/server/food-recalls";
 import type { IngredientIdentity, PantryItem, ShoppingLine } from "@/lib/shopping/types";
 import sample from "../fixtures/recalls/synthetic-sample.json";
@@ -99,12 +99,28 @@ describe("S9 positive: one exact match", () => {
   it("raises one alert with the reason, class, scope text and FDA link, for a line and a pantry row", () => {
     const alerts = run([rowOf({}, "l1"), rowOf({ catalogFoodRevisionId: null }, "p1", "pantry")]);
     expect(alerts).toHaveLength(2);
-    expect(alerts[0]).toEqual({ kind: "line", id: "l1", recallNumber: "F-0002-2026",
+    expect(alerts[0]).toEqual({ kind: "line", id: "l1", identityKey: `${REF}|100|`, recallNumber: "F-0002-2026",
       reason: "Packaging seal may be incomplete", classification: "Class II", status: "Ongoing",
       codeInfo: "UPC 036000291452; lots 1103 through 1110", reportDate: "2026-10-02",
       link: "https://api.fda.gov/food/enforcement.json?search=recall_number:%22F-0002-2026%22" });
     expect(alerts[1]).toMatchObject({ kind: "pantry", id: "p1", recallNumber: "F-0002-2026" });
     expect(fdaRecordLink('A"B')).toContain("%22A%22B%22");
+  });
+  it("matches an uppercase ref as the same food and keys it in lowercase", () => {
+    const alerts = run([rowOf({ foodRefId: REF.toUpperCase() })]);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].identityKey).toBe(`${REF}|100|`);
+    expect(identityKey(identity({ foodRefId: REF.toUpperCase() }))).toBe(identityKey(identity()));
+  });
+  it("shows nothing for a report dated after today (UTC)", () => {
+    expect(run([rowOf({})], oneGtin, [{ ...stored[1], report_date: "2026-10-11" }])).toEqual([]);
+    expect(run([rowOf({})], oneGtin, [{ ...stored[1], report_date: "2026-10-10" }])).toHaveLength(1);
+  });
+  it("treats a malformed or empty ref as a conflict, not as an absent ref", () => {
+    expect(catalogFoodOf(identity({ foodRefId: "" }), lookup)).toBeNull();
+    expect(catalogFoodOf(identity({ foodRefId: "nope" }), lookup)).toBeNull();
+    expect(run([rowOf({ foodRefId: "" })])).toEqual([]);
+    expect(run([rowOf({ foodRefId: null })])).toHaveLength(1);
   });
   it("drops an alert whose link is not an FDA link, or whose fields are malformed", () => {
     const ok = run([rowOf({})])[0];
@@ -112,6 +128,7 @@ describe("S9 positive: one exact match", () => {
     expect(asRecallAlert({ ...ok, link: "https://evil.test/x" })).toBeNull();
     expect(asRecallAlert({ ...ok, reason: 4 })).toBeNull();
     expect(asRecallAlert({ ...ok, kind: "other" })).toBeNull();
+    expect(asRecallAlert({ ...ok, identityKey: undefined })).toBeNull();
   });
 });
 
@@ -131,6 +148,7 @@ describe("S9 on a list line", () => {
   it("shows no tag for a line with no report", () => {
     const { container } = render(<ul><ShoppingRow line={baseLine()} checked={false} onToggle={() => undefined} /></ul>);
     expect(container.textContent).not.toContain(RECALL_TAG);
+    expect(text(container)).not.toMatch(COPY);
   });
   it("shows a 'Recall report' tag and, in the details, FDA's scope, reason, class, date and link", () => {
     const { container } = render(<ul><ShoppingRow line={baseLine()} checked={false} onToggle={() => undefined}
@@ -144,6 +162,7 @@ describe("S9 on a list line", () => {
     const link = screen.getByRole("link", { name: /FDA record F-0002-2026/ }) as HTMLAnchorElement;
     expect(link.href).toContain("https://api.fda.gov/food/enforcement.json");
     expect(link.rel).toContain("noreferrer");
+    expect(text(container)).toContain("Recall report");
     expect(text(container)).not.toMatch(COPY);
   });
 });
@@ -152,13 +171,16 @@ describe("S9 on a pantry row", () => {
   const panel = (recalls?: Map<string, readonly ReturnType<typeof alertFor>[]>) => render(<PantryPanel pantry={[pantryItem]}
     removing={new Set()} error={null} recalls={recalls} />);
   it("shows no tag without a report", () => {
-    expect(panel().container.textContent).not.toContain(RECALL_TAG);
+    const { container } = panel();
+    expect(container.textContent).not.toContain(RECALL_TAG);
+    expect(text(container)).not.toMatch(COPY);
   });
   it("shows the tag, opens the details, and says nothing absolute", () => {
     const { container } = panel(new Map([["p1", [alertFor("p1", "pantry")]]]));
     fireEvent.click(screen.getByRole("button", { name: `${RECALL_TAG} for Yogurt` }));
     expect(screen.getByText(RECALL_INTRO)).toBeTruthy();
     expect(screen.getByRole("link", { name: /FDA record/ })).toBeTruthy();
+    expect(text(container)).toContain("Recall report");
     expect(text(container)).not.toMatch(COPY);
   });
 });
@@ -176,14 +198,26 @@ describe("the recall words", () => {
   });
 });
 
+describe("an alert shows only on a row with the identity it was matched for", () => {
+  it("drops an alert when the rendered row's identity changed or the row is gone", () => {
+    const alert = alertFor("l1", "line");
+    const same = [{ id: "l1", identity: identity() }];
+    expect(groupAlerts([alert], "line", same).get("l1")).toHaveLength(1);
+    expect(groupAlerts([alert], "line", [{ id: "l1", identity: identity({ foodRefId: REF2 }) }]).size).toBe(0);
+    expect(groupAlerts([alert], "line", [{ id: "l1", identity: null }]).size).toBe(0);
+    expect(groupAlerts([alert], "line", [{ id: "other", identity: identity() }]).size).toBe(0);
+    expect(groupAlerts([alert], "pantry", same).size).toBe(0);
+  });
+});
+
 describe("useRecallAlerts", () => {
   const loadRecallAlerts = vi.fn();
   vi.doMock("@/lib/shopping/recall-client", async (original) => ({ ...(await original() as object), loadRecallAlerts }));
 
-  async function hook(periodId: string | null, lines: { id: string; identity: IngredientIdentity | null }[]) {
+  async function hook(periodId: string | null, lines: { id: string; identity: IngredientIdentity | null }[], rebuild = "1") {
     const { useRecallAlerts } = await import("@/components/shopping/useRecallAlerts");
-    return renderHook((props: { periodId: string | null; lines: typeof lines }) =>
-      useRecallAlerts(props.periodId, props.lines, []), { initialProps: { periodId, lines } });
+    return renderHook((props: { periodId: string | null; lines: typeof lines; rebuild: string }) =>
+      useRecallAlerts(props.periodId, props.lines, [], props.rebuild), { initialProps: { periodId, lines, rebuild } });
   }
 
   it("reads once for the rows, shows the answer, and reads again when an identity changes", async () => {
@@ -193,7 +227,7 @@ describe("useRecallAlerts", () => {
     await waitFor(() => expect(view.result.current.lines.get("l1")).toHaveLength(1));
     expect(loadRecallAlerts).toHaveBeenCalledTimes(1);
     loadRecallAlerts.mockResolvedValue([]);
-    view.rerender({ periodId: "p1", lines: [{ id: "l1", identity: identity({ foodRefId: REF2 }) }] });
+    view.rerender({ rebuild: "1", periodId: "p1", lines: [{ id: "l1", identity: identity({ foodRefId: REF2 }) }] });
     // The old answer is hidden at once: it belonged to the old identity.
     expect(view.result.current.lines.get("l1")).toBeUndefined();
     await waitFor(() => expect(loadRecallAlerts).toHaveBeenCalledTimes(2));
@@ -204,16 +238,40 @@ describe("useRecallAlerts", () => {
     loadRecallAlerts.mockReset().mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
     const view = await hook("p1", [{ id: "l1", identity: identity() }]);
     loadRecallAlerts.mockResolvedValueOnce(null);
-    view.rerender({ periodId: "p2", lines: [{ id: "l1", identity: identity() }] });
+    view.rerender({ rebuild: "1", periodId: "p2", lines: [{ id: "l1", identity: identity() }] });
     await act(async () => { release([alertFor("l1", "line")]); });
     await waitFor(() => expect(loadRecallAlerts).toHaveBeenCalledTimes(2));
     expect(view.result.current.lines.size).toBe(0);
   });
-  it("reads nothing without an account or a list", async () => {
+  it("reads nothing without an account or any row", async () => {
     loadRecallAlerts.mockReset();
     await hook("p1", [{ id: "l1", identity: identity() }]);
     bindAccount("u1");
-    await hook(null, [{ id: "l1", identity: identity() }]);
+    await hook("p1", []);
     expect(loadRecallAlerts).not.toHaveBeenCalled();
+  });
+  it("reads the pantry alone when no list is open", async () => {
+    bindAccount("u1");
+    loadRecallAlerts.mockReset().mockResolvedValue([]);
+    await hook(null, [{ id: "l1", identity: identity() }]);
+    await waitFor(() => expect(loadRecallAlerts).toHaveBeenCalledWith(expect.anything(), null));
+  });
+  it("reads again, and hides the old answer, when the plan revision changes under the same rows", async () => {
+    bindAccount("u1");
+    loadRecallAlerts.mockReset().mockResolvedValue([alertFor("l1", "line")]);
+    const view = await hook("p1", [{ id: "l1", identity: identity() }], "1");
+    await waitFor(() => expect(view.result.current.lines.get("l1")).toHaveLength(1));
+    const rows = [{ id: "l1", identity: identity() }];
+    loadRecallAlerts.mockResolvedValue([]);
+    view.rerender({ periodId: "p1", lines: rows, rebuild: "2" });
+    expect(view.result.current.lines.get("l1")).toBeUndefined();
+    await waitFor(() => expect(loadRecallAlerts).toHaveBeenCalledTimes(2));
+  });
+  it("never shows an answer on a row whose identity differs from the one matched", async () => {
+    bindAccount("u1");
+    loadRecallAlerts.mockReset().mockResolvedValue([alertFor("l1", "line")]);
+    const view = await hook("p1", [{ id: "l1", identity: identity({ foodRefId: REF2, catalogFoodRevisionId: 200 }) }]);
+    await waitFor(() => expect(loadRecallAlerts).toHaveBeenCalledTimes(1));
+    expect(view.result.current.lines.size).toBe(0);
   });
 });

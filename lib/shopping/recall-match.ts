@@ -28,14 +28,16 @@ export type IndexedRecall = RecallRecord & { gtin14: string[] };
 
 /**
  * A label, then one run of digits. Groups join only by one space or one hyphen ("0 12345 67890 5",
- * "6 94161-25911 9"); anything else (a comma, a letter, two spaces, a period) ends the run.
+ * "6 94161-25911 9"); anything else (a comma, a letter, two spaces, a period) ends the run. The run
+ * must END there: a letter, a digit group or a decimal after it means it is not the whole code
+ * ("UPC 036000291452A", "UPC 036000291452 2701"), so backtracking to a prefix is refused.
  */
 const UPC_LABELED =
-  /\b(?:UPC|U\.P\.C\.|GTIN|EAN)\s*(?:code|no\.?|number|#)?\s*[:#-]?\s*(\d+(?:[ -]\d+)*)/gi;
+  /\b(?:UPC|U\.P\.C\.|GTIN|EAN)\s*(?:code|no\.?|number|#)?\s*[:#-]?\s*(\d+(?:[ -]\d+)*)(?![A-Za-z0-9]|[ -]\d|[.,]\d)/gi;
 
 /**
  * GTINs named in free text, only after a UPC/GTIN/EAN label. The whole run after the label is one
- * code: it is read only when its digit count is exactly 8, 12, 13 or 14 and its check digit is
+ * code: it is read only when its digit count is exactly 12, 13 or 14 (8 is skipped as UPC-E or GTIN-8) and its check digit is
  * valid (`toGtin14`). A longer or shorter run is rejected, never cut to a prefix: "UPC 036000291452
  * 2701" is a UPC followed by a number, or one wrong code, and no label printed the 14 digits a cut
  * would make. A bare digit run is never read either (about one random 12-14 digit run in ten
@@ -46,6 +48,9 @@ export function extractGtins(text: string | null | undefined): string[] {
   if (!text) return [];
   const found = new Set<string>();
   for (const m of text.matchAll(UPC_LABELED)) {
+    // An 8-digit code is skipped: UPC-E ("UPC 0 123455 8") and GTIN-8 look alike, and reading a
+    // UPC-E as GTIN-8 names a different product.
+    if (m[1].replace(/\D/g, "").length === 8) continue;
     const gtin = toGtin14(m[1]);
     if (gtin) found.add(gtin);
   }

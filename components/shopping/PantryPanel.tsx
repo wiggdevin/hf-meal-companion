@@ -25,10 +25,10 @@ export default function PantryPanel({ pantry, removing, onRemove, error, capture
     {pantry.length === 0 && <p className="ground-muted m-0 text-sm">Nothing in your pantry yet.</p>}
     {pantry.length > 0 && <ul className="m-0 flex list-none flex-col p-0 text-sm">{pantry.map((item) => <li key={item.id}
       className="flex min-h-11 items-center justify-between gap-2">
-      <span className="flex min-w-0 flex-col gap-1 py-1">
+      <div className="flex min-w-0 flex-col gap-1 py-1">
         <span>{item.name} · {item.confirmedGrams === null ? "quantity not confirmed" : `${item.confirmedGrams} g`}</span>
         <RuleMark mark={item.ruleMark} className="flex-wrap" />
-        <RecallReport name={item.name} alerts={recalls?.get(item.id) ?? []} /></span>
+        <RecallReport name={item.name} alerts={recalls?.get(item.id) ?? []} /></div>
       {onRemove && <button type="button" aria-label={`Remove ${item.name} from Have already`}
         disabled={removing.has(item.id)} aria-busy={removing.has(item.id) || undefined}
         onClick={() => onRemove(item)}

@@ -14,12 +14,20 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+-- One 14-digit string per element, no nulls: a joined-string check would pass an element holding
+-- two comma-separated codes, and array_to_string drops nulls.
+create or replace function public.food_recalls_gtins_ok(codes text[]) returns boolean
+language sql immutable parallel safe as $$
+  select codes is not null and not exists (
+    select 1 from unnest(codes) as c where c is null or c !~ '^[0-9]{14}$')
+$$;
+
 create table if not exists public.food_recalls (
   recall_number text primary key check (char_length(recall_number) between 1 and 64),
   gtin14 text[] not null default '{}'
-    check (array_to_string(gtin14, ',') ~ '^([0-9]{14}(,[0-9]{14})*)?$'),
+    check (public.food_recalls_gtins_ok(gtin14)),
   product_description text check (product_description is null or char_length(product_description) <= 20000),
-  code_info text check (code_info is null or char_length(code_info) <= 20000),
+  code_info text,
   reason text check (reason is null or char_length(reason) <= 20000),
   classification text check (classification is null or char_length(classification) <= 64),
   status text check (status is null or char_length(status) <= 64),
@@ -37,3 +45,32 @@ create policy food_recalls_read on public.food_recalls for select to authenticat
 revoke all on table public.food_recalls from public, anon, authenticated;
 grant select on table public.food_recalls to authenticated;
 grant select, insert, update, delete on table public.food_recalls to service_role;
+
+-- The daily job publishes through this one function: the whole batch in one transaction (a failed
+-- later row leaves the table as it was), and a row is replaced only by a read at least as recent
+-- as the stored one (an older, overlapping run never restores a code a newer correction removed).
+create or replace function public.upsert_food_recalls(rows jsonb) returns integer
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare changed integer;
+begin
+  if rows is null or jsonb_typeof(rows) <> 'array' then
+    raise exception 'upsert_food_recalls needs a json array';
+  end if;
+  insert into public.food_recalls as f (recall_number, gtin14, product_description, code_info, reason,
+    classification, status, recalling_firm, report_date, fetched_at)
+  select r.recall_number, coalesce(r.gtin14, '{}'), r.product_description, r.code_info, r.reason,
+    r.classification, r.status, r.recalling_firm, r.report_date, r.fetched_at
+  from jsonb_to_recordset(rows) as r(recall_number text, gtin14 text[], product_description text,
+    code_info text, reason text, classification text, status text, recalling_firm text,
+    report_date date, fetched_at timestamptz)
+  on conflict (recall_number) do update set gtin14 = excluded.gtin14,
+    product_description = excluded.product_description, code_info = excluded.code_info,
+    reason = excluded.reason, classification = excluded.classification, status = excluded.status,
+    recalling_firm = excluded.recalling_firm, report_date = excluded.report_date,
+    fetched_at = excluded.fetched_at
+  where excluded.fetched_at >= f.fetched_at;
+  get diagnostics changed = row_count;
+  return changed;
+end $$;
+revoke all on function public.upsert_food_recalls(jsonb) from public, anon, authenticated;
+grant execute on function public.upsert_food_recalls(jsonb) to service_role;

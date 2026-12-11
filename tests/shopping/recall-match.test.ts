@@ -20,7 +20,21 @@ describe("extractGtins", () => {
     expect(extractGtins("UPC 036000291452-2701")).toEqual([]);
     expect(extractGtins("UPC 03600029145")).toEqual([]);
   });
-  it("reads a grouped code only at 8, 12, 13 or 14 digits with a valid check digit", () => {
+  it("never reads a prefix of a longer token: a letter, digit group or decimal after the run ends it", () => {
+    expect(extractGtins("UPC 036000291452A")).toEqual([]);
+    expect(extractGtins("UPC 036000291452A lot 5")).toEqual([]);
+    expect(extractGtins("UPC 036000291452 2701A")).toEqual([]);
+    expect(extractGtins("UPC 036000291452.5")).toEqual([]);
+    expect(extractGtins("UPC 036000291452, lot 5")).toEqual(["00036000291452"]);
+    expect(extractGtins("UPC 036000291452)")).toEqual(["00036000291452"]);
+  });
+  it("skips every 8-digit code: UPC-E and GTIN-8 are ambiguous", () => {
+    // GS1's UPC-E example: it encodes 00012345000058, and read as a GTIN-8 it names another product.
+    expect(extractGtins("UPC 0 123455 8")).toEqual([]);
+    expect(extractGtins("UPC 01234558")).toEqual([]);
+    expect(extractGtins("GTIN 96385074")).toEqual([]);
+  });
+  it("reads a grouped code only at 12, 13 or 14 digits with a valid check digit", () => {
     expect(extractGtins("UPC 6 94161-25911 9.")).toEqual(["00694161259119"]);
     expect(extractGtins("UPC 6 94161-25911 8.")).toEqual([]);
     expect(extractGtins("GTIN 00036000291452")).toEqual(["00036000291452"]);

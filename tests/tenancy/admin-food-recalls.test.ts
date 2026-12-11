@@ -2,7 +2,8 @@
  * Spec 3.5 canary for `/api/cron/food-recalls` (Phase 20 2a, S9), a service-role entry point. The
  * job writes the shared `food_recalls` table and names no account, so the canary is the cron gate
  * itself: a caller without the secret writes nothing, and the real admin client writes only
- * `food_recalls` rows. openFDA is never called: `fetch` is stubbed with a stored fixture.
+ * `food_recalls` rows. openFDA is never called: `fetch` answers the FDA URL from a stored fixture
+ * and passes every other request (the Supabase client's) to the real `fetch`.
  */
 // Refuses any non-local database before anything else runs (review r8).
 import "./local-only";
@@ -27,7 +28,12 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("food recalls job (canary)", () => {
   beforeEach(() => {
     resetRateLimits();
     vi.stubEnv("CRON_SECRET", SECRET);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url.startsWith("https://api.fda.gov/") ? new Response(JSON.stringify(fixture), { status: 200 })
+        : real(input, init);
+    }));
   });
   afterAll(() => {
     vi.unstubAllEnvs();

@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import {
-  buildAlerts, identityKeys, singleGtinFoods, windowStartDate, type CatalogLookup, type RecallReportAlert,
+  buildAlerts, identityKeys, singleGtinFoods, windowEndDate, windowStartDate, type CatalogLookup, type RecallReportAlert,
   type RecallRowInput, type StoredRecall,
 } from "@/lib/shopping/recall-alerts";
 
@@ -63,6 +63,27 @@ export async function readRecallAlerts(client: SupabaseClient, rows: RecallRowIn
   const recalls = await readAll<StoredRecall>(chunks(gtins),
     (codes) => client.from("food_recalls")
       .select("recall_number, gtin14, reason, classification, status, code_info, report_date", { count: "exact" })
-      .overlaps("gtin14", codes).gte("report_date", windowStartDate(now)));
+      .overlaps("gtin14", codes).gte("report_date", windowStartDate(now)).lte("report_date", windowEndDate(now)));
   return buildAlerts(rows, lookup, gtinByFood, recalls, now);
+}
+
+const PAGE = 500;
+
+/**
+ * Every live pantry row's id and identity, read in counted pages: a short or failed page throws 503
+ * rather than leaving a row out silently (the default 1,000-row API cap would).
+ */
+export async function readPantryRows(client: SupabaseClient, userId: string): Promise<RecallRowInput[]> {
+  const rows: RecallRowInput[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const res = await client.from("shopping_pantry").select("id, identity", { count: "exact" })
+      .eq("user_id", userId).is("deleted_at", null).order("id").range(from, from + PAGE - 1);
+    if (res.error || !res.data || res.count === null) throw unavailable(res.error);
+    rows.push(...(res.data as { id: string; identity: RecallRowInput["identity"] }[])
+      .map((row) => ({ kind: "pantry" as const, id: row.id, identity: row.identity })));
+    if (res.data.length === 0 || from + res.data.length >= res.count) {
+      if (rows.length !== res.count) throw unavailable();
+      return rows;
+    }
+  }
 }

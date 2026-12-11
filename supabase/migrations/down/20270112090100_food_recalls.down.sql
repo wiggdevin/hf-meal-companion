@@ -5,4 +5,6 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+drop function if exists public.upsert_food_recalls(jsonb);
 drop table if exists public.food_recalls;
+drop function if exists public.food_recalls_gtins_ok(text[]);

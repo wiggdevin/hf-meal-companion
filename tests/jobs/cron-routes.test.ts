@@ -25,6 +25,7 @@ const mocked = vi.hoisted(() => ({
     return { error: null };
   }),
   timeZoneFor: vi.fn(async (_admin: unknown, _userId: string) => "UTC"),
+  refreshFoodRecalls: vi.fn(async () => ({ since: "2026-01-01", fetched: 0, written: 0, skipped: 0 })),
   warmEatsFacets: vi.fn(async () => ({ foods: 0, warmed: 0, skipped: 0, errors: 0,
     stoppedEarly: false })),
 }));
@@ -156,6 +157,7 @@ vi.mock("@/lib/server/health-daily", () => ({
   mergedDays: vi.fn(async () => []),
 }));
 vi.mock("@/lib/server/coach", () => ({ writeWeeklyReview: mocked.writeWeeklyReview }));
+vi.mock("@/lib/server/food-recalls", () => ({ refreshFoodRecalls: mocked.refreshFoodRecalls }));
 vi.mock("@/lib/server/eats-facet-warm", () => ({ warmEatsFacets: mocked.warmEatsFacets }));
 vi.mock("@/lib/server/targets", () => ({ activeProfile: vi.fn(async () => ({
   kcal_train: 2200,
@@ -200,6 +202,7 @@ type CronRoute = Omit<AppRouteHandlers, "GET" | "POST"> & {
 const routeLoaders: Record<string, () => Promise<CronRoute>> = {
   "/api/jobs/backup": () => import("@/app/api/jobs/backup/route"),
   "/api/jobs/estimate": () => import("@/app/api/jobs/estimate/route"),
+  "/api/cron/food-recalls": () => import("@/app/api/cron/food-recalls/route"),
   "/api/jobs/facet-warm": () => import("@/app/api/jobs/facet-warm/route"),
   "/api/jobs/media-sweep": () => import("@/app/api/jobs/media-sweep/route"),
   "/api/jobs/oura-pull": () => import("@/app/api/jobs/oura-pull/route"),
@@ -220,6 +223,7 @@ const jobRuns: Record<string, () => number> = {
   "/api/jobs/backup": () => mocked.upload.mock.calls
     .filter(([path]) => !path.includes("/part-")).length,
   "/api/jobs/estimate": () => mocked.runEstimate.mock.calls.length,
+  "/api/cron/food-recalls": () => mocked.refreshFoodRecalls.mock.calls.length,
   "/api/jobs/facet-warm": () => mocked.warmEatsFacets.mock.calls.length,
   "/api/jobs/media-sweep": () => mocked.deleteMedia.mock.calls.length,
   "/api/jobs/oura-pull": () => mocked.pullTwoDays.mock.calls.length,

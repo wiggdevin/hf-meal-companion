@@ -32,10 +32,27 @@ export type StoredRecall = {
 };
 
 export type RecallReportAlert = {
-  kind: "line" | "pantry"; id: string; recallNumber: string; reason: string | null;
+  kind: "line" | "pantry"; id: string;
+  /** `identityKey` of the identity the server matched: the phone shows the report only for a row that still has it. */
+  identityKey: string; recallNumber: string; reason: string | null;
   classification: string | null; status: string | null; codeInfo: string | null;
   reportDate: string | null; link: string;
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A UUID in the one form the database keys use, or null when it is not a UUID (empty string included). */
+export const canonicalUuid = (value: string): string | null => {
+  const lower = value.toLowerCase();
+  return UUID.test(lower) ? lower : null;
+};
+
+/** The identity fields a match rests on, in one canonical string. Server and phone compute it the same way. */
+export function identityKey(identity: IngredientIdentity | null): string {
+  if (!identity) return "";
+  const ref = identity.foodRefId === null || identity.foodRefId === undefined ? ""
+    : (canonicalUuid(identity.foodRefId) ?? `bad:${identity.foodRefId}`);
+  return `${ref}|${identity.catalogFoodRevisionId ?? ""}|${identity.foodDbId ?? ""}`;
+}
 
 /**
  * The one catalog food an identity names, or null. A user food, a bundled food (`foodDbId`, which
@@ -45,8 +62,11 @@ export type RecallReportAlert = {
 export function catalogFoodOf(identity: IngredientIdentity | null, lookup: CatalogLookup): number | null {
   if (!identity || identity.foodDbId) return null;
   let fromRef: number | null = null;
-  if (identity.foodRefId) {
-    const ref = lookup.refs.get(identity.foodRefId);
+  if (identity.foodRefId !== null && identity.foodRefId !== undefined) {
+    // A stored ref that is not a UUID (an empty string too) is a conflict, not an absent ref.
+    const key = canonicalUuid(identity.foodRefId);
+    if (!key) return null;
+    const ref = lookup.refs.get(key);
     if (!ref || ref.kind !== "catalog" || ref.catalogFoodId === null) return null;
     fromRef = ref.catalogFoodId;
   }
@@ -67,7 +87,8 @@ export function identityKeys(rows: RecallRowInput[]): { refIds: string[]; revisi
   const revisionIds = new Set<number>();
   for (const row of rows) {
     if (!row.identity || row.identity.foodDbId) continue;
-    if (row.identity.foodRefId) refIds.add(row.identity.foodRefId);
+    const ref = typeof row.identity.foodRefId === "string" ? canonicalUuid(row.identity.foodRefId) : null;
+    if (ref) refIds.add(ref);
     if (typeof row.identity.catalogFoodRevisionId === "number") revisionIds.add(row.identity.catalogFoodRevisionId);
   }
   return { refIds: [...refIds], revisionIds: [...revisionIds] };
@@ -76,6 +97,11 @@ export function identityKeys(rows: RecallRowInput[]): { refIds: string[]; revisi
 /** The earliest report date (YYYY-MM-DD) a report may have, 365 days before `now`. */
 export function windowStartDate(now: Date): string {
   return new Date(now.getTime() - REPORT_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The latest report date a report may have: today in UTC. A report dated tomorrow is not shown. */
+export function windowEndDate(now: Date): string {
+  return now.toISOString().slice(0, 10);
 }
 
 export function fdaRecordLink(recallNumber: string): string {
@@ -99,9 +125,10 @@ export function singleGtinFoods(rows: { gtin14: string; catalog_food_id: number 
 export function buildAlerts(rows: RecallRowInput[], lookup: CatalogLookup, gtinByFood: Map<number, string>,
   recalls: StoredRecall[], now: Date): RecallReportAlert[] {
   const since = windowStartDate(now);
+  const until = windowEndDate(now);
   const byGtin = new Map<string, StoredRecall[]>();
   for (const recall of recalls) {
-    if (!recall.report_date || recall.report_date < since) continue;
+    if (!recall.report_date || recall.report_date < since || recall.report_date > until) continue;
     for (const gtin of recall.gtin14) byGtin.set(gtin, [...(byGtin.get(gtin) ?? []), recall]);
   }
   const alerts: RecallReportAlert[] = [];
@@ -115,7 +142,7 @@ export function buildAlerts(rows: RecallRowInput[], lookup: CatalogLookup, gtinB
         || a.recall_number.localeCompare(b.recall_number))) {
       if (seen.has(recall.recall_number)) continue;
       seen.add(recall.recall_number);
-      alerts.push({ kind: row.kind, id: row.id, recallNumber: recall.recall_number, reason: recall.reason,
+      alerts.push({ kind: row.kind, id: row.id, identityKey: identityKey(row.identity), recallNumber: recall.recall_number, reason: recall.reason,
         classification: recall.classification, status: recall.status, codeInfo: recall.code_info,
         reportDate: recall.report_date, link: fdaRecordLink(recall.recall_number) });
     }

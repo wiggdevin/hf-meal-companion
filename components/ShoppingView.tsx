@@ -146,7 +146,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     const notice = topRef.current.previousElementSibling;
     reveal(notice instanceof HTMLElement && notice.matches("[data-tone=error]") ? notice : topRef.current);
   }, [acceptedSerial]);
-  const recalls = useRecallAlerts(period?.id ?? null, lines, pantry);
+  const recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
   const [basket, setBasket] = useState<IngredientIdentity[]>(() => lines.flatMap((line) => line.identity ? [line.identity] : []));
   const basketSource = useRef({ periodId: period?.id ?? null, revision: period?.revision ?? null,
     lineIds: new Set(lines.filter((line) => line.identity).map((line) => line.id)) });
@@ -197,7 +197,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
         prices: extras.prices, period, readComplete: extras.readComplete,
         stores: extras.stores, editStore: extras.editStore,
-        recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency } : undefined}
+        recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency, recalls: recalls.lines } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
       onSelectedChange={(line, selected) => {
         if (!line.identity) return;

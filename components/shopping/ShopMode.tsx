@@ -23,6 +23,8 @@ import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type P
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import RecallReport from "@/components/shopping/RecallReport";
+import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 
 /** The store a price is recorded under: the saved store's id and name. */
 export type ShopStore = { id: string | null; name: string };
@@ -74,7 +76,7 @@ function useWakeLock(): "on" | "off" | "unsupported" {
  * With prices off or unread, Shop mode still ticks, folds and keeps the screen on.
  */
 export default function ShopMode({ title, lines, lineChecked, onToggleLine, windows, patchWindow, today,
-  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, onExit }: {
+  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, recalls, onExit }: {
   title: string;
   lines: readonly ShoppingLine[];
   /** The list's tick view (its optimistic ticks included). */
@@ -96,6 +98,8 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   recordQuote?: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote?: (id: string) => Promise<void>;
   setCurrency?: (currency: string) => Promise<void>;
+  /** S9: FDA recall reports by line id. */
+  recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
   onExit: () => void;
 }) {
   const wake = useWakeLock();
@@ -249,6 +253,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
           </span>}
         </span>
       </button>
+      <RecallReport name={line.name} alerts={recalls?.get(line.id) ?? []} />
       {entry && <PriceRow name={line.name} draft={entry.draft} status={entry.status} problem={entry.problem}
         currency={period?.currency ?? null} onSetCurrency={setCurrency}
         last={entry.last ? { quote: entry.last, stale: quoteIsStale(entry.last, today) } : null}

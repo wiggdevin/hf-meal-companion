@@ -1,5 +1,12 @@
 {
   "_note": "SYNTHETIC records in the openFDA food enforcement shape, written for tests. Not real recalls. The live snapshot is written by scripts/research/recall-spike.ts to snapshot.json.",
+  "meta": {
+    "results": {
+      "skip": 0,
+      "limit": 1000,
+      "total": 5
+    }
+  },
   "results": [
     {
       "recall_number": "F-0001-2026",

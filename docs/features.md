@@ -393,7 +393,9 @@ carry FDA's own scope text (lots and dates), the reason, the class, the report's
 and a link to the FDA record, under "An FDA enforcement report names this product. Check the lot
 and date on your package." A match is on the barcode only: a brand and name match, a food with two
 barcodes, a bundled food, a user food, a row whose food reference and revision disagree, a code
-that is not printed after a UPC/GTIN/EAN label, and a report older than 365 days all show nothing.
-The app never says a product is recalled, or that nothing is. A daily job
-(`/api/cron/food-recalls`) reads new and corrected reports from openFDA; a failed read changes
-nothing and a failed read on the phone shows nothing.
+that is not printed after a UPC/GTIN/EAN label, a manual list line (its name can be edited apart
+from its identity), a report older than 365 days and a report dated after today all show nothing. The tag
+shows in Shop mode too, and on the pantry with no list open. The app never says a product is
+recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
+reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
+nothing, and a failed read on the phone shows nothing.
