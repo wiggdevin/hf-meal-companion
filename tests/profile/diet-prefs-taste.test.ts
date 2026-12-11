@@ -213,8 +213,6 @@ describe("diet_prefs inventory", () => {
     "lib/server/candidate-foods.ts": "reader",
     "lib/server/meal-snapshot-v3.ts": "reader",
     "lib/server/recipe-candidates.ts": "reader",
-    // 2a R6: reads diet_prefs.flags to judge swap candidates with the rest of the dish; never writes.
-    "lib/server/recipe-swaps.ts": "reader",
     // W014 (A130): reads diet_prefs.flags to screen menu dishes; never writes the column.
     "lib/server/plan-menu.ts": "reader",
     "lib/server/coach-context.ts": "reader",

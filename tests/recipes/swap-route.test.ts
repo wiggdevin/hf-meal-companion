@@ -1,13 +1,13 @@
 /**
  * Phase 20 2a R6 (D11): POST /api/recipes/[id]/swaps. The real D4 admission (`candidateFoods`) runs
  * over the in-memory PostgREST double; only access, the rate limit, the recipe read and the coach's
- * evidence cache are faked. Negatives first: a blocked or unverified food never appears, 409/503 offer
- * nothing, and the kosher dish rule withholds butter beside chicken and everything when evidence is
- * unknown.
+ * evidence cache are faked, and the cache answers under the account's own flags. Negatives first: a
+ * blocked or unverified food never appears, and 409/503 keep their status and offer nothing. The kosher
+ * plate layer is tested over an explicitly admitted set in swap-plate.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/lib/server/auth";
-import type { CatalogRecipe, RecipeNutrient } from "@/lib/recipe-catalog/types";
+import type { CatalogRecipe, RecipeIngredient, RecipeNutrient } from "@/lib/recipe-catalog/types";
 import { fakeDb, type Row } from "@/tests/helpers/occasion-fake-db";
 import { A, eatsEvidence, worldTables, type WorldOptions } from "@/tests/helpers/world-fixtures";
 import { ingredient, recipe } from "./fixture";
@@ -28,7 +28,8 @@ const { POST } = await import("@/app/api/recipes/[id]/swaps/route");
 
 const known = (value: number): RecipeNutrient => ({ value, status: "known", sourceRevisionId: 1 });
 const line = (seq: number, name: string, grams: number, [protein, carbs, fat]: [number, number, number],
-  foodRefId: string | null = null) => ingredient({ seq, name, grams, quantity: grams, foodRefId,
+  foodRefId: string | null = null, extra: Partial<RecipeIngredient> = {}) => ingredient({ seq, name, grams,
+  quantity: grams, foodRefId, catalogFoodRevisionId: null, ...extra,
   nutrition: { kcal: known(protein * 4 + carbs * 4 + fat * 9), protein: known(protein), carbs: known(carbs), fat: known(fat) } });
 const chickenDish = (extra: ReturnType<typeof line>[] = []): CatalogRecipe => recipe({
   recipeId: RECIPE_ID, revisionId: "rev-1", name: "Chicken and rice",
@@ -39,7 +40,8 @@ const chickenDish = (extra: ReturnType<typeof line>[] = []): CatalogRecipe => re
 function tables(options: WorldOptions, foods: { id: string; name: string; per100: [number, number, number];
   unverified?: boolean }[]) {
   const base = worldTables(options);
-  const evidence = eatsEvidence();
+  // The coach's evidence cache answers under the account's own flags (Sol WARN 4), as in production.
+  const evidence = { ...eatsEvidence(), preferenceFlags: options.flags ?? [] };
   for (const food of foods) {
     const own = { id: food.id, user_id: A, name: food.name,
       per_100g: { protein: food.per100[0], carbohydrate: food.per100[1], fat_total: food.per100[2] } };
@@ -114,8 +116,8 @@ describe("only admitted foods are offered", () => {
 describe("a rule read that fails or moves offers nothing (409 / 503)", () => {
   it("answers no candidates when a rule review is pending, a read fails, or the rules change", async () => {
     setup({ review: true });
-    expect((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body)
-      .toEqual({ candidates: [], token: null, reason: "rule_review_required" });
+    expect(await post({ revisionId: "rev-1", seq: 2, applied: [] }))
+      .toEqual({ status: 409, body: { candidates: [], token: null, reason: "rule_review_required" } });
 
     const fake = setup();
     const from = fake.client.from.bind(fake.client);
@@ -123,8 +125,8 @@ describe("a rule read that fails or moves offers nothing (409 / 503)", () => {
       if (table === "constraint_profiles") throw new HttpError(503, "admission_unavailable", "down");
       return from(table);
     };
-    expect((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body)
-      .toMatchObject({ candidates: [], reason: "admission_unavailable" });
+    expect(await post({ revisionId: "rev-1", seq: 2, applied: [] }))
+      .toMatchObject({ status: 503, body: { candidates: [], reason: "admission_unavailable" } });
 
     const moving = setup();
     let reads = 0;
@@ -133,35 +135,26 @@ describe("a rule read that fails or moves offers nothing (409 / 503)", () => {
       if (table === "account_rules_clock" && ++reads === 3) moving.tables.account_rules_clock[0].rules_rev = 6;
       return read(table);
     };
-    expect((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body)
-      .toEqual({ candidates: [], token: null, reason: "rules_changed" });
+    expect(await post({ revisionId: "rev-1", seq: 2, applied: [] }))
+      .toEqual({ status: 409, body: { candidates: [], token: null, reason: "rules_changed" } });
+  });
+
+  it("rejects one line swapped twice in the applied set (400)", async () => {
+    setup();
+    expect((await post({ revisionId: "rev-1", seq: 3, applied: [{ seq: 2, foodRefId: "ref-butter" },
+      { seq: 2, foodRefId: "ref-avocado-oil" }] })).status).toBe(400);
   });
 });
 
-describe("the kosher dish rule (checkPlateRules)", () => {
-  it("withholds butter beside chicken for a kosher account; offers it without the rule", async () => {
+describe("a kosher account under its real admission (WARN 4)", () => {
+  it("admission reads the account's kosher flag: foods without diet evidence are never offered", async () => {
+    // The plate layer itself is exercised with an explicitly admitted set in swap-plate.test.ts.
     setup({ flags: ["kosher"] });
     const kosher = await post({ revisionId: "rev-1", seq: 2, applied: [] });
-    expect(names(kosher.body)).not.toContain("Butter");
-    expect(names(kosher.body)).toContain("Avocado oil");
+    expect(kosher.status).toBe(200);
+    expect(names(kosher.body)).toEqual([]);
     setup();
-    expect(names((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body)).toContain("Butter");
-  });
-
-  it("withholds every candidate when a line's meat or dairy evidence is unknown", async () => {
-    setup({ flags: ["kosher"] }, chickenDish([line(4, "House sauce", 30, [1, 2, 3])]));
-    expect((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body.candidates).toEqual([]);
-  });
-
-  it("checks with every swap already applied: butter applied to the oil withholds chicken", async () => {
-    const fake = setup({ flags: ["kosher"] });
-    fake.tables.user_food_prefs.find((row) => row.food_ref_id === "ref-chicken")!.role = "protein";
-    const dish = recipe({ recipeId: RECIPE_ID, revisionId: "rev-1", ingredients: [
-      line(1, "Tofu", 200, [32, 4, 8]), line(2, "Olive oil", 10, [0, 0, 10]), line(3, "Rice, white", 150, [4, 42, 0.4])] });
-    mocks.recipe = dish;
-    const before = await post({ revisionId: "rev-1", seq: 1, applied: [] });
-    expect(names(before.body)).toContain("Chicken breast, roasted");
-    const after = await post({ revisionId: "rev-1", seq: 1, applied: [{ seq: 2, foodRefId: "ref-butter" }] });
-    expect(names(after.body)).not.toContain("Chicken breast, roasted");
+    expect(names((await post({ revisionId: "rev-1", seq: 2, applied: [] })).body))
+      .toEqual(expect.arrayContaining(["Avocado oil", "Butter"]));
   });
 });

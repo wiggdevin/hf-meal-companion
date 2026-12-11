@@ -12,7 +12,9 @@ export const swapRequestBody = z.object({
   revisionId: z.string().min(1).max(80),
   seq: z.number().int().min(0).max(10_000),
   applied: z.array(z.object({ seq: z.number().int().min(0).max(10_000),
-    foodRefId: z.string().min(1).max(80) })).max(100),
+    foodRefId: z.string().min(1).max(80) })).max(100)
+    // One swap per line: a repeated seq would silently keep the last one in the plate check.
+    .refine((rows) => new Set(rows.map((row) => row.seq)).size === rows.length, "Each line takes one swap."),
 }).strict();
 export type SwapRequest = z.infer<typeof swapRequestBody>;
 

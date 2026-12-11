@@ -96,6 +96,9 @@ describe("candidates show only under a current token", () => {
     expect(await currentSwapCandidates(account, recipe(), 1, [], deps({ nope: true }))).toEqual([]);
     expect(parseSwapAnswer({ token: TOKEN, candidates: [{ foodRefId: "x", name: "X", perGram: { protein: "1" }, token: TOKEN }] }))
       .toEqual({ token: TOKEN, candidates: [] });
+    // A null or scalar row is dropped, never a TypeError that loses the whole answer (Sol NIT 19).
+    expect(parseSwapAnswer({ token: TOKEN, candidates: [null, 7, candidate(TOFU)] }))
+      .toEqual({ token: TOKEN, candidates: [candidate(TOFU)] });
     expect(await currentSwapCandidates(account, recipe(), 1, [], deps({ token: TOKEN, candidates: [candidate(TOFU)] })))
       .toEqual([candidate(TOFU)]);
   });

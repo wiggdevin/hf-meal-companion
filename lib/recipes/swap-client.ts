@@ -32,6 +32,7 @@ export function parseSwapAnswer(raw: unknown): Answer | null {
   const body = raw as { token?: unknown; candidates?: unknown };
   if (!Array.isArray(body.candidates)) return null;
   const candidates = body.candidates.flatMap((row): SwapCandidate[] => {
+    if (!row || typeof row !== "object") return [];
     const item = row as { foodRefId?: unknown; name?: unknown; perGram?: unknown; token?: unknown };
     const perGram = parsePerGram(item.perGram);
     const token = parseRulesToken(item.token);
