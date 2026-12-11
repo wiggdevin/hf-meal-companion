@@ -7,7 +7,7 @@ import type {
   CatalogRecipe, RecipeCandidate, RecipeEligibility, RecipeSearch,
 } from "@/lib/recipe-catalog/types";
 import { findRecipeCandidates } from "@/lib/recipes/candidates";
-import type { TasteValues } from "@/lib/meals/preference";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import {
   recipeEligibility, withRecipeEligibility, type RecipeEligibilityInput,
 } from "@/lib/recipes/eligibility";
@@ -61,7 +61,7 @@ export type AccountRecipeCandidates = {
   /** False when no recipe carries every query word: the list is the closest recipes. */
   exactMatch: boolean;
   /** Phase 20 1b D9: the taste values this ranking used, for the planner; absent when none. Server only. */
-  taste?: TasteValues;
+  taste?: RecipeTaste;
   /** Hash of account rules, active flags, Avoids and ingredient evidence at read time. */
   rulesFingerprint: string;
   /** The normalized diet flags every candidate was judged under (same as the selection GET's). */
@@ -213,14 +213,24 @@ async function accountContext(client: SupabaseClient, userId: string,
  * passed in by the caller so this module, and the detail route that imports it, stays off that
  * module's import graph. Must never reject: a failed read is `undefined` and ranks as before.
  */
-export type TasteRead = () => Promise<TasteValues | undefined>;
+export type TasteRead = () => Promise<RecipeTaste | undefined>;
+
+/** How long search waits for the optional taste read; past it, recipes rank as before (Sol 1b WARN). */
+export const TASTE_DEADLINE_MS = 1500;
+
+function boundedTaste(readTaste?: TasteRead): Promise<RecipeTaste | undefined> {
+  if (!readTaste) return Promise.resolve(undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), TASTE_DEADLINE_MS); });
+  return Promise.race([readTaste(), late]).finally(() => clearTimeout(timer));
+}
 
 /** The shared Coach/day-planner/search boundary; no Eats-derived ranking is used. */
 export async function loadRecipeCandidates(client: SupabaseClient, userId: string,
   search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead): Promise<AccountRecipeCandidates> {
   const recipes = await searchCatalog(client, search);
   const [account, taste] = await Promise.all([accountContext(client, userId, recipes, asOf),
-    readTaste?.()]);
+    boundedTaste(readTaste)]);
   const found = findRecipeCandidates(recipes, search, account.forRecipe, {
     favoriteRecipeIds: account.favoriteRecipeIds,
     favoriteFoodRefIds: account.favoriteFoodRefIds,
@@ -276,7 +286,7 @@ function uncheckedRecipe(recipe: CatalogRecipe, mark: RuleMark): MarkedRecipe {
 export async function loadMarkedRecipeCandidates(client: SupabaseClient, userId: string,
   search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead): Promise<MarkedRecipeCandidates> {
   const recipes = await searchCatalog(client, search);
-  const tasteRead = readTaste?.();
+  const tasteRead = boundedTaste(readTaste);
   let account: Awaited<ReturnType<typeof accountContext>>;
   try {
     account = await accountContext(client, userId, recipes, asOf);

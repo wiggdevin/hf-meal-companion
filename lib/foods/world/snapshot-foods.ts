@@ -18,10 +18,11 @@ import { preferenceInputFor, type PoolFact, type TasteContext } from "@/lib/food
 import type { Occasion } from "@/lib/meals/occasion";
 import { foodKey, mealFamily, partsOf, type Part } from "@/lib/meals/parts";
 import {
-  preferenceScores, tasteValues, type FoodPreference, type PreferenceReasonCode, type TasteEntry, type TasteValues,
+  preferenceScores, tasteValues, type FoodPreference, type PreferenceReasonCode, type TasteEntry,
 } from "@/lib/meals/preference";
 import type { PlateEvidence, PlateRuleKey, SnapshotFoodV3 } from "@/lib/meals/snapshot-v3";
 import type { Food } from "@/lib/foods";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 
 /** One of the account's own Eats foods, as the v2 parts read it. */
 export type OwnSnapshotFood = {
@@ -101,7 +102,13 @@ export function snapshotFoodsV3(input: SnapshotFoodsInput): Record<string, Snaps
 /**
  * Phase 20 1b D9: the same pool's `pref-2` values by food name key (`foodKey`), compact
  * (`tasteValues`): what recipe ranking and the shopping planner read. Same numbers as `foods[*].z`.
+ * `alias` maps every pool food's universe id and food refs to that key, so a recipe ingredient
+ * joins by the food it is (lib/recipes/taste-join.ts), not only by an exact name. Server only:
+ * neither ever reaches a response body.
  */
-export function snapshotTasteValues(input: SnapshotFoodsInput): TasteValues {
-  return tasteValues(preferenceScores(preferenceInputFor(snapshotPool(input), input.context)));
+export function snapshotTaste(input: SnapshotFoodsInput): RecipeTaste {
+  const pool = snapshotPool(input);
+  const alias: Record<string, string> = {};
+  for (const row of pool) for (const id of [row.universeId, ...row.refIds]) if (id) alias[id] = row.key;
+  return { values: tasteValues(preferenceScores(preferenceInputFor(pool, input.context))), alias };
 }

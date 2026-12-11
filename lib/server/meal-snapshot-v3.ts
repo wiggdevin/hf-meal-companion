@@ -30,11 +30,12 @@ import { UNIVERSE, UNIVERSE_HASH, UNIVERSE_VERSION } from "@/lib/foods/universe/
 import type { AccountPrior } from "@/lib/foods/universe/prior";
 import type { SubstituteGraph } from "@/lib/foods/universe/substitutes";
 import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
-import { snapshotFoodsV3, snapshotTasteValues, type SnapshotFoodsInput } from "@/lib/foods/world/snapshot-foods";
+import { snapshotFoodsV3, snapshotTaste, type SnapshotFoodsInput } from "@/lib/foods/world/snapshot-foods";
 import type { IdentityRefs } from "@/lib/foods/world/taste-inputs";
 import type { Occasion } from "@/lib/meals/occasion";
 import type { Part } from "@/lib/meals/parts";
-import { PREFERENCE_VERSION, type TasteValues } from "@/lib/meals/preference";
+import { PREFERENCE_VERSION } from "@/lib/meals/preference";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { RANKING_VERSION } from "@/lib/meals/snapshot";
 import {
   SNAPSHOT_V3, SNAPSHOT_V3_MAX_BYTES, snapshotV3Size, type MealSnapshotV3, type PlateRuleKey,
@@ -249,10 +250,12 @@ async function openWorldInputs(client: SupabaseClient, userId: string, now: Date
   }
   // The world closed while this ran: the closed answer, read afresh.
   if (candidate.world !== "open") return null;
+  let tasteFailed = false;
   const taste = await (deps.taste ?? accountTasteEvidence)(client, userId, parts.today, now)
     .catch((error: unknown) => {
       if (error instanceof HttpError && error.status === 409) throw error;
       console.error("meal snapshot v3: taste unavailable", { error: error instanceof Error ? error.message : "unknown" });
+      tasteFailed = true;
       return EMPTY_TASTE;
     });
   const t1 = await readRulesToken(client, userId).catch(unavailable);
@@ -277,21 +280,24 @@ async function openWorldInputs(client: SupabaseClient, userId: string, now: Date
       cuisines: settings.cuisines, prior, universeParts: allUniverseParts(), graph },
     plateRules,
   };
-  return { parts, candidate, settings, taste, token, prior, graph, plateRules, foodsInput };
+  return { parts, candidate, settings, taste, tasteFailed, token, prior, graph, plateRules, foodsInput };
 }
 
 /**
- * Phase 20 1b D9: the account's `pref-2` taste values by food name key, for recipe ranking and the
- * shopping planner. `undefined` (never `{}`) for a closed world, any failed read or no values, so
+ * Phase 20 1b D9: the account's `pref-2` taste values by food name key, with the id → key alias
+ * that joins a recipe ingredient to its pool food (lib/recipes/taste-join.ts), for recipe ranking
+ * and the shopping planner. `undefined` (never `{}`) for a closed world, any failed read or no values, so
  * those accounts rank exactly as before. Ranking only: nothing here admits or removes a food.
  */
 export async function accountTasteValues(client: SupabaseClient, userId: string, now: Date = new Date(),
-  deps: MealSnapshotV3Deps = {}): Promise<TasteValues | undefined> {
+  deps: MealSnapshotV3Deps = {}): Promise<RecipeTaste | undefined> {
   try {
     const open = await openWorldInputs(client, userId, now, deps);
-    if (!open) return undefined;
-    const values = snapshotTasteValues(open.foodsInput);
-    return Object.keys(values).length ? values : undefined;
+    // The snapshot's neutral fallback is fine for a plate; for recipe ranking a failed history read
+    // means "no taste", so ranking stays exactly as before (Sol 1b WARN).
+    if (!open || open.tasteFailed) return undefined;
+    const taste = snapshotTaste(open.foodsInput);
+    return Object.keys(taste.values).length ? taste : undefined;
   } catch (error) {
     console.warn("account taste values unavailable", { error: error instanceof Error ? error.message : "unknown" });
     return undefined;

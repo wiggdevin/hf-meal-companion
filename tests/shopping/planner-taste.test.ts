@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
 import type { TasteValues } from "@/lib/meals/preference";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { ingredient, recipe } from "../recipes/fixture";
 import { identityFor, period } from "./fixture";
 
@@ -22,7 +23,7 @@ describe("W10b: the planner's taste term", () => {
     const turkey = candidate({ recipeId: "turkey", revisionId: "turkey-v1", name: "Turkey bowl",
       nutritionPerServing: { kcal: known(500) },
       ingredients: [ingredient({ seq: 1, name: "ground turkey" })] });
-    const taste: TasteValues = { "ground turkey": { base: 1.5 }, "ground beef": { base: -0.5 } };
+    const taste: RecipeTaste = { values: { "ground turkey": { base: 1.5 }, "ground beef": { base: -0.5 } } as TasteValues, alias: {} };
 
     const result = planShoppingPeriod({ period: period(), slots: [slot],
       candidates: [beef, turkey], basket: [], pins: [], aggregate: { identityFor }, taste });

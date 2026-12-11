@@ -47,18 +47,30 @@ describe("account taste values (1b R3)", () => {
     warn.mockRestore();
   });
 
+  it("is undefined when the taste-history read fails, while the snapshot keeps its neutral fallback", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const taste = async () => { throw new Error("history down"); };
+    expect(await accountTasteValues(client({ world: "open" }), A, NOW, { prior: NEUTRAL, taste })).toBeUndefined();
+    expect(await mealSnapshotV3(client({ world: "open" }), A, NOW, { prior: NEUTRAL, taste })).toHaveProperty("foods");
+    error.mockRestore();
+  });
+
   it("is a value map keyed by food name key for an open world, the snapshot's own z", async () => {
-    const values = await accountTasteValues(client({ world: "open" }), A, NOW, { prior: NEUTRAL });
-    expect(values).toBeDefined();
-    expect(Object.keys(values!).length).toBeGreaterThan(0);
+    const taste = await accountTasteValues(client({ world: "open" }), A, NOW, { prior: NEUTRAL });
+    expect(taste).toBeDefined();
+    const values = taste!.values;
+    expect(Object.keys(values).length).toBeGreaterThan(0);
     // Keys are name keys (trimmed, lower case), never row or universe ids.
-    for (const key of Object.keys(values!)) {
+    for (const key of Object.keys(values)) {
       expect(key).toBe(key.trim().toLowerCase().replace(/\s+/g, " "));
       expect(key.startsWith("universe:")).toBe(false);
     }
     const snapshot = await mealSnapshotV3(client({ world: "open" }), A, NOW, { prior: NEUTRAL }) as {
       foods: Record<string, { z: { base: number } }> };
     // The own row "chicken" is named "Chicken breast, roasted" (tests/helpers/world-fixtures.ts).
-    expect(values!["chicken breast, roasted"]?.base).toBe(snapshot.foods.chicken.z.base);
+    expect(values["chicken breast, roasted"]?.base).toBe(snapshot.foods.chicken.z.base);
+    // Every alias target is a pool name key; a universe food is reached by its own id.
+    for (const key of Object.values(taste!.alias)) expect(key).toBe(key.trim().toLowerCase().replace(/\s+/g, " "));
+    expect(Object.keys(taste!.alias).some((id) => !id.includes(" "))).toBe(true);
   });
 });
