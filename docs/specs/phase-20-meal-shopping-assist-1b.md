@@ -59,7 +59,7 @@ pantry or on the list, and it has no quick filters for time, protein or cost. Th
 4. As a shopper, I want a tick I just made to finish even if I switch panels, so that no tick is lost.
 5. As a planner, I want accepting a plan to bring me back to the list, so that I see what was added.
 6. As a shopper, I want the bar to show which panel is open, so that I know where I am.
-7. As a screen-reader user, I want the bar to be a labelled radio group, so that I can move between panels.
+7. As a screen-reader user, I want the bar to be a labelled tab list, so that I can move between panels.
 8. As a shopper with a long list, I want a chip for each section with its count, so that I can jump to Produce.
 9. As a shopper, I want the chip row to wrap, so that there is never a sideways scroller.
 10. As a shopper, I want the chips to update as I tick lines, so that the counts stay true.

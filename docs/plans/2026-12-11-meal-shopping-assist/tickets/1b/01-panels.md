@@ -8,6 +8,6 @@
 
 **Done when:** `pnpm vitest run tests/shopping/panels.test.tsx tests/design/scrollbars.test.ts tests/shopping/ui.test.tsx` passes, with a test that only one panel is visible.
 
-- [ ] The bar is a labelled radio group with 44 px targets.
+- [ ] The bar is a labelled tab list (the shared Segmented control) with 44 px targets.
 - [ ] A tick in flight survives a panel switch.
 - [ ] Existing Shopping tests select the panel they need.
