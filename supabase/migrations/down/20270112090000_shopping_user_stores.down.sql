@@ -9,5 +9,7 @@ drop index if exists public.shopping_lines_store_idx;
 alter table public.shopping_lines drop constraint if exists shopping_lines_store_fk;
 alter table public.shopping_lines drop column if exists store_place_id;
 drop table if exists public.user_stores;
+drop table if exists public.user_store_tombstones;
+drop function if exists public.user_stores_tombstone();
 drop function if exists public.user_stores_touch();
 drop function if exists public.user_stores_cap();

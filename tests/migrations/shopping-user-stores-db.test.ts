@@ -7,7 +7,13 @@
  * - Order arrays hold section ids only, and a store's location is both coordinates or neither.
  * - A signed-in session reads only its own stores and cannot write one.
  * - A line can name only its own account's store; removing a store sets the line's store to null.
- * - The down file removes the table, the column and both functions.
+ * - A save of a store already saved is no new store at the cap: it reaches the key (duplicate or
+ *   ON CONFLICT DO NOTHING) instead of the cap error, so two saves of the same 12th store agree.
+ * - Removing a store writes a tombstone; saving it again continues its rev and clears the tombstone;
+ *   deleting the account leaves none behind; a session cannot read tombstones.
+ * - A changed suggestion gets a strictly later stamp at microsecond precision, even inside one
+ *   transaction (the same now()).
+ * - The down file removes both tables, the column and the three functions.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -74,6 +80,17 @@ describe.skipIf(!HAS_DB)("shopping saved stores migration (rolled back)", () => 
     )).toEqual(["a-dup:refused", "a13:refused", "12", "1"]);
   });
 
+  it("lets a repeat of a saved store reach the key at the cap instead of the cap error", () => {
+    expect(seeded(
+      stores(A, 12),
+      attempt("dup-at-cap", store(A, "s5"), "unique_violation"),
+      attempt("conflict-at-cap", `insert into public.user_stores (user_id, place_id, name)
+        values ('${A}', 's5', 'again') on conflict (user_id, place_id) do nothing;`),
+      attempt("new-at-cap", store(A, "s13"), "raise_exception"),
+      record(`(select count(*) from public.user_stores where user_id = '${A}')`),
+    )).toEqual(["dup-at-cap:refused", "conflict-at-cap:allowed", "new-at-cap:refused", "12"]);
+  });
+
   it("raises user_stores_cap as the message the route reads", () => {
     expect(seeded(
       stores(A, 12),
@@ -133,12 +150,68 @@ describe.skipIf(!HAS_DB)("shopping saved stores migration (rolled back)", () => 
     )).toEqual(["true", "1"]);
   });
 
+  it("records a tombstone on removal, continues the rev on a re-save and clears it", () => {
+    expect(seeded(
+      store(A, "s1"),
+      `update public.user_stores set name = 'two' where place_id = 's1';`,
+      `update public.user_stores set name = 'three' where place_id = 's1';`,
+      `delete from public.user_stores where user_id = '${A}' and place_id = 's1';`,
+      record(`(select rev from public.user_store_tombstones where user_id = '${A}' and place_id = 's1')`),
+      record(`(select count(*) from public.user_store_tombstones where user_id = '${B}')`),
+      store(A, "s1"),
+      record(`(select rev from public.user_stores where user_id = '${A}' and place_id = 's1')`),
+      record(`(select count(*) from public.user_store_tombstones where user_id = '${A}')`),
+      // A store that was never removed starts at 1, and a second removal keeps the higher number.
+      store(A, "s2"),
+      record(`(select rev from public.user_stores where user_id = '${A}' and place_id = 's2')`),
+      `delete from public.user_stores where user_id = '${A}' and place_id = 's1';`,
+      record(`(select rev from public.user_store_tombstones where user_id = '${A}' and place_id = 's1')`),
+    )).toEqual(["3", "0", "4", "0", "1", "4"]);
+  });
+
+  it("leaves no tombstone when the account is deleted, and lets a session read none", () => {
+    expect(seeded(
+      store(A, "s1"), store(A, "s2"),
+      `delete from public.user_stores where user_id = '${A}' and place_id = 's2';`,
+      asUser(A, `
+        begin
+          perform 1 from public.user_store_tombstones;
+          insert into r values ('read:allowed');
+        exception when insufficient_privilege then insert into r values ('read:refused');
+        end;`),
+      `delete from auth.users where id = '${A}';`,
+      record(`(select count(*) from public.user_stores where user_id = '${A}')`),
+      record(`(select count(*) from public.user_store_tombstones where user_id = '${A}')`),
+    )).toEqual(["read:refused", "0", "0"]);
+  });
+
+  it("stamps each changed suggestion later than the last, from the clock and not now(), in one transaction", () => {
+    expect(seeded(
+      store(A, "s1"),
+      `do $$ declare first_at timestamptz; second_at timestamptz; begin
+         update public.user_stores set suggested_order = array['produce'], suggested_at = now()
+           where place_id = 's1' returning suggested_at into first_at;
+         update public.user_stores set suggested_order = array['frozen'], suggested_at = now()
+           where place_id = 's1' returning suggested_at into second_at;
+         insert into r values ('later:' || (second_at > first_at)::text);
+         insert into r values ('clock:' || (first_at <> now())::text);
+         -- A rename keeps the stamp; clearing the suggestion clears it.
+         update public.user_stores set name = 'renamed' where place_id = 's1';
+         insert into r select 'kept:' || (suggested_at = second_at)::text from public.user_stores where place_id = 's1';
+         update public.user_stores set suggested_order = null, suggested_at = null where place_id = 's1';
+         insert into r select 'cleared:' || (suggested_at is null)::text from public.user_stores where place_id = 's1';
+       end $$;`,
+    )).toEqual(["later:true", "clock:true", "kept:true", "cleared:true"]);
+  });
+
   it("removes every object with the down file", () => {
     expect(seeded(
       DOWN,
       record(`to_regclass('public.user_stores') is null
         and to_regprocedure('public.user_stores_cap()') is null
-        and to_regprocedure('public.user_stores_touch()') is null`),
+        and to_regprocedure('public.user_stores_touch()') is null
+        and to_regprocedure('public.user_stores_tombstone()') is null
+        and to_regclass('public.user_store_tombstones') is null`),
       record(`(select count(*) from information_schema.columns where table_schema = 'public'
         and table_name = 'shopping_lines' and column_name = 'store_place_id')`),
     )).toEqual(["true", "0"]);

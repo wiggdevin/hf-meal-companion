@@ -76,5 +76,6 @@
   "care_messages": { "ops": ["select"], "owner": "user_id", "seed": "care_messages" },
   "user_aisle_overrides": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "user_aisle_overrides" },
   "user_price_quotes": { "ops": ["select"], "owner": "user_id", "seed": "user_price_quotes" },
-  "user_stores": { "ops": ["select"], "owner": "user_id", "seed": "user_stores" }
+  "user_stores": { "ops": ["select"], "owner": "user_id", "seed": "user_stores" },
+  "user_store_tombstones": { "ops": [], "owner": "user_id", "seed": "user_store_tombstones" }
 }

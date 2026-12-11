@@ -450,10 +450,4 @@ export const BUILDERS: Record<string, Builder> = {
     name: "Tenancy rice", basis: "package", amount: 2.5, quantity: 1, unit: "kg",
     grams_per_unit: 1000, currency: "USD", observed_at: "2040-01-01T00:00:00Z" },
     { deleted_at: "2040-01-02T00:00:00Z" }),
-  // Phase 20 S6: owner select only; written by the gated /api/shopping/stores routes (service_role).
-  user_stores: async (owner) => {
-    const key = { user_id: owner, place_id: `tenancy-${randomUUID()}` };
-    return { table: "user_stores", row: { ...key, name: "Tenancy market" },
-      match: key, touch: () => ({ name: "Tenancy market 2" }) };
-  },
 };

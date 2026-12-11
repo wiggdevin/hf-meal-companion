@@ -134,6 +134,38 @@ describe("walk order edits", () => {
     expect(typeof store.suggestedAt).toBe("string");
   });
 
+  it("tells two suggestions made in the same millisecond apart, at full precision", async () => {
+    await put("s1");
+    await patch({ op: "suggest", placeId: "s1", order: ["frozen", "produce", "pantry"] });
+    const [first] = await listed();
+    await patch({ op: "suggest", placeId: "s1", order: ["pantry", "frozen", "produce"] });
+    const [second] = await listed();
+    expect(second.suggestedAt).not.toBe(first.suggestedAt);
+    // The card the person saw first is no longer current, even though both stamps read the same to the millisecond.
+    const res = await patch({ op: "accept_suggestion", placeId: "s1", suggestedAt: first.suggestedAt });
+    expect(res.status).toBe(409);
+    // A stamp cut to the millisecond is not the stamp that was shown.
+    const cut = new Date(Date.parse(second.suggestedAt!)).toISOString();
+    expect((await patch({ op: "dismiss_suggestion", placeId: "s1", suggestedAt: cut })).status).toBe(409);
+    expect((await listed())[0].suggestedOrder).toEqual(["pantry", "frozen", "produce"]);
+    expect((await patch({ op: "accept_suggestion", placeId: "s1", suggestedAt: second.suggestedAt })).status).toBe(200);
+  });
+
+  it("a store removed and saved again starts above its old revision, so an old editor is refused", async () => {
+    await put("s1");
+    await patch({ op: "set_order", placeId: "s1", order: ["produce"], rev: 1 });
+    const [before] = await listed();
+    expect(before.rev).toBe(2);
+    await DELETE(call("DELETE", { placeId: "s1" }));
+    await put("s1");
+    const [again] = await listed();
+    expect(again.rev).toBeGreaterThan(before.rev);
+    // The editor that held the old row (rev 2) cannot touch the replacement.
+    const stale = await patch({ op: "set_order", placeId: "s1", order: ["frozen"], rev: before.rev });
+    expect(stale.status).toBe(409);
+    expect((await listed())[0].aisleOrder).toBeNull();
+  });
+
   it("accept and dismiss act only on the suggestion the person was shown", async () => {
     await put("s1");
     await patch({ op: "suggest", placeId: "s1", order: ["frozen", "produce", "pantry"] });
@@ -171,11 +203,49 @@ describe("import", () => {
       .toEqual([["b", "Browser two"], ["a", "Saved name"]]);
   });
 
-  it("stops quietly at the cap so the phone can still clear its copy", async () => {
-    for (let i = 1; i <= 11; i++) await put(`s${i}`);
-    const res = await post([{ id: "x1", name: "X1" }, { id: "x2", name: "X2" }]);
-    expect(res.status).toBe(200);
+  it("answers 409 store_limit when the cap refused a pick, after saving the others, so the phone keeps its copy", async () => {
+    for (let i = 1; i <= 10; i++) await put(`s${i}`);
+    const res = await post([{ id: "s1", name: "Already" }, { id: "x1", name: "X1" },
+      { id: "x2", name: "X2" }, { id: "x3", name: "X3" }]);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "store_limit" });
+    expect((await listed()).map((s) => s.placeId).sort()).toContain("x1");
     expect(await listed()).toHaveLength(12);
+    // Room again: the same picks go through and the answer is 200.
+    await DELETE(call("DELETE", { placeId: "s9" }));
+    await DELETE(call("DELETE", { placeId: "s10" }));
+    const retried = await post([{ id: "x1", name: "X1" }, { id: "x2", name: "X2" }, { id: "x3", name: "X3" }]);
+    expect(retried.status).toBe(200);
+    expect(await listed()).toHaveLength(11);
+  });
+
+  it("is a 200 at the cap when every pick is already saved or was dropped on purpose", async () => {
+    for (let i = 1; i <= 12; i++) await put(`s${i}`);
+    expect((await post([{ id: "s3", name: "Again" }, { id: null, name: "Legacy" }])).status).toBe(200);
+  });
+
+  it("does not bring back a store the person removed, and an explicit save clears that", async () => {
+    await put("old", "Old store");
+    await DELETE(call("DELETE", { placeId: "old" }));
+    const res = await post([{ id: "old", name: "Old store" }, { id: "fresh", name: "Fresh" }]);
+    expect(res.status).toBe(200);
+    expect((await listed()).map((s) => s.placeId)).toEqual(["fresh"]);
+    // A second phone, later: still gone.
+    expect((await post([{ id: "old", name: "Old store" }])).status).toBe(200);
+    expect((await listed()).map((s) => s.placeId)).toEqual(["fresh"]);
+    // The person saves it again on purpose; the import then leaves it alone like any saved store.
+    expect((await put("old", "Old store, saved again")).status).toBe(200);
+    expect(mocks.fake.tombstones).toEqual([]);
+    expect((await post([{ id: "old", name: "Browser name" }])).status).toBe(200);
+    expect((await listed()).find((s) => s.placeId === "old")?.name).toBe("Old store, saved again");
+  });
+
+  it("one account's removal does not block another account's import", async () => {
+    mocks.user = "user-b";
+    await put("shared"); await DELETE(call("DELETE", { placeId: "shared" }));
+    mocks.user = "user-a";
+    expect((await post([{ id: "shared", name: "A's pick" }])).status).toBe(200);
+    expect((await listed()).map((s) => s.placeId)).toEqual(["shared"]);
   });
 
   it("refuses more than 20 picks and a body with other fields", async () => {

@@ -106,21 +106,33 @@ export async function deleteStore(userId: string, id: string): Promise<void> {
 
 /**
  * Moves browser-stored picks onto the account. Inserts only: a store already saved keeps its name,
- * pin and order. A pick with no id is dropped. Stops at the cap without failing, so the phone still
- * clears what it sent.
+ * pin and order, and a store the person removed (its tombstone) is not brought back by an old phone.
+ * A pick with no id is dropped on purpose. A pick the 12-store cap refuses is not handled: the
+ * answer is then a 409, after the others are saved, so the phone keeps its copy and tries again once
+ * a store is removed.
  */
 export async function importStores(userId: string, body: z.infer<typeof ImportStores>): Promise<SavedStore[]> {
   const admin = adminClient();
+  const ids = [...new Set(body.stores.flatMap((pick) => (pick.id === null ? [] : [pick.id])))];
+  const removed = new Set<string>();
+  if (ids.length > 0) {
+    const { data, error } = await admin.from("user_store_tombstones").select("place_id")
+      .eq("user_id", userId).in("place_id", ids);
+    if (error) unavailable(error);
+    for (const row of (data ?? []) as { place_id: string }[]) removed.add(row.place_id);
+  }
   const seen = new Set<string>();
+  let refused = false;
   for (const pick of body.stores) {
-    if (pick.id === null || seen.has(pick.id)) continue;
+    if (pick.id === null || seen.has(pick.id) || removed.has(pick.id)) continue;
     seen.add(pick.id);
     const { error } = await admin.from("user_stores").upsert(
       [{ user_id: userId, place_id: pick.id, name: pick.name }],
       { onConflict: "user_id,place_id", ignoreDuplicates: true });
-    if (isCap(error)) break;
+    if (isCap(error)) { refused = true; continue; }
     if (error) unavailable(error);
   }
+  if (refused) throw capReached();
   return listStores(adminClient(), userId);
 }
 
@@ -130,6 +142,7 @@ export async function patchStore(userId: string, body: z.infer<typeof PatchStore
   switch (body.op) {
     case "suggest": {
       const result = await admin.from("user_stores")
+        // The database stamps `suggested_at` (user_stores_touch): this value only marks it as new.
         .update({ suggested_order: body.order, suggested_at: new Date().toISOString() })
         .eq("user_id", userId).eq("place_id", body.placeId).select(COLUMNS).maybeSingle();
       if (result.error) unavailable(result.error);
@@ -149,18 +162,18 @@ export async function patchStore(userId: string, body: z.infer<typeof PatchStore
     case "dismiss_suggestion": {
       const current = await readOne(userId, body.placeId);
       if (!current) throw absent();
-      const same = current.suggested_at !== null
-        && Date.parse(current.suggested_at) === Date.parse(body.suggestedAt);
-      if (!same) throw new HttpError(409, "stale_suggestion", "That suggestion is no longer current.");
+      const stale = () => new HttpError(409, "stale_suggestion", "That suggestion is no longer current.");
+      if (current.suggested_at === null) throw stale();
       const next = body.op === "accept_suggestion"
         ? { aisle_order: current.suggested_order, suggested_order: null, suggested_at: null }
         : { suggested_order: null, suggested_at: null };
-      // Guarded on the exact stored value, so a newer suggestion that landed in between is kept.
+      // The database compares the shown stamp at full precision, so only the suggestion the person
+      // was shown (and a newer one never) is accepted or cleared.
       const result = await admin.from("user_stores").update(next)
-        .eq("user_id", userId).eq("place_id", body.placeId).eq("suggested_at", current.suggested_at)
+        .eq("user_id", userId).eq("place_id", body.placeId).eq("suggested_at", body.suggestedAt)
         .select(COLUMNS).maybeSingle();
       if (result.error) unavailable(result.error);
-      if (!result.data) throw new HttpError(409, "stale_suggestion", "That suggestion is no longer current.");
+      if (!result.data) throw stale();
       return store(result.data as Row);
     }
   }

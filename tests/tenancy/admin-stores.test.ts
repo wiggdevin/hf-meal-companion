@@ -134,9 +134,10 @@ describe.skipIf(!LOCAL)("saved stores isolation (canary)", () => {
     const before = await rowsOf(b.id);
     resetRateLimits();
     const res = await IMPORT(request(a, `${PATH}/import`, "POST",
-      { stores: [{ id: "canary", name: "Imported" }, { id: null, name: "Legacy" }] }));
+      { stores: [{ id: "b-only", name: "Imported" }, { id: "canary", name: "Removed" }, { id: null, name: "Legacy" }] }));
     expect(res.status).toBe(200);
-    expect((await rowsOf(a.id)).map((r) => r.name)).toEqual(["Imported"]);
+    // "canary" is one A removed earlier (its tombstone), so only "b-only" comes in, as A's own row.
+    expect((await rowsOf(a.id)).map((r) => [r.place_id, r.name])).toEqual([["b-only", "Imported"]]);
     expect(await rowsOf(b.id)).toEqual(before);
   });
 
@@ -162,5 +163,41 @@ describe.skipIf(!LOCAL)("saved stores isolation (canary)", () => {
     expect(statuses.filter((s) => s === 200)).toHaveLength(12);
     expect(statuses.filter((s) => s === 409)).toHaveLength(8);
     expect(await rowsOf(c.id)).toHaveLength(12);
+  });
+
+  it("answers two saves of the same twelfth store alike, never a false limit error", async () => {
+    const d = await createAccount("d");
+    process.env.RECIPE_PLANNING_USER_IDS = `${a.id},${b.id},${d.id}`;
+    resetRateLimits();
+    for (let i = 0; i < 11; i++) expect((await PUT(request(d, PATH, "PUT", { placeId: `s${i}`, name: `S${i}` }))).status).toBe(200);
+    // Many rounds: the two inserts must overlap in the database for the old trigger to refuse the loser.
+    for (let round = 0; round < 6; round++) {
+      const id = `twelfth-${round}`;
+      const pair = await Promise.all([1, 2].map((n) =>
+        PUT(request(d, PATH, "PUT", { placeId: id, name: `Twelfth ${n}` }))));
+      expect(pair.map((res) => res.status)).toEqual([200, 200]);
+      expect((await DELETE(request(d, PATH, "DELETE", { placeId: id }))).status).toBe(200);
+    }
+    expect(await rowsOf(d.id)).toHaveLength(11);
+  });
+
+  it("keeps a removed store out of a later import and continues its rev on a re-save", async () => {
+    const e = await createAccount("e");
+    process.env.RECIPE_PLANNING_USER_IDS = `${a.id},${b.id},${e.id}`;
+    resetRateLimits();
+    expect((await PUT(request(e, PATH, "PUT", { placeId: "gone", name: "Gone" }))).status).toBe(200);
+    expect((await PATCH(request(e, PATH, "PATCH",
+      { op: "set_order", placeId: "gone", order: ["produce"], rev: 1 }))).status).toBe(200);
+    expect((await DELETE(request(e, PATH, "DELETE", { placeId: "gone" }))).status).toBe(200);
+    const imported = await IMPORT(request(e, `${PATH}/import`, "POST",
+      { stores: [{ id: "gone", name: "Old phone" }, { id: "kept", name: "Kept" }] }));
+    expect(imported.status).toBe(200);
+    expect((await rowsOf(e.id)).map((r) => r.place_id)).toEqual(["kept"]);
+    expect((await PUT(request(e, PATH, "PUT", { placeId: "gone", name: "Gone again" }))).status).toBe(200);
+    const again = (await rowsOf(e.id)).find((r) => r.place_id === "gone");
+    expect(again?.rev).toBeGreaterThan(2);
+    const stale = await PATCH(request(e, PATH, "PATCH",
+      { op: "set_order", placeId: "gone", order: ["frozen"], rev: 2 }));
+    expect(stale.status).toBe(409);
   });
 });
