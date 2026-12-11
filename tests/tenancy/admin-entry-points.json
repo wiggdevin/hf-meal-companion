@@ -422,6 +422,10 @@
     "test": "tests/tenancy/admin-recipes.test.ts",
     "via": "@/lib/server/recipe-plan"
   },
+  "lib/server/price-book.ts": {
+    "test": "tests/tenancy/admin-price-book.test.ts",
+    "via": "@/app/api/shopping/prices/route"
+  },
   "lib/server/shopping-focus.ts": {
     "test": "tests/tenancy/admin-shopping-focus.test.ts",
     "via": "@/app/api/shopping/focus/route"

@@ -24,7 +24,7 @@ function canonical(value: unknown): string {
     .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
   return JSON.stringify(value);
 }
-function createFingerprint(value: unknown): string {
+export function createFingerprint(value: unknown): string {
   return createHash("sha256").update(canonical(value)).digest("hex");
 }
 

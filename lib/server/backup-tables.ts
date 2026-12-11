@@ -57,6 +57,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // Shopping.
   table("shopping_periods"), table("shopping_lines"), table("shopping_pantry"),
   table("shopping_purchase_windows"), table("shopping_purchase_window_edits", "user_id", "request_id"),
+  // Phase 20 1a: section overrides and the price book.
+  table("user_aisle_overrides", "user_id", "name_key"), table("user_price_quotes"),
   // Recipe plans, accepted selections and eaten recipes.
   table("favorites_catalog_recipes", "user_id", "recipe_id"), table("recipe_plan_previews"),
   table("recipe_plan_selections"), table("recipe_plan_state", "user_id"),

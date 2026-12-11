@@ -1,0 +1,725 @@
+{
+  "seed": 20261211,
+  "method": "Sort lib/food-db.json ids ascending (string compare), Fisher-Yates shuffle with mulberry32(20261211) (j = floor(rand()*(i+1)), i from n-1 down to 1), take the first 100; labelled independently from name, sr and srCategory only.",
+  "labels": [
+    {
+      "id": "parmesan-cheese",
+      "name": "Parmesan cheese",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "raspberries",
+      "name": "Raspberries",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "sweet-potato-fries",
+      "name": "Sweet potato fries",
+      "acceptable": [
+        "frozen"
+      ]
+    },
+    {
+      "id": "banana",
+      "name": "Banana",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "baby-food-pouch-vegetable",
+      "name": "Baby food pouch, vegetable",
+      "acceptable": [
+        "pantry",
+        "other"
+      ]
+    },
+    {
+      "id": "dandelion-greens-cooked",
+      "name": "Dandelion greens, cooked",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "water-chestnuts-raw",
+      "name": "Water chestnuts, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "fennel-raw",
+      "name": "Fennel, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "rolled-oats-dry",
+      "name": "Rolled oats, dry",
+      "acceptable": [
+        "grains"
+      ]
+    },
+    {
+      "id": "coconut-water",
+      "name": "Coconut water",
+      "acceptable": [
+        "drinks"
+      ]
+    },
+    {
+      "id": "lamb-chop-broiled",
+      "name": "Lamb chop, broiled",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "grapes",
+      "name": "Grapes",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "pumpkin-cooked",
+      "name": "Pumpkin, cooked",
+      "acceptable": [
+        "produce",
+        "pantry"
+      ]
+    },
+    {
+      "id": "olives-black",
+      "name": "Olives, black",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "oatmeal-cookie",
+      "name": "Oatmeal cookie",
+      "acceptable": [
+        "snacks",
+        "bakery"
+      ]
+    },
+    {
+      "id": "salsa",
+      "name": "Salsa",
+      "acceptable": [
+        "spices_condiments",
+        "pantry"
+      ]
+    },
+    {
+      "id": "cantaloupe",
+      "name": "Cantaloupe",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "crushed-tomatoes-canned",
+      "name": "Crushed tomatoes, canned",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "lasagna",
+      "name": "Lasagna",
+      "acceptable": [
+        "frozen"
+      ]
+    },
+    {
+      "id": "white-rice-cooked",
+      "name": "White rice, cooked",
+      "acceptable": [
+        "grains"
+      ]
+    },
+    {
+      "id": "cashew-butter",
+      "name": "Cashew butter",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "2-milk",
+      "name": "2% milk",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "green-tea",
+      "name": "Green tea",
+      "acceptable": [
+        "drinks"
+      ]
+    },
+    {
+      "id": "baked-beans",
+      "name": "Baked beans",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "blueberries",
+      "name": "Blueberries",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "beef-and-broccoli",
+      "name": "Beef and broccoli",
+      "acceptable": [
+        "other"
+      ]
+    },
+    {
+      "id": "whipped-cream",
+      "name": "Whipped cream",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "almond-butter",
+      "name": "Almond butter",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "chayote-cooked",
+      "name": "Chayote, cooked",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "tempeh",
+      "name": "Tempeh",
+      "acceptable": [
+        "produce",
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "romaine-lettuce",
+      "name": "Romaine lettuce",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "almond-milk-unsweetened",
+      "name": "Almond milk, unsweetened",
+      "acceptable": [
+        "drinks",
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "lemon",
+      "name": "Lemon",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "flour-tortilla",
+      "name": "Flour tortilla",
+      "acceptable": [
+        "bakery"
+      ]
+    },
+    {
+      "id": "spring-roll",
+      "name": "Spring roll",
+      "acceptable": [
+        "frozen"
+      ]
+    },
+    {
+      "id": "potato-boiled-peeled",
+      "name": "Potato, boiled, peeled",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "coconut-oil",
+      "name": "Coconut oil",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "black-eyed-peas-cooked",
+      "name": "Black-eyed peas, cooked",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "tomato-paste",
+      "name": "Tomato paste",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "brie",
+      "name": "Brie",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "tomatillos-raw",
+      "name": "Tomatillos, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "lychee",
+      "name": "Lychee",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "burrito-beef",
+      "name": "Burrito, beef",
+      "acceptable": [
+        "other",
+        "frozen"
+      ]
+    },
+    {
+      "id": "chicken-tenders",
+      "name": "Chicken tenders",
+      "acceptable": [
+        "frozen",
+        "other"
+      ]
+    },
+    {
+      "id": "bell-pepper-green",
+      "name": "Bell pepper, green",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "mozzarella-cheese",
+      "name": "Mozzarella cheese",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "ketchup",
+      "name": "Ketchup",
+      "acceptable": [
+        "spices_condiments"
+      ]
+    },
+    {
+      "id": "kombucha",
+      "name": "Kombucha",
+      "acceptable": [
+        "drinks"
+      ]
+    },
+    {
+      "id": "cod-cooked",
+      "name": "Cod, cooked",
+      "acceptable": [
+        "protein",
+        "frozen"
+      ]
+    },
+    {
+      "id": "marshmallows",
+      "name": "Marshmallows",
+      "acceptable": [
+        "snacks",
+        "pantry"
+      ]
+    },
+    {
+      "id": "ground-chicken-cooked",
+      "name": "Ground chicken, cooked",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "caesar-dressing",
+      "name": "Caesar dressing",
+      "acceptable": [
+        "spices_condiments"
+      ]
+    },
+    {
+      "id": "chicken-and-rice",
+      "name": "Chicken and rice",
+      "acceptable": [
+        "other"
+      ]
+    },
+    {
+      "id": "jicama-raw",
+      "name": "Jicama, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "half-and-half",
+      "name": "Half and half",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "margarine",
+      "name": "Margarine",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "tuna-salad",
+      "name": "Tuna salad",
+      "acceptable": [
+        "other",
+        "pantry"
+      ]
+    },
+    {
+      "id": "feta-cheese",
+      "name": "Feta cheese",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "cauliflower-cooked",
+      "name": "Cauliflower, cooked",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "chia-seeds",
+      "name": "Chia seeds",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "watercress-raw",
+      "name": "Watercress, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "lemongrass",
+      "name": "Lemongrass",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "carrot-raw",
+      "name": "Carrot, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "couscous-cooked",
+      "name": "Couscous, cooked",
+      "acceptable": [
+        "grains"
+      ]
+    },
+    {
+      "id": "macadamia-nuts",
+      "name": "Macadamia nuts",
+      "acceptable": [
+        "snacks",
+        "pantry"
+      ]
+    },
+    {
+      "id": "sunflower-seed-butter",
+      "name": "Sunflower seed butter",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "swiss-chard-cooked",
+      "name": "Swiss chard, cooked",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "hot-sauce",
+      "name": "Hot sauce",
+      "acceptable": [
+        "spices_condiments"
+      ]
+    },
+    {
+      "id": "egg-whole-large",
+      "name": "Egg, whole, large",
+      "acceptable": [
+        "dairy_eggs"
+      ]
+    },
+    {
+      "id": "beets-cooked",
+      "name": "Beets, cooked",
+      "acceptable": [
+        "produce",
+        "pantry"
+      ]
+    },
+    {
+      "id": "dinner-roll",
+      "name": "Dinner roll",
+      "acceptable": [
+        "bakery"
+      ]
+    },
+    {
+      "id": "apple-juice",
+      "name": "Apple juice",
+      "acceptable": [
+        "drinks"
+      ]
+    },
+    {
+      "id": "zucchini-raw",
+      "name": "Zucchini, raw",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "bulgur-cooked",
+      "name": "Bulgur, cooked",
+      "acceptable": [
+        "grains"
+      ]
+    },
+    {
+      "id": "grape-juice",
+      "name": "Grape juice",
+      "acceptable": [
+        "drinks"
+      ]
+    },
+    {
+      "id": "corn-canned",
+      "name": "Corn, canned",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "onion-rings",
+      "name": "Onion rings",
+      "acceptable": [
+        "frozen"
+      ]
+    },
+    {
+      "id": "marinara-sauce",
+      "name": "Marinara sauce",
+      "acceptable": [
+        "pantry",
+        "spices_condiments"
+      ]
+    },
+    {
+      "id": "chicken-soup-homemade",
+      "name": "Chicken soup, homemade",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "pork-ribs-roasted",
+      "name": "Pork ribs, roasted",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "peas-cooked",
+      "name": "Peas, cooked",
+      "acceptable": [
+        "frozen",
+        "produce"
+      ]
+    },
+    {
+      "id": "cherry-tomatoes",
+      "name": "Cherry tomatoes",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "mung-beans-moong-dal-cooked",
+      "name": "Mung beans (moong dal), cooked",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "fruit-pouch",
+      "name": "Fruit pouch, pear or banana base (3.5 oz)",
+      "acceptable": [
+        "snacks",
+        "pantry"
+      ]
+    },
+    {
+      "id": "italian-dressing",
+      "name": "Italian dressing",
+      "acceptable": [
+        "spices_condiments"
+      ]
+    },
+    {
+      "id": "salmon-atlantic-farmed-cooked",
+      "name": "Salmon, Atlantic farmed, cooked",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "coconut-shredded",
+      "name": "Coconut, shredded",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "beef-stew",
+      "name": "Beef stew",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "flank-steak-broiled",
+      "name": "Flank steak, broiled",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "ground-beef-90-10-cooked",
+      "name": "Ground beef 90/10, cooked",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "kit-kat",
+      "name": "Kit Kat",
+      "acceptable": [
+        "snacks"
+      ]
+    },
+    {
+      "id": "italian-sausage-cooked",
+      "name": "Italian sausage, cooked",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "green-beans-cooked",
+      "name": "Green beans, cooked",
+      "acceptable": [
+        "produce",
+        "frozen"
+      ]
+    },
+    {
+      "id": "cashews",
+      "name": "Cashews",
+      "acceptable": [
+        "snacks",
+        "pantry"
+      ]
+    },
+    {
+      "id": "halibut-cooked",
+      "name": "Halibut, cooked",
+      "acceptable": [
+        "protein"
+      ]
+    },
+    {
+      "id": "avocado",
+      "name": "Avocado",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "sushi-rice-cooked",
+      "name": "Sushi rice, cooked",
+      "acceptable": [
+        "grains"
+      ]
+    },
+    {
+      "id": "watermelon",
+      "name": "Watermelon",
+      "acceptable": [
+        "produce"
+      ]
+    },
+    {
+      "id": "chili-con-carne",
+      "name": "Chili con carne",
+      "acceptable": [
+        "pantry"
+      ]
+    },
+    {
+      "id": "brownie",
+      "name": "Brownie",
+      "acceptable": [
+        "bakery",
+        "snacks"
+      ]
+    }
+  ]
+}

@@ -73,5 +73,7 @@
   "care_equipped": { "ops": ["select"], "owner": "user_id", "seed": "care_equipped" },
   "care_purchase_receipts": { "ops": ["select"], "owner": "user_id", "seed": "care_purchase_receipts" },
   "care_accolades": { "ops": ["select"], "owner": "user_id", "seed": "care_accolades" },
-  "care_messages": { "ops": ["select"], "owner": "user_id", "seed": "care_messages" }
+  "care_messages": { "ops": ["select"], "owner": "user_id", "seed": "care_messages" },
+  "user_aisle_overrides": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "user_aisle_overrides" },
+  "user_price_quotes": { "ops": ["select"], "owner": "user_id", "seed": "user_price_quotes" }
 }

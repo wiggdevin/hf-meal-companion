@@ -70,9 +70,9 @@ describe("pick sources", () => {
 
   it("groups by aisle in the store's order", () => {
     const { favorites } = pickSources({ foods, starred: () => false, view: view(["eggs", "rice"]), taste: [], lines: [] });
-    // Rice was updated last, so it leads Favorites; by aisle, protein comes before grains.
+    // Rice was updated last, so it leads Favorites; by section, dairy and eggs comes before grains.
     expect(favorites.map((row) => row.name)).toEqual(["Rice", "Eggs"]);
-    expect(byAisle(favorites).map((row) => [row.name, row.aisle])).toEqual([["Eggs", "protein"], ["Rice", "grains"]]);
+    expect(byAisle(favorites).map((row) => [row.name, row.aisle])).toEqual([["Eggs", "dairy_eggs"], ["Rice", "grains"]]);
   });
 });
 
