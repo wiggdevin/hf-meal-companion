@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /** Phase 20 1b R2 (spec D7): cook from what you have. Negatives first. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CookFromHave from "@/components/shopping/CookFromHave";
+import { RECIPE_AVOID_CHANGED } from "@/lib/recipes/recipe-freshness";
 import { haveCopy, haveKeys, rankByHave } from "@/lib/shopping/cook-from-have";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
@@ -100,5 +101,20 @@ describe("CookFromHave on Plan", () => {
     expect(await screen.findByText("Recipe search is unavailable right now.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No recipes fit your rules yet.")).toBeTruthy();
+  });
+  it("a rule change hides the shown recipes and their Add missing until the re-read lands (Sol BLOCK)", async () => {
+    const search = vi.fn()
+      .mockResolvedValueOnce({ recipes: [candidate("a", ["beans", "kale"])], count: 1, limitations: [] })
+      .mockResolvedValue({ recipes: [], count: 0, limitations: [] });
+    render(<CookFromHave lines={[line("beans")]} pantry={[]} today={TODAY} active onAddMissing={vi.fn()}
+      search={search} />);
+    expect(await screen.findByRole("button", { name: "Add missing for Recipe a to list" })).toBeTruthy();
+    // Kale goes on Avoid (here from an open recipe; a sync pass that moved the rules reads the same).
+    act(() => { window.dispatchEvent(new Event(RECIPE_AVOID_CHANGED)); });
+    expect(screen.queryByRole("button", { name: "Add missing for Recipe a to list" })).toBeNull();
+    expect(screen.queryByText("Recipe a")).toBeNull();
+    expect(screen.getByText("Checking against your updated food rules…")).toBeTruthy();
+    expect(await screen.findByText("No recipes fit your rules yet.", undefined, { timeout: 2000 })).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(2);
   });
 });
