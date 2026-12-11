@@ -54,7 +54,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("food_note_authority", "user_id", "name_norm"),
   table("food_world_condition_confirmations", "user_id", "condition_key"),
   table("account_rules_clock", "user_id"),
-  // Shopping.
+  // Shopping. Saved stores come first: a line's store_place_id references them (Phase 20 2a).
+  table("user_stores", "user_id", "place_id"),
   table("shopping_periods"), table("shopping_lines"), table("shopping_pantry"),
   table("shopping_purchase_windows"), table("shopping_purchase_window_edits", "user_id", "request_id"),
   // Phase 20 1a: section overrides and the price book.
