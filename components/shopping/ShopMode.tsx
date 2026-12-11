@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { Check, ChevronDown } from "lucide-react";
 import Button from "@/components/ui/Button";
@@ -248,7 +249,9 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     </li>;
   };
 
-  return <div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
+  // Portalled to <body>: a transformed ancestor (the list's motion containers) would otherwise make
+  // `fixed` relative to it, and the page and dock would show around the overlay.
+  return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
     onKeyDown={(event) => { if (event.key === "Escape") onExit(); }}
     className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
@@ -283,5 +286,5 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
         </section>;
       })}
     </div>
-  </div>;
+  </div>, document.body);
 }

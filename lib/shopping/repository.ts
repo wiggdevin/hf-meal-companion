@@ -113,6 +113,9 @@ export async function createPeriod(client: SupabaseClient, userId: string,
   return period(insert.data as Db);
 }
 
+/** Line names in display order: English rules, case ignored first ("paper towels" before "Peanut butter"). */
+const byName = new Intl.Collator("en").compare;
+
 export async function getPeriod(client: SupabaseClient, userId: string, id: string):
   Promise<{ period: ShoppingPeriod; lines: ShoppingLine[];
     purchaseWindows: ShoppingPurchaseWindow[]; readComplete: boolean }> {
@@ -133,15 +136,16 @@ export async function getPeriod(client: SupabaseClient, userId: string, id: stri
   const [rows, dated] = await Promise.all([
     readAllPages<Db>(keyset("shopping_lines")), readAllPages<Db>(keyset("shopping_purchase_windows")),
   ]);
-  // The old single read's order: by name, then (new) by id so equal names stay put.
-  rows.rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
+  // The old single read's order: by name, then (new) by id so equal names stay put. One pinned
+  // collator, so the order never follows the server's own locale.
+  rows.rows.sort((a, b) => byName(String(a.name), String(b.name)) || String(a.id).localeCompare(String(b.id)));
   const lines = rows.rows.map((row) => line(row));
   const nameById = new Map(lines.filter((item) => item.origin === "plan")
     .map((item) => [item.id, item.name]));
   const purchaseWindows = dated.rows.map((row) => purchaseWindow(row))
     .filter((item) => nameById.has(item.lineId))
     .sort((a, b) => a.windowStartDate.localeCompare(b.windowStartDate)
-      || (nameById.get(a.lineId) ?? "").localeCompare(nameById.get(b.lineId) ?? "")
+      || byName(nameById.get(a.lineId) ?? "", nameById.get(b.lineId) ?? "")
       || a.lineId.localeCompare(b.lineId));
   return { period: period(root.data as Db), lines, purchaseWindows,
     readComplete: rows.complete && dated.complete };
