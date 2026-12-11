@@ -2,7 +2,8 @@
 /** Phase 20 2a R8 (spec D12): batch prep. Negatives first. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { RECIPE_AVOID_CHANGED } from "@/lib/recipes/recipe-freshness";
 import BatchPrep from "@/components/shopping/BatchPrep";
 import { BATCH_EMPTY_COPY, BATCH_STORAGE_COPY, batchMissing, batchSets, perishables } from "@/lib/shopping/batch-prep";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
@@ -49,6 +50,19 @@ describe("sets", () => {
     ]);
     expect(ids(sets)).toEqual([["a", "b"]]);
     expect(sets[0].shared).toEqual(["spinach", "chicken breast"]);
+  });
+
+  it("two line names of one bundled food are one shared perishable; without an id, names must match", () => {
+    const line = (seq: number, name: string, foodDbId: string | null) => ingredient({ seq, name, foodRefId: null, foodDbId });
+    const make = (id: string, lines: ReturnType<typeof line>[]) => ({ ...candidate(id, []), ingredients: lines });
+    const sets = batchSets([
+      make("a", [line(1, "carrots, diced", "carrot-raw"), line(2, "tomato, diced", "tomato-raw")]),
+      make("b", [line(1, "Carrots", "carrot-raw"), line(2, "tomato", "tomato-raw")]),
+    ]);
+    expect(ids(sets)).toEqual([["a", "b"]]);
+    expect(sets[0].shared).toEqual(["carrots, diced", "tomato, diced"]);
+    const byName = batchSets([make("c", [line(1, "garlic", null)]), make("d", [line(1, " Garlic ", null)])]);
+    expect(ids(byName)).toEqual([["c", "d"]]);
   });
 
   it("ranks by shared count, then total minutes, then server order; a recipe sits in one set", () => {
@@ -119,6 +133,21 @@ describe("BatchPrep panel", () => {
     render(createElement(BatchPrep, active));
     await waitFor(() => expect(active.search).toHaveBeenCalledTimes(1));
     expect((active.search as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toEqual({ query: "", limit: 64 });
+  });
+
+  it("hides the sets while a rule change is re-read, then shows the fresh answer", async () => {
+    const shared = [candidate("a", ["spinach"]), candidate("b", ["spinach"])];
+    const search = vi.fn()
+      .mockResolvedValueOnce({ recipes: shared, count: 2, limitations: [], ruleFlags: [] })
+      .mockResolvedValueOnce({ recipes: [shared[0]], count: 1, limitations: [], ruleFlags: [] });
+    render(createElement(BatchPrep, { ...props([]), search: search as never }));
+    expect(await screen.findByText("Recipe a + Recipe b")).toBeTruthy();
+    act(() => { window.dispatchEvent(new Event(RECIPE_AVOID_CHANGED)); });
+    expect(screen.queryByText("Recipe a + Recipe b")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add missing/ })).toBeNull();
+    expect(screen.getByText("Checking against your updated food rules…")).toBeTruthy();
+    expect(await screen.findByText(BATCH_EMPTY_COPY, undefined, { timeout: 2000 })).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it("shows a set with the shared perishables, prep order, storage words and Add missing", async () => {

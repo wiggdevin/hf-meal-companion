@@ -28,11 +28,15 @@ function isPerishable(line: RecipeCandidate["ingredients"][number]): boolean {
   return PERISHABLE.has(bundled !== "other" ? bundled : aisleOf({ name: line.name }));
 }
 
-/** A recipe's perishables, by normalised name → the name as first written. */
+/**
+ * A recipe's perishables, by food → the name as first written. A line's food is its bundled food id
+ * when it has one ("carrots, diced" and "carrots" are one food), else its normalised name.
+ */
 export function perishables(recipe: Pick<RecipeCandidate, "ingredients">): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of recipe.ingredients) {
-    const key = focusNameKey(line.name);
+    const name = focusNameKey(line.name);
+    const key = line.foodDbId ? `food:${line.foodDbId}` : name ? `name:${name}` : null;
     if (!key || out.has(key)) continue;
     if (isPerishable(line)) out.set(key, line.name);
   }
