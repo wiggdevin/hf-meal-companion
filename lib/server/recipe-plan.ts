@@ -27,6 +27,7 @@ import {
 import type { AcceptedRecipeSelection, RecipePreviewResult, ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import type { z } from "zod";
 import type { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
+import { accountTasteValues } from "@/lib/server/meal-snapshot-v3";
 
 const noStore = { "Cache-Control": "no-store" };
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -324,7 +325,8 @@ export async function previewShopping(client: SupabaseClient, userId: string,
     throw new HttpError(400, "slot_unavailable", "Choose meals in your current schedule.");
   }
   const [catalog, pantry, planned, acceptedRows] = await Promise.all([
-    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(period.startDate)),
+    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(period.startDate),
+      () => accountTasteValues(client, userId)),
     listPantry(client, userId),
     client.from("plan_days").select("local_date,rev,eaten_slots,day_type_override,item_overrides,swaps")
       .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate),
@@ -406,6 +408,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
     .map((line) => line.identity!);
   const preview = planShoppingPeriod({ period, slots, kept, candidates: catalog.candidates,
     ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}),
+    ...(catalog.taste ? { taste: catalog.taste } : {}),
     basket: input.basket, pins, aggregate: { pantry, existingLines: existing?.lines,
       identityFor: ingredientIdentity }, existingPurchaseWindows: existing?.purchaseWindows });
   const { lines: proposedLines, retained } = preserveEditedLines(existing?.lines ?? [],
