@@ -20,4 +20,8 @@ export const SHOPPING_CARDS: CardManifestEntry[] = [
   { path: "components/shopping/SavedListsSheet.tsx", card: "SavedListsSheet",
     states: ["starts a new named list", "renames a list", "confirms before deleting"],
     renderTest: "tests/shopping/saved-list-switcher.test.tsx" },
+  // Phase 20 1b S5/B4: the Pantry panel, rendered through ShoppingView.
+  { path: "components/shopping/PantryPanel.tsx", card: "PantryPanel",
+    states: ["says what confirmed stock saved", "re-confirms one as it is", "says so when the re-confirm fails"],
+    renderTest: "tests/shopping/value-ui.test.tsx" },
 ];

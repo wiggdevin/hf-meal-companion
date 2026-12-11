@@ -80,7 +80,7 @@ describe("shopping view", () => {
   it("marks pantry items with the reason and still lets them be removed", () => {
     render(<ShoppingView period={period} lines={[]} initialDraft={draft} actions={viewActions()}
       pantry={[pantryItem({ ruleMark: blocked }), pantryItem({ id: "i2", name: "Rice", ruleMark: null })]} />);
-    fireEvent.click(screen.getByRole("button", { name: /Have already/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Pantry" }));
     const marked = screen.getByRole("button", { name: "Remove Peanut butter from Have already" }).closest("li")!;
     const clear = screen.getByRole("button", { name: "Remove Rice from Have already" }).closest("li")!;
     expect(within(marked).getByText("Off your rules")).toBeTruthy();

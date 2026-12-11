@@ -33,7 +33,7 @@ const viewActions = () => ({ preview: vi.fn(), patchLine: vi.fn().mockResolvedVa
 const listActions = () => ({ setChecked: vi.fn().mockResolvedValue(undefined), removeLine: vi.fn().mockResolvedValue(undefined),
   patchLine: vi.fn().mockResolvedValue(undefined), confirmPantry: vi.fn().mockResolvedValue(undefined) });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); unbindAccount(); });
-const openPlan = () => fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+const openPlan = () => fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
 
 describe("quick add", () => {
   it("keeps what one add cannot take, and counts names already listed", () => {
@@ -152,7 +152,7 @@ describe("planner", () => {
     const item = { id: "pan1", name: "Rice", identity: line().identity!, confirmedGrams: 200, revision: 1 };
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={actions}
       pantry={[item as never]} />);
-    fireEvent.click(screen.getByRole("button", { name: /Have already/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Pantry" }));
     const remove = screen.getByRole("button", { name: "Remove Rice from Have already" }) as HTMLButtonElement;
     fireEvent.click(remove);
     fireEvent.click(remove);

@@ -37,6 +37,7 @@ export const searchCatalogRecipes: RecipeCatalogReader = async (query, signal) =
   if (query.maxMinutes !== undefined) params.set("maxMinutes", String(query.maxMinutes));
   if (query.effort) params.set("effort", query.effort);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.minProtein !== undefined) params.set("minProtein", String(query.minProtein));
   const res = await accountFetch(h, `/api/recipes?${params}`, { signal, cache: "no-store" }, { budget: "search" });
   if (!res.ok) {
     const body = await accountJson<{ error?: unknown; message?: unknown }>(h, res).catch(() => null);

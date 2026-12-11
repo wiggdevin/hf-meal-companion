@@ -161,10 +161,9 @@ it("starts this week's list through addItems when none is selected, then adds ea
   expect(await screen.findByText("2 items added.")).toBeTruthy();
   expect(screen.queryByText(/No saved lists yet/)).toBeNull();
 });
-/** The planner sits in the closed "More options" disclosure (UI makeover W7 §7.1 item 5). */
+/** The planner sits on the Plan panel (Phase 20 1b, S4). */
 function openPlanner() {
-  const toggle = screen.getByRole("button", { name: /More options/ });
-  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
 }
 afterEach(() => { cleanup(); vi.clearAllMocks(); unbindAccount(); });
 

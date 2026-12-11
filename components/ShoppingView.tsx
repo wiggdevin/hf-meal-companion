@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
-import Disclosure from "@/components/ui/Disclosure";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import Segmented, { tabId } from "@/components/ui/Segmented";
+import PantryPanel from "@/components/shopping/PantryPanel";
+import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
+import ValueTable from "@/components/shopping/ValueTable";
+import CookFromHave from "@/components/shopping/CookFromHave";
 import ShoppingControls from "@/components/ShoppingControls";
 import BuildListSlot from "@/components/shopping/BuildListSlot";
 import PickList from "@/components/shopping/PickList";
@@ -24,6 +27,7 @@ import type { Aisle } from "@/lib/foods/aisle";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
 import type { ShopStore } from "@/components/shopping/ShopMode";
+import type { RecipeCatalogReader } from "@/lib/recipe-catalog-client";
 
 /** Phase 20 1a: sections, prices and Shop mode (ShoppingRoot fills it; older callers omit it). */
 export type ShoppingExtras = {
@@ -50,8 +54,18 @@ export type ShoppingViewActions = {
   addItems: (names: string[]) => Promise<void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
   removePantry?: (item: PantryItem) => Promise<void>;
+  /** B4: re-confirms a pantry row as it is ("Still have it?"). */
+  reconfirmPantry?: (item: PantryItem) => Promise<void>;
   refresh: () => Promise<void>;
 };
+
+/** S4: the Shopping screen shows one of these at a time. Kept out of the URL (the Foods hash is the tab). */
+export type ShopTab = "list" | "plan" | "pantry" | "budget";
+const SHOP_TABS: { value: ShopTab; label: string }[] = [
+  { value: "list", label: "List" }, { value: "plan", label: "Plan" },
+  { value: "pantry", label: "Pantry" }, { value: "budget", label: "Budget" },
+];
+const PANEL_ID = "panel-shopping";
 
 function daysBetween(start: string, end: string): number {
   return Math.round((new Date(`${end}T12:00:00Z`).getTime() - new Date(`${start}T12:00:00Z`).getTime()) / 86400000);
@@ -72,7 +86,7 @@ function reveal(element: HTMLElement | null) {
 export default function ShoppingView({ period, lines, pantry = [], initialDraft, actions,
   purchaseWindows = [], invalidateRevision = 0, onDraftChange,
   storeNotes = "", onStoreNotesChange, switcher, emptyList, planNotice, heading = true, buildSlot,
-  onPantryPhoto, extras }: {
+  onPantryPhoto, extras, recipeSearch }: {
   period: ShoppingPeriod | null; lines: ShoppingLine[]; pantry?: PantryItem[]; initialDraft: ShoppingDraft;
   purchaseWindows?: ShoppingPurchaseWindow[];
   actions: ShoppingViewActions; invalidateRevision?: number;
@@ -90,8 +104,22 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
    *  unaffected). Present: the caller owns merging the newly-confirmed items into `pantry`. */
   onPantryPhoto?: (items: PantryItem[]) => void;
   extras?: ShoppingExtras;
+  /** R2's recipe read; tests pass a fake. */
+  recipeSearch?: RecipeCatalogReader;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  const [tab, setTab] = useState<ShopTab>("list");
+  /** The page scroll when List was left. A short panel clamps it; List scrolls back when it returns. */
+  const listScroll = useRef(0);
+  function selectTab(next: ShopTab) {
+    if (tab === "list" && next !== "list") listScroll.current = window.scrollY;
+    setTab(next);
+  }
+  useLayoutEffect(() => {
+    if (tab !== "list" || listScroll.current <= 0) return;
+    window.scrollTo({ top: listScroll.current, behavior: "instant" });
+    listScroll.current = 0;
+  }, [tab]);
   const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
   const preview = prepared?.revision === invalidateRevision ? prepared.data : null;
   const setPreview = (next: ShoppingPreviewData | null) => setPrepared(next
@@ -147,13 +175,18 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const today = localToday();
   const planLines = lines.filter((line) => line.origin === "plan");
   const windowed = monthly && purchaseWindows.length > 0;
+  /** A plan item's tick for the current purchase week; the List and Budget panels both read it. */
+  const weekChecked = (line: ShoppingLine) => currentWindowChecked(line.id, purchaseWindows, today);
   return <div ref={topRef} className="flex flex-col gap-4" aria-label="Shopping">
     {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
     {buildSlot === undefined ? <BuildListSlot periodId={period?.id ?? null} /> : buildSlot}
     {switcher}
+    <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={selectTab} panel={PANEL_ID} />
+    <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="flex flex-col gap-4">
+    <div hidden={tab !== "list"} className="flex flex-col gap-4">
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines}
       empty={emptyList} showChecks={!windowed}
-      weekChecked={(line) => currentWindowChecked(line.id, purchaseWindows, today)}
+      weekChecked={weekChecked}
       overrides={extras?.overrides}
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
@@ -201,9 +234,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         onAdd={async (names) => { await actions.addItems(names); setPreview(null); }}
         onRemove={async (line) => { await actions.removeLine(line); setPreview(null); }} />
     </div></section>
-    <Disclosure title="More options"
-      count={planLines.length ? `${planLines.length} from your plan` : undefined}>
-      <div className="flex flex-col gap-4">
+    </div>
+    <div hidden={tab !== "plan"} className="flex flex-col gap-4">
         {planNotice}
         <p className="ground-muted m-0 text-sm">Plan meals for a period: the planner picks recipes, adds up what they need,
           and leaves out what you already have. Nearby store search is in Have AI build my list.</p>
@@ -212,8 +244,6 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
           onPreview={() => void prepare()} busy={busy} />
         <ShoppingIngredientPicker lines={lines} pantry={pantry} selected={basket}
           onChange={(next) => { setBasket(next); setPreview(null); }} />
-      </div>
-    </Disclosure>
     <div ref={resultRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
       {preview && <ShoppingPreview current={lines}
         basket={basket}
@@ -222,35 +252,36 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         preview={preview} onCancel={() => setPreview(null)}
         onAccepted={() => {
           setPreview(null);
+          setTab("list");
           // The card goes; the updated list (and any refresh notice above it) is where to look.
           feedback.notify({ tone: "success", message: "Plan accepted." });
           setAcceptedSerial((value) => value + 1);
         }} />}
       {error && <Notice tone="error" title={error} />}
     </div>
-    <Disclosure title="Have already" count={pantry.length || undefined}>
-      {pantry.length === 0 && <p className="ground-muted m-0 text-sm">Nothing in your pantry yet.</p>}
-      {pantry.length > 0 && <ul className="m-0 flex list-none flex-col p-0 text-sm">{pantry.map((item) => <li key={item.id}
-        className="flex min-h-11 items-center justify-between gap-2">
-        <span className="flex min-w-0 flex-col gap-1 py-1">
-          <span>{item.name} · {item.confirmedGrams === null ? "quantity not confirmed" : `${item.confirmedGrams} g`}</span>
-          <RuleMark mark={item.ruleMark} className="flex-wrap" /></span>
-        {actions.removePantry && <button type="button" aria-label={`Remove ${item.name} from Have already`}
-          disabled={removing.has(item.id)} aria-busy={removing.has(item.id) || undefined}
-          onClick={() => void removePantry(item)}
-          className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted"><X size={16} aria-hidden="true" /></button>}
-      </li>)}</ul>}
-      {pantryError && <Notice tone="error" title={pantryError} />}
-      {/* The disclosure body stays mounted while closed, so the capture keeps its state across
-          the confirm that changes pantry.length (via onPantryPhoto -> the caller's setPantry). */}
-      {onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}
-    </Disclosure>
+    <CookFromHave lines={lines} pantry={pantry} today={today} active={tab === "plan"}
+      onAddMissing={actions.addItems} search={recipeSearch} />
+    </div>
+    <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
+      <PantryPanel pantry={pantry} removing={removing} error={pantryError}
+        onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
+        capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>
+        {extras && <PantrySavingsLine lines={lines} windows={windowed ? purchaseWindows : []} prices={extras.prices}
+          currency={period?.currency ?? null} asOf={today} />}
+        <StillHaveIt pantry={pantry} today={today} onReconfirm={actions.reconfirmPantry} />
+      </PantryPanel>
+    </div>
+    <div hidden={tab !== "budget"} className="flex flex-col gap-4">
     {!extras || extras.prices.status === "off"
       ? <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
       : extras.prices.status === "ready" && period
         ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
           windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
           readComplete: extras.readComplete }))}</p> : null}
+    {extras?.prices.status === "ready" && <ValueTable lines={lines} quotes={extras.prices.quotes}
+      weekChecked={windowed ? weekChecked : undefined} currency={period?.currency ?? null} asOf={today} />}
+    </div>
+    </div>
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
   </div>;
 }

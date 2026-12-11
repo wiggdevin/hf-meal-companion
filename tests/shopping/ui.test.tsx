@@ -24,19 +24,19 @@ const actions = () => ({ preview: vi.fn(), patchLine: vi.fn().mockResolvedValue(
   refresh: vi.fn().mockResolvedValue(undefined) });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
-/** The planner controls sit in the closed "More options" disclosure (UI makeover W7 §7.1 item 5). */
-const openPlan = () => fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+/** The planner controls sit on the Plan panel (Phase 20 1b, S4). */
+const openPlan = () => fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
 
 describe("shopping UI", () => {
   it("starts with a seven-day range and keeps effort, variety, and budget separate", () => {
     const a = actions();
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={a} />);
-    openPlan();
-    expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-09-27");
-    expect((screen.getByLabelText("Through") as HTMLInputElement).value).toBe("2026-10-03");
     fireEvent.click(screen.getByRole("button", { name: "Details for Beans" }));
     expect(screen.getByText("Need")).toBeTruthy();
     expect(screen.getByText("Buy")).toBeTruthy();
+    openPlan();
+    expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-09-27");
+    expect((screen.getByLabelText("Through") as HTMLInputElement).value).toBe("2026-10-03");
     expect(screen.getByRole("combobox", { name: "Cooking effort" }).textContent).toContain("Standard");
     expect(screen.getByRole("combobox", { name: "List style" }).textContent).toContain("Balanced");
     expect(screen.getByRole("combobox", { name: "Variety" }).textContent).toContain("Balanced");
@@ -147,11 +147,11 @@ describe("shopping UI", () => {
     const view = render(<ShoppingView period={period} lines={[beans]} initialDraft={draft} actions={a} />);
     view.rerender(<ShoppingView period={{ ...period, revision: 2 }} lines={[beans, rice]}
       initialDraft={draft} actions={a} />);
-    openPlan();
     await waitFor(() => expect(screen.getByRole("button", { name: "Details for Rice" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Details for Beans" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Rice" }));
     expect(screen.getAllByLabelText("Use in next plan", { selector: "input" })).toHaveLength(2);
+    openPlan();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(a.preview).toHaveBeenCalledWith({ draft,
       basket: [beans.identity, rice.identity] }));
@@ -173,7 +173,6 @@ describe("shopping UI", () => {
   it("parses several typed items into one addItems call, naming the toast for the count", async () => {
     const a = actions();
     render(<ShoppingView period={period} lines={[]} initialDraft={draft} actions={a} />);
-    openPlan();
     fireEvent.change(screen.getByLabelText("Add something else"), { target: { value: "Soap, Rice" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(a.addItems).toHaveBeenCalledWith(["Soap", "Rice"]));
@@ -194,7 +193,6 @@ describe("shopping UI", () => {
     const a = actions();
     a.addItems.mockRejectedValue(new Error("Those items did not save. Try again."));
     render(<ShoppingView period={period} lines={[]} initialDraft={draft} actions={a} />);
-    openPlan();
     const input = screen.getByLabelText("Add something else") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "Soap" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -207,7 +205,6 @@ describe("shopping UI", () => {
     let resolveAdd!: () => void;
     a.addItems.mockReturnValue(new Promise<void>((resolve) => { resolveAdd = resolve; }));
     render(<ShoppingView period={period} lines={[]} initialDraft={draft} actions={a} />);
-    openPlan();
     const input = screen.getByLabelText("Add something else") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "Soap" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -348,9 +345,9 @@ describe("shopping UI", () => {
     const a = actions();
     a.preview.mockResolvedValue({ period, lines: [], issues: [], unmetPins: [], accept: vi.fn() });
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={a} />);
-    openPlan();
     fireEvent.click(screen.getByRole("button", { name: "Details for Beans" }));
     fireEvent.click(screen.getByLabelText("Use in next plan"));
+    openPlan();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(a.preview).toHaveBeenCalledWith({ draft, basket: [] }));
   });
@@ -358,7 +355,6 @@ describe("shopping UI", () => {
   it("saves a pin and stock through account-backed callbacks", async () => {
     const a = actions();
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={a} />);
-    openPlan();
     fireEvent.click(screen.getByRole("button", { name: "Details for Beans" }));
     fireEvent.click(screen.getByLabelText("Keep this ingredient in my plan"));
     await waitFor(() => expect(a.patchLine).toHaveBeenCalledWith(expect.objectContaining({ id: "l1" }), { pinned: true }));
@@ -417,7 +413,6 @@ describe("shopping UI", () => {
   it("confirms a single item only after the add callback resolves", async () => {
     const a = actions();
     render(<ShoppingView period={period} lines={[]} initialDraft={draft} actions={a} />);
-    openPlan();
     fireEvent.change(screen.getByLabelText("Add something else"), { target: { value: "Soap" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(a.addItems).toHaveBeenCalledWith(["Soap"]));
