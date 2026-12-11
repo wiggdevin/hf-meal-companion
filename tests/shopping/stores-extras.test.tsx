@@ -90,4 +90,35 @@ describe("saved stores in the Shopping extras", () => {
     expect(failure).toMatchObject({ code: "stale_store" });
     expect(result.current.stores[0]).toMatchObject({ rev: 2, aisleOrder: ["frozen"] });
   });
+
+  it("after an import the cap refused, keeps the picks and shows the list the account holds now", async () => {
+    window.localStorage.setItem(KEY, JSON.stringify([{ id: "osm:1", name: "Old One" }]));
+    client.load.mockResolvedValueOnce([store("z", "Zed")])
+      .mockResolvedValueOnce([store("z", "Zed"), store("osm:1", "Old One")]);
+    client.imp.mockResolvedValue(null);
+    const { result } = renderHook(() => useShoppingExtras(owner));
+    await waitFor(() => expect(result.current.stores).toHaveLength(2));
+    expect(client.load).toHaveBeenCalledTimes(2);
+    expect(window.localStorage.getItem(KEY)).not.toBeNull();
+  });
+
+  it("reads the list again when a store was written while the first read was out", async () => {
+    let first: (rows: SavedStore[] | null) => void = () => undefined;
+    client.load.mockImplementationOnce(() => new Promise<SavedStore[] | null>((resolve) => { first = resolve; }))
+      .mockResolvedValue([store("n", "New")]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ store: store("n", "New") }))));
+    const { bindAccount, unbindAccount } = await import("@/lib/device/account");
+    unbindAccount();
+    const mine = bindAccount("u1");
+    const { result } = renderHook(() => useShoppingExtras(mine));
+    await waitFor(() => expect(client.load).toHaveBeenCalledTimes(1));
+    await act(async () => { await saveStore(mine, { placeId: "n", name: "New" }); });
+    expect(result.current.stores.map((row) => row.placeId)).toEqual(["n"]);
+    // The first read answers from before the save: it must not remove the store.
+    await act(async () => { first([]); });
+    await waitFor(() => expect(client.load).toHaveBeenCalledTimes(2));
+    expect(result.current.stores.map((row) => row.placeId)).toEqual(["n"]);
+    vi.unstubAllGlobals();
+    unbindAccount();
+  });
 });

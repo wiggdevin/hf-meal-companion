@@ -8,6 +8,7 @@ import { deleteQuote, loadOverrides, loadPriceBook, saveQuote, writeOverride, ty
   type QuoteInput } from "@/lib/shopping/price-book-client";
 import type { PriceBookQuote } from "@/lib/shopping/pricing";
 import { clearLegacyPicks, legacyPicks } from "@/lib/shopping/legacy-store-picks";
+import { readUnlessWritten } from "@/lib/shopping/read-unless-written";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { byName, importStores, loadStores, onStoresChange, patchStore, StoreRequestFailed, type StoreOp,
   type StoresChange } from "@/lib/shopping/stores-client";
@@ -34,10 +35,15 @@ export function useShoppingExtras(owner: AccountHandle | null) {
   const epoch = owner?.epoch ?? null;
   const mine = extras !== null && extras.epoch === epoch ? extras : null;
   const moveSeq = useRef(new Map<string, number>());
+  /** Store writes heard on this screen: a list read that crossed one is read again, never applied. */
+  const storeWrites = useRef(0);
+  const readStores = useCallback((h: AccountHandle) =>
+    readUnlessWritten(() => loadStores(h), () => storeWrites.current), []);
   useEffect(() => {
     if (!owner) return;
     let live = true;
     moveSeq.current = new Map();
+    storeWrites.current = 0;
     const patch = (change: Partial<Omit<Extras, "epoch">>) => {
       if (live) setExtras((current) => ({ epoch: owner.epoch,
         prices: current?.epoch === owner.epoch ? current.prices : LOADING,
@@ -54,19 +60,33 @@ export function useShoppingExtras(owner: AccountHandle | null) {
     // Picks an earlier build kept in this browser go up once; the old copy goes only after a 200, so
     // Shop mode sees them even when the build flow never opens.
     void (async () => {
-      let rows = await loadStores(owner);
+      let rows = await readStores(owner);
       const picks = legacyPicks(owner.userId);
       if (picks.length) {
+        const before = storeWrites.current;
         const merged = await importStores(owner, picks);
-        if (merged) { clearLegacyPicks(owner.userId); rows = merged; }
+        if (merged) {
+          clearLegacyPicks(owner.userId);
+          // The import's own answer is announced to every screen as it arrives; it is applied here
+          // only when nothing was written meanwhile, so it never undoes a newer write.
+          rows = storeWrites.current === before ? merged : null;
+        } else {
+          // Not all picks fit (or the call failed): the browser keeps its copy and tries next load,
+          // and the list shows what the account holds now, including the picks that did fit.
+          rows = await readStores(owner);
+        }
       }
       if (rows) patch({ stores: byName(rows) });
     })().catch(() => undefined);
     // Writes made anywhere (the build flow's store step, the order sheet) reach this list at once.
     const unsubscribe = onStoresChange((change, changeEpoch) => {
       if (live && changeEpoch === owner.epoch) {
-        setExtras((current) => current?.epoch === owner.epoch
-          ? { ...current, stores: applyChange(current.stores, change) } : current);
+        storeWrites.current += 1;
+        setExtras((current) => {
+          const base: Extras = current?.epoch === owner.epoch ? current : { epoch: owner.epoch, prices: LOADING,
+            overrides: NO_OVERRIDES, overridesRead: false, stores: NO_STORES };
+          return { ...base, stores: applyChange(base.stores, change) };
+        });
       }
     });
     return () => { live = false; unsubscribe(); };
@@ -126,12 +146,12 @@ export function useShoppingExtras(owner: AccountHandle | null) {
       // A stale revision or suggestion means another device changed this store: read the list again
       // so the screen shows what is there now, then let the caller say so.
       if (cause instanceof StoreRequestFailed && (cause.code === "stale_store" || cause.code === "stale_suggestion")) {
-        const rows = await loadStores(owner).catch(() => null);
+        const rows = await readStores(owner).catch(() => null);
         if (rows) setExtras((current) => current?.epoch === owner.epoch ? { ...current, stores: byName(rows) } : current);
       }
       throw cause;
     });
-  }, [owner]);
+  }, [owner, readStores]);
 
   return { prices: mine?.prices ?? LOADING, overrides: mine?.overrides ?? NO_OVERRIDES, moveSection, recordQuote,
     removeQuote, stores: mine?.stores ?? NO_STORES, editStore };

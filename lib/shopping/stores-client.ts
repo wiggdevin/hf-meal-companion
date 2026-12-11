@@ -123,7 +123,8 @@ export async function importStores(h: AccountHandle, picks: readonly { id: strin
     if (cause instanceof AccountChanged) throw cause;
     return null;
   }
-  if (!res.ok) { await codeOf(h, res); return null; }
+  // Only a plain 200 says every pick is on the account; any other answer keeps the browser's copy.
+  if (res.status !== 200) { await codeOf(h, res); return null; }
   const list = parsed((await accountJson<{ stores?: unknown }>(h, res))?.stores);
   if (list) emit(h, { kind: "replace", stores: list });
   return list;

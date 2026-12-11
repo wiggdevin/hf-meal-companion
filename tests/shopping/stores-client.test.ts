@@ -136,5 +136,17 @@ describe("importing the picks an earlier build kept in the browser", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     expect(await importStores(device(A), [{ id: "a", name: "A" }])).toBeNull();
   });
-});
 
+  it("answers null unless the server said exactly 200, so no other 2xx clears the browser copy", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ stores: [] }), { status: 202 })));
+    expect(await importStores(device(A), [{ id: "a", name: "A" }])).toBeNull();
+  });
+
+  it("answers null on the cap's 409, after the picks that fit were saved, so a later try can finish", async () => {
+    const h = device(A);
+    for (let i = 1; i <= 11; i++) await saveStore(h, { placeId: `s${i}`, name: `S${i}` });
+    expect(await importStores(h, [{ id: "x1", name: "X1" }, { id: "x2", name: "X2" }])).toBeNull();
+    expect((await loadStores(h))?.map((row) => row.placeId)).toContain("x1");
+    expect(await loadStores(h)).toHaveLength(12);
+  });
+});
