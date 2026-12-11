@@ -15,6 +15,7 @@ const Query = z.object({
   maxMinutes: z.coerce.number().int().min(1).max(1440).optional(),
   effort: z.enum(["none", "minimal", "standard"]).optional(),
   limit: z.coerce.number().int().min(1).max(64).default(3),
+  minProtein: z.coerce.number().min(1).max(300).optional(),
 });
 
 export async function GET(req: Request): Promise<Response> {
@@ -44,6 +45,7 @@ export async function GET(req: Request): Promise<Response> {
     const result = await loadMarkedRecipeCandidates(client, userId,
       { query: inferred.search.query, cuisine: parsed.data.cuisine ?? inferred.search.cuisine,
         maxMinutes, effort, ...(inferred.search.occasion ? { occasion: inferred.search.occasion } : {}),
+        ...(parsed.data.minProtein !== undefined ? { minProtein: parsed.data.minProtein } : {}),
         limit: parsed.data.limit });
     // Each candidate carries the selection GET's verdict under the current rules (`ruleMark`;
     // unknown when the rules could not be read), and `ruleFlags` names the normalized diet flags

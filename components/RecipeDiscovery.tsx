@@ -11,11 +11,15 @@ import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
+import RecipeFilterChips from "@/components/RecipeFilterChips";
+import { anyChip, chipResults, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
 
 type Found = { recipes: RecipeCandidate[]; limitations: string[];
   /** False when no recipe carries every searched word: `recipes` is the closest match, not exact. */
-  exactMatch: boolean };
-type Filters = { cuisine: string; maxMinutes: string; effort: "any" | "none" | "minimal" };
+  exactMatch: boolean;
+  /** A search's answer says whether any recipe carried a USD cost (the R4 price chip); a favorite opened says nothing. */
+  priceSeen?: boolean };
+type Filters = { cuisine: string; maxMinutes: string; effort: "any" | "none" | "minimal"; chips: RecipeChips };
 
 export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned }: {
   initialDate?: string; initialSlotId?: string; onPlanned?: () => void;
@@ -26,6 +30,8 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
   const [cuisine, setCuisine] = useState("");
   const [maxMinutes, setMaxMinutes] = useState("");
   const [effort, setEffort] = useState<"any" | "none" | "minimal">("any");
+  const [chips, setChips] = useState<RecipeChips>(NO_CHIPS);
+  const [priceShown, setPriceShown] = useState(false);
   const [query, setQuery] = useState("");
   const [recipes, setRecipes] = useState<RecipeCandidate[]>([]);
   const [limitations, setLimitations] = useState<string[]>([]);
@@ -41,6 +47,7 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
   const { reader, stale } = useRecipeReader<Found>({
     apply: (result) => {
       setRecipes(result.recipes); setLimitations(result.limitations); setExactMatch(result.exactMatch);
+      if (result.priceSeen !== undefined) setPriceShown(result.priceSeen);
       setResultEpoch(currentAccountOrNull()?.epoch ?? null);
     },
     judged: (result) => recipesJudgedNow(result.recipes),
@@ -55,6 +62,7 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
     const clear = () => {
       reader.clear();
       setRecipes([]); setLimitations([]); setExactMatch(true); setQuery(""); setDraft(""); setResultEpoch(null);
+      setChips(NO_CHIPS); setPriceShown(false);
       setBusy(false); setError(null); setErrorCode(null);
     };
     const ready = onAccountReady((next) => { clear(); setAccount(next); });
@@ -86,8 +94,8 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
    * field is the shared lookup field (input tier 1, 2026-10-04): a magnifier and a clear, no send.
    * `filters` lets Reset search with the cleared values before React has re-rendered them.
    */
-  async function submitSearch(filters: Filters = { cuisine, maxMinutes, effort }) {
-    const { cuisine, maxMinutes, effort } = filters;
+  async function submitSearch(filters: Filters = { cuisine, maxMinutes, effort, chips }) {
+    const { cuisine, maxMinutes, effort, chips } = filters;
     if (!account) return;
     if (maxMinutes.trim() && (!Number.isSafeInteger(Number(maxMinutes)) || Number(maxMinutes) < 1)) {
       setError("Max minutes must be a whole number of at least 1.");
@@ -97,15 +105,15 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
     const next = draft.trim();
     setBusy(true); setError(null); setErrorCode(null); setQuery(next || "All recipes");
     setRecipes([]); setExactMatch(true); setResultEpoch(null);
-    setFiltered(Boolean(cuisine.trim() || maxMinutes.trim() || effort !== "any"));
-    const search: RecipeSearch = { query: next, limit: 3,
+    setFiltered(Boolean(cuisine.trim() || maxMinutes.trim() || effort !== "any" || anyChip(chips)));
+    const search: RecipeSearch = withChips({ query: next, limit: 3,
       ...(cuisine.trim() ? { cuisine: cuisine.trim() } : {}),
       ...(maxMinutes ? { maxMinutes: Number(maxMinutes) } : {}),
       ...(effort !== "any" ? { effort } : {}),
-    };
+    }, chips);
     const outcome = await reader.read(forAccount(account, (signal) => searchCatalogRecipes(search, signal)
-      .then((response) => ({ recipes: response.recipes, limitations: response.limitations,
-        exactMatch: response.exactMatch ?? true }))));
+      .then((response) => ({ recipes: chipResults(response.recipes, chips, 3), limitations: response.limitations,
+        exactMatch: response.exactMatch ?? true, priceSeen: priceChipShown(response.recipes) }))));
     if (outcome.status === "superseded") return;
     setBusy(false);
     if (outcome.status === "failed") {
@@ -115,8 +123,8 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
     }
   }
   function resetFilters() {
-    const cleared: Filters = { cuisine: "", maxMinutes: "", effort: "any" };
-    setCuisine(cleared.cuisine); setMaxMinutes(cleared.maxMinutes); setEffort(cleared.effort);
+    const cleared: Filters = { cuisine: "", maxMinutes: "", effort: "any", chips: NO_CHIPS };
+    setCuisine(cleared.cuisine); setMaxMinutes(cleared.maxMinutes); setEffort(cleared.effort); setChips(NO_CHIPS);
     void submitSearch(cleared);
   }
   const showResults = query && !busy && !error && resultEpoch === account?.epoch;
@@ -125,6 +133,9 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
     <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
       <SearchField size="lg" value={draft} onValueChange={setDraft} label="Recipe dish or ingredient"
         placeholder="Dish or ingredient" aria-busy={busy || undefined} />
+      <RecipeFilterChips chips={chips} cuisine={cuisine} priceShown={priceShown} disabled={!account}
+        onChips={(next) => { setChips(next); void submitSearch({ cuisine, maxMinutes, effort, chips: next }); }}
+        onCuisine={(next) => { setCuisine(next); void submitSearch({ cuisine: next, maxMinutes, effort, chips }); }} />
       {busy && <p role="status" className="ground-muted m-0 px-1 text-sm">Finding recipes…</p>}
     <Disclosure variant="row" size="sm" title="Recipe filters" bodyClassName="pb-2 text-sm">
       <div>
@@ -138,7 +149,7 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
             const next = value as typeof effort;
             setEffort(next);
             // A pick has no Enter key: once a search has run, it searches again at once.
-            if (query) void submitSearch({ cuisine, maxMinutes, effort: next });
+            if (query) void submitSearch({ cuisine, maxMinutes, effort: next, chips });
           }}
           options={[{ value: "any", label: "Any" }, { value: "none", label: "No cooking" }, { value: "minimal", label: "Minimal" }]} /></div>
       </div>

@@ -75,6 +75,7 @@ export function findRecipeCandidates(
       && (recipe.totalMinutes === null || recipe.totalMinutes > search.maxMinutes)) continue;
     if (search.effort === "none" && recipe.effort !== "none") continue;
     if (search.effort === "minimal" && recipe.effort === "standard") continue;
+    if (search.minProtein !== undefined && !(proteinPerServing(recipe) >= search.minProtein)) continue;
     if (recipe.ingredients.some((ingredient) => ingredient.foodRefId
       && excludedRefs.has(ingredient.foodRefId))) continue;
     const candidate = withRecipeEligibility(recipe,
@@ -132,4 +133,10 @@ export function summarizeExclusions(excluded: CandidateResult["excluded"]): stri
   if (unknown.length) summary.push("Some ingredients need preference or restriction evidence before they can be recommended.");
   if (!summary.length) summary.push("No complete recipe is available for these filters.");
   return summary;
+}
+
+/** Protein per serving, or NaN when unknown (never read as 0). */
+function proteinPerServing(recipe: CatalogRecipe): number {
+  const protein = recipe.nutritionPerServing.protein;
+  return protein && protein.status !== "unknown" && protein.value !== null ? protein.value : Number.NaN;
 }

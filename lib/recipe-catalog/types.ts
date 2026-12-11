@@ -93,6 +93,9 @@ export type RecipeSearch = {
   effort?: CatalogRecipe["effort"];
   excludedFoodRefIds?: string[];
   limit?: number;
+  /** Phase 20 1b R4: protein per serving at least this many grams; an unknown protein is left out.
+   *  Applied before the limit (lib/recipes/candidates.ts). */
+  minProtein?: number;
   /**
    * The meal the request named ("easy breakfast"). Ranks recipes whose dish tags name that meal
    * first; never filters (lib/recipes/occasion.ts, Phase 17 O4).
