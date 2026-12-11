@@ -89,6 +89,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   catalog_food_inputs: "shared catalog: rebuilt by scripts/import-fndds-inputs.ts",
   catalog_food_nutrients: "shared catalog: rebuilt by the importer",
   catalog_food_revisions: "shared catalog: rebuilt by the importer",
+  food_recalls: "shared public data: refetched daily from openFDA by /api/cron/food-recalls",
   catalog_foods: "shared catalog: rebuilt by the importer",
   catalog_ingredients: "shared catalog: rebuilt by the importer",
   catalog_nutrients: "shared catalog: rebuilt by the importer",

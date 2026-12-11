@@ -15,6 +15,10 @@
     "test": "tests/tenancy/admin-rule-review.test.ts",
     "via": "@/app/api/constraints/review/route"
   },
+  "app/api/cron/food-recalls/route.ts": {
+    "test": "tests/tenancy/admin-food-recalls.test.ts",
+    "via": "@/app/api/cron/food-recalls/route"
+  },
   "app/api/dev/sign-in/route.ts": {
     "test": "tests/tenancy/admin-auth.test.ts",
     "via": "@/app/api/dev/sign-in/route"
@@ -322,6 +326,10 @@
   "lib/server/feedback.ts": {
     "test": "tests/tenancy/admin-feedback.test.ts",
     "via": "@/app/api/feedback/route"
+  },
+  "lib/server/food-recalls.ts": {
+    "test": "tests/tenancy/admin-food-recalls.test.ts",
+    "via": "@/app/api/cron/food-recalls/route"
   },
   "lib/server/food-signals.ts": {
     "test": "tests/tenancy/admin-telemetry.test.ts",

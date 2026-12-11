@@ -53,6 +53,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/ops/metrics/route.ts": "internal ops metrics: OPS_METRICS_TOKEN bearer, not the cookie",
   "app/api/mcp/route.ts": "per-user personal access token (bearer), not the cookie",
   "app/api/warm/route.ts": "foreground warm ping: no session, no database read",
+  "app/api/cron/food-recalls/route.ts": "cron: CRON_SECRET bearer",
   "app/api/jobs/backup/route.ts": "cron: CRON_SECRET bearer",
   "app/api/jobs/estimate/route.ts": "cron: CRON_SECRET bearer",
   "app/api/jobs/facet-warm/route.ts": "cron: CRON_SECRET bearer",

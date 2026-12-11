@@ -26,29 +26,28 @@ export type RecallNote = { itemId: string; recallNumber: string; reason: "brand_
 /** A recall with the GTIN-14s found in its text. */
 export type IndexedRecall = RecallRecord & { gtin14: string[] };
 
+/**
+ * A label, then one run of digits. Groups join only by one space or one hyphen ("0 12345 67890 5",
+ * "6 94161-25911 9"); anything else (a comma, a letter, two spaces, a period) ends the run.
+ */
 const UPC_LABELED =
-  /\b(?:UPC|U\.P\.C\.|GTIN|EAN)\s*(?:code|no\.?|number|#)?\s*[:#-]?\s*(\d(?:[ -]?\d){6,15})/gi;
-const PREFIX_LENGTHS = [14, 13, 12, 8];
+  /\b(?:UPC|U\.P\.C\.|GTIN|EAN)\s*(?:code|no\.?|number|#)?\s*[:#-]?\s*(\d+(?:[ -]\d+)*)/gi;
 
 /**
- * GTINs named in free text, only after a UPC/GTIN/EAN label (spaces and dashes allowed, as printed
- * "0 12345 67890 5"). A bare digit run is never read: about one random 12-14 digit run in ten passes
- * the check digit, and lot or case numbers would then raise false alerts. Digits run on after the
- * code ("UPC 036000291452 1103") are handled by trying the longest valid prefix.
+ * GTINs named in free text, only after a UPC/GTIN/EAN label. The whole run after the label is one
+ * code: it is read only when its digit count is exactly 8, 12, 13 or 14 and its check digit is
+ * valid (`toGtin14`). A longer or shorter run is rejected, never cut to a prefix: "UPC 036000291452
+ * 2701" is a UPC followed by a number, or one wrong code, and no label printed the 14 digits a cut
+ * would make. A bare digit run is never read either (about one random 12-14 digit run in ten
+ * passes the check digit). A recall that names several codes after one label ("UPC 1..., 2...")
+ * yields the first only, the safe side of a miss.
  */
 export function extractGtins(text: string | null | undefined): string[] {
   if (!text) return [];
   const found = new Set<string>();
   for (const m of text.matchAll(UPC_LABELED)) {
-    const digits = m[1].replace(/\D/g, "");
-    for (const len of PREFIX_LENGTHS) {
-      if (digits.length < len) continue;
-      const g = toGtin14(digits.slice(0, len));
-      if (g) {
-        found.add(g);
-        break;
-      }
-    }
+    const gtin = toGtin14(m[1]);
+    if (gtin) found.add(gtin);
   }
   return [...found];
 }
