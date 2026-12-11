@@ -83,6 +83,7 @@ describe.skipIf(!LOCAL)("saved stores isolation (canary)", () => {
     expect(saved.status).toBe(200);
     await PATCH(request(b, PATH, "PATCH", { op: "set_order", placeId: "canary", order: ["frozen", "produce"], rev: 1 }));
     await PATCH(request(b, PATH, "PATCH", { op: "suggest", placeId: "canary", order: ["produce"] }));
+    expect((await PUT(request(b, PATH, "PUT", { placeId: "b-only", name: "B only" }))).status).toBe(200);
   });
 
   afterAll(async () => {
@@ -100,19 +101,22 @@ describe.skipIf(!LOCAL)("saved stores isolation (canary)", () => {
     expect((await rowsOf(a.id)).map((r) => r.place_id)).toEqual(["canary"]);
   });
 
-  it("A cannot edit, delete or read B's store, though the place id is the same", async () => {
+  it("A cannot edit, delete or read a store only B saved", async () => {
     const before = await rowsOf(b.id);
+    const suggestedAt = before.find((r) => r.place_id === "canary")?.suggested_at;
+    expect(suggestedAt).toBeTruthy();
     resetRateLimits();
+    // "b-only" is saved by B alone; A's own "canary" (saved by the test above) is not a target here.
     const edits = [
-      { op: "set_order", placeId: "canary", order: ["pantry"], rev: 2 },
-      { op: "suggest", placeId: "canary", order: ["pantry"] },
-      { op: "dismiss_suggestion", placeId: "canary", suggestedAt: before[0].suggested_at },
+      { op: "set_order", placeId: "b-only", order: ["pantry"], rev: 1 },
+      { op: "suggest", placeId: "b-only", order: ["pantry"] },
+      { op: "dismiss_suggestion", placeId: "b-only", suggestedAt },
     ];
     for (const edit of edits) {
       const res = await PATCH(request(a, PATH, "PATCH", edit));
       expect([404, 409]).toContain(res.status);
     }
-    expect((await DELETE(request(a, PATH, "DELETE", { placeId: "other" }))).status).toBe(200);
+    expect((await DELETE(request(a, PATH, "DELETE", { placeId: "b-only" }))).status).toBe(200);
     const listed = await (await GET(request(a, PATH, "GET"))).json();
     expect(listed.stores.map((s: { name: string }) => s.name)).toEqual(["A's own"]);
     expect(await rowsOf(b.id)).toEqual(before);
