@@ -16,6 +16,7 @@
   "custom_food_rules_valid(jsonb)": { "class": "pure", "reason": "Validates only the supplied custom-rule JSON shape and reads no table." },
   "diet_prefs_taste_valid(jsonb)": { "class": "pure", "reason": "Phase 18 W5: validates the diet_prefs.taste shape and vocabulary for a check constraint; reads no table." },
   "food_membership_contradictions(uuid)": { "class": "account", "case": "contradictions" },
+  "food_recalls_gtins_ok(text[])": { "class": "pure", "reason": "Phase 20 2a S9: checks each food_recalls.gtin14 element is a non-null 14-digit string for a check constraint; reads no table." },
   "food_signal_slate_valid(text[])": { "class": "pure", "reason": "Phase 18 W6: checks an offered slate of food keys (1-8, distinct, key shape) for a check constraint; reads no table." },
   "food_name_norm(text)": { "class": "pure", "reason": "Normalizes a food name string; reads no table." },
   "get_or_create_food_ref(uuid,text,bigint,uuid)": { "class": "account", "case": "food_ref" },
