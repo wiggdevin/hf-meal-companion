@@ -1,6 +1,6 @@
 # Phase 20 (1a): Shop with real prices
 
-Date: 2026-12-11. Revision 1. Owner: Devin.
+Date: 2026-12-11. Revision 2. Owner: Devin.
 Status: spec only. Nothing here is built. Base: `main` at 9b5c173. Every file:line citation in
 §Further notes was checked against that commit.
 Plan: `docs/plans/2026-12-11-meal-shopping-assist/` (07-roadmap Phase 1a: S1, S2, S3, B1, B2, R1).
@@ -178,21 +178,26 @@ is route, UI or SQL around those two.
 
 ### D1. The planner does not see prices in 1a
 
-- `planShoppingPeriod` never receives quotes in 1a. Its cost penalty stays off, and its recipe
-  choices and line list are byte-identical with or without quotes in the account. B6 (Release 2b)
-  decides when quotes reach the planner.
-- The planner stops writing its two budget notes ("Price coverage is incomplete…" and "Estimated
-  checkout cost exceeds…"). The preview builds its budget line from `priceList`, the same function
-  the list uses, so the preview, the list and Shop mode use one copy function.
-- `aggregateShopping`'s `price` block is computed by `priceList` (one pricing rule). With no quotes,
-  as the planner calls it, its numbers are unchanged except that manual lines now count as
-  required and unpriced.
+- The planner and `aggregateShopping` do not change in 1a. The server's plan call keeps passing no
+  quotes, so the cost penalty stays off and the planner's price block stays empty, exactly as
+  today. B6 (Release 2b) decides when quotes reach the planner and folds its price block into
+  `priceList`.
+- `priceList` is a new function beside them. It prices a saved or previewed list from its lines,
+  windows and quotes. The list, Shop mode, the preview's budget line and the recipe cost use it.
+- With `PRICE_BOOK_ENABLED` on, the preview response drops the planner's two budget notes
+  ("Price coverage is incomplete…" and "Estimated checkout cost exceeds…") from its notes and
+  shows the `priceList` budget line in their place, so the preview, the list and Shop mode use one
+  copy function. With the flag off, the preview is byte-identical to today.
 
 ### D2. Store identity in 1a
 
-- `store_id` is the stable place id from the places search the build flow already uses. The store
-  list lives on the device today (saved stores, S6, are Release 2a). `store_name` is a snapshot of
-  the name at entry. Both may be null ("No store").
+- `store_id` is the place id the places search already returns (`<osm type>/<osm id>`, stable
+  across searches). `store_name` is a snapshot of the name at entry. Both may be null
+  ("No store").
+- The build flow keeps the picked stores on the device by name only today. 1a changes that saved
+  entry to `{ id, name }` pairs. An old name-only entry still shows, but prices typed under it are
+  saved with no store until the person picks the store again. Saved stores on the account (S6)
+  stay Release 2a.
 - Shop mode holds the current store for the session. Price entry stamps it on the quote.
 - S6 maps the same place ids onto account rows later, so 1a quotes keep their store.
 
@@ -312,8 +317,9 @@ The meter has these states, and one copy function writes the words:
   of cooking the recipe once, shown apart.
 - Both numbers appear only when `status` is `priced`. Partial shows "Partial: 4 of 5 priced", and
   zero priced shows "Price unknown".
-- The server computes it in the recipe read for accounts with Shopping access and the price-book
-  flag, using the same `identityFor` the plan uses. Currency is the currency of the account's newest
+- The server computes it in the recipe catalog read for accounts with Shopping access and the
+  price-book flag. The plan builder's private ingredient → identity rule moves to a shared module
+  so the recipe read and the plan use one rule. Currency is the currency of the account's newest
   shopping period that has one. With none, every recipe shows "Price unknown". `asOf` is the
   account day (`lib/server/account-day.ts` rule).
 
@@ -351,8 +357,11 @@ The meter has these states, and one copy function writes the words:
   5. other.
 - The curated table is data, made once by a script from `category`, the SR food group and the
   name, then corrected by hand. It is checked in with a test that every `FOOD_DB` id has exactly
-  one valid section. Rows sold only at restaurants (fast-food sandwiches, restaurant entrées) stay
-  Other. The coverage check limits them to 26 rows.
+  one valid section. A prepared dish a supermarket sells frozen (pizza, nuggets, burritos, egg
+  rolls, breaded shrimp, onion rings, fries, mozzarella sticks) goes to Frozen. A dish sold only
+  made to order (fast-food sandwiches, takeout entrées) stays Other. The `FOOD_DB` has 36 Fast
+  Foods and Restaurant Foods rows; about 20 of them are made-to-order only. The table may leave at
+  most 26 rows in Other, so the 95 % check passes with a margin of about 6 rows.
 - `aisleOf` takes an optional overrides map. Callers without one (Foods lists) keep working.
   `Aisle`, `AISLES`, `aisleLabel`, `aisleRank` and `groupByAisle` keep their names and shapes.
 - S1 is not behind the shopping pilot: the Foods lists use the same function, so every account
@@ -376,7 +385,8 @@ The meter has these states, and one copy function writes the words:
   text` null (1–120), `basis` (package | per_weight | each), `amount numeric` (> 0, ≤ 100000),
   `quantity numeric > 0` and `unit` (g | kg | oz | lb | ml | l | fl_oz | each) as typed,
   `grams_per_unit numeric` null (> 0), `currency` (`^[A-Z]{3}$`), `source` (manual | receipt | api |
-  crowd, default manual), `observed_at` (not more than 10 minutes in the future), `created_at`.
+  crowd, default manual), `observed_at`, `created_at`. The route refuses an `observed_at` more than
+  10 minutes ahead; a check constraint cannot read the clock.
   `unique (user_id, request_id)`. Index `(user_id, food_key, observed_at desc)`.
 - RLS: the owner may select, insert and delete their own rows. The insert check also requires
   `source = 'manual'`, so no client can claim a receipt, API or crowd source before those
@@ -416,10 +426,13 @@ The meter has these states, and one copy function writes the words:
   aren't available yet.", the preview keeps its current words, and recipe cards show no cost.
   S1 ships to everyone. S2 and S3 ship with Shopping.
 - One migration with a fresh timestamp later than the newest on `main` when it is built (today
-  `20270110140000`). Check open PRs for a clash first. It ships with a down migration. **It must be
-  applied to production before the code merges.**
-- Both tables join the backup table list and the account export. Account deletion cascades from
-  `auth.users`. A `docs/code-map.md` row names the tables, routes, flag and deploy order.
+  `20270110140000`). Check open PRs for a clash first. It ships with its down file in
+  `supabase/migrations/down/`, like the others. **It must be applied to production before the code
+  merges.**
+- Both tables join the backup table list. Account deletion cascades from `auth.users`. The account
+  export carries no shopping table today, so it does not carry these two either; adding shopping
+  to the export is one follow-up for all shopping tables. A `docs/code-map.md` row names the
+  tables, routes, flag and deploy order.
 
 ## Testing Decisions
 
@@ -445,9 +458,10 @@ The meter has these states, and one copy function writes the words:
   - `recipeServingCost`: `perServing` and `wholePackages` differ on a recipe whose package is
     larger than one batch needs; partial and unknown states; optional ingredients ignored.
   - Prior art: `tests/shopping/aggregate.test.ts`, `tests/shopping/purchase-windows-a.test.ts`.
-- **Planner guard (unit):** for the same inputs, `planShoppingPeriod` gives identical choices and
-  lines whether or not the account has quotes, and it no longer writes the two budget notes. Prior
-  art: `tests/shopping/planner.test.ts`.
+- **Planner guard:** the existing planner and aggregate tests pass unchanged. A route test checks
+  that the server's plan call passes no quotes even when the account has some, and that with the
+  flag off the preview body is identical to a fixture taken before the change. Prior art:
+  `tests/shopping/planner.test.ts`.
 - **Sections (unit):**
   - every `FOOD_DB` id has one valid section;
   - at least 95 % of the 523 rows are outside Other;
@@ -516,8 +530,14 @@ The meter has these states, and one copy function writes the words:
     drink 25, condiment 10, dairy-free 5, supplement 1.
   - Today 471 rows (90.1 %) fall outside Other.
   - `flags` hold only gluten, dairy and apple, so there is no frozen or bakery signal in the data.
-- `PlaceStore` (`lib/shopping/contracts.ts:38`) has a stable `id` from places search. The build flow
-  keeps picked stores on the device.
+- `PlaceStore` (`lib/shopping/contracts.ts:38`) has an `id` built as `<osm type>/<osm id>`
+  (`lib/server/places.ts:322`). The build flow keeps picked stores in `localStorage` by name only
+  (`components/shopping/build/StepStores.tsx:38–50`).
+- 36 `FOOD_DB` rows have SR group Fast Foods or Restaurant Foods (34 `meal`, 1 `carb`, 1
+  `vegetable`).
+- `RecipeIngredient.required` is a boolean (`lib/recipe-catalog/types.ts:30`). Recipe cards read
+  `GET /api/recipes` through `lib/recipe-catalog-client.ts:40`.
+- The account export reads no shopping table; the backup does.
 - Saved shopping lines usually carry `buyGrams` null, because `packageBuyGrams` returns null with
   no package size (`aggregate.ts:64–67`).
 - Shopping RLS pattern: `supabase/migrations/20261127090000_recipe_catalog_shopping.sql:414–425`.
