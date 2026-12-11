@@ -30,11 +30,12 @@ import { UNIVERSE, UNIVERSE_HASH, UNIVERSE_VERSION } from "@/lib/foods/universe/
 import type { AccountPrior } from "@/lib/foods/universe/prior";
 import type { SubstituteGraph } from "@/lib/foods/universe/substitutes";
 import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
-import { snapshotFoodsV3 } from "@/lib/foods/world/snapshot-foods";
+import { snapshotFoodsV3, snapshotTaste, type SnapshotFoodsInput } from "@/lib/foods/world/snapshot-foods";
 import type { IdentityRefs } from "@/lib/foods/world/taste-inputs";
 import type { Occasion } from "@/lib/meals/occasion";
 import type { Part } from "@/lib/meals/parts";
 import { PREFERENCE_VERSION } from "@/lib/meals/preference";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { RANKING_VERSION } from "@/lib/meals/snapshot";
 import {
   SNAPSHOT_V3, SNAPSHOT_V3_MAX_BYTES, snapshotV3Size, type MealSnapshotV3, type PlateRuleKey,
@@ -189,54 +190,11 @@ function unavailable(cause: unknown): never {
  */
 export async function mealSnapshotV3(client: SupabaseClient, userId: string, now: Date = new Date(),
   deps: MealSnapshotV3Deps = {}): Promise<MealSnapshotV3Response | SnapshotResponse> {
-  // A failed world read must fail the request, never fall back to the v2/closed path: that path
-  // carries no v3 token check (lib/foods/eligible-client.ts `readEligibleOnce`), so an open account
-  // could otherwise generate from a response W8's freshness guarantee never covered (Sol r3 BLOCK).
-  const world = await readWorld(client, userId).catch(unavailable);
-  if (world !== "open") return mealSnapshot(client, userId, now, deps);
   const started = performance.now();
-
-  const t0 = await readRulesToken(client, userId).catch(unavailable);
-  let parts: Awaited<ReturnType<typeof mealSnapshotParts>>;
-  let candidate: CandidateFoods;
-  let settings: Awaited<ReturnType<typeof readOpenSettings>>;
-  try {
-    parts = await mealSnapshotParts(client, userId, now, deps);
-    candidate = await candidateFoods(client, userId, { eligible: async () => parts.eligible, now: () => now });
-    settings = await readOpenSettings(client, userId);
-  } catch (error) {
-    unavailable(error);
-  }
-  // The world closed while this ran: the closed answer, read afresh.
-  if (candidate.world !== "open") return mealSnapshot(client, userId, now, deps);
-  const taste = await (deps.taste ?? accountTasteEvidence)(client, userId, parts.today, now)
-    .catch((error: unknown) => {
-      if (error instanceof HttpError && error.status === 409) throw error;
-      console.error("meal snapshot v3: taste unavailable", { error: error instanceof Error ? error.message : "unknown" });
-      return EMPTY_TASTE;
-    });
-  const t1 = await readRulesToken(client, userId).catch(unavailable);
-  if (!sameRulesToken(t0, candidate.token) || !sameRulesToken(t0, t1)) {
-    throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
-  }
-  const token: RulesToken = t1;
-
-  const prior = (deps.prior ?? ((account, today) => loadAccountPrior(account, today)))(
-    { countryCode: settings.countryCode, sex: settings.sex, birthYear: settings.birthYear }, parts.today);
-  const graph = (deps.graph ?? defaultGraph)();
-  const plateRules: PlateRuleKey[] = settings.flags.includes("kosher") ? ["kosher_meat_dairy"] : [];
-  const scoresOf = (occasion: Record<string, { score: number; source: string }>, source: string) =>
-    Object.fromEntries(Object.entries(occasion).filter(([, score]) => score.source === source)
-      .map(([name, score]) => [name, score.score])) as Partial<Record<Occasion, number>>;
-  const foods = snapshotFoodsV3({
-    own: parts.rows.map((row) => ({ id: row.id, food: row.food, parts: parts.foods[row.id].parts,
-      family: parts.foods[row.id].family, userRefId: row.refs.userRefId, catalogRefId: row.refs.catalogRefId,
-      history: scoresOf(parts.foods[row.id].occasion, "history"), facets: scoresOf(parts.foods[row.id].occasion, "facets") })),
-    admittedRefIds: candidate.admittedRefIds, admittedUniverseIds: candidate.admittedUniverseIds,
-    context: { profile: taste.profile, identities: taste.identities, dislikes: settings.dislikes,
-      cuisines: settings.cuisines, prior, universeParts: allUniverseParts(), graph },
-    plateRules,
-  });
+  const open = await openWorldInputs(client, userId, now, deps);
+  if (!open) return mealSnapshot(client, userId, now, deps);
+  const { parts, candidate, settings, taste, token, prior, graph, plateRules, foodsInput } = open;
+  const foods = snapshotFoodsV3(foodsInput);
   // Which table applied, never which cohort: the cohort stays on the server (D11).
   const priorVersion = prior.prior.status === "loaded" ? "population" : "neutral";
   const graphVersion = graph?.version ?? "none";
@@ -267,4 +225,81 @@ export async function mealSnapshotV3(client: SupabaseClient, userId: string, now
     foods, excluded: candidate.excluded.map((row) => ({ id: row.id, verdict: row.verdict, reason: row.reason })),
     eligible: parts.eligible,
   }, SNAPSHOT_V3_MAX_BYTES, performance.now() - started);
+}
+
+/**
+ * Steps 1–4 of the module comment for an open account, in one token window; `null` for a closed one.
+ * Shared by the v3 body and `accountTasteValues`, so both read the same admitted pool and evidence.
+ */
+async function openWorldInputs(client: SupabaseClient, userId: string, now: Date, deps: MealSnapshotV3Deps) {
+  // A failed world read must fail the request, never fall back to the v2/closed path: that path
+  // carries no v3 token check (lib/foods/eligible-client.ts `readEligibleOnce`), so an open account
+  // could otherwise generate from a response W8's freshness guarantee never covered (Sol r3 BLOCK).
+  const world = await readWorld(client, userId).catch(unavailable);
+  if (world !== "open") return null;
+  const t0 = await readRulesToken(client, userId).catch(unavailable);
+  let parts: Awaited<ReturnType<typeof mealSnapshotParts>>;
+  let candidate: CandidateFoods;
+  let settings: Awaited<ReturnType<typeof readOpenSettings>>;
+  try {
+    parts = await mealSnapshotParts(client, userId, now, deps);
+    candidate = await candidateFoods(client, userId, { eligible: async () => parts.eligible, now: () => now });
+    settings = await readOpenSettings(client, userId);
+  } catch (error) {
+    unavailable(error);
+  }
+  // The world closed while this ran: the closed answer, read afresh.
+  if (candidate.world !== "open") return null;
+  let tasteFailed = false;
+  const taste = await (deps.taste ?? accountTasteEvidence)(client, userId, parts.today, now)
+    .catch((error: unknown) => {
+      if (error instanceof HttpError && error.status === 409) throw error;
+      console.error("meal snapshot v3: taste unavailable", { error: error instanceof Error ? error.message : "unknown" });
+      tasteFailed = true;
+      return EMPTY_TASTE;
+    });
+  const t1 = await readRulesToken(client, userId).catch(unavailable);
+  if (!sameRulesToken(t0, candidate.token) || !sameRulesToken(t0, t1)) {
+    throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
+  }
+  const token: RulesToken = t1;
+
+  const prior = (deps.prior ?? ((account, today) => loadAccountPrior(account, today)))(
+    { countryCode: settings.countryCode, sex: settings.sex, birthYear: settings.birthYear }, parts.today);
+  const graph = (deps.graph ?? defaultGraph)();
+  const plateRules: PlateRuleKey[] = settings.flags.includes("kosher") ? ["kosher_meat_dairy"] : [];
+  const scoresOf = (occasion: Record<string, { score: number; source: string }>, source: string) =>
+    Object.fromEntries(Object.entries(occasion).filter(([, score]) => score.source === source)
+      .map(([name, score]) => [name, score.score])) as Partial<Record<Occasion, number>>;
+  const foodsInput: SnapshotFoodsInput = {
+    own: parts.rows.map((row) => ({ id: row.id, food: row.food, parts: parts.foods[row.id].parts,
+      family: parts.foods[row.id].family, userRefId: row.refs.userRefId, catalogRefId: row.refs.catalogRefId,
+      history: scoresOf(parts.foods[row.id].occasion, "history"), facets: scoresOf(parts.foods[row.id].occasion, "facets") })),
+    admittedRefIds: candidate.admittedRefIds, admittedUniverseIds: candidate.admittedUniverseIds,
+    context: { profile: taste.profile, identities: taste.identities, dislikes: settings.dislikes,
+      cuisines: settings.cuisines, prior, universeParts: allUniverseParts(), graph },
+    plateRules,
+  };
+  return { parts, candidate, settings, taste, tasteFailed, token, prior, graph, plateRules, foodsInput };
+}
+
+/**
+ * Phase 20 1b D9: the account's `pref-2` taste values by food name key, with the id → key alias
+ * that joins a recipe ingredient to its pool food (lib/recipes/taste-join.ts), for recipe ranking
+ * and the shopping planner. `undefined` (never `{}`) for a closed world, any failed read or no values, so
+ * those accounts rank exactly as before. Ranking only: nothing here admits or removes a food.
+ */
+export async function accountTasteValues(client: SupabaseClient, userId: string, now: Date = new Date(),
+  deps: MealSnapshotV3Deps = {}): Promise<RecipeTaste | undefined> {
+  try {
+    const open = await openWorldInputs(client, userId, now, deps);
+    // The snapshot's neutral fallback is fine for a plate; for recipe ranking a failed history read
+    // means "no taste", so ranking stays exactly as before (Sol 1b WARN).
+    if (!open || open.tasteFailed) return undefined;
+    const taste = snapshotTaste(open.foodsInput);
+    return Object.keys(taste.values).length ? taste : undefined;
+  } catch (error) {
+    console.warn("account taste values unavailable", { error: error instanceof Error ? error.message : "unknown" });
+    return undefined;
+  }
 }

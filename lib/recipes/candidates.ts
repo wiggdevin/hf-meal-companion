@@ -4,7 +4,7 @@ import { withRecipeEligibility } from "@/lib/recipes/eligibility";
 import { dishSearchTerms, namesTerm, searchWords } from "@/lib/recipe-catalog/query";
 import { normalizeCuisineFamily } from "@/lib/recipe-catalog/cuisine";
 import { occasionFit } from "@/lib/recipes/occasion";
-import { recipeTastePoints, type TasteValues } from "@/lib/meals/preference";
+import { recipeTasteTerm, type RecipeTaste } from "@/lib/recipes/taste-join";
 
 export type CandidatePreferences = {
   /** Explicit favorites from the existing favorites entity, never all Eats. */
@@ -17,16 +17,14 @@ export type CandidatePreferences = {
   /**
    * D8's caller table ("Recipe search, the coach and the shopping planner"): when the account's
    * quantized pref-2 values are available, `RECIPE_TASTE_POINTS × (T − 1)` over the recipe's
-   * ingredients BY GRAMS replaces the favorite-food `+1` and the unused "usual" `+0.25` terms
-   * below (the favorite-RECIPE `+3` stays either way). Absent (every caller today — no account
-   * taste computation is wired up to recipe search yet): the original terms, unchanged.
+   * ingredients BY GRAMS replaces the favorite-food `+1` and the "usual" `+0.25` terms for every
+   * ingredient the account's pool reaches (lib/recipes/taste-join.ts); an ingredient it does not
+   * reach keeps them. The favorite-RECIPE `+3` stays either way. Absent (a closed world, a failed
+   * or slow read, no values): the original terms, unchanged.
    */
-  taste?: TasteValues;
+  taste?: RecipeTaste;
 };
 
-/** The same normalized identity `lib/meals/parts.ts`'s `foodKey` gives a plate row's food, built
- *  from an authored ingredient line's own name (recipe ingredients carry no `Food` object). */
-const ingredientKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 export type CandidateResult = {
   candidates: RecipeCandidate[];
   excluded: { revisionId: string; eligibility: RecipeCandidate["eligibility"] }[];
@@ -93,12 +91,12 @@ export function findRecipeCandidates(
     const refs = recipe.ingredients.map((ingredient) => ingredient.foodRefId);
     // A named meal leads the order ("easy breakfast" → breakfasts first) but filters nothing.
     const occasion = search.occasion ? occasionFit(recipe, search.occasion) * 200 : 0;
-    const tasteTerm = preferences.taste
-      ? recipeTastePoints(recipe.ingredients.map((ingredient) => ({
-        key: ingredientKey(ingredient.name), amount: ingredient.grams ?? 0,
-      })), preferences.taste, search.occasion ?? null)
-      : refs.filter((ref) => ref && favoriteFoods.has(ref)).length
-        + refs.filter((ref) => ref && usual.has(ref)).length * 0.25;
+    // With taste: the pool's value for each ingredient it reaches; an ingredient it does not reach
+    // keeps the favorite/usual term, so a missed join never drops an existing preference.
+    const joined = preferences.taste ? recipeTasteTerm(recipe.ingredients, preferences.taste, search.occasion ?? null) : null;
+    const loose = joined ? joined.unresolved.map((ingredient) => ingredient.foodRefId) : refs;
+    const tasteTerm = (joined?.points ?? 0) + loose.filter((ref) => ref && favoriteFoods.has(ref)).length
+      + loose.filter((ref) => ref && usual.has(ref)).length * 0.25;
     const score = matched * WORD_WEIGHT + occasion + (exactName ? 100 : 0) + macroFit * 10
       + (favoriteRecipes.has(recipe.recipeId) ? 3 : 0) + tasteTerm
       - (recent.has(recipe.recipeId) ? 2 : 0);

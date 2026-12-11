@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { findRecipeCandidates } from "@/lib/recipes/candidates";
 import type { TasteValues } from "@/lib/meals/preference";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { ingredient, recipe } from "./fixture";
 
 describe("W10b: the recipe taste term", () => {
@@ -17,7 +18,7 @@ describe("W10b: the recipe taste term", () => {
       ingredients: [ingredient({ seq: 1, name: "ground beef" })] });
     const turkey = recipe({ recipeId: "chili-turkey", revisionId: "chili-turkey-v1", name: "Chili",
       ingredients: [ingredient({ seq: 1, name: "ground turkey" })] });
-    const taste: TasteValues = { "ground turkey": { base: 1.5 }, "ground beef": { base: -0.5 } };
+    const taste: RecipeTaste = { values: { "ground turkey": { base: 1.5 }, "ground beef": { base: -0.5 } } as TasteValues, alias: {} };
 
     const result = findRecipeCandidates([beef, turkey], { query: "chili", limit: 25 },
       { profile: EMPTY_PROFILE }, { taste, favoriteFoodRefIds: ["ground-beef".toLowerCase()] });
@@ -32,7 +33,7 @@ describe("W10b: the recipe taste term", () => {
       ingredients: [ingredient({ seq: 1, name: "carrot" })] });
     const other = recipe({ recipeId: "other", revisionId: "other-v1", name: "Soup",
       ingredients: [ingredient({ seq: 1, name: "carrot" })] });
-    const taste: TasteValues = { carrot: { base: 0 } };
+    const taste: RecipeTaste = { values: { carrot: { base: 0 } } as TasteValues, alias: {} };
 
     const result = findRecipeCandidates([liked, other], { query: "soup", limit: 25 },
       { profile: EMPTY_PROFILE }, { taste, favoriteRecipeIds: ["liked"] });

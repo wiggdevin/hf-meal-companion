@@ -18,10 +18,11 @@ import { preferenceInputFor, type PoolFact, type TasteContext } from "@/lib/food
 import type { Occasion } from "@/lib/meals/occasion";
 import { foodKey, mealFamily, partsOf, type Part } from "@/lib/meals/parts";
 import {
-  preferenceScores, type FoodPreference, type PreferenceReasonCode, type TasteEntry,
+  preferenceScores, tasteValues, type FoodPreference, type PreferenceReasonCode, type TasteEntry,
 } from "@/lib/meals/preference";
 import type { PlateEvidence, PlateRuleKey, SnapshotFoodV3 } from "@/lib/meals/snapshot-v3";
 import type { Food } from "@/lib/foods";
+import type { RecipeTaste } from "@/lib/recipes/taste-join";
 
 /** One of the account's own Eats foods, as the v2 parts read it. */
 export type OwnSnapshotFood = {
@@ -59,7 +60,8 @@ const reasonCodes = (preference: FoodPreference | undefined): PreferenceReasonCo
 type PoolRow = PoolFact & { parts: Part[]; family: string | null; plate: () => PlateEvidence;
   snapshot: Pick<SnapshotFoodV3, "userRefId" | "catalogRefId" | "universeId" | "source" | "history" | "facets"> };
 
-export function snapshotFoodsV3(input: SnapshotFoodsInput): Record<string, SnapshotFoodV3> {
+/** The admitted pool: own foods whose every ref is admitted, then countable admitted universe items. */
+function snapshotPool(input: SnapshotFoodsInput): PoolRow[] {
   const admittedRefs = new Set(input.admittedRefIds);
   const pool: PoolRow[] = [];
   for (const row of input.own) {
@@ -80,6 +82,11 @@ export function snapshotFoodsV3(input: SnapshotFoodsInput): Record<string, Snaps
       plate: () => universePlateEvidence(item),
       snapshot: { userRefId: null, catalogRefId: null, universeId: id, source: "universe" } });
   }
+  return pool;
+}
+
+export function snapshotFoodsV3(input: SnapshotFoodsInput): Record<string, SnapshotFoodV3> {
+  const pool = snapshotPool(input);
   const scores = preferenceScores(preferenceInputFor(pool, input.context));
   const foods: Record<string, SnapshotFoodV3> = {};
   for (const food of [...pool].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -90,4 +97,18 @@ export function snapshotFoodsV3(input: SnapshotFoodsInput): Record<string, Snaps
       reasons: reasonCodes(preference), ...(input.plateRules.length ? { plate: food.plate() } : {}) };
   }
   return foods;
+}
+
+/**
+ * Phase 20 1b D9: the same pool's `pref-2` values by food name key (`foodKey`), compact
+ * (`tasteValues`): what recipe ranking and the shopping planner read. Same numbers as `foods[*].z`.
+ * `alias` maps every pool food's universe id and food refs to that key, so a recipe ingredient
+ * joins by the food it is (lib/recipes/taste-join.ts), not only by an exact name. Server only:
+ * neither ever reaches a response body.
+ */
+export function snapshotTaste(input: SnapshotFoodsInput): RecipeTaste {
+  const pool = snapshotPool(input);
+  const alias: Record<string, string> = {};
+  for (const row of pool) for (const id of [row.universeId, ...row.refIds]) if (id) alias[id] = row.key;
+  return { values: tasteValues(preferenceScores(preferenceInputFor(pool, input.context))), alias };
 }
