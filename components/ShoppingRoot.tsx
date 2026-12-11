@@ -19,7 +19,7 @@ import { loadStore } from "@/lib/store";
 import { cookingEffortFromDietPrefs } from "@/lib/sync/user-settings";
 import { acceptShopping, addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine,
   getShoppingPeriod, listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow,
-  previewShopping, removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision,
+  previewShopping, reconfirmPantryItem, removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision,
   type ShoppingSnapshot } from "@/lib/shopping-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
@@ -511,6 +511,12 @@ export default function ShoppingRoot() {
       try { await update(); }
       catch { if (currentAccountOrNull()?.epoch === account.epoch)
         setError("Removed. The latest shopping list could not refresh yet."); }
+    },
+    reconfirmPantry: async (item: PantryItem) => {
+      const account = accountHandle();
+      const saved = await reconfirmPantryItem(item).catch((cause) => recoverStaleEdit(account, cause));
+      assertCurrent(account);
+      setPantry((current) => current.map((row) => row.id === saved.id ? saved : row));
     },
     refresh: update,
   };

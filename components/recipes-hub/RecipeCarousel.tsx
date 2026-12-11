@@ -146,12 +146,12 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
         tag: <span className="flex flex-wrap items-center gap-1">
           <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
           <RuleMark variant="tag" mark={shownRecipeRuleMark(recipe, stale, phoneKey)} className="self-start" />
-          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} /></span>}
+          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
         </span>,
         // Open, the details say the mark once (RecipeDetails' line): the tag keeps the fit and the price.
         openTag: <span className="flex flex-wrap items-center gap-1">
           <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
-          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} /></span>}
+          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
         </span>,
         detail: <Details recipe={recipe} date={date} onPlanned={onPlanned} />,
       }))} />

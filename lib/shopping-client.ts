@@ -168,6 +168,16 @@ export async function listPantry(): Promise<PantryItem[]> {
   const result = await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search");
   return withRuleMarks(result.items);
 }
+/** B4 (D6): "Still have it?" — the same row, name and grams, confirmed again on its own revision. */
+export async function reconfirmPantryItem(item: PantryItem): Promise<PantryItem> {
+  const h = accountHandle();
+  const result = await shoppingRequest<{ item: PantryItem }>("/api/shopping/pantry", {
+    method: "PUT", ...body({ requestId: crypto.randomUUID(), expectedRevision: item.revision,
+      item: { id: item.id, name: item.name, identity: item.identity, confirmedGrams: item.confirmedGrams } }),
+  }, "commit", h);
+  afterPantryWrite(h);
+  return withRuleMark(result.item);
+}
 export async function confirmPantryForLine(line: ShoppingLine, grams: number): Promise<PantryItem> {
   if (!line.identity || !Number.isFinite(grams) || grams < 0) throw new Error("Choose a mapped ingredient and a valid amount.");
   const h = accountHandle();

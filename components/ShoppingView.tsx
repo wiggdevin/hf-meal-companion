@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
+import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
+import ValueTable from "@/components/shopping/ValueTable";
 import ShoppingControls from "@/components/ShoppingControls";
 import BuildListSlot from "@/components/shopping/BuildListSlot";
 import PickList from "@/components/shopping/PickList";
@@ -50,6 +52,8 @@ export type ShoppingViewActions = {
   addItems: (names: string[]) => Promise<void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
   removePantry?: (item: PantryItem) => Promise<void>;
+  /** B4: re-confirms a pantry row as it is ("Still have it?"). */
+  reconfirmPantry?: (item: PantryItem) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -242,7 +246,11 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
       <PantryPanel pantry={pantry} removing={removing} error={pantryError}
         onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
-        capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />} />
+        capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>
+        {extras && <PantrySavingsLine lines={lines} prices={extras.prices}
+          currency={period?.currency ?? null} asOf={today} />}
+        <StillHaveIt pantry={pantry} today={today} onReconfirm={actions.reconfirmPantry} />
+      </PantryPanel>
     </div>
     <div hidden={tab !== "budget"} className="flex flex-col gap-4">
     {!extras || extras.prices.status === "off"
@@ -251,6 +259,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
           windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
           readComplete: extras.readComplete }))}</p> : null}
+    {extras?.prices.status === "ready" && <ValueTable lines={lines} quotes={extras.prices.quotes}
+      currency={period?.currency ?? null} asOf={today} />}
     </div>
     </div>
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
