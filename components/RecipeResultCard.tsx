@@ -15,6 +15,7 @@ import RuleMark from "@/components/ui/RuleMark";
 import { useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
 import RecipeDetails from "@/components/RecipeDetails";
+import RecipeCostLine from "@/components/recipes-hub/RecipeCostLine";
 import { ServingKcal } from "@/components/nutrition/RecipeNutrition";
 import { MacroLine } from "@/components/nutrition/MacroText";
 import PutInMeal, { type Placement } from "@/components/recipes-hub/PutInMeal";
@@ -116,6 +117,7 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
               <ServingLine recipe={recipe} />
               <span className="text-muted">{recipe.cuisine ? `${recipe.cuisine} · ` : ""}{recipe.totalMinutes === null
                 ? "Time unknown" : displayMinutes(recipe.totalMinutes)} · {recipe.servings} {recipe.servings === 1 ? "serving" : "servings"}</span>
+              <RecipeCostLine cost={recipe.cost} />
               {/* Closed, the tag alone (its reason is read with it); open, RecipeDetails gives the line. */}
               <RuleMark variant="tag" mark={ruleMark} className="mt-0.5 self-start" />
             </span>}
@@ -135,6 +137,7 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
         </div>}
         {!complete && <p className="m-0 text-caption text-graphite">{recipe.source.rightsKind === "link_only"
           ? "Full text is available at the source link only." : "Ingredients or method missing. Find a complete recipe before planning."}</p>}
+        {recipe.cost && <p className="m-0 text-tiny"><RecipeCostLine cost={recipe.cost} /></p>}
         <RecipeDetails recipe={recipe} titled={false} date={placement?.initialDate}
           showRuleMark={!alertStatesMark(recipe, ruleMark)} actions={hasActions ? <div role="group" aria-label={`${recipe.name} actions`}
           className="flex flex-col gap-2">

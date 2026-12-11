@@ -10,7 +10,6 @@ import { z } from "zod";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllRows } from "@/lib/server/paged-read";
-import { requireRecipeUser } from "@/lib/server/recipe-access";
 import { quoteGramsPerUnit, VALID_BASIS_UNITS, type PriceBookQuote } from "@/lib/shopping/pricing";
 import { createFingerprint } from "@/lib/shopping/repository";
 
@@ -24,12 +23,11 @@ export function priceBookEnabled(env: Record<string, string | undefined> = proce
 }
 
 /** Shopping access first (404 recipe_pilot_unavailable), then the price-book flag. */
-export async function requirePriceBookUser(req: Request): Promise<{ client: SupabaseClient; userId: string }> {
-  const account = await requireRecipeUser(req);
+/** Call after `requireRecipeUser` in each price route: 404 while `PRICE_BOOK_ENABLED` is off. */
+export function assertPriceBookEnabled(): void {
   if (!priceBookEnabled()) {
     throw new HttpError(404, "price_book_unavailable", "Store prices aren't available yet.");
   }
-  return account;
 }
 
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -90,9 +88,10 @@ export async function listQuotes(client: SupabaseClient, userId: string, now = n
   } catch (error) { return unavailable(error); }
 }
 
-/** Records one quote. `created` is false for a repeat of the same request. */
+/** Records one quote. `created` is false for a repeat of the same request; `deleted` is true when
+ *  that repeat names a quote deleted since, which stays deleted and must not show again. */
 export async function recordQuote(userId: string, input: QuoteInput, now = new Date()):
-  Promise<{ created: boolean; quote: PriceBookQuote }> {
+  Promise<{ created: boolean; deleted: boolean; quote: PriceBookQuote }> {
   const observedAt = input.observedAt ? new Date(input.observedAt) : now;
   if (observedAt.getTime() > now.getTime() + FUTURE_SLACK_MS) {
     throw new HttpError(400, "bad_request", "A price can't be dated in the future.");
@@ -120,7 +119,8 @@ export async function recordQuote(userId: string, input: QuoteInput, now = new D
   if (!receipt?.quote || (receipt.status !== "created" && receipt.status !== "existing")) {
     return unavailable(new Error("unexpected price receipt"));
   }
-  return { created: receipt.status === "created", quote: quote(receipt.quote) };
+  return { created: receipt.status === "created", deleted: receipt.quote.deleted_at != null,
+    quote: quote(receipt.quote) };
 }
 
 /** Soft-deletes one of the account's quotes; 404 when the account has none with that id. */

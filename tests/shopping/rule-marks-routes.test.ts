@@ -108,10 +108,11 @@ describe("shopping routes attach current-rule marks", () => {
       { params: Promise.resolve({ id: periodId }) });
     expect(response.status).toBe(200);
     const body = await response.json() as { lines: { name: string; ruleMark: unknown }[] };
+    // Lines come back by name in the database's en_US order (`getPeriod`), case-insensitively.
     expect(body.lines.map((line) => [line.name, line.ruleMark])).toEqual([
+      ["paper towels", null],
       ["Peanut butter", { verdict: "blocked", reason: "Peanut butter has peanut, which your rules exclude." }],
       ["Rice", null],
-      ["paper towels", null],
     ]);
     expect(mocks.evidence).toHaveBeenCalledTimes(1);
     expect(mocks.evidence.mock.calls[0][0]).toBe(userId);
@@ -211,7 +212,7 @@ describe("shopping routes attach current-rule marks", () => {
     const body = await response.json() as { lines: Marked[] };
     expect(body.lines.map((line) => [line.name,
       (line.ruleMark as { verdict?: string } | null)?.verdict ?? null])).toEqual([
-      ["peanut butter", "blocked"], ["paper towels", null], ["Rice", "unknown"],
+      ["paper towels", null], ["peanut butter", "blocked"], ["Rice", "unknown"],
     ]);
   });
 
@@ -281,7 +282,8 @@ describe("shopping routes attach current-rule marks", () => {
     // No rules in the profile, and the evidence (with the preference flags) failed.
     mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
-    expect(await read({ user_food_prefs: [] })).toEqual(["unknown", null, null]);
+    // By name: paper towels, peanut butter, Rice.
+    expect(await read({ user_food_prefs: [] })).toEqual([null, null, "unknown"]);
     // The peanut rule was read; the Avoid list failed part-way, so other typed text is unproven.
     mocks.profile.mockResolvedValue({ profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] },
       rev: 2, instances: [] });

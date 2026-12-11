@@ -367,7 +367,7 @@ export function meterWords(summary: PriceSummary,
   const complete = summary.estimatedCheckoutAmount !== null;
   const parts: string[] = [];
   if (budget === null) {
-    parts.push(summary.requiredLines === 0 ? "Nothing to buy"
+    parts.push(summary.requiredLines === 0 && summary.readComplete ? "Nothing to buy"
       : `${complete ? "Total" : "Known so far"} ${fmt(summary.knownSubtotal)} · ${counts}`);
   } else if (complete) {
     parts.push(summary.budgetMet
@@ -380,6 +380,8 @@ export function meterWords(summary: PriceSummary,
       : "list not fully read";
     parts.push(`Known so far ${fmt(summary.knownSubtotal)} of ${fmt(budget)} · ${rest}`);
   }
+  // A cut-off read never reads as the whole list: every partial state says so (D6).
+  if (!summary.readComplete && !parts[0].endsWith("list not fully read")) parts.push("list not fully read");
   parts.push(where);
   if (opts.shopMode) parts.push(`In cart ${fmt(summary.inCartAmount)}`);
   return parts.join(" · ");

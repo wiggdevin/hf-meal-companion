@@ -55,6 +55,21 @@ describe("the build flow reducer", () => {
     expect(skipped.draft).toMatchObject({ budgetAmount: null, currency: null });
   });
 
+  it("keeps a chosen currency when the budget is left blank", () => {
+    const state = run(initialBuildState(draft), { type: "budget", amount: null, currency: "CAD" });
+    expect(state.draft).toMatchObject({ budgetAmount: null, currency: "CAD" });
+    expect(state.step).toBe("budget");
+  });
+
+  it("plans the meals again when only the currency changes", () => {
+    let state = atMeals(withDeck(["A"]), [meal("d", "meal-1", "r1")]);
+    state = run(state, { type: "budget", amount: null, currency: "USD" });
+    expect(state.meals.status).toBe("idle");
+    expect(state.meals.previewId).toBeNull();
+    const again = run(state, { type: "budget", amount: null, currency: "USD" });
+    expect(again.draft.currency).toBe("USD");
+  });
+
   it("excludes No meals in one re-preview and walks only the replacements", () => {
     let state = atMeals(withDeck(["A"]), [meal("2026-10-20", "meal-1", "r1"), meal("2026-10-20", "meal-3", "r2")]);
     state = run(state, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });

@@ -211,7 +211,7 @@ function startPreview(state: BuildState, patch: Partial<BuildState["meals"]> = {
 export function buildReducer(state: BuildState, action: BuildAction): BuildState {
   switch (action.type) {
     case "budget":
-      return budgeted(state, action.amount, action.amount === null ? null : action.currency);
+      return budgeted(state, action.amount, action.currency);
     case "next": {
       if (state.step === "budget") return { ...state, step: "ingredients" };
       if (state.step === "ingredients") {

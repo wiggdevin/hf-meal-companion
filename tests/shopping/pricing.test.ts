@@ -252,6 +252,16 @@ describe("meterWords", () => {
     expect(meterWords(price(lines, [quote()], { budget: 20 })))
       .toBe("Known so far $6.00 of $20.00 · 1 not priced · any store");
   });
+  it("never reads a partly read list as the whole list", () => {
+    expect(meterWords(price([], [], { readComplete: false })))
+      .toBe("Known so far $0.00 · 0 of 0 priced · list not fully read · any store");
+    expect(meterWords(price([line()], [quote()], { budget: 5, readComplete: false })))
+      .toBe("Over budget by at least $1.00 · 1 of 1 priced · list not fully read · any store");
+    expect(meterWords(price([line()], [quote()], { readComplete: false })))
+      .toBe("Known so far $6.00 · 1 of 1 priced · list not fully read · any store");
+    expect(meterWords(price([line()], [quote()], { budget: 20, readComplete: false })))
+      .toBe("Known so far $6.00 of $20.00 · list not fully read · any store");
+  });
   it("names the store and the cart in Shop mode", () => {
     const s = price([line({ checked: true })], [quote()]);
     expect(meterWords(s, { shopMode: true, storeName: "Corner Market" }))

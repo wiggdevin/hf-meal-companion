@@ -48,7 +48,7 @@ export const pickKey = (name: string) => name.trim().toLocaleLowerCase().replace
 /** A line and a food match with or without a plural "s" ("Egg" is on the list as "Eggs"). */
 const matchKey = (name: string) => pickKey(name).replace(/(\w{2,}[^s])s$/, "$1");
 
-export function pickSources({ foods, starred, starredRows = [], taste, view, lines }: {
+export function pickSources({ foods, starred, starredRows = [], taste, view, lines, overrides }: {
   foods: Readonly<Record<string, Food>>;
   /** Whether a food carries a star (components/MyFoods.favorites.ts `isStarred`). */
   starred: (food: Food) => boolean;
@@ -57,6 +57,8 @@ export function pickSources({ foods, starred, starredRows = [], taste, view, lin
   taste: readonly PickTasteRow[];
   view: EligibleView | undefined;
   lines: readonly ShoppingLine[];
+  /** The account's own sections by item name (S2): Shopping surfaces only, never the Foods lists. */
+  overrides?: ReadonlyMap<string, Aisle>;
 }): { favorites: PickItem[]; often: PickItem[] } {
   const all = Object.values(foods);
   const avoided = all.filter((food) => food.status === "avoid");
@@ -75,7 +77,7 @@ export function pickSources({ foods, starred, starredRows = [], taste, view, lin
     seen.add(key);
     const listed = byName.get(matchKey(bought)) ?? [];
     return { key, name: bought, source, role,
-      aisle: aisleOf({ name, bundledId: bundledId ?? null, role }),
+      aisle: aisleOf({ name, bundledId: bundledId ?? null, role }, overrides),
       ruleMark: componentRuleMark({ name }, foods as Record<string, Food>, view),
       onList: listed.length > 0,
       removable: listed.find((line) => line.origin === "manual" && !line.checked) ?? null };

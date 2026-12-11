@@ -48,6 +48,7 @@ function memoryClient(tables: Record<string, Row[]>, inserts: Row[]): SupabaseCl
     let payload: Row = {};
     const orders: { column: string; ascending: boolean }[] = [];
     let limit = Infinity;
+    let window: [number, number] | null = null;
     const run = (): { data: Row[] | null; error: { code: string; message: string } | null } => {
       if (op === "insert") {
         if (payload.request_id && rows.some((row) => row.user_id === payload.user_id
@@ -73,7 +74,8 @@ function memoryClient(tables: Record<string, Row[]>, inserts: Row[]): SupabaseCl
         }
         return 0;
       });
-      return { data: sorted.slice(0, limit).map((row) => ({ ...row })), error: null };
+      const paged = window ? sorted.slice(window[0], window[1] + 1) : sorted;
+      return { data: paged.slice(0, limit).map((row) => ({ ...row })), error: null };
     };
     const query: Record<string, unknown> = {
       select: () => query,
@@ -87,6 +89,7 @@ function memoryClient(tables: Record<string, Row[]>, inserts: Row[]): SupabaseCl
         orders.push({ column, ascending: options?.ascending ?? true }); return query;
       },
       limit: (n: number) => { limit = n; return query; },
+      range: (from: number, to: number) => { window = [from, to]; return query; },
       maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
       single: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
       then: (resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) =>

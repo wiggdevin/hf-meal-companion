@@ -24,6 +24,7 @@ const OVERLAYS: Record<string, { count: number; why: string }> = {
   "components/HealthOrbit.module.css": { count: 1, why: "the orbit's detail overlay" },
   "components/ui/GlassSelect.module.css": { count: 1, why: "the select's open list, a modal overlay" },
   "components/coach/Transcript.tsx": { count: 1, why: "the coach transcript, a full-screen scroller" },
+  "components/shopping/ShopMode.tsx": { count: 1, why: "Shop mode, a full-screen dialog over a locked page" },
   "components/dock/ChatOverlay.module.css": { count: 1, why: "the chat overlay's transcript, over a locked page" },
   "components/Onboarding/ConversationalOnboarding.module.css": { count: 1,
     why: "onboarding v2's own full-screen shell (position: fixed, its own route) — DESIGN.md's one "

@@ -25,7 +25,9 @@ import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/ty
 import Notice from "@/components/ui/Notice";
 import { ruleMarkKey } from "@/lib/rule-mark";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
-import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
+import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency } from "@/lib/shopping/list-client";
+import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
+import { savedPickedStoreRefs } from "@/components/shopping/build/StepStores";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
 
@@ -161,6 +163,7 @@ export default function ShoppingRoot() {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const listFeedback = useActionFeedback();
+  const extras = useShoppingExtras(owner);
 
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++refreshSerial.current;
@@ -318,7 +321,7 @@ export default function ShoppingRoot() {
     assertCurrent(account);
     selectedId.current = saved.id; hasSelection.current = true;
     setPeriods((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
-    setSnapshot({ period: saved, lines: [] });
+    setSnapshot({ period: saved, lines: [], readComplete: true });
     return saved;
   }
   async function saveBlankList() {
@@ -335,7 +338,7 @@ export default function ShoppingRoot() {
       blankRequestId.current = null;
       selectedId.current = saved.id; hasSelection.current = true;
       setPeriods((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
-      setSnapshot({ period: saved, lines: [] });
+      setSnapshot({ period: saved, lines: [], readComplete: true });
       try { await refresh(account, saved.id); }
       catch {
         assertCurrent(account);
@@ -377,6 +380,18 @@ export default function ShoppingRoot() {
     setPeriods((current) => current.map((item) => item.id === id ? saved : item));
     setSnapshot((current) => current.period?.id === id ? { ...current, period: saved } : current);
     if (selectedId.current === id) setDraft((current) => current ? { ...current, title: saved.title ?? null } : current);
+  }
+  async function setCurrency(currency: string) {
+    const account = accountHandle();
+    const row = snapshot.period;
+    if (!row) throw new Error("Open a list first.");
+    const saved = await setShoppingPeriodCurrency(row.id, currency, row.revision, crypto.randomUUID())
+      .catch((cause) => recoverStaleEdit(account, cause));
+    assertCurrent(account);
+    setPeriods((current) => current.map((item) => item.id === saved.id ? saved : item));
+    setSnapshot((current) => current.period?.id === saved.id ? { ...current, period: saved } : current);
+    // The planner's draft carries the list's currency to preview and accept: keep it in step.
+    if (selectedId.current === saved.id) setDraft((current) => current ? { ...current, currency: saved.currency } : current);
   }
   /** Hides the list at once and sends the delete after the Undo toast closes (Undo sends nothing).
    *  The delete is kept on the device first, so a reload or a closed page inside the hold still sends it. */
@@ -420,6 +435,7 @@ export default function ShoppingRoot() {
         unmetPins: proof.unmetPins, windows: proof.windows, replenishment: proof.replenishment,
         unfilledSlots: proof.unfilledSlots, proposedAdditions: proof.proposedAdditions,
         compromise: proof.compromise, price: proof.price,
+        ...(proof.priceSummary ? { priceSummary: proof.priceSummary } : {}),
         accept: async () => {
           assertCurrent(account);
           const accepted = await acceptShopping(proof.previewId, requestId);
@@ -509,12 +525,19 @@ export default function ShoppingRoot() {
     {error && <Notice tone="error" title={error} action={{ label: "Retry", onClick: () => {
       void update().catch((cause) => setError(cause instanceof Error ? cause.message : "Shopping could not refresh."));
     } }} />}
+    {snapshot.period && snapshot.readComplete === false && <Notice tone="error"
+      title="Part of this list didn't load. Ticks still save." action={{ label: "Retry", onClick: () => {
+        void update().catch((cause) => setError(cause instanceof Error ? cause.message : "Shopping could not refresh."));
+      } }} />}
     {/* Outside the keyed view: opening the list it just saved must not unmount the build flow. */}
     <BuildListSlot key={owner.epoch} periodId={snapshot.period?.id ?? null} />
     <ShoppingView key={`${owner.epoch}:${viewKey}`} heading={false} buildSlot={null}
       period={snapshot.period} lines={snapshot.lines}
       pantry={pantry} purchaseWindows={snapshot.purchaseWindows ?? []}
       initialDraft={draft ?? initialDraft()} actions={actions}
+      extras={{ prices: extras.prices, overrides: extras.overrides, readComplete: snapshot.readComplete === true,
+        moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency,
+        stores: savedPickedStoreRefs(owner.userId) }}
       storeNotes={storeNotes} onStoreNotesChange={(value) => {
         setStoreNotes(value); rememberStores(owner.userId, value);
       }}

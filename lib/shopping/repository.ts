@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { readAllPages, type PageOf } from "./period-read";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
 
 type Db = Record<string, unknown>;
@@ -114,28 +115,36 @@ export async function createPeriod(client: SupabaseClient, userId: string,
 
 export async function getPeriod(client: SupabaseClient, userId: string, id: string):
   Promise<{ period: ShoppingPeriod; lines: ShoppingLine[];
-    purchaseWindows: ShoppingPurchaseWindow[] }> {
+    purchaseWindows: ShoppingPurchaseWindow[]; readComplete: boolean }> {
   const root = await client.from("shopping_periods").select("*")
     .eq("id", id).eq("user_id", userId).is("deleted_at", null).maybeSingle();
   if (root.error) issue(root.error);
   if (!root.data) absent();
+  // Both reads page past the API row cap by id (keyset, `period-read.ts`), and are put in display
+  // order here. A failed or cut-off page keeps the rows read so far and sets `readComplete: false`;
+  // callers that act on the whole list (preview, accept) refuse a partial one, the list GET passes
+  // the flag on to a phone that asked for partial reads and answers 503 to any other.
+  const keyset = (table: string) => (after: string | null, limit: number) => {
+    let query = client.from(table).select("*", { count: "exact" })
+      .eq("user_id", userId).eq("period_id", id).is("deleted_at", null);
+    if (after !== null) query = query.gt("id", after);
+    return query.order("id").limit(limit) as unknown as PromiseLike<PageOf<Db>>;
+  };
   const [rows, dated] = await Promise.all([
-    client.from("shopping_lines").select("*")
-      .eq("user_id", userId).eq("period_id", id).is("deleted_at", null).order("name"),
-    client.from("shopping_purchase_windows").select("*")
-      .eq("user_id", userId).eq("period_id", id).is("deleted_at", null)
-      .order("window_start_date"),
+    readAllPages<Db>(keyset("shopping_lines")), readAllPages<Db>(keyset("shopping_purchase_windows")),
   ]);
-  if (rows.error || dated.error) issue(rows.error ?? dated.error);
-  const lines = (rows.data ?? []).map((row) => line(row as Db));
+  // The old single read's order: by name, then (new) by id so equal names stay put.
+  rows.rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
+  const lines = rows.rows.map((row) => line(row));
   const nameById = new Map(lines.filter((item) => item.origin === "plan")
     .map((item) => [item.id, item.name]));
-  const purchaseWindows = (dated.data ?? []).map((row) => purchaseWindow(row as Db))
+  const purchaseWindows = dated.rows.map((row) => purchaseWindow(row))
     .filter((item) => nameById.has(item.lineId))
     .sort((a, b) => a.windowStartDate.localeCompare(b.windowStartDate)
       || (nameById.get(a.lineId) ?? "").localeCompare(nameById.get(b.lineId) ?? "")
       || a.lineId.localeCompare(b.lineId));
-  return { period: period(root.data as Db), lines, purchaseWindows };
+  return { period: period(root.data as Db), lines, purchaseWindows,
+    readComplete: rows.complete && dated.complete };
 }
 
 export type PurchaseWindowPatch = Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>;

@@ -32,7 +32,7 @@ vi.mock("leaflet", () => ({ default: leaflet.api }));
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
 
 import StoreMap, { ATTRIBUTION, TILE_URL, TWO_FINGER_HINT } from "./StoreMap";
-import StepStores, { type PlacesPort } from "./build/StepStores";
+import StepStores, { savedPickedStoreRefs, type PlacesPort } from "./build/StepStores";
 
 const store = (index: number): PlaceStore =>
   ({ id: `s${index}`, name: `Store ${index}`, lat: 37.76 + index / 1000, lon: -122.42, distanceM: 300 * index });
@@ -156,7 +156,8 @@ describe("the stores step", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yes, show stores" })); });
     fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
     expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
-    expect(JSON.parse(window.localStorage.getItem("shopping-picked-stores:u3") ?? "[]")).toEqual(["Store 1"]);
+    expect(JSON.parse(window.localStorage.getItem("shopping-picked-stores:u3") ?? "[]"))
+      .toEqual([{ id: "s1", name: "Store 1" }]);
   });
   it("drops a stores answer that lands after the step closed", async () => {
     window.localStorage.setItem("shopping-picked-stores:u4", JSON.stringify(["Store 1"]));
@@ -183,5 +184,13 @@ describe("the stores step", () => {
     view.unmount();
     await act(async () => { answer({ status: "ok", place: { lat: 40.75, lon: -73.99, label: "Chelsea" } }); });
     expect(window.localStorage.getItem("shopping-build-area:u5")).toBeNull();
+  });
+});
+
+describe("savedPickedStoreRefs", () => {
+  it("reads a name saved before store ids as a store with no id", () => {
+    window.localStorage.setItem("shopping-picked-stores:u9",
+      JSON.stringify(["Old Store", { id: "s2", name: "New Store" }, 7, { id: 3 }]));
+    expect(savedPickedStoreRefs("u9")).toEqual([{ id: null, name: "Old Store" }, { id: "s2", name: "New Store" }]);
   });
 });

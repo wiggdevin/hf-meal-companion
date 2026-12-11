@@ -24,6 +24,11 @@ export async function GET(req: Request, context: Context): Promise<Response> {
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`shopping-period-item:${userId}`, 60, 60);
     const body = await getPeriod(client, userId, await periodId(context));
+    // A phone without `partial=1` predates `readComplete` and would show a cut-off list as the whole
+    // list: it gets the 503 every failed read gave before Phase 20 1a.
+    if (!body.readComplete && new URL(req.url).searchParams.get("partial") !== "1") {
+      throw new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
+    }
     const lines = await markShoppingItems(client, userId, body.lines);
     return Response.json({ ...body, lines }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return jsonError(error); }

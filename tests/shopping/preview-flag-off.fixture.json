@@ -1,0 +1,1241 @@
+{
+ "newList": {
+  "previewId": "preview-1",
+  "period": {
+   "startDate": "2026-10-01",
+   "endDate": "2026-10-02",
+   "timezone": "UTC",
+   "people": 1,
+   "mealCoverage": [
+    "breakfast",
+    "lunch"
+   ],
+   "mode": "balanced",
+   "effort": "standard",
+   "maxActiveMinutes": null,
+   "variety": "balanced",
+   "budgetAmount": 40,
+   "currency": "USD",
+   "locale": "US-CO",
+   "lockMode": "none",
+   "id": "11111111-1111-4111-8111-111111111111",
+   "userId": "user-1",
+   "planRevision": 0,
+   "revision": 0
+  },
+  "choices": [
+   {
+    "localDate": "2026-10-01",
+    "slotId": "meal-1",
+    "recipeId": "oats",
+    "recipeRevisionId": "oats-v1",
+    "recipeName": "Overnight oats",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "oats",
+      "foodRefId": "oats",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-1:oats-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-01",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-01",
+    "slotId": "meal-2",
+    "recipeId": "bowl",
+    "recipeRevisionId": "bowl-v1",
+    "recipeName": "Steak bowl",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "beef",
+      "foodRefId": "beef",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-2:bowl-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-01",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-02",
+    "slotId": "meal-1",
+    "recipeId": "oats",
+    "recipeRevisionId": "oats-v1",
+    "recipeName": "Overnight oats",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "oats",
+      "foodRefId": "oats",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-1:oats-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-02",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-02",
+    "slotId": "meal-2",
+    "recipeId": "bowl",
+    "recipeRevisionId": "bowl-v1",
+    "recipeName": "Steak bowl",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "beef",
+      "foodRefId": "beef",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-2:bowl-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-02",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   }
+  ],
+  "lines": [
+   {
+    "id": "preview:11111111-1111-4111-8111-111111111111:[\"beef\",null,1,\"raw\",\"raw\"]",
+    "periodId": "11111111-1111-4111-8111-111111111111",
+    "origin": "plan",
+    "name": "beef",
+    "identity": {
+     "foodRefId": "beef",
+     "foodDbId": null,
+     "catalogFoodRevisionId": 1,
+     "purchaseState": "raw",
+     "variantKey": "raw"
+    },
+    "category": "core",
+    "needGrams": 200,
+    "confirmedStockGrams": 0,
+    "buyGrams": null,
+    "packageGrams": null,
+    "purchaseConversionStatus": "known",
+    "sources": [
+     {
+      "localDate": "2026-10-01",
+      "slotId": "meal-2",
+      "recipeId": "bowl",
+      "recipeRevisionId": "bowl-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-2:bowl-v1",
+      "requiredGrams": 100
+     },
+     {
+      "localDate": "2026-10-02",
+      "slotId": "meal-2",
+      "recipeId": "bowl",
+      "recipeRevisionId": "bowl-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-2:bowl-v1",
+      "requiredGrams": 100
+     }
+    ],
+    "pinned": false,
+    "checked": false,
+    "note": null,
+    "revision": 0
+   },
+   {
+    "id": "preview:11111111-1111-4111-8111-111111111111:[\"oats\",null,1,\"raw\",\"raw\"]",
+    "periodId": "11111111-1111-4111-8111-111111111111",
+    "origin": "plan",
+    "name": "oats",
+    "identity": {
+     "foodRefId": "oats",
+     "foodDbId": null,
+     "catalogFoodRevisionId": 1,
+     "purchaseState": "raw",
+     "variantKey": "raw"
+    },
+    "category": "core",
+    "needGrams": 200,
+    "confirmedStockGrams": 0,
+    "buyGrams": null,
+    "packageGrams": null,
+    "purchaseConversionStatus": "known",
+    "sources": [
+     {
+      "localDate": "2026-10-01",
+      "slotId": "meal-1",
+      "recipeId": "oats",
+      "recipeRevisionId": "oats-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-1:oats-v1",
+      "requiredGrams": 100
+     },
+     {
+      "localDate": "2026-10-02",
+      "slotId": "meal-1",
+      "recipeId": "oats",
+      "recipeRevisionId": "oats-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-1:oats-v1",
+      "requiredGrams": 100
+     }
+    ],
+    "pinned": false,
+    "checked": false,
+    "note": null,
+    "revision": 0
+   }
+  ],
+  "informationalIssues": [
+   "Price or purchase quantity for beef is not reliable.",
+   "Price or purchase quantity for oats is not reliable.",
+   "Price coverage is incomplete; the budget cannot be confirmed."
+  ],
+  "blockingIssues": [],
+  "authority": {
+   "targetRevisionId": "target-1",
+   "targetRevision": 3,
+   "rulesFingerprint": "rules-1",
+   "stateRevision": 1,
+   "periodRevision": null,
+   "pantryFingerprint": "[]",
+   "listFingerprint": "[]"
+  },
+  "windows": [
+   {
+    "startDate": "2026-10-01",
+    "endDate": "2026-10-02",
+    "kind": "remainder"
+   }
+  ],
+  "replenishment": [
+   {
+    "window": {
+     "startDate": "2026-10-01",
+     "endDate": "2026-10-02",
+     "kind": "remainder"
+    },
+    "lines": [
+     {
+      "lineId": "preview:11111111-1111-4111-8111-111111111111:[\"beef\",null,1,\"raw\",\"raw\"]",
+      "needGrams": 200,
+      "confirmedStockGrams": 0,
+      "buyGrams": null,
+      "checked": false,
+      "note": null,
+      "revision": 0
+     },
+     {
+      "lineId": "preview:11111111-1111-4111-8111-111111111111:[\"oats\",null,1,\"raw\",\"raw\"]",
+      "needGrams": 200,
+      "confirmedStockGrams": 0,
+      "buyGrams": null,
+      "checked": false,
+      "note": null,
+      "revision": 0
+     }
+    ]
+   }
+  ],
+  "unmetPins": [],
+  "unfilledSlots": [],
+  "proposedAdditions": [
+   "beef",
+   "oats"
+  ],
+  "compromise": [
+   "Price coverage is incomplete; the budget cannot be confirmed."
+  ],
+  "price": {
+   "estimatedCheckoutAmount": null,
+   "currency": "USD",
+   "pricedLines": 0,
+   "requiredLines": 2,
+   "budgetMet": null,
+   "unknownReasons": [
+    "Price or purchase quantity for beef is not reliable.",
+    "Price or purchase quantity for oats is not reliable."
+   ]
+  }
+ },
+ "savedList": {
+  "previewId": "preview-1",
+  "period": {
+   "id": "11111111-1111-4111-8111-111111111111",
+   "userId": "user-1",
+   "startDate": "2026-10-01",
+   "endDate": "2026-10-02",
+   "timezone": "UTC",
+   "people": 1,
+   "mealCoverage": [
+    "breakfast",
+    "lunch"
+   ],
+   "mode": "balanced",
+   "effort": "standard",
+   "maxActiveMinutes": null,
+   "variety": "balanced",
+   "budgetAmount": 40,
+   "currency": "USD",
+   "locale": "US-CO",
+   "lockMode": "none",
+   "title": null,
+   "planRevision": 0,
+   "revision": 4
+  },
+  "choices": [
+   {
+    "localDate": "2026-10-01",
+    "slotId": "meal-1",
+    "recipeId": "oats",
+    "recipeRevisionId": "oats-v1",
+    "recipeName": "Overnight oats",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "oats",
+      "foodRefId": "oats",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-1:oats-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-01",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-01",
+    "slotId": "meal-2",
+    "recipeId": "bowl",
+    "recipeRevisionId": "bowl-v1",
+    "recipeName": "Steak bowl",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "beef",
+      "foodRefId": "beef",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-2:bowl-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-01",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-02",
+    "slotId": "meal-1",
+    "recipeId": "oats",
+    "recipeRevisionId": "oats-v1",
+    "recipeName": "Overnight oats",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "oats",
+      "foodRefId": "oats",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for oats is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-1:oats-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-02",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   },
+   {
+    "localDate": "2026-10-02",
+    "slotId": "meal-2",
+    "recipeId": "bowl",
+    "recipeRevisionId": "bowl-v1",
+    "recipeName": "Steak bowl",
+    "servingFraction": 2,
+    "ingredientSnapshot": [
+     {
+      "seq": 1,
+      "name": "beef",
+      "foodRefId": "beef",
+      "foodDbId": null,
+      "foodRevisionId": 1,
+      "quantity": 100,
+      "unit": "g",
+      "grams": 100,
+      "purchaseGrams": 100,
+      "state": "raw",
+      "nutritionEvidence": {
+       "kcal": {
+        "value": 100,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "protein": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "carbs": {
+        "value": 10,
+        "status": "known",
+        "sourceRevisionId": 1
+       },
+       "fat": {
+        "value": 2,
+        "status": "known",
+        "sourceRevisionId": 1
+       }
+      }
+     }
+    ],
+    "nutritionSnapshot": {
+     "kcal": {
+      "value": 100,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "protein": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "carbs": {
+      "value": 10,
+      "status": "estimated",
+      "sourceRevisionId": null
+     },
+     "fat": {
+      "value": 2,
+      "status": "estimated",
+      "sourceRevisionId": null
+     }
+    },
+    "exactFitAvailable": false,
+    "approximateFitAvailable": true,
+    "evidenceIssues": [
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     },
+     {
+      "code": "retention_unknown",
+      "message": "Retained amount for beef is unknown.",
+      "ingredientSeq": 1
+     }
+    ],
+    "expectedPlanRevision": 0,
+    "expectedSelectionId": null,
+    "slotBaseline": {
+     "dayRevision": 0,
+     "swap": null,
+     "override": null,
+     "eaten": null
+    },
+    "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-2:bowl-v1",
+    "servingsConsumed": 2,
+    "preparedOn": "2026-10-02",
+    "reuseLimitDays": 3,
+    "storageGuidance": "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions.",
+    "id": "",
+    "planRevision": 0,
+    "proteinGapGrams": 0
+   }
+  ],
+  "lines": [
+   {
+    "id": "preview:11111111-1111-4111-8111-111111111111:[\"beef\",null,1,\"raw\",\"raw\"]",
+    "periodId": "11111111-1111-4111-8111-111111111111",
+    "origin": "plan",
+    "name": "beef",
+    "identity": {
+     "foodRefId": "beef",
+     "foodDbId": null,
+     "catalogFoodRevisionId": 1,
+     "purchaseState": "raw",
+     "variantKey": "raw"
+    },
+    "category": "core",
+    "needGrams": 200,
+    "confirmedStockGrams": 0,
+    "buyGrams": null,
+    "packageGrams": null,
+    "purchaseConversionStatus": "known",
+    "sources": [
+     {
+      "localDate": "2026-10-01",
+      "slotId": "meal-2",
+      "recipeId": "bowl",
+      "recipeRevisionId": "bowl-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-2:bowl-v1",
+      "requiredGrams": 100
+     },
+     {
+      "localDate": "2026-10-02",
+      "slotId": "meal-2",
+      "recipeId": "bowl",
+      "recipeRevisionId": "bowl-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-2:bowl-v1",
+      "requiredGrams": 100
+     }
+    ],
+    "pinned": false,
+    "checked": false,
+    "note": null,
+    "revision": 0
+   },
+   {
+    "id": "preview:11111111-1111-4111-8111-111111111111:[\"oats\",null,1,\"raw\",\"raw\"]",
+    "periodId": "11111111-1111-4111-8111-111111111111",
+    "origin": "plan",
+    "name": "oats",
+    "identity": {
+     "foodRefId": "oats",
+     "foodDbId": null,
+     "catalogFoodRevisionId": 1,
+     "purchaseState": "raw",
+     "variantKey": "raw"
+    },
+    "category": "core",
+    "needGrams": 200,
+    "confirmedStockGrams": 0,
+    "buyGrams": null,
+    "packageGrams": null,
+    "purchaseConversionStatus": "known",
+    "sources": [
+     {
+      "localDate": "2026-10-01",
+      "slotId": "meal-1",
+      "recipeId": "oats",
+      "recipeRevisionId": "oats-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-01:meal-1:oats-v1",
+      "requiredGrams": 100
+     },
+     {
+      "localDate": "2026-10-02",
+      "slotId": "meal-1",
+      "recipeId": "oats",
+      "recipeRevisionId": "oats-v1",
+      "ingredientSeq": 1,
+      "batchId": "11111111-1111-4111-8111-111111111111:2026-10-02:meal-1:oats-v1",
+      "requiredGrams": 100
+     }
+    ],
+    "pinned": false,
+    "checked": false,
+    "note": null,
+    "revision": 0
+   },
+   {
+    "id": "man-1",
+    "periodId": "11111111-1111-4111-8111-111111111111",
+    "origin": "manual",
+    "name": "Birthday candles",
+    "identity": null,
+    "category": "manual",
+    "needGrams": null,
+    "confirmedStockGrams": null,
+    "buyGrams": null,
+    "packageGrams": null,
+    "purchaseConversionStatus": "unknown",
+    "sources": [],
+    "pinned": false,
+    "checked": false,
+    "note": "kids",
+    "revision": 2
+   }
+  ],
+  "informationalIssues": [
+   "Price or purchase quantity for beef is not reliable.",
+   "Price or purchase quantity for oats is not reliable.",
+   "Price coverage is incomplete; the budget cannot be confirmed."
+  ],
+  "blockingIssues": [],
+  "authority": {
+   "targetRevisionId": "target-1",
+   "targetRevision": 3,
+   "rulesFingerprint": "rules-1",
+   "stateRevision": 1,
+   "periodRevision": 4,
+   "pantryFingerprint": "[]",
+   "listFingerprint": "[[\"man-1\",2]]"
+  },
+  "windows": [
+   {
+    "startDate": "2026-10-01",
+    "endDate": "2026-10-02",
+    "kind": "remainder"
+   }
+  ],
+  "replenishment": [
+   {
+    "window": {
+     "startDate": "2026-10-01",
+     "endDate": "2026-10-02",
+     "kind": "remainder"
+    },
+    "lines": [
+     {
+      "lineId": "preview:11111111-1111-4111-8111-111111111111:[\"beef\",null,1,\"raw\",\"raw\"]",
+      "needGrams": 200,
+      "confirmedStockGrams": 0,
+      "buyGrams": null,
+      "checked": false,
+      "note": null,
+      "revision": 0
+     },
+     {
+      "lineId": "preview:11111111-1111-4111-8111-111111111111:[\"oats\",null,1,\"raw\",\"raw\"]",
+      "needGrams": 200,
+      "confirmedStockGrams": 0,
+      "buyGrams": null,
+      "checked": false,
+      "note": null,
+      "revision": 0
+     }
+    ]
+   }
+  ],
+  "unmetPins": [],
+  "unfilledSlots": [],
+  "proposedAdditions": [
+   "beef",
+   "oats"
+  ],
+  "compromise": [
+   "Price coverage is incomplete; the budget cannot be confirmed."
+  ],
+  "price": {
+   "estimatedCheckoutAmount": null,
+   "currency": "USD",
+   "pricedLines": 0,
+   "requiredLines": 2,
+   "budgetMet": null,
+   "unknownReasons": [
+    "Price or purchase quantity for beef is not reliable.",
+    "Price or purchase quantity for oats is not reliable."
+   ]
+  }
+ }
+}

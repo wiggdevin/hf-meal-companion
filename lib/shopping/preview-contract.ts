@@ -3,6 +3,7 @@ import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types
 import type { AdaptedLine, AdaptationIssue } from "@/lib/recipes/adapt";
 import type { Macros } from "@/lib/types";
 import type { PlanPreview } from "./planner";
+import type { PriceSummary } from "./pricing";
 import type { ShoppingLine, ShoppingPeriod } from "./types";
 // Keep this route boundary independent of the CRUD schema module: its periodPatch
 // composition is loaded by A's routes and may change without altering preview proof.
@@ -97,4 +98,16 @@ export type ShoppingPreviewResult = Pick<PlanPreview, "windows" | "replenishment
   previewId: string; period: ShoppingPeriod; choices: AcceptedRecipeSelection[];
   lines: ShoppingLine[]; informationalIssues: string[]; blockingIssues: string[];
   authority: ShoppingAuthority; price: PlanPreview["shopping"]["price"];
+  /**
+   * Price book on only (spec D6, D10): the whole list's store-neutral price summary. It replaces the
+   * planner's two budget notes and the per-line price reasons in `price.unknownReasons`. Optional so
+   * an older phone ignores it; with the price book off it is absent and the answer is unchanged.
+   */
+  priceSummary?: PriceSummary;
+};
+/** POST /api/shopping/accept: the accepted list. `priceSummary` follows the preview's rule. */
+export type ShoppingAcceptResult = {
+  period: ShoppingPeriod | null; lines: ShoppingLine[];
+  purchaseWindows: import("./types").ShoppingPurchaseWindow[];
+  selections: AcceptedRecipeSelection[]; priceSummary?: PriceSummary;
 };

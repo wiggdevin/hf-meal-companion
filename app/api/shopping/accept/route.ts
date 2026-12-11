@@ -3,6 +3,7 @@ import { requireRecipeUser } from "@/lib/server/recipe-access";
 import { jsonError, readJson } from "@/lib/server/http";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { acceptedPriceSummary } from "@/lib/server/accept-price";
 import { acceptPreview, noStore } from "@/lib/server/recipe-plan";
 import { shoppingAcceptBody } from "@/lib/shopping/preview-contract";
 export const runtime = "nodejs";
@@ -18,6 +19,9 @@ export async function POST(req: Request): Promise<Response> {
     if (preview.data?.kind !== "shopping") throw new HttpError(404, "not_found", "Shopping preview not found.");
     const accepted = await acceptPreview(client, userId, body.previewId, body.requestId, true);
     const lines = await markShoppingItems(client, userId, accepted.lines);
-    return Response.json({ ...accepted, lines }, { headers: noStore });
+    // A price-book failure after the accept landed must not fail it: the summary is optional.
+    const priceSummary = await acceptedPriceSummary(client, userId, accepted);
+    return Response.json({ ...accepted, lines, ...(priceSummary ? { priceSummary } : {}) },
+      { headers: noStore });
   } catch (error) { return jsonError(error); }
 }
