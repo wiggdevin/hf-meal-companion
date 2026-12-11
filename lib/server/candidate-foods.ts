@@ -95,7 +95,7 @@ async function readAvoidNames(client: SupabaseClient, userId: string): Promise<s
  * revision. A ref that maps to neither (another account's food, no active revision) reads as
  * name null, and admitRefs keeps it out.
  */
-async function readRefFacts(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<RefFacts[]> {
+export async function readRefFacts(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<RefFacts[]> {
   const refs = await fetchAllChunked<string, RefRow>(refIds, (ids, from, to) => client.from("food_refs")
     .select("id,kind,catalog_food_id,user_food_id,user_foods(id,user_id,name,per_100g)").in("id", ids)
     .order("id").range(from, to));

@@ -97,6 +97,7 @@ import { COUNT_LOG_FAILURE } from "@/lib/today/count-log-once";
 import { countLogged as countLoggedOnce } from "@/components/today/count-logged";
 import { addedMealTime, clearMeal, nextMealSlot, removeMeal, restoreAddedMeal } from "@/lib/today/meal-actions";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { TodayCookButton } from "@/components/cook/CookButtons";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
 // ------------------------------------------------------------- date glue
@@ -1195,6 +1196,8 @@ export default function Today() {
                   planMiss={note.planMiss}
                   favorite={mealFavorites.favoriteFor(slot, viewedDate)}
                 />
+                <TodayCookButton rows={recipeAccess.enabled && accepted?.date === viewedDate ? accepted.rows : null}
+                  date={viewedDate} slotId={slot.slot} mealId={slot.meal?.id} />
               </SlotCardEnter>
             );
           })}

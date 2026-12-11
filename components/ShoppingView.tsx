@@ -7,6 +7,7 @@ import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
 import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
 import ValueTable from "@/components/shopping/ValueTable";
 import CookFromHave from "@/components/shopping/CookFromHave";
+import BatchPrep from "@/components/shopping/BatchPrep";
 import ShoppingControls from "@/components/ShoppingControls";
 import BuildListSlot from "@/components/shopping/BuildListSlot";
 import PickList from "@/components/shopping/PickList";
@@ -266,6 +267,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       {error && <Notice tone="error" title={error} />}
     </div>
     <CookFromHave lines={lines} pantry={pantry} today={today} active={tab === "plan"}
+      onAddMissing={actions.addItems} search={recipeSearch} />
+    <BatchPrep lines={lines} pantry={pantry} today={today} active={tab === "plan"}
       onAddMissing={actions.addItems} search={recipeSearch} />
     </div>
     <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
