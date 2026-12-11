@@ -7,7 +7,6 @@ import type {
   CatalogRecipe, RecipeCandidate, RecipeEligibility, RecipeSearch,
 } from "@/lib/recipe-catalog/types";
 import { findRecipeCandidates } from "@/lib/recipes/candidates";
-import type { TasteValues } from "@/lib/meals/preference";
 import {
   recipeEligibility, withRecipeEligibility, type RecipeEligibilityInput,
 } from "@/lib/recipes/eligibility";
@@ -60,8 +59,6 @@ export type AccountRecipeCandidates = {
   noResultReasons: string[];
   /** False when no recipe carries every query word: the list is the closest recipes. */
   exactMatch: boolean;
-  /** Phase 20 1b D9: the taste values this ranking used, for the planner; absent when none. Server only. */
-  taste?: TasteValues;
   /** Hash of account rules, active flags, Avoids and ingredient evidence at read time. */
   rulesFingerprint: string;
   /** The normalized diet flags every candidate was judged under (same as the selection GET's). */
@@ -208,29 +205,19 @@ async function accountContext(client: SupabaseClient, userId: string,
     favoriteFoodRefIds: (foodStars.data ?? []).map((row) => row.food_ref_id) };
 }
 
-/**
- * Phase 20 1b D9: the account's taste values (`accountTasteValues`, lib/server/meal-snapshot-v3.ts),
- * passed in by the caller so this module, and the detail route that imports it, stays off that
- * module's import graph. Must never reject: a failed read is `undefined` and ranks as before.
- */
-export type TasteRead = () => Promise<TasteValues | undefined>;
-
 /** The shared Coach/day-planner/search boundary; no Eats-derived ranking is used. */
 export async function loadRecipeCandidates(client: SupabaseClient, userId: string,
-  search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead): Promise<AccountRecipeCandidates> {
+  search: RecipeSearch, asOf: Date = new Date()): Promise<AccountRecipeCandidates> {
   const recipes = await searchCatalog(client, search);
-  const [account, taste] = await Promise.all([accountContext(client, userId, recipes, asOf),
-    readTaste?.()]);
+  const account = await accountContext(client, userId, recipes, asOf);
   const found = findRecipeCandidates(recipes, search, account.forRecipe, {
     favoriteRecipeIds: account.favoriteRecipeIds,
     favoriteFoodRefIds: account.favoriteFoodRefIds,
     usualFoodRefIds: [],
-    ...(taste ? { taste } : {}),
   });
   return { candidates: found.candidates.map(account.withCatalogNames),
     noResultReasons: found.noResultReasons, exactMatch: found.exactMatch,
-    rulesFingerprint: account.rulesFingerprint, preferenceFlags: account.preferenceFlags,
-    ...(taste ? { taste } : {}) };
+    rulesFingerprint: account.rulesFingerprint, preferenceFlags: account.preferenceFlags };
 }
 
 /** Detail is viewable with its blocked/unknown explanation, never labeled eligible by default. */
@@ -274,9 +261,8 @@ function uncheckedRecipe(recipe: CatalogRecipe, mark: RuleMark): MarkedRecipe {
 }
 
 export async function loadMarkedRecipeCandidates(client: SupabaseClient, userId: string,
-  search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead): Promise<MarkedRecipeCandidates> {
+  search: RecipeSearch, asOf: Date = new Date()): Promise<MarkedRecipeCandidates> {
   const recipes = await searchCatalog(client, search);
-  const tasteRead = readTaste?.();
   let account: Awaited<ReturnType<typeof accountContext>>;
   try {
     account = await accountContext(client, userId, recipes, asOf);
@@ -288,12 +274,10 @@ export async function loadMarkedRecipeCandidates(client: SupabaseClient, userId:
       noResultReasons: [mark.reason, ...found.noResultReasons], exactMatch: found.exactMatch,
       rulesFingerprint: null };
   }
-  const taste = await tasteRead;
   const found = findRecipeCandidates(recipes, search, account.forRecipe, {
     favoriteRecipeIds: account.favoriteRecipeIds,
     favoriteFoodRefIds: account.favoriteFoodRefIds,
     usualFoodRefIds: [],
-    ...(taste ? { taste } : {}),
   });
   return { candidates: found.candidates.map((recipe) => withRuleMark(account.withCatalogNames(recipe))),
     noResultReasons: found.noResultReasons, exactMatch: found.exactMatch,

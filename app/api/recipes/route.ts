@@ -5,7 +5,6 @@ import { jsonError } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
 import { loadMarkedRecipeCandidates } from "@/lib/server/recipe-candidates";
-import { accountTasteValues } from "@/lib/server/meal-snapshot-v3";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
 import { withRecipeCosts } from "@/lib/server/recipe-cost";
 
@@ -47,7 +46,7 @@ export async function GET(req: Request): Promise<Response> {
       { query: inferred.search.query, cuisine: parsed.data.cuisine ?? inferred.search.cuisine,
         maxMinutes, effort, ...(inferred.search.occasion ? { occasion: inferred.search.occasion } : {}),
         ...(parsed.data.minProtein !== undefined ? { minProtein: parsed.data.minProtein } : {}),
-        limit: parsed.data.limit }, new Date(), () => accountTasteValues(client, userId));
+        limit: parsed.data.limit });
     // Each candidate carries the selection GET's verdict under the current rules (`ruleMark`;
     // unknown when the rules could not be read), and `ruleFlags` names the normalized diet flags
     // it was judged under (absent when unread).
