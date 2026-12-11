@@ -114,6 +114,8 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   const [error, setError] = useState<string | null>(null);
   const walk = useWalkOrder(stores, editStore);
   const store: ShopStore | null = walk.store ? { id: walk.store.placeId, name: walk.store.name } : null;
+  // An answer carries the store it was asked for; it lands only if that store is still the trip's.
+  const adoptFor = (placeId: string) => (order: Aisle[] | null) => walk.adopt(placeId, order);
   const leave = () => { walk.finish(); onExit(); };
   const pricing = prices.status === "ready" && !!recordQuote && period !== null;
 
@@ -276,8 +278,8 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
         options={[{ value: NO_STORE, label: "No store" },
           ...stores.map((item) => ({ value: item.placeId, label: item.name }))]} />}
       {walk.store && editStore && walk.offer && <OrderSuggestion key={walk.offer.suggestedAt} store={walk.store}
-        offer={walk.offer} editStore={editStore} onUsed={walk.adopt} />}
-      {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={walk.adopt} />}
+        offer={walk.offer} editStore={editStore} onUsed={adoptFor(walk.store.placeId)} />}
+      {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={adoptFor(walk.store.placeId)} />}
       {meter && <p role="status" className="m-0 text-caption font-medium">{meter}</p>}
       {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you shop.</p>}
       {error && <Notice tone="error" title={error} />}

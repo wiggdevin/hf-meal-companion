@@ -112,6 +112,57 @@ describe("the walk order in use", () => {
   });
 });
 
+describe("a store chosen again, removed, or answered late", () => {
+  it("choosing the store already chosen keeps the trip: the order in use and the ticks noted", async () => {
+    const a = store("a", "Alder Market", { aisleOrder: ["frozen", "grains"] });
+    const editStore = vi.fn(async () => a);
+    const { rerender } = render(<Harness stores={[a]} editStore={editStore} />);
+    choose("Alder Market");
+    fireEvent.click(row("Peas"));
+    fireEvent.click(row("Milk"));
+    // The saved order changed elsewhere; picking the same store again must not re-read it mid-trip.
+    rerender(<Harness stores={[{ ...a, aisleOrder: ["drinks"], rev: 2 }]} editStore={editStore} />);
+    choose("Alder Market");
+    expect(names()[0]).toBe("Frozen");
+    fireEvent.click(row("Apples"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Exit" })); });
+    expect(editStore).toHaveBeenCalledWith({ op: "suggest", placeId: "a", order: ["frozen", "dairy_eggs", "produce"] });
+  });
+
+  it("falls back to no store, and today's order, when the chosen store is removed", () => {
+    const a = store("a", "Alder Market", { aisleOrder: ["frozen", "grains"] });
+    const today = names.bind(null);
+    const { rerender } = render(<Harness stores={[a]} />);
+    const before = today();
+    choose("Alder Market");
+    expect(names()[0]).toBe("Frozen");
+    rerender(<Harness stores={[]} />);
+    expect(names()).toEqual(before);
+    // The same store saved again is not chosen again, and its old order does not come back unasked.
+    rerender(<Harness stores={[a]} />);
+    expect(screen.getByRole("combobox", { name: "Store you're shopping at" }).textContent).toContain("No store");
+    expect(names()).toEqual(before);
+  });
+
+  it("ignores a saved order or Use answered after another store was chosen", async () => {
+    const a = store("a", "Alder Market", { rev: 1, suggestedOrder: ["frozen", "dairy_eggs", "produce"],
+      suggestedAt: "2026-12-09T10:00:00.000Z" });
+    const b = store("b", "Birch Grocer");
+    let answer: (saved: SavedStore) => void = () => undefined;
+    const editStore = vi.fn(() => new Promise<SavedStore>((resolve) => { answer = resolve; }));
+    render(<Harness stores={[a, b]} editStore={editStore} />);
+    choose("Alder Market");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Use" })); });
+    choose("Birch Grocer");
+    const birch = names();
+    await act(async () => { answer({ ...a, aisleOrder: ["frozen", "dairy_eggs", "produce"], rev: 2 }); });
+    // Birch's trip keeps its own (default) order; Alder's answer was made for Alder.
+    expect(names()).toEqual(birch);
+    choose("Alder Market");
+    expect(names().slice(0, 3)).not.toEqual(["Frozen", "Dairy and eggs", "Produce"]);
+  });
+});
+
 describe("noting the walk and suggesting it", () => {
   it("sends the first-tick order of three or more sections on exit, once per section", async () => {
     const editStore = vi.fn(async () => store("a", "Alder Market"));
