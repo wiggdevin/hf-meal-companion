@@ -5,6 +5,7 @@ import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
 import ValueTable from "@/components/shopping/ValueTable";
+import CookFromHave from "@/components/shopping/CookFromHave";
 import ShoppingControls from "@/components/ShoppingControls";
 import BuildListSlot from "@/components/shopping/BuildListSlot";
 import PickList from "@/components/shopping/PickList";
@@ -26,6 +27,7 @@ import type { Aisle } from "@/lib/foods/aisle";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
 import type { ShopStore } from "@/components/shopping/ShopMode";
+import type { RecipeCatalogReader } from "@/lib/recipe-catalog-client";
 
 /** Phase 20 1a: sections, prices and Shop mode (ShoppingRoot fills it; older callers omit it). */
 export type ShoppingExtras = {
@@ -84,7 +86,7 @@ function reveal(element: HTMLElement | null) {
 export default function ShoppingView({ period, lines, pantry = [], initialDraft, actions,
   purchaseWindows = [], invalidateRevision = 0, onDraftChange,
   storeNotes = "", onStoreNotesChange, switcher, emptyList, planNotice, heading = true, buildSlot,
-  onPantryPhoto, extras }: {
+  onPantryPhoto, extras, recipeSearch }: {
   period: ShoppingPeriod | null; lines: ShoppingLine[]; pantry?: PantryItem[]; initialDraft: ShoppingDraft;
   purchaseWindows?: ShoppingPurchaseWindow[];
   actions: ShoppingViewActions; invalidateRevision?: number;
@@ -102,6 +104,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
    *  unaffected). Present: the caller owns merging the newly-confirmed items into `pantry`. */
   onPantryPhoto?: (items: PantryItem[]) => void;
   extras?: ShoppingExtras;
+  /** R2's recipe read; tests pass a fake. */
+  recipeSearch?: RecipeCatalogReader;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [tab, setTab] = useState<ShopTab>("list");
@@ -242,6 +246,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         }} />}
       {error && <Notice tone="error" title={error} />}
     </div>
+    <CookFromHave lines={lines} pantry={pantry} today={today} active={tab === "plan"}
+      onAddMissing={actions.addItems} search={recipeSearch} />
     </div>
     <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
       <PantryPanel pantry={pantry} removing={removing} error={pantryError}
