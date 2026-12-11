@@ -93,6 +93,16 @@ describe("groupByAisle with a store's walk order", () => {
     expect(walkSections()).toBe(AISLES);
   });
 
+  it("pins the output of the grouping from before walk orders existed, byte for byte", () => {
+    // Taken from groupByAisle as it stood at f98d30e (no third parameter); the two outputs matched.
+    const before = '[{"aisle":"produce","label":"Produce","items":["Apple, with skin","Butternut squash, baked"]},'
+      + '{"aisle":"dairy_eggs","label":"Dairy and eggs","items":["Whole milk","2% milk"]},'
+      + '{"aisle":"drinks","label":"Drinks","items":["Coffee, black"]},'
+      + '{"aisle":"frozen","label":"Frozen","items":["Frozen peas"]}]';
+    expect(JSON.stringify(groupByAisle(names, aisleFor))).toBe(before);
+    expect(JSON.stringify(groupByAisle(names, aisleFor, null))).toBe(before);
+  });
+
   it("puts the named sections first in the store's order, then the rest in the default order", () => {
     const groups = groupByAisle(names, aisleFor, ["frozen", "dairy_eggs"]);
     expect(groups.map((group) => group.aisle)).toEqual(["frozen", "dairy_eggs", "produce", "drinks"]);
