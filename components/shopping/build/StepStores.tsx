@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { readUnlessWritten } from "@/lib/shopping/read-unless-written";
 import { MAX_SAVED_STORES, type SavedStore } from "@/lib/shopping/saved-stores";
 import { loadStores as loadSavedStores, onStoresChange, removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import Button from "@/components/ui/Button";
@@ -98,13 +99,23 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
     const bound = currentAccountOrNull();
     return bound && bound.userId === accountId ? bound : null;
   };
+  // The latest picks, for an answer that arrives after the person tapped something else.
+  const pickedNow = useRef(picked);
+  useEffect(() => { pickedNow.current = picked; });
+  const mounted = useRef(true);
+  const saving = useRef(new Set<string>());
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     const owner = handle();
     if (!owner) return;
     let live = true;
-    void loadSavedStores(owner).then((rows) => { if (live && rows) setSaved(rows); }, () => undefined);
+    // A write heard while the list was being read makes that read stale: it is read again, not applied.
+    let writes = 0;
+    void readUnlessWritten(() => loadSavedStores(owner), () => writes)
+      .then((rows) => { if (live && rows) setSaved(rows); }, () => undefined);
     const off = onStoresChange((change, epoch) => {
       if (!live || epoch !== owner.epoch) return;
+      writes += 1;
       setSaved((rows) => change.kind === "replace" ? change.stores
         : change.kind === "remove" ? rows.filter((row) => row.placeId !== change.placeId)
           : [...rows.filter((row) => row.placeId !== change.store.placeId), change.store]
@@ -163,15 +174,22 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
   }
   function toggle(store: PlaceStore) {
     const on = picked.some((row) => row.id === store.id);
-    onToggle(store);
     const owner = handle();
-    if (on || picked.length >= MAX_STORES || !owner || saved.some((row) => row.placeId === store.id)) return;
-    // Picking a search result saves it. A full list or a failed save never blocks this build's pick.
+    if (on || !owner || saved.some((row) => row.placeId === store.id)) { onToggle(store); return; }
+    if (picked.length >= MAX_STORES || saving.current.has(store.id)) return;
+    // A search result joins this build's picks only once the account holds it, so the pick list
+    // never shows a store that did not save. A full list or a failed save says why and picks nothing.
     setNote(null);
+    saving.current.add(store.id);
     void saveStore(owner, { placeId: store.id, name: store.name, lat: store.lat, lon: store.lon })
+      .then(() => {
+        if (mounted.current && !pickedNow.current.some((row) => row.id === store.id)
+          && pickedNow.current.length < MAX_STORES) onToggle(store);
+      })
       .catch((cause: unknown) => {
-        if (cause instanceof StoreRequestFailed) setNote(cause.message);
-      });
+        if (mounted.current && cause instanceof StoreRequestFailed) setNote(cause.message);
+      })
+      .finally(() => { saving.current.delete(store.id); });
   }
   function drop(store: SavedStore) {
     const owner = handle();
@@ -231,7 +249,7 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
       {phase.kind === "unavailable" && <p className="m-0 text-body text-muted">{PLACES_UNAVAILABLE_COPY}</p>}
       <div className="flex flex-wrap gap-2">
         <Button variant="tertiary" onClick={onSkip}>Skip</Button>
-        {phase.kind === "map" && picked.length > 0 && <Button variant="primary" onClick={onNext}>Next: save</Button>}
+        {picked.length > 0 && <Button variant="primary" onClick={onNext}>Next: save</Button>}
       </div>
     </div>
   );

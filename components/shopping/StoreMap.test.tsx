@@ -173,7 +173,8 @@ describe("the stores step", () => {
     const onToggle = vi.fn();
     await openMap("u3", places(), { onToggle });
     fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
-    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
+    // The pick joins the build once the account holds the store.
+    await waitFor(() => expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" })));
     expect(saveStore).toHaveBeenCalledWith(expect.anything(),
       { placeId: "s1", name: "Store 1", lat: expect.any(Number), lon: -122.42 });
     expect(window.localStorage.getItem("shopping-picked-stores:u3")).toBeNull();
@@ -192,15 +193,15 @@ describe("the stores step", () => {
     expect(removeStore).toHaveBeenCalledWith(expect.anything(), "b");
   });
 
-  it("says so when the account is at 12 stores and still lets this build pick the store", async () => {
+  it("says so when the account is at 12 stores, and picks nothing the account did not save", async () => {
     bindAccount("u7");
     vi.mocked(saveStore).mockRejectedValueOnce(new StoreRequestFailed(
       "You can save up to 12 stores. Remove one to add another.", 409, "store_limit"));
     const onToggle = vi.fn();
     await openMap("u7", places(), { onToggle });
     fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
-    expect(onToggle).toHaveBeenCalled();
     expect(await screen.findByText("You can save up to 12 stores. Remove one to add another.")).toBeTruthy();
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
   it("picks the saved stores that turn up in a search again", async () => {
