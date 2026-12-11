@@ -60,12 +60,13 @@ it("closes an open preview when a refresh brings only new marks", async () => {
     informationalIssues: [], blockingIssues: [], unmetPins: [] });
   render(<ShoppingRoot />);
   await screen.findByRole("checkbox", { name: "Tahini, to buy" });
-  fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   expect(await screen.findByText("Review the list change")).toBeTruthy();
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   fireEvent(document, new Event("visibilitychange"));
   await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText("Review the list change")).toBeNull());
+  fireEvent.click(screen.getByRole("tab", { name: "List" }));
   expect(screen.getByRole("checkbox", { name: new RegExp(`^Tahini, to buy\\. Off your rules`) })).toBeTruthy();
 });

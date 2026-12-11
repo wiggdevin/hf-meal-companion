@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -12,6 +12,7 @@ import type { ShoppingLine } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import ShopMode from "@/components/shopping/ShopMode";
+import AisleChips from "@/components/shopping/AisleChips";
 
 /** What Shop mode needs beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
@@ -51,6 +52,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   /** Present: the header has a Shop button that opens Shop mode (S3). */
   shop?: ShopConfig;
 }) {
+  const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
   /** A tick shows at once and holds only while the line is still the revision it was made on: any
    *  newer read of the line (this save's answer, another device) is the truth from then on. */
@@ -159,6 +161,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
     section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined} />;
 
+  const groups = groupByAisle(open, aisleFor);
+  const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
   return <section className="shell" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
@@ -176,8 +180,11 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     {switcher}
     {error && <Notice tone="error" title={error} />}
     {shown.length === 0 ? empty : <>
-      {groupByAisle(open, aisleFor)
-        .map((group) => <section key={group.aisle} aria-label={group.label} className="flex flex-col">
+      <AisleChips groups={groups.map((group) => ({ aisle: group.aisle, label: group.label, count: group.items.length }))}
+        sectionId={sectionId} />
+      {groups
+        .map((group) => <section key={group.aisle} id={sectionId(group.aisle)} aria-label={group.label}
+          className="flex scroll-mt-4 flex-col">
           <h3 className="m-0 pb-1 text-overline uppercase text-muted">{group.label}</h3>
           <ul className="m-0 flex list-none flex-col p-0">{group.items.map(row)}</ul>
         </section>)}
