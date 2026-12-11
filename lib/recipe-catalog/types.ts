@@ -77,6 +77,11 @@ export type RecipeCandidate = CatalogRecipe & {
    * (an older server, server-internal candidates); treat absence as unknown.
    */
   ruleMark?: import("@/lib/types").RuleMark | null;
+  /**
+   * Phase 20 1a D7. Present only when the account has Shopping access and the price book is on
+   * and the price read worked; absent otherwise (never a guess). Absent means "show no price".
+   */
+  cost?: import("@/lib/shopping/recipe-cost-wire").RecipeCostWire;
   /** Phone only: the rules key the planning route judged `ruleMark` under (its `ruleFlags`, or
    *  unjudged); lib/recipes/recipe-freshness.ts compares it with the phone's own. */
   ruleMarkRulesKey?: string;

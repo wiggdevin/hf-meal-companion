@@ -4,7 +4,10 @@ import { AISLES, aisleLabel, aisleOf, aisleRank, groupByAisle, type Aisle } from
 describe("AISLES", () => {
   it("lists every aisle once, in the fixed shop order, each with a label", () => {
     expect(AISLES.map((row) => row.id)).toEqual(
-      ["produce", "protein", "dairy_eggs", "grains", "pantry", "drinks", "other"]);
+      ["produce", "bakery", "protein", "dairy_eggs", "grains", "pantry", "spices_condiments", "snacks",
+        "drinks", "frozen", "household", "other"]);
+    expect(aisleLabel("protein")).toBe("Meat and seafood");
+    expect(aisleLabel("grains")).toBe("Grains, pasta and cereal");
     for (const row of AISLES) expect(row.label.length).toBeGreaterThan(0);
     expect(aisleLabel("dairy_eggs")).toBe("Dairy and eggs");
     expect(aisleRank("produce")).toBeLessThan(aisleRank("other"));
@@ -17,8 +20,9 @@ describe("aisleOf", () => {
       ["butternut-squash-baked", "produce"], ["apple-with-skin", "produce"],
       ["chicken-breast-roasted", "protein"], ["whole-milk", "dairy_eggs"],
       ["almond-milk-unsweetened", "dairy_eggs"], ["white-rice-cooked", "grains"],
-      ["butter", "pantry"], ["ketchup", "pantry"], ["ice-cream-vanilla", "pantry"],
-      ["coffee-black", "drinks"], ["lasagna", "other"],
+      ["butter", "dairy_eggs"], ["ketchup", "spices_condiments"], ["ice-cream-vanilla", "frozen"],
+      ["white-bread", "bakery"], ["potato-chips", "snacks"], ["pizza-cheese", "frozen"],
+      ["coffee-black", "drinks"], ["lasagna", "frozen"], ["cheeseburger-fast-food", "other"],
     ];
     for (const [bundledId, aisle] of cases) expect(aisleOf({ name: "x", bundledId })).toBe(aisle);
   });
@@ -30,25 +34,40 @@ describe("aisleOf", () => {
   });
 
   it("prefers the bundled id over the name", () => {
-    expect(aisleOf({ name: "Whole milk", bundledId: "ketchup" })).toBe("pantry");
+    expect(aisleOf({ name: "Whole milk", bundledId: "ketchup" })).toBe("spices_condiments");
   });
 
   it("falls back to an unknown id's name", () => {
     expect(aisleOf({ name: "Whole milk", bundledId: "no-such-id" })).toBe("dairy_eggs");
   });
 
-  it("reads a curated meal family as protein when the database has no row", () => {
-    expect(aisleOf({ name: "Grilled tofu skewers" })).toBe("protein");
+  it("reads a curated meal family through its own section when the database has no row", () => {
+    expect(aisleOf({ name: "Grilled tofu skewers" })).toBe("produce");
     expect(aisleOf({ name: "Smoked salmon bagel", role: "carb" })).toBe("protein");
+    expect(aisleOf({ name: "Spicy masoor dal mix" })).toBe("pantry");
+  });
+
+  it("puts a typed household line in household", () => {
+    expect(aisleOf({ name: "Paper towels" })).toBe("household");
+    expect(aisleOf({ name: "dish soap", role: "fat" })).toBe("household");
   });
 
   it("then uses the stored role, then other", () => {
     expect(aisleOf({ name: "Mystery grain blend", role: "carb" })).toBe("grains");
     expect(aisleOf({ name: "Mystery spread", role: "fat" })).toBe("pantry");
-    expect(aisleOf({ name: "Mystery bar", role: "protein" })).toBe("protein");
+    expect(aisleOf({ name: "Mystery bar", role: "protein" })).toBe("other");
     expect(aisleOf({ name: "Mystery thing" })).toBe("other");
     expect(aisleOf({ name: "Mystery thing", role: "unknown" })).toBe("other");
     expect(aisleOf({ name: "" })).toBe("other");
+  });
+});
+
+describe("aisleOf overrides", () => {
+  it("wins over the table, by normalized full name", () => {
+    const overrides = new Map<string, Aisle>([["whole milk", "drinks"]]);
+    expect(aisleOf({ name: "  Whole   MILK " }, overrides)).toBe("drinks");
+    expect(aisleOf({ name: "Whole milk", bundledId: "whole-milk" }, overrides)).toBe("drinks");
+    expect(aisleOf({ name: "2% milk" }, overrides)).toBe("dairy_eggs");
   });
 });
 

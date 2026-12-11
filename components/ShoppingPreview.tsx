@@ -12,6 +12,7 @@ import RuleMark from "@/components/ui/RuleMark";
 import { ProteinShort } from "@/components/nutrition/MacroText";
 import { proteinShortGrams } from "@/lib/nutrition-display";
 import { sameRuleMark } from "@/lib/rule-mark";
+import { meterWords } from "@/lib/shopping/pricing";
 import { formatMoney, mealLabel, shoppingDate, shoppingRange } from "@/lib/shopping/labels";
 
 export type ShoppingPreviewData = {
@@ -27,6 +28,8 @@ export type ShoppingPreviewData = {
   proposedAdditions?: string[];
   compromise?: string[];
   price?: ShoppingPreviewResult["price"];
+  /** Price book on: the store-neutral summary; its words replace the line under the list. */
+  priceSummary?: ShoppingPreviewResult["priceSummary"];
   /** The adapter owns revision and idempotency checks. */
   accept: () => Promise<void>;
 };
@@ -124,12 +127,14 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
       })}</ul></section>}
     {removed.length > 0 && <section><h3 className="mb-1 text-sm font-semibold">Removed</h3><ul className="m-0 list-disc pl-5 text-sm">{removed.map((line) => <li key={line.id}>{line.name}
       <RuleMark mark={line.ruleMark} className="mt-1 flex-wrap" /></li>)}</ul></section>}
-    <p className="ground-muted m-0 text-sm">{preview.price?.estimatedCheckoutAmount !== null
+    {preview.priceSummary
+      ? <p className="ground-muted m-0 text-sm">{meterWords(preview.priceSummary)}</p>
+      : <p className="ground-muted m-0 text-sm">{preview.price?.estimatedCheckoutAmount !== null
       && preview.price?.estimatedCheckoutAmount !== undefined && preview.price.pricedLines === preview.price.requiredLines
       ? `Estimated total: ${formatMoney(preview.price.estimatedCheckoutAmount, preview.price.currency ?? null)}.`
       : `Prices aren't available yet (${preview.price?.pricedLines ?? 0} of ${preview.price?.requiredLines ?? preview.lines.length} items priced), so there is no total.`}
       {preview.price?.budgetMet === null || preview.price?.budgetMet === undefined
-        ? "" : preview.price.budgetMet ? " Within your budget." : " Over your budget."}</p>
+        ? "" : preview.price.budgetMet ? " Within your budget." : " Over your budget."}</p>}
     <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy || blockingIssues.length > 0}
       onClick={() => void accept()}>{busy ? "Accepting…" : "Accept plan and list"}</Button>
       <Button disabled={busy} onClick={onCancel}>Keep current plan</Button></div>

@@ -6,6 +6,7 @@ import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
 import { loadMarkedRecipeCandidates } from "@/lib/server/recipe-candidates";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
+import { withRecipeCosts } from "@/lib/server/recipe-cost";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,10 @@ export async function GET(req: Request): Promise<Response> {
     // Each candidate carries the selection GET's verdict under the current rules (`ruleMark`;
     // unknown when the rules could not be read), and `ruleFlags` names the normalized diet flags
     // it was judged under (absent when unread).
-    return Response.json({ recipes: result.candidates,
+    // Phase 20 1a D7: a per-recipe `cost` only when the price book is on; otherwise the body is unchanged.
+    const recipes = await withRecipeCosts(client, userId, result.candidates,
+      new URL(req.url).searchParams.get("date"));
+    return Response.json({ recipes,
       count: result.candidates.length, limitations: result.noResultReasons,
       // False: no recipe carries every word asked for; these are the closest ("No exact match").
       exactMatch: result.exactMatch,

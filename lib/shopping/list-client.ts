@@ -34,6 +34,14 @@ export async function renameShoppingPeriod(id: string, title: string | null,
   return answer.period;
 }
 
+/** Sets the list's currency (Shop mode asks for it before the first price, spec D11). */
+export async function setShoppingPeriodCurrency(id: string, currency: string,
+  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
+  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
+    { expectedRevision, requestId, patch: { currency: currency.trim().toUpperCase() } }, h);
+  return answer.period;
+}
+
 /** Deletes a list, on the revision the caller last saw. */
 export async function deleteShoppingPeriod(id: string, expectedRevision: number,
   requestId: string, h?: AccountHandle): Promise<void> {

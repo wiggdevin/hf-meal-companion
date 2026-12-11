@@ -92,6 +92,15 @@ describe("BuildListCard", () => {
     expect(screen.getByRole("button", { name: "USD" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps the chosen currency in the draft when the budget amount is blank", async () => {
+    await openFlow();
+    await click("CAD");
+    await click("Next");
+    await click("Yes to the rest");
+    await click("Next: meals");
+    expect(fx.preview.mock.calls[0][0].draft).toMatchObject({ budgetAmount: null, currency: "CAD" });
+  });
+
   it("closes and discards everything with Close", async () => {
     await openFlow();
     await click("Skip");

@@ -11,7 +11,7 @@ import { currentAccountOrNull, isCurrent, onAccountGone, onAccountReady } from "
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { currentEligibleView } from "@/lib/foods/rule-marks";
 import { loadTaste } from "@/lib/foods/taste-client";
-import { groupByAisle } from "@/lib/foods/aisle";
+import { groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import { byAisle, pickSources, type PickItem, type PickStarRow, type PickTasteRow } from "@/lib/shopping/pick-sources";
 import { FAVORITES_CHANGED_EVENT } from "@/lib/favorites";
 import { listFavorites } from "@/lib/favorites-client";
@@ -26,8 +26,10 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
  * by aisle in lists of six. "+" adds a manual line; ✓ takes off only a manual unchecked line.
  * Avoid foods are never offered; a food off the rules shows its mark and cannot be added.
  */
-export default function PickList({ lines, onAdd, onRemove }: {
+export default function PickList({ lines, onAdd, onRemove, overrides }: {
   lines: readonly ShoppingLine[];
+  /** The account's own sections by item name (S2). */
+  overrides?: ReadonlyMap<string, Aisle>;
   onAdd: (names: string[]) => Promise<void>;
   onRemove: (line: ShoppingLine) => Promise<void>;
 }) {
@@ -71,7 +73,7 @@ export default function PickList({ lines, onAdd, onRemove }: {
   }, []);
 
   const view = useMemo(() => currentEligibleView(foods, loadStore().settings, verified), [foods, verified]);
-  const { favorites, often } = pickSources({ foods, starred: stars.isStarred, starredRows: starRows, taste, view, lines });
+  const { favorites, often } = pickSources({ foods, starred: stars.isStarred, starredRows: starRows, taste, view, lines, overrides });
   const plan = planQuickAdd(text, lines);
 
   async function toggle(item: PickItem) {

@@ -12,7 +12,9 @@ import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 
 export type ShoppingSnapshot = { period: ShoppingPeriod | null; lines: ShoppingLine[];
-  purchaseWindows?: ShoppingPurchaseWindow[] };
+  purchaseWindows?: ShoppingPurchaseWindow[];
+  /** False when the server read only part of the list (the meter then says so, spec D6). */
+  readComplete?: boolean };
 export class ShoppingStaleRevision extends Error {
   constructor() { super("Shopping changed elsewhere."); this.name = "ShoppingStaleRevision"; }
 }
@@ -104,7 +106,8 @@ export async function acceptShopping(previewId: string, requestId: string,
   }, "commit", account));
 }
 export async function getShoppingPeriod(periodId: string): Promise<ShoppingSnapshot> {
-  return markSnapshot(await shoppingRequest<ShoppingSnapshot>(periodPath(periodId), {}, "search"));
+  // `partial=1`: this phone reads `readComplete` and says when part of a list did not load.
+  return markSnapshot(await shoppingRequest<ShoppingSnapshot>(`${periodPath(periodId)}?partial=1`, {}, "search"));
 }
 export async function patchShoppingPurchaseWindow(window: ShoppingPurchaseWindow,
   patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>): Promise<ShoppingPurchaseWindow> {

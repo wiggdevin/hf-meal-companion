@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Share } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
@@ -10,7 +10,12 @@ import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { listAsText } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
-import { aisleOf, groupByAisle } from "@/lib/foods/aisle";
+import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
+import ShopMode from "@/components/shopping/ShopMode";
+
+/** What Shop mode needs beyond the list itself (ShoppingView fills it). */
+export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
+  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit">;
 
 export type ShoppingListActions = {
   /** Answers the saved line when it can, so a tick queued behind this one is sent on its revision. */
@@ -27,7 +32,7 @@ export type ShoppingListActions = {
  * roll back if the save fails.
  */
 export default function ShoppingList({ title, lines, actions, switcher, empty,
-  selectedKeys, onSelectedChange, showChecks = true, weekChecked }: {
+  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop }: {
   title: string; lines: ShoppingLine[]; actions: ShoppingListActions;
   /** The saved-list picker, shown in the card's header. */
   switcher?: ReactNode;
@@ -39,7 +44,14 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   showChecks?: boolean;
   /** With `showChecks` off: whether a plan line's current week is ticked (null: no weeks). */
   weekChecked?: (line: ShoppingLine) => boolean | null;
+  /** The account's own sections by item name (S2); absent: the default sections. */
+  overrides?: ReadonlyMap<string, Aisle>;
+  /** Moves a line's item name to a section, or back to its default (`null`). Rejects when not saved. */
+  onMoveSection?: (line: ShoppingLine, section: Aisle | null) => Promise<void>;
+  /** Present: the header has a Shop button that opens Shop mode (S3). */
+  shop?: ShopConfig;
 }) {
+  const [shopping, setShopping] = useState(false);
   /** A tick shows at once and holds only while the line is still the revision it was made on: any
    *  newer read of the line (this save's answer, another device) is the truth from then on. */
   const [ticks, setTicks] = useState<Record<string, { revision: number; value: boolean; seq: number; hold?: boolean }>>({});
@@ -123,6 +135,14 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
         : `${failed.length} items were not removed. Try again.`);
     }
   }
+  const defaultAisle = (line: ShoppingLine) => aisleOf({ name: line.name, bundledId: line.identity?.foodDbId ?? null });
+  const aisleFor = (line: ShoppingLine) => aisleOf({ name: line.name, bundledId: line.identity?.foodDbId ?? null }, overrides);
+  async function move(line: ShoppingLine, section: Aisle) {
+    if (!onMoveSection) return;
+    setError(null);
+    try { await onMoveSection(line, section === defaultAisle(line) ? null : section); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
+  }
   async function share() {
     const body = listAsText(title, shown.map((line) => ({ ...line, checked: isChecked(line) })));
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
@@ -136,15 +156,19 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     onToggle={() => void toggle(line)} byWeek={byWeek(line)}
     onDelete={line.origin === "manual" ? () => void remove([line]) : undefined}
     onPatch={actions.patchLine} onConfirmPantry={actions.confirmPantry}
-    selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)} />;
+    selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
+    section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined} />;
 
   return <section className="shell" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
         <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title
           : `${done.length} of ${shown.length} in cart · ${title}`}</p></div>
-      {shown.length > 0 && <Button variant="icon" aria-label="Share or copy this list" onClick={() => void share()}>
-        <Share size={18} aria-hidden="true" /></Button>}
+      {shown.length > 0 && <div className="flex shrink-0 items-center gap-2">
+        {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
+          onClick={() => setShopping(true)}>Shop</Button>}
+        <Button variant="icon" aria-label="Share or copy this list" onClick={() => void share()}>
+          <Share size={18} aria-hidden="true" /></Button></div>}
     </div>
     {shown.length > 0 && <div className="pill-in h-2.5 overflow-hidden" aria-hidden="true">
       <div className="btn-primary h-full rounded-full transition-[width] duration-300"
@@ -152,7 +176,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     {switcher}
     {error && <Notice tone="error" title={error} />}
     {shown.length === 0 ? empty : <>
-      {groupByAisle(open, (line) => aisleOf({ name: line.name, bundledId: line.identity?.foodDbId ?? null }))
+      {groupByAisle(open, aisleFor)
         .map((group) => <section key={group.aisle} aria-label={group.label} className="flex flex-col">
           <h3 className="m-0 pb-1 text-overline uppercase text-muted">{group.label}</h3>
           <ul className="m-0 flex list-none flex-col p-0">{group.items.map(row)}</ul>
@@ -165,5 +189,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
       </Disclosure>}
     </>}
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
+    {shop && shopping && <ShopMode {...shop} title={title} lines={shown} lineChecked={isChecked}
+      onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} onExit={() => setShopping(false)} />}
   </div></section>;
 }

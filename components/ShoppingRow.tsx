@@ -5,6 +5,8 @@ import { Check, MoreHorizontal, X } from "lucide-react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import ShoppingLineCard, { type ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import RuleMark from "@/components/ui/RuleMark";
+import GlassSelect from "@/components/ui/GlassSelect";
+import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { displayAmount } from "@/lib/recipes/preview-display";
 import type { ShoppingLine } from "@/lib/shopping/types";
@@ -29,7 +31,7 @@ export function rowMeta(line: ShoppingLine): string | null {
  * hides the line.
  */
 export default function ShoppingRow({ line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, selected, onSelectedChange }: {
+  onConfirmPantry, selected, onSelectedChange, section }: {
   line: ShoppingLine; checked: boolean; busy?: boolean;
   /** A monthly list's plan item: ticked week by week below, so the row says so and is not a checkbox. */
   byWeek?: boolean;
@@ -37,6 +39,8 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
   selected?: boolean; onSelectedChange?: (selected: boolean) => void;
+  /** S2: the section the line shows in and a move to another (the list saves it on the account). */
+  section?: { current: Aisle; onMove: (section: Aisle) => void };
 }) {
   const [open, setOpen] = useState(false);
   const panelId = `${useId().replace(/:/g, "")}-details`;
@@ -72,9 +76,15 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
         className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted">
         <X size={18} aria-hidden="true" /></button>}
     </div>
-    <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pl-9">
+    <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pl-9"><div className="flex flex-col gap-2">
+      {section && <div className="flex items-center justify-between gap-2">
+        <span id={`${panelId}-section`} className="text-caption text-muted">Section</span>
+        <GlassSelect aria-label={`Section for ${line.name}`} aria-describedby={`${panelId}-section`}
+          value={section.current} onChange={(value) => section.onMove(value as Aisle)}
+          options={AISLES.map((row) => ({ value: row.id, label: row.label }))} />
+      </div>}
       <ShoppingLineCard line={line} showBought={false}
         selected={selected} onSelectedChange={onSelectedChange} onPatch={onPatch}
-        onConfirmPantry={onConfirmPantry} /></DisclosurePanel>
+        onConfirmPantry={onConfirmPantry} /></div></DisclosurePanel>
   </li>;
 }

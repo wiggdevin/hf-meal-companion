@@ -14,8 +14,9 @@ export function defaultCurrency(countryCode: string | null | undefined): string 
 }
 
 /**
- * Step 1, Budget (UI makeover §7.3): an optional amount and its currency. Prices are not known, so
- * the flow never shows a total against it; the amount only rides on the plan's draft.
+ * Step 1, Budget (UI makeover §7.3): an optional amount and its currency. The flow never shows a
+ * total against it; the amount and currency only ride on the plan's draft. A blank amount keeps
+ * the chosen currency (Phase 20 1a D11), so the list can still be priced.
  */
 export default function StepBudget({ amount, currency, countryCode, onNext, onSkip }: {
   amount: number | null;
@@ -30,7 +31,8 @@ export default function StepBudget({ amount, currency, countryCode, onNext, onSk
 
   function next() {
     const trimmed = text.trim();
-    if (!trimmed) { onNext(null, null); return; }
+    // A blank amount keeps the chosen currency: the list is priced in it even with no budget.
+    if (!trimmed) { onNext(null, chosen); return; }
     const value = Number(trimmed);
     if (!Number.isFinite(value) || value < 0 || value > 1_000_000) { setError("Enter an amount, like 120."); return; }
     if (!chosen) { setError("Pick a currency."); return; }

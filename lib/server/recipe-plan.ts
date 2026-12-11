@@ -11,8 +11,10 @@ import { adaptRecipeServing, suggestedServingFraction } from "@/lib/recipes/adap
 import { planShoppingPeriod, periodWindows, type KeptSlot, type PlanSlot } from "@/lib/shopping/planner";
 import { getPeriod, listPantry } from "@/lib/shopping/repository";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
-import type { IngredientIdentity, ShoppingPeriod } from "@/lib/shopping/types";
-import type { RecipeCandidate, RecipeIngredient } from "@/lib/recipe-catalog/types";
+import { withPreviewPrice } from "@/lib/server/preview-price";
+import { ingredientIdentity } from "@/lib/shopping/ingredient-identity";
+import type { ShoppingPeriod } from "@/lib/shopping/types";
+import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import type { Macros } from "@/lib/types";
 import type { SlotOverride } from "@/lib/types";
 import { authoritativeSlotTarget } from "@/lib/recipes/slot-target";
@@ -265,12 +267,6 @@ async function keptRecipe(client: SupabaseClient, userId: string,
     throw error;
   }
 }
-function identityFor(item: RecipeIngredient): IngredientIdentity | null {
-  if (!item.foodRefId && !item.foodDbId) return null;
-  return { foodRefId: item.foodRefId, foodDbId: item.foodDbId ?? null,
-    catalogFoodRevisionId: item.catalogFoodRevisionId,
-    purchaseState: item.state, variantKey: item.state };
-}
 function periodFromDraft(userId: string, id: string,
   draft: z.infer<typeof shoppingPreviewBody>["draft"]): ShoppingPeriod {
   return { ...draft, id, userId, planRevision: 0, revision: 0 };
@@ -278,6 +274,9 @@ function periodFromDraft(userId: string, id: string,
 function fingerprint(value: unknown): string {
   // Stable enough for display; SQL's state clock is the concurrency authority.
   return JSON.stringify(value);
+}
+function partialList(): HttpError {
+  return new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
 }
 /** "Lunch (Meal 1)" — the meal by its clock's name; "Meal 3" alone for an overnight slot. */
 function mealLabel(slotId: string, occasion: string | undefined): string {
@@ -296,6 +295,8 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   if (windows.length > 5) throw new HttpError(400, "bad_period", "Plan at most 31 days.");
   const startRev = await stateRevision(client, userId);
   const existing = input.periodId ? await getPeriod(client, userId, input.periodId) : null;
+  // A cut-off read of the saved list must never feed pins, edits or the list fingerprint.
+  if (existing && !existing.readComplete) throw partialList();
   if (existing && existing.period.revision !== input.expectedRevision) {
     throw new HttpError(409, "stale_revision", "This period changed. Preview again.");
   }
@@ -406,7 +407,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   const preview = planShoppingPeriod({ period, slots, kept, candidates: catalog.candidates,
     ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}),
     basket: input.basket, pins, aggregate: { pantry, existingLines: existing?.lines,
-      identityFor }, existingPurchaseWindows: existing?.purchaseWindows });
+      identityFor: ingredientIdentity }, existingPurchaseWindows: existing?.purchaseWindows });
   const { lines: proposedLines, retained } = preserveEditedLines(existing?.lines ?? [],
     preview.shopping.lines);
   const blockingIssues = [
@@ -456,7 +457,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   const previewId = await storePreview(userId, "shopping", proof, startRev,
     await proofExpiry(client, userId));
   // The wire carries each choice's protein gap (audit S3); the stored proof does not need it.
-  return { previewId, period, choices: choices.map((row, index) => ({ ...row,
+  const wire: ShoppingPreviewResult = { previewId, period, choices: choices.map((row, index) => ({ ...row,
     id: row.keptSelectionId ?? "",
     planRevision: row.expectedPlanRevision,
     proteinGapGrams: preview.choices[index]?.proteinGapGrams ?? null })), lines: proposedLines,
@@ -464,6 +465,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
     replenishment: preview.replenishment, unmetPins: preview.unmetPins,
     unfilledSlots: preview.unfilledSlots, proposedAdditions: preview.proposedAdditions,
     compromise: preview.compromise, price: preview.shopping.price };
+  return withPreviewPrice(client, userId, wire, existing?.readComplete ?? true);
 }
 /**
  * Accepts a stored preview (POST /api/recipes/[id]/plan, POST /api/shopping/accept). A retry with
@@ -488,6 +490,9 @@ export async function acceptPreview(client: SupabaseClient, userId: string,
   dbError(result.error);
   const data = result.data as { periodId: string | null; selections: Record<string, unknown>[] };
   const period = data.periodId ? await getPeriod(client, userId, data.periodId) : null;
+  // The accept has landed; a retry with the same requestId answers it again, so a cut-off read of
+  // the new list asks for that retry rather than returning a list that is only part of it.
+  if (period && !period.readComplete) throw partialList();
   const selections = data.selections.map((row) => ({
     id: String(row.id), localDate: String(row.local_date), slotId: String(row.slot_id),
     recipeId: String(row.recipe_id), recipeRevisionId: String(row.recipe_revision_id),

@@ -20,6 +20,23 @@ import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import { currentWindowChecked, localToday, shoppingDate, shoppingRange } from "@/lib/shopping/labels";
+import type { Aisle } from "@/lib/foods/aisle";
+import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
+import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
+import type { ShopStore } from "@/components/shopping/ShopMode";
+
+/** Phase 20 1a: sections, prices and Shop mode (ShoppingRoot fills it; older callers omit it). */
+export type ShoppingExtras = {
+  prices: PriceBookState;
+  overrides: ReadonlyMap<string, Aisle>;
+  /** Whether the server read the whole list (D6). */
+  readComplete: boolean;
+  moveSection: (name: string, section: Aisle | null) => Promise<void>;
+  recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
+  removeQuote: (id: string) => Promise<void>;
+  setCurrency: (currency: string) => Promise<void>;
+  stores: readonly ShopStore[];
+};
 
 // The preview input lives in lib/shopping/contracts; kept here for importers.
 export type { ShoppingPreviewInput };
@@ -55,7 +72,7 @@ function reveal(element: HTMLElement | null) {
 export default function ShoppingView({ period, lines, pantry = [], initialDraft, actions,
   purchaseWindows = [], invalidateRevision = 0, onDraftChange,
   storeNotes = "", onStoreNotesChange, switcher, emptyList, planNotice, heading = true, buildSlot,
-  onPantryPhoto }: {
+  onPantryPhoto, extras }: {
   period: ShoppingPeriod | null; lines: ShoppingLine[]; pantry?: PantryItem[]; initialDraft: ShoppingDraft;
   purchaseWindows?: ShoppingPurchaseWindow[];
   actions: ShoppingViewActions; invalidateRevision?: number;
@@ -72,6 +89,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   /** W12: pantry from a photo. Omitted: the capture entry point does not render (older callers
    *  unaffected). Present: the caller owns merging the newly-confirmed items into `pantry`. */
   onPantryPhoto?: (items: PantryItem[]) => void;
+  extras?: ShoppingExtras;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
@@ -136,6 +154,11 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines}
       empty={emptyList} showChecks={!windowed}
       weekChecked={(line) => currentWindowChecked(line.id, purchaseWindows, today)}
+      overrides={extras?.overrides}
+      onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
+      shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
+        prices: extras.prices, period, readComplete: extras.readComplete, stores: extras.stores,
+        recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
       onSelectedChange={(line, selected) => {
         if (!line.identity) return;
@@ -174,7 +197,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       : "Buy amounts and ticks cover the whole month. Week-by-week amounts aren't ready yet."}</p>}
     <section className="shell" aria-label="Pick from your foods"><div className="surface flex flex-col gap-3 p-4">
       <h2 className="m-0 text-title font-semibold">Pick from your foods</h2>
-      <PickList lines={lines}
+      <PickList lines={lines} overrides={extras?.overrides}
         onAdd={async (names) => { await actions.addItems(names); setPreview(null); }}
         onRemove={async (line) => { await actions.removeLine(line); setPreview(null); }} />
     </div></section>
@@ -222,7 +245,12 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
           the confirm that changes pantry.length (via onPantryPhoto -> the caller's setPantry). */}
       {onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}
     </Disclosure>
-    <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
+    {!extras || extras.prices.status === "off"
+      ? <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
+      : extras.prices.status === "ready" && period
+        ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
+          windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
+          readComplete: extras.readComplete }))}</p> : null}
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
   </div>;
 }

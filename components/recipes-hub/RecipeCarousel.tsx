@@ -28,6 +28,7 @@
  */
 import Tag from "@/components/ui/Tag";
 import RuleMark from "@/components/ui/RuleMark";
+import RecipeCostLine from "@/components/recipes-hub/RecipeCostLine";
 import { phoneRulesKey, RecipeFreshness, recipesJudgedNow, shownRecipeRuleMark, useRecipeReader }
   from "@/lib/recipes/recipe-freshness";
 import type { RecipeSearchResponse } from "@/lib/recipe-catalog-client";
@@ -145,9 +146,13 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
         tag: <span className="flex flex-wrap items-center gap-1">
           <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
           <RuleMark variant="tag" mark={shownRecipeRuleMark(recipe, stale, phoneKey)} className="self-start" />
+          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} /></span>}
         </span>,
-        // Open, the details say the mark once (RecipeDetails' line): the tag keeps only the fit.
-        openTag: <FitTag fit={fitToday(servingFacts(recipe), remaining)} />,
+        // Open, the details say the mark once (RecipeDetails' line): the tag keeps the fit and the price.
+        openTag: <span className="flex flex-wrap items-center gap-1">
+          <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
+          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} /></span>}
+        </span>,
         detail: <Details recipe={recipe} date={date} onPlanned={onPlanned} />,
       }))} />
   </section>

@@ -63,6 +63,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the carousel recipe card", () => {
+  it("shows the recipe's price when the price book sent one, and nothing when it did not (Phase 20 1a R1)", async () => {
+    search.mockResolvedValueOnce({ recipes: [
+      recipe("Beef lasagna", 520, { cost: { status: "priced", perServing: 2.5, wholePackages: 12,
+        pricedIngredients: 2, requiredIngredients: 2, currency: "USD" } }),
+      recipe("Steak", 760),
+    ], count: 2, limitations: [] });
+    render(<RecipeCarousel remaining={{ kcal: 600, protein: 50, carbs: 60, fat: 20 }} date="2026-10-03" />);
+    const carousel = await screen.findByRole("region", { name: "Recipe catalog" });
+    const costs = within(carousel).getAllByTestId("recipe-cost");
+    expect(costs).toHaveLength(1);
+    expect(costs[0].textContent).toContain("$2.50 per serving");
+  });
+
   it("is an white card in a row that bleeds to the panel (no recessed tray), with a rounded photo, bold kcal, plum protein and a fit tag", async () => {
     render(<RecipeCarousel remaining={{ kcal: 600, protein: 50, carbs: 60, fat: 20 }} date="2026-10-03" />);
     const carousel = await screen.findByRole("region", { name: "Recipe catalog" });

@@ -35,19 +35,35 @@ export function savedArea(accountId: string): string {
 function saveArea(accountId: string, area: string) {
   try { window.localStorage.setItem(areaKey(accountId), area.trim().slice(0, MAX_AREA)); } catch { /* storage blocked */ }
 }
-/** Store names this account picked last time, at most five. */
-export function savedPickedStores(accountId: string): string[] {
+/** A store picked in the build flow. An entry saved before store ids (a bare name) has `id: null`. */
+export type PickedStore = { id: string | null; name: string };
+
+/** The stores this account picked last time, at most five. */
+export function savedPickedStoreRefs(accountId: string): PickedStore[] {
   try {
     const raw = window.localStorage.getItem(pickedKey(accountId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((name): name is string => typeof name === "string").slice(0, MAX_STORES) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((entry): PickedStore[] => {
+      if (typeof entry === "string") return [{ id: null, name: entry }];
+      if (entry && typeof entry === "object" && typeof (entry as PickedStore).name === "string") {
+        const id = (entry as PickedStore).id;
+        return [{ id: typeof id === "string" && id ? id : null, name: (entry as PickedStore).name }];
+      }
+      return [];
+    }).slice(0, MAX_STORES);
   } catch { return []; }
 }
-export function rememberPickedStores(accountId: string, names: readonly string[]): void {
+/** Store names this account picked last time, at most five. */
+export function savedPickedStores(accountId: string): string[] {
+  return savedPickedStoreRefs(accountId).map((store) => store.name);
+}
+export function rememberPickedStores(accountId: string, stores: readonly PickedStore[]): void {
   try {
-    if (names.length) window.localStorage.setItem(pickedKey(accountId), JSON.stringify(names.slice(0, MAX_STORES)));
-    else window.localStorage.removeItem(pickedKey(accountId));
+    if (stores.length) {
+      window.localStorage.setItem(pickedKey(accountId), JSON.stringify(stores.slice(0, MAX_STORES)
+        .map((store) => ({ id: store.id, name: store.name }))));
+    } else window.localStorage.removeItem(pickedKey(accountId));
   } catch { /* Picks are a convenience; the list saves without them. */ }
 }
 
@@ -149,9 +165,9 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
   }
   function toggle(store: PlaceStore) {
     const on = picked.some((row) => row.id === store.id);
-    const names = on ? picked.filter((row) => row.id !== store.id).map((row) => row.name)
-      : picked.length < MAX_STORES ? [...picked.map((row) => row.name), store.name] : picked.map((row) => row.name);
-    rememberPickedStores(accountId, names);
+    const next = on ? picked.filter((row) => row.id !== store.id)
+      : picked.length < MAX_STORES ? [...picked, store] : picked;
+    rememberPickedStores(accountId, next);
     onToggle(store);
   }
 

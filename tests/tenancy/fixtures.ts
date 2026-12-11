@@ -438,4 +438,16 @@ export const BUILDERS: Record<string, Builder> = {
     match: { user_id: owner, key: "first-meal", version: 1 }, touch: () => ({ seen_at: "2040-01-01T00:00:00Z" }) }),
   care_messages: async (owner) => withId("care_messages", { user_id: owner, type: "observation",
     payload: { text: "tenancy" } }, { read_at: "2040-01-01T00:00:00Z" }),
+  // Phase 20 S2: owner-only for every operation.
+  user_aisle_overrides: async (owner) => {
+    const key = { user_id: owner, name_key: `tenancy ${randomUUID()}` };
+    return { table: "user_aisle_overrides", row: { ...key, section: "frozen" },
+      match: key, touch: () => ({ section: "produce" }) };
+  },
+  // Phase 20 B1: owner select only; written by shopping_price_quote_record (service_role).
+  user_price_quotes: async (owner) => withId("user_price_quotes", { user_id: owner,
+    request_id: randomUUID(), request_fingerprint: "tenancy", food_key: "name:tenancy rice",
+    name: "Tenancy rice", basis: "package", amount: 2.5, quantity: 1, unit: "kg",
+    grams_per_unit: 1000, currency: "USD", observed_at: "2040-01-01T00:00:00Z" },
+    { deleted_at: "2040-01-02T00:00:00Z" }),
 };
