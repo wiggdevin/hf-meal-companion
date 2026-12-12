@@ -1,0 +1,261 @@
+import Foundation
+import MealCore
+
+// Account-scoped local storage: the last server snapshot (a display cache, never an authority),
+// the offline mutation queue and the HealthKit anchors.
+//
+//   <root>/accounts/<account>/snapshot.json
+//   <root>/accounts/<account>/queue.json
+//   <root>/accounts/<account>/anchors.json
+//
+// <root> is `APP_STORE` when set (tests, `--selftest`, agent test runs), else
+// ~/Library/Application Support/MealCompanion. Every write is atomic.
+
+public enum StoreLocation {
+    public static let appFolder = "MealCompanion"
+
+    /// `APP_STORE` wins, so a test run can never touch the real store.
+    public static func root(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let store = environment["APP_STORE"], !store.isEmpty {
+            return URL(fileURLWithPath: (store as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return URL.applicationSupportDirectory.appending(path: appFolder, directoryHint: .isDirectory)
+    }
+
+    public static func isTestStore(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment["APP_STORE"].map { !$0.isEmpty } ?? false
+    }
+
+    /// A folder-safe account key: letters, digits, `-` and `_` only, at most 64 characters.
+    public static func folderName(for account: String) -> String {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        let cleaned = String(account.map { allowed.contains($0) ? $0 : "_" }.prefix(64))
+        return cleaned.isEmpty || cleaned.allSatisfy({ $0 == "_" }) ? "default" : cleaned
+    }
+}
+
+/// The last data the server sent, shown offline. Targets here are a display cache of the server
+/// revision; nothing is derived from them.
+public struct AccountSnapshot: Sendable, Hashable, Codable {
+    public var targets: TargetsResponse?
+    public var needsProfile: Bool
+    public var day: DayPlan?
+    public var shopping: ShoppingList?
+    public var dynamic: LiquidDynamicState?
+    public var workouts: [WorkoutRecord]
+    public var sleep: SleepSummary?
+    public var savedAt: Date?
+
+    public init(targets: TargetsResponse? = nil, needsProfile: Bool = false, day: DayPlan? = nil,
+                shopping: ShoppingList? = nil, dynamic: LiquidDynamicState? = nil, workouts: [WorkoutRecord] = [],
+                sleep: SleepSummary? = nil, savedAt: Date? = nil) {
+        self.targets = targets
+        self.needsProfile = needsProfile
+        self.day = day
+        self.shopping = shopping
+        self.dynamic = dynamic
+        self.workouts = workouts
+        self.sleep = sleep
+        self.savedAt = savedAt
+    }
+
+    public static let empty = AccountSnapshot()
+}
+
+/// One change made offline, replayed in order when the server answers.
+public struct PendingMutation: Sendable, Hashable, Codable, Identifiable {
+    public enum Kind: String, Sendable, Codable, CaseIterable {
+        case water
+        case workout
+        case sleep
+        case shoppingAdd = "shopping_add"
+        case shoppingCheck = "shopping_check"
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var createdAt: Date
+    public var attempts: Int
+    public var lastError: String?
+    public var payload: JSONValue
+
+    public init(id: String = UUID().uuidString.lowercased(), kind: Kind, createdAt: Date = Date(),
+                payload: JSONValue) {
+        self.id = id
+        self.kind = kind
+        self.createdAt = createdAt
+        self.attempts = 0
+        self.lastError = nil
+        self.payload = payload
+    }
+}
+
+public enum DrainOutcome: Sendable, Hashable {
+    case sent
+    /// Keep it and try again later (offline, 5xx, 429).
+    case retry(String)
+    /// The server refused it for good (a 4xx); drop it so it cannot block the queue.
+    case drop(String)
+}
+
+public struct DrainReport: Sendable, Hashable {
+    public var sent = 0
+    public var retried = 0
+    public var dropped: [String] = []
+}
+
+public actor LocalStore {
+    public nonisolated let root: URL
+    public nonisolated let account: String
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+
+    public init(account: String, root: URL = StoreLocation.root()) {
+        self.root = root
+        self.account = account
+        self.encoder = ISOInstant.encoder()
+        self.decoder = ISOInstant.decoder()
+    }
+
+    public nonisolated var folder: URL {
+        root.appending(path: "accounts", directoryHint: .isDirectory)
+            .appending(path: StoreLocation.folderName(for: account), directoryHint: .isDirectory)
+    }
+
+    private nonisolated func file(_ name: String) -> URL { folder.appending(path: name) }
+
+    // MARK: Snapshot
+
+    public func snapshot() -> AccountSnapshot { read("snapshot.json", as: AccountSnapshot.self) ?? .empty }
+
+    public func saveSnapshot(_ snapshot: AccountSnapshot) throws {
+        var stamped = snapshot
+        stamped.savedAt = Date()
+        try write(stamped, to: "snapshot.json")
+    }
+
+    public func updateSnapshot(_ change: @Sendable (inout AccountSnapshot) -> Void) throws -> AccountSnapshot {
+        var current = snapshot()
+        change(&current)
+        try saveSnapshot(current)
+        return current
+    }
+
+    // MARK: Offline queue
+
+    public func pending() -> [PendingMutation] { read("queue.json", as: [PendingMutation].self) ?? [] }
+
+    @discardableResult
+    public func enqueue(_ mutation: PendingMutation) throws -> Int {
+        var queue = pending()
+        queue.append(mutation)
+        try write(queue, to: "queue.json")
+        return queue.count
+    }
+
+    @discardableResult
+    public func clearQueue() throws -> Int {
+        let count = pending().count
+        try write([PendingMutation](), to: "queue.json")
+        return count
+    }
+
+    /// Sends each queued change in order. A retry stops the drain so later changes keep their order.
+    public func drain(_ send: @Sendable (PendingMutation) async -> DrainOutcome) async throws -> DrainReport {
+        var report = DrainReport()
+        for mutation in pending() {
+            let outcome = await send(mutation)
+            var queue = pending()
+            switch outcome {
+            case .sent:
+                queue.removeAll { $0.id == mutation.id }
+                report.sent += 1
+            case .drop(let reason):
+                queue.removeAll { $0.id == mutation.id }
+                report.dropped.append("\(mutation.kind.rawValue): \(reason)")
+            case .retry(let reason):
+                if let index = queue.firstIndex(where: { $0.id == mutation.id }) {
+                    queue[index].attempts += 1
+                    queue[index].lastError = reason
+                }
+                report.retried += 1
+            }
+            try write(queue, to: "queue.json")
+            if case .retry = outcome { break }
+        }
+        return report
+    }
+
+    // MARK: HealthKit anchors (opaque archived `HKQueryAnchor` data, keyed by type)
+
+    public func anchor(for key: String) -> Data? { anchors()[key] }
+
+    public func setAnchor(_ data: Data?, for key: String) throws {
+        var all = anchors()
+        all[key] = data
+        try write(all, to: "anchors.json")
+    }
+
+    public func resetAnchors() throws { try write([String: Data](), to: "anchors.json") }
+
+    private func anchors() -> [String: Data] { read("anchors.json", as: [String: Data].self) ?? [:] }
+
+    // MARK: Files
+
+    private func read<T: Decodable>(_ name: String, as type: T.Type) -> T? {
+        guard let data = try? Data(contentsOf: file(name)) else { return nil }
+        return try? decoder.decode(T.self, from: data)
+    }
+
+    private func write<T: Encodable>(_ value: T, to name: String) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let data = try encoder.encode(value)
+        #if os(iOS) || os(watchOS)
+        try data.write(to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: file(name), options: [.atomic])
+        #endif
+    }
+}
+
+// MARK: - Device settings (not secrets: tokens live in the Keychain)
+
+public struct AppSettings: Sendable, Hashable, Codable {
+    /// No default server: a fresh install points at nobody's deployment.
+    public var serverURL: String?
+    public var accountId: String?
+    public var ingestMode: String
+    public var lastHealthSync: Date?
+
+    public init(serverURL: String? = nil, accountId: String? = nil, ingestMode: String = "v1", lastHealthSync: Date? = nil) {
+        self.serverURL = serverURL
+        self.accountId = accountId
+        self.ingestMode = ingestMode
+        self.lastHealthSync = lastHealthSync
+    }
+
+    /// A usable https (or localhost http) base URL.
+    public var validatedServerURL: URL? {
+        guard let raw = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+              let url = URL(string: raw), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return nil }
+        if scheme == "https" { return url }
+        if scheme == "http", host == "localhost" || host == "127.0.0.1" { return url }
+        return nil
+    }
+}
+
+public enum SettingsFile {
+    public static func url(root: URL) -> URL { root.appending(path: "settings.json") }
+
+    public static func load(root: URL = StoreLocation.root()) -> AppSettings {
+        guard let data = try? Data(contentsOf: url(root: root)),
+              let settings = try? ISOInstant.decoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return settings
+    }
+
+    public static func save(_ settings: AppSettings, root: URL = StoreLocation.root()) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try ISOInstant.encoder().encode(settings).write(to: url(root: root), options: [.atomic])
+    }
+}
