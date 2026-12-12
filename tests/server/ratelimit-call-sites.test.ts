@@ -52,6 +52,9 @@ const REVIEWED_STATIC_KEYS: Record<string, string> = {
   "lib/server/places.ts \"places:nominatim\"": "OpenStreetMap Nominatim's one-request-a-second policy",
   // Overpass gives each calling address a few slots; Vercel's egress addresses are shared.
   "lib/server/places.ts \"places:overpass\"": "Overpass API's per-address slot limit",
+  // Phase 20 2a S9: the daily openFDA read writes one shared table and names no account, so the
+  // limit is global by design; it sits behind the cron-secret check in the route.
+  "app/api/cron/food-recalls/route.ts \"cron:food-recalls\"": "the daily openFDA recall read: one shared job, no account",
 };
 
 function sourceFiles(dir: string): string[] {

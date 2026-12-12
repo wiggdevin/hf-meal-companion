@@ -5,6 +5,8 @@ import { Check, MoreHorizontal, X } from "lucide-react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import ShoppingLineCard, { type ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import RuleMark from "@/components/ui/RuleMark";
+import { RecallDetail, RecallTag } from "@/components/shopping/RecallReport";
+import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import GlassSelect from "@/components/ui/GlassSelect";
 import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
@@ -31,7 +33,7 @@ export function rowMeta(line: ShoppingLine): string | null {
  * hides the line.
  */
 export default function ShoppingRow({ line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, selected, onSelectedChange, section, store }: {
+  onConfirmPantry, selected, onSelectedChange, section, store, recalls }: {
   line: ShoppingLine; checked: boolean; busy?: boolean;
   /** A monthly list's plan item: ticked week by week below, so the row says so and is not a checkbox. */
   byWeek?: boolean;
@@ -43,6 +45,8 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   section?: { current: Aisle; onMove: (section: Aisle) => void };
   /** S8: the saved store the line is bought at ("" is none) and a move to another. Absent: no saved stores. */
   store?: { current: string; options: { value: string; label: string }[]; onMove: (placeId: string | null) => void };
+  /** S9: FDA recall reports that name this line's product (a report to check, never a verdict). */
+  recalls?: readonly RecallReportAlert[];
 }) {
   const [open, setOpen] = useState(false);
   const panelId = `${useId().replace(/:/g, "")}-details`;
@@ -50,6 +54,7 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   const mark = line.ruleMark ?? null;
   const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
   const status = byWeek ? (checked ? "Bought this week" : "Tick by week below") : null;
+  const hasRecall = !!recalls?.length;
   const details = [status, meta].filter(Boolean).join(" · ");
   const body = <>
     <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
@@ -57,8 +62,9 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
     <span className="flex min-w-0 flex-col">
       <span className={`truncate text-[16px] ${checked ? "text-muted line-through" : "font-medium text-charcoal"}`}>
         {line.name}</span>
-      {(details || mark) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      {(details || mark || hasRecall) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <RuleMark mark={mark} variant="tag" />
+        {hasRecall && <RecallTag />}
         {details && <span className="min-w-0 truncate text-tiny text-muted">{details}</span>}
       </span>}
     </span>
@@ -67,7 +73,7 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
     <div className="flex min-h-12 items-center gap-1">
       {byWeek ? <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 pr-2">{body}</div>
         : <button type="button" role="checkbox" aria-checked={checked} disabled={busy}
-          aria-label={`${line.name}, ${checked ? "in cart" : "to buy"}${markLabel}`}
+          aria-label={`${line.name}, ${checked ? "in cart" : "to buy"}${markLabel}${hasRecall ? ". Recall report, see details" : ""}`}
           onClick={onToggle}
           className="tap flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl pr-2 text-left">{body}</button>}
       <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={`Details for ${line.name}`}
@@ -79,6 +85,7 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
         <X size={18} aria-hidden="true" /></button>}
     </div>
     <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pl-9"><div className="flex flex-col gap-2">
+      {hasRecall && <RecallDetail alerts={recalls} />}
       {section && <div className="flex items-center justify-between gap-2">
         <span id={`${panelId}-section`} className="text-caption text-muted">Section</span>
         <GlassSelect aria-label={`Section for ${line.name}`} aria-describedby={`${panelId}-section`}

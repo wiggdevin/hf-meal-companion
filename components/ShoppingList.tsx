@@ -6,6 +6,7 @@ import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import ShoppingRow from "@/components/ShoppingRow";
+import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { listAsText } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
@@ -36,7 +37,7 @@ export type ShoppingListActions = {
  * roll back if the save fails.
  */
 export default function ShoppingList({ title, lines, actions, switcher, empty,
-  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop }: {
+  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls }: {
   title: string; lines: ShoppingLine[]; actions: ShoppingListActions;
   /** The saved-list picker, shown in the card's header. */
   switcher?: ReactNode;
@@ -54,6 +55,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   onMoveSection?: (line: ShoppingLine, section: Aisle | null) => Promise<void>;
   /** Present: the header has a Shop button that opens Shop mode (S3). */
   shop?: ShopConfig;
+  /** S9: FDA recall reports by line id (a report to check, never a verdict). */
+  recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
@@ -171,6 +174,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     onDelete={line.origin === "manual" ? () => void remove([line]) : undefined}
     onPatch={actions.patchLine} onConfirmPantry={actions.confirmPantry}
     selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
+    recalls={recalls?.get(line.id)}
     section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined}
     store={stores.length ? { current: storeOfLine(line, stores)?.placeId ?? "", onMove: (placeId) => void moveStore(line, placeId),
       options: [{ value: "", label: "No store" }, ...stores.map((store) => ({ value: store.placeId, label: store.name }))] } : undefined} />;

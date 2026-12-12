@@ -11,6 +11,7 @@
     {"path": "/api/jobs/spend-sweep", "schedule": "*/15 * * * *"},
     {"path": "/api/jobs/signal-purge", "schedule": "50 4 * * *"},
     {"path": "/api/jobs/onboarding-events-purge", "schedule": "55 4 * * *"},
-    {"path": "/api/jobs/retention-purge", "schedule": "5 5 * * *"}
+    {"path": "/api/jobs/retention-purge", "schedule": "5 5 * * *"},
+    {"path": "/api/cron/food-recalls", "schedule": "30 5 * * *"}
   ]
 }

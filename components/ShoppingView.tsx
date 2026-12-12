@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
+import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
 import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtras";
 import ValueTable from "@/components/shopping/ValueTable";
 import CookFromHave from "@/components/shopping/CookFromHave";
@@ -145,6 +146,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     const notice = topRef.current.previousElementSibling;
     reveal(notice instanceof HTMLElement && notice.matches("[data-tone=error]") ? notice : topRef.current);
   }, [acceptedSerial]);
+  const recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
   const [basket, setBasket] = useState<IngredientIdentity[]>(() => lines.flatMap((line) => line.identity ? [line.identity] : []));
   const basketSource = useRef({ periodId: period?.id ?? null, revision: period?.revision ?? null,
     lineIds: new Set(lines.filter((line) => line.identity).map((line) => line.id)) });
@@ -187,7 +189,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={selectTab} panel={PANEL_ID} />
     <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="flex flex-col gap-4">
     <div hidden={tab !== "list"} className="flex flex-col gap-4">
-    <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines}
+    <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines} recalls={recalls.lines}
       empty={emptyList} showChecks={!windowed}
       weekChecked={weekChecked}
       overrides={extras?.overrides}
@@ -195,7 +197,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
         prices: extras.prices, period, readComplete: extras.readComplete,
         stores: extras.stores, editStore: extras.editStore,
-        recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency } : undefined}
+        recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency, recalls: recalls.lines } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
       onSelectedChange={(line, selected) => {
         if (!line.identity) return;
@@ -267,7 +269,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       onAddMissing={actions.addItems} search={recipeSearch} />
     </div>
     <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
-      <PantryPanel pantry={pantry} removing={removing} error={pantryError}
+      <PantryPanel pantry={pantry} removing={removing} error={pantryError} recalls={recalls.pantry}
         onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
         capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>
         {extras && <PantrySavingsLine lines={lines} windows={windowed ? purchaseWindows : []} prices={extras.prices}
