@@ -1,0 +1,172 @@
+/**
+ * Liquid Dynamic Nutrition on the server (Lane 4): gathers the engine's inputs for one account and
+ * one date and runs lib/nutrition/liquid-dynamic.ts. Reads only, through the caller's RLS client
+ * with an explicit owner filter; it never writes a target revision or any cached target.
+ *
+ * Fails closed on eligibility: a failed read of the account's health answers is `unknown`, which
+ * the engine turns into `held`. Every other failed read throws (the route answers 5xx), so the card
+ * never shows an adjustment built on a guess.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { HttpError } from "@/lib/server/auth";
+import { addIsoDays } from "@/lib/server/account-day";
+import { mergedDays } from "@/lib/server/health-daily";
+import { readIntakeWindow } from "@/lib/server/intake-window";
+import { readTargetEligibility } from "@/lib/server/target-eligibility";
+import { activeProfile } from "@/lib/server/targets";
+import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
+import { localDateOf } from "@/lib/health/daily";
+import { categoryFor } from "@/lib/targets";
+import { targetRevisionFromProfile } from "@/lib/targets/revision";
+import { dayTypeFor } from "@/lib/plan";
+import { computeLiquidDynamicNutrition, WEEKLY_ROLL_DAYS } from "@/lib/nutrition/liquid-dynamic";
+import {
+  LIQUID_MODES, type LiquidActiveEnergy, type LiquidDynamicResult, type LiquidEligibility,
+  type LiquidMode, type LiquidPreferences, type LiquidRecentDay,
+} from "@/lib/nutrition/liquid-dynamic-types";
+import type { DayType } from "@/lib/types";
+
+export const DEFAULT_PREFERENCES: LiquidPreferences = { enabled: false, mode: "balanced", weeklyRebalance: true };
+/** Days of history behind the usual-activity figure, and how many must carry a number. */
+export const ACTIVITY_BASELINE_DAYS = 14;
+export const ACTIVITY_BASELINE_MIN_DAYS = 5;
+const POLICY_VERSION = "liquid-1";
+/** Only native HealthKit active energy is trusted as real intervals; any other source is a day total. */
+const INTERVAL_SOURCE = "apple_healthkit";
+
+type PrefsRow = { enabled: boolean; mode: string; weekly_rebalance: boolean } | null;
+
+function missingTable(error: { code?: string }): boolean {
+  return error.code === "42P01" || error.code === "PGRST205";
+}
+
+export async function readPreferences(client: SupabaseClient, userId: string): Promise<LiquidPreferences> {
+  const { data, error } = await client.from("dynamic_nutrition_preferences")
+    .select("enabled, mode, weekly_rebalance").eq("user_id", userId).maybeSingle();
+  if (error) {
+    if (missingTable(error)) throw new HttpError(503, "unavailable", "Daily adjustments are not available yet.");
+    throw new Error(`dynamic_nutrition_preferences read: ${error.message}`);
+  }
+  const row = data as PrefsRow;
+  if (!row) return DEFAULT_PREFERENCES;
+  const mode = (LIQUID_MODES as readonly string[]).includes(row.mode) ? row.mode as LiquidMode : "balanced";
+  return { enabled: row.enabled === true, mode, weeklyRebalance: row.weekly_rebalance !== false };
+}
+
+export async function writePreferences(client: SupabaseClient, userId: string, prefs: LiquidPreferences):
+    Promise<LiquidPreferences> {
+  const { error } = await client.from("dynamic_nutrition_preferences").upsert({
+    user_id: userId, enabled: prefs.enabled, mode: prefs.mode, weekly_rebalance: prefs.weeklyRebalance,
+    policy_version: POLICY_VERSION, updated_at: new Date().toISOString(),
+  }, { onConflict: "user_id" });
+  if (error) {
+    if (missingTable(error)) throw new HttpError(503, "unavailable", "Daily adjustments are not available yet.");
+    throw new Error(`dynamic_nutrition_preferences write: ${error.message}`);
+  }
+  return prefs;
+}
+
+async function eligibilityOf(client: SupabaseClient, userId: string, date: string): Promise<LiquidEligibility> {
+  try {
+    const e = await readTargetEligibility(client, userId, date);
+    return { status: "ok", paceAllowed: e.holds.length === 0, isMinor: e.minor };
+  } catch {
+    return { status: "unknown" };
+  }
+}
+
+async function dayTypeOn(client: SupabaseClient, userId: string, date: string, weekdays: number[]):
+    Promise<"training" | "rest"> {
+  const { data, error } = await client.from("plan_days").select("day_type_override")
+    .eq("user_id", userId).eq("local_date", date).maybeSingle();
+  if (error) throw new Error(`plan_days read: ${error.message}`);
+  const override = (data as { day_type_override: DayType | null } | null)?.day_type_override ?? undefined;
+  return categoryFor(dayTypeFor(date, override, { trainingWeekdays: weekdays }));
+}
+
+type EnergyRow = { start_time: string; end_time: string; health_sources: { kind: string } | null };
+
+async function activeEnergyWindows(client: SupabaseClient, userId: string, date: string, zone: string,
+  kcal: number | null): Promise<LiquidActiveEnergy> {
+  const { data, error } = await client.from("health_samples").select("start_time, end_time, tz, health_sources(kind)")
+    .eq("user_id", userId).eq("type", "active_energy")
+    .gte("start_time", `${addIsoDays(date, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(date, 2)}T00:00:00Z`)
+    .limit(1000);
+  if (error) throw new Error(`health_samples read: ${error.message}`);
+  const rows = ((data ?? []) as unknown as (EnergyRow & { tz: string })[])
+    .filter((r) => localDateOf(r.start_time, r.tz || zone) === date);
+  // A day total (Oura, a folded export day) says nothing about WHEN the energy was spent, so it
+  // covers every workout window: a session is never added on top of it.
+  if (rows.some((r) => r.health_sources?.kind !== INTERVAL_SOURCE)) {
+    return { kcal, coverage: "whole_day", windows: [] };
+  }
+  return { kcal, coverage: "intervals", windows: rows.map((r) => ({ start: r.start_time, end: r.end_time })) };
+}
+
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/** How much of `date` has passed at `now` in `zone`: 1 for a past date, 0 for a future one. */
+export function dayProgress(date: string, zone: string, now: Date): number {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric",
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(now).map((p) => [p.type, p.value]));
+  const today = `${parts.year}-${parts.month}-${parts.day}`;
+  if (date < today) return 1;
+  if (date > today) return 0;
+  return (Number(parts.hour) * 60 + Number(parts.minute)) / 1440;
+}
+
+export async function dynamicNutritionFor(client: SupabaseClient, userId: string,
+  opts: { date: string; today: string; zone: string; now: Date }): Promise<LiquidDynamicResult> {
+  const { date, zone, now } = opts;
+  const historyFrom = addIsoDays(date, -ACTIVITY_BASELINE_DAYS);
+  const [profile, preferences, eligibility, health, workouts, manualSleep, intake] = await Promise.all([
+    activeProfile(client, userId, date),
+    readPreferences(client, userId),
+    eligibilityOf(client, userId, date),
+    mergedDays(client, userId, historyFrom, date),
+    listWorkouts(client, userId, date, date),
+    listManualSleep(client, userId, addIsoDays(date, -WEEKLY_ROLL_DAYS), date),
+    readIntakeWindow(client, userId, { from: addIsoDays(date, -WEEKLY_ROLL_DAYS), to: addIsoDays(date, -1) },
+      { today: opts.today }),
+  ]);
+  const revision = profile ? targetRevisionFromProfile(profile) : null;
+  const dayType = revision ? await dayTypeOn(client, userId, date, revision.inputs.trainingWeekdays) : "training";
+  const todayRow = health.find((d) => d.local_date === date);
+  const energy = await activeEnergyWindows(client, userId, date, zone, todayRow?.active_kcal ?? null);
+
+  const prior = health.filter((d) => d.local_date < date && d.active_kcal !== null).map((d) => d.active_kcal as number);
+  const manualByDate = new Map(manualSleep.map((s) => [s.localDate, s.minutes]));
+  const intakeByDate = new Map(intake.map((d) => [d.date, d]));
+  const recentDays: LiquidRecentDay[] = health.filter((d) => d.local_date >= addIsoDays(date, -WEEKLY_ROLL_DAYS))
+    .map((d) => {
+      const eaten = intakeByDate.get(d.local_date);
+      return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
+        // A device night wins; a hand-logged one fills a night no device saw.
+        sleepMinutes: d.sleep_minutes ?? manualByDate.get(d.local_date) ?? null,
+        hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
+        // A partial day (still being eaten, or a floor) is unknown, never a number.
+        intakeKcal: eaten && !eaten.kcal.partial ? eaten.kcal.value : null,
+        targetKcal: eaten?.target?.kcal ?? null };
+    });
+
+  return computeLiquidDynamicNutrition({
+    date, asOf: now.toISOString(),
+    baseline: revision ? {
+      macros: revision[dayType], floors: revision.floors ? { kcalMin: revision.floors.kcalMin,
+        proteinGMin: revision.floors.proteinGMin, fatGMin: revision.floors.fatGMin,
+        carbGMin: revision.floors.carbGMin } : null,
+      pins: revision.pins, goal: revision.inputs.goal } : null,
+    dayType, eligibility, preferences,
+    todayWorkouts: workouts.map((w) => ({ modality: w.modality, start: w.start, end: w.end,
+      activeKcal: w.activeKcal, rpe: w.rpe })),
+    todayActiveEnergy: energy,
+    recentDays,
+    baselineActivityKcal: prior.length >= ACTIVITY_BASELINE_MIN_DAYS ? Math.round(median(prior)) : null,
+    dayProgressFraction: dayProgress(date, zone, now),
+  });
+}

@@ -1,0 +1,38 @@
+/**
+ * Row builders for the Lane 4 tables (workouts, hand-logged sleep, the Liquid Dynamic Nutrition
+ * opt-in), split out of fixtures.ts so that file does not grow. Same contract as the builders
+ * there: the row is returned, not inserted; parents are created with the admin client.
+ */
+import { randomUUID } from "node:crypto";
+import { adminClient } from "../helpers/supabase";
+import type { Fixture } from "./fixtures";
+
+type Builder = (owner: string) => Promise<Fixture>;
+
+async function source(owner: string): Promise<string> {
+  const id = randomUUID();
+  const { error } = await adminClient().from("health_sources")
+    .insert({ id, user_id: owner, kind: "apple_healthkit", device_label: "tenancy" });
+  if (error) throw new Error(`seed health_sources: ${error.message}`);
+  return id;
+}
+
+export const healthFixtures: Record<string, Builder> = {
+  // Owner select/insert/update; a row that names a source must name the owner's own.
+  health_workouts: async (owner) => {
+    const id = randomUUID();
+    return { table: "health_workouts", row: { id, user_id: owner, source_id: await source(owner),
+      vendor_workout_id: `tenancy-${id}`, modality: "strength",
+      start_time: "2040-01-01T12:00:00Z", end_time: "2040-01-01T12:45:00Z", tz: "UTC" },
+    match: { id }, touch: () => ({ rpe: 7 }) };
+  },
+  manual_sleep_logs: async (owner) => {
+    const id = randomUUID();
+    return { table: "manual_sleep_logs", row: { id, user_id: owner, local_date: "2040-01-02",
+      start_time: "2040-01-01T23:00:00Z", end_time: "2040-01-02T07:00:00Z", duration_minutes: 480 },
+    match: { id }, touch: () => ({ quality: 4 }) };
+  },
+  dynamic_nutrition_preferences: async (owner) => ({ table: "dynamic_nutrition_preferences",
+    row: { user_id: owner, enabled: false }, match: { user_id: owner },
+    touch: () => ({ mode: "gentle" }) }),
+};

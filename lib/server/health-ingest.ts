@@ -1,16 +1,18 @@
 /**
  * The ingest pipeline (spec §5): source → replay window → normalize → payload hash → one record RPC
- * (the dedupe event and the samples in one transaction, migration 20261230091000) → response. Identity is the source row, so every database call is a security-definer RPC
+ * (the dedupe event and the samples in one transaction, migration 20261230091000) → response.
+ * Lane 4: a HealthKit payload with workouts, vendor deletes or `version: 2` goes to
+ * `health_ingest_record_v2` (migration 20270113090100), which adds both to the same transaction;
+ * every other payload keeps the v1 call unchanged. Identity is the source row, so every database call is a security-definer RPC
  * whose first argument is that row's user_id (§2.2 rule 3); withTokenUser is the MCP path and is
  * deliberately not used here (contracts §2).
  */
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { z } from "zod";
-import { healthAutoExportBodySchema, healthIngestBodySchema, healthTimeZone, ianaTimeZoneSchema,
-  MAX_SAMPLES_PER_PAYLOAD, REPLAY_WINDOW_MS, type HealthIngestResponse, type NormalizedSample,
-  type NormalizeResult } from "@/lib/health/contract";
-import { normalizeHealthAutoExportRows, normalizeShortcut,
+import { healthAutoExportBodySchema, healthIngestEnvelopeSchema, healthTimeZone,
+  ianaTimeZoneSchema, REPLAY_WINDOW_MS, type DeletedHealthRecord, type HealthIngestResponse,
+  type NormalizedSample, type NormalizedWorkout, type NormalizeResult } from "@/lib/health/contract";
+import { normalizeHealthAutoExportRows, normalizeHealthKit, normalizeShortcut, normalizeWorkouts,
   type HaeNormalizeResult } from "@/lib/health/normalize";
 import { withinReplayWindow } from "@/lib/health/replay";
 import { HttpError } from "@/lib/server/auth";
@@ -30,16 +32,18 @@ function toBytea(hash: Buffer): string {
 }
 
 /**
- * Envelope-level schema for the Shortcut path. Samples stay `unknown` here and are validated one at
- * a time by normalizeShortcut, so a single malformed entry lands in `rejected` instead of failing
- * the whole request (spec §5: the request only dies on a zod failure *at the envelope level*).
+ * Envelope-level schema for the Shortcut and HealthKit paths. Samples stay `unknown` here and are
+ * validated one at a time by normalizeShortcut / normalizeHealthKit, so a single malformed entry
+ * lands in `rejected` instead of failing the whole request (spec §5: the request only dies on a
+ * zod failure *at the envelope level*). Workouts and deletes are validated at the envelope.
  */
-const shortcutEnvelopeSchema = healthIngestBodySchema.extend({
-  samples: z.array(z.unknown()).max(MAX_SAMPLES_PER_PAYLOAD),
-});
+const shortcutEnvelopeSchema = healthIngestEnvelopeSchema;
+
+/** The v2 parts of a HealthKit payload; null sends the payload down the unchanged v1 path. */
+type V2Parts = { workouts: NormalizedWorkout[]; deleted: DeletedHealthRecord[] } | null;
 
 async function parsePayload(admin: SupabaseClient, source: ResolvedSource, body: unknown, now: Date):
-    Promise<{ result: NormalizeResult }> {
+    Promise<{ result: NormalizeResult; v2: V2Parts }> {
   const canonical = shortcutEnvelopeSchema.safeParse(body);
   if (canonical.success) {
     if (canonical.data.source_kind !== source.kind) {
@@ -53,7 +57,14 @@ async function parsePayload(admin: SupabaseClient, source: ResolvedSource, body:
     if (zone.error) console.error("health source time zone update failed", {
       sourceId: source.id, error: zone.error,
     });
-    return { result: normalizeShortcut(canonical.data, canonical.data.tz) };
+    const data = canonical.data;
+    if (data.source_kind !== "apple_healthkit") {
+      return { result: normalizeShortcut(data, data.tz), v2: null };
+    }
+    const isV2 = data.version === 2 || data.workouts !== undefined || data.deleted !== undefined;
+    return { result: normalizeHealthKit(data, data.tz), v2: isV2 ? {
+      workouts: normalizeWorkouts(data.workouts ?? [], data.tz, data.sent_at),
+      deleted: data.deleted ?? [] } : null };
   }
 
   const shortcut = body as { source_kind?: unknown; tz?: unknown } | null;
@@ -77,7 +88,7 @@ async function parsePayload(admin: SupabaseClient, source: ResolvedSource, body:
     const tz = healthTimeZone(contextRow?.source_time_zone, contextRow?.user_time_zone,
       process.env.HEALTH_TZ);
     const result = normalizeHealthAutoExportRows(hae.data, tz, now);
-    return { result: freshHealthAutoExport(result, now) };
+    return { result: freshHealthAutoExport(result, now), v2: null };
   }
 
   throw new HttpError(422, "unprocessable", "Body is neither the ingest envelope nor an HAE export.");
@@ -105,26 +116,36 @@ function freshHealthAutoExport(result: HaeNormalizeResult, now: Date): Normalize
 }
 
 type RecordRow = { event_id: string; is_new: boolean; accepted: number; updated: number;
-  skipped: number };
+  skipped: number; workouts_written?: number; workouts_skipped?: number; deleted?: number };
 
 export async function applyIngest(admin: SupabaseClient, source: ResolvedSource, body: unknown,
     now: Date = new Date()): Promise<HealthIngestResponse> {
-  const { result } = await parsePayload(admin, source, body, now);
+  const { result, v2 } = await parsePayload(admin, source, body, now);
 
   // One call, one transaction: a failed apply rolls its event back, so the exporter's identical
-  // retry is applied rather than answered "duplicate" (A009, A081).
-  const recorded = await admin.rpc("health_ingest_record", { p_user_id: source.userId,
-    p_source_id: source.id, p_payload_hash: toBytea(payloadHash(body)), p_samples: result.samples });
+  // retry is applied rather than answered "duplicate" (A009, A081). v2 adds the workouts and the
+  // vendor deletes to that same transaction.
+  const base = { p_user_id: source.userId, p_source_id: source.id,
+    p_payload_hash: toBytea(payloadHash(body)), p_samples: result.samples };
+  const recorded = v2
+    ? await admin.rpc("health_ingest_record_v2", { ...base, p_workouts: v2.workouts,
+        p_deleted: v2.deleted })
+    : await admin.rpc("health_ingest_record", base);
   if (recorded.error) {
     console.error("health ingest record failed", { sourceId: source.id, code: recorded.error.code });
     throw new HttpError(500, "internal", "could not apply the samples");
   }
   const row = (Array.isArray(recorded.data) ? recorded.data[0] : recorded.data) as RecordRow | null;
   if (!row?.event_id) throw new HttpError(500, "internal", "could not record the ingest event");
+  const extras = v2 ? {
+    workouts: { written: row.is_new ? row.workouts_written ?? 0 : 0,
+      skipped: row.is_new ? row.workouts_skipped ?? 0 : 0 },
+    deleted: row.is_new ? row.deleted ?? 0 : 0,
+  } : {};
   if (!row.is_new) {
     return { event_id: row.event_id, status: "duplicate", accepted: 0, updated: 0, skipped: 0,
-      rejected: [] };
+      rejected: [], ...extras };
   }
   return { event_id: row.event_id, status: "applied", accepted: row.accepted ?? 0,
-    updated: row.updated ?? 0, skipped: row.skipped ?? 0, rejected: result.rejected };
+    updated: row.updated ?? 0, skipped: row.skipped ?? 0, rejected: result.rejected, ...extras };
 }

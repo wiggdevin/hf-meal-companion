@@ -30,6 +30,7 @@ import { lastSeen } from "@/lib/health/last-seen";
 import type { EstimateStatus } from "@/lib/health/body-page";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
+import LiquidBody from "@/components/body/LiquidBody";
 
 /** Storage is kilograms; this compatibility export converts one value to pounds. */
 export function kgToLb(kg: number): number {
@@ -241,6 +242,8 @@ export default function BodyDashboard({ response, chart, fetchedAt, offline, onO
       {/* Mounted only once the estimate is here: before then "0 of 7 days" would read as a broken
           sync (UI audit 2026-10-18). */}
       {estimate && <MovementPanel context={estimate.activityContext} />}
+      {/* Lane 4: the day's opt-in overlay on the server targets, then exercise and sleep. */}
+      <LiquidBody />
       <TdeePanel estimate={estimate} profile={profile} days={response.days}
         status={estimateStatus ?? (estimate ? "ready" : "loading")} onRetry={onRetryEstimate} />
       <SourcesPanel sources={response.sources} onOpenSources={onOpenSources} />

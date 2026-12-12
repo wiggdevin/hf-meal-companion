@@ -21,4 +21,13 @@ export const BODY_CARDS: CardManifestEntry[] = [
   { path: "components/HealthMetricCard.tsx", card: "HealthMetricCard",
     states: ["populated", "no data"],
     renderTest: "tests/cards/body.test.tsx" },
+  { path: "components/body/LiquidDynamicCard.tsx", card: "LiquidDynamicCard",
+    states: ["loading", "error", "needs profile", "held", "off preview", "active", "offline"],
+    renderTest: "tests/body/liquid-body.test.tsx" },
+  { path: "components/body/ExerciseSection.tsx", card: "ExerciseSection",
+    states: ["loading", "empty", "populated", "offline"],
+    renderTest: "tests/body/liquid-body.test.tsx" },
+  { path: "components/body/SleepRecoveryCard.tsx", card: "SleepRecoveryCard",
+    states: ["loading", "empty", "populated", "offline"],
+    renderTest: "tests/body/liquid-body.test.tsx" },
 ];
