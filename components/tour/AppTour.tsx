@@ -2,7 +2,7 @@
 
 import { APP_NAME } from "@/lib/brand";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig, type Variants } from "motion/react";
 import Button from "@/components/ui/Button";
 import AutoHeight from "@/components/ui/AutoHeight";
 import { SproutFigure } from "@/components/today/island/SproutFigure";
@@ -15,7 +15,7 @@ import { isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import styles from "@/components/tour/AppTour.module.css";
 
-export type TourCloseReason = "skip" | "done" | "escape";
+export type TourCloseReason = "skip" | "done" | "escape" | "scrim";
 
 const FOCUSABLE = 'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -29,11 +29,34 @@ function originOffset(origin: DOMRect | null | undefined): { x: number; y: numbe
 }
 
 /**
+ * The slide's enter / exit by direction. `custom` carries the direction: `AnimatePresence custom`
+ * hands the exiting slide the CURRENT direction (a slide that already left the tree keeps its old
+ * props, so a value captured at render would slide it the wrong way on Back). Forward: the old
+ * slide leaves left, the new one arrives from the right; Back mirrors it.
+ */
+export function tourSlideVariants(reduce: boolean): Variants {
+  if (reduce) {
+    return {
+      enter: { opacity: 0 },
+      center: { opacity: 1, x: 0, transition: INSTANT },
+      exit: { opacity: 0, transition: INSTANT },
+    };
+  }
+  return {
+    enter: (direction: 1 | -1) => ({ opacity: 0, x: 32 * direction }),
+    center: { opacity: 1, x: 0, transition: { x: SPRINGS.smooth, opacity: { duration: 0.2 } } },
+    exit: (direction: 1 | -1) => ({
+      opacity: 0, x: -32 * direction, transition: { x: SPRINGS.snappy, opacity: { duration: 0.15 } },
+    }),
+  };
+}
+
+/**
  * "How <app> works", the first-run overview (owner, 2026-10-08). A modal sheet that grows out of the
  * companion that opened it (or rises from below when it opened by itself) on the gentle spring and
  * folds back into it on close. Five steps, each an animated demo over a drawn meal card and a few
- * short lines; Back and Next move between them (and the arrow keys), the dots show where you are,
- * Skip is always there and Escape closes. Focus moves into the sheet, stays in it, and returns to
+ * short lines; Back and Next move between them (and the arrow keys), the dots show where you are and
+ * jump to a step, Skip is always there, Escape closes and a tap on the scrim closes (never a tap in the sheet). Focus moves into the sheet, stays in it, and returns to
  * whatever had it before. Reduced motion: nothing moves or fades — the sheet and its scrim simply appear and every demo is a
  * still frame.
  */
@@ -51,6 +74,7 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const rootRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -70,6 +94,16 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
     setStep(next);
     // Back leaves the row on the first step: focus would fall out of the sheet, so Next takes it.
     if (next === 0) requestAnimationFrame(() => nextRef.current?.focus({ preventScroll: true }));
+  };
+
+  // A new slide starts at its top, not where the last one was scrolled to.
+  useLayoutEffect(() => { scrollerRef.current?.scrollTo?.({ top: 0 }); if (scrollerRef.current) scrollerRef.current.scrollTop = 0; }, [step]);
+
+  const jump = (to: number) => {
+    if (to === step) return;
+    setDirection(to > step ? 1 : -1);
+    setStep(to);
+    if (to === 0) requestAnimationFrame(() => nextRef.current?.focus({ preventScroll: true }));
   };
 
   useEffect(() => lockBodyScroll(document.body), []);
@@ -108,14 +142,10 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
     if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
   };
 
-  const slide = reduce ? INSTANT : SPRINGS.smooth;
+  const variants = tourSlideVariants(reduce);
   const stepBody = (
             <motion.div key={current.id} className="flex min-w-0 flex-col gap-4" data-step={current.id}
-              initial={reduce ? { opacity: 0 } : { opacity: 0, x: 32 * direction }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={reduce ? { opacity: 0, transition: INSTANT }
-                : { opacity: 0, x: -32 * direction, transition: { x: SPRINGS.snappy, opacity: { duration: 0.15 } } }}
-              transition={reduce ? INSTANT : { x: slide, opacity: { duration: 0.2 } }}>
+              variants={variants} custom={direction} initial="enter" animate="center" exit="exit">
               <TourDemo kind={current.id} reduce={reduce} />
               <div className="flex items-center gap-3">
                 {guide && <SproutFigure className={styles.guide} mascot={mascot} mood={current.pose} size={56} />}
@@ -142,7 +172,7 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
   return <div ref={rootRef} className={`fixed inset-0 z-[75] min-w-0 w-full max-w-full ${styles.root}`}
     role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={leadId} onKeyDown={onArrow}>
     <motion.div aria-hidden="true" className="sheet-popover-scrim absolute inset-0"
-      data-tour-scrim="" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
+      data-tour-scrim="" onClick={() => onClose("scrim")} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
       exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0 }} transition={reduce ? INSTANT : { duration: 0.2 }} />
     <motion.div className={`sheet-surface min-w-0 ${styles.panel}`} data-tour-panel=""
       initial={reduce ? false : { opacity: 0, scale: 0.3, x: from.x, y: from.y }}
@@ -152,16 +182,20 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
       transition={reduce ? INSTANT : { ...SPRINGS.gentle, opacity: { duration: 0.18 } }}>
       <div className="flex min-h-0 flex-col gap-4 px-4 pb-4 pt-3">
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <div className={styles.dots} aria-hidden="true">
-            {TOUR_STEPS.map((s, i) => <motion.span key={s.id} className={styles.dot} data-on={i === step || undefined}
-              initial={false} animate={{ width: i === step ? 20 : 8 }}
-              transition={reduce ? INSTANT : SPRINGS.snappy} />)}
+          <div className={styles.dots}>
+            {TOUR_STEPS.map((s, i) => <button key={s.id} type="button" className="inline-flex min-h-11 min-w-8 items-center justify-center bg-transparent p-0"
+              aria-label={`Go to step ${i + 1} of ${TOUR_STEPS.length}`}
+              aria-current={i === step ? "step" : undefined} onClick={() => jump(i)}>
+              <motion.span className={styles.dot} data-on={i === step || undefined}
+                initial={false} animate={{ width: i === step ? 20 : 8 }}
+                transition={reduce ? INSTANT : SPRINGS.snappy} />
+            </button>)}
           </div>
           <span className="sr-only" aria-live="polite">{`Step ${step + 1} of ${TOUR_STEPS.length}: ${current.title}`}</span>
           <Button variant="ghost" size="sm" onClick={() => onClose("skip")}>Skip</Button>
         </div>
 
-        <div className={styles.scroller}>
+        <div ref={scrollerRef} className={styles.scroller}>
         <AutoHeight spring="smooth">
           {/* Reduced motion swaps the step at once; otherwise the old one leaves before the new arrives. */}
           {reduce ? stepBody : <AnimatePresence mode="wait" initial={false} custom={direction}>{stepBody}</AnimatePresence>}

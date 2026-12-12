@@ -40,6 +40,14 @@ type FoodsStepProps = {
   choices: readonly Starter[];
   marks: Record<string, StarterMark>;
   onMark: (id: string, mark: StarterMark) => void;
+  /** How many meals the plan holds, so the pile can say how far the loves go. */
+  plannedMeals?: number;
+  /** The flow's own health round (`SafetyRound`) already asked about allergies and conditions:
+   *  the gate here would ask the same question twice, so the pile opens at once. */
+  safetyAnswered?: boolean;
+  /** A rule was edited from the gate: re-read the account's choices (and stored rules) before the
+   *  food UI opens, so a new rule is never hidden behind a stale, pre-edit list. */
+  onRulesConfirmed?: () => Promise<unknown> | void;
 };
 
 /** The explicit, secondary "anything you never eat?" round — a red-washed, role-sectioned grid
@@ -71,7 +79,8 @@ function AvoidRound({ choices, marks, onMark }: FoodsStepProps) {
 type SafetyState = { confirmed: boolean; answer: AllergySafetyAnswer | null };
 const SAFETY_UNCONFIRMED: SafetyState = { confirmed: false, answer: null };
 
-function FallingFoodsStep({ choices, marks, onMark }: FoodsStepProps) {
+function FallingFoodsStep({ choices, marks, onMark, plannedMeals, safetyAnswered = false,
+  onRulesConfirmed }: FoodsStepProps) {
   const [round, setRound] = useState<Round>("love");
   // The allergy/condition card must render before ANY food UI, every time (BRIEF §6 lane 4
   // acceptance) — including in the live NEXT_PUBLIC_CHAT_ONBOARDING=1 path, not only in this
@@ -79,6 +88,7 @@ function FallingFoodsStep({ choices, marks, onMark }: FoodsStepProps) {
   // the flagged branch actually rendered it). `FallingFoodsStep` now owns that gate itself, so
   // every caller of `FoodsStep` gets the ordering guarantee for free.
   const [safety, setSafety] = useState<SafetyState>(SAFETY_UNCONFIRMED);
+  const [rereadFailed, setRereadFailed] = useState(false);
   const eligibleProteins = useMemo(
     () => choices.filter((item) => item.role === "protein").length, [choices]);
 
@@ -86,16 +96,28 @@ function FallingFoodsStep({ choices, marks, onMark }: FoodsStepProps) {
     for (const id of starterFillShortRoles(choices, marks)) onMark(id, "eats");
   }
 
-  return <FoodsSafetyGate confirmed={safety.confirmed} answer={safety.answer}
+  async function rulesConfirmed(): Promise<void> {
+    // The re-read runs first: the food UI opens only on the post-edit choices. A failed re-read
+    // keeps the gate closed (fail-closed), so the person can try the confirm again.
+    setRereadFailed(false);
+    try { await onRulesConfirmed?.(); } catch { setRereadFailed(true); return; }
+    setSafety((current) => ({ confirmed: true, answer: current.answer ?? "rule" }));
+  }
+
+  return <>
+  {rereadFailed && <p role="alert" className="well m-0 mb-3 p-4 text-caption text-graphite">
+    Couldn’t check your food rules. Check your connection, then confirm again.
+  </p>}
+  <FoodsSafetyGate confirmed={safetyAnswered || safety.confirmed} answer={safety.answer}
     onConfirmNone={() => setSafety({ confirmed: true, answer: "none" })}
     onAddRule={() => setSafety((current) => ({ ...current, answer: "rule" }))}
-    onRulesConfirmed={() => setSafety((current) => ({ confirmed: true, answer: current.answer ?? "rule" }))}>
+    onRulesConfirmed={() => { void rulesConfirmed(); }}>
     <div className="flex flex-col gap-4" data-testid="foods-step" data-round={round}>
       <p className="m-0 text-caption text-graphite">
         {round === "love" ? "Tap the ones you love most." : "Anything you never eat?"}
       </p>
       {round === "love"
-        ? <FallingFoodPile choices={choices} marks={marks} onMark={onMark} />
+        ? <FallingFoodPile choices={choices} marks={marks} onMark={onMark} plannedMeals={plannedMeals} />
         : <AvoidRound choices={choices} marks={marks} onMark={onMark} />}
       <div className="flex gap-2">
         <Button size="sm" variant="ghost" onClick={pickForMe}>Pick for me</Button>
@@ -111,7 +133,8 @@ function FallingFoodsStep({ choices, marks, onMark }: FoodsStepProps) {
         Go Back to Dietary preferences to review your rules, or Skip for now and add safe foods later.
       </p>}
     </div>
-  </FoodsSafetyGate>;
+  </FoodsSafetyGate>
+  </>;
 }
 
 /** The pre-v2 search-and-grid step, unchanged — what every account sees today while the flag is

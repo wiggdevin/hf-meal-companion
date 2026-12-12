@@ -1,7 +1,7 @@
 "use client";
 
 import Chip from "@/components/ui/Chip";
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import {
   CM_MAX,
   CM_MIN,
@@ -16,11 +16,16 @@ import {
   type HeightUnit,
 } from "@/lib/units/height";
 
+/** Opt-in default for fields that commit a valid draft on every keystroke (onboarding). */
+export const CommitWhileTyping = createContext(false);
+
 export type HeightFieldProps = {
   valueCm: number | null;
   unit: HeightUnit;
   onChange: (cm: number | null) => void;
   onUnitChange: (unit: HeightUnit) => void;
+  /** Commit a valid draft at once instead of on blur. Defaults to the CommitWhileTyping context. */
+  commitWhileTyping?: boolean;
 };
 
 const INPUT = "well min-h-11 min-w-0 bg-transparent px-3 text-body text-charcoal tabular-nums outline-none placeholder:text-muted";
@@ -42,8 +47,11 @@ function displayState(valueCm: number | null, unit: HeightUnit): DisplayState {
   return { ...drafts(valueCm), valueCm, unit, error: null };
 }
 
-export default function HeightField({ valueCm, unit, onChange, onUnitChange }: HeightFieldProps) {
+export default function HeightField({ valueCm, unit, onChange, onUnitChange,
+  commitWhileTyping }: HeightFieldProps) {
   const id = useId();
+  const contextLive = useContext(CommitWhileTyping);
+  const live = commitWhileTyping ?? contextLive;
   const [edited, setEdited] = useState(() => displayState(valueCm, unit));
   const display = edited.valueCm === valueCm && edited.unit === unit
     ? edited
@@ -51,13 +59,18 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange }: H
 
   function editCm(raw: string): void {
     if (raw.trim() === "") {
-      setEdited({ ...display, cm: raw, error: null }); return;
+      setEdited({ ...display, cm: raw, error: null, ...(live ? { valueCm: null } : {}) });
+      if (live) onChange(null);
+      return;
     }
     const cm = Number(raw);
     if (!isValidCm(cm)) {
       setEdited({ ...display, cm: raw, error: `Enter ${CM_MIN} to ${CM_MAX} cm.` }); return;
     }
-    setEdited({ ...display, cm: raw, error: null });
+    const rounded = Math.round(cm * 10) / 10;
+    // Live: the box keeps what was typed while the parent echoes the committed value back.
+    setEdited({ ...display, cm: raw, error: null, ...(live ? { valueCm: rounded } : {}) });
+    if (live) onChange(rounded);
   }
 
   function commitCm(): void {
@@ -69,7 +82,9 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange }: H
   function editImperial(key: "ft" | "inches", raw: string): void {
     const next = { ...display, [key]: raw };
     if (next.ft.trim() === "" && next.inches.trim() === "") {
-      setEdited({ ...next, error: null }); return;
+      setEdited({ ...next, error: null, ...(live ? { valueCm: null } : {}) });
+      if (live) onChange(null);
+      return;
     }
     const ft = Number(next.ft);
     const inches = Number(next.inches);
@@ -79,7 +94,8 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange }: H
         error: `Enter ${FEET_MIN} to ${FEET_MAX} feet and ${INCHES_MIN} to ${INCHES_MAX} inches, within ${CM_MAX} cm.` });
       return;
     }
-    setEdited({ ...next, error: null });
+    setEdited({ ...next, error: null, ...(live ? { valueCm: cm } : {}) });
+    if (live) onChange(cm);
   }
 
   function commitImperial(): void {

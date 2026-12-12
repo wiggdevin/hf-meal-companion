@@ -53,6 +53,28 @@ OnboardingDock.tsx`) — no page transitions between beats. The beat sequence
   `lib/onboarding/plan-preview.ts`'s `onboardingPlanPreview`), then `handleComplete()` persists the
   account (`lib/profile/onboarding-client.ts`'s `persistCompletedOnboarding`) and routes to Today.
 
+Moving around the shell (lane 2, 2026-12):
+- **Back.** A quiet Back button sits in the top bar, left of the progress line, on every beat
+  after the opener. It returns to the beat shown before (`components/Onboarding/v2/beat-history.ts`),
+  so a skipped beat is never reopened and the under-18 stop is never a target. It is disabled while
+  rules are re-read, foods are confirmed, an answer is read, or the mic is open.
+- **Changing answers from the plan card.** The reward card lists the answers given (pace, your
+  day, food rules, foods to skip, cuisines, foods you like), each with a Change. A food-rule or
+  health change asks the foods beat again, so its Done re-reads the rules before the card shows.
+- **Facts beat.** The question's own box takes typing and opens focused. The dock there is voice
+  only, and on a device with no voice there is no dock.
+- **Health round with a rule edit.** Continue re-reads the starter foods and the stored holds, and
+  routes the next beats on that fresh read. A failed read stops on the round with a line.
+- **Food-rule check failed.** The foods beat shows a notice with Retry, never an endless
+  "Checking…".
+- **Scrolling.** Each arriving beat scrolls the stream to the top only once the last beat has
+  gone, so nothing jumps under the person's eyes.
+- **Health details in preference questions.** A health detail typed into a preference question
+  offers "Review health & allergies", which opens the safety round.
+
+The legacy form (`OnboardingFlow.tsx`) shows the health round as its own screen, "Health &
+allergies", with no Next. When it is embedded, it offers Cancel instead of "Skip for now".
+
 A draft of in-progress answers is saved locally (`components/Onboarding/v2/draft-store.ts`) so a
 reload resumes mid-flow. A draft older than 21 days is treated as missing and deleted on load (W150);
 only a pending "Use this plan" target request id outlives it, so a lost save is not posted twice.
@@ -73,10 +95,16 @@ Three branches extend the chat shell above. PRs #36, #37 and #39 are all merged 
   (`lib/foods/starter-variety.ts`) so the plan preview shows more than meat-and-rice, and lets a
   stated cuisine rank plates in both the preview and Today (`lib/meals/cuisine.ts`,
   `lib/profile/cuisines.ts`).
-- **PR #37 `feat/onb3-app-tour`**: a first-run "How Sasha works" overview
-  (`components/tour/AppTour.tsx`, `TourOffer.tsx`, `TodayTour.tsx`) offered from a bubble beside
-  Sprout on first open (`components/today/island/Sprout.tsx`) rather than opening automatically;
-  `components/tour/tour-seen.ts` tracks whether an account has seen it.
+- **PR #37 `feat/onb3-app-tour`**: a first-run "How High Frequency works" overview, titled "Meet
+  High Frequency" on its first step (`components/tour/AppTour.tsx`, `TourOffer.tsx`,
+  `TodayTour.tsx`). It is offered from a bubble beside Sprout on first open
+  (`components/today/island/Sprout.tsx`) rather than opening automatically.
+  `components/tour/tour-seen.ts` tracks whether an account has seen it, and `TodayTour` follows the
+  account (`onAccountReady` / `onAccountGone`), so it binds to an account that becomes ready late and
+  lets go of one that leaves. In the tour, Back slides the leaving step to the right (the exit reads
+  the current direction), the progress dots are buttons that jump to a step ("Go to step N of M",
+  `aria-current` on the active one), a tap on the scrim closes it (a tap inside the card does not),
+  and each step opens scrolled to its top.
 
 ## What is NOT built
 
