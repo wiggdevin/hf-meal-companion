@@ -274,7 +274,7 @@ export default function FallingFoodPile({ choices, marks, onMark, shownIds, onSh
       <Instruction choices={choices} marks={marks} plannedMeals={plannedMeals} />
       {finished && <p className="m-0 text-caption text-graphite">Here&rsquo;s the full list. Tap any you&rsquo;d eat.</p>}
       <FoodGrid items={gridItems} marks={marks} onMark={onMark} />
-      <FoodTray loved={loved} />
+      <FoodTray loved={loved} onMark={onMark} />
     </div>;
   }
 
@@ -307,11 +307,13 @@ export default function FallingFoodPile({ choices, marks, onMark, shownIds, onSh
         })}
       </AnimatePresence>
     </div>
-    <FoodTray loved={loved} />
+    <FoodTray loved={loved} onMark={onMark} />
   </div>;
 }
 
-function FoodTray({ loved }: { loved: readonly Starter[] }) {
+function FoodTray({ loved, onMark }: {
+  loved: readonly Starter[]; onMark: (id: string, mark: StarterMark) => void;
+}) {
   const reduceMotion = useReducedMotion();
   return <div className={`${CHIP_FILL} flex min-h-12 w-full flex-wrap items-center gap-1.5 rounded-[16px] p-2`}
     data-testid="food-tray" aria-live="polite" aria-label={`${loved.length} loved`}>
@@ -319,9 +321,10 @@ function FoodTray({ loved }: { loved: readonly Starter[] }) {
       ? <span className="px-1 text-caption text-graphite">Foods you love land here.</span>
       : loved.map((item) => {
         const full = dbFood(item.id)?.name ?? item.id;
-        const chip = <span className="inline-flex min-h-7 items-center rounded-full bg-[rgb(var(--ink-rgb)/0.14)] px-2.5 text-caption text-charcoal">
+        const chip = <Button size="sm" variant="tertiary" className="min-h-11 rounded-full"
+          aria-label={`Remove ${full}`} onClick={() => onMark(item.id, "neutral")}>
           {foodShortName(item.id, full)}
-        </span>;
+        </Button>;
         if (reduceMotion) return <span key={item.id}>{chip}</span>;
         return <motion.span key={item.id} initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }} transition={SPRINGS.bouncy}>

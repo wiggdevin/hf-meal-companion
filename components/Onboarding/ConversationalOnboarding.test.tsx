@@ -16,11 +16,11 @@ import { IDBFactory } from "fake-indexeddb";
  * The stream's beat change is sequential (`AnimatePresence mode="wait"`), so a test after a
  * beat-changing click awaits the new beat's own content.
  */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
 import { defaultSettings } from "@/lib/store";
-import { loadOnboardingDraft, saveOnboardingDraft } from "./v2/draft-store";
+import { saveOnboardingDraft } from "./v2/draft-store";
 import ConversationalOnboarding, { ONBOARDING_SCOPE } from "./ConversationalOnboarding";
 
 const replace = vi.fn();
@@ -252,7 +252,10 @@ describe("ConversationalOnboarding", () => {
     expect(dockControls()).toBeGreaterThan(0); // opener: the composer
     fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
     await screen.findByText("How old are you?");
-    expect(dockControls()).toBeGreaterThan(0); // facts: the composer
+    // facts: the question's own box takes the typing; the dock is voice only, and this device
+    // (jsdom) has no voice, so there is no dock at all — never two boxes for one answer.
+    expect(dockControls()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("Age"));
     await fillRemainingRequiredFacts();
     fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
     await screen.findByTestId("week-beat");
@@ -272,13 +275,14 @@ describe("ConversationalOnboarding", () => {
     await screen.findByRole("button", { name: "Prefer not to say" });
     expect(screen.getByTestId("facts-recap").textContent).toMatch(/34/);
     expect(screen.getByTestId("facts-recap").textContent).toMatch(/lose fat/);
-    // While a question is open, a bare typed number answers it in its own US unit.
+    // While a question is open, its own box takes the answer in its US unit (a spoken answer in
+    // the dock is the voice test's case).
     fireEvent.click(screen.getByRole("button", { name: "Female" }));
-    await screen.findByLabelText("Height");
-    fireEvent.change(screen.getByRole("textbox", { name: "Tell High Frequency" }), { target: { value: "5 10" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.change(await screen.findByLabelText("Height"), { target: { value: "5 10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByLabelText("Weight");
     expect(screen.getByTestId("facts-recap").textContent).toMatch(/5\u203210\u2033/);
+    expect(screen.queryByRole("textbox", { name: "Tell High Frequency" })).toBeNull();
   });
 
   it("a typed health or allergy detail is never read: it opens the safety card, and the facts"
@@ -372,9 +376,12 @@ describe("ConversationalOnboarding", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Looks right" }));
     await passPrefsBeats();
     // Advanced past safety: the foods beat's own notice is showing (the fixture's "unavailable"
-    // status) — awaited directly, since the dock's own escape chip switches mode a beat ahead of
-    // the stream's sequential swap and would resolve this `findBy` too early otherwise.
-    await screen.findByText(/Checking your food rules/);
+    // status: a failed check says so and offers Retry, never an endless "Checking…") — awaited
+    // directly, since the dock's own escape chip switches mode a beat ahead of the stream's
+    // sequential swap and would resolve this `findBy` too early otherwise.
+    await screen.findByText(/Couldn’t check your food rules/);
+    expect(screen.queryByText(/Checking your food rules/)).toBeNull();
+    screen.getByRole("button", { name: "Retry" });
     screen.getByRole("button", { name: "Pick for me" });
   });
 
@@ -783,22 +790,6 @@ describe("ConversationalOnboarding", () => {
     await screen.findByLabelText("Weight");
   });
 
-  it("never drafts a typed guess as if it were answered (GPT-6 Sol round-3 BLOCK: a resumed"
-    + " draft restores every saved field at HIGH confidence)", async () => {
-    render(<ConversationalOnboarding />);
-    fireEvent.click(screen.getByRole("button", { name: "Lose weight" })); // -> facts, goal confirmed
-    await screen.findByText("How old are you?");
-    // A bare weight-looking number while age is asked is not an age; the fast path reads it as a
-    // ghost guess at most, which must not be drafted.
-    fireEvent.change(screen.getByRole("textbox", { name: "Tell High Frequency" }), { target: { value: "I weigh 170" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await vi.waitFor(async () => {
-      const draft = await loadOnboardingDraft();
-      expect(draft?.settings.goal).toBe("lose_fat");
-      expect(draft?.settings.weightKg).toBeUndefined();
-    });
-  });
-
   it("collapses the beat change to an instant swap under reduced motion", async () => {
     render(<MotionConfig reducedMotion="always"><ConversationalOnboarding /></MotionConfig>);
     fireEvent.click(screen.getByRole("button", { name: "Keep my weight" }));
@@ -1043,5 +1034,176 @@ describe("ConversationalOnboarding", () => {
       expect(saved.cuisines).toEqual(["italian", "korean"]);
       expect(saved.dietPrefs?.taste?.dislikes).toEqual(["f:mushrooms", "f:okra"]);
     });
+  });
+});
+
+describe("lane 2: navigation and edits", () => {
+  it("Back sits in the top bar after the opener and returns to the beat shown before", async () => {
+    render(<ConversationalOnboarding />);
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // opener: none
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await screen.findByText("How old are you?");
+    expect(screen.getByTestId("onboarding-top").contains(screen.getByRole("button", { name: "Back" }))).toBe(true);
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    await screen.findByTestId("week-beat");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("button", { name: "That’s me" }); // facts, answers kept
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("button", { name: "Keep my weight" }); // opener
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Back" })).toBeNull());
+  });
+
+  it("Back is held while the health round's rules are being re-read", async () => {
+    pickableFoods();
+    let release: (choices: unknown) => void = () => {};
+    starterSpies.reread.mockImplementationOnce(() => new Promise((resolve) => { release = resolve as typeof release; }));
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true));
+    await act(async () => { release(starterFixture.choices); });
+    await screen.findByTestId("pace-beat");
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("each arriving beat scrolls the stream to the top only once the last beat has gone", async () => {
+    const seen: boolean[] = [];
+    const original = HTMLElement.prototype.scrollTo;
+    HTMLElement.prototype.scrollTo = function scrollTo() {
+      seen.push(screen.queryByText("How old are you?") !== null && screen.queryByRole("button", { name: "Keep my weight" }) === null);
+    } as typeof HTMLElement.prototype.scrollTo;
+    try {
+      render(<ConversationalOnboarding />);
+      expect(seen).toEqual([]); // the first beat shown never scrolls
+      fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+      await screen.findByText("How old are you?");
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+      expect(seen.every(Boolean)).toBe(true);
+    } finally {
+      HTMLElement.prototype.scrollTo = original;
+    }
+  });
+
+  it("a rule edited in the health round routes on the fresh stored read, not the render's stale one", async () => {
+    pickableFoods();
+    // The first read says "no holds"; the round's editor saved a kidney profile, which only the
+    // re-read sees. The pace must not be offered.
+    storedHolds.refresh = async () => ({ holds: ["kidney"], minor: false });
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByTestId("your-day-beat");
+    expect(screen.queryByTestId("pace-beat")).toBeNull();
+  });
+
+  it("a rule editor opened before a Back still re-reads the rules when the round is answered later", async () => {
+    pickableFoods();
+    const refresh = vi.fn(async () => ({ holds: [] as string[], minor: false }));
+    storedHolds.refresh = refresh;
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+    // Back to the week, then forward again: the round remounts and knows nothing of the editor.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    starterSpies.reread.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "No, none of these" }));
+    await screen.findByTestId("pace-beat");
+    expect(starterSpies.reread).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("a failed stored re-read after a rule edit stops on the round with a line, never walks on", async () => {
+    pickableFoods();
+    storedHolds.refresh = async () => null;
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await vi.waitFor(() => expect(screen.getAllByRole("alert").some((alert) => /health answers/.test(alert.textContent ?? ""))).toBe(true));
+    expect(screen.getByTestId("safety-round")).toBeTruthy();
+    expect(screen.queryByTestId("pace-beat")).toBeNull();
+    expect(screen.queryByTestId("your-day-beat")).toBeNull();
+  });
+
+  it("a failed food-rule check offers Retry, which checks again", async () => {
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    await passPlanBeats();
+    await screen.findByText(/Couldn’t check your food rules/);
+    starterSpies.retry.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(starterSpies.retry).toHaveBeenCalledOnce();
+  });
+
+  it("a health detail typed into a food-rule question links to the health round", async () => {
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    fireEvent.click(await screen.findByRole("button", { name: "No, none of these" }));
+    await screen.findByTestId("pace-beat");
+    fireEvent.click(screen.getByRole("button", { name: /^(Use |Next)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Looks right" }));
+    fireEvent.change(await screen.findByLabelText("Food rules"), { target: { value: "I have a peanut allergy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review health & allergies" }));
+    await screen.findByTestId("safety-round");
+  });
+
+  it("the plan card lists the answers with a Change link; a food-rule change asks the foods again", async () => {
+    pickableFoods();
+    starterFixture.marks = { p1: "eats", p2: "eats", c1: "eats", c2: "eats", f1: "eats", f2: "eats" };
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    await passPlanBeats();
+    fireEvent.click(await screen.findByRole("button", { name: /^Done/ }));
+    await screen.findByTestId("reward-plate-ready");
+    const edits = screen.getByTestId("reward-answer-edits");
+    expect(within(edits).getByText("Food rules")).toBeTruthy();
+    expect(within(edits).getByText("Cuisines")).toBeTruthy();
+    expect(within(edits).getByText("Your day")).toBeTruthy();
+    // A day change goes straight back to the card (the foods do not depend on it).
+    fireEvent.click(within(edits).getByRole("button", { name: "Change your day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Looks right" }));
+    await screen.findByTestId("reward-plate-ready");
+    // A food-rule change can change what is safe: the foods beat is asked again before the card.
+    fireEvent.click(within(screen.getByTestId("reward-answer-edits")).getByRole("button", { name: "Change food rules" }));
+    await screen.findByLabelText("Food rules");
+    fireEvent.click(screen.getByRole("button", { name: "None of these" }));
+    starterSpies.reread.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: /^Done/ }));
+    expect(screen.queryByTestId("reward-plate-ready")).toBeNull();
+    await screen.findByTestId("reward-plate-ready");
+    // Done re-read the rules before the card trusted the foods.
+    expect(starterSpies.reread).toHaveBeenCalled();
   });
 });

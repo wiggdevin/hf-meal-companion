@@ -12,16 +12,24 @@ import SproutStage from "@/components/today/island/Sprout";
 import { OFFER_MS } from "./TourOffer";
 
 type Handle = { userId: string; epoch: number };
-const account = vi.hoisted(() => ({ current: { userId: "a", epoch: 1 } as Handle | null }));
+const account = vi.hoisted(() => ({
+  current: { userId: "a", epoch: 1 } as Handle | null,
+  ready: new Set<(h: Handle) => void>(),
+  gone: new Set<(h: Handle) => void>(),
+}));
 vi.mock("@/lib/device/account", async (original) => ({
   ...(await original<typeof import("@/lib/device/account")>()),
   currentAccountOrNull: () => account.current,
   assertCurrent: () => {},
+  onAccountReady: (fn: (h: Handle) => void) => { account.ready.add(fn); return () => { account.ready.delete(fn); }; },
+  onAccountGone: (fn: (h: Handle) => void) => { account.gone.add(fn); return () => { account.gone.delete(fn); }; },
 }));
 
 beforeEach(() => {
   localStorage.clear();
   account.current = { userId: "a", epoch: 1 };
+  account.ready.clear();
+  account.gone.clear();
   vi.useFakeTimers();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -154,5 +162,34 @@ describe("TodayTour", () => {
     expect(Object.keys(localStorage).filter((k) => k.includes("probe"))).toEqual([]);
     localStorage.setItem(`smc:u:a:${TOUR_SEEN_NAME}`, ONBOARDED);
     expect(readTourSeen({ userId: "a", epoch: 1 })).toBe("seen");
+  });
+
+  it("binds to an account that becomes ready after mount, and opens for it", () => {
+    account.current = null;
+    mount(ONBOARDED);
+    wait();
+    expect(tour()).toBeNull();
+    expect(account.ready.size).toBe(1);
+    act(() => { for (const fn of [...account.ready]) fn({ userId: "late", epoch: 3 }); });
+    wait();
+    expect(tour()).toBeTruthy();
+    expect(hasSeenTour({ userId: "late", epoch: 3 })).toBe(true);
+  });
+
+  it("unbinds when the account goes: no auto-open for it, and its open sheet closes", () => {
+    mount(ONBOARDED);
+    act(() => { for (const fn of [...account.gone]) fn({ userId: "a", epoch: 1 }); });
+    wait();
+    expect(tour()).toBeNull();
+    expect(localStorage.getItem(`smc:u:a:${TOUR_SEEN_NAME}`)).toBeNull();
+  });
+
+  it("stops listening on unmount", () => {
+    const view = mount(ONBOARDED);
+    expect(account.ready.size).toBe(1);
+    expect(account.gone.size).toBe(1);
+    view.unmount();
+    expect(account.ready.size).toBe(0);
+    expect(account.gone.size).toBe(0);
   });
 });

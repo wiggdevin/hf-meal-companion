@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 
 export function BeatQuestion({ id, children }: { id?: string; children: ReactNode }) {
-  return <p id={id} className="m-0 font-display text-[28px] leading-[1.1] tracking-display-md text-charcoal">{children}</p>;
+  // A heading, so the arriving beat's focus (BeatLayer's "h1, h2, h3, legend") lands on its question.
+  return <h2 id={id} className="m-0 font-display text-[28px] font-normal leading-[1.1] tracking-display-md text-charcoal">{children}</h2>;
 }
 
 export function BeatNote({ children, live = false }: { children: ReactNode; live?: boolean }) {

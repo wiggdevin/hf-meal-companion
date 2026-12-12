@@ -67,6 +67,10 @@ type Props = {
   placeholder?: string;
   /** The text field's accessible name (defaults to "Tell <assistant>"). */
   inputLabel?: string;
+  /** mic, voice only: the beat has its own typed answer field, so the dock offers the mic alone.
+   *  The box appears only once dictation has filled it, so the words are reviewed and sent
+   *  through the same Send (never sent on their own). */
+  voiceOnly?: boolean;
   /** chips */
   chips?: DockChip[];
   onPick?: (key: string) => void;
@@ -115,10 +119,11 @@ function MicButton({ label, onTap, mic, reduce }: { label: string; onTap: () => 
 
 type MicState = { active?: boolean; busy?: boolean; seconds?: number | null; disabled?: boolean };
 
-function MicContent({ value, onChange, onSubmit, placeholder, micLabel, onMicTap, listening, reduce, inputLabel, mic }: {
+function MicContent({ value, onChange, onSubmit, placeholder, micLabel, onMicTap, listening, reduce, inputLabel, mic,
+  voiceOnly }: {
   value: string; onChange?: (v: string) => void; onSubmit?: (v: string) => void; placeholder?: string;
   micLabel: string; onMicTap?: () => void; listening?: boolean; reduce: boolean; inputLabel?: string;
-  mic: MicState;
+  mic: MicState; voiceOnly?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -131,6 +136,13 @@ function MicContent({ value, onChange, onSubmit, placeholder, micLabel, onMicTap
   }
   const tellLabel = inputLabel ?? `Tell ${ASSISTANT_NAME}`;
   const canSend = value.trim().length > 0 && !listening;
+  // Voice only, nothing said yet: the mic alone, so the beat's own field is the one box on screen.
+  if (voiceOnly && onMicTap && value === "") {
+    return <div className="flex h-16 w-full items-center justify-center gap-3 px-4" data-voice-only="true">
+      <span className="text-caption text-muted" aria-hidden="true">{placeholder}</span>
+      <MicButton label={micLabel} onTap={onMicTap} mic={mic} reduce={reduce} />
+    </div>;
+  }
   // Sol review: a search field announces as search, not as an answer to the assistant's own
   // question — this is a plain labelled form, not role="search"/"searchbox".
   // Live QA 2026-10-07: with no voice wired (`onMicTap` absent) the round button is Send, never a
@@ -208,6 +220,7 @@ function modeContent(mode: OnboardingDockMode, props: Props, reduce: boolean): R
   if (mode === "mic") return <MicContent value={props.value ?? ""} onChange={props.onChange}
     onSubmit={props.onSubmit} placeholder={props.placeholder} micLabel={props.micLabel ?? "Record"}
     onMicTap={props.onMicTap} listening={props.listening} reduce={reduce} inputLabel={props.inputLabel}
+    voiceOnly={props.voiceOnly}
     mic={{ active: props.micActive, busy: props.micBusy, seconds: props.micSeconds, disabled: props.micDisabled }} />;
   if (mode === "chips") return <ChipsContent chips={props.chips ?? []} onPick={props.onPick} reduce={reduce} />;
   if (mode === "game") return <GameContent escapeLabel={props.escapeLabel ?? "Pick for me"}

@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
+import { ChevronLeft } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Notice from "@/components/ui/Notice";
+import { backTarget } from "@/components/Onboarding/v2/beat-history";
 import SproutGuide, { type OnboardingPose } from "@/components/Onboarding/SproutGuide";
 import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
 import { APP_NAME } from "@/lib/brand";
@@ -17,14 +20,14 @@ import YourDayBeat from "@/components/Onboarding/beats/YourDayBeat";
 import MinorStop from "@/components/Onboarding/beats/MinorStop";
 import PrefsBeat from "@/components/Onboarding/beats/PrefsBeat";
 import {
-  CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseCuisinesText, parseDislikes, parsePractices,
+  CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseAllCuisinesText, parseDislikes, parsePractices,
   PRACTICE_IDS, PRACTICE_LABELS, settingsWithPrefsAnswers, type PracticeId,
 } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES, CUISINES_MAX, type CuisineKey } from "@/lib/profile/cuisines";
 import type { TasteDislike } from "@/lib/profile/taste";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import {
-  activityFor, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
+  activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
   safetyAnswersFrom, takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote,
 } from "@/components/Onboarding/v2/plan-answers";
 import type { PlanStateAnswers } from "@/components/Onboarding/v2/facts-bridge";
@@ -38,7 +41,7 @@ import SavingStage from "@/components/Onboarding/SavingStage";
 import { readTypedAnswer } from "@/components/Onboarding/typed-answer";
 import type { Starter, StarterMark } from "@/lib/foods/starter";
 import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
-import RewardPlateCard, { type RewardPlateFood, type RewardPlateTargets }
+import RewardPlateCard, { type RewardAnswerEdit, type RewardPlateFood, type RewardPlateTargets }
   from "@/components/Onboarding/reward/RewardPlateCard";
 import { useOnboardingFoodAccess } from "@/components/Onboarding/useOnboardingFoodAccess";
 import { useStarterStep } from "@/components/Onboarding/useStarterStep";
@@ -75,7 +78,7 @@ import {
 } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, missingProfileFields } from "@/lib/profile/onboarding-state";
 import { flushOutboxNow } from "@/lib/sync/client";
-import { INSTANT } from "@/lib/design/motion";
+import { INSTANT, SPRINGS } from "@/lib/design/motion";
 import type { Settings } from "@/lib/types";
 import styles from "./ConversationalOnboarding.module.css";
 
@@ -199,7 +202,7 @@ const dislikeTileLabel = (id: string) => dislikeLabel(id as TasteDislike);
 const cuisineLabel = (id: string) => CUISINE_TILE_LABELS[id as CuisineKey] ?? id;
 const readPractices = (text: string) => { const r = parsePractices(text); return { ids: r.practices, none: r.none }; };
 const readDislikes = (text: string) => { const r = parseDislikes(text); return { ids: r.dislikes, none: r.none }; };
-const readCuisines = (text: string) => { const r = parseCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
+const readCuisines = (text: string) => { const r = parseAllCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
 
 /** The account's flags with the practice question's answer in place of any practice flag it held;
  *  every other flag (an allergen flag, low FODMAP) is kept. */
@@ -285,10 +288,13 @@ function Placeholder({ label }: { label: string }) {
 /** One keyed beat's stream content: while it is the one LEAVING, it goes `inert` and gives up focus
  *  at once (Sol review — the same fix as the dock's own mode layers), so a departing card is never
  *  still reachable, and the overlap never shifts scroll under a control someone is about to tap. */
-function BeatLayer({ reduce, arrived, children }: {
+function BeatLayer({ reduce, arrived, onArrive, children }: {
   reduce: boolean;
   /** True for a beat reached by moving on (not the first one shown): it takes focus as it arrives. */
   arrived: boolean;
+  /** Runs once as an arrived beat mounts — after the last beat has left (`mode="wait"`), so the
+   *  stream's scroll-to-top never jumps the departing beat under the person's eyes. */
+  onArrive?: () => void;
   children: ReactNode;
 }) {
   const present = useIsPresent();
@@ -302,8 +308,11 @@ function BeatLayer({ reduce, arrived, children }: {
   useEffect(() => {
     const layer = self.current;
     if (!arrived || !layer) return;
+    onArrive?.();
     const active = document.activeElement;
-    if (active && active !== document.body && !layer.contains(active)) return;
+    // Focus held elsewhere (the dock's composer) stays, and so does a field this beat focused
+    // itself (the facts question's own box opens ready to type).
+    if (active && active !== document.body && active !== layer) return;
     const heading = layer.querySelector<HTMLElement>("h1, h2, h3, legend");
     const target = heading ?? layer;
     if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
@@ -402,7 +411,18 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const scroller = useRef<HTMLDivElement | null>(null);
   /** False until the person moves on from the first beat shown: later beats arrive with focus. */
   const [beatMoved, setBeatMoved] = useState(false);
-  const shownBeat = useRef<OnboardingBeat | null>(null);
+  /** The beats shown before this one, for Back (B8). */
+  const [history, setHistory] = useState<OnboardingBeat[]>([]);
+  /** The beat on screen, for `advance` called from a callback memoised on an older render. */
+  const shownBeat = useRef<OnboardingBeat>(beat);
+  useEffect(() => { shownBeat.current = beat; }, [beat]);
+  /** A Change from the plan card that can change the starter choices (food rules, health answers):
+   *  the foods beat is asked again, so its Done re-reads the rules before the plan trusts them. */
+  const recheckFoods = useRef(false);
+  /** The health round's rule editor was opened and its answer not yet taken: a Back and a return
+   *  remount the round (which then reports no edit), so the shell remembers it here. */
+  const rulesTouched = useRef(false);
+  const [ruleWriting, setRuleWriting] = useState(false);
   /** GPT-6 Sol BLOCK (onb2-p0): why the plan cannot be used yet, with the one step that fixes it.
    *  Shown instead of moving on; never a silent skip. Cleared on every beat change. */
   const [planNotice, setPlanNotice] = useState<PlanNotice | null>(null);
@@ -463,16 +483,39 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     setLeaveError(null);
     setSaveFailed(false);
     setBeatMoved(true);
+    const from = shownBeat.current;
+    if (next !== from) setHistory((shown) => [...shown, from]);
+    // The plan card is the end of any Change: once it shows, Next walks forward again as usual,
+    // and the foods were just confirmed (Done's re-read or Pick for me) for these answers.
+    if (next === "reward") { setReturnToReward(false); recheckFoods.current = false; }
     setBeat(next);
   }
 
-  // Each beat opens at the top of the stream, never part-way down the last one.
-  useEffect(() => {
-    const before = shownBeat.current;
-    shownBeat.current = beat;
-    if (before === null || before === beat) return;
-    scroller.current?.scrollTo?.({ top: 0 });
-  }, [beat]);
+  const markRulesTouched = useCallback(() => { rulesTouched.current = true; }, []);
+
+  /** A food-rule question can't settle an allergy or health rule: it offers the health round. */
+  function reviewSafety() {
+    setReturnToReward(false);
+    advance("safety");
+  }
+
+  /** The top bar's Back: the beat shown before this one, with its answer kept for editing. */
+  function goBack() {
+    const back = backTarget(history, beat, PROGRESS_ORDER, ["minor"]);
+    if (!back) return;
+    setHistory(back.rest);
+    if (back.target === "reward") setReturnToReward(false);
+    setPlanNotice(null);
+    setLeaveError(null);
+    setSaveFailed(false);
+    setConfirmSkipAt(null);
+    setBeatMoved(true);
+    setBeat(back.target);
+  }
+
+  /** Each beat opens at the top of the stream, never part-way down the last one (run by the
+   *  arriving beat itself, once the last one has gone). */
+  const scrollToTop = useCallback(() => { scroller.current?.scrollTo?.({ top: 0 }); }, []);
 
   /** Loads the account's own settings (the base every write merges onto, same as
    *  `OnboardingFlow`'s own `base`), then checks for a resumable draft — a reload mid-setup should
@@ -781,6 +824,30 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       : notes;
   }, [facts.goal, plan, pace, notedEligibility, dayDefaults, serverHeld]);
 
+  /** B8: the answers the plan card reads back, each with a Change back to its beat. Only beats the
+   *  person actually answered; the pace only when it offered a choice. */
+  const answerEdits = useMemo<RewardAnswerEdit[]>(() => {
+    const edits: RewardAnswerEdit[] = [];
+    const list = (ids: readonly string[], label: (id: string) => string) =>
+      ids.length === 0 ? "None" : ids.map(label).join(", ");
+    if (plan.paceBp !== null && pace?.kind === "choices") {
+      const chosen = pace.choices.find((choice) => choice.bp === plan.paceBp);
+      if (chosen) edits.push({ beat: "pace", label: "Pace", value: chosen.label });
+    }
+    if (plan.day) {
+      const count = plan.day.mealsPerDay ?? dayDefaults.mealCount;
+      edits.push({ beat: "day", label: "Your day",
+        value: `${count} meals, first at ${clock12(plan.day.firstMealTime ?? dayDefaults.firstMealTime)}` });
+    }
+    if (plan.practices) edits.push({ beat: "practices", label: "Food rules", value: list(plan.practices, practiceLabel) });
+    if (plan.dislikes) edits.push({ beat: "dislikes", label: "Foods to skip", value: list(plan.dislikes, dislikeTileLabel) });
+    if (plan.cuisines) edits.push({ beat: "cuisines", label: "Cuisines", value: list(plan.cuisines, cuisineLabel) });
+    if (lovedFoods.length > 0) {
+      edits.push({ beat: "foods", label: "Foods you like", value: list(lovedFoods.map((food) => food.name), (name) => name) });
+    }
+    return edits;
+  }, [plan, pace, dayDefaults, lovedFoods]);
+
   /** A tap in the foods beat: the starter mark, plus the tap order the reward card reads. */
   function markFood(id: string, mark: StarterMark) {
     starter.mark(id, mark);
@@ -811,7 +878,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (next === "practices") return (answers.practices ?? null) !== null;
     if (next === "dislikes") return (answers.dislikes ?? null) !== null;
     if (next === "cuisines") return (answers.cuisines ?? null) !== null;
-    if (next === "foods") return returnToReward && foodsReady;
+    if (next === "foods") return returnToReward && foodsReady && !recheckFoods.current;
     return false;
   }
 
@@ -833,7 +900,11 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
    * could reach the pace waits for that read, and a failed read stays on this step with a retry
    * line, so an unread account is never routed as one with no stored hold.
    */
-  async function walk(from: "facts" | PlanBeat, answers: PlanAnswers = plan) {
+  async function walk(from: "facts" | PlanBeat, answers: PlanAnswers = plan,
+    freshStored?: TargetEligibility) {
+    // A caller that has just re-read the stored holds (the safety round after a rule edit) routes
+    // on that read: this render's `storedState` still holds the older one.
+    if (freshStored) { forward(from, answers, freshStored); return; }
     // The pace is reachable only once the week and the safety round are answered.
     const paceReachable = answers.week !== null && answers.safety !== null;
     if (storedState.status === "ready" || !paceReachable) {
@@ -858,16 +929,17 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   }
 
   /** A beat's Next: store its answer, then walk on (or back to the plan card after a Change). */
-  function answerPlan(from: PlanBeat, patch: Partial<PlanAnswers>) {
+  function answerPlan(from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) {
     const next = { ...plan, ...patch };
     setPlan(next);
-    void walk(from, next);
+    void walk(from, next, freshStored);
   }
 
   /** The plan card's Change link: reopen that beat; a week or safety change re-asks the pace,
    *  whose numbers depend on both. */
-  function changeFromPlan(target: NonNullable<PlanNote["change"]>) {
+  function changeFromPlan(target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) {
     setReturnToReward(true);
+    if (target === "practices" || target === "safety") recheckFoods.current = true;
     if (target === "week" || target === "safety") setPlan((current) => ({ ...current, paceBp: null }));
     advance(target);
   }
@@ -930,8 +1002,10 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
    *  safety answer re-asks the pace, since a hold removes it. */
   async function safetyDone(result: SafetyRoundResult) {
     if (checkingRules) return;
-    const { rulesEdited, ...round } = result;
+    const { rulesEdited: editedHere, ...round } = result;
+    const rulesEdited = editedHere || rulesTouched.current;
     for (const pick of round.picks.length > 0 ? round.picks : ["none"]) onAllergyAnswer?.(pick);
+    let freshStored: TargetEligibility | undefined;
     if (rulesEdited) {
       setCheckingRules(true);
       try {
@@ -939,12 +1013,19 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         // ones (a pregnancy tap withholds tuna), so it takes this round's conditions explicitly.
         const freshChoices = await starter.reread(safetyConditionEntries(safetyAnswersFrom(round)));
         if (!freshChoices) { setLeaveError(RULES_UNVERIFIED); return; }
+        // A profile saved in the round's editor (kidney disease, eating-disorder recovery,
+        // pregnancy, lactation, under 18) is a stored hold: read it now, so the pace and your-day
+        // beats that follow are routed under it, never under the hold-free read from before.
+        const stored = await storedState.refresh();
+        if (!stored) { setLeaveError(HEALTH_ANSWERS_UNCHECKED); return; }
+        freshStored = stored;
       } finally {
         setCheckingRules(false);
       }
     }
+    rulesTouched.current = false;
     setLeaveError(null);
-    answerPlan("safety", { safety: round, paceBp: plan.safety === null ? plan.paceBp : null });
+    answerPlan("safety", { safety: round, paceBp: plan.safety === null ? plan.paceBp : null }, freshStored);
   }
 
   /** Fills only the groups still short (a legacy plan needs one protein per planned meal), never
@@ -1109,8 +1190,18 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const foodsReady = readiness?.ready === true;
   const lovedCount = selectedStarterIds.length;
   // "Use this plan" appears once the reward card shows Today's plan (the account read answered).
+  // The facts beat types into its own question's box: the dock there is voice only, and with no
+  // voice on this device there is no dock at all (never two boxes for one answer).
   const dockMode: OnboardingDockMode | null = beat === "reward" && previewAccount === null ? null
-    : beat === "foods" && foodsReady ? "confirm" : BEAT_DOCK[beat];
+    : beat === "foods" && foodsReady ? "confirm"
+    : beat === "facts" && askingField && !dictation.available ? null
+    : BEAT_DOCK[beat];
+  /** B8: Back is offered on every beat after the opener that has one to go to, and held while an
+   *  answer is being read, checked or saved (or the mic is open), so no late walk lands after it. */
+  const canGoBack = beat !== "opener" && beat !== "minor" && saving === null
+    && backTarget(history, beat, PROGRESS_ORDER, ["minor"]) !== null;
+  const backHeld = checkingRules || confirmingFoods || reading || ruleWriting
+    || dictation.locked || dictation.hearing;
   const composerLine = composerNote ?? dictation.line
     ?? (beat === "opener" && typed.trim() === "" ? OPENER_EXAMPLE : null);
 
@@ -1164,6 +1255,11 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         plannedMeals={planned} shownIds={shownFoodIds}
         onShown={(id) => setShownFoodIds((current) => current.includes(id) ? current : [...current, id])} />;
     }
+    // Offline or a failed check: say so with a way to try again, never an endless "Checking…".
+    if (foodAccess.status === "unavailable") {
+      return <Notice tone="attention" className="w-full" title="Couldn’t check your food rules. Check your connection, then try again."
+        action={{ label: "Retry", onClick: () => { foodAccess.retry(); starter.retry(); } }} />;
+    }
     return <Placeholder label={foodAccess.status === "review"
       ? "Review your food rules in Foods › Avoids before choosing suggestions."
       : "Checking your food rules…"} />;
@@ -1183,7 +1279,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (beat === "week") return <WeekBeat initial={plan.week}
       onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
     if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote}
-      busy={checkingRules} onDone={(result) => void safetyDone(result)} />;
+      busy={checkingRules} onDone={(result) => void safetyDone(result)}
+      onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
       // A resumed draft can open here before the stored holds are read: wait, and on a failed
       // read offer the walk again (it re-reads and skips the pace for a held account).
@@ -1210,7 +1307,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     }
     if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day}
       onDone={(day) => answerPlan("day", { day })} />;
-    if (beat === "practices") return <PrefsBeat key="practices" question="Any food rules you keep?"
+    if (beat === "practices") return <PrefsBeat key="practices" onReviewSafety={reviewSafety} question="Any food rules you keep?"
       helper="Like halal, kosher, vegetarian, vegan, pescatarian, no pork or no beef. Your plan always follows them."
       inputLabel="Food rules" placeholder="e.g. halal, no beef" tiles={PRACTICE_TILES} labelFor={practiceLabel}
       parse={readPractices}
@@ -1218,13 +1315,13 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         .filter((flag): flag is PracticeId => (PRACTICE_IDS as readonly string[]).includes(flag))}
       unreadNote={`${APP_NAME} didn’t catch that. Try words like vegetarian or no pork, or pick from the list.`}
       onDone={(ids) => answerPlan("practices", { practices: ids as PracticeId[] })} />;
-    if (beat === "dislikes") return <PrefsBeat key="dislikes" question="Any foods you’d rather skip?"
+    if (beat === "dislikes") return <PrefsBeat key="dislikes" onReviewSafety={reviewSafety} question="Any foods you’d rather skip?"
       helper={`${APP_NAME} will show these less. They are not allergies, and they never rule a food out.`}
       inputLabel="Foods to skip" placeholder="e.g. mushrooms, olives" tiles={DISLIKE_TILES} labelFor={dislikeTileLabel}
       parse={readDislikes} initial={plan.dislikes ?? null}
       unreadNote={`${APP_NAME} didn’t catch a food there. Try a food name, like mushrooms, or pick from the list.`}
       onDone={(ids) => answerPlan("dislikes", { dislikes: ids as TasteDislike[] })} />;
-    if (beat === "cuisines") return <PrefsBeat key="cuisines" question="Which cuisines do you love?"
+    if (beat === "cuisines") return <PrefsBeat key="cuisines" onReviewSafety={reviewSafety} question="Which cuisines do you love?"
       helper={`Pick up to ${CUISINES_MAX}. Food ideas will lean toward them; they never rule a food out.`}
       inputLabel="Cuisines" placeholder="e.g. Mexican, Thai, Italian" tiles={CUISINE_TILES} labelFor={cuisineLabel}
       parse={readCuisines}
@@ -1233,7 +1330,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       onDone={(ids) => answerPlan("cuisines", { cuisines: ids as CuisineKey[] })} />;
     if (beat === "foods") return slots.foodGame ?? foodsContent;
     return slots.plateReward ?? <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
-      notes={planNotes} onChangeNote={changeFromPlan}
+      notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
       showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((value) => !value)} />;
   })();
 
@@ -1253,7 +1350,26 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     <div className={styles.backdrop} data-reward={beat === "reward" || undefined} aria-hidden="true" />
     {/* High Frequency: the Patchwork H and one thin ink line that fills as the beats go by. */}
     <header className={styles.top} data-testid="onboarding-top">
-      <HfLogo variant="monogram" tone="auto" height={28} decorative />
+      {/* B8: a quiet Back, left of the progress line, on every beat after the opener. Held while
+          an answer is still being read or saved, so a late walk never lands after the Back. */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {canGoBack
+          ? <motion.span key="back" className="flex"
+              initial={reduce ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
+              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.94 }}
+              transition={reduce ? INSTANT : SPRINGS.snappy}>
+              <Button variant="ghost" shape="circle" size="md" aria-label="Back" className="size-11 shrink-0"
+                disabled={backHeld} onClick={goBack}>
+                <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+              </Button>
+            </motion.span>
+          : <motion.span key="logo" className="flex"
+              initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
+              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0 }}
+              transition={reduce ? INSTANT : SPRINGS.snappy}>
+              <HfLogo variant="monogram" tone="auto" height={28} decorative />
+            </motion.span>}
+      </AnimatePresence>
       <span className={styles.track} aria-hidden="true">
         <span className={styles.fill}
           style={{ transform: `scaleX(${0.06 + 0.94 * beatProgress(beat)})` }} />
@@ -1285,7 +1401,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
             own mode layers stay simultaneous: they are bounded by one glass pill, not a free-height
             stream. */}
         <AnimatePresence mode="wait" initial={false}>
-          <BeatLayer key={beat} reduce={reduce} arrived={beatMoved}>{streamContent}</BeatLayer>
+          <BeatLayer key={beat} reduce={reduce} arrived={beatMoved} onArrive={scrollToTop}>{streamContent}</BeatLayer>
         </AnimatePresence>
       </div>
     </motion.div>
@@ -1320,7 +1436,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         : <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>}
     </div>}
     {dockMode && <div className={styles.dockRow}>
-      <OnboardingDock mode={dockMode} reduce={reduce}
+      <OnboardingDock mode={dockMode} reduce={reduce} voiceOnly={beat === "facts" && askingField !== null}
         value={typed} onChange={(value) => { setTyped(value); if (composerNote) setComposerNote(null); }}
         onSubmit={(text) => void submitTyped(text)} listening={reading || dictation.locked}
         onMicTap={dictation.available ? dictation.toggle : undefined} micLabel="Say it"
