@@ -178,8 +178,9 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   date?: string;
   /** False when the card above already states the mark's reason (its eligibility alert). */
   showRuleMark?: boolean;
-  /** Told when swaps start or stop applying, so the card can hide its published cost (pricing on). */
-  onSwapsActive?: (active: boolean) => void;
+  /** Told when swaps start or stop applying, with the swapped serving's estimated kcal (null when
+   *  unknown), so the card can hide its published cost (pricing on) and show the estimate. */
+  onSwapsActive?: (active: boolean, kcal: number | null) => void;
 }) {
   const ruleMark = useShownRecipeRuleMark(recipe);
   const sourceOnly = recipe.source.rightsKind === "link_only";
@@ -195,8 +196,8 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   const diet = swapped ? [] : recipeDietFacts(recipe);
   const tell = useRef(onSwapsActive);
   useEffect(() => { tell.current = onSwapsActive; });
-  useEffect(() => { tell.current?.(swapped); }, [swapped]);
-  useEffect(() => () => tell.current?.(false), []);
+  useEffect(() => { tell.current?.(swapped, serving.kcal); }, [swapped, serving.kcal]);
+  useEffect(() => () => tell.current?.(false, null), []);
   const photoSrc = recipePhoto(recipe);
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">

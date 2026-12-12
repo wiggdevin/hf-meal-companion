@@ -338,12 +338,32 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     expect(await screen.findByTestId("recipe-cost")).toBeTruthy();
   });
 
-  it("tells its card when swaps start and stop applying", async () => {
+  it("tells its card when swaps start and stop applying, with the swapped kcal estimate", async () => {
     const told = vi.fn();
     render(<RecipeDetails recipe={recipe()} onSwapsActive={told} />);
     await useLentils();
-    expect(told).toHaveBeenLastCalledWith(true);
+    expect(told).toHaveBeenLastCalledWith(true, 319);
     fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
-    await waitFor(() => expect(told).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith(false, 260));
+  });
+
+  it("the open result card's calories show the swapped estimate, never the published figure, and Reset restores it", async () => {
+    render(<RecipeResultCard recipe={recipe()} expanded onExpandedChange={() => {}} />);
+    expect(screen.getByText("260 calories per serving")).toBeTruthy();
+    await useLentils();
+    // Black beans 200 g (260 kcal) become lentils 200 g × 1.89 = 378 kcal: (520 − 260 + 378) ÷ 2 = 319.
+    await waitFor(() => expect(screen.getByText("319 calories per serving")).toBeTruthy());
+    expect(screen.queryByText("260 calories per serving")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
+    expect(await screen.findByText("260 calories per serving")).toBeTruthy();
+  });
+
+  it("the open result card shows no calories while a swap applies with an unknown estimate", async () => {
+    const unknownKcal = { ...recipe(), ingredients: recipe().ingredients.map((line) => line.seq === 1
+      ? { ...line, nutrition: { ...line.nutrition, kcal: { status: "unknown" as const, value: null, sourceRevisionId: 1 } } } : line) };
+    render(<RecipeResultCard recipe={unknownKcal} expanded onExpandedChange={() => {}} />);
+    expect(screen.getByText("260 calories per serving")).toBeTruthy();
+    await useLentils();
+    await waitFor(() => expect(screen.queryByText(/calories per serving/)).toBeNull());
   });
 });
