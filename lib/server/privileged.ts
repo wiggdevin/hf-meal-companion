@@ -5,6 +5,7 @@
  * refuses to call the callback without it.
  */
 
+import type { TokenScope } from "@/lib/mcp/scopes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
@@ -12,7 +13,7 @@ import { hashToken, hasScope, toBytea } from "@/lib/server/tokens";
 
 export type TokenUser = { userId: string; tokenId: string; scopes: string[] };
 
-export type TokenScope = "read" | "log:write" | "constraints:write";
+export type { TokenScope } from "@/lib/mcp/scopes";
 
 /**
  * Names the scopes a request needs once the token is known (audit 2026-10-10 A059, A131): the MCP

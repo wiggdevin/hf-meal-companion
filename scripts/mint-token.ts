@@ -10,20 +10,21 @@
 
 import { adminClient } from "@/lib/server/admin";
 import { mintToken, toBytea } from "@/lib/server/tokens";
+import { TOKEN_SCOPES } from "@/lib/mcp/scopes";
 
-const ALLOWED_SCOPES = new Set(["read", "log:write", "constraints:write"]);
+const ALLOWED_SCOPES = new Set<string>(TOKEN_SCOPES);
 
 async function main(): Promise<void> {
   const [flag, userId, label, ...scopes] = process.argv.slice(2);
   if (flag !== "--user-id" || !userId || !label) {
-    console.error('usage: mint-token.ts --user-id <uuid> "<label>" [read] [log:write] [constraints:write]');
+    console.error('usage: mint-token.ts --user-id <uuid> "<label>" [scope ...]');
     process.exit(1);
   }
 
   const wanted = scopes.length > 0 ? scopes : ["read"];
   for (const scope of wanted) {
     if (!ALLOWED_SCOPES.has(scope)) {
-      console.error(`Unknown scope "${scope}". Use read, log:write or constraints:write.`);
+      console.error(`Unknown scope "${scope}". Use ${TOKEN_SCOPES.join(", ")}.`);
       process.exit(1);
     }
   }
