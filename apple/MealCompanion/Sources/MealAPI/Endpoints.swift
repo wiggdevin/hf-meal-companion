@@ -83,3 +83,23 @@ public enum MealMCPTool: String, Sendable, CaseIterable {
         }
     }
 }
+
+/// Unauthenticated native sign-in routes (`/api/auth/*`).
+public enum Endpoints {
+    public static let authOTP = "/api/auth/otp"
+    public static let authVerify = "/api/auth/verify"
+    public static let authPassword = "/api/auth/password"
+    public static let authGoogle = "/api/auth/google"
+    public static let authExchange = "/api/auth/exchange"
+
+    /// Relative path + query for starting native Google OAuth with PKCE S256.
+    public static func authGoogleStart(codeChallenge: String) -> String {
+        var components = URLComponents()
+        components.path = authGoogle
+        components.queryItems = [
+            URLQueryItem(name: "native", value: "1"),
+            URLQueryItem(name: "code_challenge", value: codeChallenge),
+        ]
+        return components.string ?? "\(authGoogle)?native=1&code_challenge=\(codeChallenge)"
+    }
+}

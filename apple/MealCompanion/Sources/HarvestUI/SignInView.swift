@@ -2,12 +2,17 @@ import SwiftUI
 import MealCore
 import MealAPI
 
-/// Native High Frequency sign-in screen supporting 6-digit email codes (OTP) and email + password.
+/// Native High Frequency sign-in screen supporting 1-tap Google sign-in, 6-digit email codes (OTP), and email + password.
 public struct SignInView: SwiftUI.View {
     private enum Mode: String, CaseIterable, Identifiable {
         case emailCode = "Email code"
         case password = "Password"
         var id: String { rawValue }
+    }
+
+    private enum BusyAction: Equatable {
+        case google
+        case email
     }
 
     @Bindable var model: CompanionModel
@@ -22,9 +27,11 @@ public struct SignInView: SwiftUI.View {
     @State private var serverURL = ""
     @State private var codeSent = false
     @State private var showServerAddress = false
-    @State private var isBusy = false
+    @State private var busyAction: BusyAction?
     @State private var errorMessage: String?
     @State private var infoMessage: String?
+
+    private var isBusy: Bool { busyAction != nil }
 
     public init(
         model: CompanionModel,
@@ -89,6 +96,9 @@ public struct SignInView: SwiftUI.View {
 
     private var formCard: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
+            googleSignInButton
+            emailDivider
+
             Picker("Sign-in method", selection: $mode) {
                 ForEach(Mode.allCases) { option in
                     SwiftUI.Text(option.rawValue).tag(option)
@@ -142,6 +152,48 @@ public struct SignInView: SwiftUI.View {
         .harvestCard()
     }
 
+    private var googleSignInButton: some SwiftUI.View {
+        Button {
+            Task { await signInWithGoogle() }
+        } label: {
+            HStack(spacing: HarvestTheme.S.sm) {
+                if busyAction == .google {
+                    ProgressView()
+                        .tint(HarvestTheme.ground)
+                        .controlSize(.small)
+                } else {
+                    SwiftUI.Text("G")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(HarvestTheme.ink)
+                        .frame(width: 22, height: 22)
+                        .background(HarvestTheme.ground, in: Circle())
+                        .accessibilityHidden(true)
+                }
+                SwiftUI.Text(busyAction == .google ? "Continuing with Google…" : "Continue with Google")
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PillButtonStyle())
+        .disabled(isBusy)
+    }
+
+    private var emailDivider: some SwiftUI.View {
+        HStack(spacing: HarvestTheme.S.md) {
+            Rectangle()
+                .fill(HarvestTheme.hairline)
+                .frame(height: 1)
+            SwiftUI.Text("or use email")
+                .typeStyle(HarvestTokens.Typography.eyebrowSm)
+                .foregroundStyle(HarvestTheme.textMuted)
+                .fixedSize()
+            Rectangle()
+                .fill(HarvestTheme.hairline)
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Or use email")
+    }
+
     @ViewBuilder
     private var emailCodeSection: some SwiftUI.View {
         if codeSent {
@@ -176,9 +228,9 @@ public struct SignInView: SwiftUI.View {
             Button {
                 Task { await verifyCode() }
             } label: {
-                primaryButtonLabel("Verify & Sign in")
+                emailButtonLabel("Verify & Sign in", prominent: canVerifyCode)
             }
-            .buttonStyle(PillButtonStyle())
+            .buttonStyle(PillButtonStyle(prominent: canVerifyCode))
             .disabled(isBusy || !canVerifyCode)
 
             Button {
@@ -193,9 +245,9 @@ public struct SignInView: SwiftUI.View {
             Button {
                 Task { await sendCode() }
             } label: {
-                primaryButtonLabel("Send 6-digit code")
+                emailButtonLabel("Send 6-digit code", prominent: hasEmail)
             }
-            .buttonStyle(PillButtonStyle())
+            .buttonStyle(PillButtonStyle(prominent: hasEmail))
             .disabled(isBusy || !hasEmail)
         }
     }
@@ -224,13 +276,14 @@ public struct SignInView: SwiftUI.View {
             }
         }
 
+        let canSubmitPassword = hasEmail && !password.isEmpty
         Button {
             Task { await signInPassword() }
         } label: {
-            primaryButtonLabel("Sign in")
+            emailButtonLabel("Sign in", prominent: canSubmitPassword)
         }
-        .buttonStyle(PillButtonStyle())
-        .disabled(isBusy || !hasEmail || password.isEmpty)
+        .buttonStyle(PillButtonStyle(prominent: canSubmitPassword))
+        .disabled(isBusy || !canSubmitPassword)
     }
 
     private var serverDisclosure: some SwiftUI.View {
@@ -269,11 +322,11 @@ public struct SignInView: SwiftUI.View {
     }
 
     @ViewBuilder
-    private func primaryButtonLabel(_ title: String) -> some SwiftUI.View {
+    private func emailButtonLabel(_ title: String, prominent: Bool) -> some SwiftUI.View {
         HStack(spacing: HarvestTheme.S.sm) {
-            if isBusy {
+            if busyAction == .email {
                 ProgressView()
-                    .tint(HarvestTheme.ground)
+                    .tint(prominent ? HarvestTheme.ground : HarvestTheme.ink)
                     .controlSize(.small)
             }
             SwiftUI.Text(title)
@@ -290,11 +343,26 @@ public struct SignInView: SwiftUI.View {
         return hasEmail && (6...10).contains(trimmed.count) && trimmed.allSatisfy(\.isNumber)
     }
 
+    private func signInWithGoogle() async {
+        errorMessage = nil
+        infoMessage = nil
+        busyAction = .google
+        defer { busyAction = nil }
+        do {
+            try await model.signInWithGoogle(serverURL: serverURL)
+            onSignedIn?()
+        } catch GoogleAuthError.cancelled {
+            // Silently clear busy state when the user dismisses the Google sign-in sheet.
+        } catch {
+            errorMessage = Self.friendlyError(error)
+        }
+    }
+
     private func sendCode() async {
         errorMessage = nil
         infoMessage = nil
-        isBusy = true
-        defer { isBusy = false }
+        busyAction = .email
+        defer { busyAction = nil }
         do {
             try await model.sendEmailCode(serverURL: serverURL, email: email)
             codeSent = true
@@ -308,8 +376,8 @@ public struct SignInView: SwiftUI.View {
     private func verifyCode() async {
         errorMessage = nil
         infoMessage = nil
-        isBusy = true
-        defer { isBusy = false }
+        busyAction = .email
+        defer { busyAction = nil }
         do {
             try await model.verifyEmailCode(serverURL: serverURL, email: email, code: code)
             onSignedIn?()
@@ -321,8 +389,8 @@ public struct SignInView: SwiftUI.View {
     private func signInPassword() async {
         errorMessage = nil
         infoMessage = nil
-        isBusy = true
-        defer { isBusy = false }
+        busyAction = .email
+        defer { busyAction = nil }
         do {
             try await model.signInWithPassword(serverURL: serverURL, email: email, password: password)
             password = ""
@@ -333,6 +401,9 @@ public struct SignInView: SwiftUI.View {
     }
 
     static func friendlyError(_ error: Error) -> String {
+        if let googleError = error as? GoogleAuthError {
+            return googleError.errorDescription ?? googleError.localizedDescription
+        }
         if let apiError = error as? MealAPIError {
             switch apiError {
             case .http(_, _, let message) where !message.isEmpty:

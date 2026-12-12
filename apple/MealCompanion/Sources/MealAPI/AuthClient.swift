@@ -1,5 +1,11 @@
 import Foundation
 import MealCore
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+#if canImport(Security)
+import Security
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -14,6 +20,55 @@ public struct SignedInSession: Sendable, Hashable {
         self.serverURL = serverURL
         self.accountId = accountId
         self.cookieHeader = cookieHeader
+    }
+}
+
+public typealias AuthSignInResult = SignedInSession
+
+/// RFC 7636 PKCE verifier + S256 challenge pair for native OAuth sign-in.
+public struct PKCEPair: Sendable, Equatable {
+    public let verifier: String
+    public let challenge: String
+
+    public init(verifier: String, challenge: String) {
+        self.verifier = verifier
+        self.challenge = challenge
+    }
+
+    /// Generates 32 cryptographically random bytes encoded as base64url (43 chars, no padding)
+    /// and computes its S256 challenge.
+    public static func generate() -> PKCEPair {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        #if canImport(Security)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            fillSystemRandom(&bytes)
+        }
+        #else
+        fillSystemRandom(&bytes)
+        #endif
+        let verifier = base64URLEncode(Data(bytes))
+        return PKCEPair(verifier: verifier, challenge: s256Challenge(for: verifier))
+    }
+
+    /// Computes `BASE64URL-ENCODE(SHA256(ASCII(verifier)))` without `=` padding (RFC 7636 §4.2).
+    public static func s256Challenge(for verifier: String) -> String {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return base64URLEncode(Data(digest))
+    }
+
+    private static func fillSystemRandom(_ bytes: inout [UInt8]) {
+        var rng = SystemRandomNumberGenerator()
+        for index in bytes.indices {
+            bytes[index] = UInt8.random(in: 0...UInt8.max, using: &rng)
+        }
+    }
+
+    static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 }
 
@@ -184,7 +239,7 @@ public enum SupabaseSessionCookieParser {
     }
 }
 
-/// Native sign-in client for `/api/auth/otp`, `/api/auth/verify`, and `/api/auth/password`.
+/// Native sign-in client for `/api/auth/google`, `/api/auth/exchange`, `/api/auth/otp`, `/api/auth/verify`, and `/api/auth/password`.
 public struct MealAuthClient: Sendable {
     private let transport: any HTTPTransport
 
@@ -192,7 +247,45 @@ public struct MealAuthClient: Sendable {
         self.transport = transport
     }
 
-    /// Sends a 6-digit email sign-in code (`POST /api/auth/otp`).
+    /// Builds `<server>/api/auth/google?native=1&code_challenge=<S256>` after validating https/localhost.
+    public func googleStartURL(baseURL: URL, codeChallenge: String) throws -> URL {
+        let validBase = try Self.validatedBaseURL(baseURL)
+        let cleanChallenge = codeChallenge.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanChallenge.isEmpty else {
+            throw MealAPIError.decoding("Missing PKCE code challenge.")
+        }
+        var components = URLComponents(url: validBase.appending(path: Endpoints.authGoogle), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "native", value: "1"),
+            URLQueryItem(name: "code_challenge", value: cleanChallenge),
+        ]
+        guard let url = components?.url else {
+            throw MealAPIError.notConfigured("Use an https address (http only for localhost)")
+        }
+        return url
+    }
+
+    /// Exchanges the PKCE OAuth authorization code for a Supabase cookie session (`POST /api/auth/exchange`).
+    public func exchangeOAuthCode(baseURL: URL, code: String, codeVerifier: String) async throws -> SignedInSession {
+        let validBase = try Self.validatedBaseURL(baseURL)
+        let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanVerifier = codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanCode.isEmpty else {
+            throw MealAPIError.decoding("Google sign-in did not return an authorization code.")
+        }
+        guard !cleanVerifier.isEmpty else {
+            throw MealAPIError.decoding("Missing PKCE code verifier.")
+        }
+        struct Body: Encodable {
+            var code: String
+            var codeVerifier: String
+        }
+        let (url, response) = try await postJSON(baseURL: validBase, path: Endpoints.authExchange,
+                                                 body: Body(code: cleanCode, codeVerifier: cleanVerifier))
+        return try parseSession(from: response, requestURL: url, baseURL: validBase, allowBodyUserIdFallback: true)
+    }
+
+    /// Sends a 6-digit email sign-in code (`POST /api/auth/otp`), auto-creating an account if needed.
     public func sendEmailCode(baseURL: URL, email: String) async throws {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanEmail.isEmpty else {
@@ -202,8 +295,8 @@ public struct MealAuthClient: Sendable {
             var email: String
             var create: Bool
         }
-        _ = try await postJSON(baseURL: baseURL, path: "/api/auth/otp",
-                               body: Body(email: cleanEmail, create: false))
+        _ = try await postJSON(baseURL: baseURL, path: Endpoints.authOTP,
+                               body: Body(email: cleanEmail, create: true))
     }
 
     /// Verifies an emailed code and returns the parsed Supabase session (`POST /api/auth/verify`).
@@ -220,7 +313,7 @@ public struct MealAuthClient: Sendable {
             var email: String
             var code: String
         }
-        let (url, response) = try await postJSON(baseURL: baseURL, path: "/api/auth/verify",
+        let (url, response) = try await postJSON(baseURL: baseURL, path: Endpoints.authVerify,
                                                  body: Body(email: cleanEmail, code: cleanCode))
         return try parseSession(from: response, requestURL: url, baseURL: baseURL)
     }
@@ -238,15 +331,25 @@ public struct MealAuthClient: Sendable {
             var email: String
             var password: String
         }
-        let (url, response) = try await postJSON(baseURL: baseURL, path: "/api/auth/password",
+        let (url, response) = try await postJSON(baseURL: baseURL, path: Endpoints.authPassword,
                                                  body: Body(email: cleanEmail, password: password))
         return try parseSession(from: response, requestURL: url, baseURL: baseURL)
     }
 
     // MARK: Internals
 
+    private static func validatedBaseURL(_ url: URL) throws -> URL {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), !host.isEmpty else {
+            throw MealAPIError.notConfigured("Use an https address (http only for localhost)")
+        }
+        if scheme == "https" { return url }
+        if scheme == "http", host == "localhost" || host == "127.0.0.1" { return url }
+        throw MealAPIError.notConfigured("Use an https address (http only for localhost)")
+    }
+
     private func postJSON<Body: Encodable>(baseURL: URL, path: String, body: Body) async throws -> (URL, HTTPResponse) {
-        let url = baseURL.appending(path: path)
+        let validBase = try Self.validatedBaseURL(baseURL)
+        let url = validBase.appending(path: path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
@@ -272,13 +375,28 @@ public struct MealAuthClient: Sendable {
         return (url, response)
     }
 
-    private func parseSession(from response: HTTPResponse, requestURL: URL, baseURL: URL) throws -> SignedInSession {
+    private func parseSession(
+        from response: HTTPResponse,
+        requestURL: URL,
+        baseURL: URL,
+        allowBodyUserIdFallback: Bool = false
+    ) throws -> SignedInSession {
         let pairs = response.cookies.isEmpty
             ? URLSessionTransport.cookies(from: response.headers, url: requestURL)
             : response.cookies
         let cookieHeader = SupabaseSessionCookieParser.cookieHeader(from: pairs)
-        guard !cookieHeader.isEmpty,
-              let userId = SupabaseSessionCookieParser.extractUserId(from: pairs) else {
+        guard !cookieHeader.isEmpty else {
+            throw MealAPIError.decoding("Sign-in succeeded, but the server did not return a readable session cookie.")
+        }
+        var userId = SupabaseSessionCookieParser.extractUserId(from: pairs)
+        if userId == nil && allowBodyUserIdFallback {
+            let json = try? JSONValue.parse(response.body)
+            if let fallback = json?["userId"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !fallback.isEmpty {
+                userId = fallback
+            }
+        }
+        guard let userId else {
             throw MealAPIError.decoding("Sign-in succeeded, but the server did not return a readable session cookie.")
         }
         return SignedInSession(serverURL: baseURL, accountId: userId, cookieHeader: cookieHeader)

@@ -84,6 +84,11 @@ function leaveSignIn(): void {
   window.location.replace(currentNext());
 }
 
+function continueWithGoogle(): void {
+  const url = new URL(`/api/auth/google?next=${encodeURIComponent(currentNext())}`, window.location.origin);
+  window.location.assign(url.toString());
+}
+
 /**
  * One email field, one button, then "check your email" (spec "Client changes").
  * NeuForm shell/surface card on the paper ground (controller Ruling R1).
@@ -144,6 +149,7 @@ export default function SignInPage() {
 
       <div className="shell">
         <div className="surface flex flex-col gap-3.5 p-6">
+          {stage !== "sent" && <GoogleSignInOption />}
           {stage === "sent" ? (
             <>
               <SentMessage creating={mode === "create"} email={email.trim()} />
@@ -178,6 +184,21 @@ export default function SignInPage() {
         <Link href="/privacy" className="underline">Privacy</Link>
       </p>
     </main>
+  );
+}
+
+function GoogleSignInOption() {
+  return (
+    <>
+      <Button type="button" variant="secondary" size="lg" block onClick={continueWithGoogle}>
+        Continue with Google
+      </Button>
+      <div className="flex items-center gap-3" aria-hidden="true">
+        <span className="h-0 flex-1 border-t border-hairline" />
+        <span className="text-tiny text-graphite">or</span>
+        <span className="h-0 flex-1 border-t border-hairline" />
+      </div>
+    </>
   );
 }
 

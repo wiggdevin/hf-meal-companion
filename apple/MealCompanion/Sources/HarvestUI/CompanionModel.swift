@@ -508,6 +508,36 @@ public final class CompanionModel {
         }
     }
 
+    public func signInWithGoogle(
+        serverURL: String,
+        authorize: ((URL) async throws -> String)? = nil
+    ) async throws {
+        let url = try validatedAuthURL(serverURL)
+        let authClient = MealAuthClient(transport: transport)
+        let pkce = PKCEPair.generate()
+        let startURL = try authClient.googleStartURL(baseURL: url, codeChallenge: pkce.challenge)
+        let code: String
+        if let authorize {
+            code = try await authorize(startURL)
+        } else {
+            #if canImport(AuthenticationServices)
+            let webAuth = GoogleWebAuthSession()
+            code = try await webAuth.authenticate(startURL: startURL)
+            #else
+            throw GoogleAuthError.unsupportedPlatform
+            #endif
+        }
+        let session = try await authClient.exchangeOAuthCode(
+            baseURL: url,
+            code: code,
+            codeVerifier: pkce.verifier
+        )
+        await completeSignIn(serverURL: session.serverURL, accountId: session.accountId, cookieHeader: session.cookieHeader)
+        if !isSignedIn, let errorText {
+            throw MealAPIError.transport(errorText)
+        }
+    }
+
     /// Persists the verified session, auto-provisions Apple Health & MCP tokens (soft-failing on
     /// server errors so sign-in is never blocked), and immediately refreshes the account.
     public func completeSignIn(serverURL: URL, accountId: String, cookieHeader: String) async {

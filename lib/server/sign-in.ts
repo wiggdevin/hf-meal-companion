@@ -29,7 +29,7 @@ export const SIGN_IN_LIMIT = 10;
 export const SIGN_IN_WINDOW_SECONDS = 600;
 const MAX_BYTES = 4_096;
 
-export type SignInAction = "otp" | "verify" | "password";
+export type SignInAction = "otp" | "verify" | "password" | "oauth" | "exchange";
 
 /** The limiter key: one window per action per caller IP. */
 export function signInLimitKey(action: SignInAction, req: Request): string {
@@ -40,6 +40,12 @@ const email = z.string().trim().min(3).max(320).email();
 const OtpBody = z.object({ email, create: z.boolean(), next: z.string().max(2_048).optional() }).strict();
 const VerifyBody = z.object({ email, code: z.string().regex(/^\d{6,10}$/) }).strict();
 const PasswordBody = z.object({ email, password: z.string().min(1).max(1_024) }).strict();
+const ExchangeBody = z.object({
+  code: z.string().min(1).max(2_048),
+  codeVerifier: z.string().regex(/^[A-Za-z0-9_.-]{43,128}$/),
+}).strict();
+const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
+const NATIVE_CALLBACK = "mealcompanion://auth/callback";
 
 type AuthError = { message: string; status?: number; name?: string } | null;
 
@@ -53,6 +59,15 @@ function requireJson(req: Request): void {
 function noStore(res: Response): Response {
   res.headers.set("cache-control", "no-store");
   return res;
+}
+
+function redirect(to: URL | string): Response {
+  return noStore(new Response(null, { status: 302, headers: { location: to.toString() } }));
+}
+
+function oauthErrorRedirect(isNative: boolean, origin: string, error: string): Response {
+  if (isNative) return redirect(`${NATIVE_CALLBACK}?error=${error}`);
+  return redirect(new URL(`/sign-in?error=${error}`, origin));
 }
 
 function ok(req: Request): Response {
@@ -159,5 +174,133 @@ export function handlePassword(req: Request): Promise<Response> {
     if (error && limitedByAuth(error)) throw new HttpError(429, "auth_rate_limited", "Wait, then try again.");
     if (error) throw new HttpError(401, "invalid_credentials", "That email and password did not match.");
     return ok(req);
+  });
+}
+
+export async function handleGoogleStart(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const isNative = url.searchParams.get("native") === "1";
+  try {
+    await enforceRateLimit(signInLimitKey("oauth", req), SIGN_IN_LIMIT * 2, SIGN_IN_WINDOW_SECONDS);
+
+    if (isNative) {
+      const codeChallenge = url.searchParams.get("code_challenge") ?? "";
+      if (!PKCE_CHALLENGE.test(codeChallenge)) {
+        return oauthErrorRedirect(true, url.origin, "invalid_request");
+      }
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!supabaseUrl) {
+        return oauthErrorRedirect(true, url.origin, "service_unavailable");
+      }
+      const authUrl = new URL("/auth/v1/authorize", supabaseUrl);
+      authUrl.searchParams.set("provider", "google");
+      authUrl.searchParams.set("redirect_to", `${url.origin}/auth/callback?native=1`);
+      authUrl.searchParams.set("code_challenge", codeChallenge);
+      authUrl.searchParams.set("code_challenge_method", "s256");
+      return redirect(authUrl);
+    }
+
+    const next = safeNextPath(url.searchParams.get("next"));
+    const { data, error } = await createRequestClient(req).auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${url.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+        skipBrowserRedirect: true,
+      },
+    });
+    if (error || !data?.url) {
+      return oauthErrorRedirect(false, url.origin, "oauth_unavailable");
+    }
+    return noStore(applyCookies(req, redirect(new URL(data.url))));
+  } catch (e) {
+    if (e instanceof HttpError && e.code === "rate_limited") {
+      return oauthErrorRedirect(isNative, url.origin, "rate_limited");
+    }
+    console.error("[auth-google] failed", e instanceof HttpError ? e.code : e instanceof Error ? e.name : "unknown");
+    return oauthErrorRedirect(isNative, url.origin, "service_unavailable");
+  }
+}
+
+type TokenPayload = {
+  access_token?: unknown;
+  refresh_token?: unknown;
+  user?: { id?: unknown } | null;
+};
+
+export function handlePkceExchange(req: Request): Promise<Response> {
+  return guarded(req, "exchange", async () => {
+    const body = await readJson(req, ExchangeBody, MAX_BYTES);
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!supabaseUrl || !supabaseKey) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.");
+    }
+
+    const tokenUrl = new URL("/auth/v1/token?grant_type=pkce", supabaseUrl);
+    let tokenRes: Response;
+    try {
+      tokenRes = await fetch(tokenUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: supabaseKey },
+        body: JSON.stringify({ auth_code: body.code, code_verifier: body.codeVerifier }),
+      });
+    } catch (cause) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.", { cause });
+    }
+
+    if (tokenRes.status >= 500) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.", {
+        cause: { message: `HTTP ${tokenRes.status}` },
+      });
+    }
+    if (tokenRes.status === 429) {
+      throw new HttpError(429, "auth_rate_limited", "Wait a minute, then try again.");
+    }
+    if (!tokenRes.ok) {
+      throw new HttpError(400, "exchange_failed", "That sign-in could not be completed.");
+    }
+
+    let tokenPayload: TokenPayload | null = null;
+    try {
+      tokenPayload = (await tokenRes.json()) as TokenPayload;
+    } catch (cause) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.", { cause });
+    }
+
+    const accessToken = typeof tokenPayload?.access_token === "string" ? tokenPayload.access_token : "";
+    const refreshToken = typeof tokenPayload?.refresh_token === "string" ? tokenPayload.refresh_token : "";
+    if (!accessToken || !refreshToken) {
+      throw new HttpError(400, "exchange_failed", "That sign-in could not be completed.");
+    }
+
+    let sessionData: { user: { id: string } | null } | null = null;
+    let sessionError: AuthError = null;
+    try {
+      const result = await createRequestClient(req).auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      sessionData = result.data ?? null;
+      sessionError = result.error ?? null;
+    } catch (cause) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.", { cause });
+    }
+
+    if (unavailable(sessionError, true)) {
+      throw new HttpError(502, "auth_unavailable", "The sign-in service did not answer.", {
+        cause: { name: sessionError?.name, message: sessionError?.message },
+      });
+    }
+    if (sessionError) {
+      throw new HttpError(400, "exchange_failed", "That sign-in could not be completed.");
+    }
+
+    const payloadUserId = typeof tokenPayload?.user?.id === "string" ? tokenPayload.user.id : null;
+    const userId = sessionData?.user?.id ?? payloadUserId ?? null;
+    const res = new Response(JSON.stringify({ ok: true, userId }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+    return noStore(applyCookies(req, res));
   });
 }

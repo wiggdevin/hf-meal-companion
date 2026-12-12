@@ -47,6 +47,16 @@ targets:
         product: HealthKitBridge
       - package: MealCompanion
         product: HarvestUI
+      - sdk: AuthenticationServices.framework
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zerosum.mealcompanion.auth
+            CFBundleURLSchemes:
+              - mealcompanion
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.mac
@@ -62,6 +72,7 @@ targets:
       - path: Apps/iOS
         excludes:
           - "*.entitlements"
+          - "Info.plist"
     dependencies:
       - package: MealCompanion
         product: MealCore
@@ -75,6 +86,16 @@ targets:
         product: HarvestUI
       - target: MealCompanionWatch
       - sdk: HealthKit.framework
+      - sdk: AuthenticationServices.framework
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zerosum.mealcompanion.auth
+            CFBundleURLSchemes:
+              - mealcompanion
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.ios

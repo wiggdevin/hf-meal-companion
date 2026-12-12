@@ -170,7 +170,7 @@ struct AuthSignInTests {
         #expect(reqs[0].url?.path == "/api/auth/otp")
         #expect(reqs[0].value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(otpBody["email"]?.stringValue == "devin@example.com")
-        #expect(otpBody["create"]?.boolValue == false)
+        #expect(otpBody["create"]?.boolValue == true)
 
         let verifyBody = try JSONValue.parse(try #require(reqs[1].httpBody))
         #expect(reqs[1].url?.path == "/api/auth/verify")
@@ -295,5 +295,243 @@ struct AuthSignInTests {
         #expect(model.hasSecret(.healthIngest) == false)
         #expect(model.hasSecret(.mcp) == false)
         #expect(model.snapshot.needsProfile == true)
+    }
+
+    // MARK: Google OAuth + PKCE (RFC 7636)
+
+    @Test("PKCEPair.s256Challenge matches official RFC 7636 Appendix B test vector")
+    func pkceRFC7636AppendixBVector() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        let expectedChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        #expect(PKCEPair.s256Challenge(for: verifier) == expectedChallenge)
+    }
+
+    @Test("PKCEPair.generate produces 43-char URL-safe base64url verifier and matching S256 challenge")
+    func pkceGenerateFormatAndUniqueness() {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        let first = PKCEPair.generate()
+        let second = PKCEPair.generate()
+
+        #expect(first.verifier.count == 43)
+        #expect(first.challenge.count == 43)
+        #expect(first.verifier.unicodeScalars.allSatisfy { allowed.contains($0) })
+        #expect(first.challenge.unicodeScalars.allSatisfy { allowed.contains($0) })
+        #expect(PKCEPair.s256Challenge(for: first.verifier) == first.challenge)
+        #expect(first.verifier != second.verifier)
+    }
+
+    @Test("googleStartURL builds /api/auth/google?native=1&code_challenge=... and validates URL scheme")
+    func googleStartURLBuilderAndValidation() throws {
+        let auth = MealAuthClient(transport: StubTransport { _ in HTTPResponse(status: 200, body: Data()) })
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+        #expect(Endpoints.authGoogleStart(codeChallenge: challenge) == "/api/auth/google?native=1&code_challenge=\(challenge)")
+        #expect(Endpoints.authExchange == "/api/auth/exchange")
+
+        let httpsStart = try auth.googleStartURL(baseURL: URL(string: "https://meal.example.com")!, codeChallenge: challenge)
+        let components = try #require(URLComponents(url: httpsStart, resolvingAgainstBaseURL: false))
+        #expect(components.scheme == "https")
+        #expect(components.host == "meal.example.com")
+        #expect(components.path == "/api/auth/google")
+        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(items["native"] == "1")
+        #expect(items["code_challenge"] == challenge)
+
+        // Localhost HTTP is permitted for local dev.
+        let localStart = try auth.googleStartURL(baseURL: URL(string: "http://localhost:3521")!, codeChallenge: challenge)
+        #expect(localStart.host == "localhost")
+
+        // Non-localhost HTTP must be rejected.
+        #expect(throws: MealAPIError.self) {
+            _ = try auth.googleStartURL(baseURL: URL(string: "http://meal.example.com")!, codeChallenge: challenge)
+        }
+    }
+
+    @Test("exchangeOAuthCode sends exact {code, codeVerifier}, parses Set-Cookie, and falls back to JSON userId")
+    func exchangeOAuthCodeWireAndUserIdFallback() async throws {
+        let baseURL = URL(string: "https://meal.example.com")!
+        let cookieUserId = "55555555-6666-4777-8888-999999999999"
+        let fallbackUserId = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+        let sessionJSON = #"{"access_token":"h.p.s","user":{"id":"\#(cookieUserId)"}}"#
+        let encodedCookie = "base64-" + Self.base64URL(sessionJSON)
+
+        let transport = StubTransport { req in
+            let body = try JSONValue.parse(try #require(req.httpBody))
+            switch body["code"]?.stringValue {
+            case "code-with-cookie-user":
+                return HTTPResponse(
+                    status: 200,
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Set-Cookie": "sb-app-auth-token=\(encodedCookie); Path=/; HttpOnly; SameSite=Lax",
+                    ],
+                    body: Data(#"{"ok":true,"userId":"\#(cookieUserId)"}"#.utf8)
+                )
+            case "code-with-opaque-cookie":
+                return HTTPResponse(
+                    status: 200,
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Set-Cookie": "sb-app-auth-token=opaque-session-blob; Path=/; HttpOnly",
+                    ],
+                    body: Data(#"{"ok":true,"userId":"\#(fallbackUserId)"}"#.utf8)
+                )
+            default:
+                // No Set-Cookie at all — must fail even when JSON userId is present.
+                return HTTPResponse(
+                    status: 200,
+                    headers: ["Content-Type": "application/json"],
+                    body: Data(#"{"ok":true,"userId":"\#(fallbackUserId)"}"#.utf8)
+                )
+            }
+        }
+
+        let auth = MealAuthClient(transport: transport)
+        let session1 = try await auth.exchangeOAuthCode(
+            baseURL: baseURL,
+            code: "code-with-cookie-user",
+            codeVerifier: "verifier-1"
+        )
+        #expect(session1.accountId == cookieUserId)
+        #expect(session1.cookieHeader == "sb-app-auth-token=\(encodedCookie)")
+
+        let session2 = try await auth.exchangeOAuthCode(
+            baseURL: baseURL,
+            code: "code-with-opaque-cookie",
+            codeVerifier: "verifier-2"
+        )
+        #expect(session2.accountId == fallbackUserId)
+        #expect(session2.cookieHeader == "sb-app-auth-token=opaque-session-blob")
+
+        await #expect(throws: MealAPIError.self) {
+            _ = try await auth.exchangeOAuthCode(baseURL: baseURL, code: "code-no-cookie", codeVerifier: "verifier-3")
+        }
+
+        let firstReq = try #require(transport.requests.first)
+        #expect(firstReq.url?.path == "/api/auth/exchange")
+        #expect(firstReq.httpMethod == "POST")
+        #expect(firstReq.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(firstReq.value(forHTTPHeaderField: "Accept") == "application/json")
+        let reqBody = try JSONValue.parse(try #require(firstReq.httpBody))
+        #expect(reqBody["code"]?.stringValue == "code-with-cookie-user")
+        #expect(reqBody["codeVerifier"]?.stringValue == "verifier-1")
+    }
+
+    @Test("GoogleWebAuthSession.parseCallbackURL handles code, error codes, and malformed callbacks")
+    func googleCallbackURLParsing() throws {
+        #if canImport(AuthenticationServices)
+        let validURL = URL(string: "mealcompanion://auth/callback?code=pkce_auth_code_42")!
+        #expect(try GoogleWebAuthSession.parseCallbackURL(validURL) == "pkce_auth_code_42")
+
+        let deniedURL = URL(string: "mealcompanion://auth/callback?error=oauth_denied")!
+        do {
+            _ = try GoogleWebAuthSession.parseCallbackURL(deniedURL)
+            Issue.record("Expected oauth_denied error")
+        } catch let error as GoogleAuthError {
+            guard case .serverError(let code, let message) = error else {
+                Issue.record("Expected serverError, got \(error)")
+                return
+            }
+            #expect(code == "oauth_denied")
+            #expect(!message.isEmpty)
+        }
+
+        let unavailableURL = URL(string: "mealcompanion://auth/callback?error=oauth_unavailable")!
+        do {
+            _ = try GoogleWebAuthSession.parseCallbackURL(unavailableURL)
+            Issue.record("Expected oauth_unavailable error")
+        } catch let error as GoogleAuthError {
+            guard case .serverError(let code, let message) = error else {
+                Issue.record("Expected serverError, got \(error)")
+                return
+            }
+            #expect(code == "oauth_unavailable")
+            #expect(message.localizedCaseInsensitiveContains("email"))
+        }
+
+        let missingCodeURL = URL(string: "mealcompanion://auth/callback")!
+        #expect(throws: GoogleAuthError.invalidCallback) {
+            _ = try GoogleWebAuthSession.parseCallbackURL(missingCodeURL)
+        }
+
+        let wrongSchemeURL = URL(string: "https://meal.example.com/auth/callback?code=abc")!
+        #expect(throws: GoogleAuthError.invalidCallback) {
+            _ = try GoogleWebAuthSession.parseCallbackURL(wrongSchemeURL)
+        }
+        #endif
+    }
+
+    @Test("CompanionModel.signInWithGoogle runs PKCE flow, saves session, provisions tokens, and signs in")
+    @MainActor
+    func companionModelSignInWithGoogleEndToEnd() async throws {
+        let root = Self.tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let baseURLString = "https://meal.example.com"
+        let baseURL = URL(string: baseURLString)!
+        let userId = "aaaaaaaa-1111-4222-8333-444444444444"
+        let sessionJSON = #"{"access_token":"h.p.s","user":{"id":"\#(userId)"}}"#
+        let encodedCookie = "base64-" + Self.base64URL(sessionJSON)
+        let secrets = InMemorySecretStore()
+
+        let transport = StubTransport { req in
+            switch req.url?.path {
+            case "/api/auth/exchange":
+                return HTTPResponse(
+                    status: 200,
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Set-Cookie": "sb-prod-auth-token=\(encodedCookie); Path=/; HttpOnly; SameSite=Lax",
+                    ],
+                    body: Data(#"{"ok":true,"userId":"\#(userId)"}"#.utf8)
+                )
+            case "/api/health/tokens":
+                return HTTPResponse(status: 200, headers: ["Content-Type": "application/json"],
+                                    body: Data(#"{"token":"hk_google_token","source":{"id":"s1","kind":"apple_healthkit"}}"#.utf8))
+            case "/api/connectors/tokens":
+                return HTTPResponse(status: 201, headers: ["Content-Type": "application/json"],
+                                    body: Data(#"{"token":{"id":"t1"},"raw":"mcp_google_token"}"#.utf8))
+            case "/api/targets":
+                return HTTPResponse(status: 200, headers: ["Content-Type": "application/json"],
+                                    body: Data(#"{"status":"needs_profile","target":null}"#.utf8))
+            case "/api/shopping/periods":
+                return HTTPResponse(status: 200, headers: ["Content-Type": "application/json"],
+                                    body: Data(#"{"periods":[]}"#.utf8))
+            default:
+                return HTTPResponse(status: 404, body: Data())
+            }
+        }
+
+        let model = CompanionModel(root: root, secrets: secrets, health: UnavailableHealthProvider(), transport: transport)
+        #expect(model.isSignedIn == false)
+
+        var capturedStartURL: URL?
+        try await model.signInWithGoogle(serverURL: baseURLString) { startURL in
+            capturedStartURL = startURL
+            return "google_pkce_code_99"
+        }
+
+        let startURL = try #require(capturedStartURL)
+        let startComponents = try #require(URLComponents(url: startURL, resolvingAgainstBaseURL: false))
+        #expect(startComponents.path == "/api/auth/google")
+        let query = Dictionary(uniqueKeysWithValues: (startComponents.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(query["native"] == "1")
+        let sentChallenge = try #require(query["code_challenge"])
+        #expect(sentChallenge.count == 43)
+
+        // Verify the verifier posted to /api/auth/exchange matches the S256 challenge sent to /api/auth/google.
+        let exchangeReq = try #require(transport.requests.first { $0.url?.path == "/api/auth/exchange" })
+        let exchangeBody = try JSONValue.parse(try #require(exchangeReq.httpBody))
+        #expect(exchangeBody["code"]?.stringValue == "google_pkce_code_99")
+        let sentVerifier = try #require(exchangeBody["codeVerifier"]?.stringValue)
+        #expect(PKCEPair.s256Challenge(for: sentVerifier) == sentChallenge)
+
+        // Session & provisioned tokens persisted and model signed in.
+        #expect(model.isSignedIn == true)
+        #expect(model.accountId == userId)
+        #expect(model.hasSecret(.session) == true)
+        #expect(model.hasSecret(.healthIngest) == true)
+        #expect(model.hasSecret(.mcp) == true)
+        #expect(try secrets.read(.healthIngest, baseURL: baseURL, account: userId) == "hk_google_token")
+        #expect(try secrets.read(.mcp, baseURL: baseURL, account: userId) == "mcp_google_token")
     }
 }

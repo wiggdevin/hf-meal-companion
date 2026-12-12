@@ -22,6 +22,16 @@ function backToSignIn(code: CallbackError, origin: string): Response {
   return redirect(new URL(`/sign-in?error=${code}`, origin));
 }
 
+function nativeRedirect(query: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `mealcompanion://auth/callback?${query}`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
 /**
  * Vercel's edge network sets `x-real-ip` to the address it actually accepted
  * the connection from and overwrites any client-supplied value, so it can be
@@ -38,12 +48,25 @@ function rateLimitKey(req: Request): string {
 
 export async function GET(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  const isNative = url.searchParams.get("native") === "1";
+  const fail = (code: CallbackError): Response =>
+    isNative ? nativeRedirect(`error=${code}`) : backToSignIn(code, url.origin);
+
   try {
     await enforceRateLimit(rateLimitKey(req), 20, 60);
 
+    const oauthError = url.searchParams.get("error");
+    if (oauthError) {
+      return fail(oauthError === "access_denied" ? "oauth_denied" : "oauth_unavailable");
+    }
+
     const code = url.searchParams.get("code");
     if (!code) {
-      return backToSignIn("missing_code", url.origin);
+      return fail("missing_code");
+    }
+
+    if (isNative) {
+      return nativeRedirect(`code=${encodeURIComponent(code)}`);
     }
 
     const next = safeNextPath(url.searchParams.get("next"));
@@ -58,9 +81,9 @@ export async function GET(req: Request): Promise<Response> {
     // A landed top-level browser navigation (the user tapped the emailed link), so every
     // failure lands them back on /sign-in with a line to read, never a bare JSON body.
     if (e instanceof HttpError && e.code === "rate_limited") {
-      return backToSignIn("rate_limited", url.origin);
+      return fail("rate_limited");
     }
     console.error("[auth-callback] failed", e instanceof HttpError ? e.code : e instanceof Error ? e.name : "unknown");
-    return backToSignIn("service_unavailable", url.origin);
+    return fail("service_unavailable");
   }
 }
