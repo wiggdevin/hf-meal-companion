@@ -5,10 +5,13 @@
  * serving. Timers only where a step names a time. The wake-lock fallback line shows. Negatives first.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import Sheet from "@/components/Sheet";
 import CookMode, { SCREEN_MAY_LOCK, STEP_AMOUNTS_NOTE } from "@/components/cook/CookMode";
 import { ONE_SERVING_NOTE, PLANNED_NOTE, RecipeCookButton, STEPS_UNAVAILABLE_NOTE, pinnedSteps } from "@/components/cook/CookButtons";
 import SlotCook from "@/components/today/SlotCook";
+import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { adaptRecipeServing, servingLines, type AdaptedLine } from "@/lib/recipes/adapt";
 import { recipeViewAmounts, selectionAmounts, withSwaps } from "@/lib/recipes/cook-amounts";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
@@ -233,6 +236,24 @@ describe("Cook mode keeps focus inside (Sol WARN 11)", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 
+  it("over an open Sheet, one Escape closes Cook only and Tab stays in Cook", () => {
+    const onSheetClose = vi.fn();
+    const onExit = vi.fn();
+    render(<Sheet title="Plan" onClose={onSheetClose}><button type="button">Sheet action</button></Sheet>);
+    render(<CookMode title="Bean stew" lines={servingLines(stew, 1)} steps={stew.steps} onExit={onExit} />);
+    const cook = within(screen.getByRole("dialog", { name: "Cook mode" }));
+    const close = cook.getByRole("button", { name: "Close" });
+    const start = cook.getByRole("button", { name: "Start cooking" });
+    start.focus();
+    fireEvent.keyDown(start, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(start);
+    fireEvent.keyDown(start, { key: "Escape" });
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onSheetClose).not.toHaveBeenCalled();
+  });
+
   it("closing returns focus to what opened Cook", () => {
     const { opener, view } = openFrom();
     screen.getByRole("button", { name: "Close" }).focus();
@@ -275,6 +296,17 @@ describe("entry points", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start cooking" }));
     expect(screen.getByText("Warm the pinned pot.")).toBeTruthy();
     expect(screen.queryByText("Warm the pot.")).toBeNull();
+  });
+
+  it("Today: the phone's only reader of accepted rows keeps each row's pinned steps", async () => {
+    bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    try {
+      const pinned = [{ seq: 1, text: "Warm the pinned pot." }];
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ selections: [selection("b", { steps: pinned })] })));
+      const [read] = await loadAcceptedRecipeSelections(DATE, DATE);
+      expect(read.steps).toEqual(pinned);
+      expect(pinnedSteps(read)).toEqual(pinned);
+    } finally { unbindAccount(); }
   });
 
   it("Today: without pinned steps Cook shows the amounts and says the steps could not load, never another method", () => {

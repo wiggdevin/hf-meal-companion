@@ -84,16 +84,23 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
     root.focus({ preventScroll: true });
     const focusable = () => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
       .filter((element) => !element.hasAttribute("disabled"));
+    // Capture phase: Cook can open over a Sheet (Plan's recipe results), whose own document
+    // listener would otherwise close it too on Escape and pull Tab into it. Cook's keys stop here.
     function onKeyDown(event: KeyboardEvent) {
       if (!keyBelongsTo(event.target, root)) return;
-      if (isSheetCloseKey(event.key)) { onExitRef.current(); return; }
+      if (isSheetCloseKey(event.key)) {
+        event.stopImmediatePropagation();
+        onExitRef.current();
+        return;
+      }
       if (event.key !== "Tab") return;
+      event.stopImmediatePropagation();
       const next = nextTrapFocus(focusable(), document.activeElement as HTMLElement | null, event.shiftKey);
       if (next) { event.preventDefault(); next.focus(); }
     }
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       if (opener?.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body)) {
         opener.focus({ preventScroll: true });
       }
