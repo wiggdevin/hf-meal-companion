@@ -1,6 +1,6 @@
-# Meal Companion for Apple platforms
+# JADAS for Apple platforms
 
-A native SwiftUI client for the Meal Companion server. It has three apps:
+A native SwiftUI client for JADAS (Just A Dash Of Sugar). It has three apps:
 
 - **Mac:** a window, a menu bar quick log, and an agent CLI and MCP server.
 - **iPhone:** five tabs plus HealthKit background sync.
@@ -24,12 +24,12 @@ use, and queues changes made offline. It never derives or invents targets:
 | `MealAPI` | HTTP transport, endpoints, the MCP client, the AG-UI coach stream, the Keychain secret store |
 | `MealPersistence` | The per-account local cache and offline queue |
 | `HealthKitBridge` | The HealthKit provider (live on iPhone and Watch, unavailable on Mac), anchored change sets, the sync coordinator |
-| `HarvestUI` | The shared model (`CompanionModel`) and the five SwiftUI screens |
+| `HarvestUI` | The shared model (`CompanionModel`) and the JADAS SwiftUI screens (Today, Social Feed, Onboarding, Shopping, Activity, Coach, Settings) |
 | `MealCompanionApp` | The Mac app; the same binary is the CLI and the MCP server |
 | `Apps/iOS`, `Apps/watchOS` | The iPhone and Watch app shells and their entitlements (built from `project.yml`) |
 
-The design values are High Frequency tokens from the repo's `DESIGN.md`. The file and type names
-still say Harvest. The HF fonts (Inter, Archivo, Instrument Serif) are not bundled, so the app uses
+The design values are JADAS tokens from the repo's `DESIGN.md`. The file and type names
+still say Harvest. The display/body fonts (Inter, Archivo, Instrument Serif) are not bundled, so the app uses
 the system font until they are.
 
 ## Build

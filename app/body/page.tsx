@@ -17,6 +17,7 @@ import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
 import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashboard";
+import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { useBodyDashboard } from "@/lib/health/body-page";
 
@@ -55,6 +56,8 @@ export default function BodyPage() {
       <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
         style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
         <PageTitle title="Body" />
+
+        <CommunityEntryLink compact />
 
         {/* Loading: the card it becomes, at E1 (a beige block on the ground read as sunken). */}
         {state === null && <div className="shell" aria-hidden="true"><div className="surface h-80" /></div>}

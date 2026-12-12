@@ -84,7 +84,14 @@ export async function createWorkout(client: SupabaseClient, userId: string, inpu
     user_id: userId, source_id: null, modality: input.modality, title: input.title ?? null,
     start_time: input.start, end_time: input.end, tz: input.tz, active_kcal: input.activeKcal ?? null,
     rpe: input.rpe ?? null, notes: input.notes ?? null,
+    ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLUMNS).single();
+  if (error?.code === "23505" && input.requestId) {
+    const again = await client.from("health_workouts").select(WORKOUT_COLUMNS)
+      .eq("user_id", userId).eq("request_id", input.requestId).maybeSingle();
+    if (again.error || !again.data) failed("health_workouts replay", again.error ?? { message: "no row" });
+    return toWorkout(again.data as unknown as WorkoutRow);
+  }
   if (error) failed("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);
 }

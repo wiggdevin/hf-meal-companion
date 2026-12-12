@@ -465,5 +465,24 @@
   "lib/server/viewed-day.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/coach-ports"
+  },
+  "lib/social/moderation.ts": {
+    "test": "tests/tenancy/admin-social-moderation.test.ts",
+    "via": "@/lib/social/moderation"
+  },
+  "app/api/social/profile/route.ts": {
+    "test": "tests/tenancy/admin-social.test.ts"
+  },
+  "lib/server/flex-chips.ts": {
+    "test": "tests/tenancy/admin-social.test.ts",
+    "via": "@/app/api/social/profile/route"
+  },
+  "lib/server/social-auth.ts": {
+    "test": "tests/tenancy/admin-social.test.ts",
+    "via": "@/app/api/social/feed/route"
+  },
+  "lib/server/social-store.ts": {
+    "test": "tests/tenancy/admin-social.test.ts",
+    "via": "@/app/api/social/posts/route"
   }
 }

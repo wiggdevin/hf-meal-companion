@@ -127,6 +127,13 @@ describe("workout and sleep helpers", () => {
     expect(workoutPatchSchema.safeParse({ rpe: 5 }).success).toBe(false);
     expect(workoutPatchSchema.safeParse({ rev: 2, rpe: 5 }).success).toBe(true);
   });
+
+  it("accepts optional requestId on workoutCreateSchema within bounds", () => {
+    const base = presetWorkout("strength", 30, new Date("2026-09-15T22:00:00.000Z"), TZ);
+    expect(workoutCreateSchema.safeParse({ ...base, requestId: "req-workout-1" }).success).toBe(true);
+    expect(workoutCreateSchema.safeParse({ ...base, requestId: "" }).success).toBe(false);
+    expect(workoutCreateSchema.safeParse({ ...base, requestId: "x".repeat(101) }).success).toBe(false);
+  });
 });
 
 describe("workouts client cache", () => {

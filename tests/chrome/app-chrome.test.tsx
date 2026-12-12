@@ -27,18 +27,18 @@ function renderChrome(pathname: string, capabilities: AppCapabilities = ON): str
 function expectChrome(markup: string): void {
   expect(markup).toContain('aria-label="Primary"');
   expect(
-    markup.includes('href="/coach"') || markup.includes('aria-label="Ask High Frequency"'),
+    markup.includes('href="/coach"') || markup.includes('aria-label="Ask JADAS"'),
   ).toBe(true);
-  expect(markup).not.toContain('aria-label="Open High Frequency"');
+  expect(markup).not.toContain('aria-label="Open JADAS"');
 }
 
 function expectNoChrome(markup: string): void {
   expect(markup).not.toContain('aria-label="Primary"');
-  expect(markup).not.toContain('aria-label="Open High Frequency"');
+  expect(markup).not.toContain('aria-label="Open JADAS"');
 }
 
 describe("AppChrome route allowlist", () => {
-  it.each(["/", "/body", "/body/history", "/foods", "/foods/recipes", "/coach", "/coach/thread/1", "/settings", "/settings/profile", "/week"])(
+  it.each(["/", "/body", "/body/history", "/foods", "/foods/recipes", "/coach", "/coach/thread/1", "/settings", "/settings/profile", "/week", "/community"])(
     "shows the persistent dock on %s",
     (pathname) => expectChrome(renderChrome(pathname)),
   );
@@ -48,10 +48,10 @@ describe("AppChrome route allowlist", () => {
     (pathname) => expectNoChrome(renderChrome(pathname)),
   );
 
-  it("keeps High Frequency's bubble in the fixed dock when coach is off", () => {
+  it("keeps JADAS's bubble in the fixed dock when coach is off", () => {
     const markup = renderChrome("/foods", { ...ON, coach: false });
     expect(markup).toContain('aria-label="Primary"');
     expect(markup).toContain('data-dock-assistant="true"');
-    expect(markup).toContain('aria-label="Ask High Frequency"');
+    expect(markup).toContain('aria-label="Ask JADAS"');
   });
 });

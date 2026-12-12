@@ -222,6 +222,7 @@ struct WireParityAndSafetyTests {
                                    transport: transport, secrets: secrets)
         let day = CalendarDay("2026-12-12")!
         let plan = try await client.today(on: day)
+        _ = try await client.today(on: nil)
 
         #expect(plan.date == day)
         #expect(plan.dayType == .training) // 2026-12-12 is Saturday (weekday 7 -> JS 6)
@@ -241,13 +242,14 @@ struct WireParityAndSafetyTests {
             let json = try JSONValue.parse(data)
             return json["method"]?.stringValue == "tools/call" ? json["params"] : nil
         }
-        #expect(toolCalls.count == 2)
-        // get_today sends empty {} object (matches z.strictObject({})).
-        #expect(toolCalls[0]["arguments"]?.objectValue?.isEmpty == true)
+        #expect(toolCalls.count == 3)
+        // get_today passes date when specified, and {} when nil.
+        #expect(toolCalls[0]["arguments"]?["date"]?.stringValue == "2026-12-12")
+        #expect(toolCalls[1]["arguments"]?.objectValue?.isEmpty == true)
         // log_water clamps cups to MAX_CUPS (30) and passes date + requestId.
-        #expect(toolCalls[1]["arguments"]?["date"]?.stringValue == "2026-12-12")
-        #expect(toolCalls[1]["arguments"]?["cups"]?.intValue == 30)
-        #expect(toolCalls[1]["arguments"]?["requestId"]?.stringValue == reqId)
+        #expect(toolCalls[2]["arguments"]?["date"]?.stringValue == "2026-12-12")
+        #expect(toolCalls[2]["arguments"]?["cups"]?.intValue == 30)
+        #expect(toolCalls[2]["arguments"]?["requestId"]?.stringValue == reqId)
     }
 
     // MARK: BLOCK #6 — ServerLiquidDynamicDTO all 5 statuses & protein cut invariant

@@ -5,6 +5,23 @@ import MealAPI
 import MealPersistence
 import HealthKitBridge
 
+/// Status of an auto-provisioned device token (`mcp` or `healthIngest`).
+public enum TokenProvisionStatus: Sendable, Hashable {
+    case unknown
+    case ready
+    case failed(String)
+
+    public var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
+    public var failureReason: String? {
+        if case .failed(let message) = self { return message }
+        return nil
+    }
+}
+
 /// The app state shared by the Mac, iPhone and agent surfaces. The server owns every number; this
 /// model shows its last answer, queues offline changes and never derives targets.
 @MainActor
@@ -14,6 +31,14 @@ public final class CompanionModel {
         public let id: String
         public var role: String
         public var text: String
+        public var cards: [CoachActivityCard]
+
+        public init(id: String, role: String, text: String, cards: [CoachActivityCard] = []) {
+            self.id = id
+            self.role = role
+            self.text = text
+            self.cards = cards
+        }
     }
 
     // MARK: State
@@ -21,12 +46,22 @@ public final class CompanionModel {
     public private(set) var settings: AppSettings
     public private(set) var snapshot: AccountSnapshot = .empty
     public private(set) var pendingCount = 0
+    public private(set) var conflictMutations: [PendingMutation] = []
     public private(set) var isRefreshing = false
     public private(set) var notice: String?
     public private(set) var errorText: String?
     public private(set) var coachLines: [CoachLine] = []
     public private(set) var coachRunning = false
     public private(set) var healthStatus: String?
+    public private(set) var mcpStatus: TokenProvisionStatus = .unknown
+    public private(set) var healthTokenStatus: TokenProvisionStatus = .unknown
+    public private(set) var isProvisioningTokens = false
+    public private(set) var sessionNeedsReauth = false
+    public private(set) var queuePausedForAuth = false
+    public private(set) var isDrainingQueue = false
+    public var onboardingInProgress = false
+    public private(set) var onboardingDismissed = false
+    public private(set) var socialProfile: SocialProfile?
     public private(set) var accountEpoch = 0
     public private(set) var credentialsVersion = 0
     public var selectedDay: CalendarDay
@@ -37,8 +72,10 @@ public final class CompanionModel {
     private let transport: any HTTPTransport
     public private(set) var coachThreadId = UUID().uuidString.lowercased()
     private var refreshTask: Task<Void, Never>?
+    private var drainQueueTask: Task<Void, Never>?
     private var coachTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    private var snapshotVersion = 0
     private var healthSyncInFlight: Task<HealthSyncReport?, Never>?
     private var observingHealth = false
 
@@ -57,6 +94,14 @@ public final class CompanionModel {
     public var accountId: String? { settings.accountId.flatMap { $0.isEmpty ? nil : $0 } }
     public var isConfigured: Bool { settings.validatedServerURL != nil && accountId != nil }
     public var isSignedIn: Bool { isConfigured && (hasSecret(.session) || hasSecret(.mcp)) }
+    public var hasConflicts: Bool { !conflictMutations.isEmpty }
+    public var needsOnboarding: Bool {
+        isSignedIn && (snapshot.today?.status == "needs_profile" || snapshot.needsProfile)
+    }
+    public var shouldShowOnboarding: Bool {
+        isSignedIn && (onboardingInProgress || (needsOnboarding && !onboardingDismissed))
+    }
+    public var shouldPresentOnboarding: Bool { shouldShowOnboarding }
     public var effectiveServerURL: String {
         if let raw = settings.serverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             return raw
@@ -87,33 +132,69 @@ public final class CompanionModel {
         return LocalStore(account: accountId, serverURL: settings.validatedServerURL, root: root)
     }
 
+    public func apiClient() throws -> MealAPIClient {
+        try client()
+    }
+
     func client() throws -> MealAPIClient {
         guard let url = settings.validatedServerURL else { throw MealAPIError.notConfigured("server address (https)") }
         guard let accountId else { throw MealAPIError.notConfigured("account id") }
-        return MealAPIClient(config: MealServerConfig(baseURL: url, accountId: accountId), transport: transport, secrets: secrets)
+        let epoch = accountEpoch
+        return MealAPIClient(
+            config: MealServerConfig(baseURL: url, accountId: accountId),
+            transport: transport,
+            secrets: secrets,
+            onCookiesRefreshed: { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.accountEpoch == epoch else { return }
+                    self.credentialsVersion &+= 1
+                    self.sessionNeedsReauth = false
+                }
+            }
+        )
     }
 
     // MARK: Lifecycle
 
     public func load() async {
         let epoch = accountEpoch
+        let startSnapshotVersion = snapshotVersion
+        syncTokenStatusesFromStore()
         guard let currentStore = store else {
-            if accountEpoch == epoch {
+            if accountEpoch == epoch, snapshotVersion == startSnapshotVersion {
                 snapshot = .empty
                 pendingCount = 0
+                conflictMutations = []
             }
             return
         }
         let loadedSnapshot = await currentStore.snapshot()
-        let loadedPending = await currentStore.pending().count
-        guard accountEpoch == epoch, !Task.isCancelled else { return }
+        let loadedPending = await currentStore.pending()
+        guard accountEpoch == epoch, snapshotVersion == startSnapshotVersion, !Task.isCancelled else { return }
         snapshot = loadedSnapshot
-        pendingCount = loadedPending
+        pendingCount = loadedPending.count
+        conflictMutations = loadedPending.filter(\.isConflict)
+    }
+
+    private func syncTokenStatusesFromStore() {
+        if hasSecret(.mcp) {
+            if case .unknown = mcpStatus { mcpStatus = .ready }
+        } else if case .ready = mcpStatus {
+            mcpStatus = .unknown
+        }
+        if hasSecret(.healthIngest) {
+            if case .unknown = healthTokenStatus { healthTokenStatus = .ready }
+        } else if case .ready = healthTokenStatus {
+            healthTokenStatus = .unknown
+        }
     }
 
     /// Re-reads everything from the server, then replays the offline queue.
     public func refresh() async {
         guard !isRefreshing else { return }
+        loadTask?.cancel()
+        loadTask = nil
+        snapshotVersion &+= 1
         let epoch = accountEpoch
         let day = selectedDay
         let currentStore = store
@@ -131,10 +212,13 @@ public final class CompanionModel {
             }
             do {
                 let api = try self.client()
-                await self.drainQueue(api, epoch: epoch, targetStore: currentStore)
+                if !self.sessionNeedsReauth && !self.queuePausedForAuth {
+                    await self.drainQueue(api, epoch: epoch, targetStore: currentStore)
+                }
                 guard self.accountEpoch == epoch, !Task.isCancelled else { return }
 
                 var next = self.snapshot
+                var targetsResolved = false
                 do {
                     let targetsStatus = try await api.targets(on: day)
                     guard self.accountEpoch == epoch, !Task.isCancelled else { return }
@@ -142,9 +226,11 @@ public final class CompanionModel {
                     case .ready(let targets):
                         next.targets = targets
                         next.needsProfile = false
+                        targetsResolved = true
                     case .needsProfile:
                         next.targets = nil
                         next.needsProfile = true
+                        targetsResolved = true
                     }
                 } catch let error as MealAPIError {
                     guard self.accountEpoch == epoch, !Task.isCancelled else { return }
@@ -152,9 +238,18 @@ public final class CompanionModel {
                 }
 
                 do {
-                    let todayPlan = try await api.today(on: day)
+                    let todayDTO = try await api.todayDTO(on: day)
                     guard self.accountEpoch == epoch, !Task.isCancelled else { return }
-                    next.day = todayPlan
+                    next.today = todayDTO
+                    next.day = todayDTO.toDayPlan()
+                    if todayDTO.status == "needs_profile" {
+                        if !targetsResolved || next.targets == nil {
+                            next.needsProfile = true
+                        }
+                    } else if todayDTO.status == "ready", let todayTarget = todayDTO.target {
+                        next.targets = todayTarget
+                        next.needsProfile = false
+                    }
                 } catch let error as MealAPIError {
                     guard self.accountEpoch == epoch, !Task.isCancelled else { return }
                     self.note(error)
@@ -196,16 +291,33 @@ public final class CompanionModel {
                 self.errorText = String(describing: error)
             }
             guard self.accountEpoch == epoch, !Task.isCancelled else { return }
-            self.pendingCount = await currentStore?.pending().count ?? 0
+            let remaining = await currentStore?.pending() ?? []
+            self.pendingCount = remaining.count
+            self.conflictMutations = remaining.filter(\.isConflict)
         }
         refreshTask = task
         await task.value
     }
 
+    public func noteAPIError(_ error: MealAPIError) {
+        note(error)
+    }
+
     private func note(_ error: MealAPIError) {
         switch error {
-        case .notDeployed, .notSignedIn: notice = [notice, error.description].compactMap { $0 }.joined(separator: " ")
-        default: errorText = error.description
+        case .notDeployed, .notSignedIn:
+            notice = [notice, error.description].compactMap { $0 }.joined(separator: " ")
+        case .jadasQualityGate(let message):
+            errorText = message
+        case .http(let status, let code, let message)
+            where status == 401 && (code == "mcp_http" || code == "mcp_unauthorized" || message == "MCP token rejected"):
+            mcpStatus = .failed("MCP token rejected (401)")
+            errorText = message.isEmpty ? "MCP token rejected (401)" : message
+        case .http(let status, _, _) where status == 401:
+            sessionNeedsReauth = true
+            errorText = "Session expired. Please sign in again."
+        default:
+            errorText = error.description
         }
     }
 
@@ -288,7 +400,8 @@ public final class CompanionModel {
 
     public func logWorkout(modality: WorkoutModality, minutes: Int, kcal: Double?,
                            title: String? = nil, rpe: Int? = nil, notes: String? = nil,
-                           start: Date? = nil, timeZone: TimeZone = .current) async {
+                           start: Date? = nil, timeZone: TimeZone = .current,
+                           requestId: String = UUID().uuidString.lowercased()) async {
         guard (1...WorkoutValidation.maxMinutes).contains(minutes) else {
             errorText = WorkoutValidationError.invalidDuration.description
             return
@@ -300,13 +413,13 @@ public final class CompanionModel {
         let validKcal = WorkoutValidation.validActiveKcal(kcal)
         let begin = start ?? Date().addingTimeInterval(-Double(minutes) * 60)
         let end = begin.addingTimeInterval(Double(minutes) * 60)
-        let dto = ManualWorkoutCreateDTO(modality: modality, title: title, start: begin, end: end,
-                                         timeZone: timeZone, activeKcal: validKcal, rpe: rpe, notes: notes)
+        let dto = ManualWorkoutCreateDTO(requestId: requestId, modality: modality, title: title, start: begin,
+                                         end: end, timeZone: timeZone, activeKcal: validKcal, rpe: rpe, notes: notes)
         guard dto.isValid else {
             errorText = WorkoutValidationError.invalidDuration.description
             return
         }
-        let record = WorkoutRecord(id: "manual-\(UUID().uuidString.lowercased())", modality: modality, start: begin,
+        let record = WorkoutRecord(id: "manual-\(dto.requestId)", modality: modality, start: begin,
                                    end: end, activeKcal: validKcal, distanceM: nil, source: "manual")
         snapshot.workouts.insert(record, at: 0)
         if let payload = try? JSONValue.from(dto, encoder: ISOInstant.encoder()) {
@@ -391,11 +504,22 @@ public final class CompanionModel {
             return report
         } catch is CancellationError {
             return nil
+        } catch let apiError as MealAPIError {
+            guard accountEpoch == epoch, !Task.isCancelled else { return nil }
+            if apiError.isAuthFailure {
+                healthTokenStatus = .failed("Health token rejected (401)")
+            }
+            healthStatus = apiError.description
+            return nil
         } catch {
             guard accountEpoch == epoch, !Task.isCancelled else { return nil }
             healthStatus = String(describing: error)
             return nil
         }
+    }
+
+    public func authorizeHealth() async {
+        await requestHealthAccess()
     }
 
     public func requestHealthAccess() async {
@@ -413,6 +537,7 @@ public final class CompanionModel {
         guard !trimmed.isEmpty, !coachRunning else { return }
         let epoch = accountEpoch
         let activeThread = coachThreadId
+        errorText = nil
         coachLines.append(CoachLine(id: UUID().uuidString, role: "user", text: trimmed))
         coachRunning = true
         let messages = coachLines.map { RunAgentInput.Message(id: $0.id, role: $0.role, content: $0.text) }
@@ -428,6 +553,8 @@ public final class CompanionModel {
             do {
                 let api = try self.client()
                 let stream = try await api.runAgent(RunAgentInput(threadId: activeThread, messages: messages))
+                var pendingCards: [String: [CoachActivityCard]] = [:]
+                var pendingOrder: [String] = []
                 for try await event in stream {
                     guard !Task.isCancelled, self.accountEpoch == epoch, self.coachThreadId == activeThread else {
                         break
@@ -437,27 +564,77 @@ public final class CompanionModel {
                         continue
                     case .runFinished(let evThread, _) where !evThread.isEmpty && evThread != activeThread:
                         continue
+                    case .activitySnapshot(let messageId, _, _, let replace, let cards):
+                        guard !cards.isEmpty else { continue }
+                        let baseId = messageId.hasSuffix(":cards")
+                            ? String(messageId.dropLast(":cards".count))
+                            : messageId
+                        if let index = self.coachLines.lastIndex(where: { $0.id == baseId || $0.id == messageId }) {
+                            self.coachLines[index].cards = replace
+                                ? cards
+                                : (self.coachLines[index].cards + cards)
+                        } else {
+                            if pendingCards[baseId] == nil { pendingOrder.append(baseId) }
+                            pendingCards[baseId] = replace ? cards : ((pendingCards[baseId] ?? []) + cards)
+                        }
                     case .textMessageStart(let id, _):
-                        self.coachLines.append(CoachLine(id: id, role: "assistant", text: ""))
+                        let attached = pendingCards.removeValue(forKey: id) ?? []
+                        self.coachLines.append(CoachLine(id: id, role: "assistant", text: "", cards: attached))
                     case .textMessageContent(let id, let delta):
                         if let index = self.coachLines.lastIndex(where: { $0.id == id }) {
                             self.coachLines[index].text += delta
                         } else {
-                            self.coachLines.append(CoachLine(id: id, role: "assistant", text: delta))
+                            let attached = pendingCards.removeValue(forKey: id) ?? []
+                            self.coachLines.append(CoachLine(id: id, role: "assistant", text: delta, cards: attached))
                         }
-                    case .runError(let message, _):
-                        self.errorText = "Coach: \(message)"
+                    case .runFinished:
+                        for baseId in pendingOrder {
+                            if let remainingCards = pendingCards.removeValue(forKey: baseId), !remainingCards.isEmpty {
+                                self.coachLines.append(CoachLine(id: "\(baseId):cards", role: "assistant", text: "", cards: remainingCards))
+                            }
+                        }
+                    case .runError(let message, let code):
+                        for baseId in pendingOrder {
+                            if let remainingCards = pendingCards.removeValue(forKey: baseId), !remainingCards.isEmpty {
+                                self.coachLines.append(CoachLine(id: "\(baseId):cards", role: "assistant", text: "", cards: remainingCards))
+                            }
+                        }
+                        let cleanMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleanMessage.isEmpty {
+                            self.errorText = "Coach: \(cleanMessage)"
+                        } else if let code, !code.isEmpty {
+                            self.errorText = "Coach error (\(code))."
+                        } else {
+                            self.errorText = "Coach error."
+                        }
                     default:
                         break
                     }
                 }
             } catch is CancellationError {
                 return
+            } catch let apiError as MealAPIError {
+                guard !Task.isCancelled, self.accountEpoch == epoch, self.coachThreadId == activeThread else {
+                    return
+                }
+                if apiError.isMCPAuthFailure {
+                    self.mcpStatus = .failed("MCP token rejected (401)")
+                } else if apiError.isAuthFailure {
+                    self.sessionNeedsReauth = true
+                }
+                switch apiError {
+                case .http(_, _, let message) where !message.isEmpty:
+                    self.errorText = "Coach: \(message)"
+                case .jadasQualityGate(let message):
+                    self.errorText = message
+                default:
+                    self.errorText = "Coach: \(apiError.description)"
+                }
             } catch {
                 guard !Task.isCancelled, self.accountEpoch == epoch, self.coachThreadId == activeThread else {
                     return
                 }
-                self.errorText = "Coach: \(error)"
+                self.errorText = "Coach: \(error.localizedDescription)"
             }
         }
         coachTask = task
@@ -470,6 +647,67 @@ public final class CompanionModel {
         coachRunning = false
         coachThreadId = UUID().uuidString.lowercased()
         coachLines = []
+    }
+
+    // MARK: Onboarding & Social Helpers
+
+    public func beginOnboarding() {
+        onboardingInProgress = true
+        onboardingDismissed = false
+    }
+
+    public func dismissOnboarding() {
+        onboardingInProgress = false
+        onboardingDismissed = true
+    }
+
+    public func dismissOnboardingForSession() {
+        dismissOnboarding()
+    }
+
+    public func finishOnboarding() async {
+        await completeOnboardingFlow()
+    }
+
+    public func completeOnboardingFlow() async {
+        onboardingInProgress = false
+        onboardingDismissed = false
+        await refresh()
+    }
+
+    @discardableResult
+    public func submitOnboardingTargets(_ input: TargetDeriveRequestDTO) async throws -> TargetsResponse {
+        loadTask?.cancel()
+        loadTask = nil
+        onboardingInProgress = true
+        onboardingDismissed = false
+        snapshotVersion &+= 1
+        let api = try client()
+        let derived = try await api.deriveTargets(input)
+        snapshotVersion &+= 1
+        snapshot.targets = derived
+        snapshot.needsProfile = false
+        if var today = snapshot.today {
+            today.status = "ready"
+            today.target = derived
+            snapshot.today = today
+            snapshot.day = today.toDayPlan()
+        } else {
+            let dayType = derived.dayType(on: selectedDay)
+            snapshot.day = DayPlan(
+                date: selectedDay,
+                dayType: dayType,
+                targets: derived.macros(for: dayType),
+                slots: snapshot.day?.slots ?? [],
+                waterMl: snapshot.day?.waterMl ?? 0
+            )
+        }
+        try? await store?.saveSnapshot(snapshot)
+        return derived
+    }
+
+    public func updateCachedSocialProfile(_ profile: SocialProfile) {
+        socialProfile = profile
     }
 
     // MARK: Native Sign-In & Sign-Out
@@ -538,8 +776,8 @@ public final class CompanionModel {
         }
     }
 
-    /// Persists the verified session, auto-provisions Apple Health & MCP tokens (soft-failing on
-    /// server errors so sign-in is never blocked), and immediately refreshes the account.
+    /// Persists the verified session, auto-provisions Apple Health & MCP tokens (tracking
+    /// `healthTokenStatus` & `mcpStatus` independently without blocking sign-in), and refreshes.
     public func completeSignIn(serverURL: URL, accountId: String, cookieHeader: String) async {
         let cleanAccount = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanCookie = cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -553,6 +791,8 @@ public final class CompanionModel {
         do {
             try secrets.write(cleanCookie, kind: .session, baseURL: serverURL, account: cleanAccount)
             credentialsVersion &+= 1
+            sessionNeedsReauth = false
+            queuePausedForAuth = false
         } catch {
             errorText = String(describing: error)
             return
@@ -561,36 +801,104 @@ public final class CompanionModel {
         await load()
         guard accountEpoch == epoch, !Task.isCancelled else { return }
 
-        #if os(iOS)
-        let deviceLabel = "iPhone"
-        let mcpLabel = "Meal Companion iPhone"
-        #elseif os(watchOS)
-        let deviceLabel = "Apple Watch"
-        let mcpLabel = "Meal Companion Watch"
-        #else
-        let deviceLabel = "Mac"
-        let mcpLabel = "Meal Companion Mac"
-        #endif
-
-        if let api = try? client() {
-            if !secrets.has(.healthIngest, baseURL: serverURL, account: cleanAccount) {
-                if let token = try? await api.provisionHealthToken(deviceLabel: deviceLabel),
-                   !token.isEmpty, accountEpoch == epoch, !Task.isCancelled {
-                    try? secrets.write(token, kind: .healthIngest, baseURL: serverURL, account: cleanAccount)
-                    credentialsVersion &+= 1
-                }
-            }
-            if !secrets.has(.mcp, baseURL: serverURL, account: cleanAccount) {
-                if let raw = try? await api.provisionMCPToken(label: mcpLabel),
-                   !raw.isEmpty, accountEpoch == epoch, !Task.isCancelled {
-                    try? secrets.write(raw, kind: .mcp, baseURL: serverURL, account: cleanAccount)
-                    credentialsVersion &+= 1
-                }
-            }
-        }
+        await provisionTokens(force: false)
 
         guard accountEpoch == epoch, !Task.isCancelled else { return }
         await refresh()
+    }
+
+    /// Reconnects Health Sync & MCP tokens using the active session cookie.
+    public func reconnectTokens() async {
+        await provisionTokens(force: true)
+    }
+
+    public func provisionTokens(force: Bool = false) async {
+        guard let serverURL = settings.validatedServerURL,
+              let cleanAccount = accountId,
+              secrets.has(.session, baseURL: serverURL, account: cleanAccount),
+              !isProvisioningTokens else {
+            return
+        }
+        let epoch = accountEpoch
+        isProvisioningTokens = true
+        defer {
+            if accountEpoch == epoch {
+                isProvisioningTokens = false
+            }
+        }
+
+        #if os(iOS)
+        let deviceLabel = "iPhone"
+        let mcpLabel = "JADAS iPhone"
+        #elseif os(watchOS)
+        let deviceLabel = "Apple Watch"
+        let mcpLabel = "JADAS Watch"
+        #else
+        let deviceLabel = "Mac"
+        let mcpLabel = "JADAS Mac"
+        #endif
+
+        guard let api = try? client() else { return }
+
+        let shouldProvisionHealth = force
+            || !secrets.has(.healthIngest, baseURL: serverURL, account: cleanAccount)
+            || !healthTokenStatus.isReady
+        if !shouldProvisionHealth && secrets.has(.healthIngest, baseURL: serverURL, account: cleanAccount) {
+            healthTokenStatus = .ready
+        } else if shouldProvisionHealth {
+            do {
+                let token = try await api.provisionHealthToken(deviceLabel: deviceLabel)
+                guard accountEpoch == epoch, !Task.isCancelled else { return }
+                if token.isEmpty {
+                    healthTokenStatus = .failed("Server returned an empty Health token.")
+                } else {
+                    try secrets.write(token, kind: .healthIngest, baseURL: serverURL, account: cleanAccount)
+                    credentialsVersion &+= 1
+                    healthTokenStatus = .ready
+                }
+            } catch {
+                guard accountEpoch == epoch, !Task.isCancelled else { return }
+                if let apiErr = error as? MealAPIError, apiErr.isAuthFailure && !apiErr.isMCPAuthFailure {
+                    sessionNeedsReauth = true
+                }
+                healthTokenStatus = .failed(Self.provisionFailureMessage(error))
+            }
+        }
+
+        let shouldProvisionMCP = force
+            || !secrets.has(.mcp, baseURL: serverURL, account: cleanAccount)
+            || !mcpStatus.isReady
+        if !shouldProvisionMCP && secrets.has(.mcp, baseURL: serverURL, account: cleanAccount) {
+            mcpStatus = .ready
+        } else if shouldProvisionMCP {
+            do {
+                let raw = try await api.provisionMCPToken(label: mcpLabel)
+                guard accountEpoch == epoch, !Task.isCancelled else { return }
+                if raw.isEmpty {
+                    mcpStatus = .failed("Server returned an empty MCP token.")
+                } else {
+                    try secrets.write(raw, kind: .mcp, baseURL: serverURL, account: cleanAccount)
+                    credentialsVersion &+= 1
+                    mcpStatus = .ready
+                }
+            } catch {
+                guard accountEpoch == epoch, !Task.isCancelled else { return }
+                if let apiErr = error as? MealAPIError, apiErr.isAuthFailure && !apiErr.isMCPAuthFailure {
+                    sessionNeedsReauth = true
+                }
+                mcpStatus = .failed(Self.provisionFailureMessage(error))
+            }
+        }
+    }
+
+    private static func provisionFailureMessage(_ error: Error) -> String {
+        if let apiError = error as? MealAPIError {
+            switch apiError {
+            case .http(_, _, let message) where !message.isEmpty: return message
+            default: return apiError.description
+            }
+        }
+        return error.localizedDescription
     }
 
     /// Cancels in-flight work, clears secrets for the current origin+account, and resets state.
@@ -612,11 +920,20 @@ public final class CompanionModel {
         coachRunning = false
         snapshot = .empty
         pendingCount = 0
+        conflictMutations = []
         coachLines = []
         coachThreadId = UUID().uuidString.lowercased()
         notice = nil
         errorText = nil
         healthStatus = nil
+        mcpStatus = .unknown
+        healthTokenStatus = .unknown
+        isProvisioningTokens = false
+        sessionNeedsReauth = false
+        queuePausedForAuth = false
+        onboardingInProgress = false
+        onboardingDismissed = false
+        socialProfile = nil
 
         settings.accountId = nil
         settings.lastHealthSync = nil
@@ -626,6 +943,9 @@ public final class CompanionModel {
     private func cancelInFlightTasks() {
         refreshTask?.cancel()
         refreshTask = nil
+        drainQueueTask?.cancel()
+        drainQueueTask = nil
+        isDrainingQueue = false
         coachTask?.cancel()
         coachTask = nil
         healthSyncInFlight?.cancel()
@@ -659,8 +979,17 @@ public final class CompanionModel {
         if didSwitch {
             snapshot = .empty
             pendingCount = 0
+            conflictMutations = []
             coachLines = []
             coachThreadId = UUID().uuidString.lowercased()
+            mcpStatus = .unknown
+            healthTokenStatus = .unknown
+            isProvisioningTokens = false
+            sessionNeedsReauth = false
+            queuePausedForAuth = false
+            onboardingInProgress = false
+            onboardingDismissed = false
+            socialProfile = nil
             next.lastHealthSync = nil
         }
 
@@ -704,6 +1033,15 @@ public final class CompanionModel {
             if trimmed.isEmpty { try secrets.delete(kind, baseURL: url, account: accountId) }
             else { try secrets.write(trimmed, kind: kind, baseURL: url, account: accountId) }
             credentialsVersion &+= 1
+            if kind == .session && !trimmed.isEmpty {
+                sessionNeedsReauth = false
+                queuePausedForAuth = false
+            }
+            if kind == .mcp {
+                mcpStatus = trimmed.isEmpty ? .unknown : .ready
+            } else if kind == .healthIngest {
+                healthTokenStatus = trimmed.isEmpty ? .unknown : .ready
+            }
             notice = trimmed.isEmpty ? "\(kind.title) removed." : "\(kind.title) saved."
         } catch {
             errorText = String(describing: error)
@@ -714,8 +1052,37 @@ public final class CompanionModel {
     public func clearQueue() async -> Int {
         let epoch = accountEpoch
         let count = (try? await store?.clearQueue()) ?? 0
-        if accountEpoch == epoch { pendingCount = 0 }
+        if accountEpoch == epoch {
+            pendingCount = 0
+            conflictMutations = []
+            queuePausedForAuth = false
+        }
         return count
+    }
+
+    public func discardConflict(id: String) async {
+        let epoch = accountEpoch
+        guard let currentStore = store else { return }
+        try? await currentStore.resolveConflict(id: id, updatedPayload: nil)
+        let remaining = await currentStore.pending()
+        guard accountEpoch == epoch else { return }
+        pendingCount = remaining.count
+        conflictMutations = remaining.filter(\.isConflict)
+    }
+
+    public func retryQueuedMutations() async {
+        let epoch = accountEpoch
+        guard let currentStore = store, let api = try? client() else { return }
+        queuePausedForAuth = false
+        await drainQueue(api, epoch: epoch, targetStore: currentStore, bypassAuthPause: true)
+    }
+
+    public func retryConflict(id: String) async {
+        let epoch = accountEpoch
+        guard let currentStore = store, let api = try? client() else { return }
+        try? await currentStore.clearConflict(id: id)
+        queuePausedForAuth = false
+        await drainQueue(api, epoch: epoch, targetStore: currentStore, bypassAuthPause: true)
     }
 
     public func dismissMessages() {
@@ -738,20 +1105,53 @@ public final class CompanionModel {
             errorText = String(describing: error)
             return
         }
-        if let api = try? client() {
+        if !queuePausedForAuth && !sessionNeedsReauth, let api = try? client() {
             await drainQueue(api, epoch: epoch, targetStore: currentStore)
         }
     }
 
-    private func drainQueue(_ api: MealAPIClient, epoch: Int, targetStore: LocalStore?) async {
-        guard let currentStore = targetStore else { return }
-        let report = try? await currentStore.drain { mutation in await Self.send(mutation, api: api) }
-        guard accountEpoch == epoch, !Task.isCancelled else { return }
-        pendingCount = await currentStore.pending().count
-        guard accountEpoch == epoch, !Task.isCancelled else { return }
-        if let dropped = report?.dropped, !dropped.isEmpty {
-            errorText = "The server refused: " + dropped.joined(separator: "; ")
+    private func drainQueue(
+        _ api: MealAPIClient,
+        epoch: Int,
+        targetStore: LocalStore?,
+        bypassAuthPause: Bool = false
+    ) async {
+        while let running = drainQueueTask {
+            _ = await running.value
+            guard accountEpoch == epoch, !Task.isCancelled else { return }
         }
+        guard !isDrainingQueue, let currentStore = targetStore else { return }
+        guard bypassAuthPause || (!sessionNeedsReauth && !queuePausedForAuth) else { return }
+
+        isDrainingQueue = true
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.accountEpoch == epoch {
+                    self.isDrainingQueue = false
+                    self.drainQueueTask = nil
+                }
+            }
+            let report = try? await currentStore.drain { mutation in await Self.send(mutation, api: api) }
+            guard self.accountEpoch == epoch, !Task.isCancelled else { return }
+            let remaining = await currentStore.pending()
+            self.pendingCount = remaining.count
+            self.conflictMutations = remaining.filter(\.isConflict)
+            guard self.accountEpoch == epoch, !Task.isCancelled else { return }
+            if report?.authRequired == true {
+                self.sessionNeedsReauth = true
+                self.queuePausedForAuth = true
+                self.errorText = "Session expired. Sign in again to sync \(self.pendingCount) pending change\(self.pendingCount == 1 ? "" : "s")."
+                return
+            }
+            if let conflicts = report?.conflicts, !conflicts.isEmpty {
+                self.errorText = "Sync conflict preserved for review: " + conflicts.joined(separator: "; ")
+            } else if let dropped = report?.dropped, !dropped.isEmpty {
+                self.errorText = "The server refused: " + dropped.joined(separator: "; ")
+            }
+        }
+        drainQueueTask = task
+        await task.value
     }
 
     nonisolated static func send(_ mutation: PendingMutation, api: MealAPIClient) async -> DrainOutcome {
@@ -794,9 +1194,26 @@ public final class CompanionModel {
         } catch let error as MealAPIError {
             switch error {
             // Not deployed or not signed in yet: keep it for later, nothing is lost.
-            case .notDeployed, .notSignedIn, .notConfigured: return .retry(error.description)
-            case _ where error.isRetryable: return .retry(error.description)
-            default: return .drop(error.description)
+            case .notDeployed, .notSignedIn, .notConfigured:
+                return .retry(error.description)
+            case .http(let status, _, let message):
+                if error.isMCPAuthFailure {
+                    return .retry(message.isEmpty ? error.description : message)
+                }
+                if status == 401 {
+                    return .authRequired(message.isEmpty ? error.description : message)
+                }
+                if status == 409 {
+                    return .conflict(message.isEmpty ? error.description : message)
+                }
+                if error.isRetryable {
+                    return .retry(error.description)
+                }
+                return .drop(error.description)
+            case _ where error.isRetryable:
+                return .retry(error.description)
+            default:
+                return .drop(error.description)
             }
         } catch is DecodingError {
             return .drop("invalid queued payload")

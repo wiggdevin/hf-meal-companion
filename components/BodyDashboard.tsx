@@ -49,7 +49,7 @@ export function daysWithData(points: (number | null)[]): number {
 
 export { lastSeen } from "@/lib/health/last-seen";
 
-/* The High Frequency chart colours, by token rather than by literal: ink (the calorie gauge: bone
+/* The JADAS chart colours, by token rather than by literal: ink (the calorie gauge: bone
    inside the matte hero), clay for the warm series, water slate for movement. Teal is the protein
    bar's colour and is never drawn here. The heart and readiness series are not macros, so they
    stroke in the neutral secondary text token (split audit, finding 1). */

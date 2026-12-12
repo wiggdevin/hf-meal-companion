@@ -147,6 +147,9 @@ export const MODELS = {
    *  a small bounded-schema extraction needs, already priced below. The Gemini fallback leg,
    *  not the primary leg (lib/server/onboarding-extract.ts asks OpenRouter first). */
   "onboarding-extract": GEMINI_FLASH,
+  /** JADAS social text and vision moderation: fast flash structured output. */
+  "social-text-moderation": GEMINI_FLASH,
+  "social-vision-moderation": GEMINI_FLASH,
 } as const;
 
 export type Purpose = keyof typeof MODELS;

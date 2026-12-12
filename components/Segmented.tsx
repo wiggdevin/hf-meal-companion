@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { SPRINGS } from "@/lib/design/motion";
 
 /**
- * The segmented control of the High Frequency mockup (brand v2), as real tabs: a black track with a
+ * The segmented control of the JADAS mockup (brand v2), as real tabs: a black track with a
  * white active pill. It was the two-segment ink pill from Foods.dc.html. It was a pair of `aria-pressed`
  * buttons inside MyFoods.tsx; on the Foods tab it switches the whole page, which is a tablist.
  *

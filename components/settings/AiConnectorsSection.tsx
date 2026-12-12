@@ -111,6 +111,7 @@ function Remove({ label, remove }: { label: string; remove: () => Promise<void> 
 export function AiConnectorsSection() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [agents, setAgents] = useState<Connector[]>([]);
+  const [agentsError, setAgentsError] = useState(false);
   const [sheet, setSheet] = useState<"token" | "new" | Connector | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [retry, setRetry] = useState(0);
@@ -118,15 +119,27 @@ export function AiConnectorsSection() {
     let live = true;
     const unsubscribe = onAccountGone(() => {
       live = false;
-      setSheet(null); setTokens([]); setAgents([]); setState("failed");
+      setSheet(null); setTokens([]); setAgents([]); setAgentsError(false); setState("failed");
     });
-    void Promise.all([request<{ tokens: Token[] }>("tokens"), request<{ connectors: Connector[] }>("agents")])
-      .then(([personal, saved]) => {
-        if (!live) return;
-        setTokens(personal.tokens.filter(t => !t.revoked_at && (!t.expires_at || Date.parse(t.expires_at) > Date.now())));
-        setAgents(saved.connectors);
-        setState("ready");
-      }).catch(() => { if (live) setState("failed"); });
+    void Promise.allSettled([
+      request<{ tokens: Token[] }>("tokens"),
+      request<{ connectors: Connector[] }>("agents"),
+    ]).then(([personal, saved]) => {
+      if (!live) return;
+      if (personal.status === "rejected") {
+        setState("failed");
+        return;
+      }
+      setTokens(personal.value.tokens.filter(t => !t.revoked_at && (!t.expires_at || Date.parse(t.expires_at) > Date.now())));
+      if (saved.status === "fulfilled") {
+        setAgents(saved.value.connectors);
+        setAgentsError(false);
+      } else {
+        setAgents([]);
+        setAgentsError(true);
+      }
+      setState("ready");
+    });
     return () => { live = false; unsubscribe(); };
   }, [retry]);
 
@@ -135,6 +148,7 @@ export function AiConnectorsSection() {
   async function save(input: ConnectorInput) {
     const { connector } = await request<{ connector: Connector }>(
       editing ? `agents/${editing.id}` : "agents", editing ? "PATCH" : "POST", input);
+    setAgentsError(false);
     setAgents(rows => [connector, ...rows.filter(row => row.id !== connector.id)]);
   }
   return (
@@ -171,11 +185,14 @@ export function AiConnectorsSection() {
             ))}
             <p className={CAPTION}>ChatGPT’s native connector is pending OAuth 2.1 support.</p>
           </Disclosure>
-          <Disclosure variant="row" divider title="Connect your own AI">
+          <Disclosure variant="row" divider title="Connect your own AI" aside={agentsError ? "Unavailable" : undefined}>
             <p className={CAPTION}>Configure a subscription bridge on this device or a trusted remote service.</p>
             {agents.map(agent => (
               <div key={agent.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className={`min-w-0 break-words ${FIELD_LABEL}`}>{agent.label} · {agent.enabled ? "Enabled" : "Off"}</span>
+                <div className="min-w-0 flex-1 break-words">
+                  <span className={`block ${FIELD_LABEL}`}>{agent.label} · {agent.enabled ? "Enabled" : "Off"}</span>
+                  <span className={`block ${CAPTION}`}>Saved locally for upcoming transport support (outbound dispatch is off until enabled).</span>
+                </div>
                 <Button size="sm" onClick={() => setSheet(agent)}>Edit</Button>
                 <Remove label="Delete" remove={async () => {
                   await request(`agents/${agent.id}`, "DELETE");
@@ -185,6 +202,7 @@ export function AiConnectorsSection() {
             ))}
             <Button onClick={() => setSheet("new")} aria-haspopup="dialog">Add connector</Button>
           </Disclosure>
+          {agentsError && <p role="status" className={`${CAPTION} pt-2`}>Agent connectors unavailable right now</p>}
         </>}
       </Card>
       {sheet === "token" && <TokenSheet created={token => setTokens(rows => [token, ...rows])} close={close} />}

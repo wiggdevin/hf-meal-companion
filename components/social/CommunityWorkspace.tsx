@@ -1,0 +1,729 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { AnimatePresence, MotionConfig } from "motion/react";
+import { MessageSquare, Plus, User } from "lucide-react";
+import Button from "@/components/ui/Button";
+import CardFrame from "@/components/ui/CardFrame";
+import Chip from "@/components/ui/Chip";
+import Field from "@/components/ui/Field";
+import Notice from "@/components/ui/Notice";
+import PageTitle from "@/components/ui/PageTitle";
+import SearchField from "@/components/ui/SearchField";
+import Tag from "@/components/ui/Tag";
+import CommunityFeed from "@/components/social/CommunityFeed";
+import PostComposerSheet from "@/components/social/PostComposerSheet";
+import ProfilePanel from "@/components/social/ProfilePanel";
+import CommentsSheet from "@/components/social/CommentsSheet";
+import MessagesSheet from "@/components/social/MessagesSheet";
+import {
+  clearStashedTribePreference,
+  readStashedTribePreference,
+} from "@/components/social/tribe-preference";
+import {
+  getCircles,
+  getSocialFeed,
+  getSocialMe,
+  interactPost,
+  isAdultRequiredError,
+  saveSocialProfile,
+  type FeedTab,
+  type SocialMeResponse,
+} from "@/components/social/social-client";
+import {
+  currentAccountOrNull,
+  onAccountGone,
+  onAccountReady,
+  type AccountHandle,
+} from "@/lib/device/account";
+import { isVerifiedAdult } from "@/lib/social/adult";
+import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
+
+const QUICK_CIRCLES: { slug: string; label: string; city?: string }[] = [
+  { slug: "la-lunches", label: "Healthy Lunches in LA", city: "Los Angeles" },
+  { slug: "under-8-meals", label: "Under $8 Meals" },
+  { slug: "fitness-routines", label: "Fitness Routines" },
+  { slug: "high-protein-recipes", label: "High-Protein Recipes" },
+];
+
+function feedQueryParams(tab: FeedTab, activeCircle: string | null, rawSearch: string) {
+  const trimmed = rawSearch.trim();
+  let circle = activeCircle ?? undefined;
+  let city: string | undefined;
+  let tag: string | undefined;
+  if (trimmed) {
+    if (trimmed.startsWith("#")) {
+      tag = trimmed.slice(1).toLowerCase();
+    } else if (/^under\s*\$?8/i.test(trimmed)) {
+      circle = circle ?? "under-8-meals";
+    } else if (trimmed.includes("-")) {
+      tag = trimmed.toLowerCase();
+    } else {
+      city = trimmed;
+    }
+  }
+  return { filter: tab, circle, city, tag };
+}
+
+function todayIsoLocal(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export default function CommunityWorkspace() {
+  const [me, setMe] = useState<SocialMeResponse | null>(null);
+  const [meLoading, setMeLoading] = useState(true);
+  const [meError, setMeError] = useState<string | null>(null);
+
+  const [posts, setPosts] = useState<SocialPostView[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [settledFeedKey, setSettledFeedKey] = useState<string | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [circles, setCircles] = useState<SocialCircle[]>([]);
+  const feedEpochRef = useRef(0);
+
+  const [tab, setTab] = useState<FeedTab>("for_you");
+  const [activeCircle, setActiveCircle] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
+  const currentFeedKey = `${tab}:${activeCircle ?? ""}:${searchQuery.trim()}`;
+  const feedLoading = canLoadFeed && settledFeedKey !== currentFeedKey;
+
+  // Opt-in / 18+ age gate state
+  const [birthDate, setBirthDate] = useState("");
+  const [handle, setHandle] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [tribe, setTribe] = useState<Tribe>("sweet");
+  const [city, setCity] = useState("");
+  const [optInBusy, setOptInBusy] = useState(false);
+  const [optInError, setOptInError] = useState<string | null>(null);
+  const [minorLocked, setMinorLocked] = useState(false);
+
+  // Panels / Sheets
+  const [showProfile, setShowProfile] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [commentPost, setCommentPost] = useState<SocialPostView | null>(null);
+  const [dmOpen, setDmOpen] = useState(false);
+  const [dmPost, setDmPost] = useState<SocialPostView | null>(null);
+  const [dmRecipient, setDmRecipient] = useState<SocialProfilePublic | null>(null);
+
+  const applySocialMe = useCallback((data: SocialMeResponse) => {
+    setMe(data);
+    setMeError(null);
+    if (data.profile) {
+      setTribe(data.profile.tribe);
+    } else if (data.tribe) {
+      setTribe(data.tribe);
+    } else {
+      const stashed = readStashedTribePreference();
+      if (stashed) setTribe(stashed);
+    }
+    if (data.adultVerified && data.socialOptedIn && data.hasProfile) {
+      void getCircles()
+        .then((res) => setCircles(res.circles))
+        .catch(() => {});
+    }
+  }, []);
+
+  const fetchAccountSocial = useCallback(async (account: AccountHandle | null) => {
+    if (!account) {
+      setMeLoading(false);
+      return;
+    }
+    try {
+      const data = await getSocialMe();
+      applySocialMe(data);
+    } catch (cause) {
+      setMeError(cause instanceof Error ? cause.message : "Could not load JADAS Community.");
+    } finally {
+      setMeLoading(false);
+    }
+  }, [applySocialMe]);
+
+  useEffect(() => {
+    let live = true;
+    const loadFor = (account: AccountHandle | null) => {
+      if (!account) return;
+      void getSocialMe()
+        .then((data) => {
+          if (live) applySocialMe(data);
+        })
+        .catch((cause) => {
+          if (live) setMeError(cause instanceof Error ? cause.message : "Could not load JADAS Community.");
+        })
+        .finally(() => {
+          if (live) setMeLoading(false);
+        });
+    };
+    const existing = currentAccountOrNull();
+    if (existing) loadFor(existing);
+    const unready = onAccountReady((h) => {
+      loadFor(h);
+    });
+    const ungone = onAccountGone(() => {
+      feedEpochRef.current += 1;
+      setMe(null);
+      setPosts([]);
+      setNextCursor(null);
+      setLoadingMore(false);
+      setActionError(null);
+      setCircles([]);
+      setSettledFeedKey(null);
+      setShowProfile(false);
+      setComposerOpen(false);
+      setCommentPost(null);
+      setDmOpen(false);
+    });
+    return () => {
+      live = false;
+      unready();
+      ungone();
+    };
+  }, [applySocialMe]);
+
+  const resetFeedState = useCallback(() => {
+    feedEpochRef.current += 1;
+    setPosts([]);
+    setNextCursor(null);
+    setLoadingMore(false);
+    setFeedError(null);
+    setActionError(null);
+  }, []);
+
+  const fetchFeed = useCallback(async () => {
+    if (!canLoadFeed) return;
+    const key = `${tab}:${activeCircle ?? ""}:${searchQuery.trim()}`;
+    const epoch = ++feedEpochRef.current;
+    try {
+      const res = await getSocialFeed(feedQueryParams(tab, activeCircle, searchQuery));
+      if (feedEpochRef.current !== epoch) return;
+      setPosts(res.items);
+      setNextCursor(res.nextCursor ?? null);
+      setLoadingMore(false);
+      setFeedError(null);
+    } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
+      setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
+    } finally {
+      if (feedEpochRef.current === epoch) {
+        setSettledFeedKey(key);
+      }
+    }
+  }, [canLoadFeed, tab, activeCircle, searchQuery]);
+
+  useEffect(() => {
+    if (!canLoadFeed) return;
+    let live = true;
+    const key = `${tab}:${activeCircle ?? ""}:${searchQuery.trim()}`;
+    const epoch = ++feedEpochRef.current;
+    void getSocialFeed(feedQueryParams(tab, activeCircle, searchQuery))
+      .then((res) => {
+        if (!live || feedEpochRef.current !== epoch) return;
+        setPosts(res.items);
+        setNextCursor(res.nextCursor ?? null);
+        setLoadingMore(false);
+        setFeedError(null);
+      })
+      .catch((cause) => {
+        if (live && feedEpochRef.current === epoch) {
+          setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
+        }
+      })
+      .finally(() => {
+        if (live && feedEpochRef.current === epoch) {
+          setSettledFeedKey(key);
+        }
+      });
+    return () => { live = false; };
+  }, [canLoadFeed, tab, activeCircle, searchQuery]);
+
+  async function handleLoadMore() {
+    if (!canLoadFeed || !nextCursor || loadingMore || feedLoading) return;
+    const epoch = feedEpochRef.current;
+    setLoadingMore(true);
+    setFeedError(null);
+    try {
+      const res = await getSocialFeed({
+        ...feedQueryParams(tab, activeCircle, searchQuery),
+        cursor: nextCursor,
+      });
+      if (feedEpochRef.current !== epoch) return;
+      setPosts((prev) => {
+        const seenIds = new Set(prev.map((p) => p.id));
+        const appended = res.items.filter((p) => !seenIds.has(p.id));
+        return appended.length > 0 ? [...prev, ...appended] : prev;
+      });
+      setNextCursor(res.nextCursor ?? null);
+    } catch (cause) {
+      if (feedEpochRef.current === epoch) {
+        setFeedError(cause instanceof Error ? cause.message : "Could not load more posts.");
+      }
+    } finally {
+      if (feedEpochRef.current === epoch) {
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  async function handleOptInSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (optInBusy) return;
+    setOptInError(null);
+    if (!birthDate) {
+      setOptInError("Enter your full date of birth to confirm 18+ eligibility.");
+      return;
+    }
+    if (!isVerifiedAdult(birthDate, todayIsoLocal())) {
+      setMinorLocked(true);
+      return;
+    }
+    const cleanHandle = handle.trim().toLowerCase().replace(/^@/, "");
+    if (!/^[a-z0-9_]{3,24}$/.test(cleanHandle)) {
+      setOptInError("Handle must be 3–24 lowercase letters, numbers, or underscores.");
+      return;
+    }
+    if (!displayName.trim()) {
+      setOptInError("Enter a display name.");
+      return;
+    }
+
+    setOptInBusy(true);
+    try {
+      const saved = await saveSocialProfile({
+        birthDate,
+        handle: cleanHandle,
+        displayName: displayName.trim(),
+        tribe,
+        city: city.trim() || null,
+        consents: {
+          weight_milestone: false,
+          avg_meal_cost: false,
+          active_streak: false,
+        },
+      });
+      clearStashedTribePreference();
+      applySocialMe(saved);
+    } catch (cause) {
+      if (isAdultRequiredError(cause)) {
+        setMinorLocked(true);
+      } else {
+        setOptInError(cause instanceof Error ? cause.message : "Could not complete opt-in.");
+      }
+    } finally {
+      setOptInBusy(false);
+    }
+  }
+
+  async function handleLike(post: SocialPostView) {
+    const nextLiked = !post.viewerLiked;
+    setActionError(null);
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === post.id
+          ? { ...p, viewerLiked: nextLiked, likeCount: Math.max(0, p.likeCount + (nextLiked ? 1 : -1)) }
+          : p,
+      ),
+    );
+    try {
+      await interactPost(post.id, { action: nextLiked ? "like" : "unlike" });
+    } catch (cause) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...p, viewerLiked: post.viewerLiked, likeCount: post.likeCount }
+            : p,
+        ),
+      );
+      setActionError(cause instanceof Error ? cause.message : "Could not update like.");
+    }
+  }
+
+  async function handleSaveRecipe(post: SocialPostView) {
+    if (post.viewerSaved || !post.recipePayload?.ingredients?.length) return;
+    setActionError(null);
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === post.id
+          ? { ...p, viewerSaved: true, saveCount: p.saveCount + 1 }
+          : p,
+      ),
+    );
+    try {
+      await interactPost(post.id, { action: "save_recipe" });
+    } catch (cause) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...p, viewerSaved: post.viewerSaved, saveCount: post.saveCount }
+            : p,
+        ),
+      );
+      setActionError(cause instanceof Error ? cause.message : "Could not save recipe.");
+    }
+  }
+
+  async function handleFollow(post: SocialPostView) {
+    const nextFollowing = !post.author.isFollowing;
+    setActionError(null);
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.author.publicProfileId === post.author.publicProfileId
+          ? { ...p, author: { ...p.author, isFollowing: nextFollowing } }
+          : p,
+      ),
+    );
+    try {
+      await interactPost(post.id, { action: nextFollowing ? "follow" : "unfollow" });
+    } catch (cause) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.author.publicProfileId === post.author.publicProfileId
+            ? { ...p, author: { ...p.author, isFollowing: post.author.isFollowing } }
+            : p,
+        ),
+      );
+      setActionError(cause instanceof Error ? cause.message : "Could not update follow status.");
+    }
+  }
+
+  async function handleBlock(post: SocialPostView) {
+    setActionError(null);
+    const prevSnapshot = posts;
+    setPosts((prev) => prev.filter((p) => p.author.publicProfileId !== post.author.publicProfileId));
+    try {
+      await interactPost(post.id, { action: "block" });
+    } catch (cause) {
+      setPosts(prevSnapshot);
+      setActionError(cause instanceof Error ? cause.message : "Could not block account.");
+    }
+  }
+
+  async function handleReport(post: SocialPostView) {
+    setActionError(null);
+    const prevSnapshot = posts;
+    setPosts((prev) => prev.filter((p) => p.id !== post.id));
+    try {
+      await interactPost(post.id, { action: "report", reason: "community_report" });
+    } catch (cause) {
+      setPosts(prevSnapshot);
+      setActionError(cause instanceof Error ? cause.message : "Could not submit report.");
+    }
+  }
+
+  const circleChips = circles.length > 0
+    ? circles.map((c) => ({ slug: c.slug, label: c.name }))
+    : QUICK_CIRCLES;
+
+  const isMember = Boolean(
+    me?.adultVerified && me.socialOptedIn && me.hasProfile && me.profile && !minorLocked,
+  );
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <main
+        className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12"
+        style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
+      >
+        <PageTitle
+          eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt"
+          title="JADAS Community"
+        />
+
+        {meError && (
+          <Notice
+            tone="error"
+            title={meError}
+            action={{ label: "Retry", onClick: () => { setMeLoading(true); void fetchAccountSocial(currentAccountOrNull()); } }}
+          />
+        )}
+
+        {meLoading && !me && (
+          <div className="shell" role="status" aria-label="Loading JADAS Community">
+            <div className="surface h-48 rounded-[24px] bg-fog" />
+          </div>
+        )}
+
+        {!meLoading && minorLocked && (
+          <CardFrame
+            as="section"
+            size="md"
+            title="18+ Community"
+            meta="Private planning stays active"
+          >
+            <p className="m-0 pt-2 text-body-md text-graphite">
+              Private planning stays active — JADAS Community requires 18+.
+            </p>
+          </CardFrame>
+        )}
+
+        {!meLoading && !minorLocked && !isMember && (
+          <CardFrame
+            as="section"
+            size="md"
+            title="Join JADAS Community"
+            meta="18+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming (4.5+ JADAS Spectrum)"
+          >
+            <form onSubmit={(e) => { void handleOptInSubmit(e); }} className="mt-3 flex flex-col gap-3">
+              {optInError && <Notice tone="error" title={optInError} />}
+              <p className="m-0 text-caption text-graphite">
+                Every post, comment, and DM stays inside food, fitness, and health on a supportive
+                4.5+ JADAS Spectrum. Meal Companion remains private whether you join or not.
+              </p>
+
+              <Field
+                id="social-dob"
+                label="Date of birth (18+ check)"
+                type="date"
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  id="social-handle"
+                  label="Handle"
+                  value={handle}
+                  onChange={(e) => setHandle(e.target.value)}
+                  placeholder="dash_chef"
+                />
+                <Field
+                  id="social-display-name"
+                  label="Display name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Alex"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-caption text-muted">Choose your JADAS Tribe</span>
+                <div role="group" aria-label="Opt-in Tribe" className="pill-in flex gap-1.5 rounded-full p-1">
+                  <Chip selected={tribe === "sweet"} onClick={() => setTribe("sweet")}>
+                    Just A Dash Of Sugar
+                  </Chip>
+                  <Chip selected={tribe === "salty"} onClick={() => setTribe("salty")}>
+                    Just A Dash Of Salt
+                  </Chip>
+                </div>
+              </div>
+
+              <Field
+                id="social-city"
+                label="City (optional)"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Los Angeles"
+              />
+
+              <Button
+                type="submit"
+                variant="primary"
+                block
+                disabled={optInBusy}
+                status={optInBusy ? "pending" : "idle"}
+              >
+                Join JADAS Community
+              </Button>
+            </form>
+          </CardFrame>
+        )}
+
+        {isMember && me && (
+          <>
+            <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Community actions">
+              <Button
+                variant="primary"
+                size="sm"
+                leading={<Plus size={16} aria-hidden="true" />}
+                onClick={() => setComposerOpen(true)}
+              >
+                Post
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leading={<MessageSquare size={15} aria-hidden="true" />}
+                onClick={() => {
+                  setDmPost(null);
+                  setDmRecipient(null);
+                  setDmOpen(true);
+                }}
+              >
+                DMs
+              </Button>
+              <Button
+                variant={showProfile ? "secondary" : "tertiary"}
+                size="sm"
+                leading={<User size={15} aria-hidden="true" />}
+                onClick={() => setShowProfile((prev) => !prev)}
+              >
+                Profile &amp; Flex Chips
+              </Button>
+              {me.profile && (
+                <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
+                  {me.profile.tribe === "sweet" ? "Sugar" : "Salt"}
+                </Tag>
+              )}
+            </div>
+
+            {showProfile && (
+              <ProfilePanel
+                me={me}
+                circles={circles}
+                onSaved={(updated) => setMe(updated)}
+                onCircleToggled={(circleId, joined) => {
+                  setCircles((prev) =>
+                    prev.map((c) => (c.id === circleId ? { ...c, joined } : c)),
+                  );
+                }}
+                onClose={() => setShowProfile(false)}
+              />
+            )}
+
+            <div className="flex flex-col gap-2">
+              <div role="tablist" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
+                {([
+                  { id: "for_you", label: "For You" },
+                  { id: "sweet", label: "Sweet (Sugar)" },
+                  { id: "salty", label: "Salty (Salt)" },
+                  { id: "following", label: "Following" },
+                ] as const).map((item) => (
+                  <Chip
+                    key={item.id}
+                    selected={tab === item.id}
+                    onClick={() => {
+                      if (item.id !== tab) {
+                        resetFeedState();
+                        setTab(item.id);
+                      }
+                    }}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Circles">
+                {circleChips.map((circle) => (
+                  <Chip
+                    key={circle.slug}
+                    selected={activeCircle === circle.slug}
+                    onClick={() => {
+                      resetFeedState();
+                      setActiveCircle((prev) => (prev === circle.slug ? null : circle.slug));
+                    }}
+                  >
+                    {circle.label}
+                  </Chip>
+                ))}
+              </div>
+
+              <SearchField
+                id="community-search"
+                label="Search city or tag"
+                value={searchQuery}
+                onValueChange={(value) => {
+                  resetFeedState();
+                  setSearchQuery(value);
+                }}
+                placeholder='Search city or tag (e.g. "LA", "under $8")'
+              />
+            </div>
+
+            {actionError && (
+              <Notice
+                tone="error"
+                title={actionError}
+                onDismiss={() => setActionError(null)}
+              />
+            )}
+
+            {feedError && (
+              <Notice
+                tone="error"
+                title={feedError}
+                action={{ label: "Try again", onClick: () => { setSettledFeedKey(null); void fetchFeed(); } }}
+              />
+            )}
+
+            <CommunityFeed
+              posts={posts}
+              loading={feedLoading}
+              viewerProfileId={me.profile?.publicProfileId ?? null}
+              onLike={(post) => { void handleLike(post); }}
+              onSaveRecipe={(post) => { void handleSaveRecipe(post); }}
+              onOpenComments={(post) => setCommentPost(post)}
+              onShareDm={(post) => {
+                setDmPost(post);
+                setDmRecipient(post.author);
+                setDmOpen(true);
+              }}
+              onToggleFollow={(post) => { void handleFollow(post); }}
+              onBlock={(post) => { void handleBlock(post); }}
+              onReport={(post) => { void handleReport(post); }}
+              onTagClick={(clickedTag) => {
+                resetFeedState();
+                setSearchQuery(clickedTag);
+              }}
+              onCreatePost={() => setComposerOpen(true)}
+            />
+
+            {nextCursor && !feedLoading && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={loadingMore}
+                  status={loadingMore ? "pending" : "idle"}
+                  onClick={() => { void handleLoadMore(); }}
+                >
+                  Load more
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+
+        <AnimatePresence>
+          {composerOpen && isMember && (
+            <PostComposerSheet
+              defaultTribe={me?.profile?.tribe ?? "sweet"}
+              defaultCity={me?.profile?.city ?? ""}
+              onClose={() => setComposerOpen(false)}
+              onPublished={(created) => {
+                setPosts((prev) => [created, ...prev]);
+              }}
+            />
+          )}
+          {commentPost && (
+            <CommentsSheet
+              post={commentPost}
+              onClose={() => setCommentPost(null)}
+              onCommentAdded={(postId) => {
+                setPosts((prev) =>
+                  prev.map((p) => (p.id === postId ? { ...p, commentCount: p.commentCount + 1 } : p)),
+                );
+              }}
+            />
+          )}
+          {dmOpen && (
+            <MessagesSheet
+              initialSharedPost={dmPost}
+              initialRecipient={dmRecipient}
+              onClose={() => {
+                setDmOpen(false);
+                setDmPost(null);
+                setDmRecipient(null);
+              }}
+            />
+          )}
+        </AnimatePresence>
+      </main>
+    </MotionConfig>
+  );
+}

@@ -41,6 +41,7 @@ import DuplicateEntryCard from "@/components/today/DuplicateEntryCard";
 import { nextMeal } from "@/lib/today/board";
 import { todayPageTitle } from "@/lib/today/page-title";
 import TodayHeader from "@/components/today/TodayHeader";
+import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import DayNutrients from "@/components/DayNutrients";
 import InstallPrompt from "@/components/InstallPrompt";
 import Notice from "@/components/ui/Notice";
@@ -1028,6 +1029,8 @@ export default function Today() {
             </Link>
             <HeaderAvatar />
           </>} />
+
+        <CommunityEntryLink compact />
 
         {/* The strip's `store` is the raw store, not planStore: the strip now projects each day
             itself through resolveStripDay (lib/today/resolve-strip-day.ts), so planStore would

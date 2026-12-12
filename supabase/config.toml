@@ -5,7 +5,7 @@ project_id = "meal-companion"
 [api]
 enabled = true
 port = 54321
-schemas = ["public"]
+schemas = ["public", "social"]
 extra_search_path = ["public", "extensions"]
 max_rows = 1000
 

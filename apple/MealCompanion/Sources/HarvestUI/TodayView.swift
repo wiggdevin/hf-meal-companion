@@ -6,6 +6,7 @@ import MealCore
 public struct TodayView: SwiftUI.View {
     @Bindable var model: CompanionModel
     @State private var showSignIn = false
+    @State private var showOnboarding = false
 
     public init(model: CompanionModel) { self.model = model }
 
@@ -34,6 +35,11 @@ public struct TodayView: SwiftUI.View {
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                SettingsToolbarButton(model: model)
+            }
+        }
         .refreshable {
             if model.isSignedIn {
                 await model.refresh()
@@ -48,31 +54,80 @@ public struct TodayView: SwiftUI.View {
                 onSignedIn: { showSignIn = false }
             )
         }
+        .sheet(isPresented: $showOnboarding) {
+            NavigationStack {
+                OnboardingView(model: model, onFinished: { showOnboarding = false })
+            }
+        }
     }
 
     private var header: some SwiftUI.View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                Eyebrow(model.dayType.map { $0 == .training ? "Training day" : "Rest day" } ?? "Today")
-                SwiftUI.Text(model.selectedDay.description)
-                    .typeStyle(HarvestTokens.Typography.displayMd)
-                    .foregroundStyle(HarvestTheme.ink)
+        VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
+                    Eyebrow(model.dayType.map { $0 == .training ? "Training day" : "Rest day" } ?? "Today")
+                    SwiftUI.Text(model.selectedDay.description)
+                        .typeStyle(HarvestTokens.Typography.displayMd)
+                        .foregroundStyle(HarvestTheme.ink)
+                }
+                Spacer()
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    SwiftUI.Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(PillButtonStyle(prominent: false))
+                .disabled(model.isRefreshing || !model.isSignedIn)
             }
-            Spacer()
-            Button {
-                Task { await model.refresh() }
-            } label: {
-                SwiftUI.Label("Refresh", systemImage: "arrow.clockwise")
+
+            HStack(spacing: HarvestTheme.S.sm) {
+                Button {
+                    shiftDay(-1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .frame(minWidth: HarvestTheme.S.touchTarget, minHeight: 36)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Previous day")
+
+                let today = CalendarDay(Date(), in: .current)
+                if model.selectedDay != today {
+                    Button("Today") {
+                        model.selectedDay = today
+                        if model.isSignedIn { Task { await model.refresh() } }
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button {
+                    shiftDay(1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .frame(minWidth: HarvestTheme.S.touchTarget, minHeight: 36)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Next day")
             }
-            .buttonStyle(PillButtonStyle(prominent: false))
-            .disabled(model.isRefreshing || !model.isSignedIn)
+        }
+    }
+
+    private func shiftDay(_ delta: Int) {
+        model.selectedDay = model.selectedDay.adding(days: delta)
+        if model.isSignedIn {
+            Task { await model.refresh() }
         }
     }
 
     @ViewBuilder private var messages: some SwiftUI.View {
+        if model.sessionNeedsReauth {
+            ReauthPromptBanner(pendingCount: model.pendingCount) {
+                showSignIn = true
+            }
+        }
+        ConflictPromptBanner(model: model)
         if model.isSignedIn, let error = model.errorText { StatusBanner(error, tone: .error) }
         if let notice = model.notice { StatusBanner(notice, tone: .info) }
-        if model.pendingCount > 0 {
+        if model.pendingCount > 0 && !model.sessionNeedsReauth {
             StatusBanner("\(model.pendingCount) change\(model.pendingCount == 1 ? "" : "s") waiting to sync.", tone: .warning)
         }
     }
@@ -95,11 +150,19 @@ public struct TodayView: SwiftUI.View {
     }
 
     private var needsProfile: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
             Eyebrow("No targets yet")
-            SwiftUI.Text("Finish your profile in Meal Companion to get your own calorie and macro targets.")
+            SwiftUI.Text("Finish your JADAS profile to get your own calorie and macro targets.")
                 .typeStyle(HarvestTokens.Typography.bodyMd)
                 .foregroundStyle(HarvestTheme.textSecondary)
+            Button {
+                model.beginOnboarding()
+                showOnboarding = true
+            } label: {
+                SwiftUI.Text("Finish JADAS Onboarding")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PillButtonStyle())
         }
         .harvestCard()
     }

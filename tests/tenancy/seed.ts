@@ -7,11 +7,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, resetUser, runSql } from "../helpers/supabase";
 import { BUILDERS as BASE_BUILDERS, type Fixture, type Row } from "./fixtures";
 import { healthFixtures } from "./health-fixtures";
+import { socialFixtures } from "./social-fixtures";
 import { storeFixtures } from "./store-fixtures";
 import manifest from "./table-ops.json";
 
-/** The shared builders plus the saved-store and Lane 4 ones (kept out of fixtures.ts, which is over 400 lines). */
-const BUILDERS = { ...BASE_BUILDERS, ...storeFixtures, ...healthFixtures };
+/** The shared builders plus the saved-store, Lane 4 and JADAS social ones (kept out of fixtures.ts, which is over 400 lines). */
+const BUILDERS = { ...BASE_BUILDERS, ...storeFixtures, ...healthFixtures, ...socialFixtures };
 
 export const OPS = ["select", "insert", "update", "delete"] as const;
 export type Op = (typeof OPS)[number];

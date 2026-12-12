@@ -75,7 +75,7 @@ public actor MCPHTTPClient {
         ]))
         if let session = response.header("Mcp-Session-Id") { sessionId = session }
         guard (200..<300).contains(response.status) else {
-            if response.status == 401 { throw MealAPIError.http(status: 401, code: "unauthorized", message: "MCP token rejected") }
+            if response.status == 401 { throw MealAPIError.http(status: 401, code: "mcp_http", message: "MCP token rejected") }
             throw MealAPIError.http(status: response.status, code: "mcp_http", message: "MCP request failed")
         }
         let message = try Self.decodeReply(response, id: id)

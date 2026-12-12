@@ -145,6 +145,79 @@ public enum SupabaseSessionCookieParser {
             .joined(separator: "; ")
     }
 
+    /// Parses an existing `Cookie` header (`name=value; name2=value2`) back into pairs.
+    public static func parseCookieHeader(_ header: String?) -> [HTTPCookiePair] {
+        guard let header, !header.isEmpty else { return [] }
+        var pairs: [HTTPCookiePair] = []
+        for rawPart in header.split(separator: ";") {
+            let trimmed = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let eq = trimmed.firstIndex(of: "=") else { continue }
+            let name = String(trimmed[..<eq]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = String(trimmed[trimmed.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !value.isEmpty else { continue }
+            pairs.append(HTTPCookiePair(name: name, value: value))
+        }
+        return deduplicated(pairs)
+    }
+
+    /// Returns the Supabase auth cookie base name (`sb-...-auth-token`) for single or `.N` chunk cookies.
+    public static func authTokenBase(for cookieName: String) -> String? {
+        guard cookieName.hasPrefix("sb-") else { return nil }
+        if cookieName.hasSuffix("-auth-token") { return cookieName }
+        if let dotIndex = cookieName.lastIndex(of: ".") {
+            let base = String(cookieName[..<dotIndex])
+            let suffix = String(cookieName[cookieName.index(after: dotIndex)...])
+            if base.hasPrefix("sb-"), base.hasSuffix("-auth-token"),
+               !suffix.isEmpty, suffix.allSatisfy(\.isASCII), suffix.allSatisfy(\.isNumber) {
+                return base
+            }
+        }
+        return nil
+    }
+
+    /// Merges newly received `Set-Cookie` cookies into an existing `Cookie` header, replacing any
+    /// previous single or chunked `sb-*-auth-token` entries for refreshed bases and rejecting cross-account swaps.
+    /// Returns nil if no update is needed or nothing valid changed.
+    public static func mergeSessionCookies(
+        existingHeader: String?,
+        responseCookies: [HTTPCookiePair],
+        responseHeaders: [String: String],
+        url: URL?,
+        expectedAccountId: String?,
+        now: Date = Date()
+    ) -> String? {
+        let incoming = responseCookies.isEmpty
+            ? URLSessionTransport.cookies(from: responseHeaders, url: url, now: now)
+            : deduplicated(responseCookies)
+        let expiredNames = URLSessionTransport.expiredCookieNames(from: responseHeaders, url: url, now: now)
+        guard !incoming.isEmpty || !expiredNames.isEmpty else { return nil }
+
+        if let expected = expectedAccountId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !expected.isEmpty,
+           let incomingUserId = extractUserId(from: incoming),
+           incomingUserId != expected {
+            return nil
+        }
+
+        let incomingNames = Set(incoming.map(\.name))
+        let incomingAuthBases = Set(incoming.compactMap { authTokenBase(for: $0.name) })
+        let existingPairs = parseCookieHeader(existingHeader)
+
+        let keptExisting = existingPairs.filter { pair in
+            if incomingNames.contains(pair.name) || expiredNames.contains(pair.name) {
+                return false
+            }
+            if let base = authTokenBase(for: pair.name), incomingAuthBases.contains(base) {
+                return false
+            }
+            return true
+        }
+
+        let mergedHeader = cookieHeader(from: keptExisting + incoming)
+        guard !mergedHeader.isEmpty, mergedHeader != (existingHeader ?? "") else { return nil }
+        return mergedHeader
+    }
+
     // MARK: Internals
 
     private static func deduplicated(_ pairs: [HTTPCookiePair]) -> [HTTPCookiePair] {

@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// Meal Companion's native Apple package (BAMA layout).
+// JADAS's native Apple package (BAMA layout).
 // The four library targets below the UI are plain Swift 6 with no SwiftUI, so `swift test`
 // runs headless. Only the executable target defaults to the main actor.
 let package = Package(

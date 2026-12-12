@@ -19,6 +19,8 @@ describe("MODELS", () => {
       "photoToIdeas-gemini": LANES.plan.fallback,
       "documentToPlan-gemini": LANES.plan.fallback,
       "onboarding-extract": GEMINI_FLASH,
+      "social-text-moderation": GEMINI_FLASH,
+      "social-vision-moderation": GEMINI_FLASH,
     });
     for (const id of Object.values(MODELS)) {
       expect(id).not.toMatch(/latest/);

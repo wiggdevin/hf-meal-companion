@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-// SwiftUI face of `HarvestTokens` (values from DESIGN.md "High Frequency"). Views read these roles,
+// SwiftUI face of `HarvestTokens` (values from DESIGN.md for JADAS). Views read these roles,
 // never a literal colour or size.
 
 extension TokenColor {
@@ -207,5 +207,114 @@ public struct MacroBar: SwiftUI.View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(macro.title): \(Int(eaten.rounded())) of \(Int(target.rounded())) \(unit)")
+    }
+}
+
+/// Top-right Settings gear button used across primary navigation tabs.
+public struct SettingsToolbarButton: SwiftUI.View {
+    @Bindable var model: CompanionModel
+
+    public init(model: CompanionModel) { self.model = model }
+
+    public var body: some SwiftUI.View {
+        NavigationLink {
+            SettingsView(model: model)
+        } label: {
+            Image(systemName: "gearshape")
+                .accessibilityLabel("Settings")
+        }
+    }
+}
+
+/// Prompt shown whenever a 401 session expiry paused queued mutations or failed a request.
+public struct ReauthPromptBanner: SwiftUI.View {
+    public let pendingCount: Int
+    public let onSignInAgain: () -> Void
+
+    public init(pendingCount: Int, onSignInAgain: @escaping () -> Void) {
+        self.pendingCount = pendingCount
+        self.onSignInAgain = onSignInAgain
+    }
+
+    public var body: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+            StatusBanner(
+                pendingCount > 0
+                    ? "Session expired. Sign in again to keep and sync \(pendingCount) pending change\(pendingCount == 1 ? "" : "s")."
+                    : "Your session expired. Sign in again to continue syncing.",
+                tone: .warning
+            )
+            Button("Sign in again", action: onSignInAgain)
+                .buttonStyle(PillButtonStyle())
+        }
+        .harvestCard()
+    }
+}
+
+/// Banner shown when HTTP 409 conflicts were preserved in the offline queue for reconciliation.
+public struct ConflictPromptBanner: SwiftUI.View {
+    @Bindable var model: CompanionModel
+
+    public init(model: CompanionModel) { self.model = model }
+
+    public var body: some SwiftUI.View {
+        if !model.conflictMutations.isEmpty {
+            VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+                Eyebrow("Sync conflict")
+                SwiftUI.Text("\(model.conflictMutations.count) queued change\(model.conflictMutations.count == 1 ? "" : "s") conflicted with newer server data and was kept for review.")
+                    .typeStyle(HarvestTokens.Typography.bodySm)
+                    .foregroundStyle(HarvestTheme.textSecondary)
+                ForEach(model.conflictMutations) { item in
+                    HStack(spacing: HarvestTheme.S.sm) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            SwiftUI.Text(item.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
+                                .typeStyle(HarvestTokens.Typography.labelMd)
+                                .foregroundStyle(HarvestTheme.ink)
+                            if let detail = item.conflictDetail {
+                                SwiftUI.Text(detail)
+                                    .typeStyle(HarvestTokens.Typography.bodySm)
+                                    .foregroundStyle(HarvestTheme.yellowInk)
+                            }
+                        }
+                        Spacer()
+                        Button("Discard") {
+                            Task { await model.discardConflict(id: item.id) }
+                        }
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(HarvestTheme.redInk)
+                    }
+                }
+                HStack(spacing: HarvestTheme.S.sm) {
+                    Button("Refresh from server") {
+                        Task { await model.refresh() }
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: false))
+                }
+            }
+            .harvestCard()
+        }
+    }
+}
+
+/// Tribe badge pill (`Sweet · Sugar` vs `Salty · Salt`).
+public struct JadasTribeBadge: SwiftUI.View {
+    public let tribe: JadasTribe
+
+    public init(_ tribe: JadasTribe) { self.tribe = tribe }
+
+    public var body: some SwiftUI.View {
+        HStack(spacing: HarvestTheme.S.xs) {
+            Image(systemName: tribe == .sweet ? "sparkles" : "flame.fill")
+                .font(.caption2)
+            SwiftUI.Text(tribe.badgeLabel)
+                .typeStyle(HarvestTokens.Typography.eyebrowSm)
+        }
+        .foregroundStyle(tribe == .sweet ? HarvestTheme.clay : HarvestTheme.tealLink)
+        .padding(.horizontal, HarvestTheme.S.sm)
+        .padding(.vertical, HarvestTheme.S.xs)
+        .background(
+            tribe == .sweet ? HarvestTheme.clayWash : HarvestTheme.recess,
+            in: Capsule()
+        )
     }
 }

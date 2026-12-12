@@ -14,7 +14,7 @@ public enum HealthBridgeError: Error, Sendable, Hashable, CustomStringConvertibl
     public var description: String {
         switch self {
         case .unavailable: "Apple Health is not available on this device."
-        case .notAuthorized: "Meal Companion does not have access to Apple Health."
+        case .notAuthorized: "JADAS does not have access to Apple Health."
         case .healthKit(let detail): "Apple Health error: \(detail)"
         }
     }

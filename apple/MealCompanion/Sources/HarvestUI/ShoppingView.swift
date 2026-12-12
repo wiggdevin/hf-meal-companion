@@ -12,6 +12,22 @@ public struct ShoppingView: SwiftUI.View {
 
     public var body: some SwiftUI.View {
         List {
+            if model.sessionNeedsReauth {
+                Section {
+                    ReauthPromptBanner(pendingCount: model.pendingCount) {
+                        showSignIn = true
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
+            if !model.conflictMutations.isEmpty {
+                Section {
+                    ConflictPromptBanner(model: model)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
             Section {
                 HStack(spacing: HarvestTheme.S.sm) {
                     TextField("Add an item", text: $newItem)
@@ -61,6 +77,11 @@ public struct ShoppingView: SwiftUI.View {
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                SettingsToolbarButton(model: model)
+            }
+        }
         .sheet(isPresented: $showSignIn) {
             SignInView(
                 model: model,

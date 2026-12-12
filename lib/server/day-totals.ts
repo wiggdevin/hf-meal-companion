@@ -63,6 +63,17 @@ export async function dayTotalsPrivileged(
 }
 
 
+async function totalsWithCaveats(
+  readDay: (date: string) => Promise<DayTotals>,
+  client: SupabaseClient, userId: string, dates: readonly string[],
+): Promise<(DayTotals & Record<string, unknown>)[]> {
+  const { dayTotalsCaveats, entryDaysInWindow } = await import("@/lib/server/log-recipe-coverage");
+  const [totals, check] = await Promise.all([
+    Promise.all(dates.map(readDay)),
+    entryDaysInWindow(client, userId, dates[0], dates.at(-1)!, "mark")]);
+  return totals.map((day, i) => ({ ...day, ...dayTotalsCaveats(check.days.get(dates[i])) }));
+}
+
 /**
  * Each date's privileged totals with the #21 caveats a coach tool must pass on (review round 9):
  * `energy_is_lower_bound` + `partial_recipe_items` when a logged item is a partly measured recipe
@@ -71,9 +82,12 @@ export async function dayTotalsPrivileged(
 export async function dayTotalsWithCaveats(
   admin: SupabaseClient, userId: string, dates: readonly string[],
 ): Promise<(DayTotals & Record<string, unknown>)[]> {
-  const { dayTotalsCaveats, entryDaysInWindow } = await import("@/lib/server/log-recipe-coverage");
-  const [totals, check] = await Promise.all([
-    Promise.all(dates.map((date) => dayTotalsPrivileged(admin, userId, date))),
-    entryDaysInWindow(admin, userId, dates[0], dates.at(-1)!, "mark")]);
-  return totals.map((day, i) => ({ ...day, ...dayTotalsCaveats(check.days.get(dates[i])) }));
+  return totalsWithCaveats((date) => dayTotalsPrivileged(admin, userId, date), admin, userId, dates);
+}
+
+/** Same caveats and energy selection as `dayTotalsWithCaveats`, over the caller's RLS client. */
+export async function dayTotalsWithCaveatsForClient(
+  client: SupabaseClient, userId: string, dates: readonly string[],
+): Promise<(DayTotals & Record<string, unknown>)[]> {
+  return totalsWithCaveats((date) => dayTotals(client, userId, date), client, userId, dates);
 }

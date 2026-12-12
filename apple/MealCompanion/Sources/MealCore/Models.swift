@@ -3,7 +3,7 @@ import Foundation
 import CryptoKit
 #endif
 
-// Wire DTOs for the Meal Companion server. Names and keys follow the TypeScript contracts in the
+// Wire DTOs for the JADAS server. Names and keys follow the TypeScript contracts in the
 // web repo (`lib/types.ts`, `lib/api-types.ts`, `lib/shopping/types.ts`, `lib/health/contract.ts`).
 // The server revision is the only authority for calories and macros: nothing here holds a default
 // target, and a missing revision is `needsProfile`, never a number.
@@ -246,6 +246,203 @@ public struct TargetsResponse: Sendable, Hashable, Codable {
     }
 }
 
+// MARK: - Onboarding & Target Derivation (`POST /api/targets` deriveSchema)
+
+public enum ProfileSex: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case female
+    case male
+    case unspecified
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .female: "Female"
+        case .male: "Male"
+        case .unspecified: "Prefer not to say"
+        }
+    }
+}
+
+public enum ProfileActivityLevel: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case sedentary
+    case light
+    case moderate
+    case active
+    case veryActive = "very_active"
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .sedentary: "Sedentary"
+        case .light: "Light"
+        case .moderate: "Moderate"
+        case .active: "Active"
+        case .veryActive: "Very active"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .sedentary: "Desk job, minimal movement"
+        case .light: "Light walks or 1–2 workouts/wk"
+        case .moderate: "Active job or 3–4 workouts/wk"
+        case .active: "Daily movement or 5+ workouts/wk"
+        case .veryActive: "Physical job + intense training"
+        }
+    }
+}
+
+public enum ProfileGoal: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case loseFat = "lose_fat"
+    case maintain
+    case recomp
+    case gainMuscle = "gain_muscle"
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .loseFat: "Lose fat"
+        case .maintain: "Maintain"
+        case .recomp: "Recomp"
+        case .gainMuscle: "Gain muscle"
+        }
+    }
+
+    /// Valid `RATE_PRESETS_BP` from `lib/profile/rate-goal.ts`.
+    public var ratePresetsBpWeek: [Int] {
+        switch self {
+        case .loseFat: [-25, -50, -75]
+        case .maintain, .recomp: [0]
+        case .gainMuscle: [10, 20, 25]
+        }
+    }
+
+    public var defaultRateBpWeek: Int {
+        switch self {
+        case .loseFat: -50
+        case .maintain, .recomp: 0
+        case .gainMuscle: 20
+        }
+    }
+}
+
+/// Consistent 18+ age verification across private target derivation and JADAS social features.
+public enum AgeGate {
+    public static func isAdult(birthDate: Date, on referenceDate: Date = Date(),
+                               calendar: Calendar = Calendar(identifier: .gregorian)) -> Bool {
+        guard let years = calendar.dateComponents([.year], from: birthDate, to: referenceDate).year else {
+            return false
+        }
+        return years >= 18
+    }
+
+    public static func isAdult(birthDay: CalendarDay, on referenceDay: CalendarDay = CalendarDay(Date(), in: .current)) -> Bool {
+        let cutoffYear = referenceDay.year - 18
+        if birthDay.year < cutoffYear { return true }
+        if birthDay.year > cutoffYear { return false }
+        return (birthDay.month, birthDay.day) <= (referenceDay.month, referenceDay.day)
+    }
+
+    public static func birthYear(from birthDate: Date, timeZone: TimeZone = .current) -> Int {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        return cal.component(.year, from: birthDate)
+    }
+}
+
+/// Exact wire DTO for `POST /api/targets` (`deriveSchema` in `app/api/targets/route.ts`).
+/// Explicitly encodes `null` for required nullable fields so Zod `.nullable()` accepts them.
+public struct TargetDeriveRequestDTO: Sendable, Hashable, Codable {
+    public struct SettingsPayload: Sendable, Hashable, Codable {
+        public var sex: ProfileSex
+        public var birthYear: Int
+        public var heightCm: Double
+        public var weightKg: Double
+        public var bodyFatPct: Double?
+        public var activityLevel: ProfileActivityLevel
+        public var goal: ProfileGoal
+        public var goalRateBpWeek: Int?
+        public var trainingKcal: Int?
+        public var restKcal: Int?
+        public var proteinG: Double?
+
+        private enum CodingKeys: String, CodingKey {
+            case sex, birthYear, heightCm, weightKg, bodyFatPct, activityLevel, goal
+            case goalRateBpWeek, trainingKcal, restKcal, proteinG
+        }
+
+        public init(sex: ProfileSex, birthYear: Int, heightCm: Double, weightKg: Double,
+                    bodyFatPct: Double? = nil, activityLevel: ProfileActivityLevel, goal: ProfileGoal,
+                    goalRateBpWeek: Int? = nil, trainingKcal: Int? = nil, restKcal: Int? = nil,
+                    proteinG: Double? = nil) {
+            self.sex = sex
+            self.birthYear = birthYear
+            self.heightCm = heightCm
+            self.weightKg = weightKg
+            self.bodyFatPct = bodyFatPct
+            self.activityLevel = activityLevel
+            self.goal = goal
+            self.goalRateBpWeek = goalRateBpWeek ?? goal.defaultRateBpWeek
+            self.trainingKcal = trainingKcal
+            self.restKcal = restKcal
+            self.proteinG = proteinG
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(sex, forKey: .sex)
+            try c.encode(birthYear, forKey: .birthYear)
+            try c.encode(heightCm, forKey: .heightCm)
+            try c.encode(weightKg, forKey: .weightKg)
+            try c.encode(bodyFatPct, forKey: .bodyFatPct)
+            try c.encode(activityLevel, forKey: .activityLevel)
+            try c.encode(goal, forKey: .goal)
+            try c.encode(goalRateBpWeek, forKey: .goalRateBpWeek)
+            try c.encode(trainingKcal, forKey: .trainingKcal)
+            try c.encode(restKcal, forKey: .restKcal)
+            try c.encode(proteinG, forKey: .proteinG)
+        }
+    }
+
+    public var operation: String
+    public var requestId: String
+    public var source: String
+    public var effectiveFrom: CalendarDay
+    public var latestWeighInKg: Double?
+    public var trainingWeekdays: [Int]
+    public var settings: SettingsPayload
+
+    private enum CodingKeys: String, CodingKey {
+        case operation, requestId, source, effectiveFrom, latestWeighInKg, trainingWeekdays, settings
+    }
+
+    public init(requestId: String = UUID().uuidString.lowercased(),
+                source: String = "derived",
+                effectiveFrom: CalendarDay = CalendarDay(Date(), in: .current),
+                latestWeighInKg: Double? = nil,
+                trainingWeekdays: [Int] = [1, 3, 5],
+                settings: SettingsPayload) {
+        self.operation = "derive"
+        self.requestId = requestId
+        self.source = source
+        self.effectiveFrom = effectiveFrom
+        self.latestWeighInKg = latestWeighInKg ?? settings.weightKg
+        self.trainingWeekdays = Array(Set(trainingWeekdays.filter { (0...6).contains($0) })).sorted()
+        self.settings = settings
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(operation, forKey: .operation)
+        try c.encode(requestId, forKey: .requestId)
+        try c.encode(source, forKey: .source)
+        try c.encode(effectiveFrom, forKey: .effectiveFrom)
+        try c.encode(latestWeighInKg, forKey: .latestWeighInKg)
+        try c.encode(trainingWeekdays, forKey: .trainingWeekdays)
+        try c.encode(settings, forKey: .settings)
+    }
+}
+
 // MARK: - Today
 
 public struct MealItem: Sendable, Hashable, Codable, Identifiable {
@@ -439,6 +636,32 @@ public struct ServerTodayDTO: Sendable, Hashable, Codable {
             waterGoalMl: nil,
             measuredTotals: totals?.macros
         )
+    }
+
+    public init(date: CalendarDay, zone: String? = nil, status: String, target: TargetsResponse? = nil,
+                totals: Totals? = nil, water: Water? = nil, meals: [LoggedEntry] = []) {
+        self.date = date
+        self.zone = zone
+        self.status = status
+        self.target = target
+        self.totals = totals
+        self.water = water
+        self.meals = meals
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case date, zone, status, target, totals, water, meals
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(CalendarDay.self, forKey: .date)
+        zone = try c.decodeIfPresent(String.self, forKey: .zone)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "needs_profile"
+        target = try c.decodeIfPresent(TargetsResponse.self, forKey: .target)
+        totals = try c.decodeIfPresent(Totals.self, forKey: .totals)
+        water = try c.decodeIfPresent(Water.self, forKey: .water)
+        meals = try c.decodeIfPresent([LoggedEntry].self, forKey: .meals) ?? []
     }
 
     private static func clockTime(_ iso: String, in timeZone: TimeZone) -> String? {
@@ -686,7 +909,9 @@ public struct SleepSummary: Sendable, Hashable, Codable {
 }
 
 /// Exact wire DTO for `POST /api/health/workouts` (`workoutCreateSchema` in `lib/health/workouts.ts`).
+/// Carries a stable `requestId` so retries never duplicate workouts.
 public struct ManualWorkoutCreateDTO: Sendable, Hashable, Codable {
+    public var requestId: String
     public var modality: WorkoutModality
     public var title: String?
     public var start: String
@@ -696,8 +921,15 @@ public struct ManualWorkoutCreateDTO: Sendable, Hashable, Codable {
     public var rpe: Int?
     public var notes: String?
 
-    public init(modality: WorkoutModality, title: String? = nil, start: Date, end: Date,
-                timeZone: TimeZone = .current, activeKcal: Double? = nil, rpe: Int? = nil, notes: String? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case requestId, modality, title, start, end, tz, activeKcal, rpe, notes
+    }
+
+    public init(requestId: String = UUID().uuidString.lowercased(), modality: WorkoutModality,
+                title: String? = nil, start: Date, end: Date, timeZone: TimeZone = .current,
+                activeKcal: Double? = nil, rpe: Int? = nil, notes: String? = nil) {
+        let trimmedReq = requestId.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.requestId = trimmedReq.isEmpty ? UUID().uuidString.lowercased() : String(trimmedReq.prefix(100))
         self.modality = modality
         let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = trimmedTitle.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
@@ -711,8 +943,24 @@ public struct ManualWorkoutCreateDTO: Sendable, Hashable, Codable {
         self.notes = trimmedNotes.flatMap { $0.isEmpty ? nil : String($0.prefix(500)) }
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedReq = try c.decodeIfPresent(String.self, forKey: .requestId)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.requestId = (decodedReq?.isEmpty == false) ? String(decodedReq!.prefix(100)) : UUID().uuidString.lowercased()
+        self.modality = try c.decode(WorkoutModality.self, forKey: .modality)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title)
+        self.start = try c.decode(String.self, forKey: .start)
+        self.end = try c.decode(String.self, forKey: .end)
+        self.tz = try c.decode(String.self, forKey: .tz)
+        self.activeKcal = try c.decodeIfPresent(Double.self, forKey: .activeKcal)
+        self.rpe = try c.decodeIfPresent(Int.self, forKey: .rpe)
+        self.notes = try c.decodeIfPresent(String.self, forKey: .notes)
+    }
+
     public var isValid: Bool {
-        guard let s = ISOInstant.date(start), let e = ISOInstant.date(end), !tz.isEmpty, tz.count <= 64 else {
+        guard !requestId.isEmpty, requestId.count <= 100,
+              let s = ISOInstant.date(start), let e = ISOInstant.date(end), !tz.isEmpty, tz.count <= 64 else {
             return false
         }
         let duration = e.timeIntervalSince(s)

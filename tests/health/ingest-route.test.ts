@@ -36,8 +36,8 @@ describe("POST /api/health/ingest", () => {
       updated: 0, skipped: 0, rejected: [] });
   });
 
-  it("503s when the flag is unset, before any token lookup", async () => {
-    vi.stubEnv("HEALTH_INGEST_ENABLED", "");
+  it.each(["", "0", "false"])("503s when the flag is %j, before any token lookup", async (flag) => {
+    vi.stubEnv("HEALTH_INGEST_ENABLED", flag);
     expect((await POST(post(BODY))).status).toBe(503);
     expect(resolve).not.toHaveBeenCalled();
   });

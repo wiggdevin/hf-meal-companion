@@ -94,6 +94,8 @@ export const CALL_REGISTRY = {
   voiceToItems: { provider: "google", dataClass: "D2", builder: "capturePayload" },
   labelToNutrients: { provider: "google", dataClass: "D1", builder: "capturePayload" },
   photoToItems: { provider: "google", dataClass: "D1", builder: "capturePayload" },
+  "social-text-moderation": { provider: "google", dataClass: "D2", builder: "socialTextModerationPayload" },
+  "social-vision-moderation": { provider: "google", dataClass: "D2", builder: "socialVisionModerationPayload" },
   // ---- Gemini (lookup lane; slice 6) -----------------------------------------------------------
   lookup: { provider: "google", dataClass: "D1", builder: "lookupPayload" },
   // Onboarding v2 (BRIEF.md §5): the one bounded extraction call on the opener — goal, activity,

@@ -6,8 +6,8 @@ import MealPersistence
 import HealthKitBridge
 import HarvestUI
 
-/// iPhone app: native sign-in on first launch, then five tabs over the shared `CompanionModel`,
-/// with HealthKit observer queries that wake the app in the background and send new data.
+/// iPhone app: native sign-in on first launch, 3-step JADAS onboarding for new accounts,
+/// then five clean tabs over the shared `CompanionModel`, with HealthKit observer queries.
 @main
 struct MealCompanionIOSApp: App {
     @UIApplicationDelegateAdaptor(HealthLaunchDelegate.self) private var delegate
@@ -23,6 +23,10 @@ struct MealCompanionIOSApp: App {
                         dismissLabel: "Browse offline",
                         onDismiss: { dismissedSignIn = true }
                     )
+                } else if delegate.model.shouldPresentOnboarding {
+                    NavigationStack {
+                        OnboardingView(model: delegate.model)
+                    }
                 } else {
                     CompanionTabs(model: delegate.model)
                 }
@@ -67,10 +71,10 @@ struct CompanionTabs: View {
     var body: some View {
         TabView {
             Tab("Today", systemImage: "sun.max") { NavigationStack { TodayView(model: model) } }
+            Tab("JADAS", systemImage: "sparkles") { NavigationStack { SocialFeedView(model: model) } }
             Tab("Shopping", systemImage: "cart") { NavigationStack { ShoppingView(model: model) } }
             Tab("Activity", systemImage: "figure.run") { NavigationStack { ExerciseSleepView(model: model) } }
             Tab("Coach", systemImage: "bubble.left.and.bubble.right") { NavigationStack { CoachView(model: model) } }
-            Tab("Settings", systemImage: "gearshape") { NavigationStack { SettingsView(model: model) } }
         }
     }
 }

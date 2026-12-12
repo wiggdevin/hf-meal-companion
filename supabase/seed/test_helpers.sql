@@ -41,6 +41,10 @@ begin
   if to_regprocedure('public._ai_spend_reconcile(uuid)') is not null then
     revoke all on function public._ai_spend_reconcile(uuid) from service_role;
   end if;
+  if exists (select 1 from pg_namespace where nspname = 'social') then
+    grant usage on schema social to service_role;
+    grant select, insert, update, delete on all tables in schema social to service_role;
+  end if;
 end $$;
 
 -- Raw catalog read for tests/rls/security-invoker.test.ts. PostgREST cannot reach pg_class.
@@ -59,6 +63,11 @@ create or replace function test_reset_user(p_user_id uuid) returns void
 declare
   t text;
 begin
+  -- Clear JADAS social profile first (cascades circle_members, profile_badges, posts,
+  -- follows, post_reactions, comments, blocks, conversation_members, messages, feed_events).
+  if to_regclass('social.profiles') is not null then
+    execute 'delete from social.profiles where user_id = $1' using p_user_id;
+  end if;
   -- Every other user-owned table (W075). Guarded, so a branch that predates a table still
   -- resets; children go before their parents (a selection's target FK has no cascade), and
   -- tests/migrations/test-reset-user-coverage.test.ts fails when a table with a user_id column
@@ -79,7 +88,8 @@ begin
     'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
-    'health_workouts', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors'
+    'health_workouts', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
+    'social_metric_consents', 'social_accounts'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;

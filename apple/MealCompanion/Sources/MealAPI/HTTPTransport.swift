@@ -93,7 +93,9 @@ public struct URLSessionTransport: HTTPTransport {
     /// Supabase cookies (`sb-*-auth-token.0`, `.1`, …) and dates with commas stay intact.
     public static func cookies(from headers: [String: String], url: URL?, now: Date = Date()) -> [HTTPCookiePair] {
         guard let url else { return [] }
-        return HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
+        let normalized = normalizedSetCookieHeaders(headers)
+        guard !normalized.isEmpty else { return [] }
+        return HTTPCookie.cookies(withResponseHeaderFields: normalized, for: url)
             .filter { cookie in
                 guard !cookie.value.isEmpty else { return false }
                 if let expires = cookie.expiresDate, expires <= now { return false }
@@ -101,12 +103,45 @@ public struct URLSessionTransport: HTTPTransport {
             }
             .map { HTTPCookiePair(name: $0.name, value: $0.value) }
     }
+
+    /// Names of cookies explicitly deleted/expired by `Set-Cookie` headers.
+    public static func expiredCookieNames(from headers: [String: String], url: URL?, now: Date = Date()) -> Set<String> {
+        guard let url else { return [] }
+        let normalized = normalizedSetCookieHeaders(headers)
+        guard !normalized.isEmpty else { return [] }
+        let deleted = HTTPCookie.cookies(withResponseHeaderFields: normalized, for: url)
+            .filter { cookie in
+                cookie.value.isEmpty || (cookie.expiresDate.map { $0 <= now } ?? false)
+            }
+            .map(\.name)
+        return Set(deleted)
+    }
+
+    private static func normalizedSetCookieHeaders(_ headers: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (key, value) in headers {
+            if key.caseInsensitiveCompare("Set-Cookie") == .orderedSame {
+                if let existing = out["Set-Cookie"], !existing.isEmpty {
+                    out["Set-Cookie"] = "\(existing), \(value)"
+                } else {
+                    out["Set-Cookie"] = value
+                }
+            } else {
+                out[key] = value
+            }
+        }
+        return out
+    }
 }
 
-public enum MealAPIError: Error, Sendable, Hashable, CustomStringConvertible {
+public enum MealAPIError: Error, LocalizedError, Sendable, Hashable, CustomStringConvertible {
+    public static let jadasQualityGateMessage =
+        "Sorry, this message does not meet JADAS standards. Try rephrasing your message."
+
     case notConfigured(String)
     case notSignedIn(SecretKind)
     case http(status: Int, code: String, message: String)
+    case jadasQualityGate(String)
     /// A route from the Lane 3/4 plan that this server does not have yet.
     case notDeployed(String)
     case decoding(String)
@@ -117,10 +152,38 @@ public enum MealAPIError: Error, Sendable, Hashable, CustomStringConvertible {
         case .notConfigured(let what): "Not set up: \(what)."
         case .notSignedIn(let kind): "No \(kind.title) saved on this device."
         case .http(let status, let code, let message): "Server answered \(status) \(code): \(message)"
+        case .jadasQualityGate(let message): message.isEmpty ? Self.jadasQualityGateMessage : message
         case .notDeployed(let path): "\(path) is not on this server yet."
         case .decoding(let detail): "Unexpected answer: \(detail)"
         case .transport(let detail): "Network error: \(detail)"
         }
+    }
+
+    public var errorDescription: String? { description }
+
+    public var isAuthFailure: Bool {
+        if case .http(let status, _, _) = self { return status == 401 }
+        return false
+    }
+
+    public var isMCPAuthFailure: Bool {
+        if case .http(let status, let code, let message) = self {
+            return status == 401 && (code == "mcp_http" || code == "mcp_unauthorized" || message == "MCP token rejected")
+        }
+        return false
+    }
+
+    public var isConflict: Bool {
+        if case .http(let status, _, _) = self { return status == 409 }
+        return false
+    }
+
+    public var isJadasQualityGate: Bool {
+        if case .jadasQualityGate = self { return true }
+        if case .http(let status, let code, _) = self {
+            return status == 422 && code == "jadas_quality_gate"
+        }
+        return false
     }
 
     /// Worth retrying later from the offline queue.

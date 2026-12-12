@@ -5,7 +5,7 @@ import { HttpError } from "@/lib/server/auth";
 import { loggedEntries } from "@/lib/server/day-context";
 import { readDailyEnergy } from "@/lib/server/day-energy";
 import { dayTotalsCaveats, entryDaysInWindow } from "@/lib/server/log-recipe-coverage";
-import { dayTotalsWithCaveats } from "@/lib/server/day-totals";
+import { dayTotalsWithCaveats, dayTotalsWithCaveatsForClient } from "@/lib/server/day-totals";
 import { listProposals } from "@/lib/server/proposals";
 import { activeTargets, targetRevisionFromProfile } from "@/lib/server/targets";
 import { MAX_CUPS } from "@/lib/today/water-gesture";
@@ -17,12 +17,17 @@ export const MEALS_TOOL_SCOPES = {
   get_target_history: "read", get_pending_proposals: "read",
 } as const;
 
-export async function todaySummary(ctx: ToolContext, now = new Date(), requestedDate?: string) {
-  const { date: today, zone } = await accountDay(ctx.admin, ctx.userId, { purpose: "agent", now });
+export async function todaySummary(
+  ctx: ToolContext, now = new Date(), requestedDate?: string,
+  opts: { rls?: boolean } = {},
+) {
+  const { date: today, zone } = await accountDay(ctx.admin, ctx.userId,
+    { purpose: opts.rls ? "today" : "agent", now });
   const date = requestedDate ?? today;
+  const readTotals = opts.rls ? dayTotalsWithCaveatsForClient : dayTotalsWithCaveats;
   const [target, [totals], water] = await Promise.all([
     activeTargets(ctx.admin, ctx.userId, date),
-    dayTotalsWithCaveats(ctx.admin, ctx.userId, [date]),
+    readTotals(ctx.admin, ctx.userId, [date]),
     ctx.admin.from("water_log").select("cups,rev").eq("user_id", ctx.userId)
       .eq("local_date", date).maybeSingle(),
   ]);

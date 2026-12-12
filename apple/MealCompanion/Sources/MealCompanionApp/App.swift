@@ -2,29 +2,30 @@ import SwiftUI
 import MealCore
 import HarvestUI
 
-/// The Mac app: a sidebar of the five pages and a menu bar quick-log for water.
+/// The Mac app: a sidebar of the JADAS pages and a menu bar quick-log for water.
 struct CompanionMacApp: App {
     @State private var app = AppModel()
 
     var body: some Scene {
-        WindowGroup("Meal Companion") {
+        WindowGroup("JADAS") {
             RootSplitView(model: app.companion)
                 .task { await app.start() }
                 .frame(minWidth: 760, minHeight: 520)
         }
-        MenuBarExtra("Meal Companion", systemImage: "drop.fill") {
+        MenuBarExtra("JADAS", systemImage: "drop.fill") {
             QuickLogMenu(model: app.companion)
         }
     }
 }
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case today, shopping, exercise, coach, settings
+    case today, jadas, shopping, exercise, coach, settings
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .today: "Today"
+        case .jadas: "JADAS"
         case .shopping: "Shopping"
         case .exercise: "Exercise & Sleep"
         case .coach: "Coach"
@@ -35,6 +36,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .today: "sun.max"
+        case .jadas: "sparkles"
         case .shopping: "cart"
         case .exercise: "figure.run"
         case .coach: "bubble.left.and.bubble.right"
@@ -48,19 +50,28 @@ struct RootSplitView: View {
     @State private var page: Page? = .today
 
     var body: some View {
-        NavigationSplitView {
-            List(Page.allCases, selection: $page) { page in
-                Label(page.title, systemImage: page.symbol).tag(page)
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210)
-        } detail: {
-            NavigationStack {
-                switch page ?? .today {
-                case .today: TodayView(model: model)
-                case .shopping: ShoppingView(model: model)
-                case .exercise: ExerciseSleepView(model: model)
-                case .coach: CoachView(model: model)
-                case .settings: SettingsView(model: model)
+        Group {
+            if model.shouldPresentOnboarding {
+                NavigationStack {
+                    OnboardingView(model: model)
+                }
+            } else {
+                NavigationSplitView {
+                    List(Page.allCases, selection: $page) { page in
+                        Label(page.title, systemImage: page.symbol).tag(page)
+                    }
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 210)
+                } detail: {
+                    NavigationStack {
+                        switch page ?? .today {
+                        case .today: TodayView(model: model)
+                        case .jadas: SocialFeedView(model: model)
+                        case .shopping: ShoppingView(model: model)
+                        case .exercise: ExerciseSleepView(model: model)
+                        case .coach: CoachView(model: model)
+                        case .settings: SettingsView(model: model)
+                        }
+                    }
                 }
             }
         }
@@ -81,7 +92,7 @@ struct QuickLogMenu: View {
         }
         Divider()
         Button("Refresh") { Task { await model.refresh() } }
-        Button("Quit Meal Companion") { NSApplication.shared.terminate(nil) }
+        Button("Quit JADAS") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

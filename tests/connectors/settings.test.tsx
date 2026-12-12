@@ -71,3 +71,25 @@ it("requires consent again after changing the data or destination", async () => 
     transport: "local_bridge", enabled: false, allowedData: ["message", "targets"], consentVersion: "1.0",
   })));
 });
+
+it("keeps PATs usable when agents fails and shows honest copy for saved connectors", async () => {
+  const token = { id: "tok-1", label: "CLI", scopes: ["read"], revoked_at: null, expires_at: null };
+  fetcher.mockResolvedValueOnce(Response.json({ tokens: [token] }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }));
+  render(<AiConnectorsSection />);
+  expect(await screen.findByText("Agent connectors unavailable right now")).toBeTruthy();
+  fireEvent.click(screen.getByText("Personal MCP tokens"));
+  expect(screen.getByText("CLI")).toBeTruthy();
+  expect(screen.getByText("New token")).toBeTruthy();
+
+  cleanup();
+  fetcher.mockReset();
+  fetcher.mockResolvedValueOnce(Response.json({ tokens: [] }))
+    .mockResolvedValueOnce(Response.json({ connectors: [{
+      id: "c1", label: "Bridge", endpoint: "http://localhost:3030", model: "",
+      kind: "ag_ui", transport: "local_bridge", enabled: false,
+      allowedData: ["message"], consentVersion: "1.0",
+    }] }));
+  render(<AiConnectorsSection />);
+  expect(await screen.findByText(/Saved locally for upcoming transport support/)).toBeTruthy();
+});

@@ -16,6 +16,7 @@ public struct SettingsView: SwiftUI.View {
     public var body: some SwiftUI.View {
         Form {
             accountSection
+            connectionsSection
             healthSection
             offlineSection
             advancedSection
@@ -65,6 +66,11 @@ public struct SettingsView: SwiftUI.View {
                 if let accountId = model.accountId {
                     LabeledContent("Account", value: Self.shortAccountId(accountId))
                 }
+                if model.sessionNeedsReauth {
+                    StatusBanner("Session expired. Sign in again to resume sync.", tone: .warning)
+                    Button("Sign in again") { showSignIn = true }
+                        .buttonStyle(PillButtonStyle())
+                }
                 Button("Sign out", role: .destructive) {
                     model.signOut()
                 }
@@ -85,6 +91,56 @@ public struct SettingsView: SwiftUI.View {
             }
         } header: {
             SwiftUI.Text("Account")
+        }
+    }
+
+    private var connectionsSection: some SwiftUI.View {
+        Section("Token Connections") {
+            tokenStatusRow(title: "Apple Health ingest token", status: model.healthTokenStatus, hasSecret: model.hasSecret(.healthIngest))
+            tokenStatusRow(title: "Coach & MCP token", status: model.mcpStatus, hasSecret: model.hasSecret(.mcp))
+            if model.hasSecret(.session) {
+                Button {
+                    Task { await model.reconnectTokens() }
+                } label: {
+                    HStack(spacing: HarvestTheme.S.sm) {
+                        if model.isProvisioningTokens {
+                            ProgressView().controlSize(.small)
+                        }
+                        SwiftUI.Text(model.isProvisioningTokens ? "Reconnecting Tokens…" : "Reconnect Tokens")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PillButtonStyle(prominent: !model.mcpStatus.isReady || !model.healthTokenStatus.isReady))
+                .disabled(model.isProvisioningTokens)
+            }
+        }
+    }
+
+    private func tokenStatusRow(title: String, status: TokenProvisionStatus, hasSecret: Bool) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
+            HStack {
+                SwiftUI.Text(title).typeStyle(HarvestTokens.Typography.labelMd)
+                Spacer()
+                switch status {
+                case .ready:
+                    SwiftUI.Text("Ready")
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(HarvestTheme.tealLink)
+                case .failed:
+                    SwiftUI.Text("Failed")
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(HarvestTheme.redInk)
+                case .unknown:
+                    SwiftUI.Text(hasSecret ? "Saved" : "Not connected")
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(hasSecret ? HarvestTheme.tealLink : HarvestTheme.textMuted)
+                }
+            }
+            if case .failed(let reason) = status {
+                SwiftUI.Text(reason)
+                    .typeStyle(HarvestTokens.Typography.bodySm)
+                    .foregroundStyle(HarvestTheme.redInk)
+            }
         }
     }
 
@@ -117,6 +173,32 @@ public struct SettingsView: SwiftUI.View {
     private var offlineSection: some SwiftUI.View {
         Section("Offline") {
             LabeledContent("Waiting to sync", value: "\(model.pendingCount)")
+            if model.queuePausedForAuth {
+                SwiftUI.Text("Queue paused until you sign in again (no changes dropped).")
+                    .typeStyle(HarvestTokens.Typography.bodySm)
+                    .foregroundStyle(HarvestTheme.yellowInk)
+            }
+            if !model.conflictMutations.isEmpty {
+                LabeledContent("Conflicts for review", value: "\(model.conflictMutations.count)")
+                ForEach(model.conflictMutations) { conflict in
+                    HStack {
+                        SwiftUI.Text(conflict.conflictDetail ?? conflict.kind.rawValue)
+                            .typeStyle(HarvestTokens.Typography.bodySm)
+                            .foregroundStyle(HarvestTheme.yellowInk)
+                        Spacer()
+                        Button("Discard") {
+                            Task { await model.discardConflict(id: conflict.id) }
+                        }
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(HarvestTheme.redInk)
+                    }
+                }
+            }
+            if model.pendingCount > 0 && !model.sessionNeedsReauth {
+                Button("Retry queued changes") {
+                    Task { await model.retryQueuedMutations() }
+                }
+            }
             Button("Discard unsent changes", role: .destructive) { Task { await model.clearQueue() } }
                 .disabled(model.pendingCount == 0)
         }

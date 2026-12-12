@@ -95,7 +95,7 @@ const fakeStream = { getTracks: () => [{ stop: vi.fn() }] };
 /** Calls to the extract route only (the shell also posts step timing and reads food access). */
 const extractCalls = () => account.accountFetch.mock.calls.filter((call) => call[1] === "/api/onboarding/extract");
 
-const box = () => screen.getByRole("textbox", { name: "Tell High Frequency" }) as HTMLTextAreaElement;
+const box = () => screen.getByRole("textbox", { name: "Tell JADAS" }) as HTMLTextAreaElement;
 const mic = () => screen.getByRole("button", { name: "Say it" });
 const pose = () => document.querySelector("[data-pose]")?.getAttribute("data-pose");
 const line = () => screen.queryByTestId("composer-line")?.textContent ?? null;
@@ -156,7 +156,7 @@ describe("onboarding voice", () => {
     expect(box().value).toBe("lose fat and I'm 34 years old");
     expect(box().readOnly).toBe(false);
     expect(extractCalls()).toEqual([]);
-    expect(screen.getByRole("textbox", { name: "Tell High Frequency" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Tell JADAS" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Prefer not to say" });
@@ -286,7 +286,7 @@ describe("onboarding voice", () => {
       await screen.findByText("How old are you?");
       // The question's own box takes typing (and holds focus); the dock offers only the mic.
       expect(document.activeElement).toBe(screen.getByLabelText("Age"));
-      expect(screen.queryByRole("textbox", { name: "Tell High Frequency" })).toBeNull();
+      expect(screen.queryByRole("textbox", { name: "Tell JADAS" })).toBeNull();
       expect(document.querySelector('[data-voice-only="true"]')).not.toBeNull();
       expect(mic()).toBeTruthy();
       fireEvent.change(screen.getByLabelText("Age"), { target: { value: "34" } });

@@ -2,8 +2,8 @@ import Foundation
 
 // Design tokens for the native app, as plain values (no SwiftUI here, so this module stays headless).
 //
-// The type keeps the brief's name, but every value comes from the repo's current design contract:
-// `DESIGN.md` "High Frequency" (2026-11-18), exported as `app/design-tokens.css`. That contract
+// The type keeps the brief's name, and every value comes from the JADAS design contract
+// (`DESIGN.md` 2026-11-18, exported as `app/design-tokens.css`). That contract
 // supersedes the earlier Harvest palette (olive #4F5343, matte charcoal #1D1D1C, cream #E2DCD0),
 // which is NOT used: "Pure white and black grounds only … no green, no purple, no brown, oat or beige."
 // A theme change edits these values only; views read roles, never a literal.

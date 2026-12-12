@@ -38,6 +38,10 @@ import {
   type FactAnswer, type Goal, type OnboardingFactKey,
 } from "@/components/Onboarding/facts";
 import SavingStage from "@/components/Onboarding/SavingStage";
+import TribeSelector from "@/components/Onboarding/TribeSelector";
+import {
+  persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice,
+} from "@/components/social/tribe-preference";
 import { readTypedAnswer } from "@/components/Onboarding/typed-answer";
 import type { Starter, StarterMark } from "@/lib/foods/starter";
 import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
@@ -444,6 +448,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const [reading, setReading] = useState(false);
   /** Shown on the safety card when a typed answer was a health or allergy detail. */
   const [safetyNote, setSafetyNote] = useState<string | null>(null);
+  const [tribe, setTribe] = useState<TribeChoice | null>(null);
   const leaving = useRef(false);
   /** GPT-6 Sol round-1 BLOCK: without these, a retry after a failure in a LATER step (the starter
    *  write, the drain) re-ran `persistCompletedOnboarding` too — it is not safe to call twice (it
@@ -549,6 +554,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       setTappedOff(new Set());
       setTyped("");
       setComposerNote(null);
+      setTribe(null);
       profileWritten.current = false;
       profileWrittenKey.current = null;
       pendingStamp.current = null;
@@ -565,6 +571,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         }
         if (!live || h.epoch !== handledEpoch) return;
         setBase(settings);
+        setTribe(readStashedTribePreference());
         try {
           const draft = await loadOnboardingDraft();
           if (!live || h.epoch !== handledEpoch || !draft) return;
@@ -629,6 +636,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       setTyped("");
       setComposerNote(null);
       setExtractCalls(0);
+      setTribe(null);
       profileWritten.current = false;
       profileWrittenKey.current = null;
       pendingStamp.current = null;
@@ -1164,12 +1172,13 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       setLeaveError(result.error);
       return;
     }
+    if (tribe) void persistTribeBestEffort(tribe);
     setSavingState({ title, step: "Opening Today." });
     await clearOnboardingDraft();
     await telemetry.finish();
     router.replace("/");
   }, [router, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount,
-    storedState, serverHeld, telemetry, starter]);
+    storedState, serverHeld, telemetry, starter, tribe]);
 
   const skipNow = onSkip ?? (() => void leaveOnboarding());
   /** "Skip for now": once anything is answered (past the opener), one more tap confirms it, so a
@@ -1329,9 +1338,15 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       unreadNote={`${APP_NAME} didn’t catch a cuisine there. Try Mexican, Italian or Thai, or pick from the list.`}
       onDone={(ids) => answerPlan("cuisines", { cuisines: ids as CuisineKey[] })} />;
     if (beat === "foods") return slots.foodGame ?? foodsContent;
-    return slots.plateReward ?? <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
-      notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
-      showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((value) => !value)} />;
+    return slots.plateReward ?? (
+      <div className="flex w-full flex-col gap-3">
+        <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
+          notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
+          showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((value) => !value)} />
+        <TribeSelector value={tribe} disabled={saving !== null}
+          onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
+      </div>
+    );
   })();
 
   /** VISUAL-SPEC.md §2: within the "facts" beat, `pointing` while a question is open, `thinking`
@@ -1348,7 +1363,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         every other screen; no `.matte` scope. §3: a soft backdrop so the stage is never an empty
         field; it quiets to one glow for the reward beat. */}
     <div className={styles.backdrop} data-reward={beat === "reward" || undefined} aria-hidden="true" />
-    {/* High Frequency: the Patchwork H and one thin ink line that fills as the beats go by. */}
+    {/* JADAS: the Patchwork H and one thin ink line that fills as the beats go by. */}
     <header className={styles.top} data-testid="onboarding-top">
       {/* B8: a quiet Back, left of the progress line, on every beat after the opener. Held while
           an answer is still being read or saved, so a late walk never lands after the Back. */}

@@ -1,0 +1,2354 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { baseFoodName } from "@/lib/foods/base-name";
+import { dbFood, type DbFood } from "@/lib/food-db";
+import { uuidV5 } from "@/lib/foods/uuid5";
+import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
+import { evaluatePolicy } from "@/lib/policy/constraints";
+import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
+import { macroKcal } from "@/lib/scaling";
+import { HttpError } from "@/lib/server/auth";
+import { readAvoidList } from "@/lib/server/avoid-list";
+import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
+import { getRuleReviewStatus } from "@/lib/server/constraints";
+import { chunk, fetchAllRows, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
+import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { universeFoodRefs } from "@/lib/server/universe-refs";
+import type { AdultSocialContext } from "@/lib/server/social-auth";
+import {
+  JadasQualityGateError,
+  ModerationUnavailableError,
+  moderateSocialMedia,
+  moderateSocialText,
+  type ModerateMediaImage,
+} from "@/lib/social/moderation";
+import {
+  decodeCursor,
+  rankSocialFeed,
+  type CandidatePost,
+  type RankViewerContext,
+} from "@/lib/social/ranker";
+import {
+  JADAS_SPECTRUM_PASS_THRESHOLD,
+  type FlexChip,
+  type ModerationResult,
+  type ModerationTextKind,
+  type PostKind,
+  type SocialCircle,
+  type SocialCommentView,
+  type SocialMessageView,
+  type SocialPostView,
+  type SocialProfilePublic,
+  type Tribe,
+} from "@/lib/social/types";
+
+export const SOCIAL_MEDIA_BUCKET = "social-media";
+export const SIGNED_URL_TTL_SEC = 300;
+const POLICY_VERSION = "jadas-1";
+
+export type RecipeIngredientInput = {
+  name: string;
+  grams?: number | null;
+};
+
+export type RecipePayload = {
+  title: string;
+  kcal?: number | null;
+  proteinG?: number | null;
+  carbsG?: number | null;
+  fatG?: number | null;
+  ingredients?: RecipeIngredientInput[];
+  steps?: string[];
+};
+
+export type SocialPostDbRow = {
+  id: string;
+  author_profile_id: string;
+  kind: PostKind;
+  caption: string;
+  media_path: string | null;
+  poster_path: string | null;
+  mime_type: string | null;
+  duration_sec: number | null;
+  tribe: Tribe;
+  city: string | null;
+  tags: string[] | null;
+  recipe_payload: RecipePayload | null;
+  meal_cost_cents: number | null;
+  status: "pending_review" | "published" | "rejected" | "removed";
+  spectrum_score: number | null;
+  created_at: string;
+};
+
+type ProfileRow = {
+  public_profile_id: string;
+  handle: string;
+  display_name: string;
+  bio: string;
+  avatar_path: string | null;
+  tribe: Tribe;
+  city: string | null;
+  is_adult: boolean;
+  is_active: boolean;
+};
+
+type BadgeRow = {
+  public_profile_id: string;
+  metric: FlexChip["metric"];
+  label: string;
+  display_value: string;
+  window_label: string;
+  as_of: string;
+};
+
+type CircleRow = {
+  id: string;
+  slug: string;
+  name: string;
+  tribe: Tribe | null;
+  city: string | null;
+  description: string;
+};
+
+export function normalizeSocialTags(rawTags: readonly string[] | undefined): string[] {
+  if (!rawTags || rawTags.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawTags) {
+    const clean = raw.trim().toLowerCase().replace(/^#+/, "");
+    if (!clean || clean.length > 32 || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export function assertOwnedMediaPath(profileId: string, path: string, label: string): string {
+  const trimmed = path.trim();
+  const prefix = `${profileId}/`;
+  if (!trimmed.startsWith(prefix) || trimmed.length <= prefix.length || trimmed.includes("..")) {
+    throw new HttpError(400, "invalid_media_path", `${label} must belong to your profile folder.`);
+  }
+  return trimmed;
+}
+
+export async function signSocialMediaUrl(
+  admin: SupabaseClient,
+  path: string | null | undefined,
+  allowed: boolean,
+): Promise<string | null> {
+  if (!allowed || !path) return null;
+  const { data, error } = await admin.storage
+    .from(SOCIAL_MEDIA_BUCKET)
+    .createSignedUrl(path, SIGNED_URL_TTL_SEC);
+  if (error || !data?.signedUrl) return null;
+  return data.signedUrl;
+}
+
+async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): Promise<void> {
+  const slash = path.lastIndexOf("/");
+  const folder = slash >= 0 ? path.slice(0, slash) : "";
+  const fileName = slash >= 0 ? path.slice(slash + 1) : path;
+  const { data, error } = await admin.storage
+    .from(SOCIAL_MEDIA_BUCKET)
+    .list(folder, { search: fileName, limit: 20 });
+  if (error) {
+    throw new HttpError(503, "storage_unavailable", "Could not verify uploaded media.");
+  }
+  const found = (data ?? []).some((item: { name?: string }) => item.name === fileName);
+  if (!found) {
+    throw new HttpError(400, "media_not_found", "Uploaded media was not found in storage.");
+  }
+}
+
+export async function removeQuarantinedMedia(
+  admin: SupabaseClient,
+  paths: readonly (string | null | undefined)[],
+): Promise<void> {
+  const clean = [...new Set(paths.filter((p): p is string => typeof p === "string" && p.length > 0))];
+  if (clean.length === 0) return;
+  try {
+    await admin.storage.from(SOCIAL_MEDIA_BUCKET).remove(clean);
+  } catch {
+    // Non-fatal cleanup for quarantined objects.
+  }
+}
+
+function parseBase64Frame(raw: string, fallbackMime: string | null | undefined): ModerateMediaImage | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (match) {
+    return {
+      mimeType: match[1].toLowerCase(),
+      dataBase64: match[2].replace(/\s+/g, ""),
+    };
+  }
+  const mime = fallbackMime && fallbackMime.startsWith("image/") ? fallbackMime : "image/jpeg";
+  return {
+    mimeType: mime,
+    dataBase64: trimmed.replace(/\s+/g, ""),
+  };
+}
+
+async function downloadImageAsModerationFrame(
+  admin: SupabaseClient,
+  path: string,
+  mimeType: string,
+): Promise<ModerateMediaImage | null> {
+  const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).download(path);
+  if (error || !data) return null;
+  const arrayBuf = await (data as Blob).arrayBuffer();
+  if (arrayBuf.byteLength === 0) return null;
+  return {
+    mimeType,
+    dataBase64: Buffer.from(arrayBuf).toString("base64"),
+  };
+}
+
+export type ModerationAuditInput = {
+  subjectType: "profile" | "post" | "media" | "comment" | "message";
+  subjectId: string;
+  spectrumScore: number | null;
+  passed: boolean;
+  domainOk: boolean;
+  visualOk: boolean;
+  reasonCodes: readonly string[];
+};
+
+export async function recordModerationAudit(
+  admin: SupabaseClient,
+  entry: ModerationAuditInput,
+): Promise<void> {
+  const score =
+    typeof entry.spectrumScore === "number" && Number.isFinite(entry.spectrumScore)
+      ? Math.max(0, Math.min(100, Math.round(entry.spectrumScore)))
+      : null;
+
+  const { error } = await admin
+    .schema("social")
+    .from("moderation_audit")
+    .insert({
+      subject_type: entry.subjectType,
+      subject_id: entry.subjectId,
+      spectrum_score: score,
+      passed: entry.passed,
+      domain_ok: entry.domainOk,
+      visual_ok: entry.visualOk,
+      reason_codes: [...entry.reasonCodes],
+      policy_version: POLICY_VERSION,
+    });
+  if (error) {
+    throw new HttpError(503, "moderation_unavailable", "Could not persist moderation audit log.");
+  }
+}
+
+async function safeUnavailableAudit(
+  admin: SupabaseClient,
+  subjectType: ModerationAuditInput["subjectType"],
+  subjectId: string,
+): Promise<void> {
+  try {
+    await recordModerationAudit(admin, {
+      subjectType,
+      subjectId,
+      spectrumScore: null,
+      passed: false,
+      domainOk: false,
+      visualOk: false,
+      reasonCodes: ["moderation_unavailable"],
+    });
+  } catch {
+    // Preserve 503 ModerationUnavailableError for the caller.
+  }
+}
+
+export async function moderateAndAuditText(
+  admin: SupabaseClient,
+  args: {
+    subjectType: ModerationAuditInput["subjectType"];
+    subjectId: string;
+    text: string;
+    kind: ModerationTextKind;
+    parentTopic?: string;
+    userId: string;
+  },
+  moderateTextFn: typeof moderateSocialText = moderateSocialText,
+): Promise<ModerationResult> {
+  let result: ModerationResult;
+  try {
+    result = await moderateTextFn({
+      text: args.text,
+      kind: args.kind,
+      parentTopic: args.parentTopic,
+      isAdultUser: true,
+      userId: args.userId,
+    });
+  } catch (err) {
+    if (err instanceof ModerationUnavailableError) {
+      await safeUnavailableAudit(admin, args.subjectType, args.subjectId);
+    }
+    throw err;
+  }
+
+  await recordModerationAudit(admin, {
+    subjectType: args.subjectType,
+    subjectId: args.subjectId,
+    spectrumScore: result.spectrumScore,
+    passed: result.passed,
+    domainOk: result.domainOk,
+    visualOk: result.visualOk,
+    reasonCodes: result.reasonCodes,
+  });
+
+  if (!result.passed || result.spectrumScore < JADAS_SPECTRUM_PASS_THRESHOLD) {
+    throw new JadasQualityGateError(result.spectrumScore, result.reasonCodes);
+  }
+  return result;
+}
+
+export async function getMutualBlockedIds(
+  admin: SupabaseClient,
+  myProfileId: string,
+): Promise<Set<string>> {
+  const { data, error } = await admin
+    .schema("social")
+    .from("blocks")
+    .select("blocker_profile_id, blocked_profile_id")
+    .or(`blocker_profile_id.eq.${myProfileId},blocked_profile_id.eq.${myProfileId}`);
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load block list.");
+  }
+  const blocked = new Set<string>();
+  for (const row of (data ?? []) as { blocker_profile_id: string; blocked_profile_id: string }[]) {
+    if (row.blocker_profile_id && row.blocker_profile_id !== myProfileId) {
+      blocked.add(row.blocker_profile_id);
+    }
+    if (row.blocked_profile_id && row.blocked_profile_id !== myProfileId) {
+      blocked.add(row.blocked_profile_id);
+    }
+  }
+  return blocked;
+}
+
+export async function getViewerFollowedIds(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+): Promise<Set<string>> {
+  const { data, error } = await admin
+    .schema("social")
+    .from("follows")
+    .select("following_profile_id")
+    .eq("follower_profile_id", viewerProfileId);
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load follow state.");
+  }
+  return new Set(
+    ((data ?? []) as { following_profile_id: string }[]).map((r) => r.following_profile_id),
+  );
+}
+
+export async function hydrateProfiles(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+  viewerProfileId?: string | null,
+): Promise<Map<string, SocialProfilePublic>> {
+  const uniqueIds = [...new Set(profileIds.filter(Boolean))];
+  const map = new Map<string, SocialProfilePublic>();
+  if (uniqueIds.length === 0) return map;
+
+  const idBatches = chunk(uniqueIds, IN_CHUNK_SIZE);
+  const [profileBatchResults, badgeBatchResults, followerBatchResults, followingBatchResults] =
+    await Promise.all([
+      Promise.all(
+        idBatches.map((batch) =>
+          admin
+            .schema("social")
+            .from("profiles")
+            .select("public_profile_id, handle, display_name, bio, avatar_path, tribe, city, is_adult, is_active")
+            .in("public_profile_id", batch),
+        ),
+      ),
+      Promise.all(
+        idBatches.map((batch) =>
+          admin
+            .schema("social")
+            .from("profile_badges")
+            .select("public_profile_id, metric, label, display_value, window_label, as_of")
+            .in("public_profile_id", batch),
+        ),
+      ),
+      Promise.all(
+        idBatches.map((batch) =>
+          admin
+            .schema("social")
+            .from("follows")
+            .select("follower_profile_id, following_profile_id")
+            .in("following_profile_id", batch),
+        ),
+      ),
+      Promise.all(
+        idBatches.map((batch) =>
+          admin
+            .schema("social")
+            .from("follows")
+            .select("follower_profile_id")
+            .in("follower_profile_id", batch),
+        ),
+      ),
+    ]);
+
+  for (const res of profileBatchResults) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load social profiles.");
+    }
+  }
+
+  const profileRows = profileBatchResults.flatMap((res) => (res.data ?? []) as ProfileRow[]);
+  const badgeRows = badgeBatchResults.flatMap((res) => (res.data ?? []) as BadgeRow[]);
+  const followerRows = followerBatchResults.flatMap(
+    (res) => (res.data ?? []) as { follower_profile_id: string; following_profile_id: string }[],
+  );
+  const followingRows = followingBatchResults.flatMap(
+    (res) => (res.data ?? []) as { follower_profile_id: string }[],
+  );
+
+  const badgesByProfile = new Map<string, FlexChip[]>();
+  for (const row of badgeRows) {
+    const list = badgesByProfile.get(row.public_profile_id) ?? [];
+    list.push({
+      metric: row.metric,
+      label: row.label,
+      displayValue: row.display_value,
+      windowLabel: row.window_label,
+      asOf: row.as_of,
+    });
+    badgesByProfile.set(row.public_profile_id, list);
+  }
+
+  const followerCounts = new Map<string, number>();
+  const viewerFollowsSet = new Set<string>();
+  for (const row of followerRows) {
+    followerCounts.set(row.following_profile_id, (followerCounts.get(row.following_profile_id) ?? 0) + 1);
+    if (viewerProfileId && row.follower_profile_id === viewerProfileId) {
+      viewerFollowsSet.add(row.following_profile_id);
+    }
+  }
+
+  const followingCounts = new Map<string, number>();
+  for (const row of followingRows) {
+    followingCounts.set(row.follower_profile_id, (followingCounts.get(row.follower_profile_id) ?? 0) + 1);
+  }
+
+  for (const row of profileRows) {
+    if (!row.is_active || !row.is_adult) continue;
+    map.set(row.public_profile_id, {
+      publicProfileId: row.public_profile_id,
+      handle: row.handle,
+      displayName: row.display_name,
+      bio: row.bio ?? "",
+      tribe: row.tribe,
+      city: row.city ?? null,
+      followerCount: followerCounts.get(row.public_profile_id) ?? 0,
+      followingCount: followingCounts.get(row.public_profile_id) ?? 0,
+      ...(viewerProfileId ? { isFollowing: viewerFollowsSet.has(row.public_profile_id) } : {}),
+      badges: badgesByProfile.get(row.public_profile_id) ?? [],
+    });
+  }
+
+  return map;
+}
+
+async function hydratePosts(
+  admin: SupabaseClient,
+  rows: readonly SocialPostDbRow[],
+  viewerProfileId: string,
+  options: { signMedia: boolean },
+): Promise<SocialPostView[]> {
+  if (rows.length === 0) return [];
+  const authorIds = rows.map((r) => r.author_profile_id);
+  const postIds = rows.map((r) => r.id);
+  const postBatches = chunk(postIds, IN_CHUNK_SIZE);
+
+  const [profiles, reactionBatches, commentBatches] = await Promise.all([
+    hydrateProfiles(admin, authorIds, viewerProfileId),
+    Promise.all(
+      postBatches.map((batch) =>
+        admin
+          .schema("social")
+          .from("post_reactions")
+          .select("post_id, viewer_profile_id, kind")
+          .in("post_id", batch),
+      ),
+    ),
+    Promise.all(
+      postBatches.map((batch) =>
+        admin
+          .schema("social")
+          .from("comments")
+          .select("post_id")
+          .in("post_id", batch)
+          .eq("status", "published"),
+      ),
+    ),
+  ]);
+
+  const likeCounts = new Map<string, number>();
+  const saveCounts = new Map<string, number>();
+  const viewerLiked = new Set<string>();
+  const viewerSaved = new Set<string>();
+
+  for (const res of reactionBatches) {
+    for (const row of (res.data ?? []) as { post_id: string; viewer_profile_id: string; kind: string }[]) {
+      if (row.kind === "like") {
+        likeCounts.set(row.post_id, (likeCounts.get(row.post_id) ?? 0) + 1);
+        if (row.viewer_profile_id === viewerProfileId) viewerLiked.add(row.post_id);
+      } else if (row.kind === "save_recipe") {
+        saveCounts.set(row.post_id, (saveCounts.get(row.post_id) ?? 0) + 1);
+        if (row.viewer_profile_id === viewerProfileId) viewerSaved.add(row.post_id);
+      }
+    }
+  }
+
+  const commentCounts = new Map<string, number>();
+  for (const res of commentBatches) {
+    for (const row of (res.data ?? []) as { post_id: string }[]) {
+      commentCounts.set(row.post_id, (commentCounts.get(row.post_id) ?? 0) + 1);
+    }
+  }
+
+  const views: SocialPostView[] = [];
+  for (const row of rows) {
+    const author = profiles.get(row.author_profile_id);
+    if (!author) continue;
+    const isPublished = row.status === "published";
+    const [mediaUrl, posterUrl] = options.signMedia && isPublished
+      ? await Promise.all([
+          signSocialMediaUrl(admin, row.media_path, true),
+          signSocialMediaUrl(admin, row.poster_path, true),
+        ])
+      : [null, null];
+
+    views.push({
+      id: row.id,
+      author,
+      kind: row.kind,
+      caption: row.caption,
+      mediaUrl,
+      posterUrl,
+      mimeType: row.mime_type,
+      durationSec: row.duration_sec,
+      tribe: row.tribe,
+      city: row.city,
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      recipePayload: row.recipe_payload ?? null,
+      mealCostCents: row.meal_cost_cents,
+      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+      likeCount: likeCounts.get(row.id) ?? 0,
+      commentCount: commentCounts.get(row.id) ?? 0,
+      saveCount: saveCounts.get(row.id) ?? 0,
+      viewerLiked: viewerLiked.has(row.id),
+      viewerSaved: viewerSaved.has(row.id),
+      createdAt: row.created_at,
+    });
+  }
+  return views;
+}
+
+async function attachSignedUrls(
+  admin: SupabaseClient,
+  posts: SocialPostView[],
+  rowById: Map<string, SocialPostDbRow>,
+): Promise<SocialPostView[]> {
+  return Promise.all(
+    posts.map(async (post) => {
+      const row = rowById.get(post.id);
+      if (!row || row.status !== "published") return post;
+      const [mediaUrl, posterUrl] = await Promise.all([
+        signSocialMediaUrl(admin, row.media_path, true),
+        signSocialMediaUrl(admin, row.poster_path, true),
+      ]);
+      return { ...post, mediaUrl, posterUrl };
+    }),
+  );
+}
+
+export type FeedQuery = {
+  filter?: "for_you" | "following" | "sweet" | "salty";
+  city?: string;
+  circle?: string;
+  tag?: string;
+  cursor?: string;
+  limit?: number;
+};
+
+async function fetchPublishedFeedCandidateRows(
+  admin: SupabaseClient,
+  target: number,
+): Promise<SocialPostDbRow[]> {
+  const out: SocialPostDbRow[] = [];
+  const pageSize = Math.min(1000, target);
+  for (let offset = 0; offset < target; offset += pageSize) {
+    const to = Math.min(target - 1, offset + pageSize - 1);
+    const { data, error } = await admin
+      .schema("social")
+      .from("posts")
+      .select(
+        "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
+      )
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .range(offset, to);
+    if (error) {
+      throw new HttpError(503, "social_unavailable", "Could not load social feed.");
+    }
+    const rows = (data ?? []) as SocialPostDbRow[];
+    out.push(...rows);
+    if (rows.length < to - offset + 1) break;
+  }
+  return out;
+}
+
+export async function listFeedPosts(
+  admin: SupabaseClient,
+  ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic },
+  query: FeedQuery,
+): Promise<{ items: SocialPostView[]; nextCursor: string | null; totalEligible: number }> {
+  const viewerId = ctx.publicProfileId;
+  const limit = Math.max(1, Math.min(50, query.limit ?? 20));
+
+  const decodedCursor = query.cursor ? decodeCursor(query.cursor) : null;
+  if (query.cursor && !decodedCursor) {
+    throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
+  }
+  const asOfMs = decodedCursor ? Date.parse(decodedCursor.asOf) : null;
+  const candidateTarget = Math.min(2000, Math.max(400, (decodedCursor?.offset ?? 0) + limit * 6));
+
+  const [blockedIds, followedIds, viewerCirclesRes, hiddenRes, viewerLikesRes, rawPostRows] =
+    await Promise.all([
+      getMutualBlockedIds(admin, viewerId),
+      getViewerFollowedIds(admin, viewerId),
+      admin
+        .schema("social")
+        .from("circle_members")
+        .select("circle_id")
+        .eq("public_profile_id", viewerId),
+      admin
+        .schema("social")
+        .from("post_reactions")
+        .select("post_id, kind")
+        .eq("viewer_profile_id", viewerId)
+        .in("kind", ["not_interested", "report"]),
+      admin
+        .schema("social")
+        .from("post_reactions")
+        .select("post_id")
+        .eq("viewer_profile_id", viewerId)
+        .in("kind", ["like", "save_recipe"]),
+      fetchPublishedFeedCandidateRows(admin, candidateTarget),
+    ]);
+
+  let candidateRows = rawPostRows.filter((row) => {
+    if (blockedIds.has(row.author_profile_id)) return false;
+    if (asOfMs !== null && Number.isFinite(asOfMs)) {
+      const createdMs = Date.parse(row.created_at);
+      if (Number.isFinite(createdMs) && createdMs > asOfMs) return false;
+    }
+    return true;
+  });
+
+  // Resolve joined circle cities + optional ?circle= filter
+  const { data: allCirclesData } = await admin
+    .schema("social")
+    .from("circles")
+    .select("id, slug, name, tribe, city, description");
+  const allCircles = (allCirclesData ?? []) as CircleRow[];
+  const circleById = new Map(allCircles.map((c) => [c.id, c]));
+
+  const joinedCircleCities: string[] = [];
+  for (const row of (viewerCirclesRes.data ?? []) as { circle_id: string }[]) {
+    const c = circleById.get(row.circle_id);
+    if (c?.city) joinedCircleCities.push(c.city);
+  }
+
+  let effectiveCityFilter = query.city;
+  if (query.circle) {
+    const needle = query.circle.trim().toLowerCase();
+    const matchedCircle = allCircles.find(
+      (c) => c.id.toLowerCase() === needle || c.slug.toLowerCase() === needle,
+    );
+    if (!matchedCircle) {
+      return { items: [], nextCursor: null, totalEligible: 0 };
+    }
+    const { data: memberRows } = await admin
+      .schema("social")
+      .from("circle_members")
+      .select("public_profile_id")
+      .eq("circle_id", matchedCircle.id);
+    const memberIds = new Set(
+      ((memberRows ?? []) as { public_profile_id: string }[]).map((m) => m.public_profile_id),
+    );
+    if (matchedCircle.city && !effectiveCityFilter) {
+      effectiveCityFilter = matchedCircle.city;
+    }
+    candidateRows = candidateRows.filter((row) => {
+      if (memberIds.has(row.author_profile_id)) return true;
+      if (matchedCircle.tribe && row.tribe === matchedCircle.tribe) return true;
+      if (matchedCircle.slug === "under-8-meals") {
+        return typeof row.meal_cost_cents === "number" && row.meal_cost_cents <= 800;
+      }
+      if (matchedCircle.slug === "fitness-routines") {
+        return row.kind === "routine" || (row.tags ?? []).some((t) => /fitness|workout|routine/.test(t));
+      }
+      if (matchedCircle.slug === "high-protein-recipes") {
+        const protein = row.recipe_payload?.proteinG ?? 0;
+        return row.kind === "recipe" && (protein >= 25 || (row.tags ?? []).some((t) => /protein/.test(t)));
+      }
+      return Boolean(matchedCircle.city);
+    });
+  }
+
+  const hiddenPostIds = new Set(
+    ((hiddenRes.data ?? []) as { post_id: string }[]).map((r) => r.post_id),
+  );
+  const likedIds = new Set(
+    ((viewerLikesRes.data ?? []) as { post_id: string }[]).map((r) => r.post_id),
+  );
+
+  const rowById = new Map(candidateRows.map((r) => [r.id, r]));
+  const hydrated = await hydratePosts(admin, candidateRows, viewerId, { signMedia: false });
+
+  const preferredTags = new Set<string>();
+  for (const post of hydrated) {
+    if (likedIds.has(post.id)) {
+      for (const tag of post.tags) preferredTags.add(tag);
+    }
+  }
+
+  const candidatePostIds = hydrated.map((p) => p.id);
+  const eventCounts = new Map<
+    string,
+    { impression: number; complete: number; quickSkip: number; follow: number; share: number; notInterested: number }
+  >();
+  if (candidatePostIds.length > 0) {
+    const eventBatches = await Promise.all(
+      chunk(candidatePostIds, IN_CHUNK_SIZE).map((batch) =>
+        admin
+          .schema("social")
+          .from("feed_events")
+          .select("post_id, event_type, viewer_profile_id, created_at")
+          .in("post_id", batch),
+      ),
+    );
+    for (const res of eventBatches) {
+      for (const ev of (res.data ?? []) as {
+        post_id: string;
+        event_type: string;
+        viewer_profile_id?: string;
+        created_at?: string;
+      }[]) {
+        if (asOfMs !== null && Number.isFinite(asOfMs) && ev.created_at) {
+          const evMs = Date.parse(ev.created_at);
+          if (Number.isFinite(evMs)) {
+            if (evMs > asOfMs) continue;
+            // Exclude the viewer's own page-1 impressions recorded at/after the snapshot timestamp so scores don't drift across pages.
+            if (ev.event_type === "impression" && ev.viewer_profile_id === viewerId && evMs >= asOfMs) {
+              continue;
+            }
+          }
+        }
+        const bucket = eventCounts.get(ev.post_id) ?? {
+          impression: 0,
+          complete: 0,
+          quickSkip: 0,
+          follow: 0,
+          share: 0,
+          notInterested: 0,
+        };
+        if (ev.event_type === "impression") bucket.impression += 1;
+        else if (ev.event_type === "complete") bucket.complete += 1;
+        else if (ev.event_type === "quick_skip") bucket.quickSkip += 1;
+        else if (ev.event_type === "follow") bucket.follow += 1;
+        else if (ev.event_type === "dm_share") bucket.share += 1;
+        else if (ev.event_type === "not_interested") bucket.notInterested += 1;
+        eventCounts.set(ev.post_id, bucket);
+      }
+    }
+  }
+
+  const candidates: CandidatePost[] = hydrated.map((post) => {
+    const row = rowById.get(post.id)!;
+    const ev = eventCounts.get(post.id);
+    return {
+      post,
+      status: row.status,
+      authorIsAdult: true,
+      completeCount: ev?.complete ?? 0,
+      impressionCount: ev?.impression ?? 0,
+      likeCount: post.likeCount,
+      saveCount: post.saveCount,
+      commentCount: post.commentCount,
+      followFromPostCount: ev?.follow ?? 0,
+      shareCount: ev?.share ?? 0,
+      quickSkipCount: ev?.quickSkip ?? 0,
+      notInterestedCount: ev?.notInterested ?? 0,
+      authorQualityPrior: Math.max(0, Math.min(1, post.spectrumScore / 100)),
+      coEngagementScore: 0,
+    };
+  });
+
+  const viewer: RankViewerContext = {
+    publicProfileId: viewerId,
+    tribe: ctx.profile.tribe,
+    city: ctx.profile.city,
+    joinedCircleCities,
+    followedIds,
+    blockedIds,
+    hiddenPostIds,
+    seenPostIds: new Set<string>(),
+    preferredTags,
+  };
+
+  const ranked = rankSocialFeed({
+    viewer,
+    candidates,
+    nowMs: asOfMs ?? Date.now(),
+    tribeFilter: query.filter,
+    cityFilter: effectiveCityFilter,
+    tagFilter: query.tag,
+    cursor: query.cursor,
+    limit,
+  });
+
+  const items = await attachSignedUrls(admin, ranked.items, rowById);
+
+  if (items.length > 0) {
+    try {
+      await admin
+        .schema("social")
+        .from("feed_events")
+        .insert(
+          items.map((item) => ({
+            viewer_profile_id: viewerId,
+            post_id: item.id,
+            event_type: "impression",
+          })),
+        );
+    } catch {
+      // Impressions must never fail a feed read.
+    }
+  }
+
+  return {
+    items,
+    nextCursor: ranked.nextCursor,
+    totalEligible: ranked.totalEligible,
+  };
+}
+
+export async function listPosts(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  filters: { authorHandle?: string; kind?: PostKind; tribe?: Tribe; limit?: number },
+): Promise<SocialPostView[]> {
+  const limit = Math.max(1, Math.min(50, filters.limit ?? 20));
+  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+
+  let authorIdFilter: string | null = null;
+  if (filters.authorHandle) {
+    const cleanHandle = filters.authorHandle.trim().toLowerCase();
+    const { data: authorRow } = await admin
+      .schema("social")
+      .from("profiles")
+      .select("public_profile_id, is_adult, is_active")
+      .eq("handle", cleanHandle)
+      .maybeSingle();
+    const row = authorRow as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+    if (!row || !row.is_adult || !row.is_active || blockedIds.has(row.public_profile_id)) {
+      return [];
+    }
+    authorIdFilter = row.public_profile_id;
+  }
+
+  let q = admin
+    .schema("social")
+    .from("posts")
+    .select(
+      "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
+    )
+    .eq("status", "published")
+    .order("created_at", { ascending: false })
+    .limit(limit * 2);
+
+  if (authorIdFilter) q = q.eq("author_profile_id", authorIdFilter);
+  if (filters.kind) q = q.eq("kind", filters.kind);
+  if (filters.tribe) q = q.eq("tribe", filters.tribe);
+
+  const { data, error } = await q;
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load posts.");
+  }
+
+  const rows = ((data ?? []) as SocialPostDbRow[])
+    .filter((r) => !blockedIds.has(r.author_profile_id))
+    .slice(0, limit);
+
+  return hydratePosts(admin, rows, viewerProfileId, { signMedia: true });
+}
+
+export async function loadProfileByHandle(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  rawHandle: string,
+): Promise<{ profile: SocialProfilePublic; posts: SocialPostView[] } | null> {
+  const cleanHandle = rawHandle.trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,24}$/.test(cleanHandle)) {
+    return null;
+  }
+  const { data, error } = await admin
+    .schema("social")
+    .from("profiles")
+    .select("public_profile_id, is_adult, is_active")
+    .eq("handle", cleanHandle)
+    .maybeSingle();
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load profile.");
+  }
+  const row = (data ?? null) as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+  if (!row || !row.is_adult || !row.is_active) {
+    return null;
+  }
+
+  const blocked = await getMutualBlockedIds(admin, viewerProfileId);
+  if (blocked.has(row.public_profile_id)) {
+    return null;
+  }
+
+  const [profilesMap, posts] = await Promise.all([
+    hydrateProfiles(admin, [row.public_profile_id], viewerProfileId),
+    listPosts(admin, viewerProfileId, { authorHandle: cleanHandle, limit: 24 }),
+  ]);
+  const profile = profilesMap.get(row.public_profile_id);
+  if (!profile) return null;
+  return { profile, posts };
+}
+
+export type CreatePostInput = {
+  kind: PostKind;
+  caption: string;
+  mediaPath?: string | null;
+  posterPath?: string | null;
+  mimeType?: string | null;
+  durationSec?: number | null;
+  previewFramesBase64?: string[];
+  tribe: Tribe;
+  city?: string | null;
+  tags?: string[];
+  recipePayload?: RecipePayload | null;
+  mealCostCents?: number | null;
+};
+
+export async function createPublishedPost(
+  admin: SupabaseClient,
+  ctx: AdultSocialContext & { publicProfileId: string },
+  input: CreatePostInput,
+): Promise<SocialPostView> {
+  const authorId = ctx.publicProfileId;
+  const mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
+  const posterPath = input.posterPath ? assertOwnedMediaPath(authorId, input.posterPath, "posterPath") : null;
+
+  if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
+    throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
+  }
+
+  const mediaPathsToClean = [mediaPath, posterPath];
+  const postId = randomUUID();
+
+  const cleanupAndRethrow = async (err: unknown): Promise<never> => {
+    await removeQuarantinedMedia(admin, mediaPathsToClean);
+    throw err;
+  };
+
+  let insertedRow: SocialPostDbRow;
+  try {
+    if (mediaPath) await verifyMediaExistsInBucket(admin, mediaPath);
+    if (posterPath) await verifyMediaExistsInBucket(admin, posterPath);
+
+    const parsedFrames = (input.previewFramesBase64 ?? [])
+      .map((raw) => parseBase64Frame(raw, input.kind === "video" ? "image/jpeg" : input.mimeType))
+      .filter((f): f is ModerateMediaImage => f !== null);
+
+    if (mediaPath && parsedFrames.length === 0 && input.mimeType?.startsWith("image/")) {
+      const downloaded = await downloadImageAsModerationFrame(admin, mediaPath, input.mimeType);
+      if (downloaded) parsedFrames.push(downloaded);
+    }
+
+    if ((mediaPath || input.kind === "photo" || input.kind === "video") && parsedFrames.length === 0) {
+      await recordModerationAudit(admin, {
+        subjectType: "media",
+        subjectId: postId,
+        spectrumScore: null,
+        passed: false,
+        domainOk: true,
+        visualOk: false,
+        reasonCodes: ["media_frames_required"],
+      });
+      throw new HttpError(
+        400,
+        "media_frames_required",
+        "Media posts require at least one image frame for safety review.",
+      );
+    }
+
+    const recipeSegments = input.recipePayload
+      ? [
+          input.recipePayload.title,
+          ...(input.recipePayload.ingredients ?? []).map((i) => i.name),
+          ...(input.recipePayload.steps ?? []),
+        ]
+      : [];
+    const textToModerate = [input.caption, ...recipeSegments]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("\n");
+
+    const textMod = await moderateAndAuditText(admin, {
+      subjectType: "post",
+      subjectId: postId,
+      text: textToModerate,
+      kind: "post",
+      userId: ctx.userId,
+    });
+
+    let mediaScore = textMod.spectrumScore;
+    if (parsedFrames.length > 0) {
+      let mediaMod: ModerationResult;
+      try {
+        mediaMod = await moderateSocialMedia({
+          images: parsedFrames,
+          caption: input.caption,
+          isAdultUser: true,
+          userId: ctx.userId,
+        });
+      } catch (err) {
+        if (err instanceof ModerationUnavailableError) {
+          await safeUnavailableAudit(admin, "media", postId);
+        }
+        throw err;
+      }
+
+      await recordModerationAudit(admin, {
+        subjectType: "media",
+        subjectId: postId,
+        spectrumScore: mediaMod.spectrumScore,
+        passed: mediaMod.passed,
+        domainOk: mediaMod.domainOk,
+        visualOk: mediaMod.visualOk,
+        reasonCodes: mediaMod.reasonCodes,
+      });
+
+      if (!mediaMod.passed || mediaMod.spectrumScore < JADAS_SPECTRUM_PASS_THRESHOLD) {
+        throw new JadasQualityGateError(mediaMod.spectrumScore, mediaMod.reasonCodes);
+      }
+      mediaScore = mediaMod.spectrumScore;
+    }
+
+    const finalScore = Math.min(textMod.spectrumScore, mediaScore);
+    const cleanTags = normalizeSocialTags(input.tags);
+    const cleanCity = input.city ? input.city.trim().slice(0, 60) || null : null;
+
+    const { data, error } = await admin
+      .schema("social")
+      .from("posts")
+      .insert({
+        id: postId,
+        author_profile_id: authorId,
+        kind: input.kind,
+        caption: input.caption.trim(),
+        media_path: mediaPath,
+        poster_path: posterPath,
+        mime_type: input.mimeType ?? null,
+        duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null,
+        tribe: input.tribe,
+        city: cleanCity,
+        tags: cleanTags,
+        recipe_payload: input.recipePayload ?? null,
+        meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
+        status: "published",
+        spectrum_score: finalScore,
+      })
+      .select(
+        "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
+      )
+      .single();
+
+    if (error || !data) {
+      throw new HttpError(503, "social_unavailable", "Could not publish post.");
+    }
+    insertedRow = data as SocialPostDbRow;
+  } catch (err) {
+    return cleanupAndRethrow(err);
+  }
+
+  // Post-insert hydration runs outside quarantine cleanup so transient read errors never delete published media.
+  const hydrated = await hydratePosts(admin, [insertedRow], authorId, { signMedia: true });
+  if (!hydrated[0]) {
+    throw new HttpError(503, "social_unavailable", "Could not load published post.");
+  }
+  return hydrated[0];
+}
+
+async function readPublishedPostRow(
+  admin: SupabaseClient,
+  postId: string,
+  viewerProfileId: string,
+): Promise<SocialPostDbRow> {
+  const { data, error } = await admin
+    .schema("social")
+    .from("posts")
+    .select(
+      "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
+    )
+    .eq("id", postId)
+    .maybeSingle();
+
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load post.");
+  }
+  const row = (data ?? null) as SocialPostDbRow | null;
+  if (!row || row.status !== "published") {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
+  const blocked = await getMutualBlockedIds(admin, viewerProfileId);
+  if (blocked.has(row.author_profile_id)) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
+  const { data: authorRow } = await admin
+    .schema("social")
+    .from("profiles")
+    .select("is_adult, is_active")
+    .eq("public_profile_id", row.author_profile_id)
+    .maybeSingle();
+  const author = authorRow as { is_adult?: boolean; is_active?: boolean } | null;
+  if (!author || author.is_adult !== true || author.is_active !== true) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
+  return row;
+}
+
+const SOCIAL_RECIPE_CLONE_NAMESPACE = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
+const MAX_RECIPE_INGREDIENT_GRAMS = 5000;
+
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
+}
+
+function matchAdmittedFact(
+  ingredientName: string,
+  facts: readonly AdmittedFact[],
+): { match: AdmittedFact | null; ambiguous: boolean } {
+  const norm = ingredientName.trim().toLowerCase();
+  const matches = facts.filter((f) => f.name !== null && f.name.trim().toLowerCase() === norm);
+  if (matches.length === 0) return { match: null, ambiguous: false };
+  const distinctRefIds = new Set(matches.map((m) => m.refId));
+  if (distinctRefIds.size > 1) return { match: null, ambiguous: true };
+  return { match: matches[0], ambiguous: false };
+}
+
+function matchAdmittedUniverseItem(
+  ingredientName: string,
+  admittedUniverseSet: ReadonlySet<string>,
+  avoidSet: ReadonlySet<string>,
+): { match: DbFood | null; ambiguous: boolean } {
+  const norm = ingredientName.trim().toLowerCase();
+  const matches: DbFood[] = [];
+  for (const id of admittedUniverseSet) {
+    const row = dbFood(id);
+    if (!row) continue;
+    if (inAvoidFamily([row.name, row.sr], avoidSet)) continue;
+    const itemName = row.name.trim().toLowerCase();
+    const srName = row.sr.trim().toLowerCase();
+    if (itemName === norm || srName === norm) {
+      matches.push(row);
+    }
+  }
+  if (matches.length === 0) return { match: null, ambiguous: false };
+  if (matches.length > 1) return { match: null, ambiguous: true };
+  return { match: matches[0], ambiguous: false };
+}
+
+function validPer100gMacros(
+  nutrition: { protein: number; carbs: number; fat: number; kcal?: number | null } | null | undefined,
+): { protein: number; carbs: number; fat: number; kcal: number } | null {
+  if (!nutrition) return null;
+  const { protein, carbs, fat, kcal } = nutrition;
+  if (
+    !Number.isFinite(protein) || protein < 0
+    || !Number.isFinite(carbs) || carbs < 0
+    || !Number.isFinite(fat) || fat < 0
+  ) {
+    return null;
+  }
+  const effectiveKcal = typeof kcal === "number" && Number.isFinite(kcal) && kcal >= 0
+    ? kcal
+    : macroKcal({ protein, carbs, fat });
+  return { protein, carbs, fat, kcal: effectiveKcal };
+}
+
+export async function cloneRecipeToUserDraft(
+  admin: SupabaseClient,
+  userId: string,
+  post: SocialPostDbRow,
+  client: SupabaseClient = admin,
+): Promise<{ recipeId: string; revisionId: string; name: string; ingredientCount: number }> {
+  const payload = post.recipe_payload;
+  const title = payload?.title?.trim() ?? "";
+  if (!payload || !title) {
+    throw new HttpError(400, "no_recipe_payload", "This post does not contain a recipe to save.");
+  }
+
+  if (!Array.isArray(payload.ingredients) || payload.ingredients.length === 0) {
+    throw new HttpError(
+      422,
+      "recipe_unverified",
+      "Recipe must list verified ingredients before cloning into your foods.",
+    );
+  }
+  for (const ing of payload.ingredients) {
+    if (typeof ing?.name !== "string" || ing.name.trim().length === 0) {
+      throw new HttpError(
+        422,
+        "recipe_unverified",
+        "Every recipe ingredient must specify a verified food name.",
+      );
+    }
+    if (
+      typeof ing.grams !== "number"
+      || !Number.isFinite(ing.grams)
+      || ing.grams <= 0
+      || ing.grams > MAX_RECIPE_INGREDIENT_GRAMS
+    ) {
+      throw new HttpError(
+        422,
+        "recipe_unverified",
+        `Ingredient "${ing.name.trim()}" must specify an explicit gram amount (0–${MAX_RECIPE_INGREDIENT_GRAMS} g).`,
+      );
+    }
+  }
+  const ingredients = payload.ingredients;
+
+  let review: Awaited<ReturnType<typeof getRuleReviewStatus>>;
+  try {
+    review = await getRuleReviewStatus(client, userId);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(503, "admission_unavailable", "Could not verify your rule review status.");
+  }
+  if (review.required) {
+    throw new HttpError(409, "rule_review_required", "Confirm your dietary rule review first.");
+  }
+
+  let candidates: Awaited<ReturnType<typeof candidateFoods>>;
+  let policy: Awaited<ReturnType<typeof readPolicyProfile>>;
+  let avoidNames: string[];
+  try {
+    const [cand, pol, avoidList, membershipAvoids] = await Promise.all([
+      candidateFoods(client, userId),
+      readPolicyProfile(client, userId, new Date()),
+      readAvoidList(client, userId),
+      fetchAllRows<{ name_norm: string }>((from, to) =>
+        client
+          .from("food_membership_revisions")
+          .select("name_norm")
+          .eq("user_id", userId)
+          .eq("status", "avoid")
+          .order("name_norm")
+          .range(from, to),
+      ),
+    ]);
+    candidates = cand;
+    policy = pol;
+    avoidNames = [...avoidList.names, ...membershipAvoids.map((m) => m.name_norm)];
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(503, "admission_unavailable", "Your food rules could not be checked right now.");
+  }
+
+  const families = avoidFamilies(avoidNames);
+  const flags = normalizePreferenceFlags(candidates.flags ?? []);
+  const admittedFacts = candidates.admittedFacts ?? [];
+  const admittedUniverseSet = new Set(candidates.admittedUniverseIds);
+
+  const resolvedItems: {
+    seq: number;
+    grams: number;
+    foodRefId: string;
+    catalogRevisionId: number | null;
+  }[] = [];
+
+  const universeLookupNames: { seq: number; grams: number; universeId: string; name: string }[] = [];
+
+  let totalProtein = 0;
+  let totalCarbs = 0;
+  let totalFat = 0;
+  let totalKcal = 0;
+
+  for (let idx = 0; idx < ingredients.length; idx += 1) {
+    const ing = ingredients[idx];
+    const name = ing.name.trim();
+    const grams = Math.round((ing.grams as number) * 100) / 100;
+
+    if (inAvoidFamily([name, baseFoodName(name)], families)) {
+      throw new HttpError(
+        422,
+        "recipe_policy_blocked",
+        `Ingredient "${name}" belongs to a food on your Avoid list and cannot be cloned.`,
+      );
+    }
+
+    const nameVerdict = evaluatePolicy(policy.profile, {
+      foodRefId: null,
+      allergenTags: null,
+      category: null,
+      onEatsList: false,
+      onAvoidList: false,
+      foodName: name,
+      preferenceFlags: flags,
+      profileRules: policy.profile.profileRules,
+    });
+    if (nameVerdict.verdict === "blocked") {
+      throw new HttpError(
+        422,
+        "recipe_policy_blocked",
+        `Ingredient "${name}" conflicts with your dietary rules and cannot be cloned.`,
+      );
+    }
+
+    const factMatch = matchAdmittedFact(name, admittedFacts);
+    if (factMatch.ambiguous) {
+      throw new HttpError(
+        422,
+        "recipe_unverified",
+        `Ingredient "${name}" matches multiple admitted foods ambiguously and cannot be cloned.`,
+      );
+    }
+    if (factMatch.match) {
+      const fact = factMatch.match;
+      if (fact.name && inAvoidFamily([fact.name], families)) {
+        throw new HttpError(
+          422,
+          "recipe_policy_blocked",
+          `Ingredient "${name}" belongs to a food on your Avoid list and cannot be cloned.`,
+        );
+      }
+      const per100 = validPer100gMacros(
+        fact.nutrition as { protein: number; carbs: number; fat: number; kcal?: number | null } | null,
+      );
+      if (!per100) {
+        throw new HttpError(
+          422,
+          "recipe_unverified",
+          `Ingredient "${name}" lacks verified nutrition data and cannot be cloned.`,
+        );
+      }
+      const scale = grams / 100;
+      totalProtein += per100.protein * scale;
+      totalCarbs += per100.carbs * scale;
+      totalFat += per100.fat * scale;
+      totalKcal += per100.kcal * scale;
+      resolvedItems.push({
+        seq: idx,
+        grams,
+        foodRefId: fact.refId,
+        catalogRevisionId: fact.catalogRevisionId,
+      });
+      continue;
+    }
+
+    const uniMatch = matchAdmittedUniverseItem(name, admittedUniverseSet, families);
+    if (uniMatch.ambiguous) {
+      throw new HttpError(
+        422,
+        "recipe_unverified",
+        `Ingredient "${name}" matches multiple admitted foods ambiguously and cannot be cloned.`,
+      );
+    }
+    if (uniMatch.match) {
+      const per100 = validPer100gMacros(uniMatch.match.per100g);
+      if (!per100) {
+        throw new HttpError(
+          422,
+          "recipe_unverified",
+          `Ingredient "${name}" lacks verified nutrition data and cannot be cloned.`,
+        );
+      }
+      const scale = grams / 100;
+      totalProtein += per100.protein * scale;
+      totalCarbs += per100.carbs * scale;
+      totalFat += per100.fat * scale;
+      totalKcal += per100.kcal * scale;
+      universeLookupNames.push({
+        seq: idx,
+        grams,
+        universeId: `universe:${uniMatch.match.id}`,
+        name,
+      });
+      continue;
+    }
+
+    throw new HttpError(
+      422,
+      "recipe_unverified",
+      `Ingredient "${name}" is not verified under your current food rules and cannot be cloned.`,
+    );
+  }
+
+  if (universeLookupNames.length > 0) {
+    const refs = await universeFoodRefs(
+      admin,
+      userId,
+      universeLookupNames.map((u) => u.universeId),
+    );
+    for (const item of universeLookupNames) {
+      const ref = refs[item.universeId];
+      if (!ref) {
+        throw new HttpError(
+          422,
+          "recipe_unverified",
+          `Ingredient "${item.name}" has no verified catalog reference in your account.`,
+        );
+      }
+      resolvedItems.push({
+        seq: item.seq,
+        grams: item.grams,
+        foodRefId: ref.foodRefId,
+        catalogRevisionId: ref.catalogFoodRevisionId,
+      });
+    }
+  }
+
+  resolvedItems.sort((a, b) => a.seq - b.seq);
+  const totalGrams = Math.round(resolvedItems.reduce((sum, item) => sum + item.grams, 0) * 100) / 100;
+  const nutrients = {
+    protein: round4(totalProtein),
+    carbohydrate: round4(totalCarbs),
+    fat_total: round4(totalFat),
+    energy_kcal: round4(totalKcal),
+  };
+
+  const deterministicRecipeId = await uuidV5(
+    SOCIAL_RECIPE_CLONE_NAMESPACE,
+    `${userId}:${post.id}`,
+  );
+
+  const { data: existingRecipeData, error: existingErr } = await admin
+    .from("recipes")
+    .select("id, name, deleted_at")
+    .eq("id", deterministicRecipeId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (existingErr) {
+    throw new HttpError(503, "recipe_clone_failed", "Could not check existing cloned recipe.");
+  }
+
+  const existingRecipe = (existingRecipeData ?? null) as {
+    id: string;
+    name: string;
+    deleted_at: string | null;
+  } | null;
+
+  if (existingRecipe) {
+    const { data: existingRev } = await admin
+      .from("recipe_revisions")
+      .select("id")
+      .eq("recipe_id", deterministicRecipeId)
+      .order("rev", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const existingRevId = (existingRev as { id?: string } | null)?.id ?? null;
+
+    if (!existingRecipe.deleted_at && existingRevId) {
+      const { data: existingItems } = await admin
+        .from("recipe_items")
+        .select("seq")
+        .eq("recipe_revision_id", existingRevId);
+      const count = (existingItems ?? []).length;
+      if (count > 0) {
+        return {
+          recipeId: deterministicRecipeId,
+          revisionId: existingRevId,
+          name: existingRecipe.name,
+          ingredientCount: count,
+        };
+      }
+    }
+
+    if (existingRevId) {
+      await admin.from("recipe_items").delete().eq("recipe_revision_id", existingRevId);
+      await admin.from("recipe_revisions").delete().eq("recipe_id", deterministicRecipeId);
+    }
+    await admin.from("recipes").delete().eq("id", deterministicRecipeId).eq("user_id", userId);
+  }
+
+  const recipeName = title.slice(0, 120);
+  const { data: recipeRow, error: recipeErr } = await admin
+    .from("recipes")
+    .insert({
+      id: deterministicRecipeId,
+      name: recipeName,
+      user_id: userId,
+      rev: 1,
+      servings: 1,
+      yield_grams: totalGrams > 0 ? totalGrams : null,
+    })
+    .select("id")
+    .single();
+  if (recipeErr || !recipeRow) {
+    throw new HttpError(503, "recipe_clone_failed", "Could not save cloned recipe.");
+  }
+  const recipeId = String((recipeRow as { id: string }).id);
+
+  const cleanupInsertedRecipe = async () => {
+    await admin.from("recipe_revisions").delete().eq("recipe_id", recipeId);
+    await admin.from("recipes").delete().eq("id", recipeId).eq("user_id", userId);
+  };
+
+  const { data: revRow, error: revErr } = await admin
+    .from("recipe_revisions")
+    .insert({
+      recipe_id: recipeId,
+      rev: 1,
+      nutrients_per_serving: nutrients,
+    })
+    .select("id")
+    .single();
+  if (revErr || !revRow) {
+    await cleanupInsertedRecipe();
+    throw new HttpError(503, "recipe_clone_failed", "Could not save recipe revision.");
+  }
+  const revisionId = String((revRow as { id: string }).id);
+
+  const { error: itemsErr } = await admin.from("recipe_items").insert(
+    resolvedItems.map((item) => ({
+      recipe_revision_id: revisionId,
+      seq: item.seq,
+      qty: item.grams,
+      unit: "g",
+      food_ref_id: item.foodRefId,
+      grams: item.grams,
+      food_revision_id: item.catalogRevisionId,
+      state: "raw",
+    })),
+  );
+  if (itemsErr) {
+    await admin.from("recipe_items").delete().eq("recipe_revision_id", revisionId);
+    await cleanupInsertedRecipe();
+    throw new HttpError(503, "recipe_clone_failed", "Could not save cloned recipe ingredients.");
+  }
+
+  return {
+    recipeId,
+    revisionId,
+    name: recipeName,
+    ingredientCount: resolvedItems.length,
+  };
+}
+
+export type PostInteractionInput =
+  | { action: "like" | "unlike" | "save_recipe" | "follow" | "unfollow" | "not_interested" | "block" }
+  | { action: "report"; reason?: string }
+  | { action: "watch_event"; watchMs: number; completed?: boolean };
+
+export async function interactWithPost(
+  admin: SupabaseClient,
+  client: SupabaseClient,
+  ctx: AdultSocialContext & { publicProfileId: string },
+  postId: string,
+  input: PostInteractionInput,
+): Promise<Record<string, unknown>> {
+  const viewerId = ctx.publicProfileId;
+
+  if (input.action === "block") {
+    const { data: rawPost } = await admin
+      .schema("social")
+      .from("posts")
+      .select("author_profile_id")
+      .eq("id", postId)
+      .maybeSingle();
+    const targetId = (rawPost as { author_profile_id?: string } | null)?.author_profile_id;
+    if (!targetId) throw new HttpError(404, "post_not_found", "Post not found.");
+    if (targetId === viewerId) {
+      throw new HttpError(400, "cannot_block_self", "You cannot block your own profile.");
+    }
+    const { error: blockErr } = await admin
+      .schema("social")
+      .from("blocks")
+      .upsert(
+        { blocker_profile_id: viewerId, blocked_profile_id: targetId },
+        { onConflict: "blocker_profile_id,blocked_profile_id" },
+      );
+    if (blockErr) throw new HttpError(503, "social_unavailable", "Could not block account.");
+    await admin
+      .schema("social")
+      .from("follows")
+      .delete()
+      .or(
+        `and(follower_profile_id.eq.${viewerId},following_profile_id.eq.${targetId}),and(follower_profile_id.eq.${targetId},following_profile_id.eq.${viewerId})`,
+      );
+    return { ok: true, action: "block", blockedProfileId: targetId };
+  }
+
+  const post = await readPublishedPostRow(admin, postId, viewerId);
+
+  if (input.action === "like") {
+    const { error } = await admin
+      .schema("social")
+      .from("post_reactions")
+      .upsert(
+        { post_id: postId, viewer_profile_id: viewerId, kind: "like" },
+        { onConflict: "post_id,viewer_profile_id,kind" },
+      );
+    if (error) throw new HttpError(503, "social_unavailable", "Could not like post.");
+    await recordFeedEventNonFatal(admin, viewerId, postId, "like");
+    return { ok: true, action: "like", liked: true };
+  }
+
+  if (input.action === "unlike") {
+    const { error } = await admin
+      .schema("social")
+      .from("post_reactions")
+      .delete()
+      .eq("post_id", postId)
+      .eq("viewer_profile_id", viewerId)
+      .eq("kind", "like");
+    if (error) throw new HttpError(503, "social_unavailable", "Could not remove like.");
+    return { ok: true, action: "unlike", liked: false };
+  }
+
+  if (input.action === "save_recipe") {
+    const cloned = await cloneRecipeToUserDraft(admin, ctx.userId, post, client);
+    const { error } = await admin
+      .schema("social")
+      .from("post_reactions")
+      .upsert(
+        { post_id: postId, viewer_profile_id: viewerId, kind: "save_recipe" },
+        { onConflict: "post_id,viewer_profile_id,kind" },
+      );
+    if (error) throw new HttpError(503, "social_unavailable", "Could not save recipe reaction.");
+    await recordFeedEventNonFatal(admin, viewerId, postId, "save_recipe");
+    return { ok: true, action: "save_recipe", saved: true, cloned };
+  }
+
+  if (input.action === "follow") {
+    if (post.author_profile_id === viewerId) {
+      throw new HttpError(400, "cannot_follow_self", "You cannot follow yourself.");
+    }
+    const { error } = await admin
+      .schema("social")
+      .from("follows")
+      .upsert(
+        { follower_profile_id: viewerId, following_profile_id: post.author_profile_id },
+        { onConflict: "follower_profile_id,following_profile_id" },
+      );
+    if (error) throw new HttpError(503, "social_unavailable", "Could not follow author.");
+    await recordFeedEventNonFatal(admin, viewerId, postId, "follow");
+    return { ok: true, action: "follow", following: true, targetProfileId: post.author_profile_id };
+  }
+
+  if (input.action === "unfollow") {
+    const { error } = await admin
+      .schema("social")
+      .from("follows")
+      .delete()
+      .eq("follower_profile_id", viewerId)
+      .eq("following_profile_id", post.author_profile_id);
+    if (error) throw new HttpError(503, "social_unavailable", "Could not unfollow author.");
+    return { ok: true, action: "unfollow", following: false, targetProfileId: post.author_profile_id };
+  }
+
+  if (input.action === "not_interested") {
+    const { error } = await admin
+      .schema("social")
+      .from("post_reactions")
+      .upsert(
+        { post_id: postId, viewer_profile_id: viewerId, kind: "not_interested" },
+        { onConflict: "post_id,viewer_profile_id,kind" },
+      );
+    if (error) throw new HttpError(503, "social_unavailable", "Could not record preference.");
+    await recordFeedEventNonFatal(admin, viewerId, postId, "not_interested");
+    return { ok: true, action: "not_interested" };
+  }
+
+  if (input.action === "report") {
+    const { error } = await admin
+      .schema("social")
+      .from("post_reactions")
+      .upsert(
+        {
+          post_id: postId,
+          viewer_profile_id: viewerId,
+          kind: "report",
+          reason: input.reason?.trim().slice(0, 200) || null,
+        },
+        { onConflict: "post_id,viewer_profile_id,kind" },
+      );
+    if (error) throw new HttpError(503, "social_unavailable", "Could not submit report.");
+    return { ok: true, action: "report" };
+  }
+
+  if (input.action === "watch_event") {
+    const eventType = input.completed
+      ? "complete"
+      : input.watchMs < 1500
+        ? "quick_skip"
+        : "watch";
+    await recordFeedEventNonFatal(admin, viewerId, postId, eventType, Math.round(input.watchMs));
+    return { ok: true, action: "watch_event", eventType };
+  }
+
+  throw new HttpError(400, "invalid_action", "Unsupported post interaction action.");
+}
+
+async function recordFeedEventNonFatal(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  postId: string,
+  eventType:
+    | "impression"
+    | "watch"
+    | "complete"
+    | "quick_skip"
+    | "like"
+    | "save_recipe"
+    | "comment"
+    | "follow"
+    | "dm_share"
+    | "not_interested",
+  watchMs?: number,
+): Promise<void> {
+  try {
+    await admin
+      .schema("social")
+      .from("feed_events")
+      .insert({
+        viewer_profile_id: viewerProfileId,
+        post_id: postId,
+        event_type: eventType,
+        ...(typeof watchMs === "number" ? { watch_ms: Math.max(0, watchMs) } : {}),
+      });
+  } catch {
+    // Feed telemetry is non-fatal.
+  }
+}
+
+export async function listPostComments(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  postId: string,
+  options?: { before?: string },
+): Promise<SocialCommentView[]> {
+  await readPublishedPostRow(admin, postId, viewerProfileId);
+  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+
+  let query = admin
+    .schema("social")
+    .from("comments")
+    .select("id, post_id, author_profile_id, body, spectrum_score, status, created_at")
+    .eq("post_id", postId)
+    .eq("status", "published");
+  if (options?.before) {
+    query = query.lt("created_at", options.before);
+  }
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load comments.");
+  }
+
+  const rows = ((data ?? []) as {
+    id: string;
+    post_id: string;
+    author_profile_id: string;
+    body: string;
+    spectrum_score: number | null;
+    created_at: string;
+  }[])
+    .filter((r) => !blockedIds.has(r.author_profile_id))
+    .reverse();
+
+  const profiles = await hydrateProfiles(
+    admin,
+    rows.map((r) => r.author_profile_id),
+    viewerProfileId,
+  );
+
+  const out: SocialCommentView[] = [];
+  for (const r of rows) {
+    const author = profiles.get(r.author_profile_id);
+    if (!author) continue;
+    out.push({
+      id: r.id,
+      postId: r.post_id,
+      author: {
+        publicProfileId: author.publicProfileId,
+        handle: author.handle,
+        displayName: author.displayName,
+        tribe: author.tribe,
+      },
+      body: r.body,
+      spectrumScore: r.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+      createdAt: r.created_at,
+    });
+  }
+  return out;
+}
+
+export async function createPostComment(
+  admin: SupabaseClient,
+  ctx: AdultSocialContext & { publicProfileId: string },
+  postId: string,
+  body: string,
+): Promise<SocialCommentView> {
+  const post = await readPublishedPostRow(admin, postId, ctx.publicProfileId);
+  const commentId = randomUUID();
+
+  const mod = await moderateAndAuditText(admin, {
+    subjectType: "comment",
+    subjectId: commentId,
+    text: body,
+    kind: "comment",
+    parentTopic: post.caption,
+    userId: ctx.userId,
+  });
+
+  const { data, error } = await admin
+    .schema("social")
+    .from("comments")
+    .insert({
+      id: commentId,
+      post_id: postId,
+      author_profile_id: ctx.publicProfileId,
+      body: body.trim(),
+      spectrum_score: mod.spectrumScore,
+      status: "published",
+    })
+    .select("id, post_id, author_profile_id, body, spectrum_score, created_at")
+    .single();
+
+  if (error || !data) {
+    throw new HttpError(503, "social_unavailable", "Could not publish comment.");
+  }
+
+  await recordFeedEventNonFatal(admin, ctx.publicProfileId, postId, "comment");
+
+  const profiles = await hydrateProfiles(admin, [ctx.publicProfileId], ctx.publicProfileId);
+  const author = profiles.get(ctx.publicProfileId);
+  const row = data as {
+    id: string;
+    post_id: string;
+    author_profile_id: string;
+    body: string;
+    spectrum_score: number | null;
+    created_at: string;
+  };
+
+  return {
+    id: row.id,
+    postId: row.post_id,
+    author: {
+      publicProfileId: author?.publicProfileId ?? ctx.publicProfileId,
+      handle: author?.handle ?? ctx.profile?.handle ?? "",
+      displayName: author?.displayName ?? ctx.profile?.displayName ?? "",
+      tribe: author?.tribe ?? ctx.profile?.tribe ?? "sweet",
+    },
+    body: row.body,
+    spectrumScore: row.spectrum_score ?? mod.spectrumScore,
+    createdAt: row.created_at,
+  };
+}
+
+type MessageDbRow = {
+  id: string;
+  conversation_id: string;
+  sender_profile_id: string;
+  body: string;
+  shared_post_id: string | null;
+  spectrum_score: number | null;
+  created_at: string;
+};
+
+export async function listConversations(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+): Promise<
+  {
+    conversationId: string;
+    peer: SocialProfilePublic;
+    lastMessage: SocialMessageView | null;
+    updatedAt: string;
+  }[]
+> {
+  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  const { data: myMemberships, error: memErr } = await admin
+    .schema("social")
+    .from("conversation_members")
+    .select("conversation_id")
+    .eq("profile_id", viewerProfileId);
+  if (memErr) {
+    throw new HttpError(503, "social_unavailable", "Could not load conversations.");
+  }
+  const convIds = ((myMemberships ?? []) as { conversation_id: string }[]).map(
+    (m) => m.conversation_id,
+  );
+  if (convIds.length === 0) return [];
+
+  const convBatches = chunk(convIds, IN_CHUNK_SIZE);
+  const [convsBatchResults, membersBatchResults] = await Promise.all([
+    Promise.all(
+      convBatches.map((batch) =>
+        admin
+          .schema("social")
+          .from("conversations")
+          .select("id, updated_at")
+          .in("id", batch)
+          .order("updated_at", { ascending: false }),
+      ),
+    ),
+    Promise.all(
+      convBatches.map((batch) =>
+        admin
+          .schema("social")
+          .from("conversation_members")
+          .select("conversation_id, profile_id")
+          .in("conversation_id", batch),
+      ),
+    ),
+  ]);
+
+  for (const res of convsBatchResults) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load conversation metadata.");
+    }
+  }
+
+  const allConvs = convsBatchResults
+    .flatMap((res) => (res.data ?? []) as { id: string; updated_at: string }[])
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+  const peerByConv = new Map<string, string>();
+  for (const res of membersBatchResults) {
+    for (const m of (res.data ?? []) as { conversation_id: string; profile_id: string }[]) {
+      if (m.profile_id !== viewerProfileId) {
+        peerByConv.set(m.conversation_id, m.profile_id);
+      }
+    }
+  }
+
+  const visibleConvs = allConvs
+    .filter((conv) => {
+      const peerId = peerByConv.get(conv.id);
+      return Boolean(peerId && !blockedIds.has(peerId));
+    })
+    .slice(0, 50);
+
+  if (visibleConvs.length === 0) return [];
+
+  const latestMsgRows = (
+    await Promise.all(
+      visibleConvs.map(async (conv) => {
+        const { data, error } = await admin
+          .schema("social")
+          .from("messages")
+          .select("id, conversation_id, sender_profile_id, body, shared_post_id, spectrum_score, created_at")
+          .eq("conversation_id", conv.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) {
+          throw new HttpError(503, "social_unavailable", "Could not load conversation previews.");
+        }
+        return (data ?? null) as MessageDbRow | null;
+      }),
+    )
+  ).filter((row): row is MessageDbRow => row !== null);
+
+  const visiblePeerIds = [...new Set(visibleConvs.map((c) => peerByConv.get(c.id)!))];
+  const senderIds = latestMsgRows.map((m) => m.sender_profile_id);
+  const profiles = await hydrateProfiles(admin, [...visiblePeerIds, ...senderIds], viewerProfileId);
+
+  const lastMsgByConv = new Map<string, SocialMessageView>();
+  for (const row of latestMsgRows) {
+    const sender = profiles.get(row.sender_profile_id);
+    if (!sender) continue;
+    lastMsgByConv.set(row.conversation_id, {
+      id: row.id,
+      conversationId: row.conversation_id,
+      senderProfileId: row.sender_profile_id,
+      senderHandle: sender.handle,
+      senderDisplayName: sender.displayName,
+      body: row.body,
+      sharedPostId: row.shared_post_id,
+      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+      createdAt: row.created_at,
+    });
+  }
+
+  const result: {
+    conversationId: string;
+    peer: SocialProfilePublic;
+    lastMessage: SocialMessageView | null;
+    updatedAt: string;
+  }[] = [];
+
+  for (const conv of visibleConvs) {
+    const peerId = peerByConv.get(conv.id);
+    if (!peerId || blockedIds.has(peerId)) continue;
+    const peer = profiles.get(peerId);
+    if (!peer) continue;
+    result.push({
+      conversationId: conv.id,
+      peer,
+      lastMessage: lastMsgByConv.get(conv.id) ?? null,
+      updatedAt: conv.updated_at,
+    });
+  }
+  return result;
+}
+
+export async function listConversationMessages(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  conversationId: string,
+  options?: { before?: string },
+): Promise<SocialMessageView[]> {
+  const { data: members, error: memErr } = await admin
+    .schema("social")
+    .from("conversation_members")
+    .select("profile_id")
+    .eq("conversation_id", conversationId);
+  if (memErr) {
+    throw new HttpError(503, "social_unavailable", "Could not verify conversation access.");
+  }
+  const memberIds = ((members ?? []) as { profile_id: string }[]).map((m) => m.profile_id);
+  if (!memberIds.includes(viewerProfileId)) {
+    throw new HttpError(404, "conversation_not_found", "Conversation not found.");
+  }
+
+  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  if (memberIds.some((id) => id !== viewerProfileId && blockedIds.has(id))) {
+    throw new HttpError(403, "blocked", "Messaging is unavailable with this account.");
+  }
+
+  let msgQuery = admin
+    .schema("social")
+    .from("messages")
+    .select("id, conversation_id, sender_profile_id, body, shared_post_id, spectrum_score, created_at")
+    .eq("conversation_id", conversationId);
+  if (options?.before) {
+    msgQuery = msgQuery.lt("created_at", options.before);
+  }
+  const { data: msgRows, error: msgErr } = await msgQuery
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (msgErr) {
+    throw new HttpError(503, "social_unavailable", "Could not load messages.");
+  }
+
+  await admin
+    .schema("social")
+    .from("conversation_members")
+    .update({ last_read_at: new Date().toISOString() })
+    .eq("conversation_id", conversationId)
+    .eq("profile_id", viewerProfileId);
+
+  const rows = ([...(msgRows ?? [])] as MessageDbRow[]).reverse();
+  const profiles = await hydrateProfiles(
+    admin,
+    rows.map((r) => r.sender_profile_id),
+    viewerProfileId,
+  );
+
+  return rows.map((row) => {
+    const sender = profiles.get(row.sender_profile_id);
+    return {
+      id: row.id,
+      conversationId: row.conversation_id,
+      senderProfileId: row.sender_profile_id,
+      senderHandle: sender?.handle ?? "",
+      senderDisplayName: sender?.displayName ?? "",
+      body: row.body,
+      sharedPostId: row.shared_post_id,
+      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+      createdAt: row.created_at,
+    };
+  });
+}
+
+export async function sendDirectMessage(
+  admin: SupabaseClient,
+  ctx: AdultSocialContext & { publicProfileId: string },
+  input: {
+    conversationId?: string;
+    recipientProfileId?: string;
+    recipientHandle?: string;
+    body: string;
+    sharedPostId?: string | null;
+  },
+): Promise<SocialMessageView> {
+  const senderId = ctx.publicProfileId;
+  const blockedIds = await getMutualBlockedIds(admin, senderId);
+
+  let conversationId = input.conversationId ?? null;
+  let recipientId = input.recipientProfileId ?? null;
+
+  if (conversationId) {
+    const { data: members } = await admin
+      .schema("social")
+      .from("conversation_members")
+      .select("profile_id")
+      .eq("conversation_id", conversationId);
+    const memberIds = ((members ?? []) as { profile_id: string }[]).map((m) => m.profile_id);
+    if (!memberIds.includes(senderId)) {
+      throw new HttpError(404, "conversation_not_found", "Conversation not found.");
+    }
+    recipientId = memberIds.find((id) => id !== senderId) ?? null;
+  } else if (!recipientId && input.recipientHandle) {
+    const { data: targetRow } = await admin
+      .schema("social")
+      .from("profiles")
+      .select("public_profile_id")
+      .eq("handle", input.recipientHandle.trim().toLowerCase())
+      .maybeSingle();
+    recipientId = (targetRow as { public_profile_id?: string } | null)?.public_profile_id ?? null;
+  }
+
+  if (!recipientId || recipientId === senderId) {
+    throw new HttpError(404, "recipient_not_found", "Recipient profile not found.");
+  }
+  if (blockedIds.has(recipientId)) {
+    throw new HttpError(403, "blocked", "Messaging is unavailable with this account.");
+  }
+
+  const { data: recipientRow, error: recErr } = await admin
+    .schema("social")
+    .from("profiles")
+    .select("public_profile_id, is_adult, is_active")
+    .eq("public_profile_id", recipientId)
+    .maybeSingle();
+  if (recErr) {
+    throw new HttpError(503, "social_unavailable", "Could not verify recipient.");
+  }
+  const recipient = recipientRow as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+  if (!recipient || !recipient.is_active) {
+    throw new HttpError(404, "recipient_not_found", "Recipient profile not found.");
+  }
+  if (!recipient.is_adult) {
+    throw new HttpError(403, "adult_required", "Messaging is strictly limited to verified 18+ accounts.");
+  }
+
+  if (input.sharedPostId) {
+    await readPublishedPostRow(admin, input.sharedPostId, senderId);
+  }
+
+  const messageId = randomUUID();
+  const mod = await moderateAndAuditText(admin, {
+    subjectType: "message",
+    subjectId: messageId,
+    text: input.body,
+    kind: "dm",
+    userId: ctx.userId,
+  });
+
+  if (!conversationId) {
+    const { data: myConvs } = await admin
+      .schema("social")
+      .from("conversation_members")
+      .select("conversation_id")
+      .eq("profile_id", senderId);
+    const myConvIds = ((myConvs ?? []) as { conversation_id: string }[]).map((c) => c.conversation_id);
+    if (myConvIds.length > 0) {
+      const { data: shared } = await admin
+        .schema("social")
+        .from("conversation_members")
+        .select("conversation_id")
+        .in("conversation_id", myConvIds)
+        .eq("profile_id", recipientId)
+        .limit(1);
+      conversationId = ((shared ?? []) as { conversation_id: string }[])[0]?.conversation_id ?? null;
+    }
+  }
+
+  if (!conversationId) {
+    const newConvId = randomUUID();
+    const { error: convErr } = await admin
+      .schema("social")
+      .from("conversations")
+      .insert({ id: newConvId });
+    if (convErr) {
+      throw new HttpError(503, "social_unavailable", "Could not start conversation.");
+    }
+    const { error: memInsertErr } = await admin
+      .schema("social")
+      .from("conversation_members")
+      .insert([
+        { conversation_id: newConvId, profile_id: senderId },
+        { conversation_id: newConvId, profile_id: recipientId },
+      ]);
+    if (memInsertErr) {
+      throw new HttpError(503, "social_unavailable", "Could not register conversation members.");
+    }
+    conversationId = newConvId;
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: msgData, error: msgErr } = await admin
+    .schema("social")
+    .from("messages")
+    .insert({
+      id: messageId,
+      conversation_id: conversationId,
+      sender_profile_id: senderId,
+      body: input.body.trim(),
+      shared_post_id: input.sharedPostId ?? null,
+      spectrum_score: mod.spectrumScore,
+    })
+    .select("id, conversation_id, sender_profile_id, body, shared_post_id, spectrum_score, created_at")
+    .single();
+  if (msgErr || !msgData) {
+    throw new HttpError(503, "social_unavailable", "Could not send message.");
+  }
+
+  await admin
+    .schema("social")
+    .from("conversations")
+    .update({ updated_at: nowIso })
+    .eq("id", conversationId);
+  await admin
+    .schema("social")
+    .from("conversation_members")
+    .update({ last_read_at: nowIso })
+    .eq("conversation_id", conversationId)
+    .eq("profile_id", senderId);
+
+  if (input.sharedPostId) {
+    await recordFeedEventNonFatal(admin, senderId, input.sharedPostId, "dm_share");
+  }
+
+  const profiles = await hydrateProfiles(admin, [senderId], senderId);
+  const sender = profiles.get(senderId);
+  const row = msgData as {
+    id: string;
+    conversation_id: string;
+    sender_profile_id: string;
+    body: string;
+    shared_post_id: string | null;
+    spectrum_score: number | null;
+    created_at: string;
+  };
+
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderProfileId: row.sender_profile_id,
+    senderHandle: sender?.handle ?? ctx.profile?.handle ?? "",
+    senderDisplayName: sender?.displayName ?? ctx.profile?.displayName ?? "",
+    body: row.body,
+    sharedPostId: row.shared_post_id,
+    spectrumScore: row.spectrum_score ?? mod.spectrumScore,
+    createdAt: row.created_at,
+  };
+}
+
+export async function listCircles(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+): Promise<SocialCircle[]> {
+  const [circlesRes, membersRes] = await Promise.all([
+    admin
+      .schema("social")
+      .from("circles")
+      .select("id, slug, name, tribe, city, description")
+      .order("name", { ascending: true }),
+    admin
+      .schema("social")
+      .from("circle_members")
+      .select("circle_id, public_profile_id"),
+  ]);
+  if (circlesRes.error) {
+    throw new HttpError(503, "social_unavailable", "Could not load circles.");
+  }
+
+  const counts = new Map<string, number>();
+  const joined = new Set<string>();
+  for (const row of (membersRes.data ?? []) as { circle_id: string; public_profile_id: string }[]) {
+    counts.set(row.circle_id, (counts.get(row.circle_id) ?? 0) + 1);
+    if (row.public_profile_id === viewerProfileId) joined.add(row.circle_id);
+  }
+
+  return ((circlesRes.data ?? []) as CircleRow[]).map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    tribe: c.tribe,
+    city: c.city,
+    description: c.description,
+    memberCount: counts.get(c.id) ?? 0,
+    joined: joined.has(c.id),
+  }));
+}
+
+export async function toggleCircleMembership(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  circleKey: string,
+  join: boolean,
+): Promise<SocialCircle> {
+  const { data: circlesData, error } = await admin
+    .schema("social")
+    .from("circles")
+    .select("id, slug, name, tribe, city, description");
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not load circle.");
+  }
+  const needle = circleKey.trim().toLowerCase();
+  const circle = ((circlesData ?? []) as CircleRow[]).find(
+    (c) => c.id.toLowerCase() === needle || c.slug.toLowerCase() === needle,
+  );
+  if (!circle) {
+    throw new HttpError(404, "circle_not_found", "Circle not found.");
+  }
+
+  if (join) {
+    const { error: joinErr } = await admin
+      .schema("social")
+      .from("circle_members")
+      .upsert(
+        { circle_id: circle.id, public_profile_id: viewerProfileId },
+        { onConflict: "circle_id,public_profile_id" },
+      );
+    if (joinErr) throw new HttpError(503, "social_unavailable", "Could not join circle.");
+  } else {
+    const { error: leaveErr } = await admin
+      .schema("social")
+      .from("circle_members")
+      .delete()
+      .eq("circle_id", circle.id)
+      .eq("public_profile_id", viewerProfileId);
+    if (leaveErr) throw new HttpError(503, "social_unavailable", "Could not leave circle.");
+  }
+
+  const all = await listCircles(admin, viewerProfileId);
+  return (
+    all.find((c) => c.id === circle.id) ?? {
+      ...circle,
+      memberCount: join ? 1 : 0,
+      joined: join,
+    }
+  );
+}

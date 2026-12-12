@@ -1,6 +1,6 @@
 {
-  "name": "meal-companion",
-  "description": "Read your Meal Companion day, plan from eligible foods, and manage water and shopping lists with scoped permissions.",
-  "author": { "name": "Meal Companion" },
+  "name": "jadas",
+  "description": "Read your JADAS (Just A Dash Of Sugar) day, plan from eligible foods, and manage water and shopping lists with scoped permissions.",
+  "author": { "name": "JADAS" },
   "version": "2.0.0"
 }

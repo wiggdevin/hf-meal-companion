@@ -35,6 +35,7 @@ import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Notice from "@/components/ui/Notice";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
+import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export default function SettingsPage() {
@@ -59,6 +60,8 @@ export default function SettingsPage() {
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
       <PageTitle title="Settings" />
+
+      <CommunityEntryLink compact />
 
       <SettingsSection title="Profile">
         <AppProfileCard settings={settings} setup={setup}

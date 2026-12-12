@@ -54,6 +54,10 @@ import { keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import HfLogo from "@/components/brand/HfLogo";
+import TribeSelector from "@/components/Onboarding/TribeSelector";
+import {
+  persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice,
+} from "@/components/social/tribe-preference";
 
 const STEPS = ["Body", "Activity", "Goal", "Dietary preferences", "Foods", "Your plan"] as const;
 /** Step 2's first screen is the health round, not the goal question: its own title. */
@@ -208,6 +212,7 @@ export default function OnboardingFlow({
   const feedback = useActionFeedback();
   const saving = feedback.phase === "pending";
   const [completed, setCompleted] = useState(false);
+  const [tribe, setTribe] = useState<TribeChoice | null>(null);
   /** The deferred `onboarded_at` stamp of the plan write (W062), run after the foods are written. */
   const pendingStamp = useRef<(() => Promise<void>) | null>(null);
   const [constraintsSaved, setConstraintsSaved] = useState(false);
@@ -291,6 +296,7 @@ export default function OnboardingFlow({
     void loadOnboardingSettings().then((settings) => {
       if (!live) return;
       setBase(settings);
+      setTribe(readStashedTribePreference());
       const fresh = createOnboardingState(settings, initial);
       const handle = keepsDraft ? currentAccountOrNull() : null;
       draftHandle.current = handle;
@@ -468,6 +474,7 @@ export default function OnboardingFlow({
       // target revision and the weigh-in — so a retry after a failed drain only drains.
       pendingStamp.current = result.stamp ?? null;
       setCompleted(true);
+      if (tribe) void persistTribeBestEffort(tribe);
       setConstraintsSaved(result.constraintsSaved);
       if (access === "pilot") {
         foodsSatisfied = true;
@@ -685,11 +692,17 @@ export default function OnboardingFlow({
                       action={{ label: "Retry",
                         onClick: foodAccess.status === "legacy" ? starter.retry : foodAccess.retry }} />
                   : <p role="status" className="m-0 text-caption text-graphite">Checking your food rules…</p>)}
-            {step === 5 && !minorStop && <PlanStep state={currentState} base={currentBase} dispatch={dispatch}
-              eligibility={planEligibility} paceNote={paceNote}
-              proteinAvailability={optionalFoods ? undefined : proteinAvailability}
-              starterSelectionReady={optionalFoods ? undefined : starterSelectionReady}
-              optionalFoods={optionalFoods} />}
+            {step === 5 && !minorStop && <>
+              <PlanStep state={currentState} base={currentBase} dispatch={dispatch}
+                eligibility={planEligibility} paceNote={paceNote}
+                proteinAvailability={optionalFoods ? undefined : proteinAvailability}
+                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady}
+                optionalFoods={optionalFoods} />
+              <div className="mt-4">
+                <TribeSelector value={tribe} disabled={saving || completed}
+                  onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
+              </div>
+            </>}
           </div>
 
           <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />

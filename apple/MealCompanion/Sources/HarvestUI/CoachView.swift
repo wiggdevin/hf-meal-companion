@@ -1,7 +1,8 @@
 import SwiftUI
 import MealCore
+import MealAPI
 
-/// The coach over AG-UI 1.0 (streamed). Without the server route it says so and keeps the text.
+/// The coach over AG-UI 1.0 (streamed). Decodes ACTIVITY_SNAPSHOT cards and surfaces real server errors.
 public struct CoachView: SwiftUI.View {
     @Bindable var model: CompanionModel
     @State private var draft = ""
@@ -17,6 +18,11 @@ public struct CoachView: SwiftUI.View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: HarvestTheme.S.md) {
+                            if model.sessionNeedsReauth {
+                                ReauthPromptBanner(pendingCount: model.pendingCount) {
+                                    showSignIn = true
+                                }
+                            }
                             if model.coachLines.isEmpty {
                                 SwiftUI.Text("Ask about today's plan, swaps or shopping.")
                                     .typeStyle(HarvestTokens.Typography.bodyMd)
@@ -27,6 +33,9 @@ public struct CoachView: SwiftUI.View {
                         .padding(HarvestTheme.S.sectionPadding)
                     }
                     .onChange(of: model.coachLines.last?.text) {
+                        if let id = model.coachLines.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                    }
+                    .onChange(of: model.coachLines.count) {
                         if let id = model.coachLines.last?.id { proxy.scrollTo(id, anchor: .bottom) }
                     }
                 }
@@ -61,11 +70,14 @@ public struct CoachView: SwiftUI.View {
         .toolbarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if model.isSignedIn {
-                Button("New chat", systemImage: "square.and.pencil") {
-                    draft = ""
-                    model.newCoachThread()
+            ToolbarItemGroup(placement: .primaryAction) {
+                if model.isSignedIn {
+                    Button("New chat", systemImage: "square.and.pencil") {
+                        draft = ""
+                        model.newCoachThread()
+                    }
                 }
+                SettingsToolbarButton(model: model)
             }
         }
         .sheet(isPresented: $showSignIn) {
@@ -103,16 +115,97 @@ public struct CoachView: SwiftUI.View {
 
     private func bubble(_ line: CompanionModel.CoachLine) -> some SwiftUI.View {
         let mine = line.role == "user"
-        return HStack {
-            if mine { Spacer(minLength: 48) }
-            SwiftUI.Text(line.text.isEmpty ? "…" : line.text)
-                .typeStyle(HarvestTokens.Typography.bodyMd)
-                .foregroundStyle(mine ? HarvestTheme.ground : HarvestTheme.ink)
-                .padding(HarvestTheme.S.md)
-                .background(mine ? HarvestTheme.ink : HarvestTheme.recess,
-                            in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
-                .textSelection(.enabled)
-            if !mine { Spacer(minLength: 48) }
+        return VStack(alignment: mine ? .trailing : .leading, spacing: HarvestTheme.S.sm) {
+            if !line.text.isEmpty || line.cards.isEmpty {
+                HStack {
+                    if mine { Spacer(minLength: 48) }
+                    SwiftUI.Text(line.text.isEmpty ? "…" : line.text)
+                        .typeStyle(HarvestTokens.Typography.bodyMd)
+                        .foregroundStyle(mine ? HarvestTheme.ground : HarvestTheme.ink)
+                        .padding(HarvestTheme.S.md)
+                        .background(mine ? HarvestTheme.ink : HarvestTheme.recess,
+                                    in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
+                        .textSelection(.enabled)
+                    if !mine { Spacer(minLength: 48) }
+                }
+            }
+            if !mine && !line.cards.isEmpty {
+                ForEach(line.cards) { card in
+                    activityCardView(card)
+                }
+            }
+        }
+    }
+
+    private func activityCardView(_ card: CoachActivityCard) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                SwiftUI.Text(card.title)
+                    .typeStyle(HarvestTokens.Typography.headingSm)
+                    .foregroundStyle(HarvestTheme.ink)
+                Spacer()
+                if let badge = card.badge {
+                    SwiftUI.Text(badge)
+                        .typeStyle(HarvestTokens.Typography.eyebrowSm)
+                        .foregroundStyle(badge.lowercased().contains("block") ? HarvestTheme.redInk : HarvestTheme.tealLink)
+                        .padding(.horizontal, HarvestTheme.S.sm)
+                        .padding(.vertical, HarvestTheme.S.xs)
+                        .background(
+                            badge.lowercased().contains("block") ? HarvestTheme.redWash : HarvestTheme.recess,
+                            in: Capsule()
+                        )
+                }
+            }
+            if let subtitle = card.subtitle {
+                SwiftUI.Text(subtitle)
+                    .typeStyle(HarvestTokens.Typography.bodySm)
+                    .foregroundStyle(HarvestTheme.textSecondary)
+            }
+            if let macros = card.macros {
+                SwiftUI.Text("\(Int(macros.kcal.rounded())) kcal · P \(Int(macros.protein.rounded())) g · C \(Int(macros.carbs.rounded())) g · F \(Int(macros.fat.rounded())) g")
+                    .typeStyle(HarvestTokens.Typography.bodySm)
+                    .monospacedDigit()
+                    .foregroundStyle(HarvestTheme.tealLink)
+            }
+            ForEach(card.items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                    Circle()
+                        .fill(verdictColor(item.verdict))
+                        .frame(width: 7, height: 7)
+                    SwiftUI.Text(item.label)
+                        .typeStyle(HarvestTokens.Typography.bodyMd)
+                        .foregroundStyle(HarvestTheme.ink)
+                    Spacer()
+                    if let detail = item.detail, !detail.isEmpty {
+                        SwiftUI.Text(detail)
+                            .typeStyle(HarvestTokens.Typography.bodySm)
+                            .foregroundStyle(HarvestTheme.textMuted)
+                    }
+                }
+            }
+            if !card.quickReplies.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: HarvestTheme.S.sm) {
+                        ForEach(card.quickReplies, id: \.self) { option in
+                            Button(option) {
+                                Task { await model.sendCoach(option) }
+                            }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                            .disabled(model.coachRunning)
+                        }
+                    }
+                }
+            }
+        }
+        .harvestCard()
+    }
+
+    private func verdictColor(_ verdict: String?) -> Color {
+        switch verdict?.lowercased() {
+        case "blocked", "avoid": HarvestTheme.redInk
+        case "unverified": HarvestTheme.yellowInk
+        case "allowed", "eats": HarvestTheme.teal
+        default: HarvestTheme.textMuted
         }
     }
 

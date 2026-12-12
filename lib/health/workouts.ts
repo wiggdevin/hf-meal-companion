@@ -59,6 +59,7 @@ const rpe = z.number().int().min(1).max(10).nullable();
 const notes = z.string().trim().max(500).nullable();
 
 export const workoutCreateSchema = z.object({
+  requestId: z.string().min(1).max(100).optional(),
   modality: z.enum(WORKOUT_MODALITIES),
   title: z.string().trim().min(1).max(120).nullable().optional(),
   start: iso,

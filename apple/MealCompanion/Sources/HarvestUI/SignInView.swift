@@ -2,7 +2,7 @@ import SwiftUI
 import MealCore
 import MealAPI
 
-/// Native High Frequency sign-in screen supporting 1-tap Google sign-in, 6-digit email codes (OTP), and email + password.
+/// Native JADAS sign-in screen supporting 1-tap Google sign-in, 6-digit email codes (OTP), and email + password.
 public struct SignInView: SwiftUI.View {
     private enum Mode: String, CaseIterable, Identifiable {
         case emailCode = "Email code"
@@ -83,11 +83,11 @@ public struct SignInView: SwiftUI.View {
 
     private var header: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-            Eyebrow("High Frequency")
-            SwiftUI.Text("Meal Companion")
+            Eyebrow("Just A Dash Of Sugar")
+            SwiftUI.Text("JADAS")
                 .typeStyle(HarvestTokens.Typography.displayMd)
                 .foregroundStyle(HarvestTheme.ink)
-            SwiftUI.Text("Sign in to sync your meals, shopping list, coach and Apple Health.")
+            SwiftUI.Text("Sign in to sync your meals, shopping list, coach, Apple Health and the JADAS community.")
                 .typeStyle(HarvestTokens.Typography.bodyMd)
                 .foregroundStyle(HarvestTheme.textSecondary)
         }
@@ -310,7 +310,7 @@ public struct SignInView: SwiftUI.View {
                 )
                 .disabled(isBusy)
 
-                SwiftUI.Text("Pre-filled with your Meal Companion server. Change only if self-hosting.")
+                SwiftUI.Text("Pre-filled with your JADAS server. Change only if self-hosting.")
                     .typeStyle(HarvestTokens.Typography.bodySm)
                     .foregroundStyle(HarvestTheme.textMuted)
             }

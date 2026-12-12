@@ -8,11 +8,28 @@ public struct ExerciseSleepView: SwiftUI.View {
     @State private var minutes = 45
     @State private var kcal = ""
     @State private var kcalError: String?
+    @State private var showSignIn = false
 
     public init(model: CompanionModel) { self.model = model }
 
     public var body: some SwiftUI.View {
         List {
+            if model.sessionNeedsReauth {
+                Section {
+                    ReauthPromptBanner(pendingCount: model.pendingCount) {
+                        showSignIn = true
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
+            if !model.conflictMutations.isEmpty {
+                Section {
+                    ConflictPromptBanner(model: model)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
             Section("Apple Health") {
                 if model.health.isAvailable {
                     Button("Allow Apple Health access") { Task { await model.requestHealthAccess() } }
@@ -91,6 +108,19 @@ public struct ExerciseSleepView: SwiftUI.View {
         #else
         .navigationTitle("Exercise & Sleep")
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                SettingsToolbarButton(model: model)
+            }
+        }
+        .sheet(isPresented: $showSignIn) {
+            SignInView(
+                model: model,
+                dismissLabel: "Cancel",
+                onDismiss: { showSignIn = false },
+                onSignedIn: { showSignIn = false }
+            )
+        }
     }
 
     static func workoutDetail(_ workout: WorkoutRecord) -> String {

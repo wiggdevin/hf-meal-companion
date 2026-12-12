@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace }),
 }));
 vi.mock("@/components/dock/ChatOverlay", () => ({
-  default: () => <div role="dialog" aria-label="Chat with High Frequency" />,
+  default: () => <div role="dialog" aria-label="Chat with JADAS" />,
 }));
 vi.mock("@/components/CapabilitiesProvider", () => ({
   useCapabilities: () => ({ coach: false, scan: false, captureMethods: ["photo"] }),
@@ -33,8 +33,8 @@ afterEach(() => {
   nav.path = "/coach";
 });
 
-const field = () => screen.getByRole("searchbox", { name: "Ask High Frequency" }) as HTMLTextAreaElement;
-const unavailable = "High Frequency is unavailable right now. Try again in a minute.";
+const field = () => screen.getByRole("searchbox", { name: "Ask JADAS" }) as HTMLTextAreaElement;
+const unavailable = "JADAS is unavailable right now. Try again in a minute.";
 
 describe("the dock's ask field with the coach off (browser walk E2E-4)", () => {
   it("keeps the draft on /coach and says the assistant is unavailable", () => {
@@ -52,25 +52,25 @@ describe("the dock's ask field with the coach off (browser walk E2E-4)", () => {
     nav.path = "/";
     window.addEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
     render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask High Frequency" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask JADAS" }));
     fireEvent.change(field(), { target: { value: "what should I eat for dinner" } });
     fireEvent.keyDown(field(), { key: "Enter" });
 
     expect(field().value).toBe("what should I eat for dinner");
     expect(sent).toEqual([]);
-    expect(screen.queryByRole("dialog", { name: "Chat with High Frequency" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Chat with JADAS" })).toBeNull();
     expect(screen.getByRole("status").textContent).toBe(unavailable);
   });
 
   it("offers only Weigh in from the attach tray, even with photo capture on", () => {
     nav.path = "/";
     render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask High Frequency" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask JADAS" }));
     fireEvent.click(screen.getByRole("button", { name: "Attach" }));
     const tray = screen.getByRole("group", { name: "Add to your question" });
 
     expect(Array.from(tray.querySelectorAll("button"), (tile) => tile.getAttribute("aria-label")))
       .toEqual(["Weigh in"]);
-    expect(screen.queryByRole("dialog", { name: "Chat with High Frequency" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Chat with JADAS" })).toBeNull();
   });
 });
