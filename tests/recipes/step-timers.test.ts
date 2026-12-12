@@ -12,6 +12,15 @@ describe("no time named, no timer", () => {
     "Cut into 4 pieces, then rest.",
     "0 minutes",
     "for 7 to 5 minutes",
+    // A number that is part of a larger one names no whole-number time (Sol WARN 10).
+    "Braise 1.5 hours.",
+    "Rest 1/2 hour.",
+    "Rest 1 1/2 hours.",
+    "Cool to -5 minutes before.",
+    "Bake 12-15 minutes.",
+    "Bake 12–15 minutes.",
+    "Bake 5 to 7.5 minutes.",
+    "Steep 2,5 minutes.",
   ])("%s", (text) => {
     expect(stepTimers(text)).toEqual([]);
   });
@@ -26,8 +35,8 @@ describe("each phrase", () => {
   it("N to M minutes uses the lower bound and keeps the range", () => {
     expect(stepTimers("Fry for 5 to 6 minutes.")).toEqual([{ minutes: 5, phrase: "5 to 6 minutes", range: true }]);
     expect(stepTimers("Sear 5 to 7 minutes per side.")[0]).toMatchObject({ minutes: 5, phrase: "5 to 7 minutes" });
-    expect(stepTimers("Bake 12-15 minutes.")[0]).toMatchObject({ minutes: 12, range: true, phrase: "12 to 15 minutes" });
-    expect(stepTimers("Bake 12–15 minutes.")[0]).toMatchObject({ minutes: 12, range: true });
+    expect(stepTimers("8 minutes, then stir.")).toEqual([{ minutes: 8, phrase: "8 minutes", range: false }]);
+    expect(stepTimers("Stir (5 minutes).")[0]).toMatchObject({ minutes: 5 });
   });
 
   it("N hour(s)", () => {
