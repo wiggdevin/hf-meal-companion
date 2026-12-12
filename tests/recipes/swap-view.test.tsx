@@ -338,13 +338,15 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     expect(await screen.findByTestId("recipe-cost")).toBeTruthy();
   });
 
-  it("tells its card when swaps start and stop applying, with the swapped kcal estimate", async () => {
+  it("tells its card when swaps start and stop applying, with the swapped serving estimate", async () => {
     const told = vi.fn();
     render(<RecipeDetails recipe={recipe()} onSwapsActive={told} />);
     await useLentils();
-    expect(told).toHaveBeenLastCalledWith(true, 319);
+    expect(told).toHaveBeenLastCalledWith(true, expect.objectContaining({ kcal: 319 }));
+    const [, swappedServing] = told.mock.lastCall!;
+    expect(swappedServing.protein).toBeCloseTo(12 + (0.25 * 200 - 18) / 2);
     fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
-    await waitFor(() => expect(told).toHaveBeenLastCalledWith(false, 260));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith(false, { kcal: 260, protein: 12, carbs: 51, fat: 1 }));
   });
 
   it("the open result card's calories show the swapped estimate, never the published figure, and Reset restores it", async () => {

@@ -17,6 +17,7 @@ import type { RuleMark as RuleMarkValue } from "@/lib/types";
 import RecipeDetails from "@/components/RecipeDetails";
 import RecipeCostLine from "@/components/recipes-hub/RecipeCostLine";
 import { ServingKcal } from "@/components/nutrition/RecipeNutrition";
+import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import { MacroLine } from "@/components/nutrition/MacroText";
 import PutInMeal, { type Placement } from "@/components/recipes-hub/PutInMeal";
 import { useAvoidChanged } from "@/components/recipes-hub/useAvoidChanged";
@@ -84,7 +85,8 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
   // cost hides (pricing on) and the title shows the swapped estimate, or nothing when it is unknown.
   const [swapped, setSwapped] = useState<{ kcal: number | null } | null>(null);
   const swapsActive = swapped !== null;
-  const onSwapsActive = useCallback((active: boolean, kcal: number | null) => setSwapped(active ? { kcal } : null), []);
+  const onSwapsActive = useCallback((active: boolean, serving: ServingMacros) =>
+    setSwapped(active ? { kcal: serving.kcal } : null), []);
   const rulesChanged = useAvoidChanged(recipe);
   const ruleMark = useShownRecipeRuleMark(recipe);
   const complete = recipe.ingredients.length > 0 && recipe.steps.length > 0 && recipe.source.rightsKind !== "link_only";

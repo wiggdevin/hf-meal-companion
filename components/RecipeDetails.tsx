@@ -27,7 +27,7 @@ import { recipeDietFacts } from "@/lib/recipes-hub/diet";
 import { CARD_AMOUNT, CARD_BODY, CARD_META, CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
 import { SwapFooter, SwapSection, useRecipeSwaps, type RecipeSwaps } from "@/components/recipes-hub/IngredientSwap";
 import { RecipeCookButton } from "@/components/cook/CookButtons";
-import { swappedServing } from "@/lib/recipes/swap-contract";
+import { swappedServing, type ServingMacros } from "@/lib/recipes/swap-contract";
 
 function nutrient(label: string, evidence: RecipeNutrient): string {
   if (evidence.status === "unknown" || evidence.value === null) return `${label}: unknown`;
@@ -178,9 +178,10 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   date?: string;
   /** False when the card above already states the mark's reason (its eligibility alert). */
   showRuleMark?: boolean;
-  /** Told when swaps start or stop applying, with the swapped serving's estimated kcal (null when
-   *  unknown), so the card can hide its published cost (pricing on) and show the estimate. */
-  onSwapsActive?: (active: boolean, kcal: number | null) => void;
+  /** Told when swaps start or stop applying, with the serving shown (the swapped estimate while
+   *  swaps apply; null where unknown), so the card hides its published cost (pricing on) and shows
+   *  these figures in place of the published ones. */
+  onSwapsActive?: (active: boolean, serving: ServingMacros) => void;
 }) {
   const ruleMark = useShownRecipeRuleMark(recipe);
   const sourceOnly = recipe.source.rightsKind === "link_only";
@@ -196,8 +197,9 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   const diet = swapped ? [] : recipeDietFacts(recipe);
   const tell = useRef(onSwapsActive);
   useEffect(() => { tell.current = onSwapsActive; });
-  useEffect(() => { tell.current?.(swapped, serving.kcal); }, [swapped, serving.kcal]);
-  useEffect(() => () => tell.current?.(false, null), []);
+  const { kcal, protein, carbs, fat } = serving;
+  useEffect(() => { tell.current?.(swapped, { kcal, protein, carbs, fat }); }, [swapped, kcal, protein, carbs, fat]);
+  useEffect(() => () => tell.current?.(false, published), []); // eslint-disable-line react-hooks/exhaustive-deps
   const photoSrc = recipePhoto(recipe);
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">
