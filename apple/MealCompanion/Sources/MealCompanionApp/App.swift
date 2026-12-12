@@ -2,17 +2,17 @@ import SwiftUI
 import MealCore
 import HarvestUI
 
-/// The Mac app: a sidebar of the JADAS pages and a menu bar quick-log for water.
+/// The Mac app: a sidebar of the JADOS pages and a menu bar quick-log for water.
 struct CompanionMacApp: App {
     @State private var app = AppModel()
 
     var body: some Scene {
-        WindowGroup("JADAS") {
+        WindowGroup("JADOS") {
             RootSplitView(model: app.companion)
                 .task { await app.start() }
                 .frame(minWidth: 760, minHeight: 520)
         }
-        MenuBarExtra("JADAS", systemImage: "drop.fill") {
+        MenuBarExtra("JADOS", systemImage: "drop.fill") {
             QuickLogMenu(model: app.companion)
         }
     }
@@ -25,7 +25,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .today: "Today"
-        case .jadas: "JADAS"
+        case .jadas: "JADOS"
         case .shopping: "Shopping"
         case .exercise: "Exercise & Sleep"
         case .coach: "Coach"
@@ -92,7 +92,7 @@ struct QuickLogMenu: View {
         }
         Divider()
         Button("Refresh") { Task { await model.refresh() } }
-        Button("Quit JADAS") { NSApplication.shared.terminate(nil) }
+        Button("Quit JADOS") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

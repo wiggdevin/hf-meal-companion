@@ -4,7 +4,7 @@ export type PostKind = "photo" | "video" | "recipe" | "routine" | "tip";
 export type ModerationTextKind = "post" | "comment" | "dm" | "bio";
 
 export const JADAS_QUALITY_GATE_MESSAGE =
-  "Sorry, this message does not meet JADAS standards. Try rephrasing your message.";
+  "Sorry, this message does not meet JADOS standards. Try rephrasing your message.";
 export const JADAS_SPECTRUM_PASS_THRESHOLD = 45; // integer tenths: 45 === 4.5 / 10.0
 
 export type FlexChip = {

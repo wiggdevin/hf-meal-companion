@@ -152,14 +152,14 @@ public struct TodayView: SwiftUI.View {
     private var needsProfile: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
             Eyebrow("No targets yet")
-            SwiftUI.Text("Finish your JADAS profile to get your own calorie and macro targets.")
+            SwiftUI.Text("Finish your JADOS profile to get your own calorie and macro targets.")
                 .typeStyle(HarvestTokens.Typography.bodyMd)
                 .foregroundStyle(HarvestTheme.textSecondary)
             Button {
                 model.beginOnboarding()
                 showOnboarding = true
             } label: {
-                SwiftUI.Text("Finish JADAS Onboarding")
+                SwiftUI.Text("Finish JADOS Onboarding")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(PillButtonStyle())

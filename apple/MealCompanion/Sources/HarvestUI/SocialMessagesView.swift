@@ -2,7 +2,7 @@ import SwiftUI
 import MealCore
 import MealAPI
 
-/// JADAS Direct Messages inbox & thread detail with 422 quality-gate handling.
+/// JADOS Direct Messages inbox & thread detail with 422 quality-gate handling.
 public struct SocialMessagesView: SwiftUI.View {
     @Bindable var model: CompanionModel
 
@@ -130,7 +130,7 @@ private struct SocialThreadDetailView: SwiftUI.View {
                             if mine { Spacer(minLength: 48) }
                             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
                                 if let sharedId = msg.sharedPostId, !sharedId.isEmpty {
-                                    SwiftUI.Label("Shared JADAS post", systemImage: "play.rectangle.fill")
+                                    SwiftUI.Label("Shared JADOS post", systemImage: "play.rectangle.fill")
                                         .typeStyle(HarvestTokens.Typography.eyebrowSm)
                                         .foregroundStyle(mine ? HarvestTheme.bone : HarvestTheme.textSecondary)
                                 }

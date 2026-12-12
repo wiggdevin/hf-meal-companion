@@ -3,7 +3,7 @@
 import Chip from "@/components/ui/Chip";
 import type { TribeChoice } from "@/components/social/tribe-preference";
 
-/** Optional Sweet vs Salty JADAS Tribe selector shown on onboarding completion. */
+/** Optional Sweet vs Salty JADOS Tribe selector shown on onboarding completion. */
 export default function TribeSelector({
   value,
   onChange,
@@ -20,15 +20,15 @@ export default function TribeSelector({
     >
       <div className="flex flex-col gap-0.5">
         <p className="m-0 text-caption font-semibold text-charcoal">
-          JADAS Tribe (optional)
+          JADOS Tribe (optional)
         </p>
         <p className="m-0 text-tiny text-muted">
-          Pick a vibe for the 18+ JADAS Community, or skip and keep Meal Companion private.
+          Pick a vibe for the 18+ JADOS Community, or skip and keep Meal Companion private.
         </p>
       </div>
       <div
         role="group"
-        aria-label="JADAS Tribe"
+        aria-label="JADOS Tribe"
         className="pill-in flex gap-1.5 rounded-full p-1"
       >
         <Chip

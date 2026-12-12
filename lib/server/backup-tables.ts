@@ -83,7 +83,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // Liquid Dynamic Nutrition opt-in.
   table("health_workouts"), table("manual_sleep_logs"),
   table("dynamic_nutrition_preferences", "user_id"),
-  // JADAS private social account state and per-metric consent toggles.
+  // JADOS private social account state and per-metric consent toggles.
   table("social_accounts", "user_id"),
   table("social_metric_consents", "user_id", "metric"),
 ];

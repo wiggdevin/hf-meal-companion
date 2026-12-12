@@ -97,7 +97,7 @@ export default function MessagesSheet({
   return (
     <Sheet
       title="Direct messages"
-      subtitle="1:1 encouragement & shared recipes · 4.5+ JADAS standard"
+      subtitle="1:1 encouragement & shared recipes · 4.5+ JADOS standard"
       onClose={onClose}
       footer={
         <form onSubmit={(e) => { void handleSend(e); }} className="flex flex-col gap-2">

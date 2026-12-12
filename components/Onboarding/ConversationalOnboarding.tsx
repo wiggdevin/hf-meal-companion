@@ -1363,7 +1363,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         every other screen; no `.matte` scope. §3: a soft backdrop so the stage is never an empty
         field; it quiets to one glow for the reward beat. */}
     <div className={styles.backdrop} data-reward={beat === "reward" || undefined} aria-hidden="true" />
-    {/* JADAS: the Patchwork H and one thin ink line that fills as the beats go by. */}
+    {/* JADOS: the Patchwork H and one thin ink line that fills as the beats go by. */}
     <header className={styles.top} data-testid="onboarding-top">
       {/* B8: a quiet Back, left of the progress line, on every beat after the opener. Held while
           an answer is still being read or saved, so a late walk never lands after the Back. */}

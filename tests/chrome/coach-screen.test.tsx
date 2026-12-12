@@ -40,8 +40,8 @@ function renderCoach(): void {
 
 it("shows the unavailable state without mounting chat when coach is off", () => {
   renderCoach();
-  expect(screen.getByRole("heading", { name: "JADAS" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "JADOS" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  expect(screen.getByRole("status").textContent).toContain("JADAS is unavailable right now");
+  expect(screen.getByRole("status").textContent).toContain("JADOS is unavailable right now");
   expect(screen.queryByText("Loading your conversation…")).toBeNull();
 });

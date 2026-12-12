@@ -1,7 +1,7 @@
 /**
- * Service worker for JADAS.
+ * Service worker for JADOS.
  *
- * Offline-capable app shell (PRD acceptance criterion 4). All of JADAS's data
+ * Offline-capable app shell (PRD acceptance criterion 4). All of JADOS's data
  * lives in localStorage, which this worker never touches — only network
  * responses (HTML, JS/CSS chunks, icons, manifest) are cached here.
  *

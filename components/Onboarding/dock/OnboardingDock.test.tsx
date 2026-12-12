@@ -21,9 +21,9 @@ describe("OnboardingDock", () => {
   });
 
   it("mic mode: one labelled answer field and a record control, nothing else", () => {
-    render(<OnboardingDock mode="mic" reduce={false} value="" placeholder="Tell JADAS" onMicTap={vi.fn()} />);
-    // Sol review: this is an answer to JADAS's question, not a search — no search/searchbox role.
-    screen.getByRole("textbox", { name: "Tell JADAS" });
+    render(<OnboardingDock mode="mic" reduce={false} value="" placeholder="Tell JADOS" onMicTap={vi.fn()} />);
+    // Sol review: this is an answer to JADOS's question, not a search — no search/searchbox role.
+    screen.getByRole("textbox", { name: "Tell JADOS" });
     expect(screen.queryByRole("searchbox")).toBeNull();
     screen.getByRole("button", { name: "Record" });
     expect(screen.queryByRole("group")).toBeNull();

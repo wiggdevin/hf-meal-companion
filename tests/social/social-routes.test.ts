@@ -529,7 +529,7 @@ async function setupAdultUsers() {
   ctx.activeUser = USER_1;
 }
 
-describe("JADAS social end-to-end route behavior", () => {
+describe("JADOS social end-to-end route behavior", () => {
   beforeEach(() => {
     resetRateLimits();
     ctx.db = createSocialRouteDb();
@@ -710,7 +710,7 @@ describe("JADAS social end-to-end route behavior", () => {
     expect(pubJson.profile.badges.some((b: { metric: string }) => b.metric === "active_streak")).toBe(true);
   });
 
-  it("validates upload-url size/duration caps and gates post creation on JADAS < 4.5, witty >= 4.5 banter, and swimwear vs nudity", async () => {
+  it("validates upload-url size/duration caps and gates post creation on JADOS < 4.5, witty >= 4.5 banter, and swimwear vs nudity", async () => {
     await setupAdultUsers();
     const profAId = String(ctx.db!.tables["social.profiles"][0].public_profile_id);
 
@@ -742,7 +742,7 @@ describe("JADAS social end-to-end route behavior", () => {
     const upJson = await okUpload.json();
     expect(upJson.path).toMatch(new RegExp(`^${profAId}/[0-9a-f-]+\\.jpg$`));
 
-    // Toxic/spam post (< 45) -> 422 exact JADAS copy + quarantined media deleted + zero raw text in audit
+    // Toxic/spam post (< 45) -> 422 exact JADOS copy + quarantined media deleted + zero raw text in audit
     ctx.db!.storageFiles.set(upJson.path, "ZmFrZS1qcGc=");
     const rejectedText = await postsRoute.POST(
       req("http://localhost/api/social/posts", "POST", {

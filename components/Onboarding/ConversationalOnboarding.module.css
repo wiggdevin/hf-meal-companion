@@ -1,4 +1,4 @@
-/* Onboarding v2 shell (lane L2, 2026-10-07; VISUAL-SPEC.md §1). JADAS (2026-11-18): full-bleed
+/* Onboarding v2 shell (lane L2, 2026-10-07; VISUAL-SPEC.md §1). JADOS (2026-11-18): full-bleed
    on the white or black ground, ink or bone text, with the Patchwork H and a thin progress line on
    top, no companion (lib/today/companion-ui.ts). DESIGN.md
    licenses an internally-scrolling surface for a redesigned onboarding that is its own overlay
@@ -47,7 +47,7 @@
     color-mix(in srgb, var(--color-gauge-calories) 8%, transparent) 0%, transparent 70%);
 }
 
-/* JADAS: the shell's one header row, the Patchwork H and a thin ink progress line on the
+/* JADOS: the shell's one header row, the Patchwork H and a thin ink progress line on the
    white or black ground. It sits above the scroller, never over it. */
 .top {
   position: relative;

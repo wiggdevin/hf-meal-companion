@@ -28,7 +28,7 @@ const FLEX_METRIC_META: {
   {
     metric: "weight_milestone",
     title: "Weight milestone",
-    description: "Optional opt-in badge computed from your verified JADAS weigh-ins.",
+    description: "Optional opt-in badge computed from your verified JADOS weigh-ins.",
   },
   {
     metric: "avg_meal_cost",
@@ -120,7 +120,7 @@ export default function ProfilePanel({
     <CardFrame
       as="section"
       size="md"
-      title={me.profile ? `@${me.profile.handle}` : "Your JADAS Profile"}
+      title={me.profile ? `@${me.profile.handle}` : "Your JADOS Profile"}
       meta="Profile, Tribe, Circles & opt-in Flex Chips"
       aside={
         onClose ? (
@@ -152,7 +152,7 @@ export default function ProfilePanel({
         </div>
 
         <div className="flex flex-col gap-1">
-          <span className="text-caption text-muted">JADAS Tribe</span>
+          <span className="text-caption text-muted">JADOS Tribe</span>
           <div role="group" aria-label="Profile tribe" className="pill-in flex gap-1.5 rounded-full p-1">
             <Chip selected={tribe === "sweet"} onClick={() => setTribe("sweet")}>
               Just A Dash Of Sugar

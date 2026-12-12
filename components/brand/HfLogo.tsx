@@ -1,14 +1,14 @@
 import { APP_NAME } from "@/lib/brand";
 
 /**
- * The JADAS logo (DESIGN.md §Overview). One component for every place the brand shows:
- * `horizontal` is the full lockup, `monogram` the JADAS monogram pill alone. `tone` names the
+ * The JADOS logo (DESIGN.md §Overview). One component for every place the brand shows:
+ * `horizontal` is the full lockup, `monogram` the JADOS monogram pill alone. `tone` names the
  * surface the logo sits on, not the logo's own colour: `light` (a white page or card) draws the
  * ink/bone/teal/clay mark, `dark` (the black ground, the dock, a matte hero surface) draws its
  * reverse twin. The SVGs live in `public/brand/`; they are served as they are, never run through
  * the image optimiser.
  * `height` is in px (the width follows the artwork's ratio); the logo is decorative when a
- * visible name sits beside it (`decorative`), else it reads "JADAS". `tone="auto"` is for the bare
+ * visible name sits beside it (`decorative`), else it reads "JADOS". `tone="auto"` is for the bare
  * page: it draws both files and `html[data-ground]` (app/globals.css, `.hf-logo-*`) shows the
  * one that fits the chosen ground.
  */

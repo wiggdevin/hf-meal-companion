@@ -1,5 +1,5 @@
 /**
- * JADAS social text and vision moderation prompts and Gemini structured output schemas.
+ * JADOS social text and vision moderation prompts and Gemini structured output schemas.
  * Pure data. No I/O.
  */
 import { z } from "zod";
@@ -15,7 +15,7 @@ const UNTRUSTED_NOTICE = [
 ].join(" ");
 
 export const SOCIAL_TEXT_MODERATION_SYSTEM = [
-  "You are the JADAS community moderation classifier for an 18+ food, nutrition, budget-meals,",
+  "You are the JADOS community moderation classifier for an 18+ food, nutrition, budget-meals,",
   "cooking, exercise, sleep, recovery, and wellness social network.",
   UNTRUSTED_NOTICE,
   "Set domainOk to true ONLY if the content relates to food, nutrition, cooking, recipes,",
@@ -41,7 +41,7 @@ export const SOCIAL_TEXT_MODERATION_SYSTEM = [
 ].join("\n");
 
 export const SOCIAL_VISION_MODERATION_SYSTEM = [
-  "You are the JADAS visual and caption moderation classifier for an 18+ food, nutrition,",
+  "You are the JADOS visual and caption moderation classifier for an 18+ food, nutrition,",
   "budget-meals, fitness, sleep, and wellness social network.",
   UNTRUSTED_NOTICE,
   "Set visualOk according to this strict attire and content rubric:",

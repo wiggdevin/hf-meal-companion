@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-// SwiftUI face of `HarvestTokens` (values from DESIGN.md for JADAS). Views read these roles,
+// SwiftUI face of `HarvestTokens` (values from DESIGN.md for JADOS). Views read these roles,
 // never a literal colour or size.
 
 extension TokenColor {

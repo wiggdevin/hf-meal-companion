@@ -136,7 +136,7 @@ public struct URLSessionTransport: HTTPTransport {
 
 public enum MealAPIError: Error, LocalizedError, Sendable, Hashable, CustomStringConvertible {
     public static let jadasQualityGateMessage =
-        "Sorry, this message does not meet JADAS standards. Try rephrasing your message."
+        "Sorry, this message does not meet JADOS standards. Try rephrasing your message."
 
     case notConfigured(String)
     case notSignedIn(SecretKind)

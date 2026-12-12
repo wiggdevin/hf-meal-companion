@@ -3,7 +3,7 @@ import Foundation
 import CryptoKit
 #endif
 
-// Wire DTOs for the JADAS server. Names and keys follow the TypeScript contracts in the
+// Wire DTOs for the JADOS server. Names and keys follow the TypeScript contracts in the
 // web repo (`lib/types.ts`, `lib/api-types.ts`, `lib/shopping/types.ts`, `lib/health/contract.ts`).
 // The server revision is the only authority for calories and macros: nothing here holds a default
 // target, and a missing revision is `needsProfile`, never a number.
@@ -326,7 +326,7 @@ public enum ProfileGoal: String, Sendable, Hashable, Codable, CaseIterable, Iden
     }
 }
 
-/// Consistent 18+ age verification across private target derivation and JADAS social features.
+/// Consistent 18+ age verification across private target derivation and JADOS social features.
 public enum AgeGate {
     public static func isAdult(birthDate: Date, on referenceDate: Date = Date(),
                                calendar: Calendar = Calendar(identifier: .gregorian)) -> Bool {

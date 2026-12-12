@@ -139,7 +139,7 @@ export default function CommunityWorkspace() {
       const data = await getSocialMe();
       applySocialMe(data);
     } catch (cause) {
-      setMeError(cause instanceof Error ? cause.message : "Could not load JADAS Community.");
+      setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
     } finally {
       setMeLoading(false);
     }
@@ -154,7 +154,7 @@ export default function CommunityWorkspace() {
           if (live) applySocialMe(data);
         })
         .catch((cause) => {
-          if (live) setMeError(cause instanceof Error ? cause.message : "Could not load JADAS Community.");
+          if (live) setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
         })
         .finally(() => {
           if (live) setMeLoading(false);
@@ -431,7 +431,7 @@ export default function CommunityWorkspace() {
       >
         <PageTitle
           eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt"
-          title="JADAS Community"
+          title="JADOS Community"
         />
 
         {meError && (
@@ -443,7 +443,7 @@ export default function CommunityWorkspace() {
         )}
 
         {meLoading && !me && (
-          <div className="shell" role="status" aria-label="Loading JADAS Community">
+          <div className="shell" role="status" aria-label="Loading JADOS Community">
             <div className="surface h-48 rounded-[24px] bg-fog" />
           </div>
         )}
@@ -456,7 +456,7 @@ export default function CommunityWorkspace() {
             meta="Private planning stays active"
           >
             <p className="m-0 pt-2 text-body-md text-graphite">
-              Private planning stays active — JADAS Community requires 18+.
+              Private planning stays active — JADOS Community requires 18+.
             </p>
           </CardFrame>
         )}
@@ -465,14 +465,14 @@ export default function CommunityWorkspace() {
           <CardFrame
             as="section"
             size="md"
-            title="Join JADAS Community"
-            meta="18+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming (4.5+ JADAS Spectrum)"
+            title="Join JADOS Community"
+            meta="18+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming (4.5+ JADOS Spectrum)"
           >
             <form onSubmit={(e) => { void handleOptInSubmit(e); }} className="mt-3 flex flex-col gap-3">
               {optInError && <Notice tone="error" title={optInError} />}
               <p className="m-0 text-caption text-graphite">
                 Every post, comment, and DM stays inside food, fitness, and health on a supportive
-                4.5+ JADAS Spectrum. Meal Companion remains private whether you join or not.
+                4.5+ JADOS Spectrum. Meal Companion remains private whether you join or not.
               </p>
 
               <Field
@@ -501,7 +501,7 @@ export default function CommunityWorkspace() {
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-caption text-muted">Choose your JADAS Tribe</span>
+                <span className="text-caption text-muted">Choose your JADOS Tribe</span>
                 <div role="group" aria-label="Opt-in Tribe" className="pill-in flex gap-1.5 rounded-full p-1">
                   <Chip selected={tribe === "sweet"} onClick={() => setTribe("sweet")}>
                     Just A Dash Of Sugar
@@ -527,7 +527,7 @@ export default function CommunityWorkspace() {
                 disabled={optInBusy}
                 status={optInBusy ? "pending" : "idle"}
               >
-                Join JADAS Community
+                Join JADOS Community
               </Button>
             </form>
           </CardFrame>

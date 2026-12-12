@@ -62,7 +62,7 @@
   position: absolute;
   inset: 8%;
   border-radius: 9999px;
-  /* JADAS: a white sphere marbled in clay and ash — the look the shader draws, so no flash. */
+  /* JADOS: a white sphere marbled in clay and ash — the look the shader draws, so no flash. */
   background:
     radial-gradient(circle at 34% 30%, #ffffff 0%, transparent 38%),
     radial-gradient(circle at 60% 65%, rgb(var(--orb-fire-rgb) / 0.35) 0%, transparent 55%),

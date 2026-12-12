@@ -19,7 +19,7 @@ function activeHandle(): AccountHandle | null {
   }
 }
 
-/** Stashes the selected JADAS tribe in account-scoped storage without touching the network. */
+/** Stashes the selected JADOS tribe in account-scoped storage without touching the network. */
 export function stashTribePreference(tribe: TribeChoice | null): void {
   const h = activeHandle();
   if (!h) return;
@@ -31,7 +31,7 @@ export function stashTribePreference(tribe: TribeChoice | null): void {
   }
 }
 
-/** Reads any stashed JADAS tribe choice for the currently bound account. */
+/** Reads any stashed JADOS tribe choice for the currently bound account. */
 export function readStashedTribePreference(): TribeChoice | null {
   const h = activeHandle();
   if (!h) return null;
@@ -43,7 +43,7 @@ export function readStashedTribePreference(): TribeChoice | null {
   }
 }
 
-/** Clears the stashed JADAS tribe choice for the currently bound account. */
+/** Clears the stashed JADOS tribe choice for the currently bound account. */
 export function clearStashedTribePreference(): void {
   const h = activeHandle();
   if (!h) return;
