@@ -101,6 +101,15 @@ describe("workout and sleep helpers", () => {
 });
 
 describe("workouts client cache", () => {
+  it("a server error rejects and never replays the cached answer", async () => {
+    const a = bindAccount(A);
+    const ok = vi.fn(async () => json({ workouts: [row()] }));
+    await fetchWorkouts(a, "2026-09-10", "2026-09-16", { fetchImpl: ok as unknown as typeof fetch });
+    const boom = vi.fn(async () => new Response("{}", { status: 500 }));
+    await expect(fetchWorkouts(a, "2026-09-10", "2026-09-16", { fetchImpl: boom as unknown as typeof fetch }))
+      .rejects.toMatchObject({ status: 500 });
+  });
+
   it("caches the server's answer per window and replays it offline for that window only", async () => {
     const a = bindAccount(A);
     const ok = vi.fn(async () => json({ workouts: [row()] }));

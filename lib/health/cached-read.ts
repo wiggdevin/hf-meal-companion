@@ -4,7 +4,7 @@
  * The same rule as `lib/health-client.ts`: the cache holds the server's last answer for one key
  * (a window or a date) and nothing else. It is replayed only for the same key, never for another
  * window, and nothing read here is ever written into Settings. A 503 is the feature being off; a
- * failed request falls back to the cached answer. An answer that arrives after the account changed
+ * request that never reached the server falls back to the cached answer; a server error rejects. An answer that arrives after the account changed
  * rejects with `AccountChanged` and is cached for nobody.
  */
 import {
@@ -37,18 +37,21 @@ export async function cachedRead<T>(h: AccountHandle, name: string, key: string,
     const cached = readCached<T>(h, name, key);
     return { value: cached?.value ?? null, fetchedAt: cached?.fetchedAt ?? null, offline, disabled };
   };
+  let res: Response;
   try {
-    const res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
-    if (res.status === 503) return fromCache(false, true);
-    if (!res.ok) throw new Error(`${url} failed with ${res.status}`);
-    const value = await accountJson<T>(h, res);
-    const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
-    writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));
-    return { value, fetchedAt, offline: false, disabled: false };
+    res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
   } catch (e) {
     rethrowAccountChanged(e);
     return fromCache(true, false);
   }
+  if (res.status === 503) return fromCache(false, true);
+  // A server that answered and failed is not "offline": the read rejects, and the last answer is
+  // never shown in its place (an overlay cached before a new hold must not come back on a 500).
+  if (!res.ok) throw new HttpStatusError(res.status, null);
+  const value = await accountJson<T>(h, res);
+  const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
+  writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));
+  return { value, fetchedAt, offline: false, disabled: false };
 }
 
 /** A write: JSON in, JSON out. A refusal throws `HttpStatusError` with the server's code. */
