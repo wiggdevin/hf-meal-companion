@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { safePath } from "@/lib/supabase/client";
-import { LIMITED_CODES, UNAVAILABLE_CODES, signInAuth, type SignInError } from "@/lib/sign-in-client";
+import { LIMITED_CODES, UNAVAILABLE_CODES, googleSignInUrl, signInAuth, type SignInError } from "@/lib/sign-in-client";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { PasswordSignInForm } from "@/components/PasswordSignInForm";
 import { verifyOtpCode } from "@/app/sign-in/otp";
@@ -85,8 +85,7 @@ function leaveSignIn(): void {
 }
 
 function continueWithGoogle(): void {
-  const url = new URL(`/api/auth/google?next=${encodeURIComponent(currentNext())}`, window.location.origin);
-  window.location.assign(url.toString());
+  window.location.assign(googleSignInUrl(currentNext()));
 }
 
 /**
