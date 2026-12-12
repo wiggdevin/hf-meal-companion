@@ -1,0 +1,176 @@
+import SwiftUI
+import MealCore
+
+/// Today: the day's targets (server revision only), meals from the server plan, water and the
+/// Liquid Dynamic status. With no revision it asks for a profile and shows no numbers.
+public struct TodayView: SwiftUI.View {
+    @Bindable var model: CompanionModel
+
+    public init(model: CompanionModel) { self.model = model }
+
+    public var body: some SwiftUI.View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: HarvestTheme.S.gap) {
+                header
+                messages
+                if !model.isConfigured {
+                    StatusBanner("Add your server and account in Settings to load your day.", tone: .info)
+                } else if model.snapshot.needsProfile || model.targetMacros == nil {
+                    needsProfile
+                } else if let targets = model.targetMacros {
+                    hero(targets)
+                }
+                dynamicCard
+                water
+                meals
+            }
+            .padding(HarvestTheme.S.sectionPadding)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(HarvestTheme.ground)
+        .refreshable { await model.refresh() }
+        .task { await model.load() }
+    }
+
+    private var header: some SwiftUI.View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
+                Eyebrow(model.dayType.map { $0 == .training ? "Training day" : "Rest day" } ?? "Today")
+                SwiftUI.Text(model.selectedDay.description)
+                    .typeStyle(HarvestTokens.Typography.displayMd)
+                    .foregroundStyle(HarvestTheme.ink)
+            }
+            Spacer()
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                SwiftUI.Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .disabled(model.isRefreshing)
+        }
+    }
+
+    @ViewBuilder private var messages: some SwiftUI.View {
+        if let error = model.errorText { StatusBanner(error, tone: .error) }
+        if let notice = model.notice { StatusBanner(notice, tone: .info) }
+        if model.pendingCount > 0 {
+            StatusBanner("\(model.pendingCount) change\(model.pendingCount == 1 ? "" : "s") waiting to sync.", tone: .warning)
+        }
+    }
+
+    private var needsProfile: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+            Eyebrow("No targets yet")
+            SwiftUI.Text("Finish your profile in Meal Companion to get your own calorie and macro targets.")
+                .typeStyle(HarvestTokens.Typography.bodyMd)
+                .foregroundStyle(HarvestTheme.textSecondary)
+        }
+        .harvestCard()
+    }
+
+    private func hero(_ targets: MacroTargets) -> some SwiftUI.View {
+        let eaten = model.eaten
+        let left = max(0, targets.kcal - eaten.kcal)
+        return VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
+            SwiftUI.Text("Calories left").typeStyle(HarvestTokens.Typography.eyebrow).foregroundStyle(HarvestTheme.ash)
+            HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                SwiftUI.Text("\(Int(left.rounded()))")
+                    .typeStyle(HarvestTokens.Typography.numeralXl)
+                    .foregroundStyle(HarvestTheme.kcalOnBlack)
+                SwiftUI.Text("of \(Int(targets.kcal.rounded())) kcal")
+                    .typeStyle(HarvestTokens.Typography.bodyMd)
+                    .foregroundStyle(HarvestTheme.ash)
+            }
+            .accessibilityElement(children: .combine)
+            MacroBar(.protein, eaten: eaten.protein, target: targets.protein, onBlack: true)
+            MacroBar(.carbs, eaten: eaten.carbs, target: targets.carbs, onBlack: true)
+            MacroBar(.fat, eaten: eaten.fat, target: targets.fat, onBlack: true)
+        }
+        .heroCard()
+    }
+
+    @ViewBuilder private var dynamicCard: some SwiftUI.View {
+        if let dynamic = model.snapshot.dynamic {
+            VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+                Eyebrow(dynamic.isLocalPreview ? "Liquid Dynamic · on-device preview" : "Liquid Dynamic")
+                SwiftUI.Text(Self.dynamicSummary(dynamic))
+                    .typeStyle(HarvestTokens.Typography.bodyMd)
+                    .foregroundStyle(HarvestTheme.textSecondary)
+                if let delta = dynamic.delta, dynamic.status == .preview, delta.kcal != 0 {
+                    SwiftUI.Text("+\(Int(delta.kcal)) kcal · carbs +\(Int(delta.carbs)) g · fat +\(Int(delta.fat)) g · protein unchanged")
+                        .typeStyle(HarvestTokens.Typography.labelMd)
+                        .foregroundStyle(HarvestTheme.ink)
+                }
+            }
+            .harvestCard()
+        }
+    }
+
+    static func dynamicSummary(_ state: LiquidDynamicState) -> String {
+        switch state.status {
+        case .needsProfile: "Needs your target profile first."
+        case .held: "Held: your targets stay as set (\(state.reasons.joined(separator: ", ")))."
+        case .insufficient: "Not enough activity data yet; targets stay as set."
+        case .preview: state.delta.map { $0.kcal == 0 } ?? true ? "No change today." : "Suggested change for today:"
+        }
+    }
+
+    private var water: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
+            HStack {
+                Eyebrow("Water")
+                Spacer()
+                SwiftUI.Text("\(Int(model.waterMl)) ml" + (model.snapshot.day?.waterGoalMl.map { " / \(Int($0)) ml" } ?? ""))
+                    .typeStyle(HarvestTokens.Typography.numeralMd)
+                    .foregroundStyle(HarvestTokens.Macro.water.ink.swiftUI)
+            }
+            HStack(spacing: HarvestTheme.S.sm) {
+                ForEach([250, 500], id: \.self) { ml in
+                    Button("+\(ml) ml") { Task { await model.logWater(Double(ml)) } }
+                        .buttonStyle(PillButtonStyle(prominent: ml == 250))
+                }
+            }
+        }
+        .harvestCard()
+    }
+
+    @ViewBuilder private var meals: some SwiftUI.View {
+        Eyebrow("Meals")
+        if let day = model.snapshot.day, day.date == model.selectedDay, !day.slots.isEmpty {
+            ForEach(day.slots) { slot in
+                VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+                    HStack {
+                        SwiftUI.Text(slot.title).typeStyle(HarvestTokens.Typography.headingSm).foregroundStyle(HarvestTheme.ink)
+                        Spacer()
+                        if slot.eaten {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(HarvestTheme.teal)
+                                .accessibilityLabel("Eaten")
+                        }
+                    }
+                    if let time = slot.time {
+                        SwiftUI.Text(time).typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
+                    }
+                    ForEach(slot.items) { item in
+                        SwiftUI.Text("\(item.name) · \(Self.amount(item.quantity)) \(item.unit)")
+                            .typeStyle(HarvestTokens.Typography.bodyMd).foregroundStyle(HarvestTheme.textSecondary)
+                    }
+                    SwiftUI.Text("\(Int(slot.macros.kcal)) kcal · P \(Int(slot.macros.protein)) · C \(Int(slot.macros.carbs)) · F \(Int(slot.macros.fat))")
+                        .typeStyle(HarvestTokens.Typography.bodySm).monospacedDigit()
+                        .foregroundStyle(HarvestTheme.textMuted)
+                }
+                .harvestCard()
+            }
+        } else {
+            SwiftUI.Text("Your meals appear here once the server sends today's plan.")
+                .typeStyle(HarvestTokens.Typography.bodyMd)
+                .foregroundStyle(HarvestTheme.textMuted)
+                .harvestCard()
+        }
+    }
+
+    static func amount(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+    }
+}

@@ -1,0 +1,6 @@
+# Build products live outside the repo (~/Library/Developer/MealCompanion); these catch strays.
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
