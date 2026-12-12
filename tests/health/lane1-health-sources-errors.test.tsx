@@ -9,8 +9,7 @@ import { MotionConfig } from "motion/react";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
 
-const mocks = vi.hoisted(() => ({ connect: vi.fn(), pathname: "/body" as string | null }));
-vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname }));
+const mocks = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock("@/lib/health-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/health-client")>()),
   connectOura: mocks.connect, disconnectOura: vi.fn(), issueToken: vi.fn(), revokeToken: vi.fn(),
@@ -27,7 +26,7 @@ const tapConnect = async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect Oura" })); });
 };
 
-beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); mocks.connect.mockReset(); mocks.pathname = "/body"; });
+beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); mocks.connect.mockReset(); window.history.replaceState(null, "", "/body"); });
 afterEach(() => { cleanup(); unbindAccount(); });
 
 describe("HealthSourcesSheet Oura start", () => {
@@ -38,8 +37,8 @@ describe("HealthSourcesSheet Oura start", () => {
     expect(mocks.connect.mock.calls[0][1]).toEqual({ returnTo: "/body" });
   });
 
-  it("passes no returnTo from a page Oura cannot return to", async () => {
-    mocks.pathname = "/somewhere-else";
+  it("leaves returnTo to the server default anywhere but /body (Settings, onboarding)", async () => {
+    window.history.replaceState(null, "", "/onboarding");
     mocks.connect.mockResolvedValue(undefined);
     mount();
     await tapConnect();

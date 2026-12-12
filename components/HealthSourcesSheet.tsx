@@ -2,11 +2,17 @@
 
 import { accountHandle } from "@/lib/device/account";
 import Disclosure from "@/components/ui/Disclosure";
-import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import Sheet from "@/components/Sheet";
 import { connectOura, disconnectOura, issueToken, revokeToken } from "@/lib/health-client";
 import { OURA_RETURN_PATHS } from "@/lib/health/oura-return";
+
+/** Opened from /body, Oura brings the person back to /body; elsewhere the server's default stands
+ *  (unchanged for Settings and onboarding). Read at tap time, so no router context is needed. */
+function ouraReturnTo(): string | undefined {
+  const path = window.location.pathname;
+  return path === "/body" && OURA_RETURN_PATHS.includes(path) ? path : undefined;
+}
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { APP_NAME } from "@/lib/brand";
 import Notice from "@/components/ui/Notice";
@@ -269,9 +275,6 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
-  // Oura sends the browser back to the page that started it; the server only accepts its allowlist.
-  const pathname = usePathname();
-  const returnTo = pathname && OURA_RETURN_PATHS.includes(pathname) ? pathname : undefined;
   const oura = sources.find((s) => s.kind === "oura" && !s.revoked);
   const shortcutUrl = process.env.NEXT_PUBLIC_APPLE_HEALTH_SHORTCUT_URL?.trim() || null;
 
@@ -336,7 +339,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
           // The start request goes through `run`, so it shows busy and a failure says so; success
           // leaves the page for Oura, so there is nothing to refresh.
           <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
-            onClick={() => { void run(() => connectOura(accountHandle(), { returnTo }), false); }}>
+            onClick={() => { void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo() }), false); }}>
             Connect Oura
           </Button>
         ))}

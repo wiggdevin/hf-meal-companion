@@ -61,7 +61,7 @@ vi.mock("@/components/Onboarding/useOnboardingFoodAccess", () => ({
 }));
 vi.mock("@/lib/foods/starter-client", () => ({ persistStarterSelection: foodPersistence.persistStarterSelection }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: navigation.replace }), usePathname: () => "/onboarding" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: navigation.replace }) }));
 vi.mock("@/lib/sync/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sync/client")>()),
   flushOutboxNow: sync.flushOutboxNow,

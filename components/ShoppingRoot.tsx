@@ -207,6 +207,15 @@ export default function ShoppingRoot() {
       fingerprint.current = nextFingerprint;
       selectedId.current = next.period?.id ?? null;
       hasSelection.current = true;
+      // A failed add whose item the read shows did save: its id is spent, so a later re-add of the
+      // same name (after a delete) is a new row, never a replay of the old request.
+      if (next.period) {
+        const listed = new Set(next.lines.map((line) => line.name));
+        for (const key of itemRequests.current.keys()) {
+          const [periodId, , ...name] = key.split(":");
+          if (periodId === next.period.id && listed.has(name.join(":"))) itemRequests.current.delete(key);
+        }
+      }
       setPeriods(live); setSnapshot(next); setPantry(stock);
       setDraft((current) => changed || !current ? next.period ? draftFromPeriod(next.period) : seed : current);
       setStatus("ready"); setError(null);

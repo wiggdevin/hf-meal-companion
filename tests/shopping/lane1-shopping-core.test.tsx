@@ -140,6 +140,30 @@ it("reuses an item's request id when its add is retried (c)", async () => {
   expect(mocks.addManual.mock.calls[1][2]).toBe(mocks.addManual.mock.calls[0][2]);
 });
 
+it("spends a failed add's id once a read shows it saved, so a later re-add is a new row (c)", async () => {
+  const list = mk("p1", today, addDays(today, 6), "Week");
+  mocks.listPeriods.mockResolvedValue([list]);
+  const milk = line({ id: "m1", name: "oat milk", origin: "manual", identity: null });
+  // The answer is lost on the way back, but the server saved the row: the refresh shows it.
+  mocks.getPeriod.mockResolvedValueOnce({ period: list, lines: [] })
+    .mockResolvedValue({ period: list, lines: [milk] });
+  mocks.addManual.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(milk);
+  render(<ShoppingRoot />);
+  const input = await screen.findByLabelText("Add something else");
+  fireEvent.change(input, { target: { value: "oat milk" } });
+  fireEvent.submit(input.closest("form") as HTMLFormElement);
+  await waitFor(() => expect(mocks.addManual).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getAllByText("oat milk").length).toBeGreaterThan(0));
+  // The row is deleted elsewhere; the next read no longer has it.
+  mocks.getPeriod.mockResolvedValue({ period: list, lines: [] });
+  await act(async () => { window.dispatchEvent(new CustomEvent("shopping-list-saved", { detail: { periodId: "p1" } })); });
+  await waitFor(() => expect(screen.queryAllByText("oat milk")).toHaveLength(0));
+  fireEvent.change(input, { target: { value: "oat milk" } });
+  fireEvent.submit(input.closest("form") as HTMLFormElement);
+  await waitFor(() => expect(mocks.addManual).toHaveBeenCalledTimes(2));
+  expect(mocks.addManual.mock.calls[1][2]).not.toBe(mocks.addManual.mock.calls[0][2]);
+});
+
 it("ignores the refresh after an add when another list was opened meanwhile (d)", async () => {
   const a = mk("pa", today, addDays(today, 6), "Alpha");
   const b = mk("pb", addDays(today, -40), addDays(today, -34), "Beta");
