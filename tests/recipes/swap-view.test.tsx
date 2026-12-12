@@ -303,6 +303,17 @@ describe("the swap set lives only under the account, token and boundary that mad
     await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull());
     expect(within(dialog).getByText("Black beans")).toBeTruthy();
   });
+
+  it("a boundary timer that fires a little early waits out the rest, and still clears the set", async () => {
+    boundaryAnHourOut();
+    render(<RecipeDetails recipe={recipe()} />);
+    const list = await keepLentils();
+    // The wall clock runs 50 ms behind the timer queue, as a timer that fires early would see it.
+    vi.setSystemTime(Date.now() - 50);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOUR + 1_000); });
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(within(list).queryByText("Lentils")).toBeNull();
+  });
 });
 
 describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {

@@ -67,11 +67,17 @@ export function useRecipeSwaps(recipe: SwapRecipe, deps: SwapClientDeps = {}) {
   const next = until.length ? Math.min(...until) : null;
   useEffect(() => {
     if (next === null) return;
+    let id = 0;
     const expire = () => {
-      if (now() < next) return;
+      // A timer can fire a little before the wall clock reaches the boundary: wait out the rest.
+      if (now() < next) {
+        window.clearTimeout(id);
+        id = window.setTimeout(expire, next - now());
+        return;
+      }
       clearRef.current(heldRef.current.swaps.length > 0 ? SWAPS_CLEARED : null);
     };
-    const id = window.setTimeout(expire, Math.max(0, next - now()));
+    id = window.setTimeout(expire, Math.max(0, next - now()));
     document.addEventListener("visibilitychange", expire);
     return () => { window.clearTimeout(id); document.removeEventListener("visibilitychange", expire); };
   }, [next, now]);
