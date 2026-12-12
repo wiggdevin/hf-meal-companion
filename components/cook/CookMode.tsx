@@ -4,13 +4,17 @@
  * then one step per page with Back and Next. A step that names a time ("8 minutes", "5 to 7
  * minutes", "1 hour") offers a timer for it; a range starts its lower bound. Timers run while the
  * dialog is open, from an end time, so a page change never stops one. The screen is kept on where
- * the browser allows it. Escape or Close leaves.
+ * the browser allows it, and a line says when it may lock (no wake lock, a refused one or a lost
+ * one). Each step page repeats the swaps and that the amounts are the Ingredients page's: authored
+ * steps name the original ingredients and the whole recipe. Focus stays inside, as in a Sheet
+ * (`lib/dom/sheet-a11y.ts`); Escape or Close leaves and focus returns to what opened it.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
+import { FOCUSABLE_SELECTOR, isSheetCloseKey, keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import { useWakeLock } from "@/lib/hooks/useWakeLock";
 import type { CookLine } from "@/lib/recipes/adapt";
 import { displayAmount } from "@/lib/recipes/preview-display";
@@ -18,6 +22,9 @@ import { stepTimers, timeLeft, timerLabel, type StepTimer } from "@/lib/recipes/
 import { CARD_AMOUNT, CARD_BODY } from "@/lib/design/meal-type";
 
 export type CookStep = { seq: number; text: string };
+
+export const STEP_AMOUNTS_NOTE = "Use the amounts on the Ingredients page: the steps may describe the whole recipe.";
+export const SCREEN_MAY_LOCK = "Your screen may lock while you cook.";
 type Line = CookLine & { swappedFrom?: string };
 
 /** Timers by `${step seq}:${index}`: the instant each ends. */
@@ -64,12 +71,38 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
   const wake = useWakeLock();
   const timers = useTimers();
   const ordered = [...steps].sort((a, b) => a.seq - b.seq);
+  const onExitRef = useRef(onExit);
+  useLayoutEffect(() => { onExitRef.current = onExit; }, [onExit]);
   useEffect(() => lockBodyScroll(document.body), []);
-  useEffect(() => { rootRef.current?.focus(); }, []);
+  // As Sheet: focus moves in, Tab and Shift+Tab stay inside, Escape leaves, and on close focus goes
+  // back to what opened Cook. A layout effect, so its cleanup runs while the dialog still holds focus.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : null;
+    root.focus({ preventScroll: true });
+    const focusable = () => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+      .filter((element) => !element.hasAttribute("disabled"));
+    function onKeyDown(event: KeyboardEvent) {
+      if (!keyBelongsTo(event.target, root)) return;
+      if (isSheetCloseKey(event.key)) { onExitRef.current(); return; }
+      if (event.key !== "Tab") return;
+      const next = nextTrapFocus(focusable(), document.activeElement as HTMLElement | null, event.shiftKey);
+      if (next) { event.preventDefault(); next.focus(); }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (opener?.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  const swapped = lines.filter((line) => line.swappedFrom);
   const step = page > 0 ? ordered[page - 1] : null;
 
   return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Cook mode"
-    onKeyDown={(event) => { if (event.key === "Escape") onExit(); }}
     className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
       <header className="flex items-start justify-between gap-3">
@@ -79,7 +112,7 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
         </div>
         <Button variant="secondary" onClick={onExit}>Close</Button>
       </header>
-      {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you cook.</p>}
+      {(wake === "unsupported" || wake === "off") && <p className="m-0 text-tiny text-muted">{SCREEN_MAY_LOCK}</p>}
       <AutoHeight>
         {step === null ? <section aria-label="Ingredients" className="flex flex-col gap-2">
           <h3 className="m-0 text-overline uppercase text-muted">Ingredients</h3>
@@ -95,6 +128,10 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
         </section> : <section aria-label={`Step ${page} of ${ordered.length}`} className="flex flex-col gap-3">
           <p className="m-0 text-overline uppercase text-muted">Step {page} of {ordered.length}</p>
           <p className="m-0 text-subheading">{step.text}</p>
+          <div className="flex flex-col gap-0.5 text-tiny text-muted">
+            {swapped.map((line) => <p key={line.seq} className="m-0">Use {line.name} where a step says {line.swappedFrom}.</p>)}
+            <p className="m-0">{STEP_AMOUNTS_NOTE}</p>
+          </div>
           {stepTimers(step.text).map((timer, index) => {
             const key = `${step.seq}:${index}`;
             return <TimerRow key={key} timer={timer} end={timers.end(key)} now={timers.now}

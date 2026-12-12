@@ -50,6 +50,14 @@ describe("accepted selection marks fail closed", () => {
     expect(await markFor(pinned.ingredients.map(lineFor))).toBeNull();
   });
 
+  it("carries the pinned revision's own method, by revision id, for Cook (2a R5, Sol WARN 8)", async () => {
+    mocks.recipes = [{ ...pinned, steps: [{ seq: 2, text: "Stir." }, { seq: 1, text: "Warm the pot." }] }];
+    const marks = await acceptedSelectionRuleMarks(client, "account",
+      [{ id: "s", recipeRevisionId: "rev", ingredientSnapshot: pinned.ingredients.map(lineFor) }]);
+    expect(marks.steps?.get("rev")).toEqual([{ seq: 2, text: "Stir." }, { seq: 1, text: "Warm the pot." }]);
+    expect(marks.steps?.has("other-rev")).toBe(false);
+  });
+
   it("is unknown when a snapshot line throws while it is read", async () => {
     const hostile = Object.defineProperty({ seq: 1 }, "name", { get() { throw new Error("bad line"); } });
     expect(await markFor([hostile])).toMatchObject({ verdict: "unknown" });

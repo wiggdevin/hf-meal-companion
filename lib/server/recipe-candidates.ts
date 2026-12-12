@@ -40,7 +40,9 @@ export function recipeFlagsFrom(dietPrefs: unknown): PolicyPreferenceFlag[] {
 }
 
 /** The marks, plus the normalized diet flags they were judged under (absent when unread). */
-export type SelectionRuleMarks = Map<string, RuleMark | null> & { preferenceFlags?: string[] };
+export type SelectionRuleMarks = Map<string, RuleMark | null> & { preferenceFlags?: string[];
+  /** The pinned revisions' methods, by revision id: Cook on Today reads these, never the current one (2a R5). */
+  steps?: Map<string, { seq: number; text: string }[]> };
 
 type Revision = CatalogWarmRow & { catalog_food_id: number;
   policy_categories: string[] | null;
@@ -425,6 +427,8 @@ export async function acceptedSelectionRuleMarks(client: SupabaseClient, userId:
   let account: Awaited<ReturnType<typeof accountContext>>;
   try {
     recipes = await getPinnedRecipeRevisions(client, selections.map((row) => row.recipeRevisionId));
+    marks.steps = new Map(recipes.map((recipe) => [recipe.revisionId,
+      recipe.steps.map((step) => ({ seq: step.seq, text: step.text }))]));
     account = await accountContext(client, userId, recipes, asOf);
   } catch (error) {
     return all(error instanceof HttpError && error.code === "rule_review_required"

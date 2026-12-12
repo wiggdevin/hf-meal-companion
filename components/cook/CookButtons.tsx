@@ -7,13 +7,12 @@
  *   one serving. Swaps come along only after the D11 re-check passes, run through the view's own
  *   swap lifecycle; a failed one clears them, and a clear or Reset while Cook opens or is open drops them.
  * - `TodayCookButton`, under an accepted recipe meal on Today: that selection's own snapshot, by its
- *   id, and the recipe's current steps.
+ *   id, and the steps of the revision it pinned, from the same selection read.
  */
 import { useState } from "react";
 import CookMode, { type CookStep } from "@/components/cook/CookMode";
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
-import { getCatalogRecipe } from "@/lib/recipe-catalog-client";
 import type { CatalogRecipe } from "@/lib/recipe-catalog/types";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { recipeViewAmounts, selectionAmounts, withSwaps } from "@/lib/recipes/cook-amounts";
@@ -64,7 +63,7 @@ export function RecipeCookButton({ recipe, date, swaps = NO_SWAPS, loadSelection
   </>;
 }
 
-export const NEWER_STEPS_NOTE = "The steps are from a newer version of this recipe.";
+export const STEPS_UNAVAILABLE_NOTE = "This meal's steps could not load.";
 
 /** The accepted selection behind a Today slot, matched as the eat flow matches it. */
 export function acceptedForSlot(rows: readonly AcceptedRecipeSelection[] | null, date: string, slotId: string,
@@ -73,37 +72,33 @@ export function acceptedForSlot(rows: readonly AcceptedRecipeSelection[] | null,
     && mealId === `recipe:${row.recipeRevisionId}`) ?? null;
 }
 
-export function TodayCookButton({ rows, date, slotId, mealId, readRecipe = getCatalogRecipe }: {
-  rows: readonly AcceptedRecipeSelection[] | null; date: string; slotId: string; mealId: string | undefined;
-  readRecipe?: (recipeId: string) => Promise<Pick<CatalogRecipe, "revisionId" | "steps">>;
+/** The pinned revision's method from the selection read, or null when it is absent or malformed. */
+export function pinnedSteps(selection: Pick<AcceptedRecipeSelection, "steps">): CookStep[] | null {
+  const steps: unknown = selection.steps;
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  const valid = steps.every((step) => typeof step === "object" && step !== null
+    && Number.isFinite((step as CookStep).seq) && typeof (step as CookStep).text === "string");
+  return valid ? steps.map((step: CookStep) => ({ seq: step.seq, text: step.text })) : null;
+}
+
+/**
+ * Cook for one accepted selection: its own snapshot, by id, and the steps of the revision it pinned
+ * (never the recipe's current method). Mount it keyed by date and selection id (`SlotCook`), so an
+ * open Cook never carries onto another day or a replaced selection.
+ */
+export function TodayCookButton({ rows, selection }: {
+  rows: readonly AcceptedRecipeSelection[]; selection: AcceptedRecipeSelection;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
-  const selection = acceptedForSlot(rows, date, slotId, mealId);
-  if (!selection || !rows) return null;
-  const chosen = selection;
-  const all = rows;
-  async function start() {
-    const account = currentAccountOrNull();
-    setBusy(true); setError(null);
-    try {
-      const recipe = await readRecipe(chosen.recipeId);
-      if (account && !isCurrent(account)) return;
-      const amounts = selectionAmounts(all, chosen.id);
-      if (!amounts) return;
-      setOpen({ title: chosen.recipeName, lines: amounts.lines, steps: [...recipe.steps],
-        note: [PLANNED_NOTE, recipe.revisionId === chosen.recipeRevisionId ? null : NEWER_STEPS_NOTE].filter(Boolean).join(" ") });
-    } catch {
-      if (!account || isCurrent(account)) setError("The recipe's steps could not load. Try again.");
-    } finally {
-      setBusy(false);
-    }
+  function start() {
+    const amounts = selectionAmounts(rows, selection.id);
+    if (!amounts) return;
+    const steps = pinnedSteps(selection);
+    setOpen({ title: selection.recipeName, lines: amounts.lines, steps: steps ?? [],
+      note: [PLANNED_NOTE, steps ? null : STEPS_UNAVAILABLE_NOTE].filter(Boolean).join(" ") });
   }
   return <div className="flex flex-wrap items-center gap-2 px-1 pt-2">
-    <Button variant="secondary" size="sm" status={busy ? "pending" : undefined} disabled={busy}
-      onClick={() => void start()}>{`Cook ${chosen.recipeName}`}</Button>
-    {error && <p role="alert" className="m-0 text-tiny text-muted">{error}</p>}
+    <Button variant="secondary" size="sm" onClick={start}>{`Cook ${selection.recipeName}`}</Button>
     {open && <CookMode {...open} onExit={() => setOpen(null)} />}
   </div>;
 }

@@ -63,9 +63,14 @@ export async function GET(req: Request): Promise<Response> {
     }
     const open = selections.filter((row) => !eaten.has(`${row.localDate}:${row.slotId}`));
     const marks = await acceptedSelectionRuleMarks(client, userId, open);
+    // Cook (2a R5) reads the pinned revision's method; an eaten slot or an unread revision has none.
+    const steps = (row: (typeof selections)[number]) => {
+      const method = marks.steps?.get(row.recipeRevisionId);
+      return method ? { steps: method } : {};
+    };
     return Response.json({ selections: selections.map((row) =>
       eaten.has(`${row.localDate}:${row.slotId}`) ? row
-        : { ...row, ruleMark: marks.has(row.id) ? marks.get(row.id) ?? null : unchecked }),
+        : { ...row, ...steps(row), ruleMark: marks.has(row.id) ? marks.get(row.id) ?? null : unchecked }),
     // The diet flags these marks were judged under; the phone trusts a mark only under the same
     // flags it holds now (round 3 BLOCK). Absent when the rules could not be read.
     ...(marks.preferenceFlags ? { ruleFlags: marks.preferenceFlags } : {}) },

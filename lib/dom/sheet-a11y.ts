@@ -8,6 +8,10 @@
 
 const SHEET_CLOSE_KEY = "Escape";
 
+/** What a modal (Sheet, Cook mode) counts as focusable for its first focus and its Tab trap. */
+export const FOCUSABLE_SELECTOR =
+  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
 /** True when this keydown should close the sheet. */
 export function isSheetCloseKey(key: string): boolean {
   return key === SHEET_CLOSE_KEY;
