@@ -7,13 +7,10 @@ import { springScrollIntoView } from "@/lib/dom/spring-scroll";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { usePopoverPlacement } from "@/lib/dom/use-popover-placement";
-import { excludeElement, isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
+import { excludeElement, FOCUSABLE_SELECTOR, isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import AutoHeight from "@/components/ui/AutoHeight";
 import { CloseIcon } from "@/components/ui/CloseButton";
 import Button from "@/components/ui/Button";
-
-const FOCUSABLE_SELECTOR =
-  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
  * "attached" renders every Sheet under it as a panel joined to the bottom of the card that opened

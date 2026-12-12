@@ -8,7 +8,7 @@
  * nutrition notes and provenance. Missing evidence is shown as missing, never guessed.
  */
 import Image from "next/image";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Button from "@/components/ui/Button";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
@@ -25,6 +25,9 @@ import RuleMark from "@/components/ui/RuleMark";
 import { useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
 import { recipeDietFacts } from "@/lib/recipes-hub/diet";
 import { CARD_AMOUNT, CARD_BODY, CARD_META, CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
+import { SwapFooter, SwapSection, useRecipeSwaps, type RecipeSwaps } from "@/components/recipes-hub/IngredientSwap";
+import { RecipeCookButton } from "@/components/cook/CookButtons";
+import { swappedServing, type ServingMacros } from "@/lib/recipes/swap-contract";
 
 function nutrient(label: string, evidence: RecipeNutrient): string {
   if (evidence.status === "unknown" || evidence.value === null) return `${label}: unknown`;
@@ -55,7 +58,7 @@ function useSessionChecks(revisionId: string) {
   return { checked, toggle };
 }
 
-function Ingredients({ recipe }: { recipe: RecipeCandidate }) {
+function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: RecipeSwaps }) {
   const [openSeq, setOpenSeq] = useState<number | null>(null);
   const checks = useSessionChecks(recipe.revisionId);
   const [avoiding, setAvoiding] = useState<string | null>(null);
@@ -82,6 +85,7 @@ function Ingredients({ recipe }: { recipe: RecipeCandidate }) {
     {ingredients.length ? <ul className="m-0 flex list-none flex-col p-0">{ingredients.map((item) => {
       const open = openSeq === item.seq;
       const id = `${instance}-more-${item.seq}`;
+      const swap = swaps.swaps.find((row) => row.seq === item.seq);
       return <li key={item.seq} data-ingredient={item.name} className="border-b border-hairline last:border-transparent">
         <div className="flex min-h-11 items-center gap-2">
           {/* `relative`: the visually hidden box is placed inside its own row, so focusing it on a tap
@@ -97,15 +101,17 @@ function Ingredients({ recipe }: { recipe: RecipeCandidate }) {
                 strokeLinecap="round" strokeLinejoin="round"><path d={CHECK} /></svg>
             </span>
             <span className="flex min-w-0 flex-col peer-checked:text-muted peer-checked:line-through">
-              <span className={CARD_BODY}>{item.name}</span>
+              <span className={CARD_BODY}>{swap?.name ?? item.name}</span>
+              {swap && <span className="text-tiny text-muted">Swapped for {item.name}</span>}
               {(!item.required || item.purchaseConversionStatus === "unknown") && <span className="text-tiny text-muted">
                 {[item.required ? null : "optional",
                   item.purchaseConversionStatus === "unknown" ? "purchase amount unknown" : null]
                   .filter(Boolean).join(" · ")}</span>}
             </span>
           </label>
+          {/* A swapped food is weighed at the line's grams (its macros are per gram), never "1 tbsp" of it. */}
           <span className={`shrink-0 text-right ${CARD_AMOUNT}`}>
-            {displayAmount(item.quantity, 2)} {item.unit}</span>
+            {swap && item.grams !== null ? `${displayAmount(item.grams, 2)} g` : `${displayAmount(item.quantity, 2)} ${item.unit}`}</span>
           <Button variant="ghost" shape="circle" aria-label={`More for ${item.name}`} aria-expanded={open}
             aria-controls={id} onClick={() => setOpenSeq(open ? null : item.seq)} className="-mr-2 text-muted">
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor"
@@ -116,10 +122,12 @@ function Ingredients({ recipe }: { recipe: RecipeCandidate }) {
           <Button size="sm" disabled={avoiding !== null} onClick={() => avoid(item.name)}
             status={avoiding === item.name ? "pending" : undefined}>{`Avoid ${item.name}`}</Button>
           <span className="text-tiny text-muted">Adds it to your Avoid rules.</span>
+          <SwapSection item={item} state={swaps} />
         </DisclosurePanel>
       </li>;
     })}</ul> : <p className="m-0 text-caption text-graphite">Ingredients missing. Find another recipe.</p>}
     {avoidMessage && <p role="status" className="m-0 text-caption text-graphite">{avoidMessage}</p>}
+    <SwapFooter state={swaps} />
   </section>;
 }
 
@@ -164,19 +172,34 @@ function Footer({ recipe }: { recipe: RecipeCandidate }) {
  * `titled` draws the hero photo and serif title; a card whose own header already shows them (the
  * catalog result card) passes false. `actions` sit right under the macro strip, within reach.
  */
-export default function RecipeDetails({ recipe, titled = true, actions, date, showRuleMark = true }: {
+export default function RecipeDetails({ recipe, titled = true, actions, date, showRuleMark = true, onSwapsActive }: {
   recipe: RecipeCandidate; titled?: boolean; actions?: ReactNode;
   /** The day the meal would be eaten on, for the macro strip's "your day after this"; today if unset. */
   date?: string;
   /** False when the card above already states the mark's reason (its eligibility alert). */
   showRuleMark?: boolean;
+  /** Told when swaps start or stop applying, with the serving shown (the swapped estimate while
+   *  swaps apply; null where unknown), so the card hides its published cost (pricing on) and shows
+   *  these figures in place of the published ones. */
+  onSwapsActive?: (active: boolean, serving: ServingMacros) => void;
 }) {
   const ruleMark = useShownRecipeRuleMark(recipe);
   const sourceOnly = recipe.source.rightsKind === "link_only";
   const facts = macroFacts(recipe);
-  const serving = { kcal: facts.kcal.value, protein: facts.protein.value, carbs: facts.carbs.value, fat: facts.fat.value };
-  const estimated = { kcal: facts.kcal.estimated, protein: facts.protein.estimated, carbs: facts.carbs.estimated, fat: facts.fat.estimated };
-  const diet = recipeDietFacts(recipe);
+  const swaps = useRecipeSwaps(recipe);
+  const published = { kcal: facts.kcal.value, protein: facts.protein.value, carbs: facts.carbs.value, fat: facts.fat.value };
+  // A swap recalculates the serving from the swapped food per gram: an estimate (2a R6).
+  const swapped = swaps.swaps.length > 0;
+  const serving = swapped ? swappedServing(published, recipe.ingredients, recipe.servings, swaps.swaps) : published;
+  const estimated = { kcal: swapped || facts.kcal.estimated, protein: swapped || facts.protein.estimated,
+    carbs: swapped || facts.carbs.estimated, fat: swapped || facts.fat.estimated };
+  // The published diet badges describe the published ingredients: none stand while a swap applies.
+  const diet = swapped ? [] : recipeDietFacts(recipe);
+  const tell = useRef(onSwapsActive);
+  useEffect(() => { tell.current = onSwapsActive; });
+  const { kcal, protein, carbs, fat } = serving;
+  useEffect(() => { tell.current?.(swapped, { kcal, protein, carbs, fat }); }, [swapped, kcal, protein, carbs, fat]);
+  useEffect(() => () => tell.current?.(false, published), []); // eslint-disable-line react-hooks/exhaustive-deps
   const photoSrc = recipePhoto(recipe);
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">
@@ -197,8 +220,10 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
       className="m-0 flex list-none flex-wrap gap-1.5 p-0">{diet.map((fact) => <li key={fact}><DietBadge fact={fact} /></li>)}</ul>
       : undefined} />
     {actions}
+    {!sourceOnly && recipe.steps.length > 0 && <div className="flex">
+      <RecipeCookButton recipe={recipe} date={date} swaps={swaps} /></div>}
     {sourceOnly ? <p className="m-0 text-caption text-graphite">This source permits a link only. Open it for the full recipe.</p> : <>
-      <Ingredients recipe={recipe} />
+      <Ingredients recipe={recipe} swaps={swaps} />
       <Method recipe={recipe} />
     </>}
     <Footer recipe={recipe} />

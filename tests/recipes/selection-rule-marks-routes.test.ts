@@ -42,6 +42,19 @@ beforeEach(() => {
 });
 
 describe("accepted selection reads", () => {
+  it("gives an uneaten selection its pinned revision's steps, and an eaten or unread one none (Sol WARN 8)", async () => {
+    mocks.tables.recipe_plan_selections = [row("open", "meal-2"), row("eaten", "meal-3"), row("gone", "meal-4")];
+    mocks.tables.plan_days = [{ local_date: "2026-10-06",
+      eaten_slots: { "meal-3": { eaten_at: "2026-10-06T12:00:00Z" } } }];
+    const method = [{ seq: 1, text: "Warm the pot." }];
+    mocks.marks.mockResolvedValue(Object.assign(new Map([["open", null], ["gone", null]]),
+      { steps: new Map([["open-rev", method], ["eaten-rev", method]]) }));
+    const response = await GET(new Request("http://x/api/recipes/plan?start=2026-10-06&end=2026-10-06"));
+    const body = await response.json() as { selections: { id: string; steps?: unknown }[] };
+    expect(body.selections.map(({ id, steps }) => [id, steps])).toEqual([
+      ["open", method], ["eaten", undefined], ["gone", undefined]]);
+  });
+
   it("marks an uneaten selection, keeps every row, and never re-judges an eaten slot", async () => {
     mocks.tables.recipe_plan_selections = [row("open", "meal-2"), row("eaten", "meal-3")];
     mocks.tables.plan_days = [{ local_date: "2026-10-06",

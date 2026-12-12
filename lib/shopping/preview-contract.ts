@@ -82,6 +82,11 @@ export type AcceptedRecipeSelection = {
   ruleMarkEpoch?: number;
   /** Phone only: `foodRulesKey` of the diet flags the GET judged under (absent = never a pass). */
   ruleMarkRulesKey?: string;
+  /**
+   * `GET /api/recipes/plan` only (2a R5): the pinned revision's method, which Cook on Today shows.
+   * Absent on an eaten slot and when the revision could not be read; Cook then shows no steps.
+   */
+  steps?: { seq: number; text: string }[];
   /** Shopping preview only: the accepted selection this slot keeps unchanged (equals `id`). */
   keptSelectionId?: string;
   /**

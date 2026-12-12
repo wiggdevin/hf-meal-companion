@@ -6,7 +6,7 @@
  * it in a meal (components/recipes-hub/PutInMeal.tsx), Save recipe and Adjust portion.
  */
 import Image from "next/image";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Button from "@/components/ui/Button";
 import Fold from "@/components/ui/Fold";
@@ -17,6 +17,7 @@ import type { RuleMark as RuleMarkValue } from "@/lib/types";
 import RecipeDetails from "@/components/RecipeDetails";
 import RecipeCostLine from "@/components/recipes-hub/RecipeCostLine";
 import { ServingKcal } from "@/components/nutrition/RecipeNutrition";
+import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import { MacroLine } from "@/components/nutrition/MacroText";
 import PutInMeal, { type Placement } from "@/components/recipes-hub/PutInMeal";
 import { useAvoidChanged } from "@/components/recipes-hub/useAvoidChanged";
@@ -80,6 +81,12 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
   const reduce = useReducedMotion();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // With swaps applied the published cost and calories no longer describe the recipe (2a R6): the
+  // cost hides (pricing on) and the title shows the swapped estimate, or nothing when it is unknown.
+  const [swapped, setSwapped] = useState<{ kcal: number | null } | null>(null);
+  const swapsActive = swapped !== null;
+  const onSwapsActive = useCallback((active: boolean, serving: ServingMacros) =>
+    setSwapped(active ? { kcal: serving.kcal } : null), []);
   const rulesChanged = useAvoidChanged(recipe);
   const ruleMark = useShownRecipeRuleMark(recipe);
   const complete = recipe.ingredients.length > 0 && recipe.steps.length > 0 && recipe.source.rightsKind !== "link_only";
@@ -111,7 +118,7 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
             <span className="flex items-start justify-between gap-3">
               <strong className={`block ${expanded ? MEAL_TITLE.hero : `line-clamp-2 ${MEAL_TITLE.standard}`}`}>
                 {recipe.name}</strong>
-              {expanded && <ServingKcal kcal={servingFacts(recipe).kcal} />}
+              {expanded && <ServingKcal kcal={swapped ? swapped.kcal : servingFacts(recipe).kcal} />}
             </span>
             {!expanded && <span className="flex flex-col gap-0.5 text-tiny">
               <ServingLine recipe={recipe} />
@@ -137,8 +144,8 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
         </div>}
         {!complete && <p className="m-0 text-caption text-graphite">{recipe.source.rightsKind === "link_only"
           ? "Full text is available at the source link only." : "Ingredients or method missing. Find a complete recipe before planning."}</p>}
-        {recipe.cost && <p className="m-0 text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></p>}
-        <RecipeDetails recipe={recipe} titled={false} date={placement?.initialDate}
+        {recipe.cost && !swapsActive && <p className="m-0 text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></p>}
+        <RecipeDetails recipe={recipe} titled={false} date={placement?.initialDate} onSwapsActive={onSwapsActive}
           showRuleMark={!alertStatesMark(recipe, ruleMark)} actions={hasActions ? <div role="group" aria-label={`${recipe.name} actions`}
           className="flex flex-col gap-2">
           {placement && <PutInMeal recipe={recipe} disabled={!plannable} {...placement} />}

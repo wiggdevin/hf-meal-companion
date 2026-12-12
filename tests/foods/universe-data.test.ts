@@ -231,7 +231,10 @@ describe("inert until the W2b gate opens", () => {
       path.join("lib", "meals", "snapshot-v3.ts"),
       // W8/W9/W10 follow-up: mints the catalog ref for an open-pool row (`universe:<id>`) a coach
       // card logs or saves. Identity only, for rows an open admission already admitted.
-      path.join("lib", "server", "universe-refs.ts")];
+      path.join("lib", "server", "universe-refs.ts"),
+      // Phase 20 2a R6 (D11): the swap route reads the substitute graph to ORDER candidates the D4
+      // admission (`candidateFoods`) already admitted; it admits and excludes nothing by it.
+      path.join("lib", "server", "recipe-swaps.ts")];
     const readers = ["app", "components", "lib"].flatMap(files)
       .filter((file) => !file.startsWith(path.join("lib", "foods", "universe")))
       .filter((file) => !IDENTITY_READERS.includes(file))

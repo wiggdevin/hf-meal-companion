@@ -40,7 +40,15 @@ export type CandidateFoods = {
   admittedRefIds: string[];
   admittedUniverseIds: string[];
   excluded: ExcludedCandidate[];
+  /** The diet flags this admission read (the swap route's plate rule reads them, 2a R6). */
+  flags?: ReturnType<typeof normalizePreferenceFlags>;
+  /** Each admitted ref's facts, with its catalog identity when it is a catalog ref. */
+  admittedFacts?: AdmittedFact[];
 };
+
+/** A ref's facts plus the catalog identity the swap route's evidence and graph read (2a R6). */
+export type AdmittedFact = RefFacts & { kind: "user" | "catalog" | null; catalogFoodId: number | null;
+  catalogRevisionId: number | null };
 
 export type CandidateFoodsDeps = {
   universe?: readonly UniverseItem[];
@@ -58,7 +66,7 @@ type SettingsRow = { food_world?: unknown; diet_prefs?: { flags?: unknown } | nu
 type OwnRow = { id: string; user_id: string; name: string | null; per_100g: Record<string, unknown> | null };
 type RefRow = { id: string; kind: string; catalog_food_id: number | null; user_food_id: string | null;
   user_foods: OwnRow | OwnRow[] | null };
-type RevisionRow = { catalog_food_id: number; description: string | null;
+type RevisionRow = { id: number; catalog_food_id: number; description: string | null;
   catalog_food_nutrients: { nutrient_code: string; amount_per_100g: number | null }[] | null };
 
 /** Per-100 g macros from a row's own values, or null when any is missing (never read as 0). */
@@ -95,7 +103,7 @@ async function readAvoidNames(client: SupabaseClient, userId: string): Promise<s
  * revision. A ref that maps to neither (another account's food, no active revision) reads as
  * name null, and admitRefs keeps it out.
  */
-async function readRefFacts(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<RefFacts[]> {
+async function readRefFacts(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<AdmittedFact[]> {
   const refs = await fetchAllChunked<string, RefRow>(refIds, (ids, from, to) => client.from("food_refs")
     .select("id,kind,catalog_food_id,user_food_id,user_foods(id,user_id,name,per_100g)").in("id", ids)
     .order("id").range(from, to));
@@ -103,19 +111,22 @@ async function readRefFacts(client: SupabaseClient, userId: string, refIds: read
     .map((ref) => ref.catalog_food_id as number);
   const revisions = await fetchAllChunked<number, RevisionRow>(catalogIds, (ids, from, to) =>
     client.from("catalog_food_revisions")
-      .select("catalog_food_id,description,catalog_food_nutrients(nutrient_code,amount_per_100g)")
+      .select("id,catalog_food_id,description,catalog_food_nutrients(nutrient_code,amount_per_100g)")
       .in("catalog_food_id", ids).eq("is_active", true).order("id").range(from, to));
   const byCatalog = new Map(revisions.map((row) => [row.catalog_food_id, row]));
-  return refIds.map((refId): RefFacts => {
+  return refIds.map((refId): AdmittedFact => {
     const ref = refs.find((row) => row.id === refId);
     if (ref?.kind === "user") {
       const own = Array.isArray(ref.user_foods) ? ref.user_foods[0] : ref.user_foods;
       const mine = own && own.user_id === userId && own.id === ref.user_food_id ? own : null;
-      return { refId, name: mine?.name ?? null, nutrition: macros(mine?.per_100g) };
+      return { refId, name: mine?.name ?? null, nutrition: macros(mine?.per_100g), kind: "user",
+        catalogFoodId: null, catalogRevisionId: null };
     }
     const revision = ref?.kind === "catalog" && ref.catalog_food_id !== null ? byCatalog.get(ref.catalog_food_id) : undefined;
     return { refId, name: revision?.description ?? null, nutrition: macros(revision ? Object.fromEntries(
-      (revision.catalog_food_nutrients ?? []).map((n) => [n.nutrient_code, n.amount_per_100g])) : null) };
+      (revision.catalog_food_nutrients ?? []).map((n) => [n.nutrient_code, n.amount_per_100g])) : null),
+      kind: ref?.kind === "catalog" ? "catalog" : null, catalogFoodId: revision?.catalog_food_id ?? null,
+      catalogRevisionId: revision?.id ?? null };
   });
 }
 
@@ -153,6 +164,8 @@ export async function candidateFoods(client: SupabaseClient, userId: string,
   if (!sameRulesToken(before, after)) {
     throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
   }
+  const admittedSet = new Set(refs.admitted);
   return { world: read.settings.world, token: after, admittedRefIds: refs.admitted,
-    admittedUniverseIds: universe.admitted, excluded: [...refs.excluded, ...universe.excluded] };
+    admittedUniverseIds: universe.admitted, excluded: [...refs.excluded, ...universe.excluded],
+    flags: [...read.settings.flags], admittedFacts: refFacts.filter((fact) => admittedSet.has(fact.refId)) };
 }

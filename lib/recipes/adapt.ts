@@ -85,6 +85,30 @@ export function suggestedServingFraction(recipe: CatalogRecipe | RecipeCandidate
   return clampFraction(recipe, targetKcal / kcal);
 }
 
+type Scalable = Pick<CatalogRecipe["ingredients"][number], "quantity" | "grams" | "purchaseGrams">;
+
+/** The one scaling rule: an amount × (fraction ÷ servings). */
+function scaleLine(ingredient: Scalable, batchFraction: number) {
+  const scale = (value: number | null) => value === null ? null : round(value * batchFraction);
+  return { quantity: round(ingredient.quantity * batchFraction),
+    grams: scale(ingredient.grams), purchaseGrams: scale(ingredient.purchaseGrams) };
+}
+
+/** A line to cook from: what Cook mode lists (2a R5, D10). */
+export type CookLine = { seq: number; name: string; quantity: number; unit: string; grams: number | null };
+
+/**
+ * Every ingredient at `fraction` servings (one serving by default), by the same rule as
+ * `adaptRecipeServing`, with no publication or range check: Cook reads amounts, it plans nothing.
+ */
+export function servingLines(recipe: Pick<CatalogRecipe, "ingredients" | "servings">, fraction = 1): CookLine[] {
+  const batchFraction = recipe.servings > 0 ? fraction / recipe.servings : 0;
+  return [...recipe.ingredients].sort((a, b) => a.seq - b.seq).map((ingredient) => {
+    const { quantity, grams } = scaleLine(ingredient, batchFraction);
+    return { seq: ingredient.seq, name: ingredient.name, quantity, unit: ingredient.unit, grams };
+  });
+}
+
 /** Portion-first adaptation: every ingredient has the same ratio, including spices and binders. */
 export function adaptRecipeServing(
   recipe: CatalogRecipe | RecipeCandidate, fraction: number, evidence: AdaptationEvidence,
@@ -110,13 +134,13 @@ export function adaptRecipeServing(
     if (ingredient.purchaseConversionStatus !== "known" || ingredient.purchaseGrams === null) {
       issues.push({ code: "purchase_conversion", message: `Raw purchase amount for ${ingredient.name} is not known.`, ingredientSeq: ingredient.seq });
     }
+    const scaled = scaleLine(ingredient, batchFraction);
     return {
       seq: ingredient.seq, name: ingredient.name,
       foodRefId: ingredient.foodRefId, foodDbId: ingredient.foodDbId ?? null,
       foodRevisionId: ingredient.catalogFoodRevisionId,
-      quantity: round(ingredient.quantity * batchFraction), unit: ingredient.unit,
-      grams: ingredient.grams === null ? null : round(ingredient.grams * batchFraction),
-      purchaseGrams: ingredient.purchaseGrams === null ? null : round(ingredient.purchaseGrams * batchFraction),
+      // Key order is part of the stored snapshot's bytes (tests/shopping/preview-flag-off.test.ts).
+      quantity: scaled.quantity, unit: ingredient.unit, grams: scaled.grams, purchaseGrams: scaled.purchaseGrams,
       state: ingredient.state, nutritionEvidence: ingredient.nutrition,
     };
   });

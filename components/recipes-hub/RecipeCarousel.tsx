@@ -34,6 +34,7 @@ import { phoneRulesKey, RecipeFreshness, recipesJudgedNow, shownRecipeRuleMark, 
 import type { RecipeSearchResponse } from "@/lib/recipe-catalog-client";
 import Button from "@/components/ui/Button";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import RecipeDetails from "@/components/RecipeDetails";
 import RecipePlanFlow from "@/components/RecipePlanFlow";
 import { canFit } from "@/components/RecipeResultCard";
@@ -60,11 +61,12 @@ export function FitTag({ fit }: { fit: Fit }) {
 
 /** What a recipe card shows once it has grown in place: the skimmable recipe (its photo and name are
  *  the card's own) with Put it in a meal and Adjust portion right under the nutrition. */
-function Details({ recipe, date, onPlanned }: { recipe: RecipeCandidate; date: string; onPlanned?: () => void }) {
+function Details({ recipe, date, onPlanned, onSwapsActive }: { recipe: RecipeCandidate; date: string; onPlanned?: () => void;
+  onSwapsActive: (active: boolean, serving: ServingMacros) => void }) {
   const [adjusting, setAdjusting] = useState(false);
   const rulesChanged = useAvoidChanged(recipe);
   const plannable = !rulesChanged && canFit(recipe);
-  return <RecipeDetails recipe={recipe} titled={false} date={date}
+  return <RecipeDetails recipe={recipe} titled={false} date={date} onSwapsActive={onSwapsActive}
     actions={<div role="group" aria-label={`${recipe.name} actions`} className="flex flex-col gap-2">
       <PutInMeal recipe={recipe} disabled={!plannable} initialDate={date} onPlanned={onPlanned} />
       {adjusting ? <RecipePlanFlow recipe={recipe} initialDate={date} onPlanned={onPlanned}
@@ -89,6 +91,18 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
     judged: (result) => recipesJudgedNow(result.recipes),
   });
   const shown = useRef(false);
+  // Recipes with swaps applied, by id, with the swapped serving: their published figures, fit and
+  // cost no longer describe them (2a R6). The open card shows the estimate, hides a figure it cannot
+  // estimate, recomputes the fit from the estimate and hides the cost (pricing on).
+  const [swapping, setSwapping] = useState<ReadonlyMap<string, ServingMacros>>(() => new Map());
+  const swapsActive = useCallback((recipeId: string, active: boolean, serving: ServingMacros) => setSwapping((current) => {
+    const was = current.get(recipeId);
+    if (!active && !was) return current;
+    if (active && was && (["kcal", "protein", "carbs", "fat"] as const).every((key) => was[key] === serving[key])) return current;
+    const next = new Map(current);
+    if (active) next.set(recipeId, serving); else next.delete(recipeId);
+    return next;
+  }), []);
   useEffect(() => { shown.current = recipes !== null; }, [recipes]);
   // A settled list is one account's own: the moment the bound account changes, drop it rather
   // than leave it painted for whoever is bound next (audit f2 BLOCKER).
@@ -139,10 +153,14 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
   <section aria-label="Recipe catalog" className="flex min-w-0 flex-col">
     {/* No recessed tray around the row (owner, 2026-10-05: the open card sat in "a hollow space"):
         the row bleeds to the panel's edges like Swap's, and an open card fills the width. */}
-    <SuggestionCarousel label="Recipes" items={recipes.map((recipe) => ({
+    <SuggestionCarousel label="Recipes" items={recipes.map((recipe) => {
+      const swapped = swapping.get(recipe.recipeId);
+      const facts = swapped ?? servingFacts(recipe);
+      return {
         id: recipe.recipeId, name: recipe.name, image: specificPhoto(recipePhoto(recipe)),
         description: ingredientLine([...recipe.ingredients].sort((a, b) => a.seq - b.seq)),
-        values: { ...servingFacts(recipe), carbs: null, fat: null }, only: ["kcal", "protein"] as const,
+        values: { kcal: facts.kcal, protein: facts.protein, carbs: null, fat: null },
+        only: (["kcal", "protein"] as const).filter((key) => !swapped || swapped[key] !== null),
         tag: <span className="flex flex-wrap items-center gap-1">
           <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
           <RuleMark variant="tag" mark={shownRecipeRuleMark(recipe, stale, phoneKey)} className="self-start" />
@@ -150,11 +168,13 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
         </span>,
         // Open, the details say the mark once (RecipeDetails' line): the tag keeps the fit and the price.
         openTag: <span className="flex flex-wrap items-center gap-1">
-          <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
-          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
+          <FitTag fit={fitToday(facts, remaining)} />
+          {recipe.cost && !swapped && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
         </span>,
-        detail: <Details recipe={recipe} date={date} onPlanned={onPlanned} />,
-      }))} />
+        detail: <Details recipe={recipe} date={date} onPlanned={onPlanned}
+          onSwapsActive={(active, serving) => swapsActive(recipe.recipeId, active, serving)} />,
+      };
+    })} />
   </section>
   </RecipeFreshness.Provider>;
 }

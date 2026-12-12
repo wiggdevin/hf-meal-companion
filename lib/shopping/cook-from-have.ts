@@ -4,7 +4,7 @@
  * Have = every open line on the current list ∪ every pantry row with a confirmed amount above 0
  * inside its 14-day box today. An ingredient is had when its name (normalised as the focus keys
  * are) or its food ref matches one of those. Counts only: the app never claims the amounts cover
- * a recipe.
+ * a recipe. A held item's bundled food id is kept too (`food:`), which batch prep matches on.
  */
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { focusNameKey, pantryActiveOn } from "./focus";
@@ -21,15 +21,16 @@ export function haveKeys(input: {
   today: string; zone?: string | null;
 }): HaveKeys {
   const keys = new Set<string>();
-  const add = (name: string, ref: string | null | undefined) => {
+  const add = (name: string, identity: { foodRefId: string | null; foodDbId?: string | null } | null | undefined) => {
     if (focusNameKey(name)) keys.add(nameKey(name));
-    if (ref) keys.add(refKey(ref));
+    if (identity?.foodRefId) keys.add(refKey(identity.foodRefId));
+    if (identity?.foodDbId) keys.add(`food:${identity.foodDbId}`);
   };
-  for (const line of input.lines) if (!line.checked) add(line.name, line.identity?.foodRefId);
+  for (const line of input.lines) if (!line.checked) add(line.name, line.identity);
   for (const item of input.pantry) {
     if (item.confirmedGrams === null || !(item.confirmedGrams > 0)) continue;
     if (!pantryActiveOn(item, input.today, input.zone)) continue;
-    add(item.name, item.identity?.foodRefId);
+    add(item.name, item.identity);
   }
   return keys;
 }
