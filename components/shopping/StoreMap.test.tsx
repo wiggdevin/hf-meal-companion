@@ -32,14 +32,25 @@ vi.mock("leaflet", () => ({ default: leaflet.api }));
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
 
 import StoreMap, { ATTRIBUTION, TILE_URL, TWO_FINGER_HINT } from "./StoreMap";
-import StepStores, { savedPickedStoreRefs, type PlacesPort } from "./build/StepStores";
+import StepStores, { type PlacesPort } from "./build/StepStores";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { saveStore, removeStore, loadStores, StoreRequestFailed } from "@/lib/shopping/stores-client";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
+
+vi.mock("@/lib/shopping/stores-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shopping/stores-client")>()),
+  loadStores: vi.fn(async () => []), saveStore: vi.fn(async () => { throw new Error("unset"); }),
+  removeStore: vi.fn(async () => undefined),
+}));
+const saved = (placeId: string, name: string): SavedStore => ({ placeId, name, lat: 1, lon: 2, aisleOrder: null,
+  suggestedOrder: null, suggestedAt: null, rev: 1 });
 
 const store = (index: number): PlaceStore =>
   ({ id: `s${index}`, name: `Store ${index}`, lat: 37.76 + index / 1000, lon: -122.42, distanceM: 300 * index });
 const stores = Array.from({ length: 7 }, (_, index) => store(index + 1));
 
 beforeEach(() => { leaflet.markers.length = 0; vi.clearAllMocks(); });
-afterEach(() => { cleanup(); delete (window as { ontouchstart?: unknown }).ontouchstart; });
+afterEach(() => { cleanup(); unbindAccount(); delete (window as { ontouchstart?: unknown }).ontouchstart; });
 
 describe("the store map", () => {
   it("shows the OpenStreetMap attribution and uses OSM tiles at zoom 12 to 17", () => {
@@ -147,28 +158,73 @@ describe("the stores step", () => {
     expect(onSkip).toHaveBeenCalled();
   });
 
-  it("remembers picked store names on this phone", async () => {
-    const onToggle = vi.fn();
-    render(<StepStores accountId="u3" countryCode="US" picked={[]} onToggle={onToggle} onNext={() => {}}
-      onSkip={() => {}} places={places()} />);
+  async function openMap(accountId: string, port: PlacesPort, props: Partial<Parameters<typeof StepStores>[0]> = {}) {
+    const view = render(<StepStores accountId={accountId} countryCode="US" picked={[]} onToggle={() => {}}
+      onNext={() => {}} onSkip={() => {}} places={port} {...props} />);
     fireEvent.change(screen.getByLabelText("ZIP code or area"), { target: { value: "94110" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find stores" })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yes, show stores" })); });
+    return view;
+  }
+
+  it("saves a picked search result on the account, not in this browser", async () => {
+    bindAccount("u3");
+    vi.mocked(saveStore).mockResolvedValueOnce(saved("s1", "Store 1"));
+    const onToggle = vi.fn();
+    await openMap("u3", places(), { onToggle });
     fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
-    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
-    expect(JSON.parse(window.localStorage.getItem("shopping-picked-stores:u3") ?? "[]"))
-      .toEqual([{ id: "s1", name: "Store 1" }]);
+    // The pick joins the build once the account holds the store.
+    await waitFor(() => expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" })));
+    expect(saveStore).toHaveBeenCalledWith(expect.anything(),
+      { placeId: "s1", name: "Store 1", lat: expect.any(Number), lon: -122.42 });
+    expect(window.localStorage.getItem("shopping-picked-stores:u3")).toBeNull();
   });
+
+  it("shows saved stores above the search, with Remove, and the build picks from them", async () => {
+    bindAccount("u6");
+    vi.mocked(loadStores).mockResolvedValueOnce([saved("a", "Alder Market"), saved("b", "Birch Grocer")]);
+    const onToggle = vi.fn();
+    render(<StepStores accountId="u6" countryCode="US" picked={[]} onToggle={onToggle} onNext={() => {}}
+      onSkip={() => {}} places={places()} />);
+    expect(await screen.findByText("Your stores (2 of 12)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Alder Market" }));
+    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "a", name: "Alder Market" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Birch Grocer" }));
+    expect(removeStore).toHaveBeenCalledWith(expect.anything(), "b");
+  });
+
+  it("says so when the account is at 12 stores, and picks nothing the account did not save", async () => {
+    bindAccount("u7");
+    vi.mocked(saveStore).mockRejectedValueOnce(new StoreRequestFailed(
+      "You can save up to 12 stores. Remove one to add another.", 409, "store_limit"));
+    const onToggle = vi.fn();
+    await openMap("u7", places(), { onToggle });
+    fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
+    expect(await screen.findByText("You can save up to 12 stores. Remove one to add another.")).toBeTruthy();
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("picks the saved stores that turn up in a search again", async () => {
+    bindAccount("u8");
+    vi.mocked(loadStores).mockResolvedValueOnce([saved("s1", "Store 1")]);
+    const onToggle = vi.fn();
+    render(<StepStores accountId="u8" countryCode="US" picked={[]} onToggle={onToggle} onNext={() => {}}
+      onSkip={() => {}} places={places()} />);
+    await screen.findByText("Your stores (1 of 12)");
+    fireEvent.change(screen.getByLabelText("ZIP code or area"), { target: { value: "94110" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find stores" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yes, show stores" })); });
+    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a stores answer that lands after the step closed", async () => {
-    window.localStorage.setItem("shopping-picked-stores:u4", JSON.stringify(["Store 1"]));
+    bindAccount("u4");
+    vi.mocked(loadStores).mockResolvedValueOnce([saved("s1", "Store 1")]);
     const onToggle = vi.fn();
     let answer: (value: { status: "ok"; stores: PlaceStore[] }) => void = () => {};
     const port = places({ stores: vi.fn(() => new Promise<{ status: "ok"; stores: PlaceStore[] }>((resolve) => { answer = resolve; })) });
-    const view = render(<StepStores accountId="u4" countryCode="US" picked={[]} onToggle={onToggle} onNext={() => {}}
-      onSkip={() => {}} places={port} />);
-    fireEvent.change(screen.getByLabelText("ZIP code or area"), { target: { value: "94110" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find stores" })); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yes, show stores" })); });
+    const view = await openMap("u4", port, { onToggle });
     view.unmount();
     await act(async () => { answer({ status: "ok", stores }); });
     expect(onToggle).not.toHaveBeenCalled();
@@ -184,13 +240,5 @@ describe("the stores step", () => {
     view.unmount();
     await act(async () => { answer({ status: "ok", place: { lat: 40.75, lon: -73.99, label: "Chelsea" } }); });
     expect(window.localStorage.getItem("shopping-build-area:u5")).toBeNull();
-  });
-});
-
-describe("savedPickedStoreRefs", () => {
-  it("reads a name saved before store ids as a store with no id", () => {
-    window.localStorage.setItem("shopping-picked-stores:u9",
-      JSON.stringify(["Old Store", { id: "s2", name: "New Store" }, 7, { id: 3 }]));
-    expect(savedPickedStoreRefs("u9")).toEqual([{ id: null, name: "Old Store" }, { id: "s2", name: "New Store" }]);
   });
 });

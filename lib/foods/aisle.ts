@@ -126,10 +126,12 @@ export function aisleOf(
 
 /**
  * Items grouped by aisle in `AISLES` order, each group keeping the items' own order; empty
- * aisles are left out.
+ * aisles are left out. A store's walk order (Phase 20 2a) puts the sections it names first, in
+ * its order, then every other section in `AISLES` order; with no order the result is the default
+ * order, unchanged.
  */
-export function groupByAisle<T>(items: readonly T[], aisleFor: (item: T) => Aisle):
-  { aisle: Aisle; label: string; items: T[] }[] {
+export function groupByAisle<T>(items: readonly T[], aisleFor: (item: T) => Aisle,
+  order?: readonly Aisle[] | null): { aisle: Aisle; label: string; items: T[] }[] {
   const groups = new Map<Aisle, T[]>();
   for (const item of items) {
     const aisle = aisleFor(item);
@@ -137,8 +139,18 @@ export function groupByAisle<T>(items: readonly T[], aisleFor: (item: T) => Aisl
     if (list) list.push(item);
     else groups.set(aisle, [item]);
   }
-  return AISLES.flatMap(({ id, label }) => {
+  return walkSections(order).flatMap(({ id, label }) => {
     const list = groups.get(id);
     return list ? [{ aisle: id, label, items: list }] : [];
   });
+}
+
+/** `AISLES` with a store's named sections moved to the front, each once, unknown ids ignored. */
+export function walkSections(order?: readonly Aisle[] | null): readonly { id: Aisle; label: string }[] {
+  if (!order || order.length === 0) return AISLES;
+  const named = [...new Set(order)].flatMap((id) => {
+    const row = AISLES.find((aisle) => aisle.id === id);
+    return row ? [row] : [];
+  });
+  return [...named, ...AISLES.filter((row) => !named.includes(row))];
 }

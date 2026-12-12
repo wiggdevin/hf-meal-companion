@@ -24,4 +24,9 @@ export const SHOPPING_CARDS: CardManifestEntry[] = [
   { path: "components/shopping/PantryPanel.tsx", card: "PantryPanel",
     states: ["says what confirmed stock saved", "re-confirms one as it is", "says so when the re-confirm fails"],
     renderTest: "tests/shopping/value-ui.test.tsx" },
+  // Phase 20 2a S7: the per-store Section order sheet, rendered through ShopMode.
+  { path: "components/shopping/SectionOrderSheet.tsx", card: "SectionOrderSheet",
+    states: ["moves sections with up and down buttons", "resets to the default order",
+      "says when another device changed the store"],
+    renderTest: "tests/shopping/walk-order.test.tsx" },
 ];

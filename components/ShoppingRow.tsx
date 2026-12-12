@@ -31,7 +31,7 @@ export function rowMeta(line: ShoppingLine): string | null {
  * hides the line.
  */
 export default function ShoppingRow({ line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, selected, onSelectedChange, section }: {
+  onConfirmPantry, selected, onSelectedChange, section, store }: {
   line: ShoppingLine; checked: boolean; busy?: boolean;
   /** A monthly list's plan item: ticked week by week below, so the row says so and is not a checkbox. */
   byWeek?: boolean;
@@ -41,6 +41,8 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   selected?: boolean; onSelectedChange?: (selected: boolean) => void;
   /** S2: the section the line shows in and a move to another (the list saves it on the account). */
   section?: { current: Aisle; onMove: (section: Aisle) => void };
+  /** S8: the saved store the line is bought at ("" is none) and a move to another. Absent: no saved stores. */
+  store?: { current: string; options: { value: string; label: string }[]; onMove: (placeId: string | null) => void };
 }) {
   const [open, setOpen] = useState(false);
   const panelId = `${useId().replace(/:/g, "")}-details`;
@@ -82,6 +84,12 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
         <GlassSelect aria-label={`Section for ${line.name}`} aria-describedby={`${panelId}-section`}
           value={section.current} onChange={(value) => section.onMove(value as Aisle)}
           options={AISLES.map((row) => ({ value: row.id, label: row.label }))} />
+      </div>}
+      {store && <div className="flex items-center justify-between gap-2">
+        <span id={`${panelId}-store`} className="text-caption text-muted">Store</span>
+        <GlassSelect aria-label={`Store for ${line.name}`} aria-describedby={`${panelId}-store`}
+          value={store.current} onChange={(value) => store.onMove(value === "" ? null : value)}
+          options={store.options} />
       </div>}
       <ShoppingLineCard line={line} showBought={false}
         selected={selected} onSelectedChange={onSelectedChange} onPatch={onPatch}

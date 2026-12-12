@@ -11,15 +11,20 @@ import RuleMark from "@/components/ui/RuleMark";
 import PriceRow, { type PriceRowStatus } from "@/components/shopping/PriceRow";
 import { rowMeta } from "@/components/ShoppingRow";
 import type { PurchaseWindowPatch } from "@/components/ShoppingPurchaseWindowCard";
+import OrderSuggestion from "@/components/shopping/OrderSuggestion";
+import SectionOrderSheet from "@/components/shopping/SectionOrderSheet";
+import { NO_STORE, useWalkOrder } from "@/components/shopping/useWalkOrder";
 import { AccountChanged } from "@/lib/device/account";
 import { groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, quoteKeyForLine, type PriceBookQuote } from "@/lib/shopping/pricing";
 import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type PriceDraft } from "@/lib/shopping/shop-mode";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
+import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 
-/** A store picked in the build flow; an entry saved before store ids has `id: null`. */
+/** The store a price is recorded under: the saved store's id and name. */
 export type ShopStore = { id: string | null; name: string };
 
 /** One open price row; it keeps the store it opened under through Save and Retry. */
@@ -27,8 +32,6 @@ type PriceEntry = { draft: PriceDraft; status: PriceRowStatus; requestId: string
   problem: string | null; store: ShopStore | null;
   /** The saved price the row started from, shown with its date and store so it can be deleted. */
   last: PriceBookQuote | null };
-
-const NO_STORE = "";
 
 function newRequestId(): string {
   return globalThis.crypto.randomUUID();
@@ -71,7 +74,7 @@ function useWakeLock(): "on" | "off" | "unsupported" {
  * With prices off or unread, Shop mode still ticks, folds and keeps the screen on.
  */
 export default function ShopMode({ title, lines, lineChecked, onToggleLine, windows, patchWindow, today,
-  aisleFor, prices, period, readComplete, stores, recordQuote, removeQuote, setCurrency, onExit }: {
+  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, onExit }: {
   title: string;
   lines: readonly ShoppingLine[];
   /** The list's tick view (its optimistic ticks included). */
@@ -86,7 +89,10 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   prices: PriceBookState;
   period: ShoppingPeriod | null;
   readComplete: boolean;
-  stores: readonly ShopStore[];
+  /** The account's saved stores; the menu shows whenever there is one. */
+  stores: readonly SavedStore[];
+  /** Edits one saved store's walk order (set, suggest, accept, dismiss). */
+  editStore?: (change: StoreOp) => Promise<SavedStore>;
   recordQuote?: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote?: (id: string) => Promise<void>;
   setCurrency?: (currency: string) => Promise<void>;
@@ -105,9 +111,12 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   const [targets, setTargets] = useState<{ day: string; byLine: Record<string, string> }>({ day: today, byLine: {} });
   const [entries, setEntries] = useState<Record<string, PriceEntry>>({});
   const [opened, setOpened] = useState<ReadonlySet<Aisle>>(() => new Set());
-  const [storeIndex, setStoreIndex] = useState(NO_STORE);
   const [error, setError] = useState<string | null>(null);
-  const store = storeIndex === NO_STORE ? null : stores[Number(storeIndex)] ?? null;
+  const walk = useWalkOrder(stores, editStore);
+  const store: ShopStore | null = walk.store ? { id: walk.store.placeId, name: walk.store.name } : null;
+  // An answer carries the store it was asked for; it lands only if that store is still the trip's.
+  const adoptFor = (placeId: string) => (order: Aisle[] | null) => walk.adopt(placeId, order);
+  const leave = () => { walk.finish(); onExit(); };
   const pricing = prices.status === "ready" && !!recordQuote && period !== null;
 
   const shownWindows = windows.map((row) => row.id in windowTicks ? { ...row, checked: windowTicks[row.id] } : row);
@@ -141,12 +150,14 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     const target = windowFor(line);
     if (!target || !patchWindow) {
       const next = !lineChecked(line);
+      if (next) walk.note(aisleFor(line));
       onToggleLine(line);
       if (next) openPrice(line); else closePrice(line.id);
       return;
     }
     if (windowBusy.has(target.id)) return;
     const next = !target.checked;
+    if (next) walk.note(aisleFor(line));
     setTargets((current) => ({ day: today,
       byLine: { ...(current.day === today ? current.byLine : {}), [line.id]: target.id } }));
     setWindowTicks((current) => ({ ...current, [target.id]: next }));
@@ -213,7 +224,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     return meterWords(priceList({ period, lines: cart, windows: shownWindows, quotes: prices.quotes,
       storeId: store?.id ?? null, asOf: today, readComplete }), { storeName: store?.name ?? null, shopMode: true });
   })();
-  const groups = groupByAisle([...lines], aisleFor);
+  const groups = groupByAisle([...lines], aisleFor, walk.order);
   const doneCount = lines.filter(isDone).length;
 
   const row = (line: ShoppingLine) => {
@@ -252,7 +263,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   // Portalled to <body>: a transformed ancestor (the list's motion containers) would otherwise make
   // `fixed` relative to it, and the page and dock would show around the overlay.
   return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
-    onKeyDown={(event) => { if (event.key === "Escape") onExit(); }}
+    onKeyDown={(event) => { if (event.key === "Escape") leave(); }}
     className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
       <header className="flex items-start justify-between gap-3">
@@ -260,12 +271,15 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
           <h2 className="m-0 text-title font-semibold">Shop</h2>
           <p className="m-0 text-tiny text-muted">{doneCount} of {lines.length} in cart · {title}</p>
         </div>
-        <Button variant="secondary" onClick={onExit}>Exit</Button>
+        <Button variant="secondary" onClick={leave}>Exit</Button>
       </header>
-      {pricing && stores.length > 0 && <GlassSelect aria-label="Store you're shopping at" value={storeIndex}
-        onChange={setStoreIndex}
+      {stores.length > 0 && <GlassSelect aria-label="Store you're shopping at" value={walk.key}
+        onChange={walk.choose}
         options={[{ value: NO_STORE, label: "No store" },
-          ...stores.map((item, index) => ({ value: String(index), label: item.name }))]} />}
+          ...stores.map((item) => ({ value: item.placeId, label: item.name }))]} />}
+      {walk.store && editStore && walk.offer && <OrderSuggestion key={walk.offer.suggestedAt} store={walk.store}
+        offer={walk.offer} editStore={editStore} onUsed={adoptFor(walk.store.placeId)} />}
+      {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={adoptFor(walk.store.placeId)} />}
       {meter && <p role="status" className="m-0 text-caption font-medium">{meter}</p>}
       {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you shop.</p>}
       {error && <Notice tone="error" title={error} />}

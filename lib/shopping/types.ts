@@ -59,6 +59,8 @@ export type ShoppingLine = {
   checked: boolean;
   note: string | null;
   revision: number;
+  /** The saved store this line is meant to be bought at (2a S8); absent or null means none. */
+  storePlaceId?: string | null;
   /**
    * Response only, never stored: this line under the account's CURRENT food rules
    * (lib/shopping/rule-marks.ts). Null when it fits or names nothing a rule matches.

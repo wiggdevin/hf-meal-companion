@@ -9,7 +9,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import RuleMark from "@/components/ui/RuleMark";
 import { CATEGORY_LABEL, mealLabel, shoppingDate } from "@/lib/shopping/labels";
 
-export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note">>;
+export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId">>;
 export default function ShoppingLineCard({ line, selected = true, showBought = true,
   onSelectedChange, onPatch, onConfirmPantry }: {
   line: ShoppingLine; selected?: boolean; onSelectedChange?: (selected: boolean) => void;

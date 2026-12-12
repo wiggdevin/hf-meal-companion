@@ -62,7 +62,8 @@ begin
   -- Every other user-owned table (W075). Guarded, so a branch that predates a table still
   -- resets; children go before their parents (a selection's target FK has no cascade), and
   -- tests/migrations/test-reset-user-coverage.test.ts fails when a table with a user_id column
-  -- in tests/tenancy/table-ops.json is missing from these lists.
+  -- in tests/tenancy/table-ops.json is missing from these lists. `user_stores` goes before
+  -- `user_store_tombstones`: its delete trigger writes a tombstone, which the next delete clears.
   foreach t in array array[
     'recipe_plan_selections', 'recipe_plan_previews', 'recipe_consumed_undo_requests',
     'recipe_consumed_slot_state', 'recipe_consumed_requests',
@@ -77,7 +78,7 @@ begin
     'food_world_condition_confirmations', 'user_allergen_checks', 'user_dietary_profiles',
     'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
-    'user_price_quotes'
+    'user_price_quotes', 'user_stores', 'user_store_tombstones'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;

@@ -104,5 +104,24 @@
     "class": "private_trigger",
     "table": "target_profiles",
     "trigger": "target_profiles_reject_pending_proposals"
+  },
+  "user_stores_cap()": {
+    "class": "private_trigger",
+    "table": "user_stores",
+    "trigger": "user_stores_cap",
+    "definer": false,
+    "reason": "Security invoker on purpose: it counts the account's own rows under an advisory lock and refuses the 13th store; the table is service-role write only."
+  },
+  "user_stores_tombstone()": {
+    "class": "private_trigger",
+    "table": "user_stores",
+    "trigger": "user_stores_tombstone"
+  },
+  "user_stores_touch()": {
+    "class": "private_trigger",
+    "table": "user_stores",
+    "trigger": "user_stores_touch",
+    "definer": false,
+    "reason": "Security invoker on purpose: it only raises rev and stamps updated_at on the row being updated."
   }
 }

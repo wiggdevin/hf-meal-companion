@@ -5,6 +5,7 @@ import { jsonError, readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
 import { patchLine } from "@/lib/shopping/repository";
+import { requireSavedStore } from "@/lib/shopping/saved-store-check";
 import { id, linePatch, requestId, revision } from "@/lib/shopping/validation";
 
 export const runtime = "nodejs";
@@ -24,6 +25,8 @@ export async function PATCH(req: Request, context: Context): Promise<Response> {
     await enforceRateLimit(`shopping-lines:${userId}`, 60, 60);
     const { id: periodId, lineId } = await ids(context);
     const body = await readJson(req, Edit, 30_000);
+    if (typeof body.patch.storePlaceId === "string")
+      await requireSavedStore(client, userId, body.patch.storePlaceId);
     const saved = await patchLine(client, userId, periodId, lineId,
       body.expectedRevision, body.requestId, body.patch);
     const [line] = await markShoppingItems(client, userId, [saved]);

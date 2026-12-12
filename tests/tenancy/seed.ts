@@ -5,8 +5,12 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, resetUser, runSql } from "../helpers/supabase";
-import { BUILDERS, type Fixture, type Row } from "./fixtures";
+import { BUILDERS as BASE_BUILDERS, type Fixture, type Row } from "./fixtures";
+import { storeFixtures } from "./store-fixtures";
 import manifest from "./table-ops.json";
+
+/** The shared builders plus the saved-store ones (kept out of fixtures.ts, which is over 400 lines). */
+const BUILDERS = { ...BASE_BUILDERS, ...storeFixtures };
 
 export const OPS = ["select", "insert", "update", "delete"] as const;
 export type Op = (typeof OPS)[number];

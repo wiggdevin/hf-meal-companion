@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AISLES, aisleLabel, aisleOf, aisleRank, groupByAisle, type Aisle } from "@/lib/foods/aisle";
+import { AISLES, aisleLabel, aisleOf, aisleRank, groupByAisle, walkSections, type Aisle } from "@/lib/foods/aisle";
 
 describe("AISLES", () => {
   it("lists every aisle once, in the fixed shop order, each with a label", () => {
@@ -78,5 +78,48 @@ describe("groupByAisle", () => {
     expect(groups.map((group) => group.aisle)).toEqual(["produce", "dairy_eggs", "drinks"]);
     expect(groups[0].items).toEqual(["Apple, with skin", "Butternut squash, baked"]);
     expect(groups[1]).toEqual({ aisle: "dairy_eggs", label: "Dairy and eggs", items: ["Whole milk", "2% milk"] });
+  });
+});
+
+describe("groupByAisle with a store's walk order", () => {
+  const names = ["Coffee, black", "Whole milk", "Apple, with skin", "2% milk", "Butternut squash, baked", "Frozen peas"];
+  const aisleFor = (name: string): Aisle => name === "Frozen peas" ? "frozen" : aisleOf({ name });
+
+  it("is byte-identical to today's output with no order, a null order or an empty one", () => {
+    const today = JSON.stringify(groupByAisle(names, aisleFor));
+    expect(JSON.stringify(groupByAisle(names, aisleFor, undefined))).toBe(today);
+    expect(JSON.stringify(groupByAisle(names, aisleFor, null))).toBe(today);
+    expect(JSON.stringify(groupByAisle(names, aisleFor, []))).toBe(today);
+    expect(walkSections()).toBe(AISLES);
+  });
+
+  it("pins the output of the grouping from before walk orders existed, byte for byte", () => {
+    // Taken from groupByAisle as it stood at f98d30e (no third parameter); the two outputs matched.
+    const before = '[{"aisle":"produce","label":"Produce","items":["Apple, with skin","Butternut squash, baked"]},'
+      + '{"aisle":"dairy_eggs","label":"Dairy and eggs","items":["Whole milk","2% milk"]},'
+      + '{"aisle":"drinks","label":"Drinks","items":["Coffee, black"]},'
+      + '{"aisle":"frozen","label":"Frozen","items":["Frozen peas"]}]';
+    expect(JSON.stringify(groupByAisle(names, aisleFor))).toBe(before);
+    expect(JSON.stringify(groupByAisle(names, aisleFor, null))).toBe(before);
+  });
+
+  it("puts the named sections first in the store's order, then the rest in the default order", () => {
+    const groups = groupByAisle(names, aisleFor, ["frozen", "dairy_eggs"]);
+    expect(groups.map((group) => group.aisle)).toEqual(["frozen", "dairy_eggs", "produce", "drinks"]);
+    expect(groups[1].items).toEqual(["Whole milk", "2% milk"]);
+  });
+
+  it("names a section with no items without adding an empty group, and ignores a repeat or an unknown id", () => {
+    const groups = groupByAisle(names, aisleFor, ["household", "drinks", "drinks", "deli" as Aisle]);
+    expect(groups.map((group) => group.aisle)).toEqual(["drinks", "produce", "dairy_eggs", "frozen"]);
+    expect(walkSections(["drinks", "drinks", "deli" as Aisle]).map((row) => row.id))
+      .toEqual(["drinks", ...AISLES.map((row) => row.id).filter((id) => id !== "drinks")]);
+  });
+
+  it("keeps every section once whatever the order", () => {
+    const all = AISLES.map((row) => row.id);
+    for (const order of [[...all].reverse(), all.slice(5), ["other" as Aisle]]) {
+      expect([...walkSections(order).map((row) => row.id)].sort()).toEqual([...all].sort());
+    }
   });
 });
