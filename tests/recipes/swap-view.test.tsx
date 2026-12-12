@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import RecipeDetails from "@/components/RecipeDetails";
+import RecipeResultCard from "@/components/RecipeResultCard";
 import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap";
 import { resetFlightsForTests } from "@/components/single-flight";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
@@ -289,5 +290,60 @@ describe("the swap set lives only under the account, token and boundary that mad
     expect(within(dialog).getByText("Lentils")).toBeTruthy();
     await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull(), { timeout: 2000 });
     expect(within(dialog).getByText("Black beans")).toBeTruthy();
+  });
+});
+
+describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
+  async function useLentils() {
+    await openSwap();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Lentils" }));
+    await within(screen.getByRole("region", { name: "Ingredients" })).findByText("Swapped for Black beans");
+  }
+
+  it("hides the published diet badges while a swap applies and restores them on Reset", async () => {
+    const base = recipe();
+    render(<RecipeDetails recipe={{ ...base, nutritionPerServing: { ...base.nutritionPerServing, protein: known(40) } }} />);
+    expect(screen.getByRole("list", { name: "Diet" })).toBeTruthy();
+    await useLentils();
+    expect(screen.queryByRole("list", { name: "Diet" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
+    expect(await screen.findByRole("list", { name: "Diet" })).toBeTruthy();
+  });
+
+  it("shows a swapped line in its grams, never the old food's household unit", async () => {
+    const base = recipe();
+    const tbsp = { ...base, ingredients: [{ ...base.ingredients[0], quantity: 1, unit: "tbsp", grams: 14 }, base.ingredients[1]] };
+    render(<RecipeDetails recipe={tbsp} />);
+    const list = screen.getByRole("region", { name: "Ingredients" });
+    expect(within(list).getByText("1 tbsp")).toBeTruthy();
+    await useLentils();
+    expect(within(list).getByText("14 g")).toBeTruthy();
+    expect(within(list).queryByText("1 tbsp")).toBeNull();
+    // Cook lists the same grams, from the scaled amounts it opened with.
+    fireEvent.click(screen.getByRole("button", { name: "Cook" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cook mode" });
+    expect(within(dialog).getByText("Lentils")).toBeTruthy();
+    expect(within(dialog).getByText("7 g")).toBeTruthy();
+    expect(within(dialog).queryByText(/tbsp/)).toBeNull();
+  });
+
+  it("hides the published cost while a swap applies (pricing on) and shows it again on Reset", async () => {
+    const priced = { ...recipe(), cost: { status: "priced" as const, perServing: 2.5, wholePackages: 12,
+      pricedIngredients: 2, requiredIngredients: 2, currency: "USD" } };
+    render(<RecipeResultCard recipe={priced} expanded onExpandedChange={() => {}} />);
+    expect(screen.getByTestId("recipe-cost").textContent).toContain("$2.50 per serving");
+    await useLentils();
+    await waitFor(() => expect(screen.queryByTestId("recipe-cost")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
+    expect(await screen.findByTestId("recipe-cost")).toBeTruthy();
+  });
+
+  it("tells its card when swaps start and stop applying", async () => {
+    const told = vi.fn();
+    render(<RecipeDetails recipe={recipe()} onSwapsActive={told} />);
+    await useLentils();
+    expect(told).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith(false));
   });
 });

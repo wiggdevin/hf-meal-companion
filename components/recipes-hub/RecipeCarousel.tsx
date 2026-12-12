@@ -60,11 +60,12 @@ export function FitTag({ fit }: { fit: Fit }) {
 
 /** What a recipe card shows once it has grown in place: the skimmable recipe (its photo and name are
  *  the card's own) with Put it in a meal and Adjust portion right under the nutrition. */
-function Details({ recipe, date, onPlanned }: { recipe: RecipeCandidate; date: string; onPlanned?: () => void }) {
+function Details({ recipe, date, onPlanned, onSwapsActive }: { recipe: RecipeCandidate; date: string; onPlanned?: () => void;
+  onSwapsActive: (active: boolean) => void }) {
   const [adjusting, setAdjusting] = useState(false);
   const rulesChanged = useAvoidChanged(recipe);
   const plannable = !rulesChanged && canFit(recipe);
-  return <RecipeDetails recipe={recipe} titled={false} date={date}
+  return <RecipeDetails recipe={recipe} titled={false} date={date} onSwapsActive={onSwapsActive}
     actions={<div role="group" aria-label={`${recipe.name} actions`} className="flex flex-col gap-2">
       <PutInMeal recipe={recipe} disabled={!plannable} initialDate={date} onPlanned={onPlanned} />
       {adjusting ? <RecipePlanFlow recipe={recipe} initialDate={date} onPlanned={onPlanned}
@@ -89,6 +90,14 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
     judged: (result) => recipesJudgedNow(result.recipes),
   });
   const shown = useRef(false);
+  // Recipes with swaps applied: their published cost no longer describes them (2a R6, pricing on).
+  const [swapping, setSwapping] = useState<ReadonlySet<string>>(() => new Set());
+  const swapsActive = useCallback((recipeId: string, active: boolean) => setSwapping((current) => {
+    if (current.has(recipeId) === active) return current;
+    const next = new Set(current);
+    if (active) next.add(recipeId); else next.delete(recipeId);
+    return next;
+  }), []);
   useEffect(() => { shown.current = recipes !== null; }, [recipes]);
   // A settled list is one account's own: the moment the bound account changes, drop it rather
   // than leave it painted for whoever is bound next (audit f2 BLOCKER).
@@ -151,9 +160,10 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: {
         // Open, the details say the mark once (RecipeDetails' line): the tag keeps the fit and the price.
         openTag: <span className="flex flex-wrap items-center gap-1">
           <FitTag fit={fitToday(servingFacts(recipe), remaining)} />
-          {recipe.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
+          {recipe.cost && !swapping.has(recipe.recipeId) && <span className="basis-full text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></span>}
         </span>,
-        detail: <Details recipe={recipe} date={date} onPlanned={onPlanned} />,
+        detail: <Details recipe={recipe} date={date} onPlanned={onPlanned}
+          onSwapsActive={(active) => swapsActive(recipe.recipeId, active)} />,
       }))} />
   </section>
   </RecipeFreshness.Provider>;

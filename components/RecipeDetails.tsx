@@ -8,7 +8,7 @@
  * nutrition notes and provenance. Missing evidence is shown as missing, never guessed.
  */
 import Image from "next/image";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Button from "@/components/ui/Button";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
@@ -109,8 +109,9 @@ function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: Recipe
                   .filter(Boolean).join(" · ")}</span>}
             </span>
           </label>
+          {/* A swapped food is weighed at the line's grams (its macros are per gram), never "1 tbsp" of it. */}
           <span className={`shrink-0 text-right ${CARD_AMOUNT}`}>
-            {displayAmount(item.quantity, 2)} {item.unit}</span>
+            {swap && item.grams !== null ? `${displayAmount(item.grams, 2)} g` : `${displayAmount(item.quantity, 2)} ${item.unit}`}</span>
           <Button variant="ghost" shape="circle" aria-label={`More for ${item.name}`} aria-expanded={open}
             aria-controls={id} onClick={() => setOpenSeq(open ? null : item.seq)} className="-mr-2 text-muted">
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor"
@@ -171,12 +172,14 @@ function Footer({ recipe }: { recipe: RecipeCandidate }) {
  * `titled` draws the hero photo and serif title; a card whose own header already shows them (the
  * catalog result card) passes false. `actions` sit right under the macro strip, within reach.
  */
-export default function RecipeDetails({ recipe, titled = true, actions, date, showRuleMark = true }: {
+export default function RecipeDetails({ recipe, titled = true, actions, date, showRuleMark = true, onSwapsActive }: {
   recipe: RecipeCandidate; titled?: boolean; actions?: ReactNode;
   /** The day the meal would be eaten on, for the macro strip's "your day after this"; today if unset. */
   date?: string;
   /** False when the card above already states the mark's reason (its eligibility alert). */
   showRuleMark?: boolean;
+  /** Told when swaps start or stop applying, so the card can hide its published cost (pricing on). */
+  onSwapsActive?: (active: boolean) => void;
 }) {
   const ruleMark = useShownRecipeRuleMark(recipe);
   const sourceOnly = recipe.source.rightsKind === "link_only";
@@ -188,7 +191,12 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   const serving = swapped ? swappedServing(published, recipe.ingredients, recipe.servings, swaps.swaps) : published;
   const estimated = { kcal: swapped || facts.kcal.estimated, protein: swapped || facts.protein.estimated,
     carbs: swapped || facts.carbs.estimated, fat: swapped || facts.fat.estimated };
-  const diet = recipeDietFacts(recipe);
+  // The published diet badges describe the published ingredients: none stand while a swap applies.
+  const diet = swapped ? [] : recipeDietFacts(recipe);
+  const tell = useRef(onSwapsActive);
+  useEffect(() => { tell.current = onSwapsActive; });
+  useEffect(() => { tell.current?.(swapped); }, [swapped]);
+  useEffect(() => () => tell.current?.(false), []);
   const photoSrc = recipePhoto(recipe);
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">

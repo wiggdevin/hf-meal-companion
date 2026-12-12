@@ -35,10 +35,15 @@ export function recipeViewAmounts(recipe: Pick<CatalogRecipe, "revisionId" | "in
     : { lines: servingLines(recipe, 1), basis: "one_serving" };
 }
 
-/** A swapped line keeps its amount and grams and names the food that replaces it. */
+/**
+ * A swapped line keeps its grams and names the food that replaces it, shown in grams: the swap is
+ * the same weight (its macros are per gram), so "1 tbsp" of the old food never becomes "1 tbsp" of
+ * the new one. A line with no grams takes no swap (the view offers none).
+ */
 export function withSwaps(lines: readonly CookLine[], swaps: readonly AppliedSwap[]): (CookLine & { swappedFrom?: string })[] {
   return lines.map((line) => {
     const swap = swaps.find((row) => row.seq === line.seq);
-    return swap ? { ...line, name: swap.name, swappedFrom: line.name } : line;
+    if (!swap || line.grams === null) return line;
+    return { ...line, name: swap.name, swappedFrom: line.name, quantity: line.grams, unit: "g" };
   });
 }

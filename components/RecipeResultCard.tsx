@@ -80,6 +80,8 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
   const reduce = useReducedMotion();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // With swaps applied the published cost no longer describes the recipe (2a R6, pricing on).
+  const [swapsActive, setSwapsActive] = useState(false);
   const rulesChanged = useAvoidChanged(recipe);
   const ruleMark = useShownRecipeRuleMark(recipe);
   const complete = recipe.ingredients.length > 0 && recipe.steps.length > 0 && recipe.source.rightsKind !== "link_only";
@@ -137,8 +139,8 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
         </div>}
         {!complete && <p className="m-0 text-caption text-graphite">{recipe.source.rightsKind === "link_only"
           ? "Full text is available at the source link only." : "Ingredients or method missing. Find a complete recipe before planning."}</p>}
-        {recipe.cost && <p className="m-0 text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></p>}
-        <RecipeDetails recipe={recipe} titled={false} date={placement?.initialDate}
+        {recipe.cost && !swapsActive && <p className="m-0 text-tiny"><RecipeCostLine cost={recipe.cost} protein={servingFacts(recipe).protein} /></p>}
+        <RecipeDetails recipe={recipe} titled={false} date={placement?.initialDate} onSwapsActive={setSwapsActive}
           showRuleMark={!alertStatesMark(recipe, ruleMark)} actions={hasActions ? <div role="group" aria-label={`${recipe.name} actions`}
           className="flex flex-col gap-2">
           {placement && <PutInMeal recipe={recipe} disabled={!plannable} {...placement} />}
