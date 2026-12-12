@@ -1,12 +1,13 @@
 "use client";
 
+import { isHealthFeatureOff } from "@/lib/health/feature-off";
 import { accountFetch, onAccountReady, type AccountHandle } from "@/lib/device/account";
 
 /**
  * Is body data on? The tab bar sits outside `AuthGate` (`app/layout.tsx`), so it can only learn the
  * answer from one authoritative response. Tri-state on purpose (Sol audit, T11a): `unknown` means
- * "has not decided yet" and is never rendered as on or off. Only a 200 or a 503 on
- * `/api/health/daily` decides — never a cached row, a 401, or a network error — and the answer is
+ * "has not decided yet" and is never rendered as on or off. Only a 200 or the explicit
+ * feature-off 503 (`{ error: "unavailable" }`) on `/api/health/daily` decides — never a cached row, a 401, or a network error — and the answer is
  * remembered for the session so a tab switch does not probe again.
  */
 
@@ -61,8 +62,9 @@ function remember(value: BodyCapability): BodyCapability {
 }
 
 /**
- * One probe, one request: concurrent callers share the in-flight promise. Only a 200 or a 503 is a
- * decision (Sol audit, T11a); any other answer — a 401 from a signed-out load, a network error —
+ * One probe, one request: concurrent callers share the in-flight promise. Only a 200 or the explicit
+ * feature-off 503 is a decision (Sol audit, T11a); any other answer — a 401 from a signed-out load,
+ * a transient 503 such as `rate_limit_unavailable`, a network error —
  * clears the in-flight promise so the next mount can try again instead of freezing on `unknown`
  * for the rest of the session.
  */
@@ -77,7 +79,7 @@ export async function probeBodyCapability(fetchFn: typeof fetch = fetch): Promis
       const res = await accountFetch(h, `/api/health/daily?from=${q}&to=${q}`, { cache: "no-store" },
         { fetchImpl: fetchFn });
       if (res.status === 200) return remember("enabled");
-      if (res.status === 503) return remember("disabled");
+      if (await isHealthFeatureOff(res)) return remember("disabled");
       return "unknown";
     } catch {
       return "unknown";

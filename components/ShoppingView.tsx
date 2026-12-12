@@ -42,6 +42,8 @@ export type ShoppingExtras = {
   recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote: (id: string) => Promise<void>;
   setCurrency: (currency: string) => Promise<void>;
+  /** Reads the price book again after a failed read (the Budget tab's Retry). */
+  retryPrices?: () => void;
   /** The account's saved stores (Phase 20 2a), in name order. */
   stores: readonly SavedStore[];
   editStore: (op: StoreOp) => Promise<SavedStore>;
@@ -58,6 +60,8 @@ export type ShoppingViewActions = {
   /** Adds typed or Favorite items, starting this week's list first when there is none. */
   addItems: (names: string[]) => Promise<void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
+  /** Removes several lines with one refresh; answers the lines that were not removed. */
+  removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   removePantry?: (item: PantryItem) => Promise<void>;
   /** B4: re-confirms a pantry row as it is ("Still have it?"). */
   reconfirmPantry?: (item: PantryItem) => Promise<void>;
@@ -113,6 +117,13 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   recipeSearch?: RecipeCatalogReader;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  // A rename or currency change made elsewhere (the lists sheet, the price sheet) reaches the
+  // planner's draft; every other field keeps the planner's own unsaved edits.
+  const [seenExternal, setSeenExternal] = useState({ title: initialDraft.title, currency: initialDraft.currency });
+  if (seenExternal.title !== initialDraft.title || seenExternal.currency !== initialDraft.currency) {
+    setSeenExternal({ title: initialDraft.title, currency: initialDraft.currency });
+    setDraft((current) => ({ ...current, title: initialDraft.title, currency: initialDraft.currency }));
+  }
   const [tab, setTab] = useState<ShopTab>("list");
   /** The page scroll when List was left. A short panel clamps it; List scrolls back when it returns. */
   const listScroll = useRef(0);
@@ -144,21 +155,25 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const [acceptedSerial, setAcceptedSerial] = useState(0);
   useEffect(() => {
     if (!acceptedSerial || !topRef.current) return;
-    const notice = topRef.current.previousElementSibling;
-    reveal(notice instanceof HTMLElement && notice.matches("[data-tone=error]") ? notice : topRef.current);
+    const top = topRef.current;
+    // The refresh notice sits above this view in its parent, not necessarily right beside it.
+    const notice = [...top.parentElement?.querySelectorAll<HTMLElement>("[data-tone=error]") ?? []]
+      .find((element) => !top.contains(element));
+    reveal(notice ?? top);
   }, [acceptedSerial]);
   const recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
   const [basket, setBasket] = useState<IngredientIdentity[]>(() => lines.flatMap((line) => line.identity ? [line.identity] : []));
-  const basketSource = useRef({ periodId: period?.id ?? null, revision: period?.revision ?? null,
+  const basketSource = useRef({ periodId: period?.id ?? null, planRevision: period?.planRevision ?? null,
     lineIds: new Set(lines.filter((line) => line.identity).map((line) => line.id)) });
   useEffect(() => {
     const current = basketSource.current;
     const lineIds = new Set(lines.filter((line) => line.identity).map((line) => line.id));
-    const replanned = current.periodId !== (period?.id ?? null) || current.revision !== (period?.revision ?? null)
+    // The plan's own revision: a rename or currency change moves `revision` but not the plan.
+    const replanned = current.periodId !== (period?.id ?? null) || current.planRevision !== (period?.planRevision ?? null)
       || [...lineIds].some((id) => !current.lineIds.has(id));
-    basketSource.current = { periodId: period?.id ?? null, revision: period?.revision ?? null, lineIds };
+    basketSource.current = { periodId: period?.id ?? null, planRevision: period?.planRevision ?? null, lineIds };
     if (replanned) { setBasket(lines.flatMap((line) => line.identity ? [line.identity] : [])); setPrepared(null); }
-  }, [period?.id, period?.revision, lines]);
+  }, [period?.id, period?.planRevision, lines]);
   const selectedKeys = new Set(basket.map(identityKey));
   const monthly = period !== null && daysBetween(period.startDate, period.endDate) >= 27;
   const windows = monthly ? [...new Set(lines.filter((line) => line.origin === "plan")
@@ -191,6 +206,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="flex flex-col gap-4">
     <div hidden={tab !== "list"} className="flex flex-col gap-4">
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines} recalls={recalls.lines}
+      onAddItems={async (names) => { await actions.addItems(names); setPreview(null); }}
       empty={emptyList} showChecks={!windowed}
       weekChecked={weekChecked}
       overrides={extras?.overrides}
@@ -209,6 +225,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       actions={{
         setChecked: (line, checked) => actions.patchLine(line, { checked }),
         removeLine: async (line) => { await actions.removeLine(line); setPreview(null); },
+        removeLines: actions.removeLines ? async (batch) => {
+          const failed = await actions.removeLines!(batch); setPreview(null); return failed; } : undefined,
         patchLine: async (line, patch) => { await actions.patchLine(line, patch); setPreview(null); },
         confirmPantry: async (line, grams) => { await actions.confirmPantry(line, grams); setPreview(null); },
       }} />
@@ -259,6 +277,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         preview={preview} onCancel={() => setPreview(null)}
         onAccepted={() => {
           setPreview(null);
+          // The list is shown from its top: a scroll saved when List was left would jump it.
+          listScroll.current = 0;
           setTab("list");
           // The card goes; the updated list (and any refresh notice above it) is where to look.
           feedback.notify({ tone: "success", message: "Plan accepted." });
@@ -283,10 +303,16 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <div hidden={tab !== "budget"} className="flex flex-col gap-4">
     {!extras || extras.prices.status === "off"
       ? <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
-      : extras.prices.status === "ready" && period
-        ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
-          windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
-          readComplete: extras.readComplete }))}</p> : null}
+      : extras.prices.status === "loading"
+        ? <p role="status" className="ground-muted m-0 text-sm">Loading store prices…</p>
+        : extras.prices.status === "failed"
+          ? <Notice tone="error" title="Store prices did not load."
+            action={extras.retryPrices ? { label: "Retry", onClick: extras.retryPrices } : undefined} />
+          : period
+            ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
+              windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
+              readComplete: extras.readComplete }))}</p>
+            : <p className="ground-muted m-0 text-sm">No list yet. Save a list on the List tab to see its budget.</p>}
     {extras?.prices.status === "ready" && <ValueTable lines={lines} quotes={extras.prices.quotes}
       weekChecked={windowed ? weekChecked : undefined} currency={period?.currency ?? null} asOf={today} />}
     </div>

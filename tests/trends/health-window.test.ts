@@ -32,7 +32,7 @@ describe("the week charts' health window (cache: false)", () => {
   });
 
   it("answers null, not the cached window, on a 503", async () => {
-    const fetchImpl = vi.fn(async () => new Response("{}", { status: 503 }));
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }));
     const out = await fetchDaily(h, "2026-09-22", "2026-10-19", { cache: false, fetchImpl });
     expect(out).toEqual({ response: null, fetchedAt: null, offline: false, disabled: true });
     expect(await readHealthWindow(h, "2026-09-22", "2026-10-19", { fetchImpl })).toEqual({ status: "off" });

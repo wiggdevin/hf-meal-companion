@@ -16,6 +16,7 @@ import type { DailyHealthRow } from "@/lib/health/contract";
 import type { ExpenditureResponse, ProposalSummary } from "@/lib/api-types";
 import { loadStore, saveStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
+import { settingsWithTargetRevision } from "@/lib/targets/revision";
 
 /** Local yyyy-mm-dd, `offsetDays` from `now` (0 is today, negative is earlier). */
 export function isoDate(offsetDays: number, now: Date = new Date()): string {
@@ -117,16 +118,14 @@ export function useBodyDashboard(): BodyDashboardData {
     setPendingProposal(null);
     if (decision !== "approve") return;
     const targets = await fetchTargets();
-    if (targets.id === "ramp") return;
+    // Same persistence as Today's approval (app/page.tsx): the dated, server revision is the source.
+    if (!targets?.revision) return;
     const current = loadStore();
     saveStore({
       ...current,
-      settings: {
-        ...current.settings,
-        activeTargetProfile: { training: targets.resolved.training, rest: targets.resolved.rest },
-        updatedAt: new Date().toISOString(),
-      },
+      settings: settingsWithTargetRevision(current.settings, targets.revision),
     });
+    window.dispatchEvent(new Event(SYNCED_EVENT));
   }, []);
 
   return { daily, chart: chartDays(daily?.response?.days ?? []), estimate, estimateStatus,

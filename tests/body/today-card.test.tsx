@@ -59,7 +59,7 @@ function stubBrowserGlobals(): void {
     localStorage: globalThis.localStorage,
     matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
   });
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
 }
 
 beforeEach(() => {
@@ -275,7 +275,7 @@ describe("the body capability cache", () => {
   });
 
   it("is disabled on a 503, and neither a 401 nor a network error decides anything", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
     expect(await probeBodyCapability()).toBe("disabled");
     expect(readBodyCapability()).toBe("disabled");
 

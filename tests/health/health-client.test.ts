@@ -64,7 +64,7 @@ describe("fetchDaily", () => {
 
   it("reports disabled on a 503 and does not overwrite the cache", async () => {
     writeCachedDaily(h, RESPONSE, new Date("2026-09-15T14:00:00Z"));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
     const out = await fetchDaily(h, "2026-09-15", "2026-09-15");
     expect(out.disabled).toBe(true);
     expect(readCachedDaily(h)?.response).toEqual(RESPONSE);

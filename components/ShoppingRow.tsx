@@ -58,9 +58,9 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   const details = [status, meta].filter(Boolean).join(" · ");
   const body = <>
     <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-      checked ? "btn-primary" : "well"}`}>{checked && <Check size={15} strokeWidth={2.4} />}</span>
+      checked ? "bg-selected text-on-selected" : "well"}`}>{checked && <Check size={15} strokeWidth={2.4} />}</span>
     <span className="flex min-w-0 flex-col">
-      <span className={`truncate text-[16px] ${checked ? "text-muted line-through" : "font-medium text-charcoal"}`}>
+      <span className={`truncate text-body ${checked ? "text-muted line-through" : "font-medium text-charcoal"}`}>
         {line.name}</span>
       {(details || mark || hasRecall) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <RuleMark mark={mark} variant="tag" />

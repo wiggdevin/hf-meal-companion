@@ -1,6 +1,6 @@
 "use client";
 
-import { accountHandle } from "@/lib/device/account";
+import { onAccountReady } from "@/lib/device/account";
 import { useEffect, useState } from "react";
 import AvoidsView from "@/components/AvoidsView";
 import EatsView from "@/components/EatsView";
@@ -45,7 +45,17 @@ export default function FoodsTabs() {
   const [tab, setTab] = useState<FoodsTab>("eats");
   const recipeAccess = useRecipeAccess();
   const shopping = recipeAccess.enabled;
-  const activeTab = tab === "shopping" && !shopping ? "eats" : tab;
+  const awaitingAccess = tab === "shopping" && !shopping && recipeAccess.loading;
+  const activeTab = tab === "shopping" && !shopping && !awaitingAccess ? "eats" : tab;
+  const [hashSerial, setHashSerial] = useState(0);
+  const [shoppingVisited, setShoppingVisited] = useState(false);
+  const [accountEpoch, setAccountEpoch] = useState(0);
+  if (activeTab === "shopping" && shopping && !shoppingVisited) setShoppingVisited(true);
+  // Once visited, ShoppingRoot survives transient access flicker (a failed re-check, a retry, a
+  // reload in flight); it unmounts only on a definitive "off" answer or an account switch (key).
+  const mountShopping = shoppingVisited && (shopping || recipeAccess.loading || recipeAccess.unavailable);
+
+  useEffect(() => onAccountReady((a) => setAccountEpoch(a.epoch)), []);
 
   /**
    * The one-shot backfill for a device whose foods pre-date the op (the 2026-09-11 legacy rows and
@@ -53,8 +63,10 @@ export default function FoodsTabs() {
    * once every food is in the ref cache the run makes no network call at all.
    */
   useEffect(() => {
-    // Taken at mount: the backfill runs for the account this screen was rendered for.
-    void backfillFoodPrefs(accountHandle(), loadStore().foods).catch(() => undefined);
+    // Runs for each account that becomes ready (never throws while unbound; re-runs on a switch).
+    return onAccountReady((h) => {
+      void backfillFoodPrefs(h, loadStore().foods).catch(() => undefined);
+    });
   }, []);
 
   const choose = (next: FoodsTab) => {
@@ -67,9 +79,10 @@ export default function FoodsTabs() {
       const next = tabForHash(window.location.hash);
       if (next) setTab(next);
     };
+    const onHashChange = () => { follow(); setHashSerial((n) => n + 1); };
     follow();
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
   // Separate from the effect above: the section only exists once the tab that owns it has
@@ -78,13 +91,13 @@ export default function FoodsTabs() {
     if (tabForHash(window.location.hash) !== activeTab) return;
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView();
-  }, [activeTab]);
+  }, [activeTab, hashSerial]);
 
   return (
     <>
       <PageTitle title="Foods" />
       <div className="flex">
-        <Segmented label="Foods" options={shopping ? TABS : [
+        <Segmented label="Foods" options={shopping || awaitingAccess ? TABS : [
           { value: "eats", label: "Favorites" }, { value: "avoids", label: "Avoids" },
         ]}
           value={activeTab} onChange={choose} panel={PANEL_ID} />
@@ -95,8 +108,13 @@ export default function FoodsTabs() {
         aria-labelledby={tabId(activeTab)}
         className="flex flex-col gap-5"
       >
-        {activeTab === "eats" ? <EatsView recipeAccess={recipeAccess} />
-          : activeTab === "avoids" ? <AvoidsView /> : <ShoppingRoot />}
+        {awaitingAccess ? null
+          : activeTab === "eats" ? <EatsView recipeAccess={recipeAccess} />
+          : activeTab === "avoids" ? <AvoidsView /> : null}
+        {/* Kept mounted once visited so the open list, sub-tab and Undo toast survive a tab switch. */}
+        {mountShopping ? (
+          <div hidden={activeTab !== "shopping"} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} /></div>
+        ) : null}
       </div>
     </>
   );

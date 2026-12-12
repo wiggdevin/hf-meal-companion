@@ -73,7 +73,7 @@ describe("TrendsSlot", () => {
     await mount();
     const minis = screen.getAllByRole("button", { expanded: false });
     expect(minis.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Calories: 1,970 kcal avg. Open chart", "Sleep: No data. Open chart", "Activity: No data. Open chart",
+      "Calories: 1,970 kcal avg. Open chart", "Sleep: Connect. Open chart", "Activity: Connect. Open chart",
     ]);
     expect(screen.queryByRole("img")).toBeNull();
   });
@@ -111,13 +111,29 @@ describe("TrendsSlot", () => {
     expect(screen.getByText("Within 10% of your calorie target on 2 of 2 days.")).toBeTruthy();
   });
 
-  it("says Connect health instead of drawing sleep when health is off", async () => {
+  it("offers Connect health when health is on but no source sent sleep", async () => {
+    health.value = { status: "ok", rows: [] };
+    await mount();
+    open(/^Sleep:/);
+    const link = screen.getByRole("link", { name: "No sleep recorded in these days. Connect a source in Settings." });
+    expect(link.getAttribute("href")).toBe("/settings");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("pushes no dead Connect link when health is off for the deployment", async () => {
     health.value = { status: "off" };
     await mount();
     open(/^Sleep:/);
-    const link = screen.getByRole("link", { name: "Connect health to see sleep" });
-    expect(link.getAttribute("href")).toBe("/settings");
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Connect health/ })).toBeNull();
+    expect(screen.getByText("Health data isn't available here.")).toBeTruthy();
+  });
+
+  it("does not offer Connect once a source sends sleep but the window has none", async () => {
+    health.value = { status: "ok", rows: [{ local_date: "2026-01-01", steps: null, active_kcal: null, sleep_minutes: 430,
+      body_mass_kg: null, sources: [], resting_heart_rate: null, hrv_sdnn: null, readiness_score: null, provenance: {} }] };
+    await mount();
+    open(/^Sleep:/);
+    expect(screen.queryByRole("link", { name: /Connect health/ })).toBeNull();
   });
 
   it("says workouts aren't recorded yet on the activity chart", async () => {

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useReducedMotionConfig } from "motion/react";
 import CardFrame from "@/components/ui/CardFrame";
 import { buttonClasses } from "@/components/ui/Button";
@@ -9,15 +11,23 @@ import { balanceBound, boundWords, eatenBound, withBound } from "@/lib/nutrition
 import type { Macros } from "@/lib/types";
 import styles from "@/components/today/overview/OverviewFace.module.css";
 
+const NUTRIENTS_ID = "day-nutrients";
+const nutrientsPresent = () => document.getElementById(NUTRIENTS_ID) !== null;
+/** Tells React when the nutrients section mounts or goes, wherever it sits on the page. */
+function watchNutrients(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 
 /** The day's numbers in words, the summary's one accessible name. */
-export function summarySpoken(targets: Macros, consumed: Macros, partial: boolean): string {
+export function summarySpoken(targets: Macros, consumed: Macros, partial: boolean, anchored = true): string {
   const kcal = balance("kcal", { targets, consumed });
   const left = `${withBound(`${formatMacro(kcal.amount)} kcal`, balanceBound(partial, kcal.over))} ${kcal.over ? "over" : "left"}`;
   const eaten = `${withBound(formatMacro(consumed.kcal), eatenBound(partial))} of ${formatMacro(targets.kcal)} kcal eaten`;
   const macros = GRAM_MACROS.map((key) => `${MACRO_SPEC[key].label} ${withBound(formatMacro(consumed[key]), eatenBound(partial))} of ${formatMacro(targets[key])} grams`);
-  return `${left}. ${eaten}. ${macros.join(", ")}. Show nutrients`;
+  return `${left}. ${eaten}. ${macros.join(", ")}.${anchored ? " Show nutrients" : " Open week"}`;
 }
 
 /** No target revision for the viewed day: one way to get one, and nothing invented. */
@@ -31,7 +41,7 @@ function ProfileRow() {
  * The cockpit's lead block (UI makeover §4 item 1, §11): calories left as the big numeral, the eaten
  * share as an 8 px bar, and protein, carbs and fat as three mini bars ("62/140 g"), all against the
  * revision in force on the viewed day. A partly measured day says "at most" left and "at least"
- * eaten, in words. A tap scrolls to the day's nutrients. Before the account's first revision it is the
+ * eaten, in words. A tap scrolls to the day's nutrients, or, with none on the page, a tap opens /week. Before the account's first revision it is the
  * "Finish your profile" prompt: no target, no bar, nothing invented.
  */
 export default function SummaryRow({ targets, consumed, partial }: {
@@ -40,14 +50,20 @@ export default function SummaryRow({ targets, consumed, partial }: {
   partial: boolean;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
+  // Whether the day's nutrients are on the page to scroll to. When they are not, the card is not a
+  // button that does nothing: it is a link to the week (a Link, so it needs no app router to render).
+  const anchored = useSyncExternalStore(watchNutrients, nutrientsPresent, () => true);
   if (!targets) return <ProfileRow />;
   const kcal = balance("kcal", { targets, consumed });
   const leftWords = boundWords(balanceBound(partial, kcal.over));
   const eatenWords = boundWords(eatenBound(partial));
-  const toNutrients = () => document.getElementById("day-nutrients")
-    ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-  return <CardFrame size="sm" as="section" onClick={toNutrients}
-    aria-label={summarySpoken(targets, consumed, partial)}>
+  const toNutrients = () => {
+    const target = document.getElementById(NUTRIENTS_ID);
+    target?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
+  const spoken = summarySpoken(targets, consumed, partial, anchored);
+  const card = <CardFrame size="sm" as="section" onClick={anchored ? toNutrients : undefined}
+    aria-label={anchored ? spoken : undefined}>
     <div className={styles.summary} aria-hidden="true" data-over={kcal.over || undefined}>
       <span className={styles.eyebrow}>Energy</span>
       <div className={styles.lead}>
@@ -78,4 +94,5 @@ export default function SummaryRow({ targets, consumed, partial }: {
       </ul>
     </div>
   </CardFrame>;
+  return anchored ? card : <Link href="/week" aria-label={spoken} className="block">{card}</Link>;
 }

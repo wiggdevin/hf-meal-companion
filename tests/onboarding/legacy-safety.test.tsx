@@ -96,7 +96,7 @@ function nextDisabled(): boolean {
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(TODAY);
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
   await resetTestAccount();
   navigation.replace.mockReset();
   persistence.persistCompletedOnboarding.mockReset();

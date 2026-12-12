@@ -13,6 +13,7 @@ import type { ShoppingLine } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import ShopMode from "@/components/shopping/ShopMode";
+import QuickAddBar from "@/components/shopping/QuickAddBar";
 import AisleChips from "@/components/shopping/AisleChips";
 import StoreGroups from "@/components/shopping/StoreGroups";
 import Segmented, { tabId } from "@/components/Segmented";
@@ -20,12 +21,15 @@ import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 
 /** What Shop mode needs beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
-  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit">;
+  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit" | "tickError" | "onAddItems">;
 
 export type ShoppingListActions = {
   /** Answers the saved line when it can, so a tick queued behind this one is sent on its revision. */
   setChecked: (line: ShoppingLine, checked: boolean) => Promise<ShoppingLine | void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
+  /** Removes several lines with one refresh at the end; answers the lines that were NOT removed.
+   *  Absent: each line goes through `removeLine`. */
+  removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
 };
@@ -37,7 +41,7 @@ export type ShoppingListActions = {
  * roll back if the save fails.
  */
 export default function ShoppingList({ title, lines, actions, switcher, empty,
-  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls }: {
+  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls, onAddItems }: {
   title: string; lines: ShoppingLine[]; actions: ShoppingListActions;
   /** The saved-list picker, shown in the card's header. */
   switcher?: ReactNode;
@@ -57,6 +61,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   shop?: ShopConfig;
   /** S9: FDA recall reports by line id (a report to check, never a verdict). */
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
+  /** Present: the quick-add box sits at the top of the list, and Shop mode has one too. */
+  onAddItems?: (names: string[]) => Promise<void>;
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
@@ -68,6 +74,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
    *  newer read of the line (this save's answer, another device) is the truth from then on. */
   const [ticks, setTicks] = useState<Record<string, { revision: number; value: boolean; seq: number; hold?: boolean }>>({});
   const tickSeq = useRef(0);
+  /** The whole tick save (queued taps included) per line, so a batch clear can wait for it. */
+  const flights = useRef(new Map<string, Promise<void>>());
   /** One tick save in flight per line; a tap meanwhile waits here and is sent on the saved revision. */
   const inFlight = useRef(new Map<string, { queued: boolean | null }>());
   const latest = useRef(new Map<string, ShoppingLine>());
@@ -97,7 +105,9 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     // A second tap while the first save is out would send the same old revision and be refused as
     // stale: it waits, and only its final value is sent once the first save answers.
     if (pending) { inFlight.current.set(line.id, { queued: next }); return; }
-    await send(line, next, seq);
+    const flight = send(line, next, seq);
+    flights.current.set(line.id, flight);
+    try { await flight; } finally { if (flights.current.get(line.id) === flight) flights.current.delete(line.id); }
   }
   /** Sends the tap that waited behind a save, on the newest read of its line; false when none waits. */
   async function sendQueued(lineId: string, queued: boolean | null, base: ShoppingLine | undefined,
@@ -139,8 +149,16 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   }
   async function remove(targets: ShoppingLine[]) {
     setGone((current) => new Set([...current, ...targets.map((line) => line.id)]));
-    const results = await Promise.allSettled(targets.map((line) => actions.removeLine(line)));
-    const failed = targets.filter((_, index) => results[index].status === "rejected");
+    // A tick still out would leave the line on an old revision and the delete would be refused (409).
+    await Promise.allSettled(targets.map((line) => flights.current.get(line.id)));
+    const fresh = targets.map((line) => latest.current.get(line.id) ?? line);
+    let failed: ShoppingLine[];
+    if (actions.removeLines && fresh.length > 1) {
+      try { failed = [...await actions.removeLines(fresh)]; } catch { failed = fresh; }
+    } else {
+      const results = await Promise.allSettled(fresh.map((line) => actions.removeLine(line)));
+      failed = fresh.filter((_, index) => results[index].status === "rejected");
+    }
     if (failed.length) {
       setGone((current) => new Set([...current].filter((id) => !failed.some((line) => line.id === id))));
       setError(failed.length === 1 ? `${failed[0].name} was not removed. Try again.`
@@ -161,7 +179,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
   }
   async function share() {
-    const body = listAsText(title, shown.map((line) => ({ ...line, checked: isChecked(line) })));
+    const body = listAsText(title, shown.map((line) => ({ ...line, checked: isDone(line) })));
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try { await navigator.share({ title, text: body }); return; }
       catch (cause) { if ((cause as { name?: string })?.name === "AbortError") return; }
@@ -194,9 +212,11 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
           <Share size={18} aria-hidden="true" /></Button></div>}
     </div>
     {shown.length > 0 && <div className="pill-in h-2.5 overflow-hidden" aria-hidden="true">
-      <div className="btn-primary h-full rounded-full transition-[width] duration-300"
+      <div className="h-full rounded-full bg-selected transition-[width] duration-300"
         style={{ width: `${Math.round((done.length / shown.length) * 100)}%` }} /></div>}
     {switcher}
+    {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
+      isChecked={(line) => isDone(line) && !byWeek(line)} onUncheck={(line) => void toggle(line)} />}
     {error && <Notice tone="error" title={error} />}
     {shown.length === 0 ? empty : <>
       {stores.length > 0 && <Segmented label="List layout" panel={`${idPrefix}-groups`} value={view} onChange={setView}
@@ -221,6 +241,6 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     </>}
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
     {shop && shopping && <ShopMode {...shop} title={title} lines={shown} lineChecked={isChecked}
-      onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} onExit={() => setShopping(false)} />}
+      onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} tickError={error} onAddItems={onAddItems} onExit={() => setShopping(false)} />}
   </div></section>;
 }

@@ -8,6 +8,9 @@ import {
   accountFetch, accountHandle, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
+
+export { isHealthFeatureOff };
 
 const APPLE_SOURCE_KINDS = new Set(["apple_health_shortcut", "health_auto_export"]);
 export const APPLE_SYNC_STALE_HOURS = 36;
@@ -19,6 +22,19 @@ function relativeHealthTime(iso: string, now: Date): string {
   const hours = Math.round(minutes / 60);
   if (hours <= APPLE_SYNC_STALE_HOURS) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
+}
+
+/** A non-2xx answer from a health route, with the server's own words when it sent any. */
+export class HealthRequestError extends Error {
+  constructor(public status: number, public code: string | null, public serverMessage: string | null) {
+    super(serverMessage ?? `health request failed with ${status}`);
+    this.name = "HealthRequestError";
+  }
+}
+
+async function requestError(res: Response): Promise<HealthRequestError> {
+  const { code, message } = await readErrorBody(res);
+  return new HealthRequestError(res.status, code, message);
 }
 
 export type AppleHealthConnectionState = {
@@ -112,7 +128,7 @@ export async function fetchDaily(
     const res = await accountFetch(h, `/api/health/daily?from=${from}&to=${to}`,
       { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
     const useCache = opts.cache !== false;
-    if (res.status === 503) {
+    if (await isHealthFeatureOff(res)) {
       if (!useCache) return { response: null, fetchedAt: null, offline: false, disabled: true };
       const cached = readCachedDaily(h);
       return { response: cached?.response ?? null, fetchedAt: cached?.fetchedAt ?? null,
@@ -136,7 +152,7 @@ async function postJson(h: AccountHandle, url: string, body?: unknown): Promise<
   const res = await accountFetch(h, url, { method: "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body) });
-  if (!res.ok) throw new Error(`${url} failed with ${res.status}`);
+  if (!res.ok) throw await requestError(res);
   return res;
 }
 
@@ -149,7 +165,7 @@ export async function issueToken(req: { kind: string; device_label?: string; tim
 
 export async function revokeToken(id: string): Promise<void> {
   const res = await accountFetch(accountHandle(), `/api/health/tokens/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`revoke failed with ${res.status}`);
+  if (!res.ok) throw await requestError(res);
 }
 
 /**
@@ -165,7 +181,7 @@ export async function connectOura(
     ...(opts.returnTo ? { headers: { "content-type": "application/json" },
       body: JSON.stringify({ returnTo: opts.returnTo }) } : {}) },
     { fetchImpl: opts.fetchImpl });
-  if (!res.ok) throw new Error(`oura start failed with ${res.status}`);
+  if (!res.ok) throw await requestError(res);
   const { url } = await accountJson<{ url: string }>(h, res);
   assertCurrent(h);
   (opts.assign ?? ((to: string) => window.location.assign(to)))(url);

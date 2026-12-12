@@ -24,6 +24,7 @@ import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type P
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import QuickAddBar from "@/components/shopping/QuickAddBar";
 import RecallReport from "@/components/shopping/RecallReport";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 
@@ -33,6 +34,8 @@ export type ShopStore = { id: string | null; name: string };
 /** One open price row; it keeps the store it opened under through Save and Retry. */
 type PriceEntry = { draft: PriceDraft; status: PriceRowStatus; requestId: string; sent: string | null;
   problem: string | null; store: ShopStore | null;
+  /** The person typed in the row: a new tick never closes it for them. */
+  touched: boolean;
   /** The saved price the row started from, shown with its date and store so it can be deleted. */
   last: PriceBookQuote | null };
 
@@ -47,7 +50,7 @@ function newRequestId(): string {
  * With prices off or unread, Shop mode still ticks, folds and keeps the screen on.
  */
 export default function ShopMode({ title, lines, lineChecked, onToggleLine, windows, patchWindow, today,
-  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, recalls, onExit }: {
+  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, recalls, tickError, onAddItems, onExit }: {
   title: string;
   lines: readonly ShoppingLine[];
   /** The list's tick view (its optimistic ticks included). */
@@ -71,6 +74,10 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   setCurrency?: (currency: string) => Promise<void>;
   /** S9: FDA recall reports by line id. */
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
+  /** The list's own tick failure, shown here because the list is behind this overlay. */
+  tickError?: string | null;
+  /** Present: a compact "Add to this trip" box, so a forgotten item is one tap mid-aisle. */
+  onAddItems?: (names: string[]) => Promise<void>;
   onExit: () => void;
 }) {
   const wake = useWakeLock();
@@ -107,10 +114,31 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     const key = quoteKeyForLine(line);
     const storeId = store?.id ?? null;
     const currency = period?.currency ?? null;
-    setEntries((current) => current[line.id] ? current : { ...current, [line.id]: {
-      draft: priceDraft(line, key, prices.quotes, storeId, currency), status: "editing",
-      requestId: newRequestId(), sent: null, problem: null, store,
-      last: lastQuote(key, prices.quotes, storeId, currency) } });
+    setEntries((current) => {
+      if (current[line.id]) return current;
+      // Untouched forms of earlier ticks close, so 20 ticks never stack 20 open forms.
+      const kept = Object.fromEntries(Object.entries(current).filter(([, entry]) => entry.touched || entry.status !== "editing"));
+      return { ...kept, [line.id]: {
+        draft: priceDraft(line, key, prices.quotes, storeId, currency), status: "editing",
+        requestId: newRequestId(), sent: null, problem: null, store, touched: false,
+        last: lastQuote(key, prices.quotes, storeId, currency) } };
+    });
+  }
+  // The list's currency arrived (set from an open row): untouched rows start over from it.
+  const currency = period?.currency ?? null;
+  const [seenCurrency, setSeenCurrency] = useState(currency);
+  if (seenCurrency !== currency) {
+    setSeenCurrency(currency);
+    if (seenCurrency === null && currency) {
+      const storeId = store?.id ?? null;
+      setEntries((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) => {
+        const line = lines.find((item) => item.id === id);
+        if (!line || entry.touched || entry.status !== "editing" || prices.status !== "ready") return [id, entry];
+        const key = quoteKeyForLine(line);
+        return [id, { ...entry, draft: priceDraft(line, key, prices.quotes, storeId, currency),
+          last: lastQuote(key, prices.quotes, storeId, currency) }];
+      })));
+    }
   }
   function closePrice(lineId: string) {
     setEntries((current) => {
@@ -155,8 +183,8 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     const amount = positiveNumber(entry.draft.amount);
     const quantity = entry.draft.basis === "each" ? 1 : positiveNumber(entry.draft.quantity);
     if (amount === null || quantity === null) {
-      setEntries((current) => ({ ...current, [line.id]: { ...entry, problem: amount === null
-        ? "Type the price you paid, above 0." : "Type how much the price is for, above 0." } }));
+      setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id], problem: amount === null
+        ? "Type the price you paid, above 0." : "Type how much the price is for, above 0." } } : current);
       return;
     }
     const body = { key: quoteKeyForLine(line), name: line.name.slice(0, 160), storeId: entry.store?.id ?? null,
@@ -165,7 +193,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     const sent = JSON.stringify(body);
     // A retry with the same values reuses the request id; changed values are a new price.
     const requestId = entry.sent !== null && entry.sent !== sent ? newRequestId() : entry.requestId;
-    setEntries((current) => ({ ...current, [line.id]: { ...entry, status: "saving", requestId, sent, problem: null } }));
+    setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id], status: "saving", requestId, sent, problem: null } } : current);
     try {
       await recordQuote({ requestId, ...body });
       setEntries((current) => { const { [line.id]: _saved, ...rest } = current; return rest; });
@@ -230,7 +258,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
         last={entry.last ? { quote: entry.last, stale: quoteIsStale(entry.last, today) } : null}
         onDelete={removeQuote ? () => deletePrice(line) : undefined}
         onChange={(draft) => setEntries((current) => current[line.id]
-          ? { ...current, [line.id]: { ...current[line.id], draft } } : current)}
+          ? { ...current, [line.id]: { ...current[line.id], draft, touched: true } } : current)}
         onSave={() => void savePrice(line)}
         onSkip={() => closePrice(line.id)} />}
     </li>;
@@ -256,9 +284,12 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
       {walk.store && editStore && walk.offer && <OrderSuggestion key={walk.offer.suggestedAt} store={walk.store}
         offer={walk.offer} editStore={editStore} onUsed={adoptFor(walk.store.placeId)} />}
       {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={adoptFor(walk.store.placeId)} />}
+      {onAddItems && <QuickAddBar lines={lines} onAdd={onAddItems} label="Add to this trip" compact
+        placeholder="Forgot something? Type it here"
+        isChecked={(line) => isDone(line) && !windowFor(line)} onUncheck={(line) => void toggle(line)} />}
       {meter && <p role="status" className="m-0 text-caption font-medium">{meter}</p>}
       {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you shop.</p>}
-      {error && <Notice tone="error" title={error} />}
+      {(error ?? tickError) && <Notice tone="error" title={(error ?? tickError)!} />}
       {groups.map((group) => {
         const allDone = group.items.every(isDone);
         const pinnedOpen = group.items.some((line) => entries[line.id]);
@@ -270,8 +301,14 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
             <ChevronDown size={18} aria-hidden="true" className="text-muted" />
           </button>;
         }
+        const folded = allDone && !pinnedOpen && opened.has(group.aisle);
         return <section key={group.aisle} aria-label={group.label} className="flex flex-col">
-          <h3 className="m-0 pb-1 text-overline uppercase text-muted">{group.label}</h3>
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <h3 className="m-0 text-overline uppercase text-muted">{group.label}</h3>
+            {folded && <Button variant="quiet" size="sm" aria-label={`Fold ${group.label}`}
+              onClick={() => setOpened((current) => { const next = new Set(current); next.delete(group.aisle); return next; })}>
+              Fold</Button>}
+          </div>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">{group.items.map(row)}</ul>
         </section>;
       })}

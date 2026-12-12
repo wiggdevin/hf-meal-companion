@@ -25,7 +25,7 @@ describe("probeBodyCapability", () => {
   });
 
   it("waits for an account to be ready before it asks", async () => {
-    const f = vi.fn(async () => new Response(null, { status: 503 }));
+    const f = vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }));
     const probe = probeBodyCapability(f as never);
     await Promise.resolve();
     expect(f).not.toHaveBeenCalled();

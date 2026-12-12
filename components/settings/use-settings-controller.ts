@@ -15,6 +15,7 @@ import { isoDaysBefore, isSameLocalDay, todayIso } from "@/lib/settings/date";
 import { loadStore, saveStore, saveStoreFor } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { fetchTargetState } from "@/lib/targets/client";
+import { settingsWithTargetRevision } from "@/lib/targets/revision";
 import type { MacroFloors } from "@/lib/targets/percent";
 import { refusalMessage } from "@/lib/targets/refusal";
 import type { Settings, SlotId, Store } from "@/lib/types";
@@ -315,13 +316,26 @@ export function useSettingsController() {
     if (targetSaving) return;
     setSaveError(null);
     setTargetSaving(true);
+    const h = currentAccountOrNull();
     // The same queue as the steppers and the reset, so a save never lands before a tap ahead of it.
     const run = pinQueue.current.catch(() => {}).then(() => postTargets(request));
     pinQueue.current = run;
     void run.then(
       (updated) => {
         setTargetSaving(false);
+        // The account changed while the POST was in flight: its revision is not this account's.
+        if (h !== null && !isCurrent(h)) return;
         targetsRef.current = updated; setTargets(updated); setTargetSheetOpen(false);
+        // The server revision is the authority: mirror it by date (a future-dated one waits in the
+        // history) and tell Today and Week at once.
+        if (updated.revision) {
+          const current = loadStore();
+          const next = { ...current, settings: settingsWithTargetRevision(current.settings, updated.revision) };
+          if (h === null) saveStore(next);
+          else saveStoreFor(h, next);
+          setStore(next);
+          window.dispatchEvent(new Event(SYNCED_EVENT));
+        }
       },
       (e: unknown) => {
         setTargetSaving(false);

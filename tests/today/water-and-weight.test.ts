@@ -495,7 +495,7 @@ describe("the morning weight", () => {
   it("reports that the weight was kept when the delete has no successful answer", async () => {
     const reason = "Weight kept — edit it in Settings";
     await expect(deleteMorningWeight("2026-09-17", {
-      fetchImpl: async () => new Response(null, { status: 503 }),
+      fetchImpl: async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }),
     })).resolves.toEqual({ ok: false, reason });
     await expect(deleteMorningWeight("2026-09-17", {
       fetchImpl: async () => { throw new TypeError("offline"); },

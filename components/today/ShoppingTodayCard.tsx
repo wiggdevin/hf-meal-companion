@@ -49,13 +49,18 @@ export default function ShoppingTodayCard({ enabled, today }: { enabled: boolean
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    const read = () => void openShoppingItems(today).then((next) => { if (live) setItems(next); })
-      .catch(() => { if (live) setItems([]); });
-    read();
+    // Each read takes a number; only the newest one may write, so a slow older answer never wins.
+    let serial = 0;
+    const read = () => {
+      const mine = ++serial;
+      void openShoppingItems(today).then((next) => { if (live && mine === serial) setItems(next); })
+        .catch(() => { if (live && mine === serial) setItems([]); });
+    };
     const onReturn = () => { if (document.visibilityState === "visible") read(); };
     document.addEventListener("visibilitychange", onReturn);
     // Another account's items never show, even for the moment a switch takes (DeepSeek round 7).
-    const gone = onAccountGone(() => setItems([]));
+    const gone = onAccountGone(() => { serial += 1; setItems([]); });
+    // onAccountReady also fires at once for an account already bound, so it is the one mount read.
     const ready = onAccountReady(() => read());
     return () => { live = false; document.removeEventListener("visibilitychange", onReturn); gone(); ready(); };
   }, [enabled, today]);

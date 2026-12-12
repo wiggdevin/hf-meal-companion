@@ -41,7 +41,8 @@ export function streamTurn({ run, toError, deadlineAt, timedOut }: StreamedTurn)
         try { controller.close(); } catch { /* already closed by the reader */ }
       };
     },
-    cancel() { finished = true; },
+    // A reader that aborts must not leave the deadline timer pending (`timer` is set before any cancel can run).
+    cancel() { finished = true; clearTimeout(timer); },
   });
 
   const last = (event: CoachStreamEvent) => { push(event); end(); };
