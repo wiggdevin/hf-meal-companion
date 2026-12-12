@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCuisinesText, parseDislikes, parsePractices } from "@/lib/profile/onboarding-prefs-parse";
+import { parseAllCuisinesText, parseCuisinesText, parseDislikes, parsePractices } from "@/lib/profile/onboarding-prefs-parse";
 
 const NEGATIVES = [
   "no thanks", "No thank you", "not really", "nothing really", "skip this", "I'm good", "im good", "I’m good",
@@ -31,5 +31,20 @@ describe("natural negative answers save nothing", () => {
   it("real answers that start with no or not still parse", () => {
     expect(parsePractices("no pork").practices).toEqual(["no_pork"]);
     expect(parseDislikes("not a fan of olives").dislikes).toEqual(["f:olives"]);
+  });
+});
+
+describe("cuisines past the cap (A6)", () => {
+  const EIGHT = "mexican, italian, greek, indian, chinese, japanese, korean, thai";
+
+  it("the onboarding read keeps every cuisine named, so the beat can say which ones the cap left out", () => {
+    expect(parseAllCuisinesText(EIGHT).cuisines).toEqual([
+      "latin_american", "italian", "mediterranean", "south_asian", "chinese", "japanese", "korean", "southeast_asian",
+    ]);
+    expect(parseAllCuisinesText("none")).toEqual({ cuisines: [], none: true });
+  });
+
+  it("the capped read still keeps the first six", () => {
+    expect(parseCuisinesText(EIGHT).cuisines).toEqual(parseAllCuisinesText(EIGHT).cuisines.slice(0, 6));
   });
 });

@@ -161,10 +161,10 @@ const CUISINE_WORDS: readonly [RegExp, CuisineKey][] = [
 ];
 
 /**
- * Every cuisine a typed answer names, in the order typed. The caller caps the choice (at most 6),
- * so it can say which ones the cap left out.
+ * Every cuisine a typed answer names, in the order typed, uncapped: the onboarding beat caps the
+ * choice itself (at most 6), so it can say which ones the cap left out.
  */
-export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
+export function parseAllCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
   const norm = normalize(text);
   if (NONE_ANSWER.test(norm)) return { cuisines: [], none: true };
   const found: { key: CuisineKey; at: number }[] = [];
@@ -174,6 +174,12 @@ export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none:
   }
   found.sort((a, b) => a.at - b.at);
   return { cuisines: found.map((item) => item.key), none: false };
+}
+
+/** The cuisines a typed answer names, in the order typed, at most 6. */
+export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
+  const read = parseAllCuisinesText(text);
+  return { ...read, cuisines: read.cuisines.slice(0, CUISINES_MAX) };
 }
 
 // ---- Writing the answers ----------------------------------------------------------------------

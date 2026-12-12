@@ -3,14 +3,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PrefsBeat from "./PrefsBeat";
-import { CUISINE_TILE_LABELS, parseCuisinesText } from "@/lib/profile/onboarding-prefs-parse";
+import { CUISINE_TILE_LABELS, parseAllCuisinesText } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES } from "@/lib/profile/cuisines";
 
 afterEach(cleanup);
 
 const tiles = CUISINES.map((id) => ({ id, label: CUISINE_TILE_LABELS[id], ariaLabel: CUISINE_TILE_LABELS[id] }));
 const label = (id: string) => CUISINE_TILE_LABELS[id as keyof typeof CUISINE_TILE_LABELS] ?? id;
-const parse = (text: string) => { const r = parseCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
+const parse = (text: string) => { const r = parseAllCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
 
 function renderBeat(onDone = vi.fn()) {
   render(<PrefsBeat question="Which cuisines do you love?" helper="Pick up to 6." inputLabel="Cuisines"

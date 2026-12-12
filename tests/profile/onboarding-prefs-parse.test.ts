@@ -74,9 +74,9 @@ describe("parseCuisinesText", () => {
     expect(parseCuisinesText("anything")).toEqual({ cuisines: [], none: true });
   });
 
-  it("returns every cuisine named, so the beat can say which ones the cap left out", () => {
+  it("keeps at most six", () => {
     expect(parseCuisinesText("mexican, italian, greek, indian, chinese, japanese, korean, thai").cuisines)
-      .toHaveLength(8);
+      .toHaveLength(6);
   });
 
   it("skips a negated cuisine", () => {

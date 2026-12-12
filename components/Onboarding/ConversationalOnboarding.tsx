@@ -20,7 +20,7 @@ import YourDayBeat from "@/components/Onboarding/beats/YourDayBeat";
 import MinorStop from "@/components/Onboarding/beats/MinorStop";
 import PrefsBeat from "@/components/Onboarding/beats/PrefsBeat";
 import {
-  CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseCuisinesText, parseDislikes, parsePractices,
+  CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseAllCuisinesText, parseDislikes, parsePractices,
   PRACTICE_IDS, PRACTICE_LABELS, settingsWithPrefsAnswers, type PracticeId,
 } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES, CUISINES_MAX, type CuisineKey } from "@/lib/profile/cuisines";
@@ -202,7 +202,7 @@ const dislikeTileLabel = (id: string) => dislikeLabel(id as TasteDislike);
 const cuisineLabel = (id: string) => CUISINE_TILE_LABELS[id as CuisineKey] ?? id;
 const readPractices = (text: string) => { const r = parsePractices(text); return { ids: r.practices, none: r.none }; };
 const readDislikes = (text: string) => { const r = parseDislikes(text); return { ids: r.dislikes, none: r.none }; };
-const readCuisines = (text: string) => { const r = parseCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
+const readCuisines = (text: string) => { const r = parseAllCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
 
 /** The account's flags with the practice question's answer in place of any practice flag it held;
  *  every other flag (an allergen flag, low FODMAP) is kept. */
