@@ -1,15 +1,11 @@
 import { createMcpHandler } from "mcp-handler";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COACH_TOOL_SCOPES, registerCoachTools } from "@/lib/mcp/coach-tools";
-import {
-  EXPENDITURE_TOOL_SCOPES, registerExpenditureTools,
-} from "@/lib/mcp/expenditure-tools";
-import { HEALTH_TOOL_SCOPES, registerHealthTools } from "@/lib/mcp/health-tools";
+import { registerTools, TOOL_SCOPES } from "@/lib/mcp/registry";
 import {
   parseMessages, readCappedText, rejectDeclaredOversize, scopesForMessages,
 } from "@/lib/mcp/body";
 import { jsonError } from "@/lib/server/http";
-import { withTokenUser, type TokenScope, type TokenUser } from "@/lib/server/privileged";
+import { withTokenUser, type TokenUser } from "@/lib/server/privileged";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { hashToken } from "@/lib/server/tokens";
 
@@ -19,13 +15,9 @@ export const dynamic = "force-dynamic";
 const SERVER_INSTRUCTIONS = "Use the registered user-scoped tools only.";
 
 const buildMcpHandler = (ctx: TokenUser, admin: SupabaseClient) => createMcpHandler(
-  (server) => {
-    registerHealthTools(server, { userId: ctx.userId, admin });
-    registerExpenditureTools(server, { userId: ctx.userId, admin });
-    registerCoachTools(server as never, { userId: ctx.userId, admin });
-  },
+  (server) => registerTools(server, { userId: ctx.userId, admin }),
   {
-    serverInfo: { name: "meal-companion", version: "1.0.0" },
+    serverInfo: { name: "meal-companion", version: "2.0.0" },
     instructions: SERVER_INSTRUCTIONS,
   },
 );
@@ -45,12 +37,6 @@ function preIdentityKey(req: Request): string {
 function preIdentityIpKey(req: Request): string {
   return `mcp:pre:ip:${req.headers.get("x-real-ip") ?? "unknown"}`;
 }
-
-const TOOL_SCOPES: Record<string, TokenScope> = {
-  ...HEALTH_TOOL_SCOPES,
-  ...EXPENDITURE_TOOL_SCOPES,
-  ...COACH_TOOL_SCOPES,
-};
 
 async function guarded(req: Request): Promise<Response> {
   try {

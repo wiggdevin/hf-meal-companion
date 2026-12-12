@@ -1,5 +1,6 @@
 {
   "account_rules_clock": { "ops": ["select"], "owner": "user_id", "seed": "account_rules_clock" },
+  "agent_connectors": { "ops": ["select"], "owner": "user_id", "seed": "agent_connectors" },
   "ai_calls": { "ops": ["select"], "owner": "user_id", "seed": "ai_calls" },
   "ai_spend_reservations": { "ops": [], "owner": "user_id", "seed": "ai_spend_reservations" },
   "ai_spend_user_days": { "ops": [], "owner": "user_id", "seed": "ai_spend_user_days" },

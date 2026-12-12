@@ -1,0 +1,6 @@
+{
+  "name": "meal-companion",
+  "description": "Read your Meal Companion day, plan from eligible foods, and manage water and shopping lists with scoped permissions.",
+  "author": { "name": "Meal Companion" },
+  "version": "2.0.0"
+}

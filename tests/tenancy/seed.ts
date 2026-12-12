@@ -124,7 +124,9 @@ export async function probe(
   await seedFixture(f);
   const before = await find(f);
   if (op === "select") {
-    const { data, error } = await client.from(f.table).select("*").match(f.match);
+    // The connector secret column is service-only. Probe the owner-readable metadata.
+    const columns = f.table === "agent_connectors" ? "id,label,endpoint" : "*";
+    const { data, error } = await client.from(f.table).select(columns).match(f.match);
     return { affected: data?.length ?? 0, error: error?.message ?? null };
   }
   const { error } = op === "update"

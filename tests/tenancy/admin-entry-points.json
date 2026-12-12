@@ -3,6 +3,10 @@
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
   },
+  "app/api/ag-ui/route.ts": {
+    "test": "tests/tenancy/admin-connectors.test.ts",
+    "via": "@/app/api/ag-ui/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
@@ -223,6 +227,10 @@
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
   },
+  "lib/server/agent-connectors.ts": {
+    "test": "tests/tenancy/admin-connectors.test.ts",
+    "via": "@/app/api/connectors/agents/route"
+  },
   "lib/server/backup-dump.ts": {
     "test": "tests/tenancy/admin-backup.test.ts",
     "via": "@/app/api/jobs/backup/route"
@@ -302,6 +310,10 @@
   "lib/server/compose-pool-ports.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/compose-pool-ports"
+  },
+  "lib/server/connector-tokens.ts": {
+    "test": "tests/tenancy/admin-connectors.test.ts",
+    "via": "@/app/api/connectors/tokens/route"
   },
   "lib/server/day-context.ts": {
     "test": "tests/tenancy/admin-canary.test.ts",
