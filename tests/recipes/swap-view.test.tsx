@@ -304,6 +304,17 @@ describe("the swap set lives only under the account, token and boundary that mad
     expect(within(dialog).getByText("Black beans")).toBeTruthy();
   });
 
+  it("a boundary that passes while Cook is opening never shows the swaps in Cook", async () => {
+    const pass = boundaryAnHourOut();
+    render(<RecipeDetails recipe={recipe()} />);
+    await keepLentils();
+    fireEvent.click(screen.getByRole("button", { name: "Cook" }));
+    await pass();
+    const dialog = await screen.findByRole("dialog", { name: "Cook mode" });
+    await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull());
+    expect(within(dialog).getByText("Black beans")).toBeTruthy();
+  });
+
   it("a boundary timer that fires a little early waits out the rest, and still clears the set", async () => {
     boundaryAnHourOut();
     render(<RecipeDetails recipe={recipe()} />);
