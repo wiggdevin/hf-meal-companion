@@ -5,7 +5,7 @@
  * (pricing off); Reset restores the published recipe. Negatives first.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import RecipeDetails from "@/components/RecipeDetails";
 import RecipeResultCard from "@/components/RecipeResultCard";
 import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap";
@@ -68,7 +68,16 @@ beforeEach(() => {
     return json({}, 404);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+/** A rule boundary an hour out on a faked clock that still moves with real time (so findBy polls):
+ *  setup under any load cannot reach it, and `pass()` jumps the clock past it when the test says. */
+const HOUR = 3_600_000;
+function boundaryAnHourOut() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"], shouldAdvanceTime: true });
+  server.boundary = new Date(Date.now() + HOUR).toISOString();
+  return () => act(async () => { await vi.advanceTimersByTimeAsync(HOUR + 1_000); });
+}
 
 const nutrition = () => screen.getByRole("region", { name: "Nutrition" }).textContent ?? "";
 async function openSwap(name = "Black beans") {
@@ -250,10 +259,12 @@ describe("the swap set lives only under the account, token and boundary that mad
   });
 
   it("the set clears at the server's next rule boundary, with no token change", async () => {
-    server.boundary = new Date(Date.now() + 400).toISOString();
+    const pass = boundaryAnHourOut();
     render(<RecipeDetails recipe={recipe()} />);
     const list = await keepLentils();
-    expect(await screen.findByText(SWAPS_CLEARED, undefined, { timeout: 2000 })).toBeTruthy();
+    expect(screen.queryByText(SWAPS_CLEARED)).toBeNull();
+    await pass();
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
     expect(within(list).queryByText("Lentils")).toBeNull();
   });
 
@@ -282,13 +293,14 @@ describe("the swap set lives only under the account, token and boundary that mad
   });
 
   it("a clear while Cook is open drops the swaps from Cook", async () => {
-    server.boundary = new Date(Date.now() + 600).toISOString();
+    const pass = boundaryAnHourOut();
     render(<RecipeDetails recipe={recipe()} />);
     await keepLentils();
     fireEvent.click(screen.getByRole("button", { name: "Cook" }));
     const dialog = await screen.findByRole("dialog", { name: "Cook mode" });
     expect(within(dialog).getByText("Lentils")).toBeTruthy();
-    await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull(), { timeout: 2000 });
+    await pass();
+    await waitFor(() => expect(within(dialog).queryByText("Lentils")).toBeNull());
     expect(within(dialog).getByText("Black beans")).toBeTruthy();
   });
 });
