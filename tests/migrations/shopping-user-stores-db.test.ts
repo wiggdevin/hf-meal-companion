@@ -185,6 +185,15 @@ describe.skipIf(!HAS_DB)("shopping saved stores migration (rolled back)", () => 
     )).toEqual(["read:refused", "0", "0"]);
   });
 
+  it("test_reset_user clears the stores and leaves no tombstone behind", () => {
+    expect(seeded(
+      store(A, "s1"), store(A, "s2"),
+      `select test_reset_user('${A}');`,
+      record(`(select count(*) from public.user_stores where user_id = '${A}')`),
+      record(`(select count(*) from public.user_store_tombstones where user_id = '${A}')`),
+    )).toEqual(["0", "0"]);
+  });
+
   it("stamps each changed suggestion later than the last, from the clock and not now(), in one transaction", () => {
     expect(seeded(
       store(A, "s1"),
