@@ -15,11 +15,12 @@ export function validateConnectorEndpoint(endpoint: string, transport: Connector
     return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(endpoint);
   }
   const host = url.hostname;
-  // Only qualified DNS names. URL normalizes decimal, short and hexadecimal IP literals.
-  return transport === "approved_remote" && url.protocol === "https:" && !isIP(host)
+  // Only qualified DNS names on standard HTTPS port. URL normalizes decimal, short and hexadecimal IP literals.
+  return transport === "approved_remote" && url.protocol === "https:"
+    && (url.port === "" || url.port === "443") && !isIP(host)
     && host.length <= 253 && host.includes(".")
     && host.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
-    && !/(^|\.)(localhost|local|internal|lan|home|localdomain|nip\.io|sslip\.io|lvh\.me)$/.test(host)
+    && !/(^|\.)(localhost|local|internal|lan|home|localdomain|arpa|svc|nip\.io|sslip\.io|lvh\.me|xip\.io|localtest\.me|vcap\.me|traefik\.me|rbndr\.us)$/.test(host)
     && !/(^|[.-])metadata([.-]|$)/.test(host);
 }
 
@@ -46,15 +47,24 @@ function row({ allowedData, consentVersion, ...rest }: z.infer<typeof connectorS
   return { ...rest, allowed_data: allowedData, consent_version: consentVersion };
 }
 
+export const MAX_CONNECTORS_PER_USER = 20;
+
 export async function listConnectors(userId: string) {
   const { data, error } = await adminClient().from("agent_connectors").select(projection)
-    .eq("user_id", userId).order("created_at", { ascending: false });
+    .eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
   if (error) throw unavailable();
   return data ?? [];
 }
 
 export async function createConnector(userId: string, input: z.infer<typeof connectorSchema>) {
-  const { data, error } = await adminClient().from("agent_connectors")
+  const db = adminClient();
+  const existing = await db.from("agent_connectors").select("id", { count: "exact", head: true })
+    .eq("user_id", userId);
+  if (existing.error) throw unavailable();
+  if ((existing.count ?? 0) >= MAX_CONNECTORS_PER_USER) {
+    throw new HttpError(409, "connector_limit", `You can keep up to ${MAX_CONNECTORS_PER_USER} connectors.`);
+  }
+  const { data, error } = await db.from("agent_connectors")
     .insert({ ...row(input), user_id: userId }).select(projection).single();
   if (error || !data) throw unavailable();
   return data;

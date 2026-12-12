@@ -28,6 +28,9 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+create index if not exists health_samples_vendor_delete_idx on public.health_samples
+  (user_id, source_id, vendor_sample_id) where vendor_sample_id is not null;
+
 create or replace function public.health_ingest_record_v2(p_user_id uuid, p_source_id uuid,
     p_payload_hash bytea, p_samples jsonb, p_workouts jsonb, p_deleted jsonb)
   returns table (event_id uuid, is_new boolean, accepted int, updated int, skipped int,

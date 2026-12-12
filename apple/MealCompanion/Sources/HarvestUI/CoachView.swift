@@ -42,7 +42,10 @@ public struct CoachView: SwiftUI.View {
         .background(HarvestTheme.ground)
         .navigationTitle("Coach")
         .toolbar {
-            Button("New chat", systemImage: "square.and.pencil") { model.newCoachThread() }
+            Button("New chat", systemImage: "square.and.pencil") {
+                draft = ""
+                model.newCoachThread()
+            }
         }
     }
 

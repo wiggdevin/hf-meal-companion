@@ -17,8 +17,9 @@ export const MEALS_TOOL_SCOPES = {
   get_target_history: "read", get_pending_proposals: "read",
 } as const;
 
-export async function todaySummary(ctx: ToolContext, now = new Date()) {
-  const { date, zone } = await accountDay(ctx.admin, ctx.userId, { purpose: "agent", now });
+export async function todaySummary(ctx: ToolContext, now = new Date(), requestedDate?: string) {
+  const { date: today, zone } = await accountDay(ctx.admin, ctx.userId, { purpose: "agent", now });
+  const date = requestedDate ?? today;
   const [target, [totals], water] = await Promise.all([
     activeTargets(ctx.admin, ctx.userId, date),
     dayTotalsWithCaveats(ctx.admin, ctx.userId, [date]),
@@ -30,9 +31,9 @@ export async function todaySummary(ctx: ToolContext, now = new Date()) {
 }
 
 export function registerMealsTools(server: McpServer, ctx: ToolContext) {
-  tool(server, "get_today", "Today's effective targets, logged meals and items, water and measured totals.",
-    {}, async () => {
-      const summary = await todaySummary(ctx);
+  tool(server, "get_today", "Today's (or an optional YYYY-MM-DD date's) effective targets, logged meals and items, water and measured totals.",
+    { date: z.iso.date().optional() }, async ({ date }) => {
+      const summary = await todaySummary(ctx, new Date(), date);
       return { ...summary, meals: await loggedEntries(ctx.admin, ctx.userId, summary.date) };
     });
 

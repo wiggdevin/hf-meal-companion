@@ -9,9 +9,10 @@ import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account
 import { healthIngestBodySchema, healthIngestEnvelopeSchema } from "@/lib/health/contract";
 import { normalizeWorkouts } from "@/lib/health/normalize";
 import {
-  presetWorkout, sleepCreateSchema, sleepFromHours, summarizeWorkouts, workoutCreateSchema,
+  lastNightWake, presetWorkout, sleepCreateSchema, sleepFromHours, summarizeWorkouts, workoutCreateSchema,
   workoutPatchSchema, type Workout,
 } from "@/lib/health/workouts";
+import { localDateOf } from "@/lib/health/daily";
 import { deleteWorkout, editWorkout, fetchWorkouts, WORKOUTS_CACHE_NAME } from "@/lib/health/workouts-client";
 import { HttpStatusError } from "@/lib/health/cached-read";
 import { DYNAMIC_CACHE_NAME, dynamicUrl, fetchDynamic } from "@/lib/nutrition/dynamic-client";
@@ -94,6 +95,34 @@ describe("workout and sleep helpers", () => {
     expect(sleepCreateSchema.safeParse({ ...s, quality: 6 }).success).toBe(false);
   });
 
+  it("rejects invalid IANA time zones on workout and sleep create schemas", () => {
+    const now = new Date("2026-09-15T22:00:00.000Z");
+    const w = presetWorkout("strength", 30, now, "NotAZone");
+    expect(workoutCreateSchema.safeParse(w).success).toBe(false);
+    const s = sleepFromHours(7.5, new Date("2026-09-16T11:00:00.000Z"), "NotAZone", 4, "req-tz");
+    expect(sleepCreateSchema.safeParse(s).success).toBe(false);
+  });
+
+  it("anchors lastNightWake to 07:00 local in the afternoon/evening and keeps now before noon", () => {
+    // 18:00 EDT on 2026-09-16 -> anchors wake to 07:00 EDT (11:00Z), so 7.5h starts 23:30 EDT on 2026-09-15.
+    const eveningNy = new Date("2026-09-16T22:00:00.000Z");
+    const wakeNy = lastNightWake(eveningNy, "America/New_York");
+    expect(wakeNy.toISOString()).toBe("2026-09-16T11:00:00.000Z");
+    const s = sleepFromHours(7.5, wakeNy, "America/New_York", 4, "req-eve");
+    expect(localDateOf(s.start, "America/New_York")).toBe("2026-09-15");
+
+    // 08:30 EDT on 2026-09-16 -> before noon, keeps exact submission instant.
+    const morningNy = new Date("2026-09-16T12:30:00.000Z");
+    expect(lastNightWake(morningNy, "America/New_York").toISOString()).toBe(morningNy.toISOString());
+
+    // Positive UTC offset: 18:00 JST on 2026-09-16 (09:00Z) -> 07:00 JST (2026-09-15T22:00:00Z).
+    const eveningTokyo = new Date("2026-09-16T09:00:00.000Z");
+    const wakeTokyo = lastNightWake(eveningTokyo, "Asia/Tokyo");
+    expect(wakeTokyo.toISOString()).toBe("2026-09-15T22:00:00.000Z");
+    const sTokyo = sleepFromHours(8, wakeTokyo, "Asia/Tokyo", null, "req-jp");
+    expect(localDateOf(sTokyo.start, "Asia/Tokyo")).toBe("2026-09-15");
+  });
+
   it("requires the last-seen rev on an edit", () => {
     expect(workoutPatchSchema.safeParse({ rpe: 5 }).success).toBe(false);
     expect(workoutPatchSchema.safeParse({ rev: 2, rpe: 5 }).success).toBe(true);
@@ -171,10 +200,21 @@ describe("dynamic nutrition client", () => {
     expect(otherDay.value).toBeNull();
   });
 
-  it("reads a 503 as the feature being off", async () => {
+  it("reads an explicit feature-off 503 as disabled without replaying cached active numbers", async () => {
     const a = bindAccount(A);
+    const ok = vi.fn(async () => json({ status: "active", date: "2026-09-15" }));
+    await fetchDynamic(a, "2026-09-15", "2026-09-15", TZ, { fetchImpl: ok as unknown as typeof fetch });
     const off = vi.fn(async () => json({ error: "unavailable" }, 503));
     const read = await fetchDynamic(a, "2026-09-15", "2026-09-15", TZ, { fetchImpl: off as unknown as typeof fetch });
     expect(read).toMatchObject({ disabled: true, offline: false, value: null });
+  });
+
+  it("rejects transient 503 errors (e.g. rate_limit_unavailable) instead of returning cached numbers", async () => {
+    const a = bindAccount(A);
+    const ok = vi.fn(async () => json({ status: "active", date: "2026-09-15" }));
+    await fetchDynamic(a, "2026-09-15", "2026-09-15", TZ, { fetchImpl: ok as unknown as typeof fetch });
+    const transient = vi.fn(async () => json({ error: "rate_limit_unavailable" }, 503));
+    await expect(fetchDynamic(a, "2026-09-15", "2026-09-15", TZ, { fetchImpl: transient as unknown as typeof fetch }))
+      .rejects.toMatchObject({ status: 503, code: "rate_limit_unavailable" });
   });
 });

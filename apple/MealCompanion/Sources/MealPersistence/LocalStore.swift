@@ -26,11 +26,10 @@ public enum StoreLocation {
         environment["APP_STORE"].map { !$0.isEmpty } ?? false
     }
 
-    /// A folder-safe account key: letters, digits, `-` and `_` only, at most 64 characters.
-    public static func folderName(for account: String) -> String {
-        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-        let cleaned = String(account.map { allowed.contains($0) ? $0 : "_" }.prefix(64))
-        return cleaned.isEmpty || cleaned.allSatisfy({ $0 == "_" }) ? "default" : cleaned
+    /// A folder-safe account key namespaced by normalized server origin + account id so switching
+    /// server URLs never shares cached snapshots, queues, or anchors across deployments.
+    public static func folderName(for account: String, serverURL: URL? = nil) -> String {
+        ServerOrigin.storageFolderKey(baseURL: serverURL, accountId: account)
     }
 }
 
@@ -107,19 +106,21 @@ public struct DrainReport: Sendable, Hashable {
 public actor LocalStore {
     public nonisolated let root: URL
     public nonisolated let account: String
+    public nonisolated let serverURL: URL?
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    public init(account: String, root: URL = StoreLocation.root()) {
+    public init(account: String, serverURL: URL? = nil, root: URL = StoreLocation.root()) {
         self.root = root
         self.account = account
+        self.serverURL = serverURL
         self.encoder = ISOInstant.encoder()
         self.decoder = ISOInstant.decoder()
     }
 
     public nonisolated var folder: URL {
         root.appending(path: "accounts", directoryHint: .isDirectory)
-            .appending(path: StoreLocation.folderName(for: account), directoryHint: .isDirectory)
+            .appending(path: StoreLocation.folderName(for: account, serverURL: serverURL), directoryHint: .isDirectory)
     }
 
     private nonisolated func file(_ name: String) -> URL { folder.appending(path: name) }
@@ -186,17 +187,32 @@ public actor LocalStore {
         return report
     }
 
-    // MARK: HealthKit anchors (opaque archived `HKQueryAnchor` data, keyed by type)
+    // MARK: HealthKit anchors (opaque archived `HKQueryAnchor` data, namespaced by upload mode + type)
 
-    public func anchor(for key: String) -> Data? { anchors()[key] }
+    private static func anchorKey(_ key: String, mode: HealthIngestMode) -> String {
+        "\(mode.rawValue):\(key)"
+    }
 
-    public func setAnchor(_ data: Data?, for key: String) throws {
+    public func anchor(for key: String, mode: HealthIngestMode = .v2) -> Data? {
+        anchors()[Self.anchorKey(key, mode: mode)]
+    }
+
+    public func setAnchor(_ data: Data?, for key: String, mode: HealthIngestMode = .v2) throws {
         var all = anchors()
-        all[key] = data
+        all[Self.anchorKey(key, mode: mode)] = data
         try write(all, to: "anchors.json")
     }
 
-    public func resetAnchors() throws { try write([String: Data](), to: "anchors.json") }
+    public func resetAnchors(mode: HealthIngestMode? = nil) throws {
+        guard let mode else {
+            try write([String: Data](), to: "anchors.json")
+            return
+        }
+        let prefix = "\(mode.rawValue):"
+        var all = anchors()
+        all = all.filter { !$0.key.hasPrefix(prefix) }
+        try write(all, to: "anchors.json")
+    }
 
     private func anchors() -> [String: Data] { read("anchors.json", as: [String: Data].self) ?? [:] }
 
@@ -228,7 +244,8 @@ public struct AppSettings: Sendable, Hashable, Codable {
     public var ingestMode: String
     public var lastHealthSync: Date?
 
-    public init(serverURL: String? = nil, accountId: String? = nil, ingestMode: String = "v1", lastHealthSync: Date? = nil) {
+    public init(serverURL: String? = nil, accountId: String? = nil,
+                ingestMode: String = HealthIngestMode.v2.rawValue, lastHealthSync: Date? = nil) {
         self.serverURL = serverURL
         self.accountId = accountId
         self.ingestMode = ingestMode

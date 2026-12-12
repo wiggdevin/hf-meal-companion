@@ -11,6 +11,7 @@ import {
   accountFetch, accountJson, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
 
 export type CachedRead<T> = {
   value: T | null; fetchedAt: string | null; offline: boolean; disabled: boolean;
@@ -44,10 +45,16 @@ export async function cachedRead<T>(h: AccountHandle, name: string, key: string,
     rethrowAccountChanged(e);
     return fromCache(true, false);
   }
-  if (res.status === 503) return fromCache(false, true);
-  // A server that answered and failed is not "offline": the read rejects, and the last answer is
-  // never shown in its place (an overlay cached before a new hold must not come back on a 500).
-  if (!res.ok) throw new HttpStatusError(res.status, null);
+  if (await isHealthFeatureOff(res)) {
+    return { value: null, fetchedAt: null, offline: false, disabled: true };
+  }
+  // A server that answered and failed (including transient 503 like rate_limit_unavailable) is not
+  // "offline": the read rejects, and the last answer is never shown in its place (an overlay cached
+  // before a new hold must not come back on a 5xx).
+  if (!res.ok) {
+    const { code } = await readErrorBody(res);
+    throw new HttpStatusError(res.status, code);
+  }
   const value = await accountJson<T>(h, res);
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
   writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));

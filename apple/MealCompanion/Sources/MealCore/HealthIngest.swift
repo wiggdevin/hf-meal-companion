@@ -14,10 +14,79 @@ public enum HealthContract {
     public static let replayWindow: TimeInterval = 600
     /// `MAX_SAMPLES_PER_PAYLOAD`.
     public static let maxSamplesPerPayload = 5000
+    /// `MAX_WORKOUTS_PER_PAYLOAD`.
+    public static let maxWorkoutsPerPayload = 500
+    /// `MAX_DELETED_PER_PAYLOAD`.
+    public static let maxDeletedPerPayload = 5000
+    /// `MAX_WORKOUT_KCAL`.
+    public static let maxWorkoutKcal: Double = 10_000
     /// `MAX_INGEST_BYTES`.
     public static let maxIngestBytes = 2 * 1024 * 1024
+    /// Conservative per-batch byte budget (1.5 MiB) strictly below `maxIngestBytes`.
+    public static let safeIngestBatchBytes = 1_536 * 1024
     /// The ingest route allows 30 requests per token per hour.
     public static let requestsPerHour = 30
+}
+
+/// How the health payload is posted.
+public enum HealthIngestMode: String, Sendable, Codable, CaseIterable {
+    /// Legacy server: the v1 body, sent with an `apple_health_shortcut` source token.
+    case v1Compatible = "v1"
+    /// Native HealthKit v2 body (`apple_healthkit`: basal energy, workouts, typed deletions).
+    case v2
+}
+
+/// `POST /api/health/ingest` answer (`lib/health/contract.ts` `HealthIngestResponse`).
+public struct HealthIngestResult: Sendable, Hashable, Codable {
+    public struct Rejected: Sendable, Hashable, Codable {
+        public var index: Int
+        public var reason: String?
+
+        public init(index: Int, reason: String? = nil) {
+            self.index = index
+            self.reason = reason
+        }
+    }
+
+    public struct WorkoutsSummary: Sendable, Hashable, Codable {
+        public var written: Int
+        public var skipped: Int
+
+        public init(written: Int, skipped: Int) {
+            self.written = written
+            self.skipped = skipped
+        }
+    }
+
+    public var eventId: String?
+    public var status: String
+    public var accepted: Int
+    public var updated: Int
+    public var skipped: Int
+    public var rejected: [Rejected]
+    /// v2 (HealthKit) only: workouts written and skipped (stale or deleted).
+    public var workouts: WorkoutsSummary?
+    /// v2 (HealthKit) only: vendor deletes applied.
+    public var deleted: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case status, accepted, updated, skipped, rejected, workouts, deleted
+        case eventId = "event_id"
+    }
+
+    public init(eventId: String? = nil, status: String = "applied", accepted: Int = 0, updated: Int = 0,
+                skipped: Int = 0, rejected: [Rejected] = [], workouts: WorkoutsSummary? = nil, deleted: Int? = nil) {
+        self.eventId = eventId
+        self.status = status
+        self.accepted = accepted
+        self.updated = updated
+        self.skipped = skipped
+        self.rejected = rejected
+        self.workouts = workouts
+        self.deleted = deleted
+    }
+
+    public var hasRejections: Bool { !rejected.isEmpty }
 }
 
 /// `health_sources.kind`. `apple_healthkit` exists only once the v2 migration lands.
@@ -88,14 +157,18 @@ public struct HealthIngestSample: Sendable, Hashable, Codable {
         self.unit = type.unit
         self.startTime = ISOInstant.string(start)
         self.endTime = ISOInstant.string(end)
-        self.vendorSampleId = vendorSampleId.map { String($0.prefix(200)) }
+        self.vendorSampleId = vendorSampleId.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
         self.vendorUpdatedAt = vendorUpdatedAt.map(ISOInstant.string)
         self.deviceLabel = deviceLabel.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
     }
 
-    /// The server rejects a sample with a non-finite value or an unparseable time.
+    /// The server rejects a sample with a non-finite value, unparseable time, `end < start`, or empty vendor id.
     public var isValid: Bool {
-        value.isFinite && ISOInstant.date(startTime) != nil && ISOInstant.date(endTime) != nil
+        guard value.isFinite, let start = ISOInstant.date(startTime), let end = ISOInstant.date(endTime) else {
+            return false
+        }
+        if let id = vendorSampleId, id.isEmpty { return false }
+        return end >= start
     }
 }
 
@@ -125,15 +198,49 @@ public struct HealthIngestWorkout: Sendable, Hashable, Codable {
         self.modality = modality
         self.startTime = ISOInstant.string(start)
         self.endTime = ISOInstant.string(end)
-        self.activeKcal = activeKcal.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        self.activeKcal = activeKcal.flatMap { $0.isFinite && $0 >= 0 && $0 <= HealthContract.maxWorkoutKcal ? $0 : nil }
         self.distanceM = distanceM.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         self.vendorUpdatedAt = vendorUpdatedAt.map(ISOInstant.string)
     }
 
-    /// Positive duration, as the planned `health_workouts` check requires.
+    /// Non-empty vendor id and positive duration, as `workoutIngestSchema` requires.
     public var isValid: Bool {
-        guard let start = ISOInstant.date(startTime), let end = ISOInstant.date(endTime) else { return false }
+        guard !vendorWorkoutId.isEmpty,
+              let start = ISOInstant.date(startTime), let end = ISOInstant.date(endTime) else { return false }
         return end > start
+    }
+}
+
+/// A vendor deletion in the v2 payload (`deletedHealthRecordSchema` in `lib/health/contract.ts`):
+/// `{ kind: "sample" | "workout", vendor_id: string }`.
+public struct DeletedHealthRecord: Sendable, Hashable, Codable, Comparable {
+    public enum Kind: String, Sendable, Hashable, Codable, CaseIterable, Comparable {
+        case sample
+        case workout
+
+        public static func < (lhs: Kind, rhs: Kind) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    public var kind: Kind
+    public var vendorId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case vendorId = "vendor_id"
+    }
+
+    public init(kind: Kind, vendorId: String) {
+        self.kind = kind
+        self.vendorId = String(vendorId.prefix(200))
+    }
+
+    public var isValid: Bool { !vendorId.isEmpty }
+
+    public static func < (lhs: DeletedHealthRecord, rhs: DeletedHealthRecord) -> Bool {
+        if lhs.kind != rhs.kind { return lhs.kind < rhs.kind }
+        return lhs.vendorId < rhs.vendorId
     }
 }
 
@@ -159,8 +266,8 @@ public struct HealthIngestV2Payload: Sendable, Hashable, Codable {
     public var tz: String
     public var samples: [HealthIngestSample]
     public var workouts: [HealthIngestWorkout]
-    /// HealthKit UUIDs of samples and workouts deleted since the last anchor.
-    public var deleted: [String]
+    /// Typed HealthKit deletions (`{ kind: "sample" | "workout", vendor_id }`) since the last anchor.
+    public var deleted: [DeletedHealthRecord]
 
     private enum CodingKeys: String, CodingKey {
         case version, tz, samples, workouts, deleted
@@ -169,7 +276,7 @@ public struct HealthIngestV2Payload: Sendable, Hashable, Codable {
     }
 
     public init(sentAt: Date, timeZone: TimeZone, samples: [HealthIngestSample],
-                workouts: [HealthIngestWorkout] = [], deleted: [String] = [],
+                workouts: [HealthIngestWorkout] = [], deleted: [DeletedHealthRecord] = [],
                 sourceKind: HealthSourceKind = .appleHealthKit) {
         self.version = 2
         self.sourceKind = sourceKind
@@ -177,40 +284,77 @@ public struct HealthIngestV2Payload: Sendable, Hashable, Codable {
         self.tz = timeZone.identifier
         self.samples = samples.filter(\.isValid)
         self.workouts = workouts.filter(\.isValid)
-        self.deleted = Array(Set(deleted)).sorted()
+        self.deleted = Array(Set(deleted.filter(\.isValid))).sorted()
     }
 
     public var isEmpty: Bool { samples.isEmpty && workouts.isEmpty && deleted.isEmpty }
     public var recordCount: Int { samples.count + workouts.count + deleted.count }
 
-    /// The v1 body for today's server: v1 sample types only; workouts and deletions dropped (v1
+    /// The v1 body for legacy servers: v1 sample types only; workouts and deletions dropped (v1
     /// has no field for them). `sourceKind` must match the token's source.
     public func v1Envelope(sourceKind: HealthSourceKind = .appleHealthShortcut) -> HealthIngestV1Payload {
         HealthIngestV1Payload(sourceKind: sourceKind, sentAt: sentAt, tz: tz,
                               samples: samples.filter { HealthSampleType.v1Ingest.contains($0.type) })
     }
 
-    /// Splits into payloads of at most `limit` records each (samples, then workouts, then deletions),
-    /// so no body passes `MAX_SAMPLES_PER_PAYLOAD`.
-    public func batches(limit: Int = HealthContract.maxSamplesPerPayload) -> [HealthIngestV2Payload] {
-        precondition(limit > 0)
-        guard recordCount > limit else { return [self] }
-        enum Record { case sample(HealthIngestSample), workout(HealthIngestWorkout), deleted(String) }
-        let records = samples.map(Record.sample) + workouts.map(Record.workout) + deleted.map(Record.deleted)
-        return stride(from: 0, to: records.count, by: limit).map { start in
-            var batch = self
-            batch.samples = []
-            batch.workouts = []
-            batch.deleted = []
-            for record in records[start..<min(start + limit, records.count)] {
-                switch record {
-                case .sample(let s): batch.samples.append(s)
-                case .workout(let w): batch.workouts.append(w)
-                case .deleted(let d): batch.deleted.append(d)
+    /// Splits into payloads respecting ALL backend caps simultaneously:
+    /// `MAX_SAMPLES_PER_PAYLOAD` (5,000), `MAX_WORKOUTS_PER_PAYLOAD` (500),
+    /// `MAX_DELETED_PER_PAYLOAD` (5,000), and `maxBytes` (default 1.5 MiB, strictly under 2 MiB).
+    public func batches(maxSamples: Int = HealthContract.maxSamplesPerPayload,
+                        maxWorkouts: Int = HealthContract.maxWorkoutsPerPayload,
+                        maxDeleted: Int = HealthContract.maxDeletedPerPayload,
+                        maxBytes: Int = HealthContract.safeIngestBatchBytes) -> [HealthIngestV2Payload] {
+        precondition(maxSamples > 0 && maxWorkouts > 0 && maxDeleted > 0 && maxBytes > 0)
+        guard !isEmpty else { return [] }
+
+        var initialChunks: [HealthIngestV2Payload] = []
+        var sampleIdx = 0
+        var workoutIdx = 0
+        var deletedIdx = 0
+
+        while sampleIdx < samples.count || workoutIdx < workouts.count || deletedIdx < deleted.count {
+            let sEnd = min(sampleIdx + maxSamples, samples.count)
+            let wEnd = min(workoutIdx + maxWorkouts, workouts.count)
+            let dEnd = min(deletedIdx + maxDeleted, deleted.count)
+            var chunk = self
+            chunk.samples = Array(samples[sampleIdx..<sEnd])
+            chunk.workouts = Array(workouts[workoutIdx..<wEnd])
+            chunk.deleted = Array(deleted[deletedIdx..<dEnd])
+            initialChunks.append(chunk)
+            sampleIdx = sEnd
+            workoutIdx = wEnd
+            deletedIdx = dEnd
+        }
+
+        return initialChunks.flatMap { Self.splitForBytes($0, maxBytes: maxBytes) }
+    }
+
+    /// Binary-splits a chunk until its JSON encoding fits within `maxBytes` (or down to 1 record).
+    private static func splitForBytes(_ payload: HealthIngestV2Payload, maxBytes: Int) -> [HealthIngestV2Payload] {
+        guard payload.recordCount > 1, let data = try? payload.encoded(), data.count > maxBytes else {
+            return [payload]
+        }
+        enum Record { case sample(HealthIngestSample), workout(HealthIngestWorkout), deleted(DeletedHealthRecord) }
+        let all = payload.samples.map(Record.sample)
+            + payload.workouts.map(Record.workout)
+            + payload.deleted.map(Record.deleted)
+        let mid = all.count / 2
+        func build(_ slice: ArraySlice<Record>) -> HealthIngestV2Payload {
+            var part = payload
+            part.samples = []
+            part.workouts = []
+            part.deleted = []
+            for item in slice {
+                switch item {
+                case .sample(let s): part.samples.append(s)
+                case .workout(let w): part.workouts.append(w)
+                case .deleted(let d): part.deleted.append(d)
                 }
             }
-            return batch
+            return part
         }
+        return splitForBytes(build(all[..<mid]), maxBytes: maxBytes)
+            + splitForBytes(build(all[mid...]), maxBytes: maxBytes)
     }
 
     public func encoded() throws -> Data {
@@ -300,9 +444,39 @@ public enum SleepIntervalMerger {
         union(segments.filter { $0.stage == .inBed }.map { ($0.start, $0.end) }, tolerance: tolerance)
     }
 
+    /// Individual HealthKit sleep stage samples preserving each sample's original HealthKit UUID
+    /// as `vendor_sample_id`. The backend's `lib/health/daily.ts` unions `apple_healthkit`
+    /// `sleep_asleep` stages per session, and deleting a stage UUID matches the exact stored
+    /// `vendor_sample_id` in `health_ingest_record_v2`.
+    public static func stageSamples(_ segments: [SleepSegment],
+                                    updatedAt: Date? = nil, deviceLabel: String? = nil) -> [HealthIngestSample] {
+        segments.compactMap { segment in
+            let minutes = segment.end.timeIntervalSince(segment.start) / 60
+            guard minutes > 0, minutes.isFinite else { return nil }
+            let type: HealthSampleType
+            if segment.stage.isAsleep {
+                type = .sleepAsleep
+            } else if segment.stage == .inBed {
+                type = .sleepInBed
+            } else {
+                return nil
+            }
+            let rounded = (minutes * 10).rounded() / 10
+            guard rounded > 0 else { return nil }
+            return HealthIngestSample(
+                type: type,
+                value: rounded,
+                start: segment.start,
+                end: segment.end,
+                vendorSampleId: segment.id,
+                vendorUpdatedAt: updatedAt,
+                deviceLabel: deviceLabel
+            )
+        }
+    }
+
     /// One `sleep_asleep` and (when recorded) one `sleep_in_bed` sample per night, keyed by the wake
-    /// date in `timeZone`. The vendor id is per night and type, so a resend corrects the night instead
-    /// of adding another row.
+    /// date in `timeZone`. Retained for local summary calculations and legacy v1 uploads.
     public static func nightlySamples(_ segments: [SleepSegment], timeZone: TimeZone,
                                       updatedAt: Date? = nil, deviceLabel: String? = nil) -> [HealthIngestSample] {
         func perNight(_ intervals: [MergedInterval], type: HealthSampleType) -> [HealthIngestSample] {

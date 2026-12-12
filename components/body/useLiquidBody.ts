@@ -11,7 +11,9 @@ import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import type { CachedRead } from "@/lib/health/cached-read";
 import { deleteWorkout, editWorkout, fetchSleep, fetchWorkouts, logSleep, logWorkout }
   from "@/lib/health/workouts-client";
-import { presetWorkout, sleepFromHours, type SleepNight, type Workout } from "@/lib/health/workouts";
+import {
+  lastNightWake, presetWorkout, sleepFromHours, type SleepNight, type Workout,
+} from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult, LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
@@ -70,9 +72,18 @@ export function useLiquidBody(): LiquidBodyData {
     const today = localDate();
     return fetchDynamic(h, today, today, localZone()).then((next) => {
       if (mine !== reads.current.dynamic) return;
+      if (next.disabled || !next.value) {
+        setDynamic(null);
+        setDynamicStatus("error");
+        return;
+      }
       setDynamic(next);
-      setDynamicStatus(next.value ? "ready" : "error");
-    }, () => { if (mine === reads.current.dynamic) setDynamicStatus("error"); });
+      setDynamicStatus("ready");
+    }, () => {
+      if (mine !== reads.current.dynamic) return;
+      setDynamic(null);
+      setDynamicStatus("error");
+    });
   }, []);
 
   const readWorkouts = useCallback((h: AccountHandle): Promise<void> => {
@@ -137,7 +148,8 @@ export function useLiquidBody(): LiquidBodyData {
       await afterWorkoutChange(h);
     }),
     logSleep: (hours, quality) => withHandle(async (h) => {
-      await logSleep(h, sleepFromHours(hours, new Date(), localZone(), quality, requestId()));
+      const tz = localZone();
+      await logSleep(h, sleepFromHours(hours, lastNightWake(new Date(), tz), tz, quality, requestId()));
       await Promise.all([readSleep(h), readDynamic(h)]);
     }),
     retry: () => {

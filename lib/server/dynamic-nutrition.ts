@@ -10,8 +10,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { addIsoDays } from "@/lib/server/account-day";
+import { isQualifiedDay, type IntakeDay } from "@/lib/expenditure";
+import { intakeDays } from "@/lib/server/expenditure-intake";
 import { mergedDays } from "@/lib/server/health-daily";
 import { readIntakeWindow } from "@/lib/server/intake-window";
+import { fetchAllRows } from "@/lib/server/paged-read";
 import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { activeProfile } from "@/lib/server/targets";
 import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
@@ -84,23 +87,41 @@ async function dayTypeOn(client: SupabaseClient, userId: string, date: string, w
   return categoryFor(dayTypeFor(date, override, { trainingWeekdays: weekdays }));
 }
 
-type EnergyRow = { start_time: string; end_time: string; health_sources: { kind: string } | null };
+type EnergyRow = { id: string; start_time: string; end_time: string; tz: string;
+  health_sources: { kind: string } | null };
 
 async function activeEnergyWindows(client: SupabaseClient, userId: string, date: string, zone: string,
   kcal: number | null): Promise<LiquidActiveEnergy> {
-  const { data, error } = await client.from("health_samples").select("start_time, end_time, tz, health_sources(kind)")
+  const fromUtc = `${addIsoDays(date, -1)}T00:00:00Z`;
+  const toUtc = `${addIsoDays(date, 2)}T00:00:00Z`;
+  const data = await fetchAllRows<EnergyRow>((from, to) => client.from("health_samples")
+    .select("id, start_time, end_time, tz, health_sources(kind)")
     .eq("user_id", userId).eq("type", "active_energy")
-    .gte("start_time", `${addIsoDays(date, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(date, 2)}T00:00:00Z`)
-    .limit(1000);
-  if (error) throw new Error(`health_samples read: ${error.message}`);
-  const rows = ((data ?? []) as unknown as (EnergyRow & { tz: string })[])
-    .filter((r) => localDateOf(r.start_time, r.tz || zone) === date);
+    .gte("start_time", fromUtc).lt("start_time", toUtc)
+    .order("start_time", { ascending: true }).order("id", { ascending: true })
+    .range(from, to) as PromiseLike<{ data: EnergyRow[] | null; error: { message: string } | null }>);
+  const rows = data.filter((r) => localDateOf(r.start_time, r.tz || zone) === date);
   // A day total (Oura, a folded export day) says nothing about WHEN the energy was spent, so it
   // covers every workout window: a session is never added on top of it.
   if (rows.some((r) => r.health_sources?.kind !== INTERVAL_SOURCE)) {
     return { kcal, coverage: "whole_day", windows: [] };
   }
   return { kcal, coverage: "intervals", windows: rows.map((r) => ({ start: r.start_time, end: r.end_time })) };
+}
+
+/**
+ * Only historical days with complete day evidence count toward the 7-day weekly roll: marked
+ * complete or full energy coverage (>= 0.95) with >= 1000 kcal (matching `isQualifiedDay`) and no
+ * recipe-partial items. A single 420 kcal logged meal never triggers a +150 kcal weekly roll.
+ */
+export function qualifiedWeeklyIntakeKcal(
+  day: IntakeDay | undefined,
+  partial: boolean,
+  asOf: string,
+  marksStartedOn: string | null,
+): number | null {
+  if (!day || partial) return null;
+  return isQualifiedDay(day, asOf, marksStartedOn) ? day.kcal : null;
 }
 
 function median(xs: number[]): number {
@@ -124,16 +145,23 @@ export async function dynamicNutritionFor(client: SupabaseClient, userId: string
   opts: { date: string; today: string; zone: string; now: Date }): Promise<LiquidDynamicResult> {
   const { date, zone, now } = opts;
   const historyFrom = addIsoDays(date, -ACTIVITY_BASELINE_DAYS);
-  const [profile, preferences, eligibility, health, workouts, manualSleep, intake] = await Promise.all([
+  const weekFrom = addIsoDays(date, -WEEKLY_ROLL_DAYS);
+  const weekTo = addIsoDays(date, -1);
+  // Never evaluate minor eligibility against a future date (e.g. ?date=2035-01-01).
+  const eligibilityDate = date < opts.today ? date : opts.today;
+  const [profile, preferences, eligibility, health, workouts, manualSleep, intake, qualified, settingsRow] = await Promise.all([
     activeProfile(client, userId, date),
     readPreferences(client, userId),
-    eligibilityOf(client, userId, date),
+    eligibilityOf(client, userId, eligibilityDate),
     mergedDays(client, userId, historyFrom, date),
     listWorkouts(client, userId, date, date),
-    listManualSleep(client, userId, addIsoDays(date, -WEEKLY_ROLL_DAYS), date),
-    readIntakeWindow(client, userId, { from: addIsoDays(date, -WEEKLY_ROLL_DAYS), to: addIsoDays(date, -1) },
-      { today: opts.today }),
+    listManualSleep(client, userId, weekFrom, date),
+    readIntakeWindow(client, userId, { from: weekFrom, to: weekTo }, { today: opts.today }),
+    intakeDays(client, userId, weekFrom, weekTo),
+    client.from("user_settings").select("day_marks_started_on").eq("user_id", userId).maybeSingle(),
   ]);
+  if (settingsRow.error) throw new Error(`user_settings read: ${settingsRow.error.message}`);
+  const marksStartedOn = (settingsRow.data as { day_marks_started_on?: string | null } | null)?.day_marks_started_on ?? null;
   const revision = profile ? targetRevisionFromProfile(profile) : null;
   const dayType = revision ? await dayTypeOn(client, userId, date, revision.inputs.trainingWeekdays) : "training";
   const todayRow = health.find((d) => d.local_date === date);
@@ -142,15 +170,21 @@ export async function dynamicNutritionFor(client: SupabaseClient, userId: string
   const prior = health.filter((d) => d.local_date < date && d.active_kcal !== null).map((d) => d.active_kcal as number);
   const manualByDate = new Map(manualSleep.map((s) => [s.localDate, s.minutes]));
   const intakeByDate = new Map(intake.map((d) => [d.date, d]));
-  const recentDays: LiquidRecentDay[] = health.filter((d) => d.local_date >= addIsoDays(date, -WEEKLY_ROLL_DAYS))
+  const qualifiedByDate = new Map(qualified.map((d) => [d.date, d]));
+  const recentDays: LiquidRecentDay[] = health.filter((d) => d.local_date >= weekFrom)
     .map((d) => {
       const eaten = intakeByDate.get(d.local_date);
+      const intakeKcal = qualifiedWeeklyIntakeKcal(
+        qualifiedByDate.get(d.local_date),
+        eaten ? eaten.kcal.partial : true,
+        opts.today,
+        marksStartedOn,
+      );
       return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
         // A device night wins; a hand-logged one fills a night no device saw.
         sleepMinutes: d.sleep_minutes ?? manualByDate.get(d.local_date) ?? null,
         hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
-        // A partial day (still being eaten, or a floor) is unknown, never a number.
-        intakeKcal: eaten && !eaten.kcal.partial ? eaten.kcal.value : null,
+        intakeKcal,
         targetKcal: eaten?.target?.kcal ?? null };
     });
 
@@ -163,7 +197,7 @@ export async function dynamicNutritionFor(client: SupabaseClient, userId: string
       pins: revision.pins, goal: revision.inputs.goal } : null,
     dayType, eligibility, preferences,
     todayWorkouts: workouts.map((w) => ({ modality: w.modality, start: w.start, end: w.end,
-      activeKcal: w.activeKcal, rpe: w.rpe })),
+      activeKcal: w.activeKcal, rpe: w.rpe, source: w.source })),
     todayActiveEnergy: energy,
     recentDays,
     baselineActivityKcal: prior.length >= ACTIVITY_BASELINE_MIN_DAYS ? Math.round(median(prior)) : null,

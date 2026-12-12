@@ -88,20 +88,31 @@ nonisolated enum SelfTest {
         // Health anchors are saved only after an accepted upload
         try? await store.resetAnchors()
         let provider = FixtureHealthProvider(samples: [sample])
-        let failing = HealthSyncCoordinator(provider: provider, store: store) { _ in throw MealAPIError.transport("offline") }
+        let failing = HealthSyncCoordinator(provider: provider, store: store, mode: .v2) { _ in
+            throw MealAPIError.transport("offline")
+        }
         _ = try? await failing.sync(timeZone: .gmt, now: start)
-        r.check("failed upload keeps anchors empty", await store.anchor(for: HealthAnchorKey.activeEnergy.rawValue) == nil)
+        r.check("failed upload keeps anchors empty",
+                await store.anchor(for: HealthAnchorKey.activeEnergy.rawValue, mode: .v2) == nil)
         let uploads = Mutex(0)
-        let ok = HealthSyncCoordinator(provider: provider, store: store) { _ in uploads.withLock { $0 += 1 } }
+        let ok = HealthSyncCoordinator(provider: provider, store: store, mode: .v2) { batch in
+            uploads.withLock { $0 += 1 }
+            return HealthIngestResult(accepted: batch.samples.count)
+        }
         let first = try? await ok.sync(timeZone: .gmt, now: start)
         let second = try? await ok.sync(timeZone: .gmt, now: start)
         r.check("anchored sync uploads once", first?.uploaded == true && second?.uploaded == false && uploads.withLock { $0 } == 1)
         try? await store.resetAnchors()
 
-        // Secrets stay apart
+        // Secrets stay apart across kinds and server origins
         let secrets = InMemorySecretStore()
-        try? secrets.write("ingest-fixture", kind: .healthIngest, account: "selftest")
-        r.check("ingest token is not the MCP token", (try? secrets.read(.mcp, account: "selftest")) == nil)
+        let originA = URL(string: "https://a.example.com")!
+        let originB = URL(string: "https://b.example.com")!
+        try? secrets.write("ingest-fixture", kind: .healthIngest, baseURL: originA, account: "selftest")
+        r.check("ingest token is not the MCP token",
+                (try? secrets.read(.mcp, baseURL: originA, account: "selftest")) == nil)
+        r.check("origin-scoped secrets stay apart",
+                (try? secrets.read(.healthIngest, baseURL: originB, account: "selftest")) == nil)
 
         // MCP framing
         let mcp = MCPServerCore { _ in .success(["ok": true]) }

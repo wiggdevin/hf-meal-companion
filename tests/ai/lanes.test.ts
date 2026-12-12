@@ -110,7 +110,7 @@ describe("the lane table (Phase 13 §3)", () => {
       "docs/evals", "docs/features.md", "supabase/migrations", "tools/call",
       "application/json", "application/pdf", "application/x-ndjson", "application/x-www-form-urlencoded",
       "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav",
-      "image/gif", "image/jpeg", "image/png", "text/calendar", "text/csv", "text/plain",
+      "image/gif", "image/jpeg", "image/png", "text/calendar", "text/csv", "text/event-stream", "text/plain",
     ]);
     // facet-thresholds.ts is generated: it records the Jev version the thresholds were calibrated
     // against, which is evidence, not a pin.

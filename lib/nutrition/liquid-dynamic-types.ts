@@ -32,6 +32,8 @@ export type LiquidWorkout = {
   /** The session's own figure; null for a hand-logged session with no number. */
   activeKcal: number | null;
   rpe: number | null;
+  /** The source kind (`apple_healthkit`, `manual`, …); omitted for legacy callers. */
+  source?: string;
 };
 
 /**

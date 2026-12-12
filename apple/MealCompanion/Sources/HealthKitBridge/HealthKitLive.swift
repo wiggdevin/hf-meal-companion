@@ -69,55 +69,86 @@ public final class LiveHealthKitProvider: HealthDataProvider {
 
     // MARK: Anchored sync
 
+    /// Bounded page sizes so large initial imports checkpoint anchors after each accepted page.
+    private static let samplePageLimit = 2000
+    private static let workoutPageLimit = HealthContract.maxWorkoutsPerPayload
+
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         guard isAvailable else { throw HealthBridgeError.unavailable }
-        var samples: [HealthIngestSample] = []
-        var workouts: [HealthIngestWorkout] = []
-        var deleted: [String] = []
-        var newAnchors: [String: Data] = [:]
+        var typeChanges: [HealthTypeChanges] = []
 
         for spec in Self.quantities {
             let descriptor = HKAnchoredObjectQueryDescriptor(
                 predicates: [.quantitySample(type: HKQuantityType(spec.identifier))],
-                anchor: Self.unarchive(anchors[spec.key.rawValue]))
+                anchor: Self.unarchive(anchors[spec.key.rawValue]),
+                limit: Self.samplePageLimit)
             let result = try await run { try await descriptor.result(for: self.store) }
             let unit = spec.unit()
-            for sample in result.addedSamples {
-                samples.append(HealthIngestSample(
+            let samples: [HealthIngestSample] = result.addedSamples.map { sample in
+                HealthIngestSample(
                     type: spec.sampleType, value: sample.quantity.doubleValue(for: unit),
                     start: sample.startDate, end: sample.endDate, vendorSampleId: sample.uuid.uuidString,
-                    deviceLabel: sample.device?.model))
+                    deviceLabel: sample.device?.model)
             }
-            deleted += result.deletedObjects.map(\.uuid.uuidString)
-            newAnchors[spec.key.rawValue] = Self.archive(result.newAnchor)
+            let deleted = result.deletedObjects.map {
+                DeletedHealthRecord(kind: .sample, vendorId: $0.uuid.uuidString)
+            }
+            let count = result.addedSamples.count + result.deletedObjects.count
+            typeChanges.append(HealthTypeChanges(
+                key: spec.key,
+                samples: samples,
+                deleted: deleted,
+                newAnchor: Self.archive(result.newAnchor),
+                hasMore: count >= Self.samplePageLimit
+            ))
         }
 
-        // Sleep: anchored to find which nights changed, then each changed night re-read whole and
-        // unioned, so a late Deep or REM segment corrects the night instead of adding a second one.
+        // Sleep: send individual HealthKit sleep stage samples with their exact `sample.uuid.uuidString`
+        // as `vendor_sample_id`. The backend (`lib/health/daily.ts`) unions `apple_healthkit`
+        // `sleep_asleep` stages per night, and stage deletions match `health_ingest_record_v2` by UUID.
         let sleepDescriptor = HKAnchoredObjectQueryDescriptor(
             predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis))],
-            anchor: Self.unarchive(anchors[HealthAnchorKey.sleep.rawValue]))
+            anchor: Self.unarchive(anchors[HealthAnchorKey.sleep.rawValue]),
+            limit: Self.samplePageLimit)
         let sleepResult = try await run { try await sleepDescriptor.result(for: self.store) }
-        let nights = Set(sleepResult.addedSamples.map { CalendarDay($0.endDate, in: timeZone) })
-        for night in nights.sorted() {
-            let segments = try await sleepSegments(endingOn: night, timeZone: timeZone)
-            samples += SleepIntervalMerger.nightlySamples(segments, timeZone: timeZone)
-                .filter { $0.vendorSampleId?.hasSuffix(":\(night)") == true }
+        var sleepSamples: [HealthIngestSample] = []
+        for sample in sleepResult.addedSamples {
+            guard let stage = Self.stage(sample.value) else { continue }
+            let segment = SleepSegment(id: sample.uuid.uuidString, start: sample.startDate,
+                                       end: sample.endDate, stage: stage)
+            sleepSamples += SleepIntervalMerger.stageSamples([segment], deviceLabel: sample.device?.model)
         }
-        deleted += sleepResult.deletedObjects.map(\.uuid.uuidString)
-        newAnchors[HealthAnchorKey.sleep.rawValue] = Self.archive(sleepResult.newAnchor)
+        let sleepDeleted = sleepResult.deletedObjects.map {
+            DeletedHealthRecord(kind: .sample, vendorId: $0.uuid.uuidString)
+        }
+        let sleepCount = sleepResult.addedSamples.count + sleepResult.deletedObjects.count
+        typeChanges.append(HealthTypeChanges(
+            key: .sleep,
+            samples: sleepSamples,
+            deleted: sleepDeleted,
+            newAnchor: Self.archive(sleepResult.newAnchor),
+            hasMore: sleepCount >= Self.samplePageLimit
+        ))
 
         let workoutDescriptor = HKAnchoredObjectQueryDescriptor(
-            predicates: [.workout()], anchor: Self.unarchive(anchors[HealthAnchorKey.workouts.rawValue]))
+            predicates: [.workout()],
+            anchor: Self.unarchive(anchors[HealthAnchorKey.workouts.rawValue]),
+            limit: Self.workoutPageLimit)
         let workoutResult = try await run { try await workoutDescriptor.result(for: self.store) }
-        workouts = workoutResult.addedSamples.map(Self.ingestWorkout)
-        deleted += workoutResult.deletedObjects.map(\.uuid.uuidString)
-        newAnchors[HealthAnchorKey.workouts.rawValue] = Self.archive(workoutResult.newAnchor)
+        let workouts = workoutResult.addedSamples.map(Self.ingestWorkout)
+        let workoutDeleted = workoutResult.deletedObjects.map {
+            DeletedHealthRecord(kind: .workout, vendorId: $0.uuid.uuidString)
+        }
+        let workoutCount = workoutResult.addedSamples.count + workoutResult.deletedObjects.count
+        typeChanges.append(HealthTypeChanges(
+            key: .workouts,
+            workouts: workouts,
+            deleted: workoutDeleted,
+            newAnchor: Self.archive(workoutResult.newAnchor),
+            hasMore: workoutCount >= Self.workoutPageLimit
+        ))
 
-        return HealthChangeSet(
-            payload: HealthIngestV2Payload(sentAt: now, timeZone: timeZone, samples: samples, workouts: workouts,
-                                           deleted: deleted),
-            anchors: newAnchors)
+        return HealthChangeSet(changes: typeChanges, sentAt: now, timeZone: timeZone)
     }
 
     /// Every sleep segment for the night that ends on `night` (noon the day before to noon after).

@@ -33,7 +33,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MealCoreTests",
-            dependencies: ["MealCore", "MealAPI", "MealPersistence", "HealthKitBridge"]
+            dependencies: ["MealCore", "MealAPI", "MealPersistence", "HealthKitBridge", "HarvestUI"]
         ),
     ]
 )

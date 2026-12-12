@@ -168,18 +168,19 @@ function Body({ result, preferences, saving, onChange }: Omit<LiquidDynamicCardP
 
 export default function LiquidDynamicCard(props: LiquidDynamicCardProps) {
   const { result, status, offline, fetchedAt, onRetry } = props;
-  const pill = result && result.status === "active" ? <Tag tone="olive">{MODE_LABELS[result.mode]}</Tag>
-    : result && result.status === "off" ? <Tag>Preview</Tag> : null;
+  const showResult = status !== "error" && result !== null;
+  const pill = showResult && result.status === "active" ? <Tag tone="olive">{MODE_LABELS[result.mode]}</Tag>
+    : showResult && result.status === "off" ? <Tag>Preview</Tag> : null;
   return (
     <CardFrame as="section" size="md" title="Liquid Dynamic Nutrition" aside={pill}
-      meta={offline && fetchedAt ? `Offline — from ${lastSeen(fetchedAt)}` : undefined}>
-      {result === null && status === "loading" && (
+      meta={showResult && offline && fetchedAt ? `Offline — from ${lastSeen(fetchedAt)}` : undefined}>
+      {!showResult && status === "loading" && (
         <p role="status" className={`m-0 ${MUTED}`}>Reading today&apos;s activity…</p>
       )}
-      {result === null && status === "error" && (
+      {status === "error" && (
         <Notice tone="error" title="Couldn't load today's adjustment" action={{ label: "Try again", onClick: onRetry }} />
       )}
-      {result !== null && <Body {...props} result={result} />}
+      {showResult && <Body {...props} result={result} />}
     </CardFrame>
   );
 }

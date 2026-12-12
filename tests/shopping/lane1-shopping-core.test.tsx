@@ -211,6 +211,30 @@ it("opens the list covering today when it is past the first page of lists (e)", 
   await waitFor(() => expect(switcherText()).toContain("Covering"));
 });
 
+it("keeps an open list outside the newest 52 across refreshes instead of blanking it", async () => {
+  const many = Array.from({ length: 52 }, (_, i) =>
+    mk(`old-${i}`, addDays(today, -400 - i * 7), addDays(today, -394 - i * 7), `Old ${i}`));
+  const covering = mk("now", addDays(today, -1), addDays(today, 5), "Covering");
+  const item = line({ id: "l-now", periodId: "now", name: "Oats" });
+  mocks.listPeriods.mockImplementation(async (start?: string) => start ? [covering] : many);
+  mocks.getPeriod.mockImplementation(async (id: string) => ({
+    period: [covering, ...many].find((row) => row.id === id) ?? null,
+    lines: id === "now" ? [item] : [],
+  }));
+  render(<ShoppingRoot />);
+  await waitFor(() => expect(switcherText()).toContain("Covering"));
+  expect(screen.getAllByText("Oats").length).toBeGreaterThan(0);
+
+  // A subsequent refresh only gets the newest 52 from listShoppingPeriods(); selectedId must be
+  // fetched directly via getShoppingPeriod and merged into periods rather than blanking the view.
+  mocks.getPeriod.mockClear();
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith("now"));
+  expect(switcherText()).toContain("Covering");
+  expect(screen.getAllByText("Oats").length).toBeGreaterThan(0);
+});
+
 // ShoppingView: budget states, basket reset, title sync.
 const view = (period: ShoppingPeriod | null, extras: Partial<ShoppingExtras>, lines: ShoppingLine[] = []) => ({
   period, lines, initialDraft: defaultShoppingDraft(today, "UTC"),

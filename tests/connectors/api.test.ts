@@ -43,6 +43,9 @@ it.each(["http://example.com", "https://localhost", "https://127.0.0.1", "https:
   "https://169.254.169.254", "https://metadata.google.internal", "https://metadata.example.com",
   "https://example.com@localhost", "https://user:pass@example.com", "https://example.com?key=x",
   "https://127.0.0.1.nip.io", "https://foo.localhost", "https://[fe80::1]", "not-a-url",
+  "https://ai.example.com:8443/v1", "https://1.0.0.127.in-addr.arpa", "https://api.default.svc",
+  "https://127.0.0.1.xip.io", "https://sub.localtest.me", "https://app.vcap.me",
+  "https://app.traefik.me", "https://rebind.rbndr.us",
 ])("refuses remote endpoint %s", endpoint => {
   expect(validateConnectorEndpoint(endpoint, "approved_remote")).toBe(false);
 });
@@ -56,6 +59,7 @@ it("accepts only the intended explicit loopback transports", () => {
     expect(validateConnectorEndpoint(url, "local_bridge")).toBe(false);
   }
   expect(validateConnectorEndpoint("https://ai.example.com/v1", "approved_remote")).toBe(true);
+  expect(validateConnectorEndpoint("https://ai.example.com:443/v1", "approved_remote")).toBe(true);
 });
 
 it("requires account headers on all operations before any database access", async () => {
@@ -115,21 +119,25 @@ it("requires current consent and allowlisted data and rejects keys or identity f
   expect(rest).not.toHaveBeenCalled();
 });
 
-it("creates disabled by default and scopes every read, edit and delete to the session", async () => {
-  rest.mockResolvedValueOnce(Response.json(saved)).mockResolvedValueOnce(Response.json([saved]))
+it("creates disabled by default, caps connectors at 20, limits list to 50, and scopes every read, edit and delete to the session", async () => {
+  rest.mockResolvedValueOnce(new Response(null, { headers: { "content-range": "*/0" } }))
+    .mockResolvedValueOnce(Response.json(saved)).mockResolvedValueOnce(Response.json([saved]))
     .mockResolvedValueOnce(Response.json([saved])).mockResolvedValueOnce(Response.json([{ ...saved, enabled: true }]))
     .mockResolvedValueOnce(Response.json([{ id: B }]));
   expect((await agents.POST(req(config))).status).toBe(201);
-  expect(rest.mock.calls[0][3]).toMatchObject({ user_id: A, enabled: false, allowed_data: ["message"] });
+  expect(rest.mock.calls[1][3]).toMatchObject({ user_id: A, enabled: false, allowed_data: ["message"] });
   expect(await (await agents.GET(req())).json()).toEqual({ connectors: [saved] });
+  expect(rest.mock.calls[2][1].get("limit")).toBe("50");
   const edited = await agent.PATCH(req({ enabled: true, consentVersion: CONSENT_VERSION }), params);
   expect((await edited.json()).connector.enabled).toBe(true);
-  expect(rest.mock.calls[3][1].get("updated_at")).toBe("eq.now");
+  expect(rest.mock.calls[4][1].get("updated_at")).toBe("eq.now");
   expect((await agent.DELETE(req(), params)).status).toBe(204);
   for (const [, query, method] of rest.mock.calls) {
     if (method !== "POST") expect(query.get("user_id")).toBe(`eq.${A}`);
     expect(query.get("select")).not.toMatch(/\*|secret|key/);
   }
+  rest.mockResolvedValueOnce(new Response(null, { headers: { "content-range": "*/20" } }));
+  expect((await agents.POST(req(config))).status).toBe(409);
 });
 
 it("keeps omitted fields on PATCH, including consent selections and enabled state", async () => {

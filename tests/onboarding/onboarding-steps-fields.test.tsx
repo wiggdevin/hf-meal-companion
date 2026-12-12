@@ -145,6 +145,32 @@ describe("HeightField live commit", () => {
     fireEvent.change(input, { target: { value: "170." } });
     expect(input.value).toBe("170.");
   });
+  it("invalidates a previously valid height when edited out of range while keeping typed text and alert", () => {
+    const onChange = vi.fn();
+    render(<EchoHeight onChange={onChange} unit="cm" extra />);
+    const input = screen.getByLabelText("Height in centimetres") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "170" } });
+    expect(onChange).toHaveBeenLastCalledWith(170);
+    fireEvent.change(input, { target: { value: "1700" } });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(input.value).toBe("1700");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "175" } });
+    expect(onChange).toHaveBeenLastCalledWith(175);
+  });
+  it("invalidates a previously valid imperial height when edited out of range", () => {
+    const onChange = vi.fn();
+    render(<EchoHeight onChange={onChange} unit="ft_in" extra />);
+    const ft = screen.getByLabelText("Feet") as HTMLInputElement;
+    const inches = screen.getByLabelText("Inches") as HTMLInputElement;
+    fireEvent.change(ft, { target: { value: "5" } });
+    fireEvent.change(inches, { target: { value: "10" } });
+    expect(onChange.mock.lastCall?.[0]).toBeCloseTo(177.8, 1);
+    fireEvent.change(inches, { target: { value: "15" } });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(inches.value).toBe("15");
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
 });
 
 describe("WeightField live commit", () => {
@@ -178,5 +204,18 @@ describe("WeightField live commit", () => {
     const input = screen.getByLabelText("Weight in pounds") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "150." } });
     expect(input.value).toBe("150.");
+  });
+  it("invalidates a previously valid weight when edited out of range while keeping typed text and alert", () => {
+    const onChange = vi.fn();
+    render(<EchoWeight onChange={onChange} unit="kg" />);
+    const input = screen.getByLabelText("Weight in kilograms") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "70" } });
+    expect(onChange).toHaveBeenLastCalledWith(70);
+    fireEvent.change(input, { target: { value: "700" } });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(input.value).toBe("700");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "72" } });
+    expect(onChange).toHaveBeenLastCalledWith(72);
   });
 });

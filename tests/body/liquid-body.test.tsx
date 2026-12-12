@@ -1,12 +1,17 @@
+// @vitest-environment jsdom
 /**
  * Render spec for the Lane 4 Body cards (tests/cards/manifest/body.ts): Liquid Dynamic Nutrition,
  * Exercise, and Sleep & recovery. Every state is a function of props, so a static render is the
  * whole card.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import LiquidDynamicCard, { formatDelta, macroRows, type LiquidDynamicCardProps }
   from "@/components/body/LiquidDynamicCard";
+import { useLiquidBody } from "@/components/body/useLiquidBody";
 import ExerciseSection, { parseKcal, type ExerciseSectionProps } from "@/components/body/ExerciseSection";
 import SleepRecoveryCard, { hoursText, type SleepRecoveryCardProps } from "@/components/body/SleepRecoveryCard";
 import { COPY } from "@/lib/nutrition/liquid-dynamic";
@@ -57,8 +62,14 @@ describe("LiquidDynamicCard", () => {
     expect(card({ result: null, status: "loading" })).toContain("Reading today");
   });
 
-  it("error: offers a retry when nothing is cached", () => {
-    expect(card({ result: null, status: "error" })).toContain("Try again");
+  it("error: offers a retry and never renders stale active numbers even if result is passed", () => {
+    const emptyErr = card({ result: null, status: "error" });
+    expect(emptyErr).toContain("Try again");
+    const staleErr = card({ result: RESULT, status: "error" });
+    expect(staleErr).toContain("Try again");
+    expect(staleErr).not.toContain("2,200 kcal");
+    expect(staleErr).not.toContain("Plan 2,000 kcal");
+    expect(staleErr).not.toContain("Balanced");
   });
 
   it("needs profile: one line and no numbers", () => {
@@ -69,8 +80,8 @@ describe("LiquidDynamicCard", () => {
   });
 
   it("held: neutral copy, no numbers, no toggle and no mode", () => {
-    const html = card({ result: { ...RESULT, status: "held", dynamic: null, delta: null, band: null,
-      drivers: [], summary: COPY.held } });
+    const html = card({ result: { ...RESULT, status: "held", baseline: null, dynamic: null, delta: null, band: null,
+      week: { days: [], rollKcal: 0, loggedDays: 0 }, drivers: [], summary: COPY.held } });
     expect(html).toContain(COPY.held);
     expect(html).not.toMatch(/kcal|Turn on|Turn off|Balanced|Why today/);
   });
@@ -162,5 +173,48 @@ describe("SleepRecoveryCard", () => {
     const html = sleep({ offline: true });
     expect(html).toContain("Offline");
     expect(html).not.toContain("Log last night");
+  });
+});
+
+describe("useLiquidBody refresh failures", () => {
+  afterEach(() => {
+    cleanup();
+    unbindAccount();
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("clears stale active dynamic state on a transient 503 refresh failure", async () => {
+    bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    let failDynamic = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/nutrition/dynamic/preferences")) {
+        return new Response(JSON.stringify(PREFS), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/nutrition/dynamic")) {
+        if (failDynamic) {
+          return new Response(JSON.stringify({ error: "rate_limit_unavailable" }),
+            { status: 503, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify(RESULT), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/health/workouts")) {
+        return new Response(JSON.stringify({ workouts: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/health/sleep")) {
+        return new Response(JSON.stringify({ nights: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const { result } = renderHook(() => useLiquidBody());
+    await waitFor(() => expect(result.current.dynamicStatus).toBe("ready"));
+    expect(result.current.dynamic?.value?.dynamic?.kcal).toBe(2200);
+
+    failDynamic = true;
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    await waitFor(() => expect(result.current.dynamicStatus).toBe("error"));
+    expect(result.current.dynamic).toBeNull();
   });
 });

@@ -101,7 +101,12 @@ final class AppModel {
                 guard let date = ISOInstant.date(text) else { throw AgentError.usage("--start is an ISO 8601 time") }
                 start = date
             }
-            await model.logWorkout(modality: modality, minutes: minutes, kcal: try args.double("kcal"), start: start)
+            let kcal = try args.double("kcal")
+            if let kcal, WorkoutValidation.validActiveKcal(kcal) == nil {
+                throw AgentError.usage("--kcal must be between 0 and 10000")
+            }
+            await model.logWorkout(modality: modality, minutes: minutes, kcal: kcal, start: start)
+            if let error = model.errorText { throw AgentError.invalid(error) }
             return ["queued": true, "modality": .string(modality.rawValue), "minutes": .number(Double(minutes)),
                     "pending": .number(Double(model.pendingCount))]
         case "dynamic status":

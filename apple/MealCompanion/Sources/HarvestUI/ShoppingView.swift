@@ -28,6 +28,11 @@ public struct ShoppingView: SwiftUI.View {
                 SwiftUI.Text(model.snapshot.shopping?.displayTitle ?? "Shopping")
             }
             if let list = model.snapshot.shopping {
+                if !list.readComplete {
+                    Section {
+                        StatusBanner("Only part of this shopping list loaded. Pull to refresh to retry.", tone: .warning)
+                    }
+                }
                 ForEach(Self.grouped(list.items), id: \.0) { aisle, items in
                     Section(aisle.title) {
                         ForEach(items) { item in row(item) }

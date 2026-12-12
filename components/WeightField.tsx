@@ -49,9 +49,10 @@ export default function WeightField({ valueKg, unit, onChange, onUnitChange,
     const value = Number(raw);
     const kg = unit === "lb" ? lbToKg(value) : value;
     if (!Number.isFinite(value) || kg < KG_MIN || kg > KG_MAX) {
-      setEdited({ ...current, display: raw,
+      setEdited({ ...current, display: raw, ...(live ? { valueKg: null } : {}),
         error: unit === "lb" ? "Enter a weight from 44 to 882 lb."
           : "Enter a weight from 20 to 400 kg." });
+      if (live && valueKg !== null) onChange(null);
       return;
     }
     const committed = Math.round(kg * 1000) / 1000;

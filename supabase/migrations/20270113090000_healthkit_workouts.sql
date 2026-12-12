@@ -58,12 +58,15 @@ create index if not exists health_workouts_source_idx on public.health_workouts 
   where source_id is not null;
 
 alter table public.health_workouts enable row level security;
+drop policy if exists health_workouts_owner_read on public.health_workouts;
 create policy health_workouts_owner_read on public.health_workouts for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists health_workouts_owner_insert on public.health_workouts;
 create policy health_workouts_owner_insert on public.health_workouts for insert to authenticated
   with check (user_id = (select auth.uid()) and (source_id is null or exists (
     select 1 from public.health_sources s
      where s.id = source_id and s.user_id = (select auth.uid()))));
+drop policy if exists health_workouts_owner_update on public.health_workouts;
 create policy health_workouts_owner_update on public.health_workouts for update to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()) and (source_id is null or exists (

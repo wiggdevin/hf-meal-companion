@@ -37,10 +37,13 @@ create index if not exists manual_sleep_logs_user_date on public.manual_sleep_lo
   (user_id, local_date desc) where deleted_at is null;
 
 alter table public.manual_sleep_logs enable row level security;
+drop policy if exists manual_sleep_logs_owner_read on public.manual_sleep_logs;
 create policy manual_sleep_logs_owner_read on public.manual_sleep_logs for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists manual_sleep_logs_owner_insert on public.manual_sleep_logs;
 create policy manual_sleep_logs_owner_insert on public.manual_sleep_logs for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists manual_sleep_logs_owner_update on public.manual_sleep_logs;
 create policy manual_sleep_logs_owner_update on public.manual_sleep_logs for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 revoke all on table public.manual_sleep_logs from public, anon, authenticated;

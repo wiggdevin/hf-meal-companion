@@ -6,9 +6,10 @@
 import type { createMcpHandler } from "mcp-handler";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
+import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
 import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
 import { accountDay } from "@/lib/server/account-day";
+import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
 import { isCalendarDate } from "@/lib/server/validate";
@@ -31,18 +32,31 @@ const isoDate = z.string().refine(isCalendarDate, "Expected a real calendar date
 
 export { isCalendarDate };
 
-const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
-const jsonResult = (value: unknown) => textResult(JSON.stringify(value, null, 2));
+const textContent = (text: string) => [{ type: "text" as const, text }];
+const jsonContent = (value: unknown) => textContent(JSON.stringify(value, null, 2));
 
-function validRange(from: string, to: string): string | null {
+function safeTool<Args>(run: (args: Args) => Promise<unknown>) {
+  return async (args: Args) => {
+    try {
+      return { content: jsonContent(await run(args)) };
+    } catch (error) {
+      const payload = error instanceof HttpError
+        ? { error: error.code, message: error.message }
+        : { error: "unavailable" };
+      return { isError: true, content: textContent(JSON.stringify(payload)) };
+    }
+  };
+}
+
+function assertValidRange(from: string, to: string): void {
   if (!isCalendarDate(from) || !isCalendarDate(to)) {
-    return "Ask with real calendar dates, YYYY-MM-DD.";
+    throw new HttpError(400, "invalid_arguments", "Ask with real calendar dates, YYYY-MM-DD.");
   }
   const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
   if (!Number.isFinite(span) || span < 0 || span + 1 > MAX_DAILY_WINDOW_DAYS) {
-    return `Ask for a range of at most ${MAX_DAILY_WINDOW_DAYS} days, from before to.`;
+    throw new HttpError(400, "invalid_arguments",
+      `Ask for a range of at most ${MAX_DAILY_WINDOW_DAYS} days, from before to.`);
   }
-  return null;
 }
 
 export function registerHealthTools(server: McpServerLike,
@@ -58,12 +72,10 @@ export function registerHealthTools(server: McpServerLike,
         "observation that day — it is never a zero.",
       inputSchema: z.object({ from: isoDate, to: isoDate }),
     },
-    async ({ from, to }: { from: string; to: string }) => {
-      const bad = validRange(from, to);
-      if (bad) return textResult(bad);
-      const days = await mergedDays(ctx.admin, ctx.userId, from, to);
-      return jsonResult(days);
-    },
+    safeTool(async ({ from, to }: { from: string; to: string }) => {
+      assertValidRange(from, to);
+      return mergedDays(ctx.admin, ctx.userId, from, to);
+    }),
   );
 
   server.registerTool(
@@ -75,12 +87,11 @@ export function registerHealthTools(server: McpServerLike,
         "including modality, duration, active kcal, average HR, RPE and source.",
       inputSchema: z.object({ from: isoDate, to: isoDate }),
     },
-    async ({ from, to }: { from: string; to: string }) => {
-      const bad = validRange(from, to);
-      if (bad) return textResult(bad);
+    safeTool(async ({ from, to }: { from: string; to: string }) => {
+      assertValidRange(from, to);
       const workouts = await listWorkouts(ctx.admin, ctx.userId, from, to);
-      return jsonResult({ workouts });
-    },
+      return { workouts };
+    }),
   );
 
   server.registerTool(
@@ -92,9 +103,8 @@ export function registerHealthTools(server: McpServerLike,
         "calendar date range (max 90 days).",
       inputSchema: z.object({ from: isoDate, to: isoDate }),
     },
-    async ({ from, to }: { from: string; to: string }) => {
-      const bad = validRange(from, to);
-      if (bad) return textResult(bad);
+    safeTool(async ({ from, to }: { from: string; to: string }) => {
+      assertValidRange(from, to);
       const [days, manual] = await Promise.all([
         mergedDays(ctx.admin, ctx.userId, from, to),
         listManualSleep(ctx.admin, ctx.userId, from, to),
@@ -108,8 +118,8 @@ export function registerHealthTools(server: McpServerLike,
         readiness: d.readiness_score,
         manual: manualByDate.get(d.local_date) ?? null,
       }));
-      return jsonResult({ nights });
-    },
+      return { nights };
+    }),
   );
 
   server.registerTool(
@@ -122,16 +132,17 @@ export function registerHealthTools(server: McpServerLike,
         "with locked protein, recovery state, drivers and hold status.",
       inputSchema: z.object({ date: isoDate.optional() }),
     },
-    async ({ date }: { date?: string }) => {
+    safeTool(async ({ date }: { date?: string }) => {
+      if (date !== undefined && !isCalendarDate(date)) {
+        throw new HttpError(400, "invalid_arguments", "Ask with a real calendar date, YYYY-MM-DD.");
+      }
       const now = new Date();
       const day = await accountDay(ctx.admin, ctx.userId, { purpose: "mcp get_dynamic_nutrition", now });
       const targetDate = date ?? day.date;
-      if (!isCalendarDate(targetDate)) return textResult("Ask with a real calendar date, YYYY-MM-DD.");
-      const result = await dynamicNutritionFor(ctx.admin, ctx.userId, {
+      return dynamicNutritionFor(ctx.admin, ctx.userId, {
         date: targetDate, today: day.date, zone: day.zone ?? "UTC", now,
       });
-      return jsonResult(result);
-    },
+    }),
   );
 
   server.registerTool(
@@ -146,18 +157,20 @@ export function registerHealthTools(server: McpServerLike,
         title: z.string().trim().min(1).max(120).nullable().optional(),
         start: z.iso.datetime({ offset: true }),
         end: z.iso.datetime({ offset: true }),
-        tz: z.string().min(1).max(64).default("UTC"),
+        tz: ianaTimeZoneSchema.default("UTC"),
         activeKcal: z.number().min(0).max(10000).nullable().optional(),
         rpe: z.number().int().min(1).max(10).nullable().optional(),
         notes: z.string().trim().max(500).nullable().optional(),
       }),
     },
-    async (args) => {
-      const parsed = workoutCreateSchema.safeParse(args);
-      if (!parsed.success) return jsonResult({ error: parsed.error.issues[0]?.message ?? "Invalid workout." });
+    safeTool(async (args) => {
+      const parsed = workoutCreateSchema.safeParse({ ...args, tz: args.tz ?? "UTC" });
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid workout.");
+      }
       const workout = await createWorkout(ctx.admin, ctx.userId, parsed.data);
-      return jsonResult({ workout });
-    },
+      return { workout };
+    }),
   );
 
   server.registerTool(
@@ -171,16 +184,18 @@ export function registerHealthTools(server: McpServerLike,
         requestId: z.string().min(1).max(100),
         start: z.iso.datetime({ offset: true }),
         end: z.iso.datetime({ offset: true }),
-        tz: z.string().min(1).max(64).default("UTC"),
+        tz: ianaTimeZoneSchema.default("UTC"),
         quality: z.number().int().min(1).max(5).nullable().optional(),
         notes: z.string().trim().max(500).nullable().optional(),
       }),
     },
-    async (args) => {
-      const parsed = sleepCreateSchema.safeParse(args);
-      if (!parsed.success) return jsonResult({ error: parsed.error.issues[0]?.message ?? "Invalid sleep entry." });
+    safeTool(async (args) => {
+      const parsed = sleepCreateSchema.safeParse({ ...args, tz: args.tz ?? "UTC" });
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid sleep entry.");
+      }
       const sleep = await createManualSleep(ctx.admin, ctx.userId, parsed.data);
-      return jsonResult({ sleep });
-    },
+      return { sleep };
+    }),
   );
 }

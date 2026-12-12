@@ -193,11 +193,32 @@ export default function ShoppingRoot() {
         live = [...live, ...covering.filter((row) => !held.current.has(row.id) && !pending.has(row.id)
           && !live.some((item) => item.id === row.id))];
       }
-      const period = chooseId === null ? null : live.find((row) => row.id === (chooseId ?? selectedId.current))
-        ?? (chooseId === undefined && !hasSelection.current
-          ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null);
-      if (chooseId && !period) throw new Error("That saved list is no longer available. Refresh and choose another.");
-      const next = period ? await getShoppingPeriod(period.id) : { period: null, lines: [] };
+      const targetId = chooseId === null ? null : (chooseId ?? selectedId.current);
+      let period = targetId ? live.find((row) => row.id === targetId) ?? null
+        : chooseId === undefined && !hasSelection.current
+          ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null;
+      let next: ShoppingSnapshot;
+      if (period) {
+        next = await getShoppingPeriod(period.id);
+      } else if (targetId && !held.current.has(targetId) && !pending.has(targetId)) {
+        // Selected or requested list may sit outside the newest 52 returned by listShoppingPeriods().
+        const direct = await getShoppingPeriod(targetId).catch((cause) => {
+          if (cause instanceof ShoppingRequestFailed && cause.status === 404) return null;
+          throw cause;
+        });
+        if (serial !== refreshSerial.current) return;
+        if (direct?.period) {
+          period = direct.period;
+          next = direct;
+          if (!live.some((item) => item.id === direct.period!.id)) live = [...live, direct.period];
+        } else {
+          if (chooseId) throw new Error("That saved list is no longer available. Refresh and choose another.");
+          next = { period: null, lines: [] };
+        }
+      } else {
+        if (chooseId) throw new Error("That saved list is no longer available. Refresh and choose another.");
+        next = { period: null, lines: [] };
+      }
       if (serial !== refreshSerial.current) return;
       assertCurrent(account);
       const changed = selectedId.current !== (next.period?.id ?? null);

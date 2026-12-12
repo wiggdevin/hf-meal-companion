@@ -45,15 +45,61 @@ public struct NutritionEntry: Sendable, Hashable, Codable {
     }
 }
 
-/// New data since the stored anchors, plus the anchors to save once the upload succeeds.
-public struct HealthChangeSet: Sendable, Hashable {
-    public var payload: HealthIngestV2Payload
-    public var anchors: [String: Data]
+/// Changes read from one HealthKit anchored query, paired with that query's next anchor.
+public struct HealthTypeChanges: Sendable, Hashable {
+    public var key: HealthAnchorKey
+    public var samples: [HealthIngestSample]
+    public var workouts: [HealthIngestWorkout]
+    public var deleted: [DeletedHealthRecord]
+    public var newAnchor: Data?
+    /// True when the query hit its page limit and more records remain after `newAnchor`.
+    public var hasMore: Bool
 
-    public init(payload: HealthIngestV2Payload, anchors: [String: Data]) {
-        self.payload = payload
-        self.anchors = anchors
+    public init(key: HealthAnchorKey, samples: [HealthIngestSample] = [], workouts: [HealthIngestWorkout] = [],
+                deleted: [DeletedHealthRecord] = [], newAnchor: Data? = nil, hasMore: Bool = false) {
+        self.key = key
+        self.samples = samples
+        self.workouts = workouts
+        self.deleted = deleted
+        self.newAnchor = newAnchor
+        self.hasMore = hasMore
     }
+
+    public var isEmpty: Bool { samples.isEmpty && workouts.isEmpty && deleted.isEmpty }
+}
+
+/// New data since the stored anchors, grouped per HealthKit type so each type's anchor advances
+/// only after the server confirms acceptance of that type's batches.
+public struct HealthChangeSet: Sendable, Hashable {
+    public var changes: [HealthTypeChanges]
+    public var sentAt: Date
+    public var timeZone: TimeZone
+
+    public init(changes: [HealthTypeChanges], sentAt: Date = Date(), timeZone: TimeZone = .current) {
+        self.changes = changes
+        self.sentAt = sentAt
+        self.timeZone = timeZone
+    }
+
+    public var payload: HealthIngestV2Payload {
+        HealthIngestV2Payload(
+            sentAt: sentAt,
+            timeZone: timeZone,
+            samples: changes.flatMap(\.samples),
+            workouts: changes.flatMap(\.workouts),
+            deleted: changes.flatMap(\.deleted)
+        )
+    }
+
+    public var anchors: [String: Data] {
+        var out: [String: Data] = [:]
+        for item in changes {
+            if let anchor = item.newAnchor { out[item.key.rawValue] = anchor }
+        }
+        return out
+    }
+
+    public var hasMore: Bool { changes.contains(where: \.hasMore) }
 }
 
 /// The anchor keys, one per HealthKit type the app reads.
@@ -66,6 +112,11 @@ public enum HealthAnchorKey: String, Sendable, CaseIterable {
     case hrvSdnn = "hrv_sdnn"
     case sleep = "sleep_analysis"
     case workouts = "workouts"
+
+    /// Types that only exist in HealthKit v2 ingest (`basal_energy` and `workouts`).
+    public var isV2Only: Bool {
+        self == .basalEnergy || self == .workouts
+    }
 }
 
 public protocol HealthDataProvider: Sendable {
@@ -103,10 +154,10 @@ public struct FixtureHealthProvider: HealthDataProvider {
     public var samples: [HealthIngestSample]
     public var workouts: [HealthIngestWorkout]
     public var sleepSegments: [SleepSegment]
-    public var deleted: [String]
+    public var deleted: [DeletedHealthRecord]
 
     public init(samples: [HealthIngestSample] = [], workouts: [HealthIngestWorkout] = [],
-                sleepSegments: [SleepSegment] = [], deleted: [String] = []) {
+                sleepSegments: [SleepSegment] = [], deleted: [DeletedHealthRecord] = []) {
         self.samples = samples
         self.workouts = workouts
         self.sleepSegments = sleepSegments
@@ -119,18 +170,24 @@ public struct FixtureHealthProvider: HealthDataProvider {
 
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         let fresh = { (key: HealthAnchorKey) in anchors[key.rawValue] == nil }
+        let marker = Data("fixture-1".utf8)
         let typeKey: [HealthSampleType: HealthAnchorKey] = [
             .activeEnergy: .activeEnergy, .basalEnergy: .basalEnergy, .stepCount: .stepCount, .bodyMass: .bodyMass,
             .restingHeartRate: .restingHeartRate, .hrvSdnn: .hrvSdnn,
         ]
-        var out = samples.filter { typeKey[$0.type].map(fresh) ?? false }
-        if fresh(.sleep) { out += SleepIntervalMerger.nightlySamples(sleepSegments, timeZone: timeZone) }
-        let payload = HealthIngestV2Payload(sentAt: now, timeZone: timeZone, samples: out,
-                                            workouts: fresh(.workouts) ? workouts : [],
-                                            deleted: anchors.isEmpty ? [] : deleted)
-        let marker = Data("fixture-1".utf8)
-        return HealthChangeSet(payload: payload,
-                               anchors: Dictionary(uniqueKeysWithValues: HealthAnchorKey.allCases.map { ($0.rawValue, marker) }))
+        var list: [HealthTypeChanges] = []
+        let quantityKeys: [HealthAnchorKey] = [.activeEnergy, .basalEnergy, .stepCount, .bodyMass, .restingHeartRate, .hrvSdnn]
+        for key in quantityKeys {
+            let matching = fresh(key) ? samples.filter { typeKey[$0.type] == key } : []
+            let del = (!anchors.isEmpty && key == .activeEnergy) ? deleted.filter { $0.kind == .sample } : []
+            list.append(HealthTypeChanges(key: key, samples: matching, deleted: del, newAnchor: marker))
+        }
+        let sleepSamples = fresh(.sleep) ? SleepIntervalMerger.stageSamples(sleepSegments) : []
+        list.append(HealthTypeChanges(key: .sleep, samples: sleepSamples, newAnchor: marker))
+        let workoutItems = fresh(.workouts) ? workouts : []
+        let workoutDeleted = anchors.isEmpty ? [] : deleted.filter { $0.kind == .workout }
+        list.append(HealthTypeChanges(key: .workouts, workouts: workoutItems, deleted: workoutDeleted, newAnchor: marker))
+        return HealthChangeSet(changes: list, sentAt: now, timeZone: timeZone)
     }
 
     public func write(_ entry: NutritionEntry) async throws {}
@@ -161,39 +218,127 @@ public struct HealthSyncReport: Sendable, Hashable {
     public var samples: Int
     public var workouts: Int
     public var deleted: Int
+    public var rejected: Int
     public var uploaded: Bool
+
+    public init(samples: Int, workouts: Int, deleted: Int, rejected: Int = 0, uploaded: Bool) {
+        self.samples = samples
+        self.workouts = workouts
+        self.deleted = deleted
+        self.rejected = rejected
+        self.uploaded = uploaded
+    }
 }
 
-/// Reads new HealthKit data and posts it. Anchors are saved only after the server accepted the
-/// upload, so a failed post re-sends the same data next time (the server deduplicates by vendor id).
+/// Reads new HealthKit data and posts it per type, checkpointing each type's mode-namespaced
+/// anchor only after the server confirms acceptance of its batches with zero rejections.
 public actor HealthSyncCoordinator {
     private let provider: any HealthDataProvider
     private let store: LocalStore
-    private let upload: @Sendable (HealthIngestV2Payload) async throws -> Void
+    private let mode: HealthIngestMode
+    private let upload: @Sendable (HealthIngestV2Payload) async throws -> HealthIngestResult
     private var running = false
+    private static let maxPagesPerSync = 64
 
-    public init(provider: any HealthDataProvider, store: LocalStore,
-                upload: @escaping @Sendable (HealthIngestV2Payload) async throws -> Void) {
+    public init(provider: any HealthDataProvider, store: LocalStore, mode: HealthIngestMode = .v2,
+                upload: @escaping @Sendable (HealthIngestV2Payload) async throws -> HealthIngestResult) {
         self.provider = provider
         self.store = store
+        self.mode = mode
         self.upload = upload
     }
 
     public func sync(timeZone: TimeZone = .current, now: Date = Date()) async throws -> HealthSyncReport {
         guard provider.isAvailable else { throw HealthBridgeError.unavailable }
-        guard !running else { return HealthSyncReport(samples: 0, workouts: 0, deleted: 0, uploaded: false) }
+        guard !running else { return HealthSyncReport(samples: 0, workouts: 0, deleted: 0, rejected: 0, uploaded: false) }
         running = true
         defer { running = false }
-        var anchors: [String: Data] = [:]
-        for key in HealthAnchorKey.allCases {
-            if let data = await store.anchor(for: key.rawValue) { anchors[key.rawValue] = data }
+
+        var totalSamples = 0
+        var totalWorkouts = 0
+        var totalDeleted = 0
+        var totalRejected = 0
+        var uploadedAny = false
+
+        for _ in 0..<Self.maxPagesPerSync {
+            var anchors: [String: Data] = [:]
+            for key in HealthAnchorKey.allCases {
+                if let data = await store.anchor(for: key.rawValue, mode: mode) {
+                    anchors[key.rawValue] = data
+                }
+            }
+
+            let changeSet = try await provider.changes(since: anchors, timeZone: timeZone, now: now)
+            var anyAnchorAdvanced = false
+
+            for typeChange in changeSet.changes {
+                if mode == .v1Compatible && typeChange.key.isV2Only {
+                    // Never drop v2-only types while advancing anchors.
+                    continue
+                }
+
+                let payload: HealthIngestV2Payload
+                switch mode {
+                case .v1Compatible:
+                    let v1Samples = typeChange.samples.filter { HealthSampleType.v1Ingest.contains($0.type) }
+                    payload = HealthIngestV2Payload(sentAt: now, timeZone: timeZone, samples: v1Samples)
+                case .v2:
+                    payload = HealthIngestV2Payload(
+                        sentAt: now,
+                        timeZone: timeZone,
+                        samples: typeChange.samples,
+                        workouts: typeChange.workouts,
+                        deleted: typeChange.deleted
+                    )
+                }
+
+                var typeHadRejections = false
+                for batch in payload.batches() {
+                    let result = try await upload(batch)
+                    uploadedAny = true
+                    totalRejected += result.rejected.count
+                    if result.hasRejections {
+                        typeHadRejections = true
+                    }
+                    let reportedSamples = result.accepted + result.updated
+                    if reportedSamples > 0 || result.skipped > 0 {
+                        totalSamples += reportedSamples
+                    } else if !result.hasRejections {
+                        totalSamples += batch.samples.count
+                    }
+                    if let w = result.workouts {
+                        totalWorkouts += w.written
+                    } else if !result.hasRejections {
+                        totalWorkouts += batch.workouts.count
+                    }
+                    if let d = result.deleted {
+                        totalDeleted += d
+                    } else if !result.hasRejections {
+                        totalDeleted += batch.deleted.count
+                    }
+                }
+
+                // Only checkpoint this type's anchor when every batch succeeded with zero rejections.
+                if !typeHadRejections, let newAnchor = typeChange.newAnchor {
+                    try await store.setAnchor(newAnchor, for: typeChange.key.rawValue, mode: mode)
+                    if newAnchor != anchors[typeChange.key.rawValue] {
+                        anyAnchorAdvanced = true
+                    }
+                }
+            }
+
+            if !changeSet.hasMore || !anyAnchorAdvanced {
+                break
+            }
         }
-        let changes = try await provider.changes(since: anchors, timeZone: timeZone, now: now)
-        let payload = changes.payload
-        if !payload.isEmpty { try await upload(payload) }
-        for (key, data) in changes.anchors { try await store.setAnchor(data, for: key) }
-        return HealthSyncReport(samples: payload.samples.count, workouts: payload.workouts.count,
-                                deleted: payload.deleted.count, uploaded: !payload.isEmpty)
+
+        return HealthSyncReport(
+            samples: totalSamples,
+            workouts: totalWorkouts,
+            deleted: totalDeleted,
+            rejected: totalRejected,
+            uploaded: uploadedAny
+        )
     }
 }
 

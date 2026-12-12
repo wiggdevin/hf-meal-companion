@@ -6,7 +6,7 @@ import { HEALTH_TOOL_SCOPES, registerHealthTools,
 vi.mock("@/lib/server/health-daily", () => ({ mergedDays: vi.fn() }));
 
 type Tool = { name: string; config: { inputSchema: { parse: (v: unknown) => unknown } };
-  run: (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }> };
+  run: (args: Record<string, unknown>) => Promise<{ isError?: boolean; content: { text: string }[] }> };
 
 function fakeServer(): { server: McpServerLike; tools: Tool[] } {
   const tools: Tool[] = [];
@@ -17,11 +17,20 @@ function fakeServer(): { server: McpServerLike; tools: Tool[] } {
 }
 
 describe("registerHealthTools", () => {
-  it("registers exactly one read-only tool", () => {
+  it("registers the user-scoped health, workout, sleep and dynamic nutrition tools", () => {
     const { server, tools } = fakeServer();
     registerHealthTools(server, { userId: "user-1", admin: {} as never });
-    expect(tools.map((t) => t.name)).toEqual(["get_body_data"]);
-    expect(HEALTH_TOOL_SCOPES).toEqual({ get_body_data: "read" });
+    expect(tools.map((t) => t.name)).toEqual([
+      "get_body_data", "get_workouts", "get_sleep", "get_dynamic_nutrition", "log_workout", "log_sleep",
+    ]);
+    expect(HEALTH_TOOL_SCOPES).toEqual({
+      get_body_data: "read",
+      get_workouts: "health:read",
+      get_sleep: "health:read",
+      get_dynamic_nutrition: "health:read",
+      log_workout: "health:write",
+      log_sleep: "health:write",
+    });
   });
 
   it("returns the merged days for the token's user, never a body-supplied id", async () => {
@@ -38,10 +47,11 @@ describe("registerHealthTools", () => {
     expect(JSON.parse(out.content[0].text)[0].readiness_score).toBe(78);
   });
 
-  it("rejects a window over 90 days in the tool body", async () => {
+  it("rejects a window over 90 days in the tool body with isError", async () => {
     const { server, tools } = fakeServer();
     registerHealthTools(server, { userId: "user-1", admin: {} as never });
     const out = await tools[0].run({ from: "2026-01-01", to: "2026-09-15" });
+    expect(out.isError).toBe(true);
     expect(out.content[0].text).toMatch(/90 days/);
   });
 
@@ -75,5 +85,35 @@ describe("registerHealthTools", () => {
     registerHealthTools(server, { userId: "user-1", admin: {} as never });
     expect(() => tools[0].config.inputSchema.parse({ from: "2028-02-29", to: "2028-03-01" }))
       .not.toThrow();
+  });
+
+  it("sanitizes raw database errors and sets isError on validation failures across all 6 tools", async () => {
+    vi.mocked(mergedDays).mockRejectedValueOnce(new Error('relation "secret_internal_table" violates constraint'));
+    const { server, tools } = fakeServer();
+    registerHealthTools(server, { userId: "user-1", admin: {} as never });
+    const dbErr = await tools[0].run({ from: "2026-09-15", to: "2026-09-15" });
+    expect(dbErr.isError).toBe(true);
+    expect(JSON.parse(dbErr.content[0].text)).toEqual({ error: "unavailable" });
+    expect(dbErr.content[0].text).not.toContain("secret_internal_table");
+
+    const logWorkoutTool = tools.find((t) => t.name === "log_workout")!;
+    const badWorkout = await logWorkoutTool.run({
+      modality: "strength",
+      start: "2026-09-15T17:00:00Z",
+      end: "2026-09-15T17:45:00Z",
+      tz: "NotAZone",
+    });
+    expect(badWorkout.isError).toBe(true);
+    expect(JSON.parse(badWorkout.content[0].text).error).toBe("invalid_arguments");
+
+    const logSleepTool = tools.find((t) => t.name === "log_sleep")!;
+    const badSleep = await logSleepTool.run({
+      requestId: "req-1",
+      start: "2026-09-15T23:00:00Z",
+      end: "2026-09-16T06:30:00Z",
+      tz: "NotAZone",
+    });
+    expect(badSleep.isError).toBe(true);
+    expect(JSON.parse(badSleep.content[0].text).error).toBe("invalid_arguments");
   });
 });

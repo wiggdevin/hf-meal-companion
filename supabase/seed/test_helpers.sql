@@ -79,7 +79,7 @@ begin
     'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
-    'health_workouts', 'manual_sleep_logs', 'dynamic_nutrition_preferences'
+    'health_workouts', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;

@@ -98,8 +98,8 @@ public struct TodayView: SwiftUI.View {
                 SwiftUI.Text(Self.dynamicSummary(dynamic))
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.textSecondary)
-                if let delta = dynamic.delta, dynamic.status == .preview, delta.kcal != 0 {
-                    SwiftUI.Text("+\(Int(delta.kcal)) kcal · carbs +\(Int(delta.carbs)) g · fat +\(Int(delta.fat)) g · protein unchanged")
+                if let delta = dynamic.delta, (dynamic.status == .active || dynamic.status == .preview), delta.kcal != 0 {
+                    SwiftUI.Text(Self.deltaLine(delta))
                         .typeStyle(HarvestTokens.Typography.labelMd)
                         .foregroundStyle(HarvestTheme.ink)
                 }
@@ -108,12 +108,32 @@ public struct TodayView: SwiftUI.View {
         }
     }
 
+    static func deltaLine(_ delta: LiquidDynamicState.Delta) -> String {
+        func signed(_ value: Double) -> String {
+            let n = Int(value.rounded())
+            return n >= 0 ? "+\(n)" : "\(n)"
+        }
+        let proteinPart = delta.protein > 0 ? "protein \(signed(delta.protein)) g" : "protein unchanged"
+        return "\(signed(delta.kcal)) kcal · carbs \(signed(delta.carbs)) g · fat \(signed(delta.fat)) g · \(proteinPart)"
+    }
+
     static func dynamicSummary(_ state: LiquidDynamicState) -> String {
+        if let summary = state.summary, !summary.isEmpty { return summary }
         switch state.status {
-        case .needsProfile: "Needs your target profile first."
-        case .held: "Held: your targets stay as set (\(state.reasons.joined(separator: ", ")))."
-        case .insufficient: "Not enough activity data yet; targets stay as set."
-        case .preview: state.delta.map { $0.kcal == 0 } ?? true ? "No change today." : "Suggested change for today:"
+        case .active:
+            return state.delta.map { $0.kcal == 0 } ?? true ? "Today matches your plan." : "Adjusted for today:"
+        case .off:
+            return "Daily adjustments are off. Your plan stays on its set targets."
+        case .needsProfile:
+            return "Needs your target profile first."
+        case .held:
+            return state.reasons.isEmpty
+                ? "Held: your targets stay as set."
+                : "Held: your targets stay as set (\(state.reasons.joined(separator: ", ")))."
+        case .insufficient:
+            return "Not enough activity data yet; targets stay as set."
+        case .preview:
+            return state.delta.map { $0.kcal == 0 } ?? true ? "No change today." : "Suggested change for today:"
         }
     }
 

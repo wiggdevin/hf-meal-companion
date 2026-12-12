@@ -24,10 +24,13 @@ comment on table public.dynamic_nutrition_preferences is
   'Lane 4: the Liquid Dynamic Nutrition opt-in. Owner select/insert/update. Never a target authority.';
 
 alter table public.dynamic_nutrition_preferences enable row level security;
+drop policy if exists dynamic_nutrition_preferences_owner_read on public.dynamic_nutrition_preferences;
 create policy dynamic_nutrition_preferences_owner_read on public.dynamic_nutrition_preferences
   for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists dynamic_nutrition_preferences_owner_insert on public.dynamic_nutrition_preferences;
 create policy dynamic_nutrition_preferences_owner_insert on public.dynamic_nutrition_preferences
   for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists dynamic_nutrition_preferences_owner_update on public.dynamic_nutrition_preferences;
 create policy dynamic_nutrition_preferences_owner_update on public.dynamic_nutrition_preferences
   for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));

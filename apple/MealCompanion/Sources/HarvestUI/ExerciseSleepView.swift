@@ -7,6 +7,7 @@ public struct ExerciseSleepView: SwiftUI.View {
     @State private var modality: WorkoutModality = .strength
     @State private var minutes = 45
     @State private var kcal = ""
+    @State private var kcalError: String?
 
     public init(model: CompanionModel) { self.model = model }
 
@@ -25,11 +26,18 @@ public struct ExerciseSleepView: SwiftUI.View {
                 }
             }
             Section("Last night") {
-                if let sleep = model.snapshot.sleep, let asleep = sleep.asleepMinutes {
-                    LabeledContent("Asleep", value: Self.hours(asleep))
-                    if let inBed = sleep.inBedMinutes { LabeledContent("In bed", value: Self.hours(inBed)) }
-                    if let rhr = sleep.restingHeartRate { LabeledContent("Resting heart rate", value: "\(Int(rhr)) bpm") }
-                    if let hrv = sleep.hrvSdnn { LabeledContent("HRV (SDNN)", value: "\(Int(hrv)) ms") }
+                if let sleep = model.snapshot.sleep, let asleep = sleep.asleepMinutes,
+                   let asleepText = Self.hours(asleep) {
+                    LabeledContent("Asleep", value: asleepText)
+                    if let inBed = sleep.inBedMinutes, let inBedText = Self.hours(inBed) {
+                        LabeledContent("In bed", value: inBedText)
+                    }
+                    if let rhr = sleep.restingHeartRate, let rhrInt = WorkoutValidation.safeDisplayInt(rhr, min: 0, max: 300) {
+                        LabeledContent("Resting heart rate", value: "\(rhrInt) bpm")
+                    }
+                    if let hrv = sleep.hrvSdnn, let hrvInt = WorkoutValidation.safeDisplayInt(hrv, min: 0, max: 1000) {
+                        LabeledContent("HRV (SDNN)", value: "\(hrvInt) ms")
+                    }
                     SwiftUI.Text("Short sleep never lowers your food.")
                         .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
                 } else {
@@ -42,9 +50,20 @@ public struct ExerciseSleepView: SwiftUI.View {
                 }
                 Stepper("\(minutes) min", value: $minutes, in: 5...300, step: 5)
                 TextField("Active kcal (optional)", text: $kcal)
+                if let kcalError {
+                    SwiftUI.Text(kcalError)
+                        .typeStyle(HarvestTokens.Typography.bodySm)
+                        .foregroundStyle(HarvestTheme.redInk)
+                }
                 Button("Log workout") {
-                    Task { await model.logWorkout(modality: modality, minutes: minutes, kcal: Double(kcal)) }
-                    kcal = ""
+                    switch WorkoutValidation.parseActiveKcal(kcal) {
+                    case .success(let validKcal):
+                        kcalError = nil
+                        Task { await model.logWorkout(modality: modality, minutes: minutes, kcal: validKcal) }
+                        kcal = ""
+                    case .failure(let error):
+                        kcalError = error.description
+                    }
                 }
                 .buttonStyle(PillButtonStyle())
             }
@@ -60,13 +79,22 @@ public struct ExerciseSleepView: SwiftUI.View {
                                 .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
                         }
                         Spacer()
-                        SwiftUI.Text("\(Int(workout.minutes)) min" + (workout.activeKcal.map { " · \(Int($0)) kcal" } ?? ""))
+                        SwiftUI.Text(Self.workoutDetail(workout))
                             .typeStyle(HarvestTokens.Typography.bodySm).monospacedDigit()
                     }
                 }
             }
         }
         .navigationTitle("Exercise & Sleep")
+    }
+
+    static func workoutDetail(_ workout: WorkoutRecord) -> String {
+        let mins = WorkoutValidation.safeDisplayInt(workout.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
+        if let kcal = workout.activeKcal,
+           let kcalInt = WorkoutValidation.safeDisplayInt(kcal, min: 0, max: Int(WorkoutValidation.maxKcal)) {
+            return "\(mins) min · \(kcalInt) kcal"
+        }
+        return "\(mins) min"
     }
 
     static func title(_ modality: WorkoutModality) -> String {
@@ -79,8 +107,8 @@ public struct ExerciseSleepView: SwiftUI.View {
         }
     }
 
-    static func hours(_ minutes: Double) -> String {
-        let m = Int(minutes.rounded())
+    static func hours(_ minutes: Double) -> String? {
+        guard let m = WorkoutValidation.safeDisplayInt(minutes, min: 0, max: 24 * 60) else { return nil }
         return "\(m / 60) h \(m % 60) min"
     }
 }

@@ -33,7 +33,12 @@ export function streamAgent({ threadId, runId, parentRunId, snapshot, signal, de
     start(controller) {
       let closed = false;
       const send = (e: AgUiEvent) => {
-        if (!closed) controller.enqueue(encoder.encode(encodeSseEvent(e)));
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(encodeSseEvent(e)));
+        } catch {
+          stop(true);
+        }
       };
       const disconnect = () => stop();
       stop = (cancelled = false) => {
@@ -42,7 +47,13 @@ export function streamAgent({ threadId, runId, parentRunId, snapshot, signal, de
         clearTimeout(timer);
         signal.removeEventListener("abort", disconnect);
         abort.abort();
-        if (!cancelled) controller.close();
+        if (!cancelled) {
+          try {
+            controller.close();
+          } catch {
+            /* Stream already closed or errored during a concurrent disconnect/timeout race. */
+          }
+        }
       };
       const timer = setTimeout(() => {
         send(event("RUN_ERROR", { code: "timeout", message: "The coach timed out." }));

@@ -91,7 +91,16 @@ type Session = { modality: WorkoutModality; minutes: number; kcal: number; added
 
 function sessionsOf(workouts: LiquidWorkout[], energy: LiquidActiveEnergy, asOf: number): Session[] {
   const out: Session[] = [];
-  for (const w of workouts) {
+  const countedWindows: LiquidActiveEnergy["windows"] = [...energy.windows];
+  // Process synced device sessions before manual ones, then earlier / larger sessions first so
+  // overlapping duplicates never double-count the same time window.
+  const ordered = [...workouts].sort((a, b) => {
+    const aDevice = a.source !== undefined && a.source !== "manual" ? 0 : 1;
+    const bDevice = b.source !== undefined && b.source !== "manual" ? 0 : 1;
+    if (aDevice !== bDevice) return aDevice - bDevice;
+    return Date.parse(a.start) - Date.parse(b.start) || (b.activeKcal ?? 0) - (a.activeKcal ?? 0);
+  });
+  for (const w of ordered) {
     const start = Date.parse(w.start);
     const end = Math.min(Date.parse(w.end), asOf);
     if (!(end > start)) continue; // not started yet, or malformed
@@ -100,10 +109,17 @@ function sessionsOf(workouts: LiquidWorkout[], energy: LiquidActiveEnergy, asOf:
     const kcal = w.activeKcal !== null
       ? w.activeKcal * (minutes / fullMinutes)
       : DEFAULT_KCAL_PER_MIN[w.modality] * minutes;
-    const share = energy.coverage === "whole_day" ? 1 : covered(energy.windows, start, end) / (end - start);
+    const syncedDevice = w.source !== undefined && w.source !== "manual";
+    const overlapsDeviceEnergy = energy.kcal !== null && covered(energy.windows, start, end) > 0;
+    // A synced HealthKit workout whose window overlaps active_energy samples is already reflected in
+    // those samples even when discrete intervals have small gaps between them.
+    const share = energy.coverage === "whole_day" || (syncedDevice && overlapsDeviceEnergy)
+      ? 1
+      : covered(countedWindows, start, end) / (end - start);
     const heavy = kcal >= HEAVY_SESSION_KCAL
       || (minutes >= HEAVY_SESSION_MINUTES && (w.rpe ?? 0) >= HEAVY_SESSION_RPE);
     out.push({ modality: w.modality, minutes, kcal, added: kcal * (1 - share), heavy });
+    countedWindows.push({ start: new Date(start).toISOString(), end: new Date(end).toISOString() });
   }
   return out;
 }
@@ -118,12 +134,19 @@ function dominantOf(sessions: Session[]): WorkoutModality | null {
   return best;
 }
 
-function recoveryOf(date: string, days: LiquidRecentDay[]): RecoveryState {
+function lastNightSleep(date: string, days: LiquidRecentDay[]): number | null {
   const byDate = new Map(days.map((d) => [d.date, d]));
   const today = byDate.get(date);
   const prev = byDate.get(addDays(date, -1));
   // A night is filed under the day it began (lib/health/daily.ts), so last night is yesterday's.
-  const sleep = prev?.sleepMinutes ?? today?.sleepMinutes ?? null;
+  return prev?.sleepMinutes ?? today?.sleepMinutes ?? null;
+}
+
+function recoveryOf(date: string, days: LiquidRecentDay[]): RecoveryState {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const today = byDate.get(date);
+  const prev = byDate.get(addDays(date, -1));
+  const sleep = lastNightSleep(date, days);
   const readiness = today?.readiness ?? prev?.readiness ?? null;
   const hrv = today?.hrv ?? prev?.hrv ?? null;
   const rhr = today?.rhr ?? prev?.rhr ?? null;
@@ -147,13 +170,13 @@ function recoveryOf(date: string, days: LiquidRecentDay[]): RecoveryState {
 function weekOf(input: LiquidDynamicInput): { days: LiquidWeekDay[]; roll: number; logged: number } {
   const byDate = new Map(input.recentDays.map((d) => [d.date, d]));
   const days: LiquidWeekDay[] = [];
-  for (let i = WEEKLY_ROLL_DAYS; i >= 0; i -= 1) {
+  for (let i = WEEKLY_ROLL_DAYS; i >= 1; i -= 1) {
     const date = addDays(input.date, -i);
     const d = byDate.get(date);
     days.push({ date, targetKcal: d?.targetKcal ?? null, intakeKcal: d?.intakeKcal ?? null });
   }
   // Unlogged days are unknown, not zero: only days with both numbers count.
-  const logged = days.slice(0, -1).filter((d) => d.intakeKcal !== null && d.targetKcal !== null);
+  const logged = days.filter((d) => d.intakeKcal !== null && d.targetKcal !== null);
   if (!input.preferences.weeklyRebalance || logged.length < WEEKLY_ROLL_MIN_LOGGED_DAYS) {
     return { days, roll: 0, logged: logged.length };
   }
@@ -208,17 +231,23 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, recovery: 
   const dominant = dominantOf(sessions);
   const added = sessions.reduce((a, s) => a + s.added, 0);
   const workoutKcal = sessions.reduce((a, s) => a + s.kcal, 0);
+  const activeMeasured = input.todayActiveEnergy.kcal !== null;
   const load = (input.todayActiveEnergy.kcal ?? 0) + added;
   const progress = clamp(input.dayProgressFraction, 0, 1);
   const expected = input.baselineActivityKcal === null ? null : input.baselineActivityKcal * progress;
   const damp = DAMPENING[input.preferences.mode];
 
+  const sleepMinutes = lastNightSleep(input.date, input.recentDays);
+  const sleepAdequate = sleepMinutes !== null && sleepMinutes >= SLEEP_POOR_BELOW_MIN;
   const kcalPinned = (input.dayType === "training" ? baseline.pins.trainingKcal : baseline.pins.restKcal) !== null;
-  const cutsAllowed = baseline.floors !== null && !kcalPinned && recovery !== "recovering";
+  // Missing or poor sleep never allows a calorie cut.
+  const cutsAllowed = baseline.floors !== null && !kcalPinned && recovery !== "recovering" && sleepAdequate;
   const floorCut = (v: number) => (cutsAllowed ? v : Math.max(0, v));
 
-  const intra = expected === null ? 0
-    : floorCut(clamp((load - expected) * damp, -INTRA_DAY_MAX_CUT_KCAL, INTRA_DAY_MAX_ADD_KCAL));
+  // Unmeasured active energy (null) is never coerced to 0 to create a negative adjustment.
+  const rawIntra = expected === null ? 0
+    : clamp((load - expected) * damp, -INTRA_DAY_MAX_CUT_KCAL, INTRA_DAY_MAX_ADD_KCAL);
+  const intra = activeMeasured ? floorCut(rawIntra) : Math.max(0, rawIntra);
   const roll = floorCut(rollKcal);
   let total = intra + roll;
   if (total < 0 && baseline.floors) total = Math.max(total, Math.min(0, baseline.floors.kcalMin - base.kcal));
@@ -230,8 +259,11 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, recovery: 
     proteinBonus: heavyStrength && baseline.pins.proteinG === null, carbShare });
   const dynamic: Macros = { kcal: base.kcal + delta.kcal, protein: base.protein + delta.protein,
     carbs: base.carbs + delta.carbs, fat: base.fat + delta.fat };
-  const uncertain = recovery === "recovering" || recovery === "unknown" || expected === null;
+  const uncertain = recovery === "recovering" || recovery === "unknown" || expected === null || !activeMeasured;
   const width = BAND_BASE_KCAL * (uncertain ? BAND_UNCERTAIN_FACTOR : 1);
+  const bandFloor = cutsAllowed ? (baseline.floors ? baseline.floors.kcalMin : base.kcal) : base.kcal;
+  const bandLow = Math.min(dynamic.kcal, Math.max(bandFloor, Math.round(dynamic.kcal - width)));
+  const bandHigh = Math.max(bandLow, Math.round(dynamic.kcal + width));
 
   const drivers: LiquidDriver[] = [];
   const exerciseShare = intra > 0 ? Math.min(intra, workoutKcal * damp) : 0;
@@ -257,7 +289,7 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, recovery: 
     drivers.push({ kind: "weekly_roll", label: "Evening out the week", deltaKcal: Math.round(roll),
       detail: `${signedKcal(roll)} spread from the last ${WEEKLY_ROLL_DAYS} logged days.` });
   }
-  return { adjustment: { dynamic, delta, band: { low: Math.round(dynamic.kcal - width), high: Math.round(dynamic.kcal + width) } },
+  return { adjustment: { dynamic, delta, band: { low: bandLow, high: bandHigh } },
     drivers, dominant, summary: summaryOf(delta),
     exercise: { sessions: sessions.length, minutes: Math.round(sessions.reduce((a, s) => a + s.minutes, 0)),
       addedKcal: Math.round(added), loadKcal: Math.round(load),
@@ -279,7 +311,12 @@ export function computeLiquidDynamicNutrition(input: LiquidDynamicInput): Liquid
     week: { days: week.days, rollKcal: 0, loggedDays: week.logged }, drivers: [], summary: COPY.needsProfile,
   };
   if (!input.baseline) return shell;
-  if (heldOf(input.eligibility)) return { ...shell, status: "held", summary: COPY.held };
+  if (heldOf(input.eligibility)) {
+    return {
+      ...shell, status: "held", baseline: null, dynamic: null, delta: null, band: null, preview: null,
+      week: { days: [], rollKcal: 0, loggedDays: 0 }, drivers: [], summary: COPY.held,
+    };
+  }
 
   const c = compute(input, input.baseline, recovery, week.roll);
   const common = { ...shell, dominantModality: c.dominant, exercise: c.exercise, drivers: c.drivers,

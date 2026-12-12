@@ -65,7 +65,10 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange,
     }
     const cm = Number(raw);
     if (!isValidCm(cm)) {
-      setEdited({ ...display, cm: raw, error: `Enter ${CM_MIN} to ${CM_MAX} cm.` }); return;
+      setEdited({ ...display, cm: raw, error: `Enter ${CM_MIN} to ${CM_MAX} cm.`,
+        ...(live ? { valueCm: null } : {}) });
+      if (live && valueCm !== null) onChange(null);
+      return;
     }
     const rounded = Math.round(cm * 10) / 10;
     // Live: the box keeps what was typed while the parent echoes the committed value back.
@@ -90,8 +93,9 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange,
     const inches = Number(next.inches);
     const cm = ftInToCm(ft, inches);
     if (!isValidFtIn(ft, inches) || !isValidCm(cm)) {
-      setEdited({ ...next,
+      setEdited({ ...next, ...(live ? { valueCm: null } : {}),
         error: `Enter ${FEET_MIN} to ${FEET_MAX} feet and ${INCHES_MIN} to ${INCHES_MAX} inches, within ${CM_MAX} cm.` });
+      if (live && valueCm !== null) onChange(null);
       return;
     }
     setEdited({ ...next, error: null, ...(live ? { valueCm: cm } : {}) });

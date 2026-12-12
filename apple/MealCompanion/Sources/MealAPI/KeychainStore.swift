@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import MealCore
 #if canImport(Security)
 import Security
 #endif
@@ -36,6 +37,28 @@ extension SecretStore {
     public func has(_ kind: SecretKind, account: String) -> Bool {
         ((try? read(kind, account: account)) ?? nil)?.isEmpty == false
     }
+
+    /// Namespaces the Keychain account key by normalized server origin + account id so changing
+    /// server URLs never reuses credentials from another deployment.
+    public static func scopedAccount(baseURL: URL, account: String) -> String {
+        ServerOrigin.credentialAccount(baseURL: baseURL, accountId: account)
+    }
+
+    public func read(_ kind: SecretKind, baseURL: URL, account: String) throws -> String? {
+        try read(kind, account: Self.scopedAccount(baseURL: baseURL, account: account))
+    }
+
+    public func write(_ value: String, kind: SecretKind, baseURL: URL, account: String) throws {
+        try write(value, kind: kind, account: Self.scopedAccount(baseURL: baseURL, account: account))
+    }
+
+    public func delete(_ kind: SecretKind, baseURL: URL, account: String) throws {
+        try delete(kind, account: Self.scopedAccount(baseURL: baseURL, account: account))
+    }
+
+    public func has(_ kind: SecretKind, baseURL: URL, account: String) -> Bool {
+        has(kind, account: Self.scopedAccount(baseURL: baseURL, account: account))
+    }
 }
 
 public struct SecretStoreError: Error, Sendable, Hashable, CustomStringConvertible {
@@ -47,9 +70,10 @@ public struct SecretStoreError: Error, Sendable, Hashable, CustomStringConvertib
 public final class InMemorySecretStore: SecretStore {
     private let values = Mutex<[String: String]>([:])
 
-    public init(_ initial: [SecretKind: String] = [:], account: String = "test") {
+    public init(_ initial: [SecretKind: String] = [:], account: String = "test", baseURL: URL? = nil) {
+        let keyAccount = baseURL.map { ServerOrigin.credentialAccount(baseURL: $0, accountId: account) } ?? account
         values.withLock { dict in
-            for (kind, value) in initial { dict[Self.key(kind, account)] = value }
+            for (kind, value) in initial { dict[Self.key(kind, keyAccount)] = value }
         }
     }
 

@@ -101,7 +101,7 @@ it("accepts a read PAT, keeps replay ids stable, and does not fall back to cooki
   expect(turn).toHaveBeenCalledTimes(2);
 });
 
-it("binds PAT session-style reads to the owner, including history and nested preferences", async () => {
+it("binds PAT session-style reads to the owner, preserves catalog allergen rows, and allowlists shared tables", async () => {
   const urls: URL[] = [];
   const admin = createClient("https://example.test", "fixture", { global: { fetch: async url => {
     urls.push(new URL(String(url))); return Response.json([]);
@@ -109,8 +109,17 @@ it("binds PAT session-style reads to the owner, including history and nested pre
   const client = tokenCoachReads({ admin, userId: account });
   await client.from("coach_messages").select("content").eq("thread_id", "foreign");
   await client.from("food_refs").select("user_food_prefs(status)");
+  await client.from("food_allergen_evidence").select("allergen");
+  await client.from("evidence_clock").select("version");
+  await client.from("catalog_foods").select("id");
+  await client.from("recipe_catalog").select("id");
   expect(urls[0].searchParams.get("user_id")).toBe(`eq.${account}`);
   expect(urls[1].searchParams.get("user_food_prefs.user_id")).toBe(`eq.${account}`);
+  expect(urls[2].searchParams.get("or")).toBe(`(user_id.is.null,user_id.eq.${account})`);
+  expect(urls[2].searchParams.get("user_id")).toBeNull();
+  expect(urls[3].searchParams.get("user_id")).toBeNull();
+  expect(urls[4].searchParams.get("user_id")).toBeNull();
+  expect(urls[5].searchParams.get("user_id")).toBeNull();
   expect(() => client.rpc("unapproved")).toThrow();
 });
 
@@ -137,7 +146,7 @@ it.each([new Error("private detail"), new CoachRateLimited(30)])("ends a failed 
   expect(JSON.stringify(rows)).not.toContain("private detail");
 });
 
-it("cleans up on reader cancellation, request abort and deadline", async () => {
+it("cleans up on reader cancellation, request abort, deadline, and concurrent disconnect races", async () => {
   vi.useFakeTimers();
   for (const mode of ["reader", "abort", "deadline"]) {
     const controller = new AbortController();
@@ -152,4 +161,15 @@ it("cleans up on reader cancellation, request abort and deadline", async () => {
     expect(run.mock.calls[0][0].aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   }
+  // Concurrent cancel + resolution must not throw ERR_INVALID_STATE.
+  const controller = new AbortController();
+  let resolveRun!: (v: typeof reply) => void;
+  const response = streamAgent({
+    ...input, snapshot, signal: controller.signal, deadlineAt: Date.now() + 1000,
+    run: () => new Promise((r) => { resolveRun = r as typeof resolveRun; }),
+  });
+  await response.body!.cancel();
+  resolveRun(reply);
+  await Promise.resolve();
+  expect(vi.getTimerCount()).toBe(0);
 });

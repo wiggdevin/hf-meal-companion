@@ -57,6 +57,9 @@ struct HealthKitPayloadTests {
     @Test("Limits match the backend constants")
     func limitsParity() {
         if let max = Self.contractNumber("MAX_SAMPLES_PER_PAYLOAD") { #expect(Double(HealthContract.maxSamplesPerPayload) == max) }
+        if let maxW = Self.contractNumber("MAX_WORKOUTS_PER_PAYLOAD") { #expect(Double(HealthContract.maxWorkoutsPerPayload) == maxW) }
+        if let maxD = Self.contractNumber("MAX_DELETED_PER_PAYLOAD") { #expect(Double(HealthContract.maxDeletedPerPayload) == maxD) }
+        if let maxKcal = Self.contractNumber("MAX_WORKOUT_KCAL") { #expect(HealthContract.maxWorkoutKcal == maxKcal) }
         if let bytes = Self.contractNumber("MAX_INGEST_BYTES") { #expect(Double(HealthContract.maxIngestBytes) == bytes) }
         if let replay = Self.contractNumber("REPLAY_WINDOW_MS") { #expect(HealthContract.replayWindow * 1000 == replay) }
     }
@@ -80,35 +83,102 @@ struct HealthKitPayloadTests {
         #expect(ISOInstant.date(first["start_time"]!.stringValue!) == start)
     }
 
-    @Test("v2 adds workouts and sorted, unique deletions")
+    @Test("v2 adds workouts and typed sorted, unique deletions")
     func v2Payload() throws {
         let start = Date(timeIntervalSince1970: 1_765_526_400)
         let good = HealthIngestWorkout(vendorWorkoutId: "w", modality: .hiit, start: start, end: start.addingTimeInterval(1200),
                                        activeKcal: 250, distanceM: nil)
-        let bad = HealthIngestWorkout(vendorWorkoutId: "x", modality: .hiit, start: start, end: start, activeKcal: -5, distanceM: nil)
-        let payload = HealthIngestV2Payload(sentAt: start, timeZone: .gmt, samples: [], workouts: [good, bad], deleted: ["b", "a", "b"])
+        let badDuration = HealthIngestWorkout(vendorWorkoutId: "x", modality: .hiit, start: start, end: start, activeKcal: -5, distanceM: nil)
+        let badEmptyId = HealthIngestWorkout(vendorWorkoutId: "", modality: .strength, start: start, end: start.addingTimeInterval(600), activeKcal: 100, distanceM: nil)
+        let del1 = DeletedHealthRecord(kind: .workout, vendorId: "w-del-1")
+        let del2 = DeletedHealthRecord(kind: .sample, vendorId: "s-del-1")
+        let delDup = DeletedHealthRecord(kind: .sample, vendorId: "s-del-1")
+        let delEmpty = DeletedHealthRecord(kind: .sample, vendorId: "")
+        let payload = HealthIngestV2Payload(sentAt: start, timeZone: .gmt, samples: [],
+                                            workouts: [good, badDuration, badEmptyId],
+                                            deleted: [del1, del2, delDup, delEmpty])
         #expect(payload.workouts == [good])
-        #expect(payload.deleted == ["a", "b"])
+        #expect(payload.deleted == [del2, del1])
         let json = try JSONValue.parse(payload.encoded())
         #expect(json["version"]?.intValue == 2)
         #expect(json["source_kind"]?.stringValue == "apple_healthkit")
         #expect(json["workouts"]?.arrayValue?.first?["modality"]?.stringValue == "hiit")
+        let deletedJSON = try #require(json["deleted"]?.arrayValue)
+        #expect(deletedJSON.count == 2)
+        #expect(deletedJSON[0]["kind"]?.stringValue == "sample")
+        #expect(deletedJSON[0]["vendor_id"]?.stringValue == "s-del-1")
+        #expect(deletedJSON[1]["kind"]?.stringValue == "workout")
+        #expect(deletedJSON[1]["vendor_id"]?.stringValue == "w-del-1")
     }
 
-    @Test("A non-finite value is dropped before it reaches the server")
+    @Test("Invalid samples are rejected and empty vendorSampleId becomes nil")
     func invalidSample() {
         let now = Date()
-        let sample = HealthIngestSample(type: .stepCount, value: .infinity, start: now, end: now, vendorSampleId: nil)
-        #expect(HealthIngestV2Payload(sentAt: now, timeZone: .gmt, samples: [sample]).samples.isEmpty)
+        let nonFinite = HealthIngestSample(type: .stepCount, value: .infinity, start: now, end: now, vendorSampleId: nil)
+        let reversedTime = HealthIngestSample(type: .activeEnergy, value: 50, start: now, end: now.addingTimeInterval(-60), vendorSampleId: "rev")
+        let emptyVendor = HealthIngestSample(type: .bodyMass, value: 72.5, start: now, end: now, vendorSampleId: "")
+        #expect(emptyVendor.vendorSampleId == nil)
+        #expect(emptyVendor.isValid)
+        #expect(!reversedTime.isValid)
+        let payload = HealthIngestV2Payload(sentAt: now, timeZone: .gmt, samples: [nonFinite, reversedTime, emptyVendor])
+        #expect(payload.samples == [emptyVendor])
     }
 
-    @Test("Batches never pass MAX_SAMPLES_PER_PAYLOAD")
-    func batches() {
+    @Test("HealthIngestResult decodes optional v2 workouts and deleted keys")
+    func v2ResultDecoding() throws {
+        let raw = """
+        {"event_id":"ev-1","status":"applied","accepted":10,"updated":2,"skipped":1,
+         "rejected":[{"index":3,"reason":"bad_unit"}],
+         "workouts":{"written":4,"skipped":1},"deleted":3}
+        """
+        let decoded = try JSONDecoder().decode(HealthIngestResult.self, from: Data(raw.utf8))
+        #expect(decoded.eventId == "ev-1")
+        #expect(decoded.workouts == HealthIngestResult.WorkoutsSummary(written: 4, skipped: 1))
+        #expect(decoded.deleted == 3)
+        #expect(decoded.hasRejections)
+        #expect(decoded.rejected.first?.index == 3)
+    }
+
+    @Test("Batches enforce sample cap, 500-workout cap, deleted cap, and byte budget")
+    func batches() throws {
         let now = Date()
         let samples = (0..<12).map { HealthIngestSample(type: .stepCount, value: Double($0), start: now, end: now, vendorSampleId: "\($0)") }
-        let batches = HealthIngestV2Payload(sentAt: now, timeZone: .gmt, samples: samples, deleted: ["d1", "d2"]).batches(limit: 5)
-        #expect(batches.map(\.recordCount) == [5, 5, 4])
-        #expect(batches.flatMap(\.deleted) == ["d1", "d2"])
+        let workouts = (0..<650).map {
+            HealthIngestWorkout(vendorWorkoutId: "w-\($0)", modality: .endurance, start: now, end: now.addingTimeInterval(1800), activeKcal: 200, distanceM: 3000)
+        }
+        let deleted = [DeletedHealthRecord(kind: .sample, vendorId: "d1"), DeletedHealthRecord(kind: .workout, vendorId: "d2")]
+        let payload = HealthIngestV2Payload(sentAt: now, timeZone: .gmt, samples: samples, workouts: workouts, deleted: deleted)
+        let batches = payload.batches(maxSamples: 5, maxWorkouts: 500, maxDeleted: 5, maxBytes: HealthContract.safeIngestBatchBytes)
+        #expect(batches.allSatisfy { $0.samples.count <= 5 })
+        #expect(batches.allSatisfy { $0.workouts.count <= 500 })
+        #expect(batches.flatMap(\.samples).count == 12)
+        #expect(batches.flatMap(\.workouts).count == 650)
+        #expect(batches.flatMap(\.deleted) == deleted.sorted())
+
+        // Byte budget split: force small maxBytes so a single count-legal chunk splits cleanly.
+        let smallByteBatches = HealthIngestV2Payload(sentAt: now, timeZone: .gmt, samples: samples).batches(maxBytes: 600)
+        #expect(smallByteBatches.count > 1)
+        for b in smallByteBatches {
+            #expect(try b.encoded().count <= 600)
+        }
+        #expect(smallByteBatches.flatMap(\.samples).count == 12)
+    }
+
+    @Test("Individual sleep stage samples preserve HealthKit UUID as vendor_sample_id")
+    func sleepStageUUIDs() {
+        let segments = [
+            SleepSegment(id: "UUID-CORE-1", start: wake.addingTimeInterval(-8 * 3600), end: wake.addingTimeInterval(-5 * 3600), stage: .core),
+            SleepSegment(id: "UUID-AWAKE-1", start: wake.addingTimeInterval(-5 * 3600), end: wake.addingTimeInterval(-4.5 * 3600), stage: .awake),
+            SleepSegment(id: "UUID-DEEP-1", start: wake.addingTimeInterval(-4.5 * 3600), end: wake.addingTimeInterval(-2 * 3600), stage: .deep),
+            SleepSegment(id: "UUID-INBED-1", start: wake.addingTimeInterval(-8.5 * 3600), end: wake, stage: .inBed),
+        ]
+        let stageSamples = SleepIntervalMerger.stageSamples(segments, deviceLabel: "Apple Watch")
+        #expect(stageSamples.count == 3)
+        #expect(stageSamples.map(\.vendorSampleId) == ["UUID-CORE-1", "UUID-DEEP-1", "UUID-INBED-1"])
+        #expect(stageSamples.map(\.type) == [.sleepAsleep, .sleepAsleep, .sleepInBed])
+        #expect(stageSamples[0].value == 180)
+        #expect(stageSamples[1].value == 150)
+        #expect(stageSamples.allSatisfy { $0.deviceLabel == "Apple Watch" })
     }
 
     // MARK: Sleep interval merging

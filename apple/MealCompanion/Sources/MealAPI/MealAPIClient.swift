@@ -4,44 +4,24 @@ import MealCore
 public struct MealServerConfig: Sendable, Hashable, Codable {
     /// e.g. https://<your-deployment>; no default ships, so no account points at anyone's server.
     public var baseURL: URL
-    /// The signed-in account id (`x-smc-account`), also the Keychain account key.
+    /// The signed-in account id (`x-smc-account`).
     public var accountId: String
 
     public init(baseURL: URL, accountId: String) {
         self.baseURL = baseURL
         self.accountId = accountId
     }
-}
 
-/// `POST /api/health/ingest` answer (`lib/server/health-ingest.ts`).
-public struct HealthIngestResult: Sendable, Hashable, Codable {
-    public struct Rejected: Sendable, Hashable, Codable {
-        public var index: Int
-        public var reason: String?
-    }
+    /// Normalized server origin (`scheme://host[:port]`, lowercased, no trailing slash).
+    public var origin: String { ServerOrigin.normalize(baseURL) }
 
-    public var eventId: String?
-    public var status: String
-    public var accepted: Int
-    public var updated: Int
-    public var skipped: Int
-    public var rejected: [Rejected]
-
-    private enum CodingKeys: String, CodingKey {
-        case status, accepted, updated, skipped, rejected
-        case eventId = "event_id"
+    /// Origin-namespaced Keychain account key so switching servers never leaks credentials.
+    public var credentialKey: String {
+        ServerOrigin.credentialAccount(baseURL: baseURL, accountId: accountId)
     }
 }
 
-/// How the health payload is posted.
-public enum HealthIngestMode: String, Sendable, Codable, CaseIterable {
-    /// Today's server: the v1 body, sent with an `apple_health_shortcut` source token.
-    case v1Compatible = "v1"
-    /// The native v2 body (Lane 4, unverified).
-    case v2
-}
-
-/// The native app's one door to the server. Every call reads its own credential kind.
+/// The native app's one door to the server. Every call reads its own origin-scoped credential kind.
 public actor MealAPIClient {
     public let config: MealServerConfig
     private let transport: any HTTPTransport
@@ -53,9 +33,9 @@ public actor MealAPIClient {
         self.config = config
         self.transport = transport
         self.secrets = secrets
-        let account = config.accountId
+        let credentialKey = config.credentialKey
         self.mcp = MCPHTTPClient(baseURL: config.baseURL, transport: transport) {
-            try secrets.read(.mcp, account: account)
+            try secrets.read(.mcp, account: credentialKey)
         }
     }
 
@@ -63,57 +43,95 @@ public actor MealAPIClient {
 
     /// `GET /api/targets?date=` with the session; nil session falls back to the MCP `get_targets` tool.
     public func targets(on day: CalendarDay) async throws -> TargetsStatus {
-        if secrets.has(.session, account: config.accountId) {
+        if secrets.has(.session, account: config.credentialKey) {
             return try await get(.targets, query: ["date": day.description], as: TargetsStatus.self)
         }
         let value = try await mcp.callTool(MealMCPTool.getTargets.rawValue)
         return try value.decode(TargetsStatus.self)
     }
 
-    /// The day's plan from the server (Lane 3 `get_today`, unverified). Never composed on device.
-    public func today(on day: CalendarDay) async throws -> DayPlan {
-        let value = try await mcp.callTool(MealMCPTool.getToday.rawValue, arguments: ["date": .string(day.description)])
-        do { return try value.decode(DayPlan.self) } catch { throw MealAPIError.decoding("get_today: \(error)") }
+    /// Today's targets, logged meals, totals, and water from MCP `get_today` (`lib/mcp/meals-tools.ts`).
+    /// Sends `{}` because `get_today` validates with `z.strictObject({})`.
+    public func today(on day: CalendarDay? = nil) async throws -> DayPlan {
+        _ = day
+        let value = try await mcp.callTool(MealMCPTool.getToday.rawValue, arguments: [:])
+        do {
+            let dto = try value.decode(ServerTodayDTO.self)
+            return dto.toDayPlan()
+        } catch {
+            throw MealAPIError.decoding("get_today: \(error)")
+        }
     }
 
-    public func logWater(ml: Double, on day: CalendarDay) async throws {
-        _ = try await mcp.callTool(MealMCPTool.logWater.rawValue,
-                                   arguments: ["ml": .number(ml), "date": .string(day.description)])
+    /// Sets total water cups (`0...30`) for `day` via MCP `log_water`, carrying a stable `requestId`.
+    public func logWater(cups: Int, on day: CalendarDay,
+                         requestId: String = UUID().uuidString.lowercased()) async throws {
+        let clamped = WaterUnits.clampedCups(cups)
+        _ = try await mcp.callTool(MealMCPTool.logWater.rawValue, arguments: [
+            "date": .string(day.description),
+            "cups": .number(Double(clamped)),
+            "requestId": .string(requestId),
+        ])
     }
 
     // MARK: Health
 
-    public func ingest(_ payload: HealthIngestV2Payload, mode: HealthIngestMode) async throws -> [HealthIngestResult] {
+    /// Posts a single already-bounded batch, enforcing the 2 MiB wire cap.
+    public func ingestBatch(_ batch: HealthIngestV2Payload, mode: HealthIngestMode) async throws -> HealthIngestResult? {
+        let body: Data
+        switch mode {
+        case .v1Compatible:
+            let v1 = batch.v1Envelope()
+            if v1.samples.isEmpty { return nil }
+            body = try Self.encoder.encode(v1)
+        case .v2:
+            if batch.isEmpty { return nil }
+            body = try batch.encoded()
+        }
+        guard body.count <= HealthContract.maxIngestBytes else {
+            throw MealAPIError.decoding("ingest body over 2 MiB")
+        }
+        return try await send(.healthIngest, method: "POST", body: body, as: HealthIngestResult.self)
+    }
+
+    public func ingest(_ payload: HealthIngestV2Payload, mode: HealthIngestMode = .v2) async throws -> [HealthIngestResult] {
         var results: [HealthIngestResult] = []
         for batch in payload.batches() {
-            let body: Data
-            switch mode {
-            case .v1Compatible:
-                let v1 = batch.v1Envelope()
-                if v1.samples.isEmpty { continue }
-                body = try Self.encoder.encode(v1)
-            case .v2:
-                body = try batch.encoded()
+            if let result = try await ingestBatch(batch, mode: mode) {
+                results.append(result)
             }
-            guard body.count <= HealthContract.maxIngestBytes else {
-                throw MealAPIError.decoding("ingest body over 2 MiB")
-            }
-            results.append(try await send(.healthIngest, method: "POST", body: body, as: HealthIngestResult.self))
         }
         return results
     }
 
-    public func dynamicNutrition(on day: CalendarDay) async throws -> LiquidDynamicState {
-        try await get(.dynamicNutrition, query: ["date": day.description], as: LiquidDynamicState.self)
+    public func dynamicNutrition(on day: CalendarDay, today: CalendarDay? = nil,
+                                 timeZone: TimeZone = .current) async throws -> LiquidDynamicState {
+        let todayDay = today ?? CalendarDay(Date(), in: timeZone)
+        let dto = try await get(.dynamicNutrition, query: [
+            "date": day.description,
+            "today": todayDay.description,
+            "tz": timeZone.identifier,
+        ], as: ServerLiquidDynamicDTO.self)
+        do {
+            return try dto.toState()
+        } catch {
+            throw MealAPIError.decoding("dynamicNutrition: \(error)")
+        }
     }
 
-    public func logWorkout(_ workout: WorkoutRecord) async throws {
-        let body = HealthIngestWorkout(vendorWorkoutId: workout.id, modality: workout.modality, start: workout.start,
-                                       end: workout.end, activeKcal: workout.activeKcal, distanceM: workout.distanceM)
-        _ = try await send(.workouts, method: "POST", body: try Self.encoder.encode(body), as: JSONValue.self)
+    /// `POST /api/health/workouts` matching `workoutCreateSchema` (`lib/health/workouts.ts`).
+    public func logWorkout(_ workout: ManualWorkoutCreateDTO) async throws {
+        guard workout.isValid else {
+            throw MealAPIError.decoding("invalid manual workout payload")
+        }
+        _ = try await send(.workouts, method: "POST", body: try Self.encoder.encode(workout), as: JSONValue.self)
     }
 
-    public func logSleep(_ sleep: SleepSummary) async throws {
+    /// `POST /api/health/sleep` matching `sleepCreateSchema` (`lib/health/workouts.ts`).
+    public func logSleep(_ sleep: ManualSleepCreateDTO) async throws {
+        guard sleep.isValid else {
+            throw MealAPIError.decoding("invalid manual sleep payload")
+        }
         _ = try await send(.sleep, method: "POST", body: try Self.encoder.encode(sleep), as: JSONValue.self)
     }
 
@@ -125,20 +143,11 @@ public actor MealAPIClient {
                              as: Reply.self).periods
     }
 
-    /// One period with its lines. `partial=1` so an incomplete read still shows what loaded.
+    /// One period with its lines, purchase windows, and `readComplete` flag (`lib/shopping/repository.ts`).
     public func shoppingList(id: String) async throws -> ShoppingList {
-        struct Reply: Decodable {
-            var id: String
-            var title: String?
-            var startDate: CalendarDay
-            var endDate: CalendarDay
-            var timezone: String
-            var revision: Int
-            var lines: [ShoppingItem]
-        }
-        let r = try await get(.shoppingPeriod, ids: ["id": id], query: ["partial": "1"], as: Reply.self)
-        return ShoppingList(id: r.id, title: r.title, startDate: r.startDate, endDate: r.endDate,
-                            timezone: r.timezone, revision: r.revision, items: r.lines)
+        let dto = try await get(.shoppingPeriod, ids: ["id": id], query: ["partial": "1"],
+                                as: ShoppingPeriodDetailDTO.self)
+        return dto.toShoppingList()
     }
 
     public func addShoppingLine(periodId: String, name: String, grams: Double?, note: String?,
@@ -225,9 +234,15 @@ public actor MealAPIClient {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        let kind = endpoint.credential
-        guard let secret = try secrets.read(kind, account: config.accountId), !secret.isEmpty else {
-            throw MealAPIError.notSignedIn(kind)
+        var resolved: (SecretKind, String)?
+        for kind in endpoint.acceptedCredentials {
+            if let secret = try secrets.read(kind, account: config.credentialKey), !secret.isEmpty {
+                resolved = (kind, secret)
+                break
+            }
+        }
+        guard let (kind, secret) = resolved else {
+            throw MealAPIError.notSignedIn(endpoint.credential)
         }
         switch kind {
         case .session:

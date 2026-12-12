@@ -1,10 +1,6 @@
 import Foundation
 
 /// Every server route the native client calls, in one place.
-///
-/// `verified` means the route exists on `main` today (2026-12-12) and the request shape was read
-/// from its source. Unverified routes are the Lane 3/4 contracts (Astra plan) that are not merged
-/// yet: the client calls them, and a 404 becomes `MealAPIError.notDeployed`, never a crash.
 public enum MealEndpoint: Sendable, Hashable, CaseIterable {
     case targets              // GET  /api/targets?date=          (cookie session)
     case healthIngest         // POST /api/health/ingest          (Bearer health source token)
@@ -13,10 +9,10 @@ public enum MealEndpoint: Sendable, Hashable, CaseIterable {
     case shoppingLines        // POST /api/shopping/periods/{id}/lines
     case shoppingLine         // PATCH/DELETE /api/shopping/periods/{id}/lines/{lineId}
     case mcp                  // POST /api/mcp                     (Bearer MCP token)
-    case dynamicNutrition     // GET  /api/nutrition/dynamic?date= (unverified)
-    case workouts             // POST /api/health/workouts         (unverified)
-    case sleep                // POST /api/health/sleep            (unverified)
-    case agUI                 // POST /api/ag-ui                   (unverified, AG-UI 1.0 SSE)
+    case dynamicNutrition     // GET  /api/nutrition/dynamic?date= (cookie session)
+    case workouts             // POST /api/health/workouts         (cookie session)
+    case sleep                // POST /api/health/sleep            (cookie session)
+    case agUI                 // POST /api/ag-ui                   (cookie session OR Bearer MCP token)
 
     public var path: String {
         switch self {
@@ -36,12 +32,13 @@ public enum MealEndpoint: Sendable, Hashable, CaseIterable {
 
     public var verified: Bool {
         switch self {
-        case .targets, .healthIngest, .shoppingPeriods, .shoppingPeriod, .shoppingLines, .shoppingLine, .mcp: true
-        case .dynamicNutrition, .workouts, .sleep, .agUI: false
+        case .targets, .healthIngest, .shoppingPeriods, .shoppingPeriod, .shoppingLines, .shoppingLine, .mcp,
+             .dynamicNutrition, .workouts, .sleep, .agUI:
+            true
         }
     }
 
-    /// Which credential the route takes.
+    /// Primary credential the route takes.
     public var credential: SecretKind {
         switch self {
         case .healthIngest: .healthIngest
@@ -49,21 +46,35 @@ public enum MealEndpoint: Sendable, Hashable, CaseIterable {
         default: .session
         }
     }
+
+    /// All credentials accepted by the route in preference order.
+    /// `POST /api/ag-ui` accepts either a signed-in `.session` cookie or a Bearer `.mcp` token.
+    public var acceptedCredentials: [SecretKind] {
+        switch self {
+        case .agUI: [.session, .mcp]
+        default: [credential]
+        }
+    }
 }
 
-/// MCP tools the client calls. `get_targets` exists on main; the rest are Lane 3's plan.
+/// MCP tools the client calls.
 public enum MealMCPTool: String, Sendable, CaseIterable {
     case getTargets = "get_targets"
     case getBodyData = "get_body_data"
     case getExpenditureStatus = "get_expenditure_status"
-    case getToday = "get_today"                    // unverified
-    case logWater = "log_water"                    // unverified
-    case getDynamicNutrition = "get_dynamic_nutrition" // unverified
+    case getToday = "get_today"
+    case logWater = "log_water"
+    case getDynamicNutrition = "get_dynamic_nutrition"
+    case getWorkouts = "get_workouts"
+    case getSleep = "get_sleep"
+    case logWorkout = "log_workout"
+    case logSleep = "log_sleep"
 
     public var verified: Bool {
         switch self {
-        case .getTargets, .getBodyData, .getExpenditureStatus: true
-        case .getToday, .logWater, .getDynamicNutrition: false
+        case .getTargets, .getBodyData, .getExpenditureStatus, .getToday, .logWater, .getDynamicNutrition,
+             .getWorkouts, .getSleep, .logWorkout, .logSleep:
+            true
         }
     }
 }

@@ -1,6 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolContext } from "@/lib/mcp/expenditure-tools";
 
+const SHARED_READ_ONLY_TABLES = new Set([
+  "catalog_versions", "catalog_foods", "catalog_food_revisions", "catalog_ingredients",
+  "catalog_portions", "catalog_food_nutrients", "evidence_clock",
+  "recipe_catalog", "recipe_catalog_items", "recipe_catalog_revisions", "recipe_catalog_steps",
+]);
+
 /**
  * A PAT has no session. In particular, coach history and sequence reads normally rely on RLS.
  * Give the session slot only SELECTs with a mandatory owner predicate. A new ownerless relation
@@ -18,8 +24,11 @@ export function tokenCoachReads(ctx: ToolContext): SupabaseClient {
             }
             return query;
           }
-          if (["catalog_versions", "catalog_food_revisions", "catalog_ingredients",
-            "catalog_portions", "catalog_food_nutrients"].includes(table)) return query;
+          if (table === "food_allergen_evidence") {
+            // Catalog allergen evidence rows have user_id IS NULL; keep both catalog and owner rows.
+            return query.or(`user_id.is.null,user_id.eq.${ctx.userId}`);
+          }
+          if (SHARED_READ_ONLY_TABLES.has(table)) return query;
           return query.eq("user_id", ctx.userId);
         },
       };

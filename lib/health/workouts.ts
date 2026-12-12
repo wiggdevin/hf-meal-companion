@@ -7,7 +7,9 @@
  * is the owner's own and every field is editable. Removal is a soft delete on both.
  */
 import { z } from "zod";
-import { MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
+import {
+  ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality,
+} from "@/lib/health/contract";
 
 export const WORKOUT_PRESET_MINUTES = [20, 30, 45, 60] as const;
 export const SLEEP_QUALITIES = [1, 2, 3, 4, 5] as const;
@@ -52,7 +54,7 @@ export type SleepNight = {
 };
 
 const iso = z.iso.datetime({ offset: true });
-const zone = z.string().min(1).max(64);
+const zone = ianaTimeZoneSchema;
 const rpe = z.number().int().min(1).max(10).nullable();
 const notes = z.string().trim().max(500).nullable();
 
@@ -130,6 +132,37 @@ export function presetWorkout(modality: WorkoutModality, minutes: number, now: D
   extra: { activeKcal?: number | null; rpe?: number | null } = {}): WorkoutCreate {
   return { modality, start: new Date(now.getTime() - minutes * 60_000).toISOString(),
     end: now.toISOString(), tz, activeKcal: extra.activeKcal ?? null, rpe: extra.rpe ?? null };
+}
+
+function localWallParts(instant: Date, tz: string): {
+  year: number; month: number; day: number; hour: number; minute: number;
+} {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(instant).map((p) => [p.type, p.value]));
+  return {
+    year: Number(parts.year), month: Number(parts.month), day: Number(parts.day),
+    hour: Number(parts.hour) % 24, minute: Number(parts.minute),
+  };
+}
+
+/**
+ * Anchors a "Last night" sleep entry to morning wake time: `now` when logged before 12:00 local,
+ * else 07:00 local on `now`'s calendar date so an evening submission records last night rather
+ * than a daytime nap.
+ */
+export function lastNightWake(now: Date, tz: string): Date {
+  const p = localWallParts(now, tz);
+  if (p.hour < 12) return now;
+  const targetMs = Date.UTC(p.year, p.month - 1, p.day, 7, 0, 0);
+  let guess = targetMs;
+  for (let i = 0; i < 2; i += 1) {
+    const seen = localWallParts(new Date(guess), tz);
+    const seenMs = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute, 0);
+    guess += targetMs - seenMs;
+  }
+  return new Date(guess);
 }
 
 /** A hand-logged night of `hours` that ended at `wake`. */

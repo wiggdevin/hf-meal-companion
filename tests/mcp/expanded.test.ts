@@ -98,9 +98,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 it("uses the effective revision, live meals, canonical energy and water", async () => {
-  const { call } = harness();
-  expect(await call("get_today")).toMatchObject({ status: "ready", water: { cups: 4 },
+  const { call, tables } = harness();
+  expect(await call("get_today")).toMatchObject({ date, status: "ready", water: { cups: 4 },
     target: { revision: { revision: 2 } }, meals: [{ entry: { id: "meal" } }] });
+  const prevDate = "2026-10-09";
+  tables.water_log.push({ local_date: prevDate, rev: 1, cups: 2, user_id: A });
+  tables.log_entries.push({ local_date: prevDate, id: "meal-prev", slot: "meal-1", eaten_at: prevDate, log_items: [], user_id: A });
+  expect(await call("get_today", { date: prevDate })).toMatchObject({
+    date: prevDate, water: { cups: 2 }, meals: [{ entry: { id: "meal-prev" } }],
+  });
   expect(await call("get_target_history")).toMatchObject([{ revision: 2 }]);
   expect(await call("get_pending_proposals")).toMatchObject([{ status: "pending" }]);
   expect(await call("get_nutrition_totals", { from: date, to: date }))
@@ -165,7 +171,7 @@ it("does not expose another owner's rows or act on their period id", async () =>
 });
 
 it.each<[string, Row]>([
-  ["get_today", { userId: B }], ["get_target_history", { limit: 0 }], ["list_foods", { user_id: B }],
+  ["get_today", { userId: B }], ["get_today", { date: "2026-02-29" }], ["get_target_history", { limit: 0 }], ["list_foods", { user_id: B }],
   ["get_pending_proposals", { status: "approved" }], ["log_water", { date, cups: -1, requestId }],
   ["get_nutrition_totals", { from: "2026-02-29", to: date }], ["get_nutrition_totals", { from: date, to: "2026-01-01" }],
   ["get_nutrition_totals", { from: "2026-01-01", to: "2026-02-01" }],
