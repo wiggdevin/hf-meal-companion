@@ -61,6 +61,12 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         }
     }
 
+    public func hasRequestedAuthorization() async -> Bool {
+        guard isAvailable else { return false }
+        let status = try? await store.statusForAuthorizationRequest(toShare: Self.writeTypes, read: Self.readTypes)
+        return status == .unnecessary
+    }
+
     // MARK: Anchored sync
 
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
@@ -254,23 +260,39 @@ public final class LiveHealthKitProvider: HealthDataProvider {
 
     // MARK: Background delivery
 
-    public func startObserving(_ onChange: @escaping @Sendable () -> Void) async throws {
+    public func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws {
         guard isAvailable else { return }
         let types: [HKSampleType] = Self.quantities.map { HKQuantityType($0.identifier) }
             + [HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()]
+        var failure: (any Error)?
         for type in types {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { @Sendable _, completion, error in
-                if error == nil { onChange() }
-                completion()
+                guard error == nil else { completion(); return }
+                // Complete only after the upload: iOS keeps a background-launched app awake until then.
+                let done = ObserverCompletion(completion)
+                Task {
+                    await onChange()
+                    done.call()
+                }
             }
             store.execute(query)
             #if os(iOS)
-            try await run { try await self.store.enableBackgroundDelivery(for: type, frequency: .immediate) }
+            // One refused type must not stop the others from being observed.
+            do { try await run { try await self.store.enableBackgroundDelivery(for: type, frequency: .immediate) } }
+            catch { failure = failure ?? error }
             #endif
         }
+        if let failure { throw failure }
     }
 
     // MARK: Helpers
+
+    /// HealthKit's observer completion handler is not marked Sendable. HealthKit allows it to be
+    /// called once from any thread, which is all the upload Task does with it.
+    private struct ObserverCompletion: @unchecked Sendable {
+        let call: () -> Void
+        init(_ call: @escaping () -> Void) { self.call = call }
+    }
 
     private func run<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() } catch let error as HealthBridgeError { throw error } catch {

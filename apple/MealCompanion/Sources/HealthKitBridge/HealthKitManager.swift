@@ -75,8 +75,11 @@ public protocol HealthDataProvider: Sendable {
     func write(_ entry: NutritionEntry) async throws
     func recentWorkouts(days: Int) async throws -> [WorkoutRecord]
     func lastNightSleep(timeZone: TimeZone, now: Date) async throws -> SleepSummary?
-    /// Calls `onChange` when HealthKit reports new data (background delivery on iPhone).
-    func startObserving(_ onChange: @escaping @Sendable () -> Void) async throws
+    /// True once the person has answered the Health access sheet (observers only work after that).
+    func hasRequestedAuthorization() async -> Bool
+    /// Calls `onChange` when HealthKit reports new data (background delivery on iPhone). HealthKit
+    /// is told the update is handled only after `onChange` returns, so the upload can finish.
+    func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws
 }
 
 /// The Mac (and any device without Health data): every read and write fails gracefully.
@@ -84,13 +87,14 @@ public struct UnavailableHealthProvider: HealthDataProvider {
     public init() {}
     public var isAvailable: Bool { false }
     public func requestAuthorization() async throws { throw HealthBridgeError.unavailable }
+    public func hasRequestedAuthorization() async -> Bool { false }
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         throw HealthBridgeError.unavailable
     }
     public func write(_ entry: NutritionEntry) async throws { throw HealthBridgeError.unavailable }
     public func recentWorkouts(days: Int) async throws -> [WorkoutRecord] { [] }
     public func lastNightSleep(timeZone: TimeZone, now: Date) async throws -> SleepSummary? { nil }
-    public func startObserving(_ onChange: @escaping @Sendable () -> Void) async throws {}
+    public func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws {}
 }
 
 /// Canned data for tests, previews and `--selftest`. Anchors are a counter: data is returned only
@@ -111,6 +115,7 @@ public struct FixtureHealthProvider: HealthDataProvider {
 
     public var isAvailable: Bool { true }
     public func requestAuthorization() async throws {}
+    public func hasRequestedAuthorization() async -> Bool { true }
 
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         let fresh = { (key: HealthAnchorKey) in anchors[key.rawValue] == nil }
@@ -149,7 +154,7 @@ public struct FixtureHealthProvider: HealthDataProvider {
                             restingHeartRate: nil, hrvSdnn: nil, readiness: nil)
     }
 
-    public func startObserving(_ onChange: @escaping @Sendable () -> Void) async throws {}
+    public func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws {}
 }
 
 public struct HealthSyncReport: Sendable, Hashable {

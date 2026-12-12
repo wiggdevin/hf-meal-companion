@@ -34,6 +34,8 @@ public final class CompanionModel {
     public let health: any HealthDataProvider
     private let transport: any HTTPTransport
     private var coachThreadId = UUID().uuidString.lowercased()
+    private var healthSyncInFlight: Task<HealthSyncReport?, Never>?
+    private var observingHealth = false
 
     public init(root: URL = StoreLocation.root(), secrets: any SecretStore, health: any HealthDataProvider,
                 transport: any HTTPTransport = URLSessionTransport(), timeZone: TimeZone = .current) {
@@ -184,8 +186,35 @@ public final class CompanionModel {
         if let payload = try? JSONValue.from(record, encoder: ISOInstant.encoder()) { await enqueue(.workout, payload) }
     }
 
+    /// Runs one Health sync at a time: two overlapping runs would read the same anchors and send
+    /// the same readings twice.
     @discardableResult
     public func syncHealth() async -> HealthSyncReport? {
+        while let running = healthSyncInFlight { _ = await running.value }
+        let task = Task { () -> HealthSyncReport? in
+            let report = await self.runHealthSync()
+            self.healthSyncInFlight = nil
+            return report
+        }
+        healthSyncInFlight = task
+        return await task.value
+    }
+
+    /// Registers the HealthKit observers once access has been asked for. Call at every launch
+    /// (HealthKit's background launches included) and after the access sheet.
+    public func startHealthObserving() async {
+        guard !observingHealth, health.isAvailable else { return }
+        observingHealth = true
+        guard await health.hasRequestedAuthorization() else { observingHealth = false; return }
+        let model = self
+        do {
+            try await health.startObserving { _ = await model.syncHealth() }
+        } catch {
+            healthStatus = String(describing: error)
+        }
+    }
+
+    private func runHealthSync() async -> HealthSyncReport? {
         guard health.isAvailable else {
             healthStatus = HealthBridgeError.unavailable.description
             return nil
@@ -213,6 +242,7 @@ public final class CompanionModel {
         do {
             try await health.requestAuthorization()
             healthStatus = "Apple Health access requested."
+            await startHealthObserving()
         } catch {
             healthStatus = String(describing: error)
         }

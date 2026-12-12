@@ -28,7 +28,7 @@ struct MealCompanionIOSApp: App {
     }
 }
 
-/// Observer queries must be registered at launch, including a background launch HealthKit
+/// Observer queries must be registered at every launch, including a background launch HealthKit
 /// starts for background delivery, so they live in the app delegate, not in a view.
 @MainActor
 final class HealthLaunchDelegate: NSObject, UIApplicationDelegate {
@@ -37,11 +37,8 @@ final class HealthLaunchDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let model = self.model
-        Task {
-            try? await model.health.startObserving { @Sendable in
-                Task { @MainActor in await model.syncHealth() }
-            }
-        }
+        // Before the first access sheet this does nothing; the sheet registers the observers.
+        Task { await model.startHealthObserving() }
         return true
     }
 }

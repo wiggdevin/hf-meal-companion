@@ -95,6 +95,8 @@ claude mcp add meal-companion -- ~/.local/bin/meal-companion mcp
 
 For tests, use `APP_STORE=<throwaway folder>`. It moves the store and the socket there and uses an
 in-memory secret store. `APP_STORE=/tmp/mc-test meal-companion --selftest` runs the built-in checks.
+Keep the path short: a Unix socket path must be under 104 bytes. With a longer path the app does
+not listen (it logs why) and every command reports "app not running".
 
 ## Server endpoints
 
