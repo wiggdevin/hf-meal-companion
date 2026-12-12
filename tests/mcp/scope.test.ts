@@ -29,6 +29,8 @@ const READ_TOOLS = [
 const SPECIAL = {
   set_constraints: "constraints:write", log_water: "log:write", list_shopping_lists: "shopping:read",
   get_shopping_list: "shopping:read", add_shopping_item: "shopping:write", set_shopping_checked: "shopping:write",
+  get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
+  log_workout: "health:write", log_sleep: "health:write",
 };
 
 function rpc(method: string, name?: string): string {
@@ -71,7 +73,7 @@ describe("the MCP scope gate", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("registers all 16 user-scoped tools and no others", async () => {
+  it("registers all 21 user-scoped tools and no others", async () => {
     const names = await listedTools();
     expect(names.sort()).toEqual([...READ_TOOLS, ...Object.keys(SPECIAL)].sort());
     expect(names).not.toEqual(expect.arrayContaining(RETIRED_TOOLS));

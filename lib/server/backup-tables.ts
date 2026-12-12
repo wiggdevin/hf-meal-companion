@@ -33,7 +33,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("favorites_foods", "user_id", "food_ref_id"), table("favorites_recipes", "user_id", "recipe_id"),
   table("favorites_meals"), table("target_profiles"), table("expenditure_estimates"),
   table("target_proposals"), table("constraint_profiles", "user_id"), table("coach_threads"),
-  table("ai_calls"), table("api_tokens"), table("health_sources"), table("ingest_events"),
+  table("ai_calls"), table("api_tokens"), table("agent_connectors"), table("health_sources"), table("ingest_events"),
   table("health_samples"), table("change_seq", "user_id"), table("change_log", "user_id", "seq"),
   // W048: one row per applied sync op id, so a replay after a restore stays a duplicate. The
   // change_log insert trigger writes them too: a table-by-table replay must insert these with

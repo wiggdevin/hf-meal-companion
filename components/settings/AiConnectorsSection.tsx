@@ -19,8 +19,8 @@ const scopeNames: Record<TokenScope, string> = {
   read: "Read meals, targets, health data and coach chats. Ask the coach.",
   "log:write": "Set water totals", "constraints:write": "Change food and health rules",
   "shopping:read": "Read shopping lists", "shopping:write": "Add and check items",
-  "foods:write": "Edit foods (reserved)", "health:read": "Health access (reserved)",
-  "health:write": "Edit health data (reserved)",
+  "foods:write": "Edit foods (reserved)", "health:read": "Read workouts, sleep and dynamic nutrition",
+  "health:write": "Log workouts and sleep",
 };
 
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {

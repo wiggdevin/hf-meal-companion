@@ -221,6 +221,7 @@ describe("the settings page's structure is fixed by its state", () => {
 const SECTION_ORDER = [
   "Profile",
   "Health connections",
+  "AI Connectors &amp; MCP",
   "Goals &amp; targets",
   "Water",
   "Cuisines and country",
@@ -241,6 +242,7 @@ const SECTION_ORDER = [
 const GROUP_HEADINGS = [
   "Profile",
   "Health connections",
+  "AI Connectors &amp; MCP",
   "Goals &amp; targets",
   "Water",
   "Cuisines and country",

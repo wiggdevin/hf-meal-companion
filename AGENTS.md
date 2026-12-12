@@ -48,6 +48,13 @@ pnpm timings      # p50/p95/n per path and step from client_timings (service-rol
 # `vercel --prod` is retired and denied in .claude/settings.json — do not run it.
 ```
 
+## Model routing (project rule, owner 2026-12-12)
+This repo is exempt from the machine's standard subagent routing (`ZS_SUBAGENT_ROUTER=0` in
+`.claude/settings.json`, overriding "Model lanes" and "Subagent routing" in `~/AGENTS.md`):
+- **Default subagents, dynamic workflows, feature slices & audits:** **Gemini 4 Neon** (`gemini-4-neon`, high) whenever available; include `[pin]` in delegation titles so the global router holds the pinned model.
+- **Planning, troubleshooting & cross-family review:** **GPT-6.3 Astra** (`gpt-6.3-astra`, effort `high`/`xhigh`).
+- **Cross-family review of Astra-built code (or when explicitly requested):** **Claude Opus 5.5** (`claude-opus-5-5`).
+
 ## Checkouts and the dev server
 - The repo's own folder (`meal-companion/`) is the primary checkout and stays on `main`, fast-forwarded.
   Never leave it on a feature branch or with uncommitted work: park unfinished work on a pushed

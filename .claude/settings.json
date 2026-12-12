@@ -1,4 +1,7 @@
 {
+  "env": {
+    "ZS_SUBAGENT_ROUTER": "0"
+  },
   "permissions": {
     "allow": [
       "Bash(pnpm lint)",

@@ -13,6 +13,7 @@ import DeleteAccountCard from "@/components/settings/DeleteAccountCard";
 import FeedbackCard from "@/components/settings/FeedbackCard";
 import SignOutCard from "@/components/settings/SignOutCard";
 import HealthConnectionsSection from "@/components/settings/HealthConnectionsSection";
+import AiConnectorsSection from "@/components/settings/AiConnectorsSection";
 import MacroList from "@/components/settings/MacroList";
 import ProteinLockCard from "@/components/settings/ProteinLockCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
@@ -74,6 +75,8 @@ export default function SettingsPage() {
         <HealthSourcesSheet sources={daily.response.sources}
           onClose={() => setBodySheetOpen(false)} onChanged={loadSources} />
       )}
+
+      <AiConnectorsSection />
 
       <TargetsSection settings={settings} onProfileChange={writeProfile}>
         {/* Loading, a failed first read and a profile with no targets are three different things:
