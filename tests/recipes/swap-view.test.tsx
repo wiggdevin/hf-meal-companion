@@ -376,7 +376,7 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     const told = vi.fn();
     render(<RecipeDetails recipe={recipe()} onSwapsActive={told} />);
     await useLentils();
-    expect(told).toHaveBeenLastCalledWith(true, expect.objectContaining({ kcal: 319 }));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith(true, expect.objectContaining({ kcal: 319 })));
     const [, swappedServing] = told.mock.lastCall!;
     expect(swappedServing.protein).toBeCloseTo(12 + (0.25 * 200 - 18) / 2);
     fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));

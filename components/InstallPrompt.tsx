@@ -61,6 +61,7 @@ function writeDismissed(): void {
 function isStandalone(): boolean {
   const nav = window.navigator as Navigator & { standalone?: boolean };
   if (nav.standalone === true) return true;
+  if ((window as Window & { jadasNative?: { isNativeIOS?: boolean } }).jadasNative?.isNativeIOS) return true;
   // `matchMedia` is a real browser API, but it does not exist in every test environment that
   // renders this component as a side mount (e.g. tests/cards/today.test.tsx, which renders the
   // whole Today page and never stubs it) — a missing or throwing implementation here must read as

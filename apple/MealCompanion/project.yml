@@ -87,6 +87,7 @@ targets:
       - target: MealCompanionWatch
       - sdk: HealthKit.framework
       - sdk: AuthenticationServices.framework
+      - sdk: WebKit.framework
     info:
       path: Apps/iOS/Info.plist
       properties:

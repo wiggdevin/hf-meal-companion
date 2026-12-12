@@ -1,0 +1,91 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button, CardFrame } from "@/components/ui";
+
+type NativeHealthDetail = {
+  available?: boolean;
+  authorized?: boolean;
+  syncing?: boolean;
+  status?: string | null;
+  lastSync?: string | null;
+};
+
+type JadasNativeBridge = {
+  isNativeIOS?: boolean;
+  authorizeHealth?: () => void;
+  syncHealth?: () => void;
+  getHealthStatus?: () => void;
+  openNativeTools?: () => void;
+};
+
+declare global {
+  interface Window {
+    jadasNative?: JadasNativeBridge;
+  }
+}
+
+const subscribeNoop = () => () => {};
+const getClientNativeIOS = () => typeof window !== "undefined" && Boolean(window.jadasNative?.isNativeIOS);
+const getServerNativeIOS = () => false;
+
+export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => void }) {
+  const nativeReady = useSyncExternalStore(subscribeNoop, getClientNativeIOS, getServerNativeIOS);
+  const [detail, setDetail] = useState<NativeHealthDetail>({});
+
+  useEffect(() => {
+    if (!nativeReady) return;
+
+    const handleStatus = (event: Event) => {
+      const custom = event as CustomEvent<NativeHealthDetail>;
+      const next = custom.detail ?? {};
+      setDetail(next);
+      if (next.syncing === false && next.lastSync) {
+        onSynced?.();
+      }
+    };
+
+    window.addEventListener("jadas:health-status", handleStatus);
+    window.jadasNative?.getHealthStatus?.();
+    return () => {
+      window.removeEventListener("jadas:health-status", handleStatus);
+    };
+  }, [nativeReady, onSynced]);
+
+  if (!nativeReady) return null;
+
+  const statusLine = detail.syncing
+    ? "Syncing workouts, sleep and movement from Apple Health…"
+    : detail.status || "Connect Apple Health to sync workouts, sleep, steps and weight automatically.";
+
+  return (
+    <CardFrame as="section" size="sm" title="Apple Health" meta={detail.authorized ? "Connected" : "iPhone"}>
+      <p className="m-0 text-body-sm text-secondary">{statusLine}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={Boolean(detail.syncing)}
+          onClick={() => window.jadasNative?.authorizeHealth?.()}
+        >
+          {detail.authorized ? "Refresh permissions" : "Connect Apple Health"}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={Boolean(detail.syncing)}
+          onClick={() => window.jadasNative?.syncHealth?.()}
+        >
+          {detail.syncing ? "Syncing…" : "Sync now"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => window.jadasNative?.openNativeTools?.()}
+        >
+          Device tools
+        </Button>
+      </div>
+    </CardFrame>
+  );
+}
