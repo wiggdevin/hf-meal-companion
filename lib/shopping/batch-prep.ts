@@ -4,13 +4,16 @@
  *
  * Perishable = an ingredient whose aisle (`aisleOf`) is produce, protein, dairy and eggs, or bakery.
  * A set's shared perishables are the ones every recipe in it uses. Sets rank by how many they share,
- * then fewer total minutes (an unknown time sorts last), then the server's order. A recipe sits in
- * one shown set at most; up to three sets are shown. Each set lists a prep order, longest total time
- * first. The planner's batch rules (`batchId`, reuse days) are not touched here.
+ * then fewer total minutes (an unknown time sorts last), then the server's order, and the first
+ * three are shown (D12 as written: a recipe may sit in more than one shown set). A triple shares no
+ * more than any pair inside it and takes longer, so with known times it shows only after its pairs.
+ * Each set lists a prep order, longest total time first. One food key (`foodKey`) serves sharing
+ * and Add missing's de-duplication; a line is had when the list or pantry holds any of its keys.
+ * The planner's batch rules (`batchId`, reuse days) are not touched here.
  */
 import { aisleOf, type Aisle } from "@/lib/foods/aisle";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import { rankByHave, type HaveKeys } from "./cook-from-have";
+import type { HaveKeys } from "./cook-from-have";
 import { focusNameKey } from "./focus";
 
 export const BATCH_STORAGE_COPY = "Plans reuse a prepared batch for at most three days. Follow each recipe's storage instructions.";
@@ -28,15 +31,31 @@ function isPerishable(line: RecipeCandidate["ingredients"][number]): boolean {
   return PERISHABLE.has(bundled !== "other" ? bundled : aisleOf({ name: line.name }));
 }
 
+type Line = Pick<RecipeCandidate["ingredients"][number], "name" | "foodDbId" | "foodRefId">;
+
 /**
- * A recipe's perishables, by food → the name as first written. A line's food is its bundled food id
- * when it has one ("carrots, diced" and "carrots" are one food), else its normalised name.
+ * A line's one food key: its bundled food id ("carrots, diced" and "carrots" are one food), else its
+ * food ref, else its normalised name; null for a line with no name.
  */
+export function foodKey(line: Line): string | null {
+  if (line.foodDbId) return `food:${line.foodDbId}`;
+  if (line.foodRefId) return `ref:${line.foodRefId}`;
+  const name = focusNameKey(line.name);
+  return name ? `name:${name}` : null;
+}
+
+/** Every key the list or pantry may hold the line under (`haveKeys`: food id, ref, name). */
+function lineKeys(line: Line): string[] {
+  const name = focusNameKey(line.name);
+  return [line.foodDbId ? `food:${line.foodDbId}` : null, line.foodRefId ? `ref:${line.foodRefId}` : null,
+    name ? `name:${name}` : null].filter((key): key is string => key !== null);
+}
+
+/** A recipe's perishables, by `foodKey` → the name as first written. */
 export function perishables(recipe: Pick<RecipeCandidate, "ingredients">): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of recipe.ingredients) {
-    const name = focusNameKey(line.name);
-    const key = line.foodDbId ? `food:${line.foodDbId}` : name ? `name:${name}` : null;
+    const key = foodKey(line);
     if (!key || out.has(key)) continue;
     if (isPerishable(line)) out.set(key, line.name);
   }
@@ -75,16 +94,10 @@ export function batchSets(recipes: readonly RecipeCandidate[]): BatchSet[] {
   candidates.sort((a, b) => b.shared.length - a.shared.length
     || (a.total ?? Infinity) - (b.total ?? Infinity)
     || compareOrders(order(a.members), order(b.members)));
-  const used = new Set<number>();
-  const sets: BatchSet[] = [];
-  for (const candidate of candidates) {
-    if (sets.length === MAX_BATCH_SETS) break;
-    if (candidate.members.some((row) => used.has(row.order))) continue;
-    for (const row of candidate.members) used.add(row.order);
+  return candidates.slice(0, MAX_BATCH_SETS).map((candidate) => {
     const members = candidate.members.map((row) => row.recipe);
-    sets.push({ recipes: members, shared: candidate.shared, totalMinutes: candidate.total, prepOrder: prepOrder(members) });
-  }
-  return sets;
+    return { recipes: members, shared: candidate.shared, totalMinutes: candidate.total, prepOrder: prepOrder(members) };
+  });
 }
 
 function compareOrders(a: number[], b: number[]): number {
@@ -92,14 +105,20 @@ function compareOrders(a: number[], b: number[]): number {
   return a.length - b.length;
 }
 
-/** The required ingredients the set needs that are neither in the pantry nor on the list. */
+/**
+ * The required ingredients the set needs that are neither in the pantry nor on the list, once per
+ * `foodKey` (the name as first written).
+ */
 export function batchMissing(set: Pick<BatchSet, "recipes">, have: HaveKeys): string[] {
   const seen = new Set<string>();
   const missing: string[] = [];
-  for (const row of rankByHave(set.recipes, have)) {
-    for (const name of row.missing) {
-      const key = focusNameKey(name);
-      if (!seen.has(key)) { seen.add(key); missing.push(name); }
+  for (const recipe of set.recipes) {
+    if (recipe.eligibility.status !== "eligible" || recipe.ruleMark) continue;
+    for (const line of recipe.ingredients) {
+      const key = foodKey(line);
+      if (!line.required || !key || seen.has(key)) continue;
+      seen.add(key);
+      if (!lineKeys(line).some((k) => have.has(k))) missing.push(line.name);
     }
   }
   return missing;

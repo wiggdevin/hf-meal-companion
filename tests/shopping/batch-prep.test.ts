@@ -7,6 +7,7 @@ import { RECIPE_AVOID_CHANGED } from "@/lib/recipes/recipe-freshness";
 import BatchPrep from "@/components/shopping/BatchPrep";
 import { BATCH_EMPTY_COPY, BATCH_STORAGE_COPY, batchMissing, batchSets, perishables } from "@/lib/shopping/batch-prep";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
+import { haveKeys } from "@/lib/shopping/cook-from-have";
 import { ingredient, recipe } from "../recipes/fixture";
 
 afterEach(cleanup);
@@ -19,6 +20,8 @@ const candidate = (id: string, names: string[], over: Partial<RecipeCandidate> =
       foodDbId: BUNDLED[name.toLowerCase()] ?? null })) }),
   eligibility: { status: "eligible", reasons: [] }, ruleMark: null, ...over,
 });
+const line = (seq: number, name: string, foodDbId: string | null) => ingredient({ seq, name, foodRefId: null, foodDbId });
+const make = (id: string, lines: ReturnType<typeof line>[]) => ({ ...candidate(id, []), ingredients: lines });
 const ids = (sets: ReturnType<typeof batchSets>) => sets.map((set) => set.recipes.map((r) => r.recipeId));
 
 describe("no set without a shared perishable", () => {
@@ -53,8 +56,6 @@ describe("sets", () => {
   });
 
   it("two line names of one bundled food are one shared perishable; without an id, names must match", () => {
-    const line = (seq: number, name: string, foodDbId: string | null) => ingredient({ seq, name, foodRefId: null, foodDbId });
-    const make = (id: string, lines: ReturnType<typeof line>[]) => ({ ...candidate(id, []), ingredients: lines });
     const sets = batchSets([
       make("a", [line(1, "carrots, diced", "carrot-raw"), line(2, "tomato, diced", "tomato-raw")]),
       make("b", [line(1, "Carrots", "carrot-raw"), line(2, "tomato", "tomato-raw")]),
@@ -65,7 +66,7 @@ describe("sets", () => {
     expect(ids(byName)).toEqual([["c", "d"]]);
   });
 
-  it("ranks by shared count, then total minutes, then server order; a recipe sits in one set", () => {
+  it("ranks by shared count, then total minutes, then server order, and shows the first three (D12 as written)", () => {
     const sets = batchSets([
       candidate("slow", ["spinach"], { totalMinutes: 90 }),
       candidate("fast", ["spinach"], { totalMinutes: 10 }),
@@ -73,24 +74,26 @@ describe("sets", () => {
       candidate("x", ["chicken breast"], { totalMinutes: 30 }),
       candidate("y", ["chicken breast"], { totalMinutes: 40 }),
     ]);
-    // fast+mid (30) < x+y (70) < every set with slow; slow then has no partner left.
-    expect(ids(sets)).toEqual([["fast", "mid"], ["x", "y"]]);
-    expect(sets.map((set) => set.totalMinutes)).toEqual([30, 70]);
+    // fast+mid (30) < x+y (70) < slow+fast (100): a recipe may sit in two shown sets (Sol WARN 15).
+    expect(ids(sets)).toEqual([["fast", "mid"], ["x", "y"], ["slow", "fast"]]);
+    expect(sets.map((set) => set.totalMinutes)).toEqual([30, 70, 100]);
   });
 
-  it("a triple wins only when all three share more; an unknown time sorts last", () => {
+  it("a triple shares no more than its pairs and takes longer, so its pairs rank first; an unknown time sorts last", () => {
     const three = batchSets([
       candidate("a", ["spinach", "chicken breast", "eggs"]),
       candidate("b", ["spinach", "chicken breast", "eggs"]),
       candidate("c", ["spinach", "chicken breast", "eggs"]),
     ]);
-    expect(three[0].shared).toHaveLength(3);
-    const unknown = batchSets([
+    expect(ids(three)).toEqual([["a", "b"], ["a", "c"], ["b", "c"]]);
+    expect(three.map((set) => set.shared.length)).toEqual([3, 3, 3]);
+    // With an unknown time a triple can outrank a pair of the same time by server order.
+    const withTriple = batchSets([
       candidate("u", ["spinach"], { totalMinutes: null }),
       candidate("v", ["spinach"], { totalMinutes: 50 }),
       candidate("w", ["spinach"], { totalMinutes: 60 }),
     ]);
-    expect(ids(unknown)[0]).toEqual(["v", "w"]);
+    expect(ids(withTriple)).toEqual([["v", "w"], ["u", "v"], ["u", "v", "w"]]);
   });
 
   it("shows at most three sets", () => {
@@ -109,6 +112,28 @@ describe("sets", () => {
   it("missing lists required ingredients not had, once", () => {
     const [set] = batchSets([candidate("a", ["spinach", "garlic"]), candidate("b", ["spinach", "garlic", "lemon"])]);
     expect(batchMissing(set, new Set(["name:garlic"]))).toEqual(["spinach", "lemon"]);
+  });
+
+  it("one food key for sharing, Add missing and the had check (Sol WARN 16)", () => {
+    // Two names of one bundled food are one missing item, as they are one shared perishable.
+    const pair = [
+      make("a", [line(1, "carrots, diced", "carrot-raw"), line(2, "spinach", "spinach-cooked")]),
+      make("b", [line(1, "Carrots", "carrot-raw"), line(2, "spinach", "spinach-cooked")]),
+    ];
+    const [set] = batchSets(pair);
+    expect(set.shared).toEqual(["carrots, diced", "spinach"]);
+    expect(batchMissing(set, new Set())).toEqual(["carrots, diced", "spinach"]);
+    // A list line held under the bundled id counts as had whatever its name.
+    expect(batchMissing(set, haveKeys({ lines: [{ name: "Baby carrots", checked: false,
+      identity: { foodRefId: null, foodDbId: "carrot-raw" } as never }], pantry: [], today: "2026-12-11" })))
+      .toEqual(["spinach"]);
+    // Without a bundled id, the food ref joins two names of one food.
+    const byRef = (id: string, name: string) => candidate(id, [], { ingredients: [ingredient({ seq: 1, name,
+      foodRefId: "ref-kale", foodDbId: null, catalogFoodName: "Kale, raw" })] });
+    const [kale] = batchSets([byRef("k1", "kale, chopped"), byRef("k2", "Lacinato kale")]);
+    expect(kale.shared).toEqual(["kale, chopped"]);
+    expect(batchMissing(kale, new Set())).toEqual(["kale, chopped"]);
+    expect(batchMissing(kale, new Set(["ref:ref-kale"]))).toEqual([]);
   });
 });
 
@@ -147,6 +172,23 @@ describe("BatchPrep panel", () => {
     expect(screen.queryByRole("button", { name: /Add missing/ })).toBeNull();
     expect(screen.getByText("Checking against your updated food rules…")).toBeTruthy();
     expect(await screen.findByText(BATCH_EMPTY_COPY, undefined, { timeout: 2000 })).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("an answer judged under other rules than the phone's shows nothing and offers no Add missing (Sol WARN 14)", async () => {
+    const shared = [candidate("a", ["spinach"]), candidate("b", ["spinach"])];
+    const stamped = shared.map((recipe) => ({ ...recipe, ruleMarkRulesKey: "older-rules" }));
+    const search = vi.fn()
+      .mockResolvedValueOnce({ recipes: stamped, count: 2, limitations: [], ruleFlags: [] })
+      .mockResolvedValueOnce({ recipes: shared, count: 2, limitations: [], ruleFlags: [] });
+    render(createElement(BatchPrep, { ...props([]), search: search as never }));
+    expect(await screen.findByText("Checking against your updated food rules…")).toBeTruthy();
+    expect(screen.queryByText("Recipe a + Recipe b")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add missing/ })).toBeNull();
+    expect(screen.queryByText(BATCH_EMPTY_COPY)).toBeNull();
+    // Its own re-read waits 30 s; a rule signal re-reads now, and a judged answer shows.
+    act(() => { window.dispatchEvent(new Event(RECIPE_AVOID_CHANGED)); });
+    expect(await screen.findByText("Recipe a + Recipe b", undefined, { timeout: 2000 })).toBeTruthy();
     expect(search).toHaveBeenCalledTimes(2);
   });
 

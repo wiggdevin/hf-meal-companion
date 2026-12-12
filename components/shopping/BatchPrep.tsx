@@ -14,7 +14,8 @@ import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
 /**
  * R8 on Plan (spec D12): up to three sets of 2–3 eligible recipes that share perishables, from one
  * limit-64 read, with a prep order and the storage words. Reads only once `active`; while a rule
- * change is being re-read nothing is shown and nothing can be added, as Cook from what you have.
+ * change is being re-read, or while the shown answer was judged under other rules than the phone's
+ * now (its re-read is scheduled), nothing is shown and nothing can be added.
  */
 export default function BatchPrep({ lines, pantry, today, active, onAddMissing, search = searchCatalogRecipes }: {
   lines: readonly ShoppingLine[]; pantry: readonly PantryItem[]; today: string; active: boolean;
@@ -35,7 +36,8 @@ export default function BatchPrep({ lines, pantry, today, active, onAddMissing, 
       .then((outcome) => { if (outcome.status === "failed") setError(outcome.error instanceof Error
         ? outcome.error.message : "Recipes could not load."); });
   }, [load, search, attempt, reader]);
-  const sets = useMemo(() => recipes && !stale ? batchSets(recipes) : [], [recipes, stale]);
+  const checking = recipes !== null && (stale || !recipesJudgedNow(recipes));
+  const sets = useMemo(() => recipes && !checking ? batchSets(recipes) : [], [recipes, checking]);
   const have = useMemo(() => sets.length > 0 ? haveKeys({ lines, pantry, today }) : null, [sets, lines, pantry, today]);
   async function addMissing(index: number, names: string[]) {
     setAdding(index); setError(null);
@@ -46,9 +48,9 @@ export default function BatchPrep({ lines, pantry, today, active, onAddMissing, 
   return <section className="shell" aria-label="Batch prep"><div className="surface flex flex-col gap-3 p-4">
     <h2 className="m-0 text-title font-semibold">Batch prep</h2>
     {recipes === null && !error && <p role="status" className="ground-muted m-0 text-sm">Loading recipes…</p>}
-    {recipes !== null && stale && <p role="status" className="ground-muted m-0 text-sm">
+    {checking && <p role="status" className="ground-muted m-0 text-sm">
       Checking against your updated food rules…</p>}
-    {recipes !== null && !stale && sets.length === 0 && <p className="ground-muted m-0 text-sm">{BATCH_EMPTY_COPY}</p>}
+    {recipes !== null && !checking && sets.length === 0 && <p className="ground-muted m-0 text-sm">{BATCH_EMPTY_COPY}</p>}
     {sets.length > 0 && <>
       <ul className="m-0 flex list-none flex-col gap-4 p-0">{sets.map((set, index) => {
         const missing = have ? batchMissing(set, have) : [];
