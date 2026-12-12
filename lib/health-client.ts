@@ -12,7 +12,7 @@ import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
 
 export { isHealthFeatureOff };
 
-const APPLE_SOURCE_KINDS = new Set(["apple_health_shortcut", "health_auto_export"]);
+const APPLE_SOURCE_KINDS = new Set(["apple_health_shortcut", "health_auto_export", "apple_healthkit"]);
 export const APPLE_SYNC_STALE_HOURS = 36;
 
 function relativeHealthTime(iso: string, now: Date): string {

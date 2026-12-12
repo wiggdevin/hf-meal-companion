@@ -44,6 +44,7 @@ function UnknownGlyph() {
 export default function SourceGlyph({ kind }: { kind: string }) {
   if (kind === "oura") return <RingGlyph />;
   if (kind === "manual") return <PencilGlyph />;
-  if (kind === "apple_health_shortcut" || kind === "health_auto_export") return <HeartGlyph />;
+  if (kind === "apple_health_shortcut" || kind === "health_auto_export"
+      || kind === "apple_healthkit") return <HeartGlyph />;
   return <UnknownGlyph />;
 }

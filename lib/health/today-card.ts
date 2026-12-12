@@ -18,6 +18,7 @@ import type { ExpenditureResponse } from "@/lib/api-types";
 const SOURCE_LABELS: Record<string, string> = {
   apple_health_shortcut: "Phone update",
   health_auto_export: "Apple Health",
+  apple_healthkit: "Apple Health",
   oura: "Oura",
   manual: "Typed in",
 };

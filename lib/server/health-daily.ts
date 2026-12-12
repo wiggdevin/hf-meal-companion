@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import type { DailyHealthResponse, DailyHealthRow, NormalizedSample } from "@/lib/health/contract";
-import { emptyDay, localDateOf, rollUpDay } from "@/lib/health/daily";
+import { emptyDay, healthKitSleepDates, localDateOf, rollUpDay } from "@/lib/health/daily";
 import { toCanonical } from "@/lib/health/units";
 
 const DAY_MS = 86_400_000;
@@ -98,8 +98,11 @@ export async function mergedDays(client: SupabaseClient, userId: string, from: s
   // source behind it (Sol audit, T11a); `device_label` on the sample is what the card shows.
   const samples = await rawSamples(client, userId, from, to);
   const buckets = new Map<string, NormalizedSample[]>();
+  // A HealthKit night arrives as stages either side of midnight; each stage takes the date its
+  // night began (lib/health/daily.ts healthKitSleepDates). Every other sample is unchanged.
+  const sleepDates = healthKitSleepDates(samples);
   for (const sample of samples) {
-    const date = localDateOf(sample.start_time, sample.tz);
+    const date = sleepDates.get(sample) ?? localDateOf(sample.start_time, sample.tz);
     const bucket = buckets.get(date);
     if (bucket) bucket.push(sample); else buckets.set(date, [sample]);
   }

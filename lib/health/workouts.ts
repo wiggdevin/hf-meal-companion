@@ -1,0 +1,140 @@
+/**
+ * Workouts and hand-logged sleep (Lane 4): the wire shapes shared by the routes, the client cache
+ * and the Body cards. Pure — no I/O.
+ *
+ * A HealthKit workout keeps its vendor numbers: the owner may add an effort (RPE) or a note, never
+ * rewrite its time, modality or energy (the next sync would put them back). A hand-logged session
+ * is the owner's own and every field is editable. Removal is a soft delete on both.
+ */
+import { z } from "zod";
+import { MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
+
+export const WORKOUT_PRESET_MINUTES = [20, 30, 45, 60] as const;
+export const SLEEP_QUALITIES = [1, 2, 3, 4, 5] as const;
+export const MAX_WORKOUT_MINUTES = 24 * 60;
+export const MAX_SLEEP_MINUTES = 24 * 60;
+
+export type Workout = {
+  id: string;
+  modality: WorkoutModality;
+  title: string | null;
+  start: string;
+  end: string;
+  tz: string;
+  activeKcal: number | null;
+  distanceM: number | null;
+  avgHrBpm: number | null;
+  rpe: number | null;
+  notes: string | null;
+  /** The source kind (`apple_healthkit`, …) or `manual` for a session logged here. */
+  source: string;
+  rev: number;
+};
+
+export type ManualSleep = {
+  id: string;
+  localDate: string;
+  start: string;
+  end: string;
+  minutes: number;
+  quality: number | null;
+  notes: string | null;
+};
+
+export type SleepNight = {
+  date: string;
+  minutes: number | null;
+  source: string | null;
+  hrv: number | null;
+  rhr: number | null;
+  readiness: number | null;
+  manual: ManualSleep | null;
+};
+
+const iso = z.iso.datetime({ offset: true });
+const zone = z.string().min(1).max(64);
+const rpe = z.number().int().min(1).max(10).nullable();
+const notes = z.string().trim().max(500).nullable();
+
+export const workoutCreateSchema = z.object({
+  modality: z.enum(WORKOUT_MODALITIES),
+  title: z.string().trim().min(1).max(120).nullable().optional(),
+  start: iso,
+  end: iso,
+  tz: zone,
+  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(),
+  rpe: rpe.optional(),
+  notes: notes.optional(),
+}).refine((w) => Date.parse(w.end) > Date.parse(w.start)
+  && Date.parse(w.end) - Date.parse(w.start) <= MAX_WORKOUT_MINUTES * 60_000,
+{ message: "end must be after start, within a day", path: ["end"] });
+export type WorkoutCreate = z.infer<typeof workoutCreateSchema>;
+
+/** `rev` is the version the phone last saw: a stale edit answers 409 instead of overwriting. */
+export const workoutPatchSchema = z.object({
+  rev: z.number().int().min(1),
+  modality: z.enum(WORKOUT_MODALITIES).optional(),
+  title: z.string().trim().min(1).max(120).nullable().optional(),
+  start: iso.optional(),
+  end: iso.optional(),
+  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(),
+  rpe: rpe.optional(),
+  notes: notes.optional(),
+});
+export type WorkoutPatch = z.infer<typeof workoutPatchSchema>;
+export const VENDOR_EDITABLE_FIELDS = ["rpe", "notes"] as const;
+
+export const sleepCreateSchema = z.object({
+  requestId: z.string().min(1).max(100),
+  start: iso,
+  end: iso,
+  tz: zone,
+  quality: z.number().int().min(1).max(5).nullable().optional(),
+  notes: notes.optional(),
+}).refine((s) => Date.parse(s.end) > Date.parse(s.start)
+  && Date.parse(s.end) - Date.parse(s.start) <= MAX_SLEEP_MINUTES * 60_000,
+{ message: "end must be after start, within a day", path: ["end"] });
+export type SleepCreate = z.infer<typeof sleepCreateSchema>;
+
+export function workoutMinutes(w: Pick<Workout, "start" | "end">): number {
+  return Math.max(0, Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60_000));
+}
+
+export type WorkoutWeek = {
+  sessions: number;
+  minutes: number;
+  /** Only the sessions that carry a number; a session without one adds nothing. */
+  kcal: number;
+  modalities: { modality: WorkoutModality; sessions: number; minutes: number }[];
+};
+
+export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
+  const modalities = WORKOUT_MODALITIES.map((modality) => {
+    const of = workouts.filter((w) => w.modality === modality);
+    return { modality, sessions: of.length, minutes: of.reduce((a, w) => a + workoutMinutes(w), 0) };
+  }).filter((m) => m.sessions > 0).sort((a, b) => b.minutes - a.minutes);
+  return {
+    sessions: workouts.length,
+    minutes: workouts.reduce((a, w) => a + workoutMinutes(w), 0),
+    kcal: Math.round(workouts.reduce((a, w) => a + (w.activeKcal ?? 0), 0)),
+    modalities,
+  };
+}
+
+export const MODALITY_LABELS: Record<WorkoutModality, string> = {
+  strength: "Strength", endurance: "Cardio", hiit: "Intervals", recovery: "Mobility", other: "Other",
+};
+
+/** A quick log: a session of `minutes` that ended at `now`. */
+export function presetWorkout(modality: WorkoutModality, minutes: number, now: Date, tz: string,
+  extra: { activeKcal?: number | null; rpe?: number | null } = {}): WorkoutCreate {
+  return { modality, start: new Date(now.getTime() - minutes * 60_000).toISOString(),
+    end: now.toISOString(), tz, activeKcal: extra.activeKcal ?? null, rpe: extra.rpe ?? null };
+}
+
+/** A hand-logged night of `hours` that ended at `wake`. */
+export function sleepFromHours(hours: number, wake: Date, tz: string, quality: number | null,
+  requestId: string): SleepCreate {
+  return { requestId, start: new Date(wake.getTime() - Math.round(hours * 60) * 60_000).toISOString(),
+    end: wake.toISOString(), tz, quality };
+}

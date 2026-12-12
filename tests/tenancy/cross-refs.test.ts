@@ -46,7 +46,7 @@ const refs = declaredRefs as Record<string, Declared>;
 const tables = manifest as Record<string, { seed: string; ops: string[] }>;
 const seeds = Object.fromEntries(Object.entries(tables).map(([t, v]) => [t, v.seed]));
 const HAS_USER_ID = new Set(["coach_messages", "duplicate_groups", "favorites_foods",
-  "favorites_recipes", "health_samples", "ingest_events", "media_objects", "target_proposals",
+  "favorites_recipes", "health_samples", "health_workouts", "ingest_events", "media_objects", "target_proposals",
   "user_food_prefs"]);
 
 type Outcome = { error: string | null; persisted: boolean };

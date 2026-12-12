@@ -79,6 +79,10 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("client_timings"),
   // Tester feedback (A1).
   table("feedback"),
+  // Lane 4: workouts (after health_sources, which they reference), hand-logged sleep and the
+  // Liquid Dynamic Nutrition opt-in.
+  table("health_workouts"), table("manual_sleep_logs"),
+  table("dynamic_nutrition_preferences", "user_id"),
 ];
 
 /** Tables the dump leaves out on purpose, each with the reason. */

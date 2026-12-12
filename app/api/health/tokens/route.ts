@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  kind: z.enum(["health_auto_export", "apple_health_shortcut", "manual"]),
+  kind: z.enum(["health_auto_export", "apple_health_shortcut", "apple_healthkit", "manual"]),
   device_label: z.string().min(1).max(120).optional(),
   time_zone: ianaTimeZoneSchema.optional(),
 });
