@@ -28,6 +28,7 @@ public final class CompanionModel {
     public private(set) var coachRunning = false
     public private(set) var healthStatus: String?
     public private(set) var accountEpoch = 0
+    public private(set) var credentialsVersion = 0
     public var selectedDay: CalendarDay
 
     public let root: URL
@@ -55,9 +56,17 @@ public final class CompanionModel {
 
     public var accountId: String? { settings.accountId.flatMap { $0.isEmpty ? nil : $0 } }
     public var isConfigured: Bool { settings.validatedServerURL != nil && accountId != nil }
+    public var isSignedIn: Bool { isConfigured && (hasSecret(.session) || hasSecret(.mcp)) }
+    public var effectiveServerURL: String {
+        if let raw = settings.serverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return raw
+        }
+        return MealServerDefaults.defaultServerURL
+    }
     public var ingestMode: HealthIngestMode { HealthIngestMode(rawValue: settings.ingestMode) ?? .v2 }
 
     public func hasSecret(_ kind: SecretKind) -> Bool {
+        _ = credentialsVersion
         guard let url = settings.validatedServerURL, let accountId else { return false }
         return secrets.has(kind, baseURL: url, account: accountId)
     }
@@ -463,24 +472,128 @@ public final class CompanionModel {
         coachLines = []
     }
 
-    // MARK: Settings and secrets
+    // MARK: Native Sign-In & Sign-Out
 
-    public func saveServer(url: String, accountId: String) {
-        var next = settings
-        next.serverURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.accountId = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let nextURL = next.validatedServerURL else {
-            errorText = "Use an https address (http only for localhost)."
+    private func validatedAuthURL(_ raw: String) throws -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate = trimmed.isEmpty ? MealServerDefaults.defaultServerURL : trimmed
+        guard let url = AppSettings(serverURL: candidate).validatedServerURL else {
+            throw MealAPIError.notConfigured("Use an https address (http only for localhost)")
+        }
+        return url
+    }
+
+    public func sendEmailCode(serverURL: String, email: String) async throws {
+        let url = try validatedAuthURL(serverURL)
+        try await MealAuthClient(transport: transport).sendEmailCode(baseURL: url, email: email)
+    }
+
+    public func verifyEmailCode(serverURL: String, email: String, code: String) async throws {
+        let url = try validatedAuthURL(serverURL)
+        let session = try await MealAuthClient(transport: transport)
+            .verifyEmailCode(baseURL: url, email: email, code: code)
+        await completeSignIn(serverURL: session.serverURL, accountId: session.accountId, cookieHeader: session.cookieHeader)
+        if !isSignedIn, let errorText {
+            throw MealAPIError.transport(errorText)
+        }
+    }
+
+    public func signInWithPassword(serverURL: String, email: String, password: String) async throws {
+        let url = try validatedAuthURL(serverURL)
+        let session = try await MealAuthClient(transport: transport)
+            .signInWithPassword(baseURL: url, email: email, password: password)
+        await completeSignIn(serverURL: session.serverURL, accountId: session.accountId, cookieHeader: session.cookieHeader)
+        if !isSignedIn, let errorText {
+            throw MealAPIError.transport(errorText)
+        }
+    }
+
+    /// Persists the verified session, auto-provisions Apple Health & MCP tokens (soft-failing on
+    /// server errors so sign-in is never blocked), and immediately refreshes the account.
+    public func completeSignIn(serverURL: URL, accountId: String, cookieHeader: String) async {
+        let cleanAccount = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCookie = cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanAccount.isEmpty, !cleanCookie.isEmpty else {
+            errorText = "Sign-in returned an incomplete session."
             return
         }
 
-        let previousOrigin = settings.validatedServerURL.map(ServerOrigin.normalize)
-        let nextOrigin = ServerOrigin.normalize(nextURL)
-        let previousAccount = self.accountId
-        let nextAccount = next.accountId.flatMap { $0.isEmpty ? nil : $0 }
-        let didSwitch = previousOrigin != nextOrigin || previousAccount != nextAccount
+        let epoch = applyServerConfiguration(url: serverURL, accountId: cleanAccount, setNotice: false)
 
-        // Cancel in-flight work, bump accountEpoch, and wipe previous account state immediately.
+        do {
+            try secrets.write(cleanCookie, kind: .session, baseURL: serverURL, account: cleanAccount)
+            credentialsVersion &+= 1
+        } catch {
+            errorText = String(describing: error)
+            return
+        }
+
+        await load()
+        guard accountEpoch == epoch, !Task.isCancelled else { return }
+
+        #if os(iOS)
+        let deviceLabel = "iPhone"
+        let mcpLabel = "Meal Companion iPhone"
+        #elseif os(watchOS)
+        let deviceLabel = "Apple Watch"
+        let mcpLabel = "Meal Companion Watch"
+        #else
+        let deviceLabel = "Mac"
+        let mcpLabel = "Meal Companion Mac"
+        #endif
+
+        if let api = try? client() {
+            if !secrets.has(.healthIngest, baseURL: serverURL, account: cleanAccount) {
+                if let token = try? await api.provisionHealthToken(deviceLabel: deviceLabel),
+                   !token.isEmpty, accountEpoch == epoch, !Task.isCancelled {
+                    try? secrets.write(token, kind: .healthIngest, baseURL: serverURL, account: cleanAccount)
+                    credentialsVersion &+= 1
+                }
+            }
+            if !secrets.has(.mcp, baseURL: serverURL, account: cleanAccount) {
+                if let raw = try? await api.provisionMCPToken(label: mcpLabel),
+                   !raw.isEmpty, accountEpoch == epoch, !Task.isCancelled {
+                    try? secrets.write(raw, kind: .mcp, baseURL: serverURL, account: cleanAccount)
+                    credentialsVersion &+= 1
+                }
+            }
+        }
+
+        guard accountEpoch == epoch, !Task.isCancelled else { return }
+        await refresh()
+    }
+
+    /// Cancels in-flight work, clears secrets for the current origin+account, and resets state.
+    public func signOut() {
+        let currentURL = settings.validatedServerURL
+        let currentAccount = accountId
+
+        cancelInFlightTasks()
+
+        if let currentURL, let currentAccount {
+            for kind in SecretKind.allCases {
+                try? secrets.delete(kind, baseURL: currentURL, account: currentAccount)
+            }
+        }
+
+        accountEpoch &+= 1
+        credentialsVersion &+= 1
+        isRefreshing = false
+        coachRunning = false
+        snapshot = .empty
+        pendingCount = 0
+        coachLines = []
+        coachThreadId = UUID().uuidString.lowercased()
+        notice = nil
+        errorText = nil
+        healthStatus = nil
+
+        settings.accountId = nil
+        settings.lastHealthSync = nil
+        try? SettingsFile.save(settings, root: root)
+    }
+
+    private func cancelInFlightTasks() {
         refreshTask?.cancel()
         refreshTask = nil
         coachTask?.cancel()
@@ -489,8 +602,24 @@ public final class CompanionModel {
         healthSyncInFlight = nil
         loadTask?.cancel()
         loadTask = nil
+    }
+
+    @discardableResult
+    private func applyServerConfiguration(url nextURL: URL, accountId rawAccountId: String, setNotice: Bool) -> Int {
+        var next = settings
+        next.serverURL = nextURL.absoluteString
+        next.accountId = rawAccountId.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let previousOrigin = settings.validatedServerURL.map(ServerOrigin.normalize)
+        let nextOrigin = ServerOrigin.normalize(nextURL)
+        let previousAccount = self.accountId
+        let nextAccount = next.accountId.flatMap { $0.isEmpty ? nil : $0 }
+        let didSwitch = previousOrigin != nextOrigin || previousAccount != nextAccount
+
+        cancelInFlightTasks()
 
         accountEpoch &+= 1
+        credentialsVersion &+= 1
         isRefreshing = false
         coachRunning = false
         errorText = nil
@@ -508,10 +637,22 @@ public final class CompanionModel {
         settings = next
         do {
             try SettingsFile.save(settings, root: root)
-            notice = "Saved."
+            if setNotice { notice = "Saved." }
         } catch {
             errorText = String(describing: error)
         }
+        return accountEpoch
+    }
+
+    // MARK: Settings and secrets
+
+    public func saveServer(url: String, accountId: String) {
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let nextURL = AppSettings(serverURL: trimmedURL).validatedServerURL else {
+            errorText = "Use an https address (http only for localhost)."
+            return
+        }
+        _ = applyServerConfiguration(url: nextURL, accountId: accountId, setNotice: true)
 
         // Load the newly selected account's local store right away.
         loadTask = Task { @MainActor [weak self] in
@@ -532,6 +673,7 @@ public final class CompanionModel {
         do {
             if trimmed.isEmpty { try secrets.delete(kind, baseURL: url, account: accountId) }
             else { try secrets.write(trimmed, kind: kind, baseURL: url, account: accountId) }
+            credentialsVersion &+= 1
             notice = trimmed.isEmpty ? "\(kind.title) removed." : "\(kind.title) saved."
         } catch {
             errorText = String(describing: error)

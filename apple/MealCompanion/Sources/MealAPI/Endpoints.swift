@@ -4,6 +4,8 @@ import Foundation
 public enum MealEndpoint: Sendable, Hashable, CaseIterable {
     case targets              // GET  /api/targets?date=          (cookie session)
     case healthIngest         // POST /api/health/ingest          (Bearer health source token)
+    case healthTokens         // POST /api/health/tokens          (cookie session)
+    case connectorTokens      // POST /api/connectors/tokens      (cookie session)
     case shoppingPeriods      // GET  /api/shopping/periods        (cookie session, recipe access)
     case shoppingPeriod       // GET  /api/shopping/periods/{id}?partial=1
     case shoppingLines        // POST /api/shopping/periods/{id}/lines
@@ -18,6 +20,8 @@ public enum MealEndpoint: Sendable, Hashable, CaseIterable {
         switch self {
         case .targets: "/api/targets"
         case .healthIngest: "/api/health/ingest"
+        case .healthTokens: "/api/health/tokens"
+        case .connectorTokens: "/api/connectors/tokens"
         case .shoppingPeriods: "/api/shopping/periods"
         case .shoppingPeriod: "/api/shopping/periods/{id}"
         case .shoppingLines: "/api/shopping/periods/{id}/lines"
@@ -32,7 +36,8 @@ public enum MealEndpoint: Sendable, Hashable, CaseIterable {
 
     public var verified: Bool {
         switch self {
-        case .targets, .healthIngest, .shoppingPeriods, .shoppingPeriod, .shoppingLines, .shoppingLine, .mcp,
+        case .targets, .healthIngest, .healthTokens, .connectorTokens,
+             .shoppingPeriods, .shoppingPeriod, .shoppingLines, .shoppingLine, .mcp,
              .dynamicNutrition, .workouts, .sleep, .agUI:
             true
         }

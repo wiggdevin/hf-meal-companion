@@ -85,7 +85,12 @@ public struct ExerciseSleepView: SwiftUI.View {
                 }
             }
         }
+        #if os(iOS)
+        .navigationTitle("Activity")
+        .toolbarTitleDisplayMode(.inline)
+        #else
         .navigationTitle("Exercise & Sleep")
+        #endif
     }
 
     static func workoutDetail(_ workout: WorkoutRecord) -> String {

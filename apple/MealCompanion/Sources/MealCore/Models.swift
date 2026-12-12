@@ -10,6 +10,11 @@ import CryptoKit
 
 // MARK: - Server origin namespacing
 
+/// Default deployment URL pre-filled in Sign-In and Settings so new devices connect without typing.
+public enum MealServerDefaults {
+    public static let defaultServerURL = "https://hf-meal-companion-git-feat-meal-c-fe39c1-devin-wiggins-projects.vercel.app"
+}
+
 /// Normalizes a server base URL to its origin (`scheme://host[:port]`, lowercased, no trailing
 /// slash, default ports omitted) so credentials and local caches never bleed across deployments.
 public enum ServerOrigin {

@@ -6,6 +6,7 @@ public struct ShoppingView: SwiftUI.View {
     @Bindable var model: CompanionModel
     @State private var newItem = ""
     @State private var grams = ""
+    @State private var showSignIn = false
 
     public init(model: CompanionModel) { self.model = model }
 
@@ -38,13 +39,36 @@ public struct ShoppingView: SwiftUI.View {
                         ForEach(items) { item in row(item) }
                     }
                 }
+            } else if !model.isSignedIn {
+                VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
+                    SwiftUI.Text("Sign in to sync your shopping list.")
+                        .foregroundStyle(HarvestTheme.textSecondary)
+                    Button("Sign in") { showSignIn = true }
+                        .buttonStyle(PillButtonStyle())
+                }
+                .padding(.vertical, HarvestTheme.S.xs)
             } else {
-                SwiftUI.Text(model.isConfigured ? "No shopping list for this day." : "Add your server and sign-in in Settings.")
+                SwiftUI.Text("No shopping list for this day.")
                     .foregroundStyle(HarvestTheme.textMuted)
             }
         }
-        .refreshable { await model.refresh() }
+        .refreshable {
+            if model.isSignedIn {
+                await model.refresh()
+            }
+        }
         .navigationTitle("Shopping")
+        #if os(iOS)
+        .toolbarTitleDisplayMode(.inline)
+        #endif
+        .sheet(isPresented: $showSignIn) {
+            SignInView(
+                model: model,
+                dismissLabel: "Cancel",
+                onDismiss: { showSignIn = false },
+                onSignedIn: { showSignIn = false }
+            )
+        }
     }
 
     private func row(_ item: ShoppingItem) -> some SwiftUI.View {

@@ -135,6 +135,37 @@ public actor MealAPIClient {
         _ = try await send(.sleep, method: "POST", body: try Self.encoder.encode(sleep), as: JSONValue.self)
     }
 
+    // MARK: Token provisioning (cookie session)
+
+    /// Issues an `apple_healthkit` ingest token via `POST /api/health/tokens`.
+    public func provisionHealthToken(deviceLabel: String) async throws -> String {
+        struct Body: Encodable {
+            var kind: String
+            var device_label: String
+        }
+        struct Reply: Decodable {
+            var token: String
+        }
+        let body = try Self.encoder.encode(Body(kind: "apple_healthkit", device_label: deviceLabel))
+        return try await send(.healthTokens, method: "POST", body: body, as: Reply.self).token
+    }
+
+    /// Issues a personal MCP bearer token via `POST /api/connectors/tokens`.
+    public func provisionMCPToken(
+        label: String,
+        scopes: [String] = ["read", "log:write", "shopping:read", "shopping:write", "health:read", "health:write"]
+    ) async throws -> String {
+        struct Body: Encodable {
+            var label: String
+            var scopes: [String]
+        }
+        struct Reply: Decodable {
+            var raw: String
+        }
+        let body = try Self.encoder.encode(Body(label: label, scopes: scopes))
+        return try await send(.connectorTokens, method: "POST", body: body, as: Reply.self).raw
+    }
+
     // MARK: Shopping (`requireRecipeUser`)
 
     public func shoppingPeriods(from start: CalendarDay, to end: CalendarDay) async throws -> [ShoppingList] {
@@ -247,6 +278,7 @@ public actor MealAPIClient {
         switch kind {
         case .session:
             // `requireUser` reads the Supabase cookie and checks `x-smc-account` against it.
+            request.httpShouldHandleCookies = false
             request.setValue(secret, forHTTPHeaderField: "Cookie")
             request.setValue(config.accountId, forHTTPHeaderField: "x-smc-account")
         case .healthIngest, .mcp:

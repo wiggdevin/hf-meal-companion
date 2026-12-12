@@ -5,6 +5,7 @@ import MealCore
 /// Liquid Dynamic status. With no revision it asks for a profile and shows no numbers.
 public struct TodayView: SwiftUI.View {
     @Bindable var model: CompanionModel
+    @State private var showSignIn = false
 
     public init(model: CompanionModel) { self.model = model }
 
@@ -13,8 +14,8 @@ public struct TodayView: SwiftUI.View {
             VStack(alignment: .leading, spacing: HarvestTheme.S.gap) {
                 header
                 messages
-                if !model.isConfigured {
-                    StatusBanner("Add your server and account in Settings to load your day.", tone: .info)
+                if !model.isSignedIn {
+                    signInCard
                 } else if model.snapshot.needsProfile || model.targetMacros == nil {
                     needsProfile
                 } else if let targets = model.targetMacros {
@@ -29,8 +30,24 @@ public struct TodayView: SwiftUI.View {
             .frame(maxWidth: .infinity)
         }
         .background(HarvestTheme.ground)
-        .refreshable { await model.refresh() }
+        .navigationTitle("Today")
+        #if os(iOS)
+        .toolbarTitleDisplayMode(.inline)
+        #endif
+        .refreshable {
+            if model.isSignedIn {
+                await model.refresh()
+            }
+        }
         .task { await model.load() }
+        .sheet(isPresented: $showSignIn) {
+            SignInView(
+                model: model,
+                dismissLabel: "Cancel",
+                onDismiss: { showSignIn = false },
+                onSignedIn: { showSignIn = false }
+            )
+        }
     }
 
     private var header: some SwiftUI.View {
@@ -48,16 +65,33 @@ public struct TodayView: SwiftUI.View {
                 SwiftUI.Label("Refresh", systemImage: "arrow.clockwise")
             }
             .buttonStyle(PillButtonStyle(prominent: false))
-            .disabled(model.isRefreshing)
+            .disabled(model.isRefreshing || !model.isSignedIn)
         }
     }
 
     @ViewBuilder private var messages: some SwiftUI.View {
-        if let error = model.errorText { StatusBanner(error, tone: .error) }
+        if model.isSignedIn, let error = model.errorText { StatusBanner(error, tone: .error) }
         if let notice = model.notice { StatusBanner(notice, tone: .info) }
         if model.pendingCount > 0 {
             StatusBanner("\(model.pendingCount) change\(model.pendingCount == 1 ? "" : "s") waiting to sync.", tone: .warning)
         }
+    }
+
+    private var signInCard: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
+            Eyebrow("Not signed in")
+            SwiftUI.Text("Sign in to load today's targets, meals and dynamic adjustments.")
+                .typeStyle(HarvestTokens.Typography.bodyMd)
+                .foregroundStyle(HarvestTheme.textSecondary)
+            Button {
+                showSignIn = true
+            } label: {
+                SwiftUI.Text("Sign in")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PillButtonStyle())
+        }
+        .harvestCard()
     }
 
     private var needsProfile: some SwiftUI.View {

@@ -6,20 +6,38 @@ import MealPersistence
 import HealthKitBridge
 import HarvestUI
 
-/// iPhone app: five tabs over the shared `CompanionModel`, with HealthKit observer queries that
-/// wake the app in the background and send new data to the account's server.
+/// iPhone app: native sign-in on first launch, then five tabs over the shared `CompanionModel`,
+/// with HealthKit observer queries that wake the app in the background and send new data.
 @main
 struct MealCompanionIOSApp: App {
     @UIApplicationDelegateAdaptor(HealthLaunchDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
+    @State private var dismissedSignIn = false
 
     var body: some Scene {
         WindowGroup {
-            CompanionTabs(model: delegate.model)
-                .task { await delegate.model.load() }
+            Group {
+                if !delegate.model.isSignedIn && !dismissedSignIn {
+                    SignInView(
+                        model: delegate.model,
+                        dismissLabel: "Browse offline",
+                        onDismiss: { dismissedSignIn = true }
+                    )
+                } else {
+                    CompanionTabs(model: delegate.model)
+                }
+            }
+            .preferredColorScheme(.light)
+            .tint(HarvestTheme.ink)
+            .task { await delegate.model.load() }
+            .onChange(of: delegate.model.isSignedIn) { _, signedIn in
+                if signedIn {
+                    dismissedSignIn = false
+                }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active, delegate.model.isSignedIn else { return }
             Task {
                 await delegate.model.refresh()
                 await delegate.model.syncHealth()

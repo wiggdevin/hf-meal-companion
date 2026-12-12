@@ -25,14 +25,11 @@ comment on table public.dynamic_nutrition_preferences is
 
 alter table public.dynamic_nutrition_preferences enable row level security;
 drop policy if exists dynamic_nutrition_preferences_owner_read on public.dynamic_nutrition_preferences;
-create policy dynamic_nutrition_preferences_owner_read on public.dynamic_nutrition_preferences
-  for select to authenticated using (user_id = (select auth.uid()));
 drop policy if exists dynamic_nutrition_preferences_owner_insert on public.dynamic_nutrition_preferences;
-create policy dynamic_nutrition_preferences_owner_insert on public.dynamic_nutrition_preferences
-  for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists dynamic_nutrition_preferences_owner_update on public.dynamic_nutrition_preferences;
-create policy dynamic_nutrition_preferences_owner_update on public.dynamic_nutrition_preferences
-  for update to authenticated
+drop policy if exists dynamic_nutrition_preferences_rw on public.dynamic_nutrition_preferences;
+create policy dynamic_nutrition_preferences_rw on public.dynamic_nutrition_preferences
+  for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 revoke all on table public.dynamic_nutrition_preferences from public, anon, authenticated;
 grant select, insert, update on table public.dynamic_nutrition_preferences to authenticated;

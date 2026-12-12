@@ -71,10 +71,18 @@ function mcpTools(userId: string): Map<string, Handler> {
 
 async function readAllTools(userId: string): Promise<string> {
   const tools = mcpTools(userId);
-  const args: Record<string, unknown> = { get_body_data: { from: DATE, to: DATE } };
-  const reads = ["get_body_data", "get_expenditure_status", "get_targets", "get_constraints",
-    "list_coach_messages"];
-  expect([...tools.keys()].sort()).toEqual([...reads, "set_constraints"].sort());
+  const args: Record<string, unknown> = {
+    get_body_data: { from: DATE, to: DATE },
+    get_workouts: { from: DATE, to: DATE },
+    get_sleep: { from: DATE, to: DATE },
+    get_dynamic_nutrition: { date: DATE },
+  };
+  const reads = [
+    "get_body_data", "get_workouts", "get_sleep", "get_dynamic_nutrition",
+    "get_expenditure_status", "get_targets", "get_constraints", "list_coach_messages",
+  ];
+  const writes = ["set_constraints", "log_workout", "log_sleep"];
+  expect([...tools.keys()].sort()).toEqual([...reads, ...writes].sort());
   const out = await Promise.all(reads.map(async (name) =>
     (await tools.get(name)!((args[name] ?? {}) as never)).content.map((c) => c.text).join("\n")));
   return out.join("\n");

@@ -3,14 +3,27 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// One parsed HTTP cookie name/value pair returned by a server response.
+public struct HTTPCookiePair: Sendable, Hashable, Codable {
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
 public struct HTTPResponse: Sendable {
     public var status: Int
     public var headers: [String: String]
+    public var cookies: [HTTPCookiePair]
     public var body: Data
 
-    public init(status: Int, headers: [String: String] = [:], body: Data) {
+    public init(status: Int, headers: [String: String] = [:], cookies: [HTTPCookiePair] = [], body: Data) {
         self.status = status
         self.headers = headers
+        self.cookies = cookies
         self.body = body
     }
 
@@ -34,7 +47,9 @@ public struct URLSessionTransport: HTTPTransport {
     public func send(_ request: URLRequest) async throws -> HTTPResponse {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw MealAPIError.transport("not an HTTP response") }
-        return HTTPResponse(status: http.statusCode, headers: Self.headers(http), body: data)
+        let headerMap = Self.headers(http)
+        let parsedCookies = Self.cookies(from: headerMap, url: http.url ?? request.url)
+        return HTTPResponse(status: http.statusCode, headers: headerMap, cookies: parsedCookies, body: data)
     }
 
     public func lines(_ request: URLRequest) async throws -> (status: Int, headers: [String: String], lines: AsyncThrowingStream<String, Error>) {
@@ -72,6 +87,19 @@ public struct URLSessionTransport: HTTPTransport {
             out[String(describing: key)] = String(describing: value)
         }
         return out
+    }
+
+    /// Parses combined `Set-Cookie` headers with Foundation's `HTTPCookie` parser so chunked
+    /// Supabase cookies (`sb-*-auth-token.0`, `.1`, …) and dates with commas stay intact.
+    public static func cookies(from headers: [String: String], url: URL?, now: Date = Date()) -> [HTTPCookiePair] {
+        guard let url else { return [] }
+        return HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
+            .filter { cookie in
+                guard !cookie.value.isEmpty else { return false }
+                if let expires = cookie.expiresDate, expires <= now { return false }
+                return true
+            }
+            .map { HTTPCookiePair(name: $0.name, value: $0.value) }
     }
 }
 
