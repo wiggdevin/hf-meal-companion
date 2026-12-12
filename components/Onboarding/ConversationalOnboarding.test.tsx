@@ -1109,6 +1109,29 @@ describe("lane 2: navigation and edits", () => {
     expect(screen.queryByTestId("pace-beat")).toBeNull();
   });
 
+  it("a rule editor opened before a Back still re-reads the rules when the round is answered later", async () => {
+    pickableFoods();
+    const refresh = vi.fn(async () => ({ holds: [] as string[], minor: false }));
+    storedHolds.refresh = refresh;
+    render(<ConversationalOnboarding />);
+    fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+    await fillRemainingRequiredFacts();
+    fireEvent.click(screen.getByRole("button", { name: "That’s me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+    // Back to the week, then forward again: the round remounts and knows nothing of the editor.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip this" }));
+    await screen.findByTestId("safety-round");
+    starterSpies.reread.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "No, none of these" }));
+    await screen.findByTestId("pace-beat");
+    expect(starterSpies.reread).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it("a failed stored re-read after a rule edit stops on the round with a line, never walks on", async () => {
     pickableFoods();
     storedHolds.refresh = async () => null;

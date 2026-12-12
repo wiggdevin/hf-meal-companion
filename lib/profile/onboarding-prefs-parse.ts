@@ -160,7 +160,10 @@ const CUISINE_WORDS: readonly [RegExp, CuisineKey][] = [
   [/\beuropean\b|\bfrench\b|\bgerman\b|\bspanish\b|\bpolish\b|\bbritish\b|\birish\b|\beastern european\b/, "european_other"],
 ];
 
-/** The cuisines a typed answer names, in the order typed, at most 6. */
+/**
+ * Every cuisine a typed answer names, in the order typed. The caller caps the choice (at most 6),
+ * so it can say which ones the cap left out.
+ */
 export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
   const norm = normalize(text);
   if (NONE_ANSWER.test(norm)) return { cuisines: [], none: true };
@@ -170,7 +173,7 @@ export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none:
     if (match && !negatedAt(norm, match.index)) found.push({ key, at: match.index });
   }
   found.sort((a, b) => a.at - b.at);
-  return { cuisines: found.map((item) => item.key).slice(0, CUISINES_MAX), none: false };
+  return { cuisines: found.map((item) => item.key), none: false };
 }
 
 // ---- Writing the answers ----------------------------------------------------------------------

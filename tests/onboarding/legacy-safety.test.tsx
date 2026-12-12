@@ -201,6 +201,8 @@ describe("A087: the legacy form asks the safety round before the goal", () => {
     expect(screen.queryByLabelText("Goal rate")).toBeNull();
     expect(screen.getByText(/no pace to set/).getAttribute("role")).toBe("status");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Goal");
+    // Leaving the round is a step change (the step key names the safety screen): focus moves to the new title.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     expect(nextDisabled()).toBe(false);
   });
 

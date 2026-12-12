@@ -419,6 +419,10 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   /** A Change from the plan card that can change the starter choices (food rules, health answers):
    *  the foods beat is asked again, so its Done re-reads the rules before the plan trusts them. */
   const recheckFoods = useRef(false);
+  /** The health round's rule editor was opened and its answer not yet taken: a Back and a return
+   *  remount the round (which then reports no edit), so the shell remembers it here. */
+  const rulesTouched = useRef(false);
+  const [ruleWriting, setRuleWriting] = useState(false);
   /** GPT-6 Sol BLOCK (onb2-p0): why the plan cannot be used yet, with the one step that fixes it.
    *  Shown instead of moving on; never a silent skip. Cleared on every beat change. */
   const [planNotice, setPlanNotice] = useState<PlanNotice | null>(null);
@@ -486,6 +490,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (next === "reward") { setReturnToReward(false); recheckFoods.current = false; }
     setBeat(next);
   }
+
+  const markRulesTouched = useCallback(() => { rulesTouched.current = true; }, []);
 
   /** A food-rule question can't settle an allergy or health rule: it offers the health round. */
   function reviewSafety() {
@@ -996,7 +1002,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
    *  safety answer re-asks the pace, since a hold removes it. */
   async function safetyDone(result: SafetyRoundResult) {
     if (checkingRules) return;
-    const { rulesEdited, ...round } = result;
+    const { rulesEdited: editedHere, ...round } = result;
+    const rulesEdited = editedHere || rulesTouched.current;
     for (const pick of round.picks.length > 0 ? round.picks : ["none"]) onAllergyAnswer?.(pick);
     let freshStored: TargetEligibility | undefined;
     if (rulesEdited) {
@@ -1016,6 +1023,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         setCheckingRules(false);
       }
     }
+    rulesTouched.current = false;
     setLeaveError(null);
     answerPlan("safety", { safety: round, paceBp: plan.safety === null ? plan.paceBp : null }, freshStored);
   }
@@ -1192,7 +1200,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
    *  answer is being read, checked or saved (or the mic is open), so no late walk lands after it. */
   const canGoBack = beat !== "opener" && beat !== "minor" && saving === null
     && backTarget(history, beat, PROGRESS_ORDER, ["minor"]) !== null;
-  const backHeld = checkingRules || confirmingFoods || reading || dictation.locked || dictation.hearing;
+  const backHeld = checkingRules || confirmingFoods || reading || ruleWriting
+    || dictation.locked || dictation.hearing;
   const composerLine = composerNote ?? dictation.line
     ?? (beat === "opener" && typed.trim() === "" ? OPENER_EXAMPLE : null);
 
@@ -1270,7 +1279,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (beat === "week") return <WeekBeat initial={plan.week}
       onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
     if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote}
-      busy={checkingRules} onDone={(result) => void safetyDone(result)} />;
+      busy={checkingRules} onDone={(result) => void safetyDone(result)}
+      onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
       // A resumed draft can open here before the stored holds are read: wait, and on a failed
       // read offer the walk again (it re-reads and skips the pace for a held account).

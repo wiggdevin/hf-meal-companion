@@ -114,6 +114,20 @@ describe("PrefsBeat", () => {
     expect(onDone.mock.calls[0][0]).not.toContain("mediterranean");
   });
 
+  it("typed cuisines past the cap with nothing picked: keeps the first six and names the rest", () => {
+    const onDone = vi.fn();
+    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
+      parse={parse} initial={[]} max={6} unreadNote="?" onDone={onDone} />);
+    fireEvent.change(screen.getByLabelText("Cuisines"),
+      { target: { value: "mexican, italian, greek, indian, chinese, japanese, korean, thai" } });
+    const note = screen.getByRole("status");
+    expect(note.textContent).toMatch(/Up to 6/);
+    expect(note.textContent).toMatch(/Korean · Thai & SE Asian were left out/);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(onDone.mock.calls[0][0]).toHaveLength(6);
+    expect(onDone.mock.calls[0][0]).not.toContain("korean");
+  });
+
   it("a blocked health or allergy answer shows a jump button that calls onReviewSafety", () => {
     const onReviewSafety = vi.fn();
     render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
