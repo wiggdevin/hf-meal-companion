@@ -337,6 +337,11 @@ export default function Today() {
     if (firstDebouncedRead.current) { firstDebouncedRead.current = false; return; }
     void readEligibleRef.current();
   }, [debouncedViewedDate]);
+  // JC-009: a hard rule started or ended on its own while Today stayed open. Asked at each tick of the
+  // page clock (a minute, or a focus) until an answer lands.
+  useEffect(() => {
+    if (eligibleFoodIds instanceof StampedEligibleSet && eligibleFoodIds.ended) void readEligibleRef.current();
+  }, [nowMs, eligibleFoodIds]);
   /**
    * W137: an open food-world set held across a date change seeds nothing on the new date until the
    * server's token is read again. It is marked provisional in the render that sees the new date

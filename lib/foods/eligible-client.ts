@@ -136,8 +136,10 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
   get revoked(): boolean {
     return this.provisional || this.withdrawn
       || this.epoch !== foodRulesEpoch() || Date.now() - this.verifiedAt > SNAPSHOT_MAX_AGE_MS
-      || Date.now() >= this.endsAt;
+      || this.ended;
   }
+  /** JC-009: the boundary passed while this set was held. No signal fires then: its holder asks again. */
+  get ended(): boolean { return Date.now() >= this.endsAt; }
   /**
    * A revoked set clears nothing, even for a caller that only asks `.has` (round 5 WARN 5, e.g.
    * the swap sheet). Iteration still lists the ids; resolveDay refuses a revoked set first.
