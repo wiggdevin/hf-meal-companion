@@ -18,6 +18,11 @@ import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { localIsoDate } from "@/lib/settings/date";
 import type { Provenance } from "@/lib/types";
+import {
+  TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorWording, type TurnErrorWording,
+} from "@/lib/coach/turn-error";
+
+export { TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorWording, type TurnErrorWording };
 
 export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
 /** The coach is off (COACH_ENABLED, lib/capabilities.ts): the /coach card and the dock say the same. */
@@ -53,6 +58,9 @@ export type ChatAction = CachedAction;
 export type ChatState = {
   threadId: string | null; messages: ChatMessage[]; suggestions: CoachSuggestion[];
   draft: CoachDraft | null; typing: boolean; error: string | null; retryable: boolean;
+  /** JA-009: typed error code and wording class for the active turn error, when any. */
+  errorCode?: string | null;
+  errorOutcome?: TurnErrorWording | null;
   pendingText: string; composerDisabled: boolean; actions: ChatAction[];
   /**
    * The messageId of the turn a retryable error is for. Retry sends it again, so a turn the server
@@ -109,6 +117,7 @@ export type ChatEvent =
 export function initialChatState(threadId: string | null): ChatState {
   return {
     threadId, messages: [], suggestions: [], draft: null, typing: false, error: null,
+    errorCode: null, errorOutcome: null,
     retryable: false, pendingText: "", composerDisabled: false, actions: [], composed: [],
     pendingMessageId: null,
   };
@@ -142,7 +151,8 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "reset": return { ...initialChatState(null), composerDisabled: state.composerDisabled };
     case "send":
       return {
-        ...state, typing: true, error: null, retryable: false, pendingText: event.text,
+        ...state, typing: true, error: null, errorCode: null, errorOutcome: null, retryable: false,
+        pendingText: event.text,
         pendingMessageId: event.messageId,
         messages: [...state.messages, {
           id: event.messageId, role: "user", content: event.text,
@@ -150,12 +160,15 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         }],
       };
     case "attachment_retry":
-      return { ...state, typing: true, error: null, retryable: false };
+      return { ...state, typing: true, error: null, errorCode: null, errorOutcome: null, retryable: false };
     case "attachment_error": {
-      const retryable = event.status === 0 || event.status === 503;
+      const errorOutcome = turnErrorWording(event.code);
+      const retryable = (event.status === 0 || event.status === 503) && event.code !== "nous_unconfirmed";
       return {
         ...state, typing: false,
         retryable,
+        errorCode: event.code,
+        errorOutcome,
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
           : event.message,
@@ -181,7 +194,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       return {
         ...state, threadId: event.response.threadId, typing: false, pendingText: "",
         pendingMessageId: null,
-        error: null, retryable: false,
+        error: null, errorCode: null, errorOutcome: null, retryable: false,
         messages: [...state.messages.filter((m) => !ids.has(m.id) && !m.pending), ...fromServer],
         suggestions: event.response.suggestions, draft: event.response.draft, actions,
         ...(rules && messageId ? { rulesByMessage: { ...state.rulesByMessage, [messageId]: rules } } : {}),
@@ -190,14 +203,17 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
           .map((meal, index): SourcedMeal => ({ ...meal, sourceMessageId: messageId, sourceIndex: index })),
       };
     }
-    case "error":
+    case "error": {
+      const errorOutcome = turnErrorWording(event.code);
+      const retryable = (event.status === 0 || event.status === 503) && event.code !== "nous_unconfirmed";
       return {
         ...state, typing: false,
         // A timeout or network loss may follow a saved reply. Retry with the same ID so the
         // server can replay it; a new first-turn ID could create a second chat.
-        retryable: event.status === 0 || event.status === 503,
-        pendingMessageId: event.status === 0 || event.status === 503
-          ? event.messageId ?? null : null,
+        retryable,
+        errorCode: event.code,
+        errorOutcome,
+        pendingMessageId: retryable ? event.messageId ?? null : null,
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
           : event.message,
@@ -205,13 +221,17 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         // a ghost "sending" message and a retry doesn't stack a second copy beside it.
         messages: state.messages.filter((m) => m.id !== event.messageId),
       };
-    case "connection":
+    }
+    case "connection": {
+      const clearedOffline = event.online && state.error === COMPOSER_OFFLINE_COPY;
       return {
         ...state, composerDisabled: !event.online,
         error: event.online
-          ? (state.error === COMPOSER_OFFLINE_COPY ? null : state.error)
+          ? (clearedOffline ? null : state.error)
           : COMPOSER_OFFLINE_COPY,
+        ...(clearedOffline ? { errorCode: null, errorOutcome: null } : {}),
       };
+    }
     case "restore":
       return { ...state, messages: event.messages, actions: event.actions?.map((entry): ChatAction => {
         if (entry.status === "pending") {
