@@ -93,6 +93,8 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
    *  a new day picks the window from that day again. */
   const [targets, setTargets] = useState<{ day: string; byLine: Record<string, string> }>({ day: today, byLine: {} });
   const [entries, setEntries] = useState<Record<string, PriceEntry>>({});
+  /** The last line ticked while the saved prices were still loading: its price row opens when they arrive. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<Aisle>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const walk = useWalkOrder(stores, editStore);
@@ -111,7 +113,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   const isDone = (line: ShoppingLine) => windowFor(line)?.checked ?? lineChecked(line);
 
   function openPrice(line: ShoppingLine) {
-    if (!pricing) return;
+    if (!pricing) { setWaiting(prices.status === "loading" ? line.id : null); return; }
     const key = quoteKeyForLine(line);
     const storeId = store?.id ?? null;
     const currency = period?.currency ?? null;
@@ -141,7 +143,13 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
       })));
     }
   }
+  if (waiting !== null && prices.status !== "loading") {
+    setWaiting(null);
+    const line = lines.find((item) => item.id === waiting);
+    if (line && isDone(line)) openPrice(line);
+  }
   function closePrice(lineId: string) {
+    setWaiting((current) => current === lineId ? null : current);
     setEntries((current) => {
       if (!current[lineId] || current[lineId].status === "saving") return current;
       const { [lineId]: _closed, ...rest } = current;

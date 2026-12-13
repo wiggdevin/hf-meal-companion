@@ -145,6 +145,9 @@ export default function ShoppingRoot() {
   /** The new-list request in flight or last refused, so a retry of the same list reuses its id. */
   const createRequest = useRef<{ key: string; id: string } | null>(null);
   const refreshSerial = useRef(0);
+  /** Lists this screen renamed or gave a currency: a read that began before the save answers with
+   *  the older revision, and the saved list stands. */
+  const savedPeriods = useRef(new Map<string, ShoppingPeriod>());
   /** Bumped whenever the person (or a delete) moves the selection, so a late refresh of the old list is dropped. */
   const selectionGen = useRef(0);
   /** Gives each list started with no list a distinct view key, so deleting it remounts the view. */
@@ -177,6 +180,10 @@ export default function ShoppingRoot() {
   const listFeedback = useActionFeedback();
   const extras = useShoppingExtras(owner);
 
+  const newest = useCallback((row: ShoppingPeriod): ShoppingPeriod => {
+    const saved = savedPeriods.current.get(row.id);
+    return saved && saved.revision > row.revision ? saved : row;
+  }, []);
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++refreshSerial.current;
     try {
@@ -221,6 +228,8 @@ export default function ShoppingRoot() {
       }
       if (serial !== refreshSerial.current) return;
       assertCurrent(account);
+      live = live.map(newest);
+      if (next.period) next = { ...next, period: newest(next.period) };
       const changed = selectedId.current !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++newViewSerial.current}`);
       const nextFingerprint = snapshotFingerprint(next, stock);
@@ -243,7 +252,7 @@ export default function ShoppingRoot() {
     } catch (cause) {
       if (serial === refreshSerial.current) throw cause;
     }
-  }, []);
+  }, [newest]);
   /** Sends one delete. A final answer forgets it (a 404 means it is already gone); a transient
    *  failure or an account switch keeps it on the device for the next flush. */
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
@@ -292,7 +301,7 @@ export default function ShoppingRoot() {
       hasSelection.current = false;
       blankRequestId.current = null;
       createRequest.current = null;
-      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map();
+      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map(); savedPeriods.current = new Map();
       selectionGen.current += 1;
       flushDeletes(account);
       setOwner(account); setSnapshot({ period: null, lines: [] }); setPeriods([]); setPantry([]); setViewKey("new");
@@ -315,7 +324,7 @@ export default function ShoppingRoot() {
       hasSelection.current = false;
       blankRequestId.current = null;
       createRequest.current = null;
-      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map();
+      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map(); savedPeriods.current = new Map();
       selectionGen.current += 1;
       setOwner(null); setSnapshot({ period: null, lines: [] }); setPeriods([]); setPantry([]); setViewKey("new");
       setDraft(null); setStoreNotes(""); setBlankBusy(false);
@@ -437,6 +446,7 @@ export default function ShoppingRoot() {
     const saved = await renameShoppingPeriod(id, title, row.revision, crypto.randomUUID())
       .catch((cause) => recoverStaleEdit(account, cause));
     assertCurrent(account);
+    savedPeriods.current.set(saved.id, saved);
     setPeriods((current) => current.map((item) => item.id === id ? saved : item));
     setSnapshot((current) => current.period?.id === id ? { ...current, period: saved } : current);
     if (selectedId.current === id) setDraft((current) => current ? { ...current, title: saved.title ?? null } : current);
@@ -448,6 +458,7 @@ export default function ShoppingRoot() {
     const saved = await setShoppingPeriodCurrency(row.id, currency, row.revision, crypto.randomUUID())
       .catch((cause) => recoverStaleEdit(account, cause));
     assertCurrent(account);
+    savedPeriods.current.set(saved.id, saved);
     setPeriods((current) => current.map((item) => item.id === saved.id ? saved : item));
     setSnapshot((current) => current.period?.id === saved.id ? { ...current, period: saved } : current);
     // The planner's draft carries the list's currency to preview and accept: keep it in step.

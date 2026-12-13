@@ -62,7 +62,11 @@ function harness({ origin, stack, seed, run, secrets }) {
         const r = await fn();
         record = { ...meta, ...r, status: stepStatus(r) };
       } catch (error) {
-        record = { ...meta, status: "BLOCKED", actual: `blocked: ${redact(String(error?.message ?? error), secrets()).split("\n")[0].slice(0, 240)}` };
+        const lines = redact(String(error?.message ?? error), secrets()).split("\n");
+        const waited = lines.find((text) => text.includes("waiting for"))?.replace(/^[\s-]+/, "");
+        const page = h.phones[meta.path]?.page;
+        record = { ...meta, status: "BLOCKED", actual: `blocked: ${[lines[0], waited].filter(Boolean).join(" ").slice(0, 400)}`,
+          after: page ? await h.shot(page, `${meta.id.toLowerCase()}-blocked`) : null };
       }
       record.actual = redact(record.actual ?? "", secrets());
       record.anchor = anchor;
