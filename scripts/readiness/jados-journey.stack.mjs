@@ -124,8 +124,11 @@ export async function cleanupFixtures(stack) {
   const errors = [];
   if (ids.length) {
     const list = ids.map(uuid).join(",");
-    for (const t of tables) {
-      try { sql(stack, `delete from public."${t}" where user_id in (${list})`); } catch (e) { errors.push(`${t}: ${String(e.stderr ?? e).split("\n")[0].slice(0, 120)}`); }
+    const drop = (t) => sql(stack, `delete from public."${t}" where user_id in (${list})`);
+    // A table another one still points at fails on the first pass and goes on the second.
+    const held = tables.filter((t) => { try { drop(t); return false; } catch { return true; } });
+    for (const t of held) {
+      try { drop(t); } catch (e) { errors.push(`${t}: ${String(e.stderr ?? e).split("\n")[0].slice(0, 120)}`); }
     }
     for (const id of ids) {
       const res = await fetch(`${stack.url}/auth/v1/admin/users/${id}`, { method: "DELETE",

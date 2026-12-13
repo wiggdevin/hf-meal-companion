@@ -32,7 +32,11 @@ export const INTENT_TOOLS = {
   "log water (idempotent retry)": ["log_water"],
 };
 
-/** Intents with no matching tool in a tools/list answer. */
+/**
+ * Intents with no matching tool in a tools/list answer.
+ * @param {Iterable<string>} toolNames
+ * @param {Record<string, string[]>} [intents]
+ */
 export function missingIntents(toolNames, intents = INTENT_TOOLS) {
   const have = new Set(toolNames);
   return Object.entries(intents).filter(([, tools]) => !tools.some((t) => have.has(t))).map(([intent]) => intent);

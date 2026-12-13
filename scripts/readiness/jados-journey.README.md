@@ -1,6 +1,6 @@
 # JADOS paired journey replay
 
-Drives journeys A1, A2, A3 and A6 (plan "01 · Audit and repair") twice from the same starting state: once
+Drives journeys A1, A2, A3, A5 and A6 (plan "01 · Audit and repair") twice from the same starting state: once
 as a person through the UI, once as an agent through the scoped MCP route. Then it compares the
 saved rows. It reports defects; it does not fix them.
 
@@ -42,5 +42,8 @@ runs are compared, and dates become offsets from the run's day (`D0`, `D+1`).
 
 ## Files
 
-`jados-journey.mjs` runner · `.cases.mjs` the steps · `.ui.mjs` what a person does · `.agent.mjs` the MCP
+`jados-journey.mjs` runner · `.cases.mjs` A1, A2, A6 · `.shopping.mjs` A3 · `.training.mjs` A5 · `.ui.mjs` what a person does · `.agent.mjs` the MCP
 client · `.stack.mjs` local stack, server and cleanup · `.lib.mjs` pure helpers.
+
+A5 leaves the page and comes back instead of locking a screen. A real lock, background time and Apple
+Health itself need the phone. The watch's record is a synthetic payload sent to the local import route.

@@ -114,6 +114,7 @@ Journey replay at `3cd67a9` (2026-12-13, navigation rebuild merged locally, A1, 
 | JE-015 | W3-E1 | 05a import | S3 | Copies that name different time zones, and so different days, count once | Two sessions | same file | 05a | open; same slice |
 | JE-016 | W3-E1 | 05a edit | S4 | A workout edit keeps the 1,440-minute limit | The direct edit does not check it | by reading, no test | 05a | open |
 | JE-017 | W3-E1 | 05a prior | S4 | `GET /api/training/prior` refuses a NUL character in `exercise` | Accepted | by reading, no test | 05a | open |
+| JE-018 | Lead | A5-H7 | S3 | After a finished session the next meal is shown (plan, A5) | Train ends on the session review; the next meal is only on Today | replay step A5-H7 (GAP) | 05a | open |
 | JG-001 | W3-G1 | 03 Dash Favor | S1 | Favor on a blocked or Avoid food in a Dash search card asks first and follows the food rules | The card writes Favored at once | `tests/coach/jados-action-parity.test.ts` | 03 | partly fixed: a blocked food is refused and an Avoid food asks first. Open: the server stamps no answer that only marks a food Favored, and a rule that changes during the membership read is not seen, so a rule changed since the answer can be missed |
 | JG-002 | W3-G1 | 03 stale rules | S1 | A Dash meal, added item or saved recipe checks the current Avoid list and rules when it is applied | Only the check made during the turn counts | `jados-action-parity` (coach) | 03 | partly fixed: checks run in the date's own write turn. Open, reproduced by the review: evidence older than the rules version beside it, or reused on a later date; the same-rules exemption for an Undo; names that stand for another food (phone and server Undo); an Avoid-only account and a recipe's ingredients. First step: use the "newest rules seen" helper of W10-F1. Full fix: the server checks the rules version in the write itself (migration, owner ruling) |
 | JG-003 | W3-G1 | 03 account switch | S1 | A change proposed for one account is never applied to another | Applied to whichever account is signed in | `jados-action-parity` (coach) | 03 | fixed. The test calls the function directly; whether a screen can reach it is part of the slice |
@@ -243,7 +244,7 @@ Frozen values do not exist yet. Per the plan, QA and the ranking owner freeze a 
 | 02 | A1 + deep links, A2 logging, A6 settings | baseline recorded; rebuild in progress |
 | 03 | A1, A2, A6 in full, A7 evidence and permissions | in progress |
 | 04a | A3 with price modes, A4 with denied access | A3 replayed, store comparison missing; A4 not started |
-| 05a | A5 lift and manual/import | lift, run and one shared session built and reviewed; explicit import link running (W11-E3); paired replay of A5 not done |
+| 05a | A5 lift and manual/import | lift, run and one shared session built and reviewed; explicit import link running (W11-E3); paired replay of A5 written 2026-12-13: 8 of 10 steps pass, 2 gaps (JE-018, and an agent has no training-session tools) |
 | 06 | A7 charts, full-day replay A1–A7 | not started |
 
 ### Replay and small-phone check on `612f728` (2026-12-13)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * JADOS paired journey replay (Lane A, plan "01 · Audit and repair": A1, A2, A3, A6).
+ * JADOS paired journey replay (Lane A, plan "01 · Audit and repair": A1, A2, A3, A5, A6).
  * Drives each journey once as a person through the UI and once as an agent through the scoped
  * MCP path, against the LOCAL Supabase stack only, and writes a markdown and a JSON receipt.
  * Usage and safety rules: scripts/readiness/jados-journey.README.md.
@@ -20,6 +20,7 @@ import {
 import { newPhone, ZONE } from "./jados-journey.ui.mjs";
 import { agentA1, agentA2, agentA6, humanA1, humanA2, humanA6, RECIPE_B, seedA2, seedAgentAccount } from "./jados-journey.cases.mjs";
 import { agentA3, humanA3, humanPinned } from "./jados-journey.shopping.mjs";
+import { agentA5, humanA5 } from "./jados-journey.training.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHOTS = join(homedir(), "Inbox/screenshots/jados-2026-12-12/lane-a");
@@ -83,7 +84,7 @@ function blockedReceiptSteps(reason) {
 }
 
 async function runOnce({ args, stack, origin, run, browser }) {
-  const secrets = () => [stack.serviceKey, stack.anonKey, stack.dbUrl, h?.tokens?.G?.raw, h?.tokens?.P?.raw].filter(Boolean);
+  const secrets = () => [stack.serviceKey, stack.anonKey, stack.dbUrl, h?.tokens?.G?.raw, h?.tokens?.P?.raw, h?.tokens?.G5?.raw].filter(Boolean);
   const h = harness({ origin, stack, seed: args.seed, run, secrets });
   const pre = await cleanupFixtures(stack);
   h.preCleanup = pre;
@@ -101,6 +102,9 @@ async function runOnce({ args, stack, origin, run, browser }) {
     await humanPinned(h, RECIPE_B);
     await humanA6(h);
     await agentA6(h);
+    // Last: an imported workout adds a health source and can move the day's energy.
+    await humanA5(h);
+    await agentA5(h);
   } catch (error) {
     h.issues.push(`run stopped: ${redact(String(error?.message ?? error), secrets()).split("\n")[0]}`);
     if (!h.steps.length) h.steps.push(...blockedReceiptSteps(h.issues.at(-1)));
