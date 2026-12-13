@@ -26,7 +26,7 @@ vi.mock("@/lib/capabilities", async (original) => ({
 const listed: Record<string, string[]> = {};
 let evidenceDown = false;
 vi.mock("@/lib/server/catalog", () => ({ searchFoods: async (_client: unknown, { q }: { q: string }) =>
-  ({ hits: q === "Stew of the house" ? [] : [{ catalogFoodId: q }] }) }));
+  ({ hits: q === "Stew of the house" ? [] : [{ catalogFoodId: q, description: q }] }) }));
 vi.mock("@/lib/coach/suggest-policy", async (original) => ({
   ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
   loadSuggestionEvidence: async (_userId: string, items: { foodRefId: string }[]) => evidenceDown
