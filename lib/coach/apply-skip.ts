@@ -76,7 +76,8 @@ export async function undoSkipSlot(
 ): Promise<void> {
   const account = ctx.account ?? accountHandle();
   const { date, slot, previous } = token;
-  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceOnce(account, ctx.rules ?? null),
+  const appliedUnder = ctx.rules ?? (token.kind === "skip_slot" ? "unstamped" : null);
+  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceOnce(account, appliedUnder),
     hidden: true, edit: () => {
       if (slotState(heldNow(date, slot)) !== slotState(token.applied)) {
         throw new Refused(`${SLOT_LABELS[slot]} has changed since, so Undo left it alone.`);

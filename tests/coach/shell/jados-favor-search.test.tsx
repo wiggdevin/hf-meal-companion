@@ -32,7 +32,7 @@ vi.mock("@/lib/supabase/client", () => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 // A search answer carries no rules stamp, and the card's Favor refuses without one.
-it.fails("JG-014: one tap on Favor in the food search saves the mark", async () => {
+it("JG-014: one tap on Favor in the food search saves the mark", async () => {
   vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", "");
   const h = await freshPhone();
   const { result } = await searchCardFavor();

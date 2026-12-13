@@ -16,7 +16,7 @@ import type { UndoToken } from "@/lib/coach/apply-shared";
 import type { AccountHandle } from "@/lib/device/account";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
 import { loadStore } from "@/lib/store";
 import { nextMealSlot, restoreAddedMeal } from "@/lib/today/meal-actions";
@@ -72,8 +72,8 @@ describe("the rule that came after the foods were read", () => {
 
 describe("what the rules check lets back", () => {
   const recipe = (over: object) => ({ ...storedRecipe, ...over }) as SlotOverride;
-  // A blocked mark of an older rules epoch counts as unknown, and unknown passes under the same rules.
-  it.fails("JG-018: an Undo under the same rules brings back no recipe that was marked blocked", async () => {
+  // A blocked mark of an older rules epoch counts as unknown, and other unknown food passes under the same rules.
+  it("JG-018: an Undo under the same rules brings back no recipe that was marked blocked", async () => {
     await saveItemOverride(DATE, SLOT, recipe({ ruleIngredients: ["Peanuts, raw"], ruleMarkEpoch: foodRulesEpoch() - 1,
       ruleMarkRulesKey: foodRulesKey(loadStore().settings), ruleMark: { verdict: "blocked", reason: "holds an allergen" } }));
     const skip = act("skip_slot");
@@ -93,6 +93,7 @@ describe("what the rules check lets back", () => {
   });
   it("control: the recipe stays away when its blocked mark is of the rules of now", async () => {
     await saveItemOverride(DATE, SLOT, recipe({ ruleIngredients: ["Peanuts, raw"], ruleMarkEpoch: foodRulesEpoch(),
+      ruleMarkVerdictEpoch: recipeVerdictEpoch(),
       ruleMarkRulesKey: foodRulesKey(loadStore().settings), ruleMark: { verdict: "blocked", reason: "holds an allergen" } }));
     const skip = act("skip_slot");
     expect(await undoSays(skip, await applied(skip, STAMP))).toContain("goes against your food rules");
@@ -183,7 +184,7 @@ describe("the meals Dash can change", () => {
     expect(await onToday(h, [recipe])).toEqual(["Green bowl", "Blueberries, raw"]);
   });
   // slotContext finds planned slots only, so the meal \"was not found\".
-  it.fails("JG-023: a meal the person added can be skipped", async () => {
+  it("JG-023: a meal the person added can be skipped", async () => {
     const store = loadStore();
     const slot = nextMealSlot(store, DATE, targetDayType(DATE, undefined, store.settings)) as SlotId;
     await saveItemOverride(DATE, slot, restoreAddedMeal(undefined, "20:30"));

@@ -16,8 +16,9 @@
  *    the rules moved. Any other line needs the account's verified foods (lib/foods/rule-marks.ts).
  *    Rules that cannot be read refuse;
  *  - an Undo under the very rules its action was applied under may bring back a line those foods
- *    say nothing about: the line was on the meal a moment ago under the same rules. A line they
- *    say is blocked stays away.
+ *    say nothing about: the line was on the meal a moment ago under the same rules. A skip keeps no
+ *    record of its rules, and it took the meal away without judging it, so its Undo does the same
+ *    (JG-016). A line they say is blocked stays away, and so does a recipe last marked blocked.
  * Taking a food away needs no check and works offline, and so does a meal that follows the plan
  * again: the planner only uses admitted foods.
  */
@@ -78,8 +79,11 @@ const undoing = (slot: SlotId): Say => {
 
 type Evidence = { set: ReadonlySet<string>; sameRules: boolean };
 
-/** The rules of now, read at most once for one action; null when they cannot be read. */
-export function evidenceOnce(h: AccountHandle, appliedUnder: RulesStamp | null): () => Promise<Evidence | null> {
+/**
+ * The rules of now, read at most once for one action; null when they cannot be read. `appliedUnder`:
+ * the rules an Undo's action was applied under, or "unstamped" for a skip that kept none.
+ */
+export function evidenceOnce(h: AccountHandle, appliedUnder: RulesStamp | "unstamped" | null): () => Promise<Evidence | null> {
   let read: Promise<Evidence | null> | null = null;
   const load = async (): Promise<Evidence | null> => {
     const set = await withinBudget(loadEligibleLocalFoodIds(h, getFoods()).catch((error: unknown) => {
@@ -90,7 +94,8 @@ export function evidenceOnce(h: AccountHandle, appliedUnder: RulesStamp | null):
     const now = set === null ? null : await readRulesState(h);
     assertCurrent(h);
     return set === null || now === null ? null
-      : { set, sameRules: appliedUnder !== null && rulesRefusal(appliedUnder, now) === null };
+      : { set, sameRules: appliedUnder === "unstamped"
+        || (appliedUnder !== null && rulesRefusal(appliedUnder, now) === null) };
   };
   return () => read ??= load();
 }
@@ -122,7 +127,9 @@ function ruleRefusal(line: FoodComponent, recipe: SlotOverride | null, { set, sa
   const mark = recipe ? recipeRuleMark(recipe, foods, view)
     : componentRuleMark(line, foods, view, open && Object.values(livePool(open, foods)));
   if (mark?.verdict === "blocked") return say.blocked(line.name);
-  return mark && !(sameRules && view) ? say.unknown(line.name) : null;
+  // A blocked verdict too old to count reads as unknown (JA-014): never a reason to let it back.
+  const passes = sameRules && view && recipe?.ruleMark?.verdict !== "blocked";
+  return mark && !passes ? say.unknown(line.name) : null;
 }
 
 /** A deleted meal's slot, which `slotContext` does not find: it shows nothing now. */

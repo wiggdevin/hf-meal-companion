@@ -50,12 +50,12 @@ it("a standalone skip leaves the server with no rules stamp", () => {
 });
 
 describe("no rules, no allergy, no diet flag (closed food world)", () => {
-  // With no stamp on the skip the Undo cannot tell that the rules stood still, so an unknown food is refused.
-  it.fails("JG-016: a typed food no catalog knows comes back", async () => {
+  // The skip keeps no rules stamp; its Undo refuses only food on Avoid or known to break a rule.
+  it("JG-016: a typed food no catalog knows comes back", async () => {
     expect(await skipAndUndo(stored["typed food"])).toEqual(back(stored["typed food"]));
   });
-  // The same: a closed food world admits Favored foods only.
-  it.fails("JG-016: a food that is not Favored comes back", async () => {
+  // A closed food world admits Favored foods only, so this one is unknown too.
+  it("JG-016: a food that is not Favored comes back", async () => {
     expect(await skipAndUndo(stored["not Favored"])).toEqual(back(stored["not Favored"]));
   });
   it("an accepted recipe comes back", async () => {
@@ -72,7 +72,7 @@ describe("no rules, no allergy, no diet flag (closed food world)", () => {
     expect(await onToday(h)).toEqual(meal);
   });
   // The same for a `recipe:` override. No phone writer makes one today; this holds the shape.
-  it.fails("JG-016: a recipe stored on the day comes back", async () => {
+  it("JG-016: a recipe stored on the day comes back", async () => {
     expect(await skipAndUndo(storedRecipe)).toEqual(back(storedRecipe));
   });
   it("control: the same typed food comes back when the skip does carry a stamp", async () => {
@@ -89,7 +89,7 @@ describe("no rules, no allergy, no diet flag (closed food world)", () => {
 describe("a no_pork flag, one test per outcome", () => {
   beforeEach(() => setFlags(["no_pork"]));
   // As without the flag: nothing changed between the skip and its Undo.
-  it.fails("JG-016: a typed food comes back", async () => {
+  it("JG-016: a typed food comes back", async () => {
     expect(await skipAndUndo(stored["typed food"])).toEqual(back(stored["typed food"]));
   });
   it("a generated meal comes back", async () => {
@@ -107,7 +107,7 @@ describe("a no_pork flag, one test per outcome", () => {
 describe("no rules, in the open food world a new account has", () => {
   beforeEach(() => openWorld());
   // As in a closed world: the open list does not name it either.
-  it.fails("JG-016: a typed food no catalog knows comes back", async () => {
+  it("JG-016: a typed food no catalog knows comes back", async () => {
     expect(await skipAndUndo(stored["typed food"])).toEqual(back(stored["typed food"]));
   });
   it("a food that is not Favored comes back", async () => {

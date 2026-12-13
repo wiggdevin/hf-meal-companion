@@ -51,13 +51,13 @@ describe("Favored for a food the server just cleared", () => {
     expect(parseRulesStamp(result.rules)).not.toBeNull();
   });
   // The server stamps no Favored answer (needsStamp), and the phone refuses one without a stamp.
-  it.fails("JG-014: a Favored mark from Dash's final step is saved", async () => {
+  it("JG-014: a Favored mark from Dash's final step is saved", async () => {
     const { result } = await finalStepFavor();
     expect(await apply(result.actions[0], result.rules ?? null)).toMatchObject({ status: "applied" });
     expect(await marks()).toEqual(["salmon eats"]);
   });
   // The same gap on the fast path, which sends no rules at all.
-  it.fails("JG-014: a Favored mark from the fast path is saved", async () => {
+  it("JG-014: a Favored mark from the fast path is saved", async () => {
     const { result } = await fastPathFavor();
     expect(await apply(result.actions[0], result.rules ?? null)).toMatchObject({ status: "applied" });
     expect(await marks()).toEqual(["salmon eats"]);
