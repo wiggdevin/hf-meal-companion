@@ -277,7 +277,7 @@ export async function humanA6(h) {
     `The zone in use (${ZONE}) is saved and shown`), async () => {
     const snap = h.snap(H.id);
     const body = await page.locator("body").innerText();
-    const shown = /time ?zone|Denver|Mountain/i.test(body);
+    const shown = body.includes(ZONE);
     return { actual: `saved zone ${snap.settings.time_zone}; shown in Settings: ${shown}`, pass: snap.settings.time_zone === ZONE && shown,
       persisted: { time_zone: snap.settings.time_zone }, after: await h.shot(page, "a6-h2-after") };
   });

@@ -75,7 +75,7 @@
       "legacyNotes": "Titled Profile, no dock tab; splits Look (CompanionPicker) vs Ground (BackgroundSection), duplicates HealthSourcesSheet with /train, duplicates Profile edit trigger, links to static /jados/guide/demos.html",
       "featureFlags": ["COMPANION_UI_ENABLED", "ACCOUNT_DELETION_ENABLED", "TASTE_CHIPS_ENABLED", "OPEN_WORLD_ENABLED", "HEALTH_INGEST_ENABLED"],
       "a11yNotes": "Shortcut nav anchors (#health, #goals, #schedule, #account) map to SettingsSection anchor props; the Foods shortcut opens /foods",
-      "evidence": ["app/settings/page.tsx:44-208"]
+      "evidence": ["app/settings/page.tsx:44-209", "components/settings/ScheduleSection.tsx:24-41"]
     },
     {
       "id": "UI-005",
