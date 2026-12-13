@@ -361,6 +361,7 @@ const MODULES = [
   "lib/server/expenditure-intake.ts",
   "app/api/expenditure/route.ts",
   "components/settings/ScheduleSection.tsx",
+  "components/settings/MealCountCard.tsx",
   // The new-user run, lane W1: the readiness walkthrough runner and its helper library.
   "scripts/readiness/new-user-walk.mjs",
   "scripts/readiness/new-user-walk.lib.mjs",
