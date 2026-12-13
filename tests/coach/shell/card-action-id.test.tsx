@@ -85,6 +85,17 @@ describe("a composed card in the chat", () => {
     expect(await tap("Log it")).toBe(under);
   });
 
+  it("JG-012: gives one meal offered for two slots two actions, in the transcript and under it", async () => {
+    const twice = [rice, { ...rice, slot: "meal-3" }];
+    await live(savedMessage(FIRST, twice, twice), twice);
+    expect(await tap("Log it", 0)).not.toBe(await tap("Log it", 0)); // the first one has left
+    await live(savedMessage(SECOND, twice, twice), twice);
+    expect(await tap("Save as recipe", 0)).not.toBe(await tap("Save as recipe", 0));
+    // Only the second has a block, so the first keeps its card under the transcript.
+    await live(savedMessage(FIRST, twice, [twice[1]]), twice);
+    expect(screen.getAllByRole("button", { name: "Log it" })).toHaveLength(2);
+  });
+
   it("gives two messages with the same meal two actions", async () => {
     await live(savedMessage(FIRST, [rice], [rice]), [rice]);
     const first = await tap("Log it");

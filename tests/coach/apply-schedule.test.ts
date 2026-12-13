@@ -16,6 +16,7 @@ vi.mock("@/lib/resolve", () => ({ resolveDay: mocks.resolveDay }));
 vi.mock("@/lib/plan-day-client", () => ({ savePlanDay: mocks.savePlanDay }));
 
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
@@ -138,7 +139,7 @@ describe("shift_schedule apply and undo", () => {
   it("is idempotent when the dispatcher sees the same actionId again", async () => {
     const first = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const second = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, rules: STAMP, tz: "UTC" });
-    expect(first).toEqual(second);
+    expect(second).toEqual({ ...first, notices: [USED_BEFORE] });
     expect(mocks.savePlanDay).toHaveBeenCalledTimes(1);
     if (first.status === "applied") await undoCoachAction("same-id", first.token);
   });

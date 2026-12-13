@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import { ACTION_TIMEOUT_REASON, applyCoachAction } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
-import type { AlreadyDone, ApplyResult } from "@/lib/coach/apply-shared";
+import { USED_BEFORE, usedBefore, type AlreadyDone, type ApplyResult } from "@/lib/coach/apply-shared";
 import { AccountChanged, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 
@@ -43,6 +43,8 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
         return;
       }
       if (placed.current) return;
+      // Nothing was placed by this tap, and the meal may hold another one now: the panel stays (JG-012).
+      if (usedBefore(result)) { onError(USED_BEFORE); return; }
       placed.current = true;
       onPlaced();
       onClose();

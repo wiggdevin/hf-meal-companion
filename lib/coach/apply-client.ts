@@ -141,7 +141,8 @@ async function settledBefore(h: AccountHandle, action: CoachAction): Promise<App
   const receipt = await findReceipt(h, action);
   if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
   const prior = recalled(h, action.actionId);
-  if (prior) return prior.result;
+  // Its Undo still works, but the person may have changed what it wrote since (JG-012).
+  if (prior?.result.status === "applied") return { ...prior.result, notices: alreadyDone(prior.result.notices).notices };
   if (receipt === "applied") return alreadyDone();
   if (receipt === "pending" && RUNS_ONCE.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
   return null;

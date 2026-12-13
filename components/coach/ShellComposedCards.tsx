@@ -6,7 +6,7 @@ import type { ComposedMeal } from "@/lib/coach/compose";
 
 /** One meal's identity across the turn's `composed` list and its food_ideas block (a parsed copy). */
 export function mealKey(meal: ComposedMeal): string {
-  return JSON.stringify([meal.wish, meal.anchorProtein ?? null,
+  return JSON.stringify([meal.wish, meal.slot ?? null, meal.anchorProtein ?? null,
     meal.items.map((item) => [item.foodRefId, item.grams])]);
 }
 

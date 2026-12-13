@@ -29,6 +29,7 @@ import { occasionAt } from "@/lib/meals/occasion";
 import { composedMealSignalEvents, PLAN_SHEET_RANKING_VERSION }
   from "@/components/signals/composed-meal-signals";
 import { foodSignal, sendFoodSignals } from "@/lib/foods/signals-client";
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import { roomLeftLine } from "@/components/plan/room-left";
 import Thinking from "@/components/ui/Thinking";
 import Notice from "@/components/ui/Notice";
@@ -500,7 +501,7 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
         {photo.photo && !reading && !reviewing && (photo.shown || found) && <SwitchLine busy={busy}
           current={readOf((photo.shown ?? found)!.kind)}
           onSwitch={(read) => { void readSource({ as: read }); }} />}
-        {error && <Notice tone="error" title={error} action={retryAvailable ? { label: "Try again", disabled: loading,
+        {error && <Notice tone={error === USED_BEFORE ? "info" : "error"} title={error} action={retryAvailable ? { label: "Try again", disabled: loading,
           onClick: () => { retryRef.current?.(); } } : undefined} />}
         {reply && !loading && !aside && <div className="flex min-w-0 flex-col gap-1.5">
           {tone ? <Notice tone={tone} title={reply}>{empty && ideas?.offer !== "add_items" ? EMPTY_BODY : undefined}</Notice>

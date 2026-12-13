@@ -16,9 +16,12 @@ vi.mock("@/lib/foods/signals-client", () => ({
 }));
 
 import CoachComposedCard, { fitLine, isIncompleteDraft, leftOutLine } from "@/components/CoachComposedCard";
+import { writeReceipt, type ReceiptState } from "@/lib/coach/action-receipt";
 import type { CoachAction } from "@/lib/coach/actions";
 import { groundedBaseSchema } from "@/lib/coach/actions/fields";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { accountHandle } from "@/lib/device/account";
+import { resetTestAccount } from "@/tests/helpers/account";
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -230,6 +233,43 @@ describe("a card's action id (JG-012)", () => {
     const first = tap("Log it");
     view.rerender(card({ messageId: "m1", cardIndex: 0 }, "2026-10-07T08:00:00Z"));
     expect(tap("Log it")).toMatchObject({ actionId: first.actionId, date: "2026-10-07", at: "08:00" });
+  });
+
+  describe("JG-012: put in a slot again on the next day", () => {
+    const MORNING = "2026-10-07T08:00:00Z";
+    const PLACE = "Put it in hot-chocolate";
+    const at = { meal: { ...meal("Cocoa"), slot: "hot-chocolate" }, cardIndex: 10,
+      messageId: "3f1b1a2c-0000-4000-8000-0000000000a1" as string | null };
+    beforeEach(async () => { await resetTestAccount(); });
+    /** The first tap, left with `state` as its receipt, then a tap the next morning. */
+    const nextDay = (state: ReceiptState | null, over: Shown = at) => {
+      const view = render(card(over));
+      const first = tap(PLACE);
+      if (state) writeReceipt(accountHandle(), first, state);
+      view.rerender(card(over, MORNING));
+      return { first, next: tap(PLACE) };
+    };
+
+    it("is a new action, the same on every screen, when the first try failed", () => {
+      const { first, next } = nextDay("failed");
+      expect(next).toMatchObject({ date: "2026-10-07" });
+      expect(next.actionId).not.toBe(first.actionId);
+      expect(groundedBaseSchema.actionId.safeParse(next.actionId).success).toBe(true);
+      expect(tap(PLACE)).toEqual(next);
+      cleanup();
+      expect(nextDay("failed").next.actionId).toBe(next.actionId);
+    });
+
+    it("is a new action for a card with no saved message too", () => {
+      const { first, next } = nextDay("failed", { ...at, messageId: null });
+      expect(next.actionId).not.toBe(first.actionId);
+      expect(tap(PLACE)).toEqual(next);
+    });
+
+    it.each(["pending", "applied", null] as const)("keeps its id, to be refused, when the receipt is %s", (state) => {
+      const { first, next } = nextDay(state);
+      expect(next).toMatchObject({ actionId: first.actionId, date: "2026-10-07" });
+    });
   });
 
   it("is one action while on screen when its message is not saved, and two cards shown are two", () => {

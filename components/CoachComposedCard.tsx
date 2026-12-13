@@ -12,9 +12,11 @@
 import Button from "@/components/ui/Button";
 import ReasonChips from "@/components/meals/ReasonChips";
 import { useRef, useState } from "react";
+import { readReceipt } from "@/lib/coach/action-receipt";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { clockNow, localDate } from "@/lib/coach/chat-state";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { currentAccountOrNull } from "@/lib/device/account";
 import { MAX_TERMS } from "@/lib/coach/compose-terms";
 import { mealProvenance } from "@/lib/coach/message-view";
 import type { SlotId } from "@/lib/types";
@@ -162,17 +164,27 @@ export default function CoachComposedCard({
    * A button tapped again asks for the action of its first tap, so a failed one can be retried and an
    * applied one is not written twice. That holds when the message is saved in between, not when
    * another message or other foods took this place. On another day only the id is kept: the receipt
-   * then refuses it, and nothing is written to the day of the first tap.
+   * then refuses it, and nothing is written to the day of the first tap. A meal that is known not to
+   * have been put in its slot starts anew for the new day.
    */
   const sameTap = (fresh: CoachAction): CoachAction => {
     const card = messageId ? cardActionId(messageId, cardIndex, "") : null;
     const button = fresh.kind === "set_slot_meal" ? fresh.slot : fresh.kind;
     const first = tapped.current.get(button);
     const same = first && (!first.card || !card || first.card === card) && itemsOf(first.action) === itemsOf(fresh);
-    const action = !same ? fresh
-      : dateOf(first.action) === dateOf(fresh) ? first.action : { ...fresh, actionId: first.action.actionId };
-    tapped.current.set(button, { action: same ? first.action : fresh, card: card ?? (same ? first.card : null) });
-    return action;
+    const keep = (action: CoachAction) => {
+      tapped.current.set(button, { action, card: card ?? (same ? first.card : null) });
+      return action;
+    };
+    if (!same) return keep(fresh);
+    const day = dateOf(fresh);
+    if (dateOf(first.action) === day) return keep(first.action);
+    // Not for "Log it": a log that failed may still have reached the server.
+    const account = currentAccountOrNull();
+    if (fresh.kind === "set_slot_meal" && day && account && readReceipt(account, first.action) === "failed") {
+      return keep(card ? { ...fresh, actionId: `${fresh.actionId}:${day.slice(5).replace("-", "")}` } : fresh);
+    }
+    return { ...fresh, actionId: keep(first.action).actionId };
   };
   const emit = (pick: (a: ReturnType<typeof composedActions>) => CoachAction | null) => {
     const at = now();

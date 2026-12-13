@@ -53,6 +53,7 @@ import {
   ACTION_TIMEOUT_MS, ACTION_TIMEOUT_REASON, UNDO_TIMEOUT_REASON,
   ACTION_PENDING_REASON, UNDO_PENDING_REASON, applyCoachAction, undoCoachAction,
 } from "@/lib/coach/apply-client";
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import { applySetSlotMeal } from "@/lib/coach/apply-slot";
 import { resetPlanDayQueue } from "@/lib/sync/plan-day-queue";
 import { buffered, resetTimings } from "@/lib/timing";
@@ -239,7 +240,7 @@ describe("applyCoachAction", () => {
     };
     const first = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const second = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
-    expect(first).toEqual(second);
+    expect(second).toEqual({ ...first, notices: [USED_BEFORE] });
     expect(mocks.commitLogEntry).toHaveBeenCalledOnce();
     expect(mocks.addExtra).toHaveBeenCalledOnce();
   });
@@ -428,7 +429,7 @@ describe("applyCoachAction", () => {
       items: [grounded()], flagged: [] } as CoachAction;
     const first = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const second = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
-    expect(second).toEqual(first);
+    expect(second).toEqual({ ...first, notices: [USED_BEFORE] });
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(2);
   });
 

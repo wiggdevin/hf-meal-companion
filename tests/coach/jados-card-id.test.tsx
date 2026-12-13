@@ -12,6 +12,7 @@ import { composedMeal, FIRST, SECOND } from "./fixtures/composed-cards";
 import CoachComposedCard from "@/components/CoachComposedCard";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { loadStore, saveStore } from "@/lib/store";
@@ -67,7 +68,9 @@ it("logs one meal however often the button is tapped, and Undo takes that meal b
   const tap = show(FIRST);
   const first = await tap();
   expect(first.result.status).toBe("applied");
-  expect((await tap(`${DATE}T12:09:00Z`)).result.status).toBe("applied"); // the answer of the first
+  expect(first.result).not.toHaveProperty("notices");
+  // The answer of the first, which the chat's card shows with what it says: nothing new was saved.
+  expect((await tap(`${DATE}T12:09:00Z`)).result).toMatchObject({ status: "applied", notices: [USED_BEFORE] });
   const again = await show(FIRST)();
   expect(again.result.status).toBe("applied");
   expect(logged()).toBe(1);
