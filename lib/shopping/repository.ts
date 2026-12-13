@@ -73,7 +73,7 @@ function purchaseWindow(row: Db): ShoppingPurchaseWindow {
 
 export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt">
   & { title?: string | null };
-export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark">;
+export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark" | "pantryCheck">;
 export type PantryDraft = Omit<PantryItem, "id" | "userId" | "confirmedAt" | "revision" | "ruleMark" | "source">;
 
 export async function listPeriods(client: SupabaseClient, userId: string,

@@ -5,7 +5,8 @@ import { occasionFit } from "@/lib/recipes/occasion";
 import type { Occasion } from "@/lib/meals/occasion";
 import { recipeTasteTerm, type RecipeTaste } from "@/lib/recipes/taste-join";
 import {
-  aggregateShopping, identityKey, packageBuyGrams, type AggregateOptions, type RecipeUse, type ShoppingAggregation,
+  aggregateShopping, identityKey, isPantryStockFresh, packageBuyGrams, pantryAsOfDate,
+  type AggregateOptions, type RecipeUse, type ShoppingAggregation,
 } from "@/lib/shopping/aggregate";
 
 /** `targetProtein` (grams) adds the protein-shortfall term to the fit (audit S3); null skips it. */
@@ -116,10 +117,14 @@ function hardReason(input: PlannerInput, candidate: RecipeCandidate,
   if ((input.requiredEquipmentByRevision?.[candidate.revisionId] ?? [])
     .some((item) => !equipment.has(item))) return "Required cooking equipment is unavailable.";
   if (input.period.lockMode !== "none") {
+    const asOf = pantryAsOfDate(input.period, input.aggregate.asOf);
     const allowed = new Set(input.basket.map(identityKey));
     for (const stock of input.aggregate.pantry ?? []) {
       if (stock.userId === input.period.userId && stock.confirmedGrams !== null
-        && stock.confirmedGrams > 0) allowed.add(identityKey(stock.identity));
+        && stock.confirmedGrams > 0
+        && isPantryStockFresh(stock, asOf, input.period.timezone)) {
+        allowed.add(identityKey(stock.identity));
+      }
     }
     if (identities.some((identity) => !identity || !allowed.has(identityKey(identity)))) {
       return "A required ingredient, including seasoning, is outside the locked basket and pantry.";
@@ -160,12 +165,16 @@ function scoreCandidate(input: PlannerInput, candidate: RecipeCandidate,
 
 function replenishmentByWindow(windows: readonly PlanWindow[], shopping: ShoppingAggregation,
   pantry: readonly NonNullable<AggregateOptions["pantry"]>[number][],
-  existing: readonly ShoppingPurchaseWindow[], userId: string): PlanPreview["replenishment"] {
+  existing: readonly ShoppingPurchaseWindow[],
+  period: Pick<ShoppingPeriod, "userId" | "startDate" | "endDate" | "timezone">,
+  asOf?: string): PlanPreview["replenishment"] {
+  const pantryAsOf = pantryAsOfDate(period, asOf);
   const rows = windows.map((window) => ({ window, lines: [] as PlanPreview["replenishment"][number]["lines"] }));
   for (const line of shopping.lines.filter((item) => item.origin === "plan" && item.identity)) {
     const key = identityKey(line.identity!);
-    let remaining = pantry.filter((item) => item.userId === userId
-      && identityKey(item.identity) === key && item.confirmedGrams !== null)
+    let remaining = pantry.filter((item) => item.userId === period.userId
+      && identityKey(item.identity) === key && item.confirmedGrams !== null
+      && isPantryStockFresh(item, pantryAsOf, period.timezone))
       .reduce((sum, item) => sum + Math.max(0, item.confirmedGrams ?? 0), 0);
     for (const row of rows) {
       const sources = line.sources.filter((source) => source.localDate >= row.window.startDate
@@ -311,9 +320,11 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
     }
   }
   const shopping = aggregateShopping(input.period, chosen, input.aggregate);
+  const pantryAsOf = pantryAsOfDate(input.period, input.aggregate.asOf);
   const basket = new Set(input.basket.map(identityKey));
   const pantry = new Set((input.aggregate.pantry ?? [])
-    .filter((item) => item.userId === input.period.userId && (item.confirmedGrams ?? 0) > 0)
+    .filter((item) => item.userId === input.period.userId && (item.confirmedGrams ?? 0) > 0
+      && isPantryStockFresh(item, pantryAsOf, input.period.timezone))
     .map((item) => identityKey(item.identity)));
   const proposedAdditions = input.period.lockMode === "none"
     ? shopping.lines.filter((line) => line.identity && line.origin === "plan"
@@ -328,6 +339,6 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
   }
   return { choices: chosen, shopping, windows,
     replenishment: replenishmentByWindow(windows, shopping, input.aggregate.pantry ?? [],
-      input.existingPurchaseWindows ?? [], input.period.userId), unmetPins: [...pinKeys],
+      input.existingPurchaseWindows ?? [], input.period, input.aggregate.asOf), unmetPins: [...pinKeys],
     unfilledSlots, proposedAdditions, compromise };
 }

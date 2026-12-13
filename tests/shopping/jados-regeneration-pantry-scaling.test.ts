@@ -136,9 +136,9 @@ describe("JADOS shopping: uncertain pantry stock is asked about, not subtracted"
     expect(activeHave.size).toBe(0);
   });
 
-  it.fails("JD-005 asks about stale pantry stock (>14 days old) instead of silently subtracting it", () => {
+  it("JD-005 asks about stale pantry stock (>14 days old) instead of silently subtracting it", () => {
     // Pantry item confirmed 30 days ago is expired for focus and cook-from-have and no longer
-    // shown in StillHaveIt (days 11-14 only), yet aggregateShopping still subtracts it in full.
+    // shown in StillHaveIt (days 11-14 only), so aggregateShopping must ask instead of subtracting.
     const staleStock = syntheticPantryItem({
       id: "p-stale-30d",
       userId: SYNTHETIC_ACCOUNT_ID,
@@ -156,6 +156,12 @@ describe("JADOS shopping: uncertain pantry stock is asked about, not subtracted"
     const chickpeas = result.lines.find((l) => l.name === "Chickpeas")!;
     // Expected under JADOS 04: uncertain/stale stock is not subtracted without reconfirmation.
     expect(chickpeas.confirmedStockGrams).toBe(0);
+    expect(chickpeas.pantryCheck).toMatchObject({
+      staleGrams: 300,
+      confirmedAt: "2026-11-12T12:00:00Z",
+    });
+    expect(chickpeas.pantryCheck?.prompt).toContain("Still have Chickpeas?");
+    expect(result.issues).toContain(chickpeas.pantryCheck?.prompt);
   });
 });
 
