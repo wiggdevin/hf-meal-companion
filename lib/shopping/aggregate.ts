@@ -244,8 +244,12 @@ export function aggregateShopping(
       line.note = old.note;
       line.revision = old.revision;
       if (old.storePlaceId !== undefined) line.storePlaceId = old.storePlaceId;
-      // A previously checked purchase cannot hide newly increased need.
-      line.checked = old.checked && additionalNeedGrams === 0;
+      // A previously checked purchase cannot hide newly increased need or buy quantity (JD-006).
+      const oldBuy = old.buyGrams ?? (old.needGrams === null ? null
+        : Math.max(0, round(old.needGrams - (old.confirmedStockGrams ?? 0))));
+      const nextBuy = line.buyGrams ?? net;
+      const buyGrew = oldBuy === null || nextBuy === null || nextBuy > oldBuy;
+      line.checked = old.checked && additionalNeedGrams === 0 && !buyGrew;
     }
   }
   for (const old of options.existingLines ?? []) {

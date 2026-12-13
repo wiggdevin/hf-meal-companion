@@ -189,10 +189,14 @@ function replenishmentByWindow(windows: readonly PlanWindow[], shopping: Shoppin
       const buyGrams = net === null ? null : packageBuyGrams(net, line.packageGrams);
       const prior = existing.find((item) => item.lineId === line.id
         && item.windowStartDate === row.window.startDate);
+      const oldBuy = prior
+        ? (prior.buyGrams ?? (prior.needGrams === null ? null
+          : roundServings(Math.max(0, prior.needGrams - (prior.confirmedStockGrams ?? 0)))))
+        : null;
+      const nextBuy = buyGrams ?? net;
       const preserve = prior && needGrams !== null && prior.needGrams !== null
         && needGrams <= prior.needGrams
-        && (buyGrams === null ? prior.buyGrams === null
-          : prior.buyGrams === null || buyGrams <= prior.buyGrams);
+        && oldBuy !== null && nextBuy !== null && nextBuy <= oldBuy;
       row.lines.push({ lineId: line.id, needGrams, confirmedStockGrams, buyGrams,
         checked: Boolean(preserve && prior?.checked), note: preserve ? prior?.note ?? null : null,
         revision: prior?.revision ?? 0 });

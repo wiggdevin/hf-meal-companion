@@ -341,11 +341,10 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
     expect(expanded.diff.find((d) => d.lineId === chickpeas.id)?.additionalNeedGrams).toBe(400);
   });
 
-  it.fails("JD-006 reopens a checked plan line when removing a pantry item increases net buy quantity", () => {
-    // JADOS A3 scenario: user had 300 g chickpeas in pantry, bought and checked the remaining 100 g
-    // (buyGrams: 500 g), then removed the pantry item so full 400 g is now needed (or net jumps from
-    // 100 g to 600 g / 1 pack to 2 packs). aggregateShopping only checks needGrams delta and leaves
-    // checked: true even though net buy quantity increased.
+  it("JD-006 reopens a checked plan line when removing a pantry item increases net buy quantity", () => {
+    // JADOS A3 scenario: user had 300 g chickpeas in pantry, bought and checked the remaining 400 g
+    // (buyGrams: 500 g), then removed the pantry item so net jumps from 400 g (1 pack = 500 g)
+    // to 700 g (2 packs = 1000 g). The checked line must reopen.
     const use: RecipeUse = {
       recipe: syntheticRecipe({
         ingredients: [
@@ -375,6 +374,55 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
     });
     expect(afterPantryRemoved.lines[0].buyGrams).toBe(1000);
     expect(afterPantryRemoved.lines[0].checked).toBe(false);
+
+    // Packageless path (matching SQL accept where buyGrams is null): removing pantry grows net 400 -> 700 g.
+    const noPackWithPantry = aggregateShopping(syntheticPeriod(), [use], {
+      identityFor: syntheticIdentityFor,
+      pantry: [syntheticPantryItem({ confirmedGrams: 300 })],
+    });
+    const boughtNoPack = { ...noPackWithPantry.lines[0], checked: true };
+    const noPackAfterRemoved = aggregateShopping(syntheticPeriod(), [use], {
+      identityFor: syntheticIdentityFor,
+      pantry: [],
+      existingLines: [boughtNoPack],
+    });
+    expect(noPackAfterRemoved.lines[0].buyGrams).toBeNull();
+    expect(noPackAfterRemoved.lines[0].checked).toBe(false);
+
+    // Weekly purchase windows also reopen when pantry removal increases net buy quantity.
+    const candidate = syntheticCandidate({
+      ingredients: [
+        syntheticIngredient({ seq: 1, name: "Chickpeas", foodRefId: "ref-chickpeas", purchaseGrams: 700 }),
+      ],
+    });
+    const plannedWithPantry = planShoppingPeriod({
+      period: syntheticPeriod(),
+      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
+      candidates: [candidate],
+      basket: [],
+      pins: [],
+      aggregate: { identityFor: syntheticIdentityFor, pantry: [syntheticPantryItem({ confirmedGrams: 300 })] },
+    });
+    const w0 = plannedWithPantry.replenishment[0].lines[0];
+    const checkedWindow = syntheticWindow("w-checked", w0.lineId, w0.needGrams, {
+      confirmedStockGrams: w0.confirmedStockGrams,
+      buyGrams: w0.buyGrams,
+      checked: true,
+    });
+    const replannedNoPantry = planShoppingPeriod({
+      period: syntheticPeriod(),
+      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
+      candidates: [candidate],
+      basket: [],
+      pins: [],
+      aggregate: {
+        identityFor: syntheticIdentityFor,
+        pantry: [],
+        existingLines: plannedWithPantry.shopping.lines.map((l) => ({ ...l, checked: true })),
+      },
+      existingPurchaseWindows: [checkedWindow],
+    });
+    expect(replannedNoPantry.replenishment[0].lines[0].checked).toBe(false);
   });
 
   it.fails("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {

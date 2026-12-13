@@ -58,8 +58,8 @@ describe("20270115090000_jados_pantry_freshness.sql", () => {
   const replacements = literals(UP, "replacements");
 
   it("patches the current recipe_accept_preview body at exact anchors with idempotency and grants", () => {
-    expect(anchors.length).toBeGreaterThanOrEqual(1);
-    expect(replacements).toHaveLength(anchors.length);
+    expect(anchors).toHaveLength(3);
+    expect(replacements).toHaveLength(3);
     const body = priorBody();
     for (const anchor of anchors) expect(occurrences(body, anchor)).toBe(1);
     expect(body).not.toContain("JD-005 (JADOS 04)");
@@ -69,11 +69,17 @@ describe("20270115090000_jados_pantry_freshness.sql", () => {
     expect(UP).toContain("grant execute on function public.recipe_accept_preview(uuid,uuid,boolean) to authenticated;");
   });
 
-  it("JD-005 excludes pantry rows older than 14 days in the period timezone", () => {
+  it("JD-005 excludes stale pantry (>14d) and JD-006 reopens checked lines & windows on buy growth", () => {
     const body = patchArray(priorBody(), UP);
     expect(body).toContain("and (confirmed_at at time zone v_period.timezone)::date >= (");
     expect(body).toContain("case when v_period.end_date < (now() at time zone v_period.timezone)::date");
     expect(body).toContain(") - 14;");
+    // JD-006 line checked reopen on effective buy growth
+    expect(body).toContain("or greatest(0, (v_expected_line->>'needGrams')::numeric");
+    expect(body).toContain("> coalesce(buy_grams, greatest(0, need_grams - coalesce(confirmed_stock_grams, 0)))");
+    // JD-006 purchase window preserve check on effective buy growth
+    expect(body).toContain("and coalesce(v_window_buy, greatest(0, v_window_need - coalesce(v_window_stock, 0)))");
+    expect(body).toContain("<= coalesce(v_window.buy_grams, greatest(0, v_window.need_grams - coalesce(v_window.confirmed_stock_grams, 0)));");
     // Prior migration markers remain intact.
     expect(body).toContain("W024 (audit A049)");
     expect(body).toContain("kept selection changed");
