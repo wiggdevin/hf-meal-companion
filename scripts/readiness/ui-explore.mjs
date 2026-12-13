@@ -64,6 +64,12 @@ async function startApp(env) {
   throw new Error("the app did not answer in 60 s");
 }
 
+/** Outside services are off here, so the app refuses with exactly these answers. They are right. */
+const SWITCHED_OFF = [
+  "nous_unconfirmed", // the coach, on any of its routes: no model is connected
+  "POST /api/health/oura/start unavailable", // no Oura client id
+];
+
 /** Runs in the page: keeps every request of the app's own that the server failed on (5xx), for the rule in the spec. */
 function recordFailures(facts) {
   window.__explore = { ...facts, failed: [] };
@@ -73,9 +79,9 @@ function recordFailures(facts) {
     const url = new URL(response.url || String(input?.url ?? input), location.href);
     if (response.status < 500 || url.origin !== location.origin) return response;
     const code = await response.clone().json().then((body) => body?.code ?? body?.error, () => "");
-    // No model is connected here, so the coach refuses with this code. That answer is right.
-    if (code !== "nous_unconfirmed") {
-      window.__explore.failed.push(`${response.status} ${init?.method ?? input?.method ?? "GET"} ${url.pathname} ${String(code).slice(0, 60)}`.trim());
+    const answer = `${init?.method ?? input?.method ?? "GET"} ${url.pathname} ${String(code).slice(0, 60)}`.trim();
+    if (!facts.switchedOff.includes(code) && !facts.switchedOff.includes(answer)) {
+      window.__explore.failed.push(`${response.status} ${answer}`);
     }
     return response;
   };
@@ -161,7 +167,8 @@ async function explore({ chromium, stack, screen, size, output, address }) {
       await page.screenshot({ path: join(output, "seed-failed.png") }).catch(() => {});
       throw error;
     });
-    await ctx.addInitScript(recordFailures, { avoided: facts.avoided, otherAccount: [facts.before, PRIVATE_LINE] });
+    await ctx.addInitScript(recordFailures, { avoided: facts.avoided, otherAccount: [facts.before, PRIVATE_LINE],
+      switchedOff: SWITCHED_OFF });
     await page.goto("about:blank");
     const args = ["browser", "test-external", "--remote-debugger", `http://127.0.0.1:${DEBUG_PORT}`, "--create-target",
       "--exit-on-violation", `--time-limit=${time}`, `--width=${size.width}`, `--height=${size.height}`,
