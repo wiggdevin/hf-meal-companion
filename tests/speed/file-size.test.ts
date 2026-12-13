@@ -74,7 +74,8 @@ const BASELINES: Record<string, number> = {
   "components/coach/blocks/log_draft.tsx": 260,
   "components/coach/blocks/chart.tsx": 86,
   "components/coach/blocks/quick_replies.tsx": 24,
-  "components/coach/blocks/food_search.tsx": 82,
+  /** +12 in JG-001: a Favor tap the add_to_eats gate holds queues a proposal or says why (favor-gate.ts). */
+  "components/coach/blocks/food_search.tsx": 94,
   /** 23 in Phase 18 W6 UI: the tap-once idea card moved to FoodIdeaCard.tsx when it grew the
    *  offered slate a "picked" signal reports; the block keeps only the list. */
   "components/coach/blocks/food_ideas.tsx": 23,

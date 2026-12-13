@@ -6,6 +6,7 @@
 
 import { recordFoodHits } from "@/lib/server/coach-turn/food-evidence";
 import type { EvidenceByName } from "@/lib/coach/policy";
+import { withFavorClearance } from "@/lib/coach/eats-clearance";
 import { makeExecutors } from "@/lib/coach/executors";
 import { TURN_LIMITS } from "@/lib/coach/turn";
 import { defaultPorts } from "@/lib/server/coach-ports";
@@ -40,7 +41,10 @@ export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
     return hits;
   };
   // A Plan-sheet turn always plans one known meal slot, on the fast path and the model path alike.
-  const executors = pinPlanSlot(makeExecutors(turnPorts), planSlotOf(turn.req));
+  const executors = pinPlanSlot(makeExecutors({
+    clearFavors: (userId, hits, rules) => withFavorClearance(userId, hits, rules as typeof profile | null),
+    ...turnPorts,
+  }), planSlotOf(turn.req));
   // Passive safety lookups never supply the active tool/grounding identity ledger.
   const passiveSearch = deps.ports?.searchFoods ?? defaultPorts(client, admin, newId, clock,
     { signal: turnAbort.signal, profile }).searchFoods;

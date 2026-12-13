@@ -22,7 +22,7 @@ vi.mock("@/lib/foods/prefs-client", () => ({
 }));
 
 import { markFood } from "@/components/CoachChat";
-import { FavorNeedsConfirm } from "@/components/coach/blocks/context";
+import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
 import { applyFoodListMark } from "@/lib/coach/apply-prefs";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { defaultStore, getFoods, saveStore } from "@/lib/store";

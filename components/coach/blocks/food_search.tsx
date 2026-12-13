@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { FavorNeedsConfirm, type CoachBlockContext, type FoodBlockRef } from "@/components/coach/blocks/context";
-import type { CoachAction } from "@/lib/coach/actions";
-import { favorRefusedLine } from "@/lib/coach/actions/confirm";
+import type { CoachBlockContext, FoodBlockRef } from "@/components/coach/blocks/context";
+import { askToFavor, favorHold, type FavorHold } from "@/components/coach/blocks/favor-gate";
+import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
@@ -14,13 +14,6 @@ const META = "text-tiny font-normal text-muted";
 const STATUS = "text-tiny font-normal text-graphite";
 
 type Row = FoodSearchBlockV1["results"][number];
-
-/** The same food as an `add_to_eats` action the gate holds for a Confirm (lib/coach/actions/confirm.ts). */
-function favorProposal(row: Row, verdict: "blocked" | "unverified"): CoachAction {
-  return { kind: "add_to_eats", actionId: crypto.randomUUID(), name: row.name, foodRefId: row.foodRefId,
-    catalogFoodRevisionId: Number(row.revisionId) || null, kcalPer100g: row.kcalPer100g ?? null,
-    proteinPer100g: null, carbsPer100g: null, fatPer100g: null, verdict, flagged: [] };
-}
 
 function refOf(row: Row): FoodBlockRef {
   return { foodRefId: row.foodRefId, revisionId: row.revisionId, name: row.name,
@@ -36,27 +29,16 @@ export default function FoodSearchBlock({ block, ctx }: {
   const [notice, setNotice] = useState<{ tone: "error" | "neutral"; title: string } | null>(null);
   const desired = block.intent === "eats" ? "eats" : block.intent === "avoid" ? "avoid" : null;
 
-  function ask(row: Row, verdict: "blocked" | "unverified"): void {
-    ctx.applyAction(favorProposal(row, verdict));
-    setNotice({ tone: "neutral", title: `${row.name} needs your OK. Use Confirm below.` });
-  }
-
-  /** True when the tap was answered here: a Favor the server did not clear marks nothing (JG-001). */
-  function held(row: Row): boolean {
-    if (block.intent !== "eats" || row.favor === "allowed") return false;
-    if (row.favor === "refused") setNotice({ tone: "error", title: favorRefusedLine(row.name) });
-    // No clearance: a card from before this check, or rules that could not be read. The search
-    // never judged the food, so a Confirm could override a food rule.
-    else if (!row.favor) {
-      setNotice({ tone: "error", title: `Search for ${row.name} again to check it against your food rules.` });
-    } else ask(row, row.favor === "avoid" ? "blocked" : "unverified");
-    return true;
+  function hold({ action, ...said }: FavorHold): void {
+    if (action) ctx.applyAction(action);
+    setNotice(said);
   }
 
   async function act(row: Row): Promise<void> {
     if (busy) return;
     setNotice(null);
-    if (held(row)) return;
+    const held = block.intent === "eats" ? favorHold(row) : null;
+    if (held) return hold(held);
     setBusy(row.foodRefId);
     try {
       const saved = block.intent === "log" ? await ctx.logFood(refOf(row))
@@ -64,7 +46,7 @@ export default function FoodSearchBlock({ block, ctx }: {
       if (typeof saved === "string") setNotice({ tone: "neutral", title: saved });
       if (desired) setChanged((current) => ({ ...current, [row.foodRefId]: desired }));
     } catch (cause) {
-      if (cause instanceof FavorNeedsConfirm) return ask(row, "blocked");
+      if (cause instanceof FavorNeedsConfirm) return hold(askToFavor(row, "blocked"));
       setNotice({ tone: "error", title: cause instanceof Error ? cause.message : "That did not save. Try again." });
     } finally {
       setBusy(null);

@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { withFavorClearance } from "@/lib/coach/eats-clearance";
 import { makeExecutors, type ExecutorPorts, type FoodHit } from "@/lib/coach/executors";
 import { hydrateFoodSearch } from "@/lib/coach/blocks/hydrate-food-search";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
@@ -133,6 +134,8 @@ describe("a Favor search carries the same clearance to its card", () => {
     const hit = { ...row, name, brand: null, prefStatus: null, allergenTags: [], category: [], ...over.hit };
     const search = makeExecutors({
       searchFoods: async () => [hit],
+      clearFavors: (userId: string, hits: FoodHit[], rules: unknown) =>
+        withFavorClearance(userId, hits, rules as ConstraintProfile | null),
       getConstraints: async () => { if (account instanceof Error) throw account; return account; },
     } as unknown as ExecutorPorts).search_foods;
     const hits = await search("synthetic-user", { query: name, intent: over.intent ?? "eats" }) as FoodHit[];
@@ -156,6 +159,13 @@ describe("a Favor search carries the same clearance to its card", () => {
     expect(await favorOf("Rice, white, cooked", { account: profile([REF]) })).toBe("avoid");
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
     expect(await favorOf("Rice, white, cooked", { hit: { prefStatus: "avoid" } })).toBe("avoid");
+  });
+
+  it("with no clearance port wired, no row is cleared", async () => {
+    const hit = { ...row, name: "Rice", brand: null, prefStatus: null } as FoodHit;
+    const hits = await makeExecutors({ searchFoods: async () => [hit] } as unknown as ExecutorPorts)
+      .search_foods("synthetic-user", { query: "rice", intent: "eats" }) as FoodHit[];
+    expect(hits[0].favor).toBeUndefined();
   });
 
   it("evidence or rules that could not be read clear nothing", async () => {

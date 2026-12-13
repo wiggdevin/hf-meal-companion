@@ -10,8 +10,6 @@ import type { StoredAllergenEvidence } from "@/lib/policy/allergens";
 
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CoachDraft, SlotId } from "@/lib/coach/types";
-import { withFavorClearance, type FavorClearance } from "@/lib/coach/eats-clearance";
-import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { ToolName } from "@/lib/coach/registry";
 import type { LookupToolResult } from "@/lib/coach/lookup-types";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
@@ -49,6 +47,9 @@ export type RecipeSuggestionResult = { candidates: RecipeCandidate[]; noResultRe
   exactMatch?: boolean };
 
 export type GutRow = { local_date: string; state: string; note: string | null };
+/** What a Favor tap on a search row may do; see `withFavorClearance` (lib/coach/eats-clearance.ts). */
+export type FavorClearance = "allowed" | "avoid" | "unverified" | "refused";
+
 export type FoodHit = {
   foodRefId: string | null; name: string; brand: string | null;
   kcalPer100g: number | null; prefStatus: "eats" | "avoid" | null;
@@ -107,6 +108,11 @@ export type ExecutorPorts = {
     userId: string, query: string, limit: number, signal?: AbortSignal,
   ) => Promise<FoodHit[]>;
   getConstraints: (userId: string) => Promise<unknown>;
+  /**
+   * JG-001: each hit with what a Favor tap may do, by the add_to_eats gate. A port, so this light
+   * module does not import the rule evidence. Without it no row is cleared, and none can be favored.
+   */
+  clearFavors?: (userId: string, hits: FoodHit[], profile: unknown) => Promise<FoodHit[]>;
   recentGut: (userId: string, days: number) => Promise<GutRow[]>;
   /** T6 §2: the resolved plan for one local date, the same shape the context block carries. */
   dayPlan: (userId: string, date: string) => Promise<unknown>;
@@ -153,11 +159,9 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
     search_foods: async (userId, args) => {
       const a = args as SearchArgs;
       const hits = await ports.searchFoods(userId, a.query, a.limit ?? DEFAULT_SEARCH_LIMIT);
-      if (a.intent !== "eats") return hits;
-      // The card's Favor button follows the add_to_eats gate (JG-001). Rules that could not be read
-      // clear nothing: the card asks for a new search.
-      const profile = await ports.getConstraints(userId).catch(() => null) as ConstraintProfile | null;
-      return withFavorClearance(userId, hits, profile);
+      if (a.intent !== "eats" || !ports.clearFavors) return hits;
+      // Rules that could not be read clear nothing: the card asks for a new search (JG-001).
+      return ports.clearFavors(userId, hits, await ports.getConstraints(userId).catch(() => null));
     },
     get_constraints: (userId) => ports.getConstraints(userId),
     get_recent_gut_log: (userId, args) =>

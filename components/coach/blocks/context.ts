@@ -7,11 +7,6 @@ import type { FoodSearchBlockV1, LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 export type FoodBlockRef = Pick<FoodSearchBlockV1["results"][number],
   "foodRefId" | "revisionId" | "name" | "blocked">;
 
-/** The food is on Avoid now, so Favor needs the user's Confirm (F-119). */
-export class FavorNeedsConfirm extends Error {
-  constructor(name: string) { super(`${name} is on your Avoid list now.`); this.name = "FavorNeedsConfirm"; }
-}
-
 export type LogDraftCommit = { entryIds: string[]; summary: string; saved?: string }; // saved: said once in place of "Logged"
 export type LogDraftBlockContext = {
   tz: string;

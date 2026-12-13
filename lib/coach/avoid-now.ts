@@ -7,9 +7,9 @@
  * so "Rice, white" on Avoid also holds "Rice, brown, cooked". It reads the phone only, so it counts
  * offline too.
  */
-import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import type { AccountHandle } from "@/lib/device/account";
 import { sameBaseName } from "@/lib/foods/base-name";
-import { currentPrefStatus, readFoodMembership } from "@/lib/foods/prefs-client";
+import { readFoodMembership } from "@/lib/foods/prefs-client";
 import { getFoods } from "@/lib/store";
 
 /** By name: this device's latest mark for the family, or the Foods list's own row. */
@@ -18,11 +18,7 @@ export function nameOnAvoid(h: AccountHandle, name: string): boolean {
     || Object.values(getFoods()).some((food) => food.status === "avoid" && sameBaseName(food.name, name));
 }
 
-/** By the grounded ref's synced mark, or by name. Throws when the account changed during the read. */
-export async function onAvoidNow(
-  h: AccountHandle, food: { foodRefId: string; name: string },
-): Promise<boolean> {
-  const pref = await currentPrefStatus(food.foodRefId, h);
-  assertCurrent(h);
-  return pref?.status === "avoid" || nameOnAvoid(h, food.name);
+/** A Favor tap on a food that is on Avoid now: it needs the user's Confirm. */
+export class FavorNeedsConfirm extends Error {
+  constructor(name: string) { super(`${name} is on your Avoid list now.`); this.name = "FavorNeedsConfirm"; }
 }

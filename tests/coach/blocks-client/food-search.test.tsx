@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import FoodSearchBlock from "@/components/coach/blocks/food_search";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
-import { FavorNeedsConfirm } from "@/components/coach/blocks/context";
+import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 

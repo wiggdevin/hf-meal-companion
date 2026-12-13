@@ -65,6 +65,9 @@ export async function judgeEatsMarks(
   return { actions: kept, refusals };
 }
 
+/** Every hit is already grounded by the search, so grounding reads nothing more. */
+const KNOWN_HITS = { searchFoods: async () => [], newActionId: () => "" };
+
 /**
  * The same gate for the search card's Favor button (JG-001): each hit is grounded as the
  * `add_to_eats` action it would become and judged above, so the card and the action cannot differ.
@@ -74,11 +77,6 @@ export async function judgeEatsMarks(
  * A profile that could not be read gives no clearance at all, so the card offers no Confirm: nobody
  * knows which rule that Confirm would override.
  */
-export type FavorClearance = "allowed" | "avoid" | "unverified" | "refused";
-
-/** Every hit is already grounded by the search, so grounding reads nothing more. */
-const KNOWN_HITS = { searchFoods: async () => [], newActionId: () => "" };
-
 export async function withFavorClearance(
   userId: string, hits: readonly FoodHit[], profile: ConstraintProfile | null,
   options: PlanPolicyOptions = {},
