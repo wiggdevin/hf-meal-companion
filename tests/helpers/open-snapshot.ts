@@ -4,10 +4,14 @@
  * (lib/foods/world/snapshot-foods.ts), with no database. Plus the phone's side: the same body
  * through JSON and the strict parse, into `openWorldInputs`.
  */
+import type { SuggestionEvidence } from "@/lib/coach/suggest-evidence-types";
+import { suggestionItemsVerdict } from "@/lib/coach/suggest-verdict";
 import type { Food } from "@/lib/foods";
+import { namedRuleMark } from "@/lib/foods/rule-reason";
+import { accountUnitGrams } from "@/lib/foods/unit-grams";
 import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE, UNIVERSE_HASH, UNIVERSE_VERSION } from "@/lib/foods/universe/manifest";
-import { admitUniverse, avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
+import { admitRefs, admitUniverse, avoidFamilies, type RefFacts } from "@/lib/foods/world/admission";
 import { snapshotFoodsV3, type OwnSnapshotFood } from "@/lib/foods/world/snapshot-foods";
 import type { TasteContext } from "@/lib/foods/world/taste-inputs";
 import { mealFamily, partsOf } from "@/lib/meals/parts";
@@ -53,16 +57,65 @@ export function ownFood(id: string, name: string, role: Food["role"], per100: [n
 /** A v3 body the way the server would build it for these rules and this taste. */
 export function openSnapshot(options: OpenOptions = {}): MealSnapshotV3 {
   const families = avoidFamilies(options.avoidNames ?? []);
+  const profile = options.profile ?? EMPTY_PROFILE;
   const flags = options.flags ?? [];
   const plateRules: PlateRuleKey[] = flags.includes("kosher") ? ["kosher_meat_dairy"] : [];
-  const admitted = admitUniverse(ITEMS, { profile: options.profile ?? EMPTY_PROFILE, preferenceFlags: flags,
-    avoidFamilies: families });
+  const admitted = admitUniverse(ITEMS, { profile, preferenceFlags: flags, avoidFamilies: families });
   const withheld = new Set(options.withhold ?? []);
   const admittedUniverseIds = admitted.admitted.filter((id) => !withheld.has(id));
   const favored = options.favored ?? [];
-  const admittedRefIds = favored.filter((own) => !inAvoidFamily([own.food.name], families))
-    .map((own) => own.userRefId).sort();
-  const own: OwnSnapshotFood[] = favored.map((row) => ({ id: row.food.id, food: row.food, parts: partsOf(row.food),
+  // JC-007: Favored foods pass the same fail-closed verdict (`suggestionItemsVerdict`, as
+  // lib/server/eligible-foods.ts runs) and D4 ref admission (`admitRefs`, as candidateFoods runs).
+  const judged = favored.map((own) => {
+    const evidence: SuggestionEvidence = {
+      status: "ready",
+      preferenceFlags: flags,
+      byIdentity: {
+        [`ref:${own.userRefId}`]: {
+          allergenTags: null,
+          foodName: own.food.name,
+          policyCategories: null,
+          facets: {},
+          noCook: own.food.noCook ?? null,
+          onEatsList: own.food.status === "eats",
+          onAvoidList: own.food.status === "avoid",
+          role: own.food.role,
+        },
+      },
+    };
+    const verdict = suggestionItemsVerdict(
+      [{ foodRefId: own.userRefId, catalogFoodRevisionId: null, verdict: "allowed" }],
+      evidence,
+      profile,
+      false,
+    );
+    return { own, verdict, ok: verdict.outcome === "allowed" && own.food.status === "eats" };
+  });
+  const allowedOwn = judged.filter(({ ok }) => ok).map(({ own }) => own);
+  const eligibleRefIds = allowedOwn.map((own) => own.userRefId);
+  const eligibleExcluded = judged.filter(({ ok }) => !ok).map(({ own, verdict }) => {
+    const name = own.food.name.trim() || "This food";
+    const markVerdict = verdict.outcome === "blocked" ? "blocked" as const : "unknown" as const;
+    const reason = verdict.reason ?? (markVerdict === "blocked"
+      ? "is excluded by your food rules."
+      : "has not been verified against your food rules.");
+    return { refId: own.userRefId, verdict: markVerdict, reason, name,
+      mark: namedRuleMark(name, { verdict: markVerdict, reason }) };
+  });
+  const refFacts: RefFacts[] = allowedOwn.map((own) => {
+    const unitGrams = accountUnitGrams(own.food);
+    const nutrition = own.food.nutritionUnknown || !unitGrams
+      ? null
+      : {
+          protein: (own.food.perUnit.protein * 100) / unitGrams,
+          carbs: (own.food.perUnit.carbs * 100) / unitGrams,
+          fat: (own.food.perUnit.fat * 100) / unitGrams,
+        };
+    return { refId: own.userRefId, name: own.food.name, nutrition };
+  });
+  const refs = admitRefs(refFacts, new Set(eligibleRefIds), families);
+  const admittedRefIds = refs.admitted;
+  const own: OwnSnapshotFood[] = allowedOwn.map((row) => ({ id: row.food.id, food: row.food, parts: partsOf(row.food),
     family: mealFamily(row.food.name)?.key ?? null, userRefId: row.userRefId, catalogRefId: null }));
   const foods = snapshotFoodsV3({ own, admittedRefIds, admittedUniverseIds, plateRules, context: {
     profile: options.taste ?? { m: 0, identities: [] }, identities: new Map(), dislikes: options.dislikes ?? [],
@@ -74,9 +127,9 @@ export function openSnapshot(options: OpenOptions = {}): MealSnapshotV3 {
     accountId: options.accountId ?? OPEN_ACCOUNT, rulesVersion: options.rulesVersion ?? 7,
     evidenceVersion: options.evidenceVersion ?? 3, computedAt: options.computedAt ?? new Date().toISOString(),
     inputsHash: "test", world: "open", focusUntil: null, plateRules, admittedUniverseIds, admittedRefIds, foods,
-    excluded: admitted.excluded.map((row) => ({ id: row.id, verdict: row.verdict, reason: row.reason })),
-    eligible: { eligibleRefIds: admittedRefIds, eligibleFoodIds: favored.map((row) => row.food.id),
-      eligibleCatalogFoodIds: [], excluded: [], rulesRevision: 1, preferenceFlags: flags },
+    excluded: [...refs.excluded, ...admitted.excluded].map((row) => ({ id: row.id, verdict: row.verdict, reason: row.reason })),
+    eligible: { eligibleRefIds, eligibleFoodIds: allowedOwn.map((row) => row.food.id),
+      eligibleCatalogFoodIds: [], excluded: eligibleExcluded, rulesRevision: 1, preferenceFlags: flags },
   };
 }
 

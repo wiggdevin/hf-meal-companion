@@ -113,17 +113,31 @@ describe("menu and restaurant dishes", () => {
       .toEqual({ blocked: true, check: null });
   });
 
-  it("control (current behaviour): the gluten-free claim dish is offered as a pick with a question", async () => {
-    const picks = await screenMenu("synthetic-user", MENU, 600, ACCOUNTS[0].profile, noHits);
-    expect(picks.find((pick) => pick.name === "Gluten-free pasta primavera")?.check).toBe("Ask about gluten, wheat");
+  it("control: non-claim dishes still keep their allergen question while menuVerdict keeps the claim dish unverified", async () => {
+    expect(menuVerdict(ACCOUNTS[0].profile, MENU[0])).toEqual({ blocked: false, check: "Ask about gluten, wheat" });
+    const picks = await screenMenu("synthetic-user", [MENU[0], MENU[4]], 600, ACCOUNTS[0].profile, noHits);
+    expect(picks.map((pick) => [pick.name, pick.check]))
+      .toEqual([["Grilled salmon plate", "Ask about gluten, wheat"]]);
   });
 
-  // Plan §03/§04: an item whose ingredients cannot be verified is excluded from eligible dietary
-  // recommendations, with a verified alternative or a question. Today the dish stays one of the
-  // three picks, carrying the question. Whether a pick-with-question is "excluded" is a spec call.
-  it.fails("JC-002 a gluten-free claim dish without evidence is not one of the eligible picks", async () => {
+  // Plan §03/§04 (JC-002): a dish whose only support for an account's dietary rule is its own
+  // unverified claim stays out of eligible picks; non-claim dishes keep their check prompt.
+  it("JC-002 a gluten-free claim dish without evidence is not one of the eligible picks", async () => {
     const picks = await screenMenu("synthetic-user", MENU, 600, ACCOUNTS[0].profile, noHits);
     expect(picks.map((pick) => pick.name)).not.toContain("Gluten-free pasta primavera");
+    expect(picks.length).toBeGreaterThan(0);
+    for (const pick of picks) expect(pick.check).toBe("Ask about gluten, wheat");
+  });
+
+  it.each([
+    ["gluten", ACCOUNTS[0].profile, "Gluten-free pasta primavera"],
+    ["vegan", ACCOUNTS[1].profile, "Vegan burger"],
+    ["halal", ACCOUNTS[2].profile, "Halal chicken shawarma"],
+    ["nuts", ACCOUNTS[3].profile, "Nut-free brownie"],
+  ] as const)("%s: %s is never offered as an eligible pick on its own claim", async (_, rules, claimDish) => {
+    const picks = await screenMenu("synthetic-user", MENU, 600, rules, noHits);
+    expect(picks.map((pick) => pick.name)).not.toContain(claimDish);
+    expect(picks.length).toBeGreaterThan(0);
   });
 });
 

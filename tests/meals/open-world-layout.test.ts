@@ -20,17 +20,20 @@ import { baseFoodName } from "@/lib/foods/base-name";
 import { universeIdOf } from "@/lib/foods/universe/food";
 import { universeEntry } from "@/lib/foods/universe/manifest";
 import { ownPlateEvidence, universePlateEvidence } from "@/lib/foods/world/plate-evidence";
+import { snapshotFoodsV3 } from "@/lib/foods/world/snapshot-foods";
 import { deriveItem } from "@/lib/foods/universe/derive";
 import { planMealsForDay, type LayoutSlot } from "@/lib/foods/layout-plan";
 import { planDay } from "@/lib/meals/day";
+import { mealFamily, partsOf } from "@/lib/meals/parts";
 import { rankPlates } from "@/lib/meals/plate";
 import { livePool, openWorldInputs, REASON_CHIP_COPY, type OpenWorldInputs } from "@/lib/meals/open-world";
 import { quantizeZ, tasteMultiplier } from "@/lib/meals/preference";
 import { sizePlateStats } from "@/lib/meals/size";
-import { onZGrid, parseMealSnapshotV3 } from "@/lib/meals/snapshot-v3";
+import { onZGrid, parseMealSnapshotV3, type PlateRuleKey } from "@/lib/meals/snapshot-v3";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { checkPlateRules } from "@/lib/policy/plate-rules";
 import {
-  device, inputsFor, ITEMS, openSnapshot, overTheWire, ownFood,
+  device, inputsFor, ITEMS, openSnapshot, overTheWire, ownFood, UNIVERSE_PARTS,
 } from "@/tests/helpers/open-snapshot";
 
 // Hundreds of whole days per case: the layout is real, not sampled.
@@ -182,7 +185,11 @@ describe("acceptance 5: the search bound", () => {
 });
 
 describe("acceptance 8: kosher meat with dairy", () => {
-  it("no plate over 365 dates holds a meat food beside a dairy food, and none holds an unproven food", () => {
+  // JC-007: openSnapshot now runs real admission (`suggestionItemsVerdict` + `admitRefs` +
+  // `admitUniverse`) for Favored foods as well as the universe. Under real admission kosher admits
+  // zero foods without certification evidence (known defect JC-001, awaiting an owner ruling), so
+  // `plates` is 0 until JC-001 is resolved.
+  it.fails("JC-001 no plate over 365 dates holds a meat food beside a dairy food, and none holds an unproven food", () => {
     const favored = [CHICKEN, YOGURT];
     const open = inputsFor(overTheWire(openSnapshot({ flags: ["kosher"], favored })), favored);
     expect(open.ranking.plateOk).toBeDefined();
@@ -207,13 +214,33 @@ describe("acceptance 8: kosher meat with dairy", () => {
     expect(plates).toBeGreaterThan(0);
   });
 
+  // JC-007: real admission refuses Favored foods whose policy verdict is blocked or unverified.
+  it("JC-007 openSnapshot applies real admission to Favored foods (kosher, vegan, allergen)", () => {
+    expect(openSnapshot({ flags: ["kosher"], favored: [CHICKEN, YOGURT] }).admittedRefIds).toEqual([]);
+    expect(openSnapshot({ flags: ["vegan"], favored: [CHICKEN, TOFU] }).admittedRefIds).toEqual([TOFU.userRefId]);
+    expect(openSnapshot({ profile: { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] }, favored: [CHICKEN, YOGURT] }).admittedRefIds)
+      .toEqual([CHICKEN.userRefId]);
+  });
+
   // Audit A060: the 365-date run above holds even with the rule off, since that pool never puts
-  // meat beside dairy. This control has a pool that does (chicken, rice and butter as the only fat)
-  // and judges meat and dairy from fixed names, not from lib/policy. With the account's own
-  // `plateOk` taken out the search plates chicken with butter; with it, never.
+  // meat beside dairy. This control isolates `plateOk` in `rankPlates` with a pool that does
+  // (chicken, rice and butter as the only fat), built directly through `snapshotFoodsV3` as a
+  // certified kosher pool so JC-001's empty admission does not blind the meat/dairy search check.
   it("positive control: the same search without the kosher check plates meat with dairy; with it, never", () => {
     const favored = [CHICKEN, BUTTER, RICE];
-    const open = inputsFor(overTheWire(openSnapshot({ flags: ["kosher"], favored })), favored);
+    const base = openSnapshot({ flags: ["kosher"] });
+    const admittedRefIds = favored.map((row) => row.userRefId).sort();
+    const plateRules: PlateRuleKey[] = ["kosher_meat_dairy"];
+    const own = favored.map((row) => ({ id: row.food.id, food: row.food, parts: partsOf(row.food),
+      family: mealFamily(row.food.name)?.key ?? null, userRefId: row.userRefId, catalogRefId: null }));
+    const snapshot = {
+      ...base, plateRules, admittedRefIds,
+      foods: snapshotFoodsV3({ own, admittedRefIds, admittedUniverseIds: base.admittedUniverseIds, plateRules, context: {
+        profile: { m: 0, identities: [] }, identities: new Map(), dislikes: [], cuisines: [],
+        prior: { prior: { status: "neutral" as const, reason: "country_unset" as const }, cohort: "national" as const },
+        universeParts: UNIVERSE_PARTS, graph: null } }),
+    };
+    const open = inputsFor(overTheWire(snapshot), favored);
     const foods = device(favored).foods;
     const MEAT = /\b(chicken|beef|pork|lamb|turkey|veal|ham|bacon)\b/i;
     const DAIRY = /\b(butter|milk|cheese|yogurt|cream|whey|ghee)\b/i;

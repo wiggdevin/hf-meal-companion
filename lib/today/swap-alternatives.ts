@@ -49,7 +49,14 @@ function refFoods(foods: Record<string, Food>, refs: FoodPrefRefCache): Map<stri
   return byRef;
 }
 
-/** Saved rows are used only when every ingredient resolves to this account's current Eats. */
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Saved rows are used only when every ingredient resolves to this account's current Eats.
+ * Protein-role portions stay fixed across calorie changes (JC-003); only carb and fat portions
+ * scale to meet the slot's calories, and a row that still cannot land within target is omitted
+ * the same way generated plates are (`withinTarget`).
+ */
 function savedAlternative(
   id: string, name: string, source: SwapAlternative["source"],
   items: Record<string, unknown>[], servings: number,
@@ -66,13 +73,20 @@ function savedAlternative(
   });
   if (resolved.some((item) => item === null)) return null;
   const ingredients = resolved.filter((item): item is NonNullable<typeof item> => item !== null);
-  const raw = ingredients.map(({ food, grams, perUnit }) => componentFor(food, grams / perUnit));
-  const rawKcal = sumComponents(raw).kcal;
-  if (rawKcal <= 0) return null;
-  const ratio = target.kcal / rawKcal;
-  if (ratio < 0.4 || ratio > 2.5) return null;
-  const components = ingredients.map(({ food, grams, perUnit }) =>
-    componentFor(food, Math.round(grams * ratio / perUnit * 100) / 100));
+  const fixedKcal = sumComponents(ingredients
+    .filter(({ food }) => food.role === "protein")
+    .map(({ food, grams, perUnit }) => componentFor(food, round2(grams / perUnit)))).kcal;
+  const scalableKcal = sumComponents(ingredients
+    .filter(({ food }) => food.role !== "protein")
+    .map(({ food, grams, perUnit }) => componentFor(food, grams / perUnit))).kcal;
+  if (fixedKcal + scalableKcal <= 0) return null;
+  const ratio = scalableKcal > 0
+    ? Math.min(2.5, Math.max(0.4, (target.kcal - fixedKcal) / scalableKcal))
+    : 1;
+  const components = ingredients.map(({ food, grams, perUnit }) => componentFor(
+    food,
+    round2(food.role === "protein" ? grams / perUnit : (grams * ratio) / perUnit),
+  ));
   const macros = sumComponents(components);
   if (!withinTarget(macros.kcal, target)) return null;
   return { id, name, source, components, macros,
