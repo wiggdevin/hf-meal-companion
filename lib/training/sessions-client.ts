@@ -13,8 +13,9 @@
  * What the person sees is the second replayed on the first with the same state machine the server
  * runs (lib/training/session.ts). An operation leaves the queue only when the server took it or
  * refused it for good; a refused one moves to `conflicts` and stays there until it is dismissed. A
- * `finish` can be in both places: the session ended, and the details it carried were left out because
- * another device had changed them (code `stale`).
+ * `finish` can be in both places: the session ends, and the details it carried are left out because
+ * another device had changed them (code `stale`), or because they were written on top of details that
+ * were refused (the code of that refusal).
  */
 import {
   accountFetch, accountJson, rethrowAccountChanged, type AccountHandle,
@@ -31,6 +32,8 @@ import { applyOp, startSession } from "@/lib/training/session";
 export const TRAINING_SESSIONS_KEY = "training_sessions";
 const ENDPOINT = "/api/training/sessions";
 const LOCK_NAME = "mc-training-sessions";
+/** The server's copy of a session has ended and cannot be read. */
+const ENDED = "unreadable_ended";
 
 export type TrainingConflict = { op: TrainingOp; code: string };
 type Entry = {
@@ -42,7 +45,9 @@ type Entry = {
   conflicts: TrainingConflict[];
   /**
    * Why nothing of this session goes through: `active_session` (its start waits for another live one)
-   * or `unreadable` (the server cannot read its copy; a discard still works). It clears by itself.
+   * or `unreadable` (the server cannot read its copy; a discard still works). These clear by themselves.
+   * `unreadable_ended`: the server's copy has ended and cannot be read, so it takes nothing more. What
+   * was queued is in `conflicts`; offer `dismissTrainingSession`.
    */
   blocked: string | null;
   /** The server refused something, so `base` must be read again before the next send. */
@@ -172,6 +177,20 @@ export function dismissTrainingConflict(h: AccountHandle, sessionId: string, opI
   return changeEntry(h, sessionId, (e) => ({ ...e, conflicts: e.conflicts.filter((c) => c.op.opId !== opId) }));
 }
 
+/**
+ * Takes a session that ended in a form the server cannot read (`unreadable_ended`) off this device,
+ * with what is left of it here, so a new one can start. Refused for any other session: its changes can
+ * still go through.
+ */
+export function dismissTrainingSession(h: AccountHandle, sessionId: string): Promise<void> {
+  return changeEntries(h, (entries) => {
+    if (entries.some((e) => e.id === sessionId && e.blocked !== ENDED)) {
+      throw new TrainingRefused("not_dismissible", "This session can still be changed. Finish or discard it.");
+    }
+    return { entries: entries.filter((e) => e.id !== sessionId), result: undefined };
+  });
+}
+
 async function call<T>(h: AccountHandle, url: string, body: unknown, opts: TrainingClientOptions): Promise<T> {
   const init: RequestInit = body === undefined ? { cache: "no-store" }
     : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
@@ -248,10 +267,19 @@ function isFinal(e: unknown): e is HttpStatusError {
   return e instanceof HttpStatusError && e.code !== null && [404, 409, 422].includes(e.status);
 }
 
-/** Later edits of the same thing were made on top of the refused one, so they are refused with it. */
-function dependsOn(op: TrainingOp, refused: TrainingOp): boolean {
-  if ("setId" in refused) return "setId" in op && op.setId === refused.setId;
-  return refused.type === "details" && op.type === "details";
+const carriesDetails = (op: TrainingOp) => op.type === "details" || (op.type === "finish" && op.details !== undefined);
+
+/**
+ * The entry without the operation the server refused. Later edits of the same thing were made on top of
+ * it and go with it: the `baseRev` they name counts a change that never happened, and could match one
+ * of another device. A later finish still ends the session, without the details it carried.
+ */
+function withoutRefused(e: Entry, refused: TrainingOp, code: string): Entry {
+  const lost = e.queue.filter((op) => op.opId === refused.opId || ("setId" in refused
+    ? "setId" in op && op.setId === refused.setId : carriesDetails(refused) && carriesDetails(op)));
+  const queue = e.queue.flatMap((op): TrainingOp[] => (!lost.includes(op) ? [op]
+    : op.type === "finish" && op.opId !== refused.opId ? [{ ...op, details: undefined, baseRev: undefined }] : []));
+  return { ...e, refresh: true, queue, conflicts: [...e.conflicts, ...lost.map((op) => ({ op, code }))] };
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -276,7 +304,7 @@ function leftOut(session: TrainingSession, taken: TrainingOp[]): TrainingConflic
 async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptions): Promise<void> {
   for (;;) {
     const entry = (await withLock(() => readEntries(h))).find((e) => e.id === id);
-    if (!entry || (entry.start === null && !entry.refresh && entry.queue.length === 0)) return;
+    if (!entry || (entry.queue.length === 0 && (entry.blocked === ENDED || (entry.start === null && !entry.refresh)))) return;
     const ops = nextBatch(entry);
     try {
       if (entry.start === null && entry.refresh) {
@@ -294,16 +322,16 @@ async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptio
     } catch (e) {
       if (!isFinal(e)) throw e;
       const code = e.code as string;
+      if (code === ENDED) {
+        return changeEntry(h, id, (now) => ({ ...now, blocked: code, refresh: false, queue: [],
+          conflicts: [...now.conflicts, ...now.queue.map((op) => ({ op, code }))] }));
+      }
       // Nothing was refused for what it says, so it stays queued: a discard among it gets through.
       if (entry.start !== null || code === "unreadable") {
         return changeEntry(h, id, (now) => ({ ...now, blocked: code, refresh: false }));
       }
       if (entry.refresh) throw e;
-      await changeEntry(h, id, (now) => {
-        const lost = now.queue.filter((o) => o.opId === ops[0].opId || dependsOn(o, ops[0]));
-        return { ...now, refresh: true, queue: now.queue.filter((o) => !lost.includes(o)),
-          conflicts: [...now.conflicts, ...lost.map((op) => ({ op, code }))] };
-      });
+      await changeEntry(h, id, (now) => withoutRefused(now, ops[0], code));
     }
   }
 }

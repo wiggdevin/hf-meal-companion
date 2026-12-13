@@ -24,7 +24,8 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_STATUSES = ["active", "paused", "finished", "discarded"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
-const iso = z.iso.datetime({ offset: true });
+/** The length is bounded too: the format allows any number of fraction digits. */
+const iso = z.iso.datetime({ offset: true }).max(40);
 const id = z.uuid().transform((v) => v.toLowerCase());
 const rev = z.number().int().min(1);
 
@@ -71,7 +72,9 @@ export type SessionDetails = z.infer<typeof details>;
 /** `opId` makes a retry harmless; `at` is when it happened on the device that did it. */
 const op = { opId: id, at: iso, device: z.string().min(1).max(100).optional() };
 const imported = { source: z.string().min(1).max(60), externalId: z.string().min(1).max(200),
-  modality: z.enum(WORKOUT_MODALITIES), startedAt: iso, endedAt: iso };
+  modality: z.enum(WORKOUT_MODALITIES), startedAt: iso, endedAt: iso,
+  /** The zone the record is stored with, so that the session's workout falls on the same local day. */
+  tz: ianaTimeZoneSchema };
 const named = (o: Record<string, unknown>) => Object.values(o).some((v) => v !== undefined);
 
 export const trainingOpSchema = z.discriminatedUnion("type", [
@@ -102,7 +105,8 @@ export const trainingOpSchema = z.discriminatedUnion("type", [
   /**
    * Says that a vendor's record is this same session. The client that links it is the one that sends
    * it to the ingest route, so it names the record as sent there, whichever of the two arrives first.
-   * The session keeps its own times; its workout takes the record's, so the two count once.
+   * The session keeps its own times; its workout takes the record's and its zone, so the two
+   * count once, on one day.
    */
   z.object({ ...op, type: z.literal("link_import"), ...imported }),
 ]);
@@ -134,12 +138,6 @@ const historySchema = z.object({
   before: z.record(z.string(), z.unknown()).nullable(),
   /** Set on a `finish` whose details came from an older copy: they were left out. */
   refused: z.literal("stale").optional(),
-  /**
-   * On the finish and on a change of a finished session, until it has reached the `health_workouts`
-   * row: that row's `rev` when the change was stored (0 for none) and, for each column the change
-   * names, the values it may replace there.
-   */
-  landing: z.object({ rev: z.number().int().min(0), replaces: z.record(z.string(), z.array(z.unknown())) }).optional(),
 });
 export type HistoryEntry = z.infer<typeof historySchema>;
 

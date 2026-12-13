@@ -9,7 +9,9 @@
  * - The owner reads, adds and changes their own rows, never another account's, and deletes none.
  * - A finished row has an end after its start, an open one has none, and a lift has no distance.
  * - The same id under two accounts is no conflict. Deleting the account removes its sessions.
- * - The down file removes the table and leaves health_workouts.
+ * - store_training_session keeps both the session and its workout, or neither; it writes nothing on a
+ *   `rev` that moved, nothing of another account, and nothing to a workout the person removed.
+ * - The down file removes the table and the function and leaves health_workouts.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -23,11 +25,19 @@ const sid = (n: number) => `c0000000-0000-4000-8000-0000000000${String(n).padSta
 const code = UP.replace(/--.*$/gm, "");
 
 describe("training_sessions migration text", () => {
-  it("adds one table and no function, trigger or change to another table", () => {
+  it("adds one table and one function, and no trigger or change to another table", () => {
     expect([...code.matchAll(/create table if not exists public\.(\w+)/g)].map((m) => m[1])).toEqual(["training_sessions"]);
-    expect(code).not.toMatch(/create (or replace )?(function|trigger)|security definer/i);
-    expect([...code.matchAll(/alter table public\.(\w+) (.*);/g)].map((m) => [m[1], m[2]]))
-      .toEqual([["training_sessions", "enable row level security"]]);
+    expect([...code.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1])).toEqual(["store_training_session"]);
+    expect(code).not.toMatch(/create (or replace )?trigger|security definer/i);
+    expect([...code.matchAll(/alter table public\.(\w+)\s+(\w+ \w+)/g)].map((m) => [m[1], m[2]])).toEqual([
+      ["training_sessions", "drop constraint"], ["training_sessions", "add constraint"], ["training_sessions", "enable row"]]);
+  });
+
+  it("runs the function as the caller, with a fixed search path, for signed-in people only", () => {
+    expect(code).toMatch(/returns boolean language plpgsql security invoker set search_path = ''/);
+    expect(code).toMatch(/revoke all on function public\.store_training_session\(jsonb, integer, jsonb, jsonb\) from public, anon, authenticated;/);
+    expect([...code.matchAll(/grant execute on function public\.(\w+)\([^)]*\) to ([^;]+);/g)].map((m) => [m[1], m[2]]))
+      .toEqual([["store_training_session", "authenticated"]]);
   });
 
   it("keeps one live session per account and gives the owner no delete", () => {
@@ -40,12 +50,11 @@ describe("training_sessions migration text", () => {
   });
 });
 
-const already = () => runSql("select to_regclass('public.training_sessions') is not null;") === "t";
-
+/** The file runs every time: it can be repeated, and the database may hold an earlier copy of it. */
 function seeded(...statements: string[]): string[] {
   const sql = [
     "begin;",
-    already() ? "" : UP,
+    UP,
     `insert into auth.users (id, email) values ('${A}', 'jados-05a-a@meal-companion.test'), ('${B}', 'jados-05a-b@meal-companion.test');`,
     "create temp table r (n serial, v text) on commit drop;",
     "grant all on r to authenticated;",
@@ -117,6 +126,23 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
       "own read:1", "own update:1", "own to B:refused", "own delete:refused"]);
   });
 
+  it("lets only a signed-in person run the function", () => {
+    const fn = "public.store_training_session(jsonb, integer, jsonb, jsonb)";
+    expect(seeded(`insert into r (v) select role || ':' || has_function_privilege(role, '${fn}', 'execute')
+      from unnest(array['anon', 'authenticated']) with ordinality as t(role, n) order by n;`,
+    `insert into r (v) select 'public:' || exists(select 1 from pg_proc p, aclexplode(p.proacl) g
+      where p.oid = '${fn}'::regprocedure and g.grantee = 0);`)).toEqual(["anon:false", "authenticated:true", "public:false"]);
+  });
+
+  it("refuses a time that is no date", () => {
+    const at = (begin: string, end: string) => row(A, sid(1), "finished", end).replace("'2027-03-10T18:00:00Z'", begin);
+    expect(seeded(`do $$ begin
+      ${attempt("start", at("'-infinity'", END))}
+      ${attempt("end", at("'2027-03-10T18:00:00Z'", "'infinity'"))}
+      ${attempt("dates", at("'2027-03-10T18:00:00Z'", END))}
+    end $$;`)).toEqual(["start:check", "end:check", "dates:allowed"]);
+  });
+
   it("gives anon nothing", () => {
     expect(seeded("insert into r (v) select has_table_privilege('anon', 'public.training_sessions', 'select, insert, update, delete')::text;"))
       .toEqual(["false"]);
@@ -139,8 +165,67 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
       "insert into r (v) select user_id::text from public.training_sessions;")).toEqual([B]);
   });
 
-  it("removes the table with the down file and leaves the workouts", () => {
+  describe("store_training_session", () => {
+    const session = (user: string, rev: number, over: Record<string, unknown> = {}) => JSON.stringify({ user_id: user, id: sid(1),
+      kind: "lift", origin: "web", tz: "America/New_York", status: "active", started_at: "2027-03-10T18:00:00Z", ended_at: null,
+      details_rev: 1, pauses: [], sets: [], imports: [], history: [], exercise_keys: ["squat"], rev,
+      updated_at: "2027-03-10T19:00:00Z", ...over });
+    const finished = { status: "finished", ended_at: "2027-03-10T19:00:00Z" };
+    const workout = { modality: "strength", start_time: "2027-03-10T18:00:00Z", end_time: "2027-03-10T19:00:00Z", tz: "America/New_York" };
+    const json = (v: unknown) => (v === null ? "null" : `'${JSON.stringify(v)}'::jsonb`);
+    /** Runs the function in a block of its own and records its answer, or the error and that all of it was undone. */
+    const store = (name: string, row: string, base: number | null, landed: unknown = null, correction: unknown = null) => `
+      begin
+        insert into r (v) select '${name}:' || public.store_training_session('${row}'::jsonb, ${base ?? "null"}, ${json(landed)}, ${json(correction)});
+      exception when others then insert into r (v) values ('${name}:' || sqlstate || ':' || case when sqlstate = 'P0001' then sqlerrm else '' end);
+      end;`;
+    const state = `insert into r (v) select coalesce((select s.status || ' ' || s.rev || ' ' || coalesce(s.rpe::text, '-')
+        from public.training_sessions s where s.user_id = '${A}'), 'no session') || ' | ' || coalesce((select h.rev || ' '
+        || coalesce(h.rpe::text, '-') || ' ' || coalesce(h.notes, '-') || case when h.deleted_at is null then '' else ' removed' end
+        from public.health_workouts h where h.user_id = '${A}'), 'no workout');`;
+
+    it("keeps a finish and its workout, or neither", () => {
+      expect(seeded(asUser(A, [
+        store("added finished, bad workout", session(A, 1, finished), null, { ...workout, modality: "not a kind" }), state,
+        store("start", session(A, 1), null), state,
+        store("finish, bad workout", session(A, 2, finished), 1, { ...workout, end_time: workout.start_time }), state,
+        store("finish", session(A, 2, finished), 1, workout), state,
+      ].join("\n")))).toEqual(["added finished, bad workout:23514:", "no session | no workout", "start:true", "active 1 - | no workout",
+        "finish, bad workout:23514:", "active 1 - | no workout", "finish:true", "finished 2 - | 1 - -"]);
+    });
+
+    it("a correction changes only the columns it names, once, and not at all when its window is impossible", () => {
+      const at = (rev: number, rpe: number) => session(A, rev, { ...finished, rpe });
+      expect(seeded(asUser(A, [
+        store("added finished", session(A, 1, finished), null, workout),
+        "update public.health_workouts set notes = 'by hand', start_time = '2027-03-10T18:50:00Z', rev = 2;",
+        store("correction", at(2, 7), 1, null, { rpe: 7 }), state,
+        store("the same rev again", at(2, 8), 1, null, { rpe: 8 }), state,
+        store("impossible window", at(3, 8), 2, null, { rpe: 8, end_time: "2027-03-10T18:40:00Z" }), state,
+        "update public.health_workouts set deleted_at = now();",
+        store("removed workout", at(3, 9), 2, null, { rpe: 9 }), state,
+      ].join("\n")))).toEqual(["added finished:true", "correction:true", "finished 2 7 | 3 7 by hand",
+        "the same rev again:false", "finished 2 7 | 3 7 by hand",
+        "impossible window:P0001:workout_window", "finished 2 7 | 3 7 by hand",
+        "removed workout:true", "finished 3 9 | 3 7 by hand removed"]);
+    });
+
+    it("writes nothing of another account", () => {
+      expect(seeded(
+        asUser(A, store("own", session(A, 1, finished), null, workout)),
+        asUser(B, [
+          store("change", session(A, 2, { ...finished, rpe: 1 }), 1, null, { rpe: 1 }),
+          store("add", session(A, 1, { ...finished, id: sid(2) }), null, workout),
+          store("same id, own account", session(B, 2, { ...finished, rpe: 1 }), 1, null, { rpe: 1 }),
+        ].join("\n")),
+        state,
+      )).toEqual(["own:true", "change:false", "add:42501:", "same id, own account:false", "finished 1 - | 1 - -"]);
+    });
+  });
+
+  it("removes the table and the function with the down file and leaves the workouts", () => {
     expect(seeded(DOWN, `insert into r (v) select (to_regclass('public.training_sessions') is null)::text
-      || (to_regclass('public.health_workouts') is not null)::text;`)).toEqual(["truetrue"]);
+      || (to_regproc('public.store_training_session') is null)::text
+      || (to_regclass('public.health_workouts') is not null)::text;`)).toEqual(["truetruetrue"]);
   });
 });
