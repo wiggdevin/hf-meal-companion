@@ -26,7 +26,7 @@ it("gives feedback only after a tap changes a like", () => {
   expect(feedback).toHaveBeenCalledOnce();
 });
 
-it("keeps reduced motion and web dismissal immediate", () => {
+it("skips motion on reduced motion and web but preserves native touch feedback", () => {
   for (const native of [false, true]) {
     const feedback = phone(native);
     if (!native) vi.stubGlobal("jadasNative", { isNativeIOS: false, feedback });
@@ -39,7 +39,7 @@ it("keeps reduced motion and web dismissal immediate", () => {
     tapFeedback("select");
     dismissSheet(dialog);
     expect(dialog.close).toHaveBeenCalledOnce();
-    expect(feedback).not.toHaveBeenCalled();
+    expect(feedback).toHaveBeenCalledTimes(native ? 1 : 0);
     expect(sheet.animate).not.toHaveBeenCalled();
   }
 });

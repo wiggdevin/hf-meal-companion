@@ -123,7 +123,7 @@ export default function Today(props: Props) {
     <dialog ref={panel} aria-label={section ?? "Day details"} className="pass-sheet" onClose={() => setSection(null)}
       onClick={(event) => { if (event.target === panel.current) dismissSheet(panel.current); }}>
       <div className={"sheet" + (section === "Live widgets" ? " widget-sheet" : "")}>
-        <div className="sheetTitle" onPointerDown={pullSheet}>{section}<button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
+        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>{section}<button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
         {section === "Meal details" && <>
           <h3>{next?.name ?? "Day plan"}</h3>
           <div className="row"><span>{day.date}</span><span>{next?.time}</span></div>

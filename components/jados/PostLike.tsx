@@ -11,8 +11,8 @@ export default function PostLike({ liked, count, toggle }: { liked: boolean; cou
   useEffect(() => {
     if (pending.current !== liked) return;
     pending.current = null;
-    if (!phoneMotion()) return;
     tapFeedback(liked ? "light" : "select");
+    if (!phoneMotion()) return;
     button.current?.querySelector("svg")?.animate?.([
       { transform: "scale(.78)" }, { transform: "scale(1.23)", offset: .47 }, { transform: "scale(1)" },
     ], { duration: 270, easing: "ease-out" });

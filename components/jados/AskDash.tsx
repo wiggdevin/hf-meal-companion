@@ -38,7 +38,7 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
     }}><Icon name="star" size={17} /><span>Ask</span></button>
     <dialog ref={dialog} className="pass-sheet" aria-label={label}>
       <div className="sheet">
-        <div className="sheetTitle" onPointerDown={pullSheet}>Ask Dash<button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
+        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>Ask Dash<button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
         {attached && <div className="attached-post">
           <details><summary>{title}</summary><p>{context}</p></details>
           <button type="button" aria-label="Remove source" onClick={() => setAttached(false)}><Icon name="x" size={16} /></button>

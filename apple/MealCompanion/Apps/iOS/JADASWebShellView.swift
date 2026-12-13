@@ -297,6 +297,10 @@ extension JADASWebViewRepresentable {
             let cleanPath = Self.safeRelativePath(path)
             let url = URL(string: cleanPath, relativeTo: serverURL)?.absoluteURL ?? serverURL
             var request = URLRequest(url: url)
+            // Keep the preview toolbar out of the phone UI. Other servers keep their usual request.
+            if url.host?.lowercased().hasSuffix(".vercel.app") == true {
+                request.setValue("1", forHTTPHeaderField: "x-vercel-skip-toolbar")
+            }
             request.cachePolicy = .useProtocolCachePolicy
             webView.load(request)
         }
@@ -497,8 +501,7 @@ extension JADASWebViewRepresentable {
                   ServerOrigin.normalize(url) == serverOrigin else { return }
             switch action {
             case "feedback":
-                guard !UIAccessibility.isReduceMotionEnabled,
-                      Date().timeIntervalSince(lastTouch) >= 0.09 else { return }
+                guard Date().timeIntervalSince(lastTouch) >= 0.09 else { return }
                 switch body["kind"] as? String {
                 case "select": UISelectionFeedbackGenerator().selectionChanged()
                 case "light": UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.72)

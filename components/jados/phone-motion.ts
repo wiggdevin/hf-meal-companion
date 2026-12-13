@@ -9,7 +9,7 @@ export function phoneMotion() {
 }
 
 export function tapFeedback(kind: "select" | "light") {
-  if (phoneMotion()) window.jadasNative?.feedback?.(kind);
+  if (inPhone()) window.jadasNative?.feedback?.(kind);
 }
 
 const drawer = "cubic-bezier(.32,.72,0,1)";

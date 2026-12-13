@@ -6,6 +6,8 @@ html[data-ios] {
   --phone-glow:color-mix(in srgb,var(--dash-hot) 17%,transparent);
   -webkit-tap-highlight-color:transparent;
 }
+/* WebKit may drop the preview toolbar header during a redirect to sign-in. */
+html[data-ios] vercel-live-feedback { display:none !important }
 html[data-ios] :is(button,a) { touch-action:manipulation }
 html[data-ios] :is(input,textarea,select):not([type=range],[type=checkbox],[type=radio]) { font-size:max(16px,1em) }
 html[data-ios] .jados .kit .passArea {
@@ -47,11 +49,11 @@ html[data-ios] .jados .sheet:not(.widget-sheet) {
   background:linear-gradient(157deg,var(--phone-glow),transparent 38%),#141417;
 }
 html[data-ios] .jados .pass-sheet .sheet:before { display:none }
-html[data-ios] .jados .pass-sheet .sheetTitle {
+html[data-ios] .jados .pass-sheet [data-pull-handle] {
   position:relative;touch-action:none;user-select:none;-webkit-user-select:none;
   padding-top:20px;font-family:var(--dash-head);
 }
-html[data-ios] .jados .pass-sheet .sheetTitle:before {
+html[data-ios] .jados .pass-sheet [data-pull-handle]:before {
   content:"";position:absolute;top:8px;left:calc(50% - 20px);width:40px;height:5px;
   background:currentColor;opacity:.34;border-radius:6px;
 }

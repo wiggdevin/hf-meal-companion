@@ -70,7 +70,7 @@
   pointer-events: none;
 }
 .dock .composerSkin { background: transparent; }
-.assistant:focus-within { outline: 2px solid var(--dash-hot); outline-offset: -2px; }
+.assistant:has(:focus-visible) { outline: 2px solid var(--dash-hot); outline-offset: -2px; }
 
 .assistant form {
   z-index: 1;

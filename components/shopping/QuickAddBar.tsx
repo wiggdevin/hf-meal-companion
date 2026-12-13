@@ -70,7 +70,7 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
       <label className={`flex flex-1 flex-col gap-1 ${compact ? "text-tiny" : "text-sm"}`}>{label}
         <input className="well min-h-11 w-full px-3" value={text} enterKeyHint="done" autoComplete="off"
           placeholder={placeholder} onChange={(event) => setText(event.target.value)} /></label>
-      <Button type="submit" disabled={busy || plan.items.length === 0}>Add</Button>
+      <Button type="submit" disabled={busy || plan.items.length === 0}>{matches.length && plan.items.length ? "Add new" : "Add"}</Button>
     </form>
     {matches.length > 0 && <div className="shop-matches" role="group" aria-label="On your list">
       {matches.map(({ line, pick }) => <button type="button" key={line.id} disabled={busy}

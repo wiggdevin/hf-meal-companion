@@ -68,6 +68,7 @@ describe("finding items in the add field", () => {
     render(<ShoppingList title="This week" lines={[line()]} actions={a} onAddItems={add} />);
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "mi" } });
+    expect(screen.getByRole("button", { name: "Add new" })).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Put Milk in cart" })); });
     expect(add).not.toHaveBeenCalled();
     expect(a.setChecked).toHaveBeenCalledTimes(1);
