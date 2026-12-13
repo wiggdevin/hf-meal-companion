@@ -16,11 +16,7 @@ export function useDraftScope(here: () => ChatScope) {
     else held.current ??= here();
   }, [here]);
   /** The scope a chat opens with. `own` is a question with its own subject (a card's "Send to
-   *  Dash"): it opens on the page's scope, and a draft left in the box joins that chat. */
-  const scopeToOpen = useCallback((own: boolean): ChatScope => {
-    const scope = own ? here() : held.current ?? here();
-    if (held.current) held.current = scope;
-    return scope;
-  }, [here]);
+   *  Dash"): it opens on the page's scope, and a draft left in the box keeps its own. */
+  const scopeToOpen = useCallback((own: boolean): ChatScope => own ? here() : held.current ?? here(), [here]);
   return { onDraft, scopeToOpen };
 }

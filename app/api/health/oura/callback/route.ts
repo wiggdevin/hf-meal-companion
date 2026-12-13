@@ -16,7 +16,9 @@ export const dynamic = "force-dynamic";
 function back(origin: string, state: string | null, reason?: string): Response {
   const url = ouraReturnUrl(state, origin);
   url.searchParams.set("oura", reason ? "error" : "connected");
+  // The path can carry the answer of an earlier try.
   if (reason) url.searchParams.set("reason", reason);
+  else url.searchParams.delete("reason");
   return Response.redirect(url, 302);
 }
 

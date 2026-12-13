@@ -94,12 +94,15 @@ export async function addBundledRow(
   }, now, targetStatus);
 }
 
+/** One request to search for a food: a second one with the same words is a new object. */
+export type FoodSearch = { words: string };
+
 export default function AddFoodSheet({
   existing,
   onAdd,
   onClose,
   startCustom = false,
-  initialQuery = "",
+  search,
   initialRole = "protein",
   targetStatus = "eats",
 }: {
@@ -112,12 +115,12 @@ export default function AddFoodSheet({
   onClose: () => void;
   /** Open straight on the "type it from the label" form. */
   startCustom?: boolean;
-  /** Open with this already searched (a link that names a food). */
-  initialQuery?: string;
+  /** Open with this already searched (a link that names a food); a new one while open searches again. */
+  search?: FoodSearch;
   initialRole?: FoodRole;
   targetStatus?: "eats" | "avoid";
 }) {
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState(search?.words ?? "");
   const [custom, setCustom] = useState(startCustom);
   const customAdded = useRef(false);
   const [name, setName] = useState("");
@@ -134,11 +137,26 @@ export default function AddFoodSheet({
   const [results, setResults] = useState<CatalogRow[]>([]);
   // F-064: the same favorites-first order as CatalogSearch (this sheet renders its own rows).
   const rows = useFavoritesFirst(existing)(results);
-  const [searching, setSearching] = useState(Boolean(initialQuery.trim()));
+  const [searching, setSearching] = useState(Boolean(search?.words.trim()));
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [confirmAvoid, setConfirmAvoid] = useState<string | null>(null);
+  const [taken, setTaken] = useState(search);
+  if (search && search !== taken) {
+    setTaken(search);
+    // A typed food stays on screen, with the new search in the list behind it. A name that only came
+    // along from the search, with no numbers, is not typed.
+    const typed = (name.trim() !== "" && name.trim() !== query.trim()) || [protein, carbs, fat].some((value) => value.trim());
+    if (custom && !typed) setCustom(false);
+    if (search.words !== query) {
+      setQuery(search.words);
+      setSearching(Boolean(search.words.trim()));
+      setResults([]);
+      setSearchError(null);
+      setConfirmAvoid(null);
+    }
+  }
   const controller = useRef(createSearchController());
   const mounted = useRef(false);
 

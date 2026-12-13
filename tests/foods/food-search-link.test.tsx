@@ -76,6 +76,50 @@ describe("the /foods?search= link", () => {
     expect(field()?.value).toBe("rice");
   });
 
+  it("searches a second link's words while the sheet is still open", async () => {
+    const { follow } = await arrive("/foods?search=rice");
+    await follow("/foods?search=oats");
+    expect(field()?.value).toBe("oats");
+    expect(searched).toEqual(["rice", "oats"]);
+    expect(address()).toBe("/foods");
+  });
+
+  describe("a link that comes while the typed form is open", () => {
+    const nameField = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Food name" });
+    const open = async (then: (form: HTMLInputElement) => void = () => {}) => {
+      const page = await arrive("/foods?search=rice");
+      fireEvent.click(screen.getByRole("button", { name: /Something else/ }));
+      then(nameField()!);
+      await page.follow("/foods?search=oats");
+    };
+
+    it("takes its place when nothing was typed in it", async () => {
+      await open();
+      expect(nameField()).toBeNull();
+      expect(field()?.value).toBe("oats");
+    });
+
+    it("leaves a typed food alone, and the new words wait in the list behind it", async () => {
+      await open((form) => fireEvent.change(form, { target: { value: "Aunt's rice cake" } }));
+      expect(nameField()?.value).toBe("Aunt's rice cake");
+      fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+      expect(field()?.value).toBe("oats");
+    });
+
+    it("leaves typed numbers alone too", async () => {
+      await open(() => fireEvent.change(screen.getByRole("textbox", { name: "Carbs g" }), { target: { value: "24" } }));
+      expect(nameField()?.value).toBe("rice");
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Carbs g" }).value).toBe("24");
+    });
+  });
+
+  it("brings the search back when the same link is followed again from the empty typed form", async () => {
+    const { follow } = await arrive("/foods?search=rice");
+    fireEvent.click(screen.getByRole("button", { name: /Something else/ }));
+    await follow("/foods?search=rice");
+    expect(field()?.value).toBe("rice");
+  });
+
   it("answers from the Avoids tab too, over Favorites", async () => {
     const { follow } = await arrive("/foods#avoids");
     expect(screen.getByRole("tab", { name: "Avoids" }).getAttribute("aria-selected")).toBe("true");

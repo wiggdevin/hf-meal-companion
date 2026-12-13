@@ -228,6 +228,20 @@ describe("an unsent question keeps its subject", () => {
     act(() => { queueCoachDockText("Compare these meals"); askInPage(); });
     expect(scope()).toEqual({ kind: "page", page: "foods" });
   });
+
+  it("and the card's question does not lend its subject to the draft: that one still goes out as begun", async () => {
+    const view = draftOnToday();
+    go(view, "/foods");
+    act(() => { queueCoachDockText("Compare these meals"); askInPage(); });
+    expect(scope()).toEqual({ kind: "page", page: "foods" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await closed();
+    clearCoachDockText();
+    openField();
+    expect(box().value).toBe("What could I have instead");
+    send();
+    expect(scope()).toEqual(TODAY);
+  });
 });
 
 describe("closing the chat gives the focus back", () => {

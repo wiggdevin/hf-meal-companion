@@ -5,7 +5,7 @@ import FoodSearchWatcher from "@/components/foods/FoodSearchWatcher";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import AddFoodSheet from "@/components/AddFoodSheet";
+import AddFoodSheet, { type FoodSearch } from "@/components/AddFoodSheet";
 import FoodSheet from "@/components/FoodSheet";
 import { foodToAvoid, withPerUnit, type Food, type FoodRole } from "@/lib/foods";
 import { kcalPer100Label } from "@/lib/foods/display";
@@ -446,7 +446,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
   const [foods, setFoods] = useFoodsStore();
   const [open, setOpen] = useState<string | null>(null);
   /** The add sheet: closed (null), or open with the words its search starts from. */
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState<FoodSearch | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const membership = useMembershipChange(setFoods, setSaveError);
@@ -475,7 +475,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
 
   return (
     <MotionConfig reducedMotion="user">
-      <FoodSearchWatcher take onSearch={(words) => { setOpen(null); setAdding(words); }} />
+      <FoodSearchWatcher take onSearch={(words) => { setOpen(null); setAdding({ words }); }} />
       <div className="flex flex-col gap-3">
         <SaveError message={saveError} />
         <SaveError message={favorites.error} />
@@ -484,7 +484,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
           className="px-1.5" />}
 
         <PreferredList foods={eats} pilot={shopping} isStarred={favorites.isStarred}
-          onAdd={() => setAdding("")}
+          onAdd={() => setAdding({ words: "" })}
           aside={eats.length > 0 ? <EditToggle title="favorites" editing={editing}
             onToggle={() => setEditing((current) => !current)} /> : undefined}
           renderRow={(f, { last }) => (
@@ -530,7 +530,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
           <AddFoodSheet
             key="add"
             existing={foods}
-            initialQuery={adding}
+            search={adding}
             onAdd={(placed) => {
               const h = accountHandle();
               setFoods(upsertFood(placed).foods);
