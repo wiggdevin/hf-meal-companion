@@ -21,10 +21,11 @@
  * mark it runs last: a newer mark never goes while an older one of its name is queued. Two things
  * differ. The line goes as soon as ANY of its marks is due, so an Avoid made now does not wait out
  * the retry wait, or the park, of the mark before it. And once the server has answered the oldest
- * mark at all, a refusal included, a newer one replaces it (`dropSupersededMembership`,
+ * mark at all, a refusal included, a newer one replaces it (`dropSuperseded`,
  * lib/sync/queued-marks.ts), so no mark stays behind one that can never land. It has no mirror
  * row, so the other two rules do not touch it. A role chosen while the mark was queued (`after`)
- * waits until the name's line is empty. `user_settings` keeps its own rules
+ * waits until the name's line is empty, and a line of such roles goes by the same two
+ * differences. `user_settings` keeps its own rules
  * (lib/sync/settings.ts) and is outside all three.
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
@@ -48,8 +49,8 @@ export function rowKey(op: RowRef): string {
   return `${op.entity}\u0000${op.entity_id}`;
 }
 
-/** The ops this push may carry: per row, only its oldest queued op, when it is due (a food's marks:
- *  when any of them is). */
+/** The ops this push may carry: per row, only its oldest queued op, when it is due (a food's marks,
+ *  or its roles: when any of them is). */
 export function headOfLine(all: readonly OutboxOp[], due: readonly OutboxOp[]): OutboxOp[] {
   const oldest = new Map<string, number>();
   for (const op of all) {
@@ -59,12 +60,13 @@ export function headOfLine(all: readonly OutboxOp[], due: readonly OutboxOp[]): 
     if (seen === undefined || op.seq < seen) oldest.set(key, op.seq);
   }
   const dueSeqs = new Set(due.map((op) => op.seq));
-  const dueMarks = new Set(due.filter((op) => op.entity === "food_membership").map(rowKey));
+  const replaceable = (op: OutboxOp) => op.entity === "food_membership" || op.after !== undefined;
+  const dueLines = new Set(due.filter(replaceable).map(rowKey));
   const marked = new Set(all.filter((op) => op.entity === "food_membership").map((op) => op.payload.name_norm));
   return all.filter((op) => {
     if (op.entity === SETTINGS) return dueSeqs.has(op.seq);
     if (op.after !== undefined && marked.has(op.after)) return false;
-    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || dueMarks.has(rowKey(op)));
+    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || (replaceable(op) && dueLines.has(rowKey(op))));
   });
 }
 

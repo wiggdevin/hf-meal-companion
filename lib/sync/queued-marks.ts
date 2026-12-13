@@ -38,12 +38,13 @@ export async function foodMarkQueued(h: AccountHandle, name: string): Promise<bo
 /**
  * The server has answered `op`, whatever the answer, and a newer mark of the same name is queued:
  * the newer one is what counts. `op` leaves with every mark between the two (none was ever sent),
- * and the phone's mark cache stays as it is. False when `op` is not a mark or is the newest one.
+ * and the phone's mark cache stays as it is. The same for a role the person chose (`after`) when
+ * only such roles are behind it. False when `op` is neither, or is the newest one.
  */
-export async function dropSupersededMembership(h: AccountHandle, op: OutboxOp): Promise<boolean> {
-  if (op.entity !== "food_membership") return false;
+export async function dropSuperseded(h: AccountHandle, op: OutboxOp): Promise<boolean> {
+  if (op.entity !== "food_membership" && op.after === undefined) return false;
   const newer = queuedAfter(await allOps(h), op);
-  if (newer.length === 0) return false;
+  if (newer.length === 0 || (op.after !== undefined && newer.some((next) => next.after === undefined))) return false;
   for (const gone of [...newer.slice(0, -1), op]) await deleteOp(h, gone.op_id);
   return true;
 }

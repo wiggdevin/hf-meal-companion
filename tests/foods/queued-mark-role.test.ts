@@ -10,7 +10,8 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { saveFoodEdits, setFoodMembership } from "@/lib/foods/prefs-client";
 import { allOps, type OwnedOp } from "@/lib/sync/idb";
-import { drainOutbox, retryParked, type PushFn } from "@/lib/sync/outbox";
+import { drainOutbox, enqueue, retryParked, type PushFn } from "@/lib/sync/outbox";
+import { headOfLine } from "@/lib/sync/row-queue";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 type Row = Record<string, unknown>;
@@ -178,6 +179,75 @@ describe("a food added while its mark is only queued", () => {
     expect(server.pref).toMatchObject({ status: "eats", role: "carb" });
     expect((await add()).syncing).toBe(false);
     expect(await roles()).toEqual([]);
+  });
+});
+
+/** JA-015 (W13-F6): the person's last tap wins, also when the older role is still waiting. */
+describe("a role chosen while an older one is still queued", () => {
+  const save = (role: Food["role"], from: Food["role"] = "carb") =>
+    saveFoodEdits(barley({ role: from }), "", role, barley().perUnit, { supabase: client as never });
+  /** Offline add as a carb; the mark lands on the first pass, the carb stays queued. */
+  const carbQueued = async () => {
+    await add();
+    clock += 60 * 60_000;
+    await drainOutbox(h, push, () => clock);
+    expect(await queued()).toEqual([["user_food_prefs", "carb"]]);
+    server.offline = false;
+  };
+
+  it("with a connection, after the mark settled: the newer role is what the server ends at", async () => {
+    await carbQueued();
+    await save("protein");
+    await sync();
+    expect(server.pref).toMatchObject({ status: "eats", role: "protein" });
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("changed back and forth: the last one wins", async () => {
+    await carbQueued();
+    await save("protein");
+    await save("carb", "protein");
+    await sync();
+    expect(server.pref).toMatchObject({ role: "carb" });
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("is not held up by an older role the server keeps refusing", async () => {
+    await carbQueued();
+    const [old] = await allOps(h);
+    const refusing: PushFn = async (batch) => {
+      const ok = batch.filter((change) => change.op_id !== old.op_id);
+      return { results: [...(await push(ok)).results, ...batch.filter((change) => change.op_id === old.op_id)
+        .map((change) => ({ op_id: change.op_id, status: "error", message: "bad row" }))] } as never;
+    };
+    // Refused until it is parked: nothing sends it again on its own.
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await drainOutbox(h, refusing, () => clock);
+    }
+    expect(await queued()).toEqual([["user_food_prefs", "carb"]]);
+    await save("protein");
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await drainOutbox(h, refusing, () => clock);
+    }
+    expect(server.pref).toMatchObject({ role: "protein" });
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("never takes another queued change of the food with it, nor sends one before it is due", async () => {
+    await carbQueued();
+    const other = { op_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", entity: "user_food_prefs" as const,
+      entity_id: REF_ID, kind: "update" as const, base_rev: 1, payload: { food_ref_id: REF_ID, no_cook: true },
+      client_ts: new Date().toISOString() };
+    await enqueue(h, other);
+    await save("protein");
+    await sync();
+    expect(sent.map((change) => change.op_id)).toContain(other.op_id);
+    expect(server.pref).toMatchObject({ role: "protein" });
+
+    const [head, behind] = [{ ...other, seq: 1 }, { ...other, op_id: "behind", seq: 2, after: "barley" }] as never[];
+    expect(headOfLine([head, behind], [behind])).toEqual([]);
   });
 });
 

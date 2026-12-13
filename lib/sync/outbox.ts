@@ -11,7 +11,7 @@ import {
 } from "./idb";
 import { drainable, handleLogEntryResult } from "./log-entry-ops";
 import { applyFoodMembershipResult, type SyncResult } from "./outbox-membership";
-import { dropSupersededMembership } from "./queued-marks";
+import { dropSuperseded } from "./queued-marks";
 import { encodeKey } from "./keys";
 import { type Row } from "./merge";
 import { serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
@@ -325,7 +325,7 @@ async function sendInParts(
       }
       out.failed = true;
       if (isBodyFault(e)) {
-        if (!await dropSupersededMembership(h, part[0])) {
+        if (!await dropSuperseded(h, part[0])) {
           await parkOrRetry(h, part[0], `push rejected with ${e.status}`, now);
         }
         out.errored += 1;
