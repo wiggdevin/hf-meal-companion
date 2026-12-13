@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
+import { alreadyDone, USED_BEFORE } from "@/lib/coach/apply-shared";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { ResolvedSlot } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -43,9 +44,10 @@ afterEach(cleanup);
 
 async function open() {
   cleanup();
-  render(<PlanSheet date="2026-10-12" slot={slot} target={{ kcal: 620, protein: 45, carbs: 70, fat: 18 }}
-    onClose={vi.fn()} onPlaced={vi.fn()} />);
+  const sheet = { onClose: vi.fn(), onPlaced: vi.fn() };
+  render(<PlanSheet date="2026-10-12" slot={slot} target={{ kcal: 620, protein: 45, carbs: 70, fat: 18 }} {...sheet} />);
   await screen.findByRole("button", { name: PLACE });
+  return sheet;
 }
 /** The sheet opened anew, with a saved Dash reply to a typed wish on it. */
 async function reply(messageId: string, composed: ComposedMeal[]) {
@@ -85,6 +87,17 @@ describe("an idea placed from the Plan sheet", () => {
     const second = (await place(1)).actionId;
     fireEvent.click(screen.getByRole("button", { name: `Not this: ${rice.wish}` }));
     expect((await place(0)).actionId).toBe(second);
+  });
+
+  it("says a card was used before as a fact, not a failure, and stays open", async () => {
+    mocks.applyCoachAction.mockResolvedValue(alreadyDone());
+    const sheet = await open();
+    await place();
+    const notice = (await screen.findByText(USED_BEFORE)).closest<HTMLElement>(".notice")!;
+    expect([notice.getAttribute("role"), notice.dataset.tone]).toEqual(["status", "info"]);
+    expect(notice.querySelector("button")).toBeNull();
+    expect(sheet.onPlaced).not.toHaveBeenCalled();
+    expect(sheet.onClose).not.toHaveBeenCalled();
   });
 
   it("is one action while a quick pick's idea, which no message holds, is on screen", async () => {
