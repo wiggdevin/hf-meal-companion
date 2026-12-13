@@ -89,7 +89,9 @@ export function recipeEligibility(
       continue;
     }
     const supplied = input.evidenceBySeq?.[ingredient.seq] ?? {};
-    const names = [ingredient.name, ingredient.foodDbId ? dbFood(ingredient.foodDbId)?.name : null]
+    // The catalog row's own name counts too, as it does on the phone (lib/recipes/local-avoid.ts).
+    const names = [ingredient.name, supplied.foodName,
+      ingredient.foodDbId ? dbFood(ingredient.foodDbId)?.name : null]
       .filter((name): name is string => Boolean(name)).map(baseFoodName);
     if ((ingredient.foodRefId !== null && avoidRefs.has(ingredient.foodRefId))
       || (ingredient.foodDbId != null && avoidDbIds.has(ingredient.foodDbId))

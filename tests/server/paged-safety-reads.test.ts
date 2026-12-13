@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
   /** table → every ranged read after this many succeeded answers an error. */
   failAfter: {} as Record<string, number>,
   calls: {} as Record<string, number>,
+  preview: null as Record<string, unknown> | null,
+  accepts: 0,
 }));
 
 function fake(): SupabaseClient {
@@ -38,6 +40,8 @@ function fake(): SupabaseClient {
     const filters: ((row: Row) => boolean)[] = [];
     const orders: string[] = [];
     let range: [number, number] | null = null;
+    /** A keyset page starts after a row, not at an offset: how many rows came before it. */
+    let before = 0;
     const answer = () => {
       if (range && table in state.failAfter) {
         state.calls[table] = (state.calls[table] ?? 0) + 1;
@@ -45,8 +49,8 @@ function fake(): SupabaseClient {
           return { data: null, error: { message: "synthetic outage" } };
         }
       }
-      if (range && state.failFrom[table] === range[0]) {
-        return { data: null, error: { message: `synthetic outage at ${range[0]}` } };
+      if (range && state.failFrom[table] === range[0] + before) {
+        return { data: null, error: { message: `synthetic outage at ${range[0] + before}` } };
       }
       const rows = (state.tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
       rows.sort((a, b) => {
@@ -69,23 +73,35 @@ function fake(): SupabaseClient {
         filters.push((row) => wanted.has(String(row[column])));
         return query;
       },
+      gt: (column: string, value: unknown) => {
+        const later = (row: Row) => String(row[column]) > String(value);
+        before = (state.tables[table] ?? []).filter((row) => filters.every((f) => f(row)) && !later(row)).length;
+        filters.push(later);
+        return query;
+      },
       order: (column: string) => { orders.push(column); return query; },
       range: (from: number, to: number) => { range = [from, to]; return query; },
-      maybeSingle: async () => ({ data: null, error: null }),
+      maybeSingle: async () => ({ data: table === "recipe_plan_previews" ? state.preview : null, error: null }),
       upsert: async () => ({ error: null }),
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
         Promise.resolve(answer()).then(resolve, reject),
     };
     return query;
-  }, rpc: async () => ({ data: "ref-1", error: null }) } as unknown as SupabaseClient;
+  }, rpc: async (name: string) => {
+    if (name === "recipe_accept_preview") state.accepts += 1;
+    return { data: name === "recipe_accept_preview" ? { periodId: null, selections: [] } : "ref-1", error: null };
+  } } as unknown as SupabaseClient;
 }
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => fake() }));
 
 const { fetchAllRows, PAGE_SIZE } = await import("@/lib/server/paged-read");
-const { readAvoidList } = await import("@/lib/server/avoid-list");
+const { avoidedFoodDbIds, readAvoidList, readAvoidMarks } = await import("@/lib/server/avoid-list");
 const { readAllergenChecks, readAllergenEvidence } = await import("@/lib/server/allergen-evidence");
 const { loadShoppingRuleContext } = await import("@/lib/server/shopping-rule-marks");
-const { loadMarkedRecipeDetail, loadRecipeDetail } = await import("@/lib/server/recipe-candidates");
+const { loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail } = await import("@/lib/server/recipe-candidates");
+const { acceptPreview } = await import("@/lib/server/recipe-plan");
+const { getPinnedRecipeRevisions, searchCatalog } = await import("@/lib/recipe-catalog/repository");
+const { pilotRecipes } = await import("@/lib/recipe-catalog/pilot");
 const { evidenceForItems } = await import("@/lib/server/log-evidence");
 const { groundItem, labelFoodOf } = await import("@/lib/server/capture");
 const { ensureFacets } = await import("@/lib/foods/facet-warm");
@@ -115,6 +131,8 @@ beforeEach(() => {
   state.failFrom = {};
   state.failAfter = {};
   state.calls = {};
+  state.preview = null;
+  state.accepts = 0;
 });
 
 describe("fetchAllRows", () => {
@@ -171,6 +189,69 @@ describe("the recipe policy's Avoid read (lib/server/recipe-candidates.ts)", () 
     expect(detail?.recipe.eligibility.reasons.map((r) => r.code)).toContain("avoid_list");
     state.failFrom.food_membership_revisions = 0;
     await expect(loadRecipeDetail(fake(), USER, "stew")).rejects.toMatchObject({ status: 503 });
+  });
+
+  const mark = (name_norm: string) => ({ user_id: USER, name_norm, status: "avoid" as string | null });
+
+  it("keeps a live mark when another mark is removed between two pages", async () => {
+    for (const [table, key] of [["food_membership_revisions", "name_norm"], ["user_food_prefs", "food_ref_id"]]) {
+      const rows: Row[] = [...Array.from({ length: PAGE_SIZE }, (_, i) => `aa-${pad(i)}`), "beans"]
+        .map((name) => ({ user_id: USER, [key]: name, status: "avoid" }));
+      state.tables = { [table]: rows };
+      const client = fake();
+      const from = client.from.bind(client);
+      let reads = 0;
+      client.from = ((name: string) => {
+        if (name === table && (reads += 1) === 2) rows[0].status = null;
+        return from(name);
+      }) as typeof client.from;
+      const read = table === "user_food_prefs" ? (await readAvoidList(client, USER)).refIds : await readAvoidMarks(client, USER);
+      expect(reads).toBe(2);
+      expect(read).toContain("beans");
+    }
+  }, 20_000);
+
+  it("holds the same food under another recipe's wording, and under its catalog name", async () => {
+    const salad = pilotRecipes().find((item) => item.recipeId === "chicken-chickpea-spinach-salad")!;
+    const plate = pilotRecipes().find((item) => item.recipeId === "lemon-chicken-rice-broccoli")!;
+    expect(salad.ingredients[0].name).not.toBe(plate.ingredients[0].name);
+    vi.mocked(searchCatalog).mockResolvedValue([plate]);
+    expect((await loadRecipeCandidates(fake(), USER, { query: "chicken" })).candidates).toHaveLength(1);
+    state.tables.food_membership_revisions = [mark(salad.ingredients[0].name)];
+    expect((await loadRecipeCandidates(fake(), USER, { query: "chicken" })).candidates).toEqual([]);
+
+    state.tables.food_membership_revisions = [mark("garbanzos")];
+    state.tables.catalog_food_revisions = [{ id: 1, catalog_food_id: 1, description: "Garbanzos, cooked",
+      catalog_ingredients: [], catalog_portions: [] }];
+    const detail = await loadRecipeDetail(fake(), USER, "stew");
+    expect(detail?.recipe.eligibility.reasons.map((r) => r.code)).toContain("avoid_list");
+  });
+
+  it("finds every recipe ingredient by its own recipe name", () => {
+    for (const line of pilotRecipes().flatMap((item) => item.ingredients)) {
+      expect(avoidedFoodDbIds([line.name]), line.name).toContain(line.foodDbId);
+    }
+  });
+
+  it("refuses a saved preview once its food is avoided, writes nothing, and still answers a retry", async () => {
+    const stew = recipe();
+    vi.mocked(getPinnedRecipeRevisions).mockResolvedValue([stew]);
+    const accept = () => acceptPreview(fake(), USER, "preview", "request", true);
+    state.preview = { kind: "recipe", accepted_request_id: null, proof: { authorityDate: "2026-12-13",
+      choices: [{ recipeRevisionId: stew.revisionId, ingredientSnapshot: stew.ingredients.map((line) =>
+        ({ ...line, foodRevisionId: line.catalogFoodRevisionId })) }] } };
+    await expect(accept()).resolves.toMatchObject({ selections: [] });
+    expect(state.accepts).toBe(1);
+
+    state.tables.food_membership_revisions = [mark("beans")];
+    await expect(accept()).rejects.toMatchObject({ status: 409, code: "stale_preview" });
+    state.failFrom.food_membership_revisions = 0;
+    await expect(accept()).rejects.toMatchObject({ status: 503 });
+    expect(state.accepts).toBe(1);
+
+    state.preview.accepted_request_id = "request";
+    await expect(accept()).resolves.toMatchObject({ selections: [] });
+    expect(state.accepts).toBe(2);
   });
 
   it("fails closed when page 2 fails: the strict loader rejects, the marked one says unknown", async () => {

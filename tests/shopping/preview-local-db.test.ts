@@ -309,6 +309,29 @@ describe.skipIf(!LOCAL)("recipe proof RPCs on an approved local test stack", () 
     expect(afterEdit.data?.superseded_at).not.toBeNull();
   });
 
+  it("refuses a preview made before its food was avoided by name, and writes no meal", async () => {
+    await seedPilotCatalog(admin);
+    const date = "2099-04-04";
+    const pilot = pilotRecipes().find((item) => item.recipeId === "beef-tomato-vegetable-stew")!;
+    const root = await admin.from("recipe_catalog").select("id").eq("slug", pilot.recipeId).single();
+    expect(root.error).toBeNull();
+    const meals = () => aClient.from("recipe_plan_selections").select("id").eq("local_date", date);
+    const preview = await previewRecipe(aClient, a.id, root.data!.id,
+      { date, slotId: "meal-1", servingFraction: 0.5 });
+    const accept = () => acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
+    const key = { user_id: a.id, name_norm: pilot.ingredients[0].name.toLowerCase() };
+    const marked = await admin.from("food_membership_revisions").insert({ ...key, status: "avoid", rev: 1 });
+    expect(marked.error).toBeNull();
+    try {
+      await expect(accept()).rejects.toMatchObject({ status: 409, code: "stale_preview" });
+      expect((await meals()).data).toEqual([]);
+    } finally {
+      await admin.from("food_membership_revisions").delete().match(key);
+    }
+    await accept();
+    expect((await meals()).data).toHaveLength(1);
+  });
+
   it("keeps a delayed captured clear but retires a new byte-identical clear intent", async () => {
     await seedPilotCatalog(admin);
     const date = "2099-04-05";

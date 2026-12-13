@@ -347,7 +347,7 @@ describe("shopping routes attach current-rule marks", () => {
       if (table !== "user_food_prefs") return base.from(table);
       const rows = page++ === 0 ? full : [];
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "order", "range"]) {
+      for (const method of ["select", "eq", "gt", "order", "range"]) {
         query[method] = (...args: unknown[]) => {
           calls.push({ table, method, args }); return query;
         };
@@ -358,8 +358,9 @@ describe("shopping routes attach current-rule marks", () => {
     } } as unknown as SupabaseClient;
     const items = [{ name: "granola", identity: null }, { name: "paper towels", identity: null }];
     const context = await loadShoppingRuleContext(client, userId, items);
-    expect(calls.filter((call) => call.table === "user_food_prefs" && call.method === "range")
-      .map((call) => call.args)).toEqual([[0, 999], [1000, 1999]]);
+    expect(calls.filter((call) => call.table === "user_food_prefs" && call.method === "gt")
+      .map((call) => call.args)).toEqual([["food_ref_id", full[999].food_ref_id]]);
+    expect(page).toBe(2);
     expect(context.avoid?.refIds.size).toBe(1000);
     expect(withShoppingRuleMarks(items, context).map((item) => item.ruleMark?.verdict ?? null))
       .toEqual(["blocked", null]);

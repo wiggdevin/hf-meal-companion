@@ -18,11 +18,10 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
-import { readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { EMPTY_PROFILE, type PolicyEvidence } from "@/lib/policy/constraints";
-import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 import { catalogWarmFood, type CatalogWarmRow } from "@/lib/foods/catalog-ingredients";
 import { facetCacheKey, readFacets } from "@/lib/foods/facets";
 import { foodKey, inputHash } from "@/lib/foods/facet-keys";
@@ -172,7 +171,7 @@ async function accountContext(client: SupabaseClient, userId: string,
   ]);
   for (const result of [stars, foodStars, settings]) check(result.error);
   const { refIds: avoidIds, names } = avoid;
-  const foodDbIds = avoidFoodDbIds(names);
+  const foodDbIds = avoidedFoodDbIds(names);
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({
     profile: policy.profile, explicitAvoidFoodRefIds: avoidIds,
