@@ -181,6 +181,60 @@ describe("a food added while its mark is only queued", () => {
   });
 });
 
+/** JA-015 (W13-F6): the person's last tap wins, also when the older role is still waiting. */
+describe("a role chosen while an older one is still queued", () => {
+  const save = (role: Food["role"], from: Food["role"] = "carb") =>
+    saveFoodEdits(barley({ role: from }), "", role, barley().perUnit, { supabase: client as never });
+  /** Offline add as a carb; the mark lands on the first pass, the carb stays queued. */
+  const carbQueued = async () => {
+    await add();
+    clock += 60 * 60_000;
+    await drainOutbox(h, push, () => clock);
+    expect(await queued()).toEqual([["user_food_prefs", "carb"]]);
+    server.offline = false;
+  };
+
+  it("with a connection, after the mark settled: the newer role is what the server ends at", async () => {
+    await carbQueued();
+    await save("protein");
+    await sync();
+    expect(server.pref).toMatchObject({ status: "eats", role: "protein" });
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("changed back and forth: the last one wins", async () => {
+    await carbQueued();
+    await save("protein");
+    await save("carb", "protein");
+    await sync();
+    expect(server.pref).toMatchObject({ role: "carb" });
+    expect(await allOps(h)).toEqual([]);
+  });
+
+  it("is not held up by an older role the server keeps refusing", async () => {
+    await carbQueued();
+    const [old] = await allOps(h);
+    const refusing: PushFn = async (batch) => {
+      const ok = batch.filter((change) => change.op_id !== old.op_id);
+      return { results: [...(await push(ok)).results, ...batch.filter((change) => change.op_id === old.op_id)
+        .map((change) => ({ op_id: change.op_id, status: "error", message: "bad row" }))] } as never;
+    };
+    // Refused until it is parked: nothing sends it again on its own.
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await drainOutbox(h, refusing, () => clock);
+    }
+    expect(await queued()).toEqual([["user_food_prefs", "carb"]]);
+    await save("protein");
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await drainOutbox(h, refusing, () => clock);
+    }
+    expect(server.pref).toMatchObject({ role: "protein" });
+    expect(await allOps(h)).toEqual([]);
+  });
+});
+
 describe("a catalog food added while its mark is only queued", () => {
   it("is added, not refused, and its mark and role both reach the server", async () => {
     server.food = null;
