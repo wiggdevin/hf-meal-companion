@@ -491,7 +491,9 @@ export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): 
   for (const op of queued) {
     intents = foldQueued(row, intents, op.payload, (op.intents ?? []).filter((intent) => isIntent(intent) && intent.fill));
   }
-  return unmetIntents(row, intents);
+  // With no baseline an empty zone cannot be told from a column the old build never touched, so it says
+  // nothing: not over this row, and not over one another device saves before the op arrives.
+  return unmetIntents(row, intents).filter((intent) => intent.key !== "time_zone" || isFilled(intent.value));
 }
 
 /** What one write commits besides the op and its mirror row, for idb.mutateRowWithOp. */

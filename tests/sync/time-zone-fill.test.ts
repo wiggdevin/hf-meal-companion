@@ -12,7 +12,7 @@ import { __resetStoreCache, defaultStore, loadStore, saveStore } from "@/lib/sto
 import { applyServerUserSettings } from "@/lib/sync/client";
 import { allOps, appendOp, getRow } from "@/lib/sync/idb";
 import { drainOutbox, mutateUserSettings, USER_SETTINGS_KEY, type PushFn } from "@/lib/sync/outbox";
-import { captureTimeZone, selectAndFreezeSettings } from "@/lib/sync/settings";
+import { captureTimeZone, establishEmptySettingsBaseline, selectAndFreezeSettings } from "@/lib/sync/settings";
 import type { OpResult } from "@/lib/sync/types";
 import { settingsProfileFromRow, settingsProfileToRow } from "@/lib/sync/user-settings";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -137,6 +137,40 @@ describe("a captured zone never replaces the one the account saved", () => {
     expect(await mirror()).toMatchObject({ time_zone: HOME });
     expect(loadStore().settings.timeZone).toBe(HOME);
     expect(captured ? await allOps(h) : []).toEqual([]);
+  });
+});
+
+/** A whole-row edit queued by a build that kept no record of the row it was made on. */
+const olderBuild = (payload: Record<string, unknown>) => appendOp(h, { op_id: crypto.randomUUID(),
+  entity: "user_settings", entity_id: USER_SETTINGS_KEY, kind: "update", base_rev: 3, payload,
+  client_ts: new Date().toISOString() });
+
+describe("an older build's whole row, with no baseline to tell an edit from an untouched column", () => {
+  it.each([["null", null], ["blank", "  "]])("keeps the saved zone over its %s one, and sends the rest", async (_kind, empty) => {
+    await olderBuild({ time_zone: empty, weight_unit: "kg" });
+    await applyServerUserSettings(h, { time_zone: HOME, weight_unit: "lb", rev: 4 });
+    await expectHomeKept();
+    expect(loadStore().settings.timeZone).toBe(HOME);
+  });
+
+  it("and leaves nothing to send when the empty zone was all it had", async () => {
+    await olderBuild({ time_zone: null });
+    await applyServerUserSettings(h, { time_zone: HOME, rev: 4 });
+    expect(await allOps(h)).toEqual([]);
+    expect(await mirror()).toMatchObject({ time_zone: HOME });
+  });
+
+  it("also when the feed held no row yet and another device saved the first one", async () => {
+    await olderBuild({ time_zone: null, weight_unit: "kg" });
+    expect(await establishEmptySettingsBaseline(h)).toBe(true);
+    await drainOutbox(h, refusedWith({ time_zone: HOME, weight_unit: "lb", rev: 4 }));
+    await expectHomeKept();
+  });
+
+  it("but a zone it does name is the person's own, and goes out", async () => {
+    await olderBuild({ time_zone: "Asia/Tokyo", weight_unit: "kg" });
+    await applyServerUserSettings(h, { time_zone: HOME, weight_unit: "lb", rev: 4 });
+    expect(await payloads()).toEqual([{ time_zone: "Asia/Tokyo", weight_unit: "kg" }]);
   });
 });
 
