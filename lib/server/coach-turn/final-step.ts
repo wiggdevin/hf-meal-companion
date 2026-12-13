@@ -26,6 +26,7 @@ import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 /** The recipe widget's answer to a reply that says it logged or changed something. */
@@ -138,8 +139,15 @@ export async function settleFinalStep(
             [entry.entryId, entry.what] as const),
         ]),
     });
-    const policy = await applyGroundedActionPolicies(admin, userId, grounded.actions, profile);
-    return { grounded, policy };
+    const judge = (rules: typeof profile) =>
+      applyGroundedActionPolicies(admin, userId, grounded.actions, rules);
+    if (state.composed.length === 0 && !grounded.actions.some(needsStamp)) {
+      return { grounded, policy: await judge(profile), rules: undefined };
+    }
+    // JG-002: after the last food lookup, so this turn's own new foods cannot outdate its stamp.
+    const judged = await judgeUnderRules({ client, userId, reading: kit.rulesReading, now: turn.now,
+      deadlineAt: replyDeadlineAt, judge, cards: state.composed });
+    return { grounded, policy: judged.value, rules: judged.rules };
   };
   const groundedFinal = await beforeDeadline(groundAll, replyDeadlineAt);
   state.groundMs += Date.now() - groundStarted;
@@ -154,6 +162,7 @@ export async function settleFinalStep(
     state.recipeRefusals = [];
     state.actionClarifications = [OUT_OF_TIME_GROUNDING];
     state.groundingLate = true;
+    state.rules = null;
     return "done";
   }
   // Two or more composed options and no other block: the code-built comparison card.
@@ -168,6 +177,7 @@ export async function settleFinalStep(
   // A reply holds one block: with another one in the slot, the reply must not point at the card.
   const gutCardShown = state.blocks.some((block) => block.kind === "gut_checkin");
   const { grounded, policy } = groundedFinal;
+  state.rules = groundedFinal.rules;
   // A skip clears a meal: only as the yes to a skip offered with preview_skip on an earlier turn.
   const skips = gateSkips({
     actions: policy.actions, userText: req.text, lastCoachMessage: env.lastCoachMessage ?? null,

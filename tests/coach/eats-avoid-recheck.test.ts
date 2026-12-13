@@ -5,6 +5,7 @@
  * persistence mocked. No real writes.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   currentPrefStatus: vi.fn(), readFoodMembership: vi.fn(), setFoodMembership: vi.fn(),
   startRecording: vi.fn(),
 }));
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/foods/prefs-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/foods/prefs-client")>(),
   currentPrefStatus: mocks.currentPrefStatus,
@@ -57,7 +59,7 @@ describe("an unconfirmed Favored mark never lifts a current Avoid mark", () => {
   ])("Avoid in %s: nothing is written and the user is asked", async (_where, row, local) => {
     mocks.currentPrefStatus.mockResolvedValue(row);
     mocks.readFoodMembership.mockReturnValue(local);
-    const result = await applyCoachAction({ ...rice, actionId: `stale-${_where}` }, { owner: "synthetic-user", tz: "UTC" });
+    const result = await applyCoachAction({ ...rice, actionId: `stale-${_where}` }, { owner: "synthetic-user", rules: STAMP, tz: "UTC" });
     expect(mocks.setFoodMembership).not.toHaveBeenCalled();
     expect(result).toEqual({ status: "failed", askConfirm: true,
       reason: "Rice, white, cooked is on your Avoid list now." });
@@ -66,7 +68,7 @@ describe("an unconfirmed Favored mark never lifts a current Avoid mark", () => {
   it("after the user's Confirm, the mark is written once", async () => {
     mocks.currentPrefStatus.mockResolvedValue({ status: "avoid", note: null });
     mocks.readFoodMembership.mockReturnValue({ status: "avoid", note: null, rev: 1 });
-    const result = await applyCoachAction({ ...rice, actionId: "confirmed-favor" }, { owner: "synthetic-user", tz: "UTC", confirmed: true });
+    const result = await applyCoachAction({ ...rice, actionId: "confirmed-favor" }, { owner: "synthetic-user", rules: STAMP, tz: "UTC", confirmed: true });
     expect(result.status).toBe("applied");
     expect(mocks.setFoodMembership).toHaveBeenCalledOnce();
   });
@@ -74,7 +76,7 @@ describe("an unconfirmed Favored mark never lifts a current Avoid mark", () => {
   it("a food not on Avoid is written at once, as before", async () => {
     mocks.currentPrefStatus.mockResolvedValue(null);
     mocks.readFoodMembership.mockReturnValue(undefined);
-    const result = await applyCoachAction({ ...rice, actionId: "plain-favor" }, { owner: "synthetic-user", tz: "UTC" });
+    const result = await applyCoachAction({ ...rice, actionId: "plain-favor" }, { owner: "synthetic-user", rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
     expect(mocks.setFoodMembership).toHaveBeenCalledOnce();
   });

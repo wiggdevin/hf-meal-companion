@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCoachAction, resetApplyState } from "@/lib/coach/apply-client";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 
 const mocks = vi.hoisted(() => ({
   getRow: vi.fn(), getFoods: vi.fn(), readFoodMembership: vi.fn(), readRulesState: vi.fn(),
@@ -36,7 +37,10 @@ vi.mock("@/lib/coach/apply-shared", async (importOriginal) => ({
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const ASKED_UNDER = { rulesVersion: 4, evidenceVersion: 9 };
+const TOKEN = { rulesVersion: 4, evidenceVersion: 9 };
+const ASKED_UNDER: RulesStamp = { ...TOKEN, ruleBoundaryAt: null };
+/** The server's answer now. */
+const rulesNow = (over: object = {}) => ({ token: TOKEN, world: "open", ruleBoundaryAt: null, ...over });
 const food = (name: string, ref: string): GroundedActionItem => ({ name, grams: 150, foodRefId: ref,
   catalogFoodRevisionId: 7, kcalPer100g: 208, proteinPer100g: 20, carbsPer100g: 1, fatPer100g: 13, verdict: "allowed" });
 const salmon = food("Salmon, cooked", "11111111-1111-4111-8111-111111111111");
@@ -47,7 +51,7 @@ const ACTIONS: [string, CoachAction][] = [
   ["add_slot_item", { kind: "add_slot_item", actionId: "a-item", date: "2026-10-12", slot: "meal-1", item: salmon, flagged: [] }],
   ["save_recipe", { kind: "save_recipe", actionId: "a-recipe", name: "Bowl", items: [rice, salmon], flagged: [] }],
 ];
-const ctx = { owner: A, tz: "UTC", rules: ASKED_UNDER as typeof ASKED_UNDER | null };
+const ctx = { owner: A, tz: "UTC", rules: ASKED_UNDER as RulesStamp | null };
 const reason = async (action: CoachAction, over: Partial<typeof ctx> = {}) => {
   const result = await applyCoachAction(action, { ...ctx, ...over });
   return result.status === "failed" ? result.reason : "applied";
@@ -65,7 +69,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } });
   unbindAccount(); bindAccount(A);
   mocks.getFoods.mockReturnValue({});
-  mocks.readRulesState.mockResolvedValue({ token: ASKED_UNDER, world: "open" });
+  mocks.readRulesState.mockResolvedValue(rulesNow());
   mocks.saveRecipe.mockResolvedValue({ recipeId: "r", rev: 1 });
 });
 
@@ -96,7 +100,7 @@ describe.each(ACTIONS)("%s checks its foods again when it applies", (_kind, acti
   });
 
   it("refuses when the rules or the food data moved since the question", async () => {
-    mocks.readRulesState.mockResolvedValue({ token: { ...ASKED_UNDER, rulesVersion: 5 }, world: "open" });
+    mocks.readRulesState.mockResolvedValue(rulesNow({ token: { ...TOKEN, rulesVersion: 5 } }));
     expect(await reason(action)).toMatch(/changed since/);
     expectNothingWritten();
   });
@@ -118,7 +122,7 @@ describe.each(ACTIONS)("%s checks its foods again when it applies", (_kind, acti
     mocks.readRulesState.mockImplementation(async () => {
       mocks.readFoodMembership.mockImplementation((_u: string, name: string) =>
         name === salmon.name ? { status: "avoid", rev: 1, note: null } : undefined);
-      return { token: ASKED_UNDER, world: "open" };
+      return rulesNow();
     });
     expect(await reason(action)).toContain("on your Avoid list");
     expectNothingWritten();
@@ -127,22 +131,48 @@ describe.each(ACTIONS)("%s checks its foods again when it applies", (_kind, acti
   it("writes nothing for either account when it switches during the rules read", async () => {
     mocks.readRulesState.mockImplementation(async () => {
       unbindAccount(); bindAccount(B);
-      return { token: ASKED_UNDER, world: "open" };
+      return rulesNow();
     });
     expect(await reason(action)).not.toBe("applied");
     expectNothingWritten();
   });
 });
 
-it("a place with no turn stamp (Plan, recipe hub) still checks Avoid, and reads no rules", async () => {
-  const action = { ...ACTIONS[0][1], actionId: "hub-1" } as CoachAction;
-  const { rules: _rules, ...hub } = ctx;
-  expect((await applyCoachAction(action, hub)).status).toBe("applied");
-  mocks.saveMealEdit.mockClear();
-  mocks.getFoods.mockReturnValue({ x: { id: "x", name: "Salmon", status: "avoid" } });
-  expect((await applyCoachAction({ ...action, actionId: "hub-2" } as CoachAction, hub)).status).toBe("failed");
-  expectNothingWritten();
-  expect(mocks.readRulesState).not.toHaveBeenCalled();
+it.each([["missing", undefined], ["damaged", { rulesVersion: 4, evidenceVersion: 9 }], ["null", null]])(
+  "Plan and the recipe hub show server answers too: a %s stamp refuses", async (_name, rules) => {
+    const result = await applyCoachAction({ ...ACTIONS[0][1], actionId: "hub-1" } as CoachAction,
+      { owner: A, tz: "UTC", rules } as unknown as Parameters<typeof applyCoachAction>[1]);
+    expect(result).toMatchObject({ status: "failed", reason: expect.stringMatching(/Ask for it again/) });
+    expectNothingWritten();
+  });
+
+describe("a dated rule", () => {
+  const action = ACTIONS[0][1];
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  it("refuses once its date has passed, with no read: no counter moves on a date", async () => {
+    expect(await reason(action, { rules: { ...ASKED_UNDER, ruleBoundaryAt: at(-1) } })).toMatch(/changed since/);
+    expectNothingWritten();
+  });
+
+  it("writes while the stamped date still lies ahead and is still the next one", async () => {
+    const boundary = at(60_000);
+    mocks.readRulesState.mockResolvedValue(rulesNow({ ruleBoundaryAt: Date.parse(boundary) }));
+    expect(await reason(action, { rules: { ...ASKED_UNDER, ruleBoundaryAt: boundary } })).toBe("applied");
+  });
+
+  it("refuses when the server's next date is another one: this phone's clock may be slow", async () => {
+    const boundary = at(60_000);
+    mocks.readRulesState.mockResolvedValue(rulesNow({ ruleBoundaryAt: null }));
+    expect(await reason(action, { rules: { ...ASKED_UNDER, ruleBoundaryAt: boundary } })).toMatch(/changed since/);
+    expectNothingWritten();
+  });
+
+  it("a date that cannot be read is not \"no date\"", async () => {
+    mocks.readRulesState.mockResolvedValue(rulesNow({ ruleBoundaryAt: undefined }));
+    expect(await reason(action)).toMatch(/can’t check your food rules/);
+    expectNothingWritten();
+  });
 });
 
 it("other kinds are not held: a move needs no food check", async () => {

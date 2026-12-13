@@ -10,7 +10,7 @@ import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
 import { componentsForSlot } from "@/lib/plan/slot-override";
-import type { RulesToken } from "@/lib/foods/world/freshness";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { resolveDay } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
@@ -53,11 +53,6 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
-  /**
-   * The rules token the action's turn was asked under (lib/coach/turn-rules.ts). Null: the chat has
-   * none for it, and a plan or recipe write is refused. Absent: the caller has no turn (JG-002).
-   */
-  rules?: RulesToken | null;
   /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
   confirmed?: boolean;
 };
@@ -66,8 +61,11 @@ export type ApplyContext = {
  * What the dispatcher needs on top (JG-003). `owner` is the user id of the account the action was
  * proposed to, captured when it was received — never read again at the tap. Null: not known, and
  * such an action is refused.
+ *
+ * `rules` is the stamp the server put on the answer the action came from (JG-002,
+ * lib/foods/world/rules-stamp.ts). Null: the answer has none, and a plan or recipe write is refused.
  */
-export type ApplyActionContext = ApplyContext & { owner: string | null };
+export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;
 

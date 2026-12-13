@@ -12,6 +12,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
@@ -23,6 +24,7 @@ const server = vi.hoisted(() => ({
   unreadable: false,
 }));
 
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/supabase/client", () => ({
   browserClient: () => ({
     auth: { getClaims: async () => ({ data: { claims: { sub: "user" } } }),
@@ -83,7 +85,7 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 let h: AccountHandle;
 const apply = (action: CoachAction, owner = TEST_USER) =>
-  applyCoachAction(action, { owner, tz: "UTC", fetchImpl });
+  applyCoachAction(action, { owner, rules: STAMP, tz: "UTC", fetchImpl });
 const cards = () => Object.values(loadStore().days).flatMap((day) => day.extras ?? []);
 /** Another device, or this phone after its cache was cleared: no ring, no mirror, no Today. */
 async function freshPhone(userId = TEST_USER): Promise<void> {

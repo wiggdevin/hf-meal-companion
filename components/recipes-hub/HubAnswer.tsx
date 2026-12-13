@@ -33,6 +33,7 @@ import type { HubDay } from "@/components/recipes-hub/useHubDay";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import { AccountChanged, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { portionQuestion, portionToLog } from "@/lib/recipes-hub/hub";
 
 type Ask = ReturnType<typeof useHubAsk>;
@@ -52,14 +53,15 @@ export const hubApplyPrefix = (userId: string | null | undefined) => `hub-apply:
  * (HubAnswer) that started this can unmount and remount on its own — "Build my own" — well before
  * the hub itself closes, so this must track the hub's own lifetime, not the widget's.
  */
-export function applyAs(h: AccountHandle, action: CoachAction, tz: string, hubOpen: () => boolean): Promise<string> | null {
+export function applyAs(h: AccountHandle, action: CoachAction, rules: RulesStamp | null, tz: string,
+  hubOpen: () => boolean): Promise<string> | null {
   const prefix = hubApplyPrefix(h.userId);
   if (flyingUnder(prefix)) return null;
   return fly(`${prefix}${action.actionId}`, async () => {
     let text: string;
     try {
       assertCurrent(h);
-      const result = await applyCoachAction(action, { owner: h.userId, tz });
+      const result = await applyCoachAction(action, { owner: h.userId, rules, tz });
       text = !isCurrent(h) ? ACCOUNT_CHANGED : result.status === "applied" ? "Done." : result.reason || NOT_SAVED;
     } catch (caught) {
       text = caught instanceof AccountChanged || !isCurrent(h) ? ACCOUNT_CHANGED : NOT_SAVED;
@@ -116,7 +118,7 @@ export default function HubAnswer({ ask, day, sourceEpoch, onPlanned, hubAlive }
   function apply(action: CoachAction) {
     const h = ask.account();
     if (!h) return;
-    const flight = applyAs(h, action, tz, () => hubAlive?.current ?? true);
+    const flight = applyAs(h, action, response?.rules ?? null, tz, () => hubAlive?.current ?? true);
     if (!flight) return;
     setApplied("Saving…");
     void flight.then((text) => { if (mounted.current) setApplied(text); });

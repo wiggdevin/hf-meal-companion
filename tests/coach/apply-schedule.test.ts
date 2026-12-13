@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ResolvedDay, ResolvedSlot, Store } from "@/lib/types";
 
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   savePlanDay: vi.fn(),
 }));
 
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/store", () => ({ loadStore: mocks.loadStore }));
 vi.mock("@/lib/resolve", () => ({ resolveDay: mocks.resolveDay }));
 vi.mock("@/lib/plan-day-client", () => ({ savePlanDay: mocks.savePlanDay }));
@@ -133,8 +135,8 @@ describe("shift_schedule apply and undo", () => {
   });
 
   it("is idempotent when the dispatcher sees the same actionId again", async () => {
-    const first = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, tz: "UTC" });
-    const second = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, tz: "UTC" });
+    const first = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, rules: STAMP, tz: "UTC" });
+    const second = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(first).toEqual(second);
     expect(mocks.savePlanDay).toHaveBeenCalledTimes(1);
     if (first.status === "applied") await undoCoachAction("same-id", first.token);

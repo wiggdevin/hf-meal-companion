@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import { ACTION_KINDS, type CoachAction, type GroundedActionItem } from "@/lib/coach/actions";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   setFoodStatus: vi.fn(),
 }));
 
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/store", () => ({
   addExtra: mocks.addExtra,
   getFoods: mocks.getFoods,
@@ -209,7 +211,7 @@ describe("JG-001 (S1) — Dash FoodSearchBlock Favor bypasses policy and Avoid c
       flagged: [],
     };
 
-    const result = await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
+    const result = await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("failed");
     expect(result.status === "failed" && result.askConfirm).toBe(true);
     expect(mocks.setFoodMembership).not.toHaveBeenCalled();
@@ -246,7 +248,7 @@ describe("JG-002 (S1) — Stale rule/Avoid freshness at execution for Dash set_s
       flagged: [],
     };
 
-    const result = await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
+    const result = await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
@@ -270,7 +272,7 @@ describe("JG-002 (S1) — Stale rule/Avoid freshness at execution for Dash set_s
     };
 
     // Expected: execution rechecks current Avoid list and refuses instead of writing to plan_days.
-    const result = await applyCoachAction(staleAction, { owner: USER_A, tz: "UTC" });
+    const result = await applyCoachAction(staleAction, { owner: USER_A, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("failed");
     expect(mocks.saveMealEdit).not.toHaveBeenCalled();
   });
@@ -287,7 +289,7 @@ describe("JG-003 (S1) — Cross-account write when device account switches betwe
       flagged: [],
     };
 
-    const result = await applyCoachAction(action, { owner: USER_A, tz: "UTC", confirmed: true });
+    const result = await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC", confirmed: true });
     expect(result.status).toBe("applied");
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
@@ -313,7 +315,7 @@ describe("JG-003 (S1) — Cross-account write when device account switches betwe
     mocks.readFoodMembership.mockReturnValue({ status: "avoid" });
 
     // Expected: action/context bound to originating Account A must not execute against Account B.
-    const result = await applyCoachAction(accountAAction, { owner: USER_A, tz: "UTC", confirmed: true });
+    const result = await applyCoachAction(accountAAction, { owner: USER_A, rules: STAMP, tz: "UTC", confirmed: true });
     expect(result.status).toBe("failed");
     expect(mocks.setFoodMembership).not.toHaveBeenCalled();
   });
@@ -323,22 +325,22 @@ describe("JG-003 (S1) — Cross-account write when device account switches betwe
   };
 
   it("JG-003: an action with no known owner is refused and writes nothing", async () => {
-    const result = await applyCoachAction(move, { owner: null, tz: "UTC", confirmed: true });
+    const result = await applyCoachAction(move, { owner: null, rules: STAMP, tz: "UTC", confirmed: true });
     expect(result.status).toBe("failed");
     expect(mocks.saveMealEdit).not.toHaveBeenCalled();
   });
 
   it("JG-003: with no account signed in, Account A's action is refused and writes nothing", async () => {
     unbindAccount();
-    const result = await applyCoachAction(move, { owner: USER_A, tz: "UTC", confirmed: true });
+    const result = await applyCoachAction(move, { owner: USER_A, rules: STAMP, tz: "UTC", confirmed: true });
     expect(result.status).toBe("failed");
     expect(mocks.saveMealEdit).not.toHaveBeenCalled();
   });
 
   it("JG-003: an action already applied under Account A is not reported as applied to Account B", async () => {
-    expect((await applyCoachAction(move, { owner: USER_A, tz: "UTC" })).status).toBe("applied");
+    expect((await applyCoachAction(move, { owner: USER_A, rules: STAMP, tz: "UTC" })).status).toBe("applied");
     bindAccount(USER_B);
-    expect((await applyCoachAction(move, { owner: USER_A, tz: "UTC" })).status).toBe("failed");
+    expect((await applyCoachAction(move, { owner: USER_A, rules: STAMP, tz: "UTC" })).status).toBe("failed");
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
 
@@ -347,13 +349,13 @@ describe("JG-003 (S1) — Cross-account write when device account switches betwe
     const result = await applyCoachAction({
       actionId: "act-switch-mid-series", kind: "set_slot_meal", dates: [DATE, "2026-12-14"], date: DATE,
       slot: "meal-1", items: [grounded({ name: "Salmon" })], flagged: [],
-    } as CoachAction, { owner: USER_A, tz: "UTC" });
+    } as CoachAction, { owner: USER_A, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("failed");
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
 
   it("JG-003: Undo of Account A's action is refused under Account B", async () => {
-    const applied = await applyCoachAction(move, { owner: USER_A, tz: "UTC" });
+    const applied = await applyCoachAction(move, { owner: USER_A, rules: STAMP, tz: "UTC" });
     if (applied.status !== "applied") throw new Error(applied.reason);
     bindAccount(USER_B);
     await expect(undoCoachAction(move.actionId, applied.token, { owner: USER_A })).rejects.toThrow();
@@ -373,8 +375,8 @@ describe("JG-004 (S2) — Dash log_meal mints fresh random entryId on replay aft
       flagged: [],
     };
 
-    const first = await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
-    const second = await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
+    const first = await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
+    const second = await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
     expect(first.status).toBe("applied");
     expect(second.status).toBe("applied");
     expect(mocks.commitLogEntry).toHaveBeenCalledTimes(1);
@@ -391,10 +393,10 @@ describe("JG-004 (S2) — Dash log_meal mints fresh random entryId on replay aft
       flagged: [],
     };
 
-    await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
+    await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
     // Simulate >50 actions evicting the localStorage ring or replay from a second device.
     storage.clear();
-    await applyCoachAction(action, { owner: USER_A, tz: "UTC" });
+    await applyCoachAction(action, { owner: USER_A, rules: STAMP, tz: "UTC" });
 
     expect(mocks.commitLogEntry).toHaveBeenCalledTimes(2);
     const firstEntryId = mocks.commitLogEntry.mock.calls[0]?.[0]?.entry_id;

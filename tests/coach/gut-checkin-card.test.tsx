@@ -16,7 +16,8 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { execSync } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import { POST as postOps } from "@/app/api/sync/ops/route";
 import { GET as getChanges } from "@/app/api/sync/changes/route";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -34,6 +35,8 @@ import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 import { accountHeaderFromCookie } from "@/tests/helpers/account-header";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { adminClient, anonClient, HAS_BRANCH } from "@/tests/helpers/supabase";
+
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 
 const run = HAS_BRANCH ? describe : describe.skip;
 const TZ = "UTC";
@@ -164,7 +167,7 @@ run("gut check-in through the coach card (F-031)", () => {
     const action = tapCard(/iffy/i);
     expect(action).toMatchObject({ kind: "log_gut", date, state: "iffy" });
 
-    const applied = await applyCoachAction(action, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer });
+    const applied = await applyCoachAction(action, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer });
     expect(applied.status).toBe("applied");
     expect(getDay(date)?.gut).toBe("iffy");
 
@@ -176,7 +179,7 @@ run("gut check-in through the coach card (F-031)", () => {
 
   it("Undo takes it back everywhere, and a later check-in for the same day logs again", async () => {
     const first = tapCard(/good/i);
-    const applied = await applyCoachAction(first, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer });
+    const applied = await applyCoachAction(first, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer });
     if (applied.status !== "applied") throw new Error(applied.reason);
     await pushAll();
     expect(await serverRow()).toMatchObject({ state: "good", deleted_at: null });
@@ -189,7 +192,7 @@ run("gut check-in through the coach card (F-031)", () => {
     expect(weekGut()).toBeNull();
 
     const again = tapCard(/flare/i);
-    expect((await applyCoachAction(again, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(again, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     await pushAll();
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
     expect(await coachSees()).toEqual([{ local_date: date, state: "flare", note: null }]);
@@ -198,9 +201,9 @@ run("gut check-in through the coach card (F-031)", () => {
 
   it("a second check-in the same day replaces the first, and its Undo brings the first back", async () => {
     const first = tapCard(/good/i);
-    expect((await applyCoachAction(first, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(first, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     const second = tapCard(/flare/i);
-    const applied = await applyCoachAction(second, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer });
+    const applied = await applyCoachAction(second, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer });
     if (applied.status !== "applied") throw new Error(applied.reason);
     await pushAll();
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
@@ -221,7 +224,7 @@ run("gut check-in through the coach card (F-031)", () => {
 
   it("can log again after Undo and a normal pull", async () => {
     const first = tapCard(/good/i);
-    const applied = await applyCoachAction(first, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer });
+    const applied = await applyCoachAction(first, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer });
     if (applied.status !== "applied") throw new Error(applied.reason);
     await pushAll();
     await undoCoachAction(first.actionId, applied.token, { fetchImpl: noUndoServer });
@@ -233,7 +236,7 @@ run("gut check-in through the coach card (F-031)", () => {
     await pullChanges(h, undefined, { fetchFn: pullFetch });
     expect(await allRows(h, "gut_log")).toEqual([]);
     const second = tapCard(/flare/i);
-    expect((await applyCoachAction(second, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(second, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     await pushAll();
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
   });
@@ -246,7 +249,7 @@ run("gut check-in through the coach card (F-031)", () => {
       if (error) throw error;
     });
     const action = tapCard(/flare/i);
-    expect((await applyCoachAction(action, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(action, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     const pushed = await pushOutbox(h, { fetchFn: syncFetch });
     expect(pushed.errored).toBe(0);
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
@@ -257,7 +260,7 @@ run("gut check-in through the coach card (F-031)", () => {
     expect((await allRows(h, "gut_log")).map((row) => row.id)).toEqual([legacy]);
     expect(getDay(date)?.gut).toBe("flare");
     const again = tapCard(/iffy/i);
-    expect((await applyCoachAction(again, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(again, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     expect((await pushOutbox(h, { fetchFn: syncFetch })).errored).toBe(0);
     expect(await serverRow()).toMatchObject({ id: legacy, state: "iffy", deleted_at: null });
     expect(await allOps(h)).toEqual([]);
@@ -272,7 +275,7 @@ run("gut check-in through the coach card (F-031)", () => {
       if (error) throw error;
     });
     const action = tapCard(/flare/i);
-    expect((await applyCoachAction(action, { owner: h.userId, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
+    expect((await applyCoachAction(action, { owner: h.userId, rules: STAMP, tz: TZ, fetchImpl: noUndoServer })).status).toBe("applied");
     expect((await pushOutbox(h, { fetchFn: syncFetch })).errored).toBe(0);
     expect(await serverRow()).toMatchObject({ state: "flare", deleted_at: null });
   });

@@ -2,7 +2,7 @@
 
 /**
  * JG-002, whole screen with the real dispatcher: a plan write goes through only under the rules its
- * question was asked under. `current` is the server's token at each read.
+ * answer was judged under. The server puts them on the answer; `current` is its token at the tap.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ vi.mock("@/lib/coach-client", async (importOriginal) => ({
   readCache: () => mocks.cached, writeCache: vi.fn(),
 }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({
-  readRulesState: async () => mocks.current && { token: mocks.current, world: "open" },
+  readRulesState: async () => mocks.current && { token: mocks.current, world: "open", ruleBoundaryAt: null },
 }));
 vi.mock("@/lib/sync/idb", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/sync/idb")>(), getRow: async () => undefined,
@@ -52,11 +52,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-/** Ask, and let `during` happen on the server while the turn runs. */
-function ask(during: () => void = () => {}) {
+const STAMP = { rulesVersion: 4, evidenceVersion: 9, ruleBoundaryAt: null };
+
+/** Ask. The answer carries `rules`; `after` happens on the server before the write. */
+function ask(after: () => void = () => {}, rules: object | null | undefined = STAMP) {
   mocks.postTurn.mockImplementation(async () => {
-    during();
-    return { threadId: THREAD, suggestions: [], actions: [plan], draft: null, deflected: false,
+    after();
+    return { rules, threadId: THREAD, suggestions: [], actions: [plan], draft: null, deflected: false,
       toolsUsed: [], model: { provider: "gemini", modelId: "" }, messages: [reply] };
   });
   render(<CoachShell userId="user-1" threadId={null} onOpenDraft={vi.fn()} onThreadSaved={vi.fn()}
@@ -69,7 +71,7 @@ it("plans the meal when no rule moved", async () => {
   await waitFor(() => expect(mocks.saveMealEdit).toHaveBeenCalledOnce());
 });
 
-it("writes nothing when a rule changed while the turn ran", async () => {
+it("writes nothing when a rule changed after the answer was judged", async () => {
   ask(() => { mocks.current = { rulesVersion: 5, evidenceVersion: 9 }; });
   await screen.findAllByText(/changed since/);
   expect(mocks.saveMealEdit).not.toHaveBeenCalled();
@@ -81,19 +83,29 @@ it("writes nothing when the rules cannot be read at the apply", async () => {
   expect(mocks.saveMealEdit).not.toHaveBeenCalled();
 });
 
-/** The stated cost: a first lookup of a food moves the global evidence clock during its own turn. */
-it("refuses once when the turn itself moved the evidence clock", async () => {
-  ask(() => { mocks.current = { rulesVersion: 4, evidenceVersion: 10 }; });
+it("a turn that looked a new food up carries the clock it moved, and plans the meal", async () => {
+  const moved = { rulesVersion: 4, evidenceVersion: 10 };
+  ask(() => { mocks.current = moved; }, { ...moved, ruleBoundaryAt: null });
+  await waitFor(() => expect(mocks.saveMealEdit).toHaveBeenCalledOnce());
+});
+
+it("an answer with no stamp writes nothing, and asking again plans the meal", async () => {
+  ask(undefined, null);
   await screen.findAllByText(/Ask for it again/);
   expect(mocks.saveMealEdit).not.toHaveBeenCalled();
+  mocks.postTurn.mockResolvedValue({ threadId: THREAD, suggestions: [], draft: null, deflected: false,
+    actions: [{ ...plan, actionId: "plan-2" }], toolsUsed: [], model: { provider: "gemini", modelId: "" },
+    messages: [{ ...reply, id: "assistant-4", seq: 4 }], rules: STAMP });
+  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+  await waitFor(() => expect(mocks.saveMealEdit).toHaveBeenCalledOnce());
 });
 
 it.each([
   ["an old entry with no stamp", undefined, 0],
-  ["an entry stamped under the current rules", { rulesVersion: 4, evidenceVersion: 9 }, 1],
+  ["an entry stamped under the current rules", STAMP, 1],
 ] as const)("a reloaded conversation, Retry: %s", async (_name, rules, writes) => {
   mocks.cached = { messages: [reply], actions: [{ action: plan, status: "pending",
-    messageId: reply.id, ...(rules ? { rules } : {}) } satisfies CachedAction] };
+    messageId: reply.id, ...(rules ? { rules: { ...rules } } : {}) } satisfies CachedAction] };
   mocks.getThread.mockResolvedValue({ messages: [reply], suggestions: [], actions: [], draft: null });
   render(<CoachShell userId="user-1" threadId={THREAD} onOpenDraft={vi.fn()} onThreadSaved={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));

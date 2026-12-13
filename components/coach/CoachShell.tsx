@@ -19,12 +19,11 @@ import {
   nextCoachShellState, type CoachShellEvent, type CoachShellState,
 } from "@/components/coach/attachments/shell-state";
 import { applyCoachAction } from "@/lib/coach/apply-client";
-import { postTurnUnderRules, rulesOf } from "@/lib/coach/turn-rules";
 import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
   type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
 import {
-  CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, readCache, recentEntriesFor, writeCache,
+  CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, postTurn, readCache, recentEntriesFor, writeCache,
 } from "@/lib/coach-client";
 import {
   HISTORY_PAGE_SIZE, oldestMessageSeq, pageMayHaveOlder, prependMessages,
@@ -122,7 +121,7 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason, askConfirm: result.askConfirm });
     };
     // A composed card's tap names its card (`source`), so the server can record its Undo.
-    void applyCoachAction(entry.action, { owner: account?.userId ?? null, rules: rulesOf(entry), tz, fastPath: entry.fastPath, threadId: state.threadId,
+    void applyCoachAction(entry.action, { owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle })
       .then(settle).catch((error: unknown) => {
         if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
@@ -231,7 +230,7 @@ export default function CoachShell({
           setDraft(next);
           setFollowVersion((version) => version + 1);
         };
-        const result = await runSendFeedback(() => postTurnUnderRules(account, request, { onDraft }));
+        const result = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }));
         if (!alive.current) return; clearDraft(); if (!result.ok) throw result.error;
         const response = result.value;
         followDispatch({ type: "turn", response });
@@ -254,7 +253,7 @@ export default function CoachShell({
   const unresolvedFirstTurn = !state.threadId && state.retryable && !!state.pendingMessageId;
   const turnBlocked = state.composerDisabled || restoring || state.typing || !!restoreError;
   const composerOff = turnBlocked || unresolvedFirstTurn;
-  const controls = useAttachmentControls({ blocked: turnBlocked,
+  const controls = useAttachmentControls({ account, blocked: turnBlocked,
     newTurnBlocked: unresolvedFirstTurn,
     scanBlocked: restoring || state.typing || !!restoreError,
     threadId: state.threadId, tz, scope, alive, dispatch: followDispatch, onThreadSaved,

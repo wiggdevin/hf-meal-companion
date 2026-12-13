@@ -11,7 +11,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
-import type { RulesToken } from "@/lib/foods/world/freshness";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
@@ -61,8 +61,8 @@ export type ChatState = {
   pendingMessageId: string | null;
   /** T6 §4: the meal `compose_meal` built this turn, if any. */
   composed: SourcedMeal[];
-  /** JG-002: the rules token of each reply answered on this screen, for an action tapped on its cards. */
-  rulesByMessage?: Readonly<Record<string, RulesToken>>;
+  /** JG-002: the rules stamp of each reply answered on this screen, for an action tapped on its cards. */
+  rulesByMessage?: Readonly<Record<string, RulesStamp>>;
 };
 
 /**
@@ -75,8 +75,6 @@ export type SourcedMeal = ComposedMeal & { sourceMessageId?: string | null; sour
 type TurnResponse = Omit<CoachTurnResponse, "composed"> & {
   /** One card is the legacy `compose_meal` wire shape; suggestions carry a list. */
   composed?: ComposedMeal | ComposedMeal[] | null;
-  /** Added by this phone, never by the server (lib/coach/turn-rules.ts). */
-  rules?: RulesToken | null;
 };
 
 export type ChatEvent =

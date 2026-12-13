@@ -6,6 +6,7 @@ import type { ChatScope } from "@/components/dock/chat-scope";
 import type { CoachAttachment } from "@/lib/coach/attachments";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { CoachError, NO_CONNECTION_COPY, postAttachmentTurn } from "@/lib/coach-client";
+import type { AccountHandle } from "@/lib/device/account";
 
 export type CoachShellControls = {
   disabled: boolean;
@@ -31,12 +32,12 @@ type PendingAttachment = {
 };
 
 export function useAttachmentControls({
-  blocked, newTurnBlocked = false, scanBlocked, threadId, tz, scope, alive, dispatch,
+  blocked, newTurnBlocked = false, scanBlocked, threadId, tz, scope, account, alive, dispatch,
   onThreadSaved, sendText, onBlockStatus,
 }: {
   blocked: boolean; newTurnBlocked?: boolean; scanBlocked: boolean;
-  threadId: string | null;
-  tz: string; scope?: ChatScope;
+  threadId: string | null; tz: string; scope?: ChatScope;
+  /** Who the screen was opened as (JG-003). */ account: AccountHandle | null;
   alive: RefObject<boolean>;
   dispatch: (event: CoachShellEvent) => void;
   onThreadSaved: (threadId: string | null) => void; sendText: (text: string) => void;
@@ -46,20 +47,19 @@ export function useAttachmentControls({
   const inFlight = useRef<string | null>(null);
   const [failedMessageId, setFailedMessageId] = useState<string | null>(null);
 
-  const post = useCallback(async (
-    turn: PendingAttachment, firstAttempt: boolean, onDispatched?: () => void,
-  ): Promise<boolean> => {
+  const post = useCallback(async (turn: PendingAttachment, firstAttempt: boolean,
+    onDispatched?: () => void): Promise<boolean> => {
     const attachmentBlocked = turn.attachment.kind === "barcode" ? scanBlocked : blocked;
     if (attachmentBlocked || inFlight.current !== null) return false;
     inFlight.current = turn.messageId;
     dispatch(firstAttempt
-      ? { type: "send", messageId: turn.messageId, text: turn.optimisticText,
-        attachment: turn.attachment }
+      ? { type: "send", messageId: turn.messageId, text: turn.optimisticText, attachment: turn.attachment }
       : { type: "attachment_retry" });
     onDispatched?.();
     try {
       const response = await postAttachmentTurn({ threadId: turn.threadId, messageId: turn.messageId,
-        text: "", attachment: turn.attachment, tz, ...(scope ? { scope } : {}) } as Parameters<typeof postAttachmentTurn>[0]);
+        text: "", attachment: turn.attachment, tz, ...(scope ? { scope } : {}) } as Parameters<typeof postAttachmentTurn>[0],
+        { account: account ?? undefined });
       if (!alive.current) return false;
       dispatch({ type: "turn", response });
       onThreadSaved(response.threadId);
@@ -77,7 +77,7 @@ export function useAttachmentControls({
     } finally {
       inFlight.current = null;
     }
-  }, [alive, blocked, dispatch, onThreadSaved, scanBlocked, scope, tz]);
+  }, [account, alive, blocked, dispatch, onThreadSaved, scanBlocked, scope, tz]);
 
   const sendAttachment = useCallback((
     attachment: CoachAttachment, optimisticText: string, opts?: AttachmentSendOptions,

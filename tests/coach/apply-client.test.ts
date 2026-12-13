@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import type { FoodComponent, ResolvedDay, Store } from "@/lib/types";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   saveMealEdit: vi.fn(),
 }));
 
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/store", () => ({
   addExtra: mocks.addExtra,
   getFoods: () => ({}),
@@ -136,7 +138,7 @@ describe("applyCoachAction", () => {
     };
 
     const result = await applyCoachAction(action, {
-      owner: TEST_USER, tz: "America/Los_Angeles", now: new Date("2026-09-16T17:00:00.000Z"),
+      owner: TEST_USER, rules: STAMP, tz: "America/Los_Angeles", now: new Date("2026-09-16T17:00:00.000Z"),
     });
 
     expect(mocks.commitLogEntry).toHaveBeenCalledWith({
@@ -163,7 +165,7 @@ describe("applyCoachAction", () => {
     await applyCoachAction({
       actionId: "a-titled-log", kind: "log_meal", date: DATE, slot: "snack",
       title: "Spaghetti bolognese", items: [grounded()], flagged: [],
-    } as CoachAction, { owner: TEST_USER, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
+    } as CoachAction, { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
     expect(mocks.commitLogEntry.mock.calls[0][0]).toMatchObject({
       title: "Spaghetti bolognese", slot: "snack",
     });
@@ -176,7 +178,7 @@ describe("applyCoachAction", () => {
     await applyCoachAction({
       actionId: "a-null-revision", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded({ catalogFoodRevisionId: null })], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(mocks.commitLogEntry.mock.calls[0][0].items[0].food_revision_id).toBeNull();
   });
 
@@ -195,7 +197,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-log", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result).toMatchObject({ status: "applied", token: { baseRev: null } });
     expect(mocks.addExtra).toHaveBeenCalledOnce();
     if (result.status !== "applied") throw new Error("expected an applied result");
@@ -213,8 +215,8 @@ describe("applyCoachAction", () => {
       actionId: "a-idempotent", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
     };
-    const first = await applyCoachAction(action, { owner: TEST_USER, tz: "UTC" });
-    const second = await applyCoachAction(action, { owner: TEST_USER, tz: "UTC" });
+    const first = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
+    const second = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(first).toEqual(second);
     expect(mocks.commitLogEntry).toHaveBeenCalledOnce();
     expect(mocks.addExtra).toHaveBeenCalledOnce();
@@ -229,11 +231,11 @@ describe("applyCoachAction", () => {
       items: [grounded()], flagged: [],
     };
     const settled = vi.fn();
-    const pending = applyCoachAction(action, { owner: TEST_USER, tz: "UTC", onSettled: settled });
+    const pending = applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", onSettled: settled });
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ status: "failed", reason: ACTION_TIMEOUT_REASON });
-    await expect(applyCoachAction(action, { owner: TEST_USER, tz: "UTC" }))
+    await expect(applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" }))
       .resolves.toEqual({ status: "failed", reason: ACTION_PENDING_REASON });
     expect(mocks.commitLogEntry).toHaveBeenCalledOnce();
 
@@ -250,7 +252,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-sparse", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded({ name: "Mystery bar", proteinPer100g: null, fatPer100g: null })], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
     expect(result).toMatchObject({ status: "failed", reason: expect.stringMatching(/Mystery bar has incomplete nutrition/) });
     expect(mocks.commitLogEntry).not.toHaveBeenCalled();
     expect(mocks.addExtra).not.toHaveBeenCalled();
@@ -262,7 +264,7 @@ describe("applyCoachAction", () => {
       const result = await applyCoachAction({
         actionId: `a-bad-${String(grams)}`, kind: "log_meal", date: DATE, slot: "meal-1",
         items: [grounded({ name: "Banana", grams })], flagged: [],
-      }, { owner: TEST_USER, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
+      }, { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date("2026-09-16T12:00:00.000Z") });
       expect(result).toMatchObject({ status: "failed", reason: expect.stringMatching(/Banana needs an amount/) });
       expect(mocks.commitLogEntry).not.toHaveBeenCalled();
       expect(mocks.addExtra).not.toHaveBeenCalled();
@@ -273,7 +275,7 @@ describe("applyCoachAction", () => {
     await applyCoachAction({
       actionId: "a-failed", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-failed`)).toBeNull();
   });
 
@@ -282,7 +284,7 @@ describe("applyCoachAction", () => {
       await applyCoachAction({
         actionId: `a-capped-${index}`, kind: "move_slot", date: DATE, slot: "meal-1",
         time: "19:30", flagged: [],
-      }, { owner: TEST_USER, tz: "UTC" });
+      }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     }
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-capped-0`)).toBeNull();
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-capped-1`)).not.toBeNull();
@@ -297,7 +299,7 @@ describe("applyCoachAction", () => {
       item: grounded({ name: "Avocado", grams: 50, kcalPer100g: 160,
         proteinPer100g: 2, carbsPer100g: 8.5, fatPer100g: 14.7 }), flagged: [],
     };
-    const result = await applyCoachAction(action, { owner: TEST_USER, tz: "UTC" });
+    const result = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const edit = mocks.saveMealEdit.mock.calls[0][3];
     expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
       expect.objectContaining({ planned: [chicken, rice] }));
@@ -315,7 +317,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-remove", kind: "remove_slot_item", date: DATE, slot: "meal-1",
       ...groundedNamed("RICE"), flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(mocks.saveMealEdit.mock.calls[0][3].components).toEqual([chicken]);
     expect(mocks.saveMealEdit.mock.calls[0][3].components[0]).toBe(chicken);
     expect(result.status).toBe("applied");
@@ -329,7 +331,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-exact", kind: "remove_slot_item", date: DATE, slot: "meal-1",
       ...groundedNamed("egg"), flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
     expect(mocks.saveMealEdit.mock.calls[0][3].components).toEqual([eggplant, eggs]);
   });
@@ -341,7 +343,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-ambiguous", kind: "remove_slot_item", date: DATE, slot: "meal-1",
       ...groundedNamed("egg"), flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result).toEqual({ status: "failed", reason: expect.stringMatching(/more than one/i) });
     expect(mocks.saveMealEdit).not.toHaveBeenCalled();
   });
@@ -350,7 +352,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       ...grounded({ name: "chicken" }), actionId: "a-set", kind: "set_slot_item",
       date: DATE, slot: "meal-1", name: "chicken", grams: 150, flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const components = mocks.saveMealEdit.mock.calls[0][3].components as FoodComponent[];
     expect(components).toEqual([
       { name: "Chicken breast", qty: 150, unit: "g", role: "protein",
@@ -365,7 +367,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-remove", kind: "remove_slot_item", date: DATE, slot: "meal-1",
       ...groundedNamed("salmon"), flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result).toEqual({ status: "failed", reason: expect.stringContaining("salmon") });
     expect(mocks.saveMealEdit).not.toHaveBeenCalled();
   });
@@ -374,7 +376,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-move", kind: "move_slot", date: DATE, slot: "meal-1",
       time: "19:30", flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
       { planned: [chicken, rice], time: "19:30" });
     expect(result.status).toBe("applied");
@@ -385,7 +387,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-series", kind: "set_slot_meal", from: DATE, dates,
       slot: "meal-1", title: "Chicken and rice", items: [grounded()], flagged: [],
-    } as CoachAction, { owner: TEST_USER, tz: "UTC" });
+    } as CoachAction, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(mocks.saveMealEdit.mock.calls.map((call) => call[0])).toEqual(dates);
     for (const call of mocks.saveMealEdit.mock.calls) {
       expect(call[3]).toMatchObject({ title: "Chicken and rice",
@@ -401,8 +403,8 @@ describe("applyCoachAction", () => {
     const action = { actionId: "a-series-replay", kind: "set_slot_meal", from: DATE,
       dates: [DATE, "2026-09-17"], slot: "meal-1", title: "Chicken and rice",
       items: [grounded()], flagged: [] } as CoachAction;
-    const first = await applyCoachAction(action, { owner: TEST_USER, tz: "UTC" });
-    const second = await applyCoachAction(action, { owner: TEST_USER, tz: "UTC" });
+    const first = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
+    const second = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(second).toEqual(first);
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(2);
   });
@@ -415,7 +417,7 @@ describe("applyCoachAction", () => {
       actionId: "a-series-fails", kind: "set_slot_meal", from: DATE,
       dates: [DATE, "2026-09-17", "2026-09-18"], slot: "meal-1",
       title: "Chicken and rice", items: [grounded()], flagged: [],
-    } as CoachAction, { owner: TEST_USER, tz: "UTC" });
+    } as CoachAction, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result).toEqual({ status: "failed", reason: "Disk unavailable" });
     expect(mocks.saveMealEdit.mock.calls.map((call) => [call[0], call[3].components, call[3].title]))
       .toEqual([
@@ -455,7 +457,7 @@ describe("applyCoachAction", () => {
     const pending = applyCoachAction({
       actionId: "a-timeout", kind: "move_slot", date: DATE, slot: "meal-1",
       time: "19:30", flagged: [],
-    }, { owner: TEST_USER, tz: "UTC", fastPath: true });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC", fastPath: true });
     await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ status: "failed", reason: ACTION_TIMEOUT_REASON });
     expect(buffered()).toEqual([expect.objectContaining({
@@ -475,7 +477,7 @@ describe("undoCoachAction", () => {
       actionId: "a-series-undo", kind: "set_slot_meal", from: DATE,
       dates: [DATE, "2026-09-17"], slot: "meal-1", title: "Chicken and rice",
       items: [grounded()], flagged: [],
-    } as CoachAction, { owner: TEST_USER, tz: "UTC" });
+    } as CoachAction, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     if (applied.status !== "applied") throw new Error("expected applied series");
     // The store now holds what the series wrote; Undo only restores a slot still in that state.
     const written = (applied.token as { dates: { date: string; applied?: FoodComponent[] }[] }).dates;
@@ -571,7 +573,7 @@ describe("undoCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-unchecked", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result).toMatchObject({ status: "applied", nutritionUnchecked: true });
     const stored = JSON.parse(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-unchecked`) ?? "{}");
     expect(stored.status).toBe("applied");
@@ -582,7 +584,7 @@ describe("undoCoachAction", () => {
     const result = await applyCoachAction({
       actionId: "a-checked", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
-    }, { owner: TEST_USER, tz: "UTC" });
+    }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
     expect(result).not.toHaveProperty("nutritionUnchecked");
   });

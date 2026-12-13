@@ -15,12 +15,12 @@ import { liveLogEntryExists } from "@/lib/server/coach-unlogged-meal";
 import { pinPlanSlot, planSlotOf } from "@/lib/server/coach-turn/plan-slot";
 import type { ReplyCheckPorts } from "@/lib/server/reply-check";
 import { replyCheckPorts } from "@/lib/server/reply-check-ports";
-import type { PolicyProfileRead } from "@/lib/server/coach-turn/setup";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import type { RulesReading } from "@/lib/server/rules-stamp";
 
 export type TurnKit = ReturnType<typeof armTurn>;
 
-export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
+export function armTurn(turn: OpenTurn, gate: RulesReading) {
   const { client, admin, deps, now, newId, clock } = turn;
   const { profile, instances: profileInstances } = gate;
   // Aborted once the turn stops waiting for its lookups, so they write nothing late (review r2).
@@ -69,7 +69,7 @@ export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
   })();
   const startedAt = now();
   const wallClockBudgetMs = deps.wallClockMs ?? TURN_LIMITS.wallClockMs;
-  return { profile, profileInstances, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
+  return { profile, profileInstances, rulesReading: gate, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
     logEntryExists: deps.logEntryExists ?? liveLogEntryExists, startedAt,
     wallClockBudgetMs, blocks: { signal: blockSignal, today: realToday } };
 }
