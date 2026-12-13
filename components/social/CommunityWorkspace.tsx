@@ -27,8 +27,11 @@ import {
   getSocialMe,
   interactPost,
   isAdultRequiredError,
+  isSocialRevocationError,
+  onSocialRevocation,
   saveSocialProfile,
   type FeedTab,
+  type SocialApiError,
   type SocialMeResponse,
 } from "@/components/social/social-client";
 import {
@@ -78,6 +81,7 @@ export default function CommunityWorkspace() {
   const [me, setMe] = useState<SocialMeResponse | null>(null);
   const [meLoading, setMeLoading] = useState(true);
   const [meError, setMeError] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const [posts, setPosts] = useState<SocialPostView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -86,6 +90,7 @@ export default function CommunityWorkspace() {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [circles, setCircles] = useState<SocialCircle[]>([]);
+  const sessionEpochRef = useRef(0);
   const feedEpochRef = useRef(0);
 
   const [tab, setTab] = useState<FeedTab>("for_you");
@@ -115,7 +120,56 @@ export default function CommunityWorkspace() {
   const [dmPost, setDmPost] = useState<SocialPostView | null>(null);
   const [dmRecipient, setDmRecipient] = useState<SocialProfilePublic | null>(null);
 
+  const clearSocialState = useCallback(() => {
+    sessionEpochRef.current += 1;
+    feedEpochRef.current += 1;
+    setPosts([]);
+    setNextCursor(null);
+    setLoadingMore(false);
+    setSettledFeedKey(null);
+    setFeedError(null);
+    setActionError(null);
+    setCircles([]);
+    setShowProfile(false);
+    setSavedOnly(false);
+    setComposerOpen(false);
+    setCommentPost(null);
+    setDmOpen(false);
+    setDmPost(null);
+    setDmRecipient(null);
+  }, []);
+
+  const handleSocialRevocation = useCallback((error: SocialApiError) => {
+    clearSocialState();
+    setMe((prev) =>
+      prev
+        ? {
+            ...prev,
+            adultVerified: isAdultRequiredError(error) ? false : prev.adultVerified,
+            socialOptedIn: error.code === "social_opt_in_required" ? false : prev.socialOptedIn,
+            hasProfile: false,
+            profile: null,
+            avatarUrl: null,
+            badges: [],
+          }
+        : null,
+    );
+    if (isAdultRequiredError(error)) {
+      setMinorLocked(true);
+    }
+    setMeError(null);
+    setAccessError(error.message);
+    setMeLoading(false);
+  }, [clearSocialState]);
+
   const applySocialMe = useCallback((data: SocialMeResponse) => {
+    const active = Boolean(data.adultVerified && data.socialOptedIn && data.hasProfile && data.profile);
+    if (!active) {
+      clearSocialState();
+    } else {
+      setMinorLocked(false);
+    }
+    setAccessError(null);
     setMe(data);
     setMeError(null);
     if (data.profile) {
@@ -126,12 +180,15 @@ export default function CommunityWorkspace() {
       const stashed = readStashedTribePreference();
       if (stashed) setTribe(stashed);
     }
-    if (data.adultVerified && data.socialOptedIn && data.hasProfile) {
+    if (active) {
+      const sessionEpoch = sessionEpochRef.current;
       void getCircles()
-        .then((res) => setCircles(res.circles))
+        .then((res) => {
+          if (sessionEpochRef.current === sessionEpoch) setCircles(res.circles);
+        })
         .catch(() => {});
     }
-  }, []);
+  }, [clearSocialState]);
 
   const fetchAccountSocial = useCallback(async (account: AccountHandle | null) => {
     if (!account) {
@@ -142,7 +199,9 @@ export default function CommunityWorkspace() {
       const data = await getSocialMe();
       applySocialMe(data);
     } catch (cause) {
-      setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
+      if (!isSocialRevocationError(cause)) {
+        setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
+      }
     } finally {
       setMeLoading(false);
     }
@@ -150,6 +209,9 @@ export default function CommunityWorkspace() {
 
   useEffect(() => {
     let live = true;
+    const unrevoke = onSocialRevocation((error) => {
+      if (live) handleSocialRevocation(error);
+    });
     const loadFor = (account: AccountHandle | null) => {
       if (!account) return;
       void getSocialMe()
@@ -157,7 +219,9 @@ export default function CommunityWorkspace() {
           if (live) applySocialMe(data);
         })
         .catch((cause) => {
-          if (live) setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
+          if (live && !isSocialRevocationError(cause)) {
+            setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
+          }
         })
         .finally(() => {
           if (live) setMeLoading(false);
@@ -169,26 +233,20 @@ export default function CommunityWorkspace() {
       loadFor(h);
     });
     const ungone = onAccountGone(() => {
-      feedEpochRef.current += 1;
+      clearSocialState();
       setMe(null);
-      setPosts([]);
-      setNextCursor(null);
-      setLoadingMore(false);
-      setActionError(null);
-      setCircles([]);
-      setSettledFeedKey(null);
-      setShowProfile(false);
-      setSavedOnly(false);
-      setComposerOpen(false);
-      setCommentPost(null);
-      setDmOpen(false);
+      setMinorLocked(false);
+      setAccessError(null);
+      setMeError(null);
+      setOptInError(null);
     });
     return () => {
       live = false;
+      unrevoke();
       unready();
       ungone();
     };
-  }, [applySocialMe]);
+  }, [applySocialMe, clearSocialState, handleSocialRevocation]);
 
   const resetFeedState = useCallback(() => {
     feedEpochRef.current += 1;
@@ -278,6 +336,7 @@ export default function CommunityWorkspace() {
     event.preventDefault();
     if (optInBusy) return;
     setOptInError(null);
+    setAccessError(null);
     if (!birthDate) {
       setOptInError("Enter your full date of birth to confirm 18+ eligibility.");
       return;
@@ -313,9 +372,7 @@ export default function CommunityWorkspace() {
       clearStashedTribePreference();
       applySocialMe(saved);
     } catch (cause) {
-      if (isAdultRequiredError(cause)) {
-        setMinorLocked(true);
-      } else {
+      if (!isSocialRevocationError(cause)) {
         setOptInError(cause instanceof Error ? cause.message : "Could not complete opt-in.");
       }
     } finally {
@@ -325,6 +382,7 @@ export default function CommunityWorkspace() {
 
   async function handleLike(post: SocialPostView) {
     const nextLiked = !post.viewerLiked;
+    const epoch = feedEpochRef.current;
     setActionError(null);
     setPosts((prev) =>
       prev.map((p) =>
@@ -336,6 +394,7 @@ export default function CommunityWorkspace() {
     try {
       await interactPost(post.id, { action: nextLiked ? "like" : "unlike" });
     } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
       setPosts((prev) =>
         prev.map((p) =>
           p.id === post.id
@@ -349,6 +408,7 @@ export default function CommunityWorkspace() {
 
   async function handleSaveRecipe(post: SocialPostView) {
     if (post.viewerSaved || !post.recipePayload?.ingredients?.length) return;
+    const epoch = feedEpochRef.current;
     setActionError(null);
     setPosts((prev) =>
       prev.map((p) =>
@@ -360,6 +420,7 @@ export default function CommunityWorkspace() {
     try {
       await interactPost(post.id, { action: "save_recipe" });
     } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
       setPosts((prev) =>
         prev.map((p) =>
           p.id === post.id
@@ -373,6 +434,7 @@ export default function CommunityWorkspace() {
 
   async function handleFollow(post: SocialPostView) {
     const nextFollowing = !post.author.isFollowing;
+    const epoch = feedEpochRef.current;
     setActionError(null);
     setPosts((prev) =>
       prev.map((p) =>
@@ -384,6 +446,7 @@ export default function CommunityWorkspace() {
     try {
       await interactPost(post.id, { action: nextFollowing ? "follow" : "unfollow" });
     } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
       setPosts((prev) =>
         prev.map((p) =>
           p.author.publicProfileId === post.author.publicProfileId
@@ -396,24 +459,28 @@ export default function CommunityWorkspace() {
   }
 
   async function handleBlock(post: SocialPostView) {
+    const epoch = feedEpochRef.current;
     setActionError(null);
     const prevSnapshot = posts;
     setPosts((prev) => prev.filter((p) => p.author.publicProfileId !== post.author.publicProfileId));
     try {
       await interactPost(post.id, { action: "block" });
     } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
       setPosts(prevSnapshot);
       setActionError(cause instanceof Error ? cause.message : "Could not block account.");
     }
   }
 
   async function handleReport(post: SocialPostView) {
+    const epoch = feedEpochRef.current;
     setActionError(null);
     const prevSnapshot = posts;
     setPosts((prev) => prev.filter((p) => p.id !== post.id));
     try {
       await interactPost(post.id, { action: "report", reason: "community_report" });
     } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
       setPosts(prevSnapshot);
       setActionError(cause instanceof Error ? cause.message : "Could not submit report.");
     }
@@ -444,6 +511,10 @@ export default function CommunityWorkspace() {
             title={meError}
             action={{ label: "Retry", onClick: () => { setMeLoading(true); void fetchAccountSocial(currentAccountOrNull()); } }}
           />
+        )}
+
+        {accessError && (
+          <Notice tone="error" title={accessError} />
         )}
 
         {meLoading && !me && (
@@ -553,7 +624,7 @@ export default function CommunityWorkspace() {
               <ProfilePanel
                 me={me}
                 circles={circles}
-                onSaved={(updated) => setMe(updated)}
+                onSaved={(updated) => applySocialMe(updated)}
                 onCircleToggled={(circleId, joined) => {
                   setCircles((prev) =>
                     prev.map((c) => (c.id === circleId ? { ...c, joined } : c)),
@@ -672,40 +743,42 @@ export default function CommunityWorkspace() {
           </>
         )}
 
-        <AnimatePresence>
-          {composerOpen && isMember && (
-            <PostComposerSheet
-              defaultTribe={me?.profile?.tribe ?? "sweet"}
-              defaultCity={me?.profile?.city ?? ""}
-              onClose={() => setComposerOpen(false)}
-              onPublished={(created) => {
-                setPosts((prev) => [created, ...prev]);
-              }}
-            />
-          )}
-          {commentPost && (
-            <CommentsSheet
-              post={commentPost}
-              onClose={() => setCommentPost(null)}
-              onCommentAdded={(postId) => {
-                setPosts((prev) =>
-                  prev.map((p) => (p.id === postId ? { ...p, commentCount: p.commentCount + 1 } : p)),
-                );
-              }}
-            />
-          )}
-          {dmOpen && (
-            <MessagesSheet
-              initialSharedPost={dmPost}
-              initialRecipient={dmRecipient}
-              onClose={() => {
-                setDmOpen(false);
-                setDmPost(null);
-                setDmRecipient(null);
-              }}
-            />
-          )}
-        </AnimatePresence>
+        {isMember && (
+          <AnimatePresence>
+            {composerOpen && (
+              <PostComposerSheet
+                defaultTribe={me?.profile?.tribe ?? "sweet"}
+                defaultCity={me?.profile?.city ?? ""}
+                onClose={() => setComposerOpen(false)}
+                onPublished={(created) => {
+                  setPosts((prev) => [created, ...prev]);
+                }}
+              />
+            )}
+            {commentPost && (
+              <CommentsSheet
+                post={commentPost}
+                onClose={() => setCommentPost(null)}
+                onCommentAdded={(postId) => {
+                  setPosts((prev) =>
+                    prev.map((p) => (p.id === postId ? { ...p, commentCount: p.commentCount + 1 } : p)),
+                  );
+                }}
+              />
+            )}
+            {dmOpen && (
+              <MessagesSheet
+                initialSharedPost={dmPost}
+                initialRecipient={dmRecipient}
+                onClose={() => {
+                  setDmOpen(false);
+                  setDmPost(null);
+                  setDmRecipient(null);
+                }}
+              />
+            )}
+          </AnimatePresence>
+        )}
       </main>
     </MotionConfig>
   );

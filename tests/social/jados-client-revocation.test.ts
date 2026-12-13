@@ -97,7 +97,7 @@ describe("Stale client visibility after revocation (JF-011)", () => {
     });
   });
 
-  it.fails("JF-011a: CommunityWorkspace must clear stale posts when a subsequent interaction returns 403 revocation", async () => {
+  it("JF-011a: CommunityWorkspace must clear stale posts when a subsequent interaction returns 403 revocation", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -127,7 +127,7 @@ describe("Stale client visibility after revocation (JF-011)", () => {
     expect(screen.queryByText(FEED_POST.caption)).toBeNull();
   });
 
-  it.fails("JF-011b: CommunityWorkspace must unmount open CommentsSheet and clear posts when feed reload returns 403 adult_required", async () => {
+  it("JF-011b: CommunityWorkspace must unmount open CommentsSheet and clear posts when feed reload returns 403 adult_required", async () => {
     let feedCalls = 0;
     vi.stubGlobal(
       "fetch",
@@ -152,7 +152,7 @@ describe("Stale client visibility after revocation (JF-011)", () => {
     await screen.findByText(FEED_POST.caption);
 
     // Open CommentsSheet on the cached post
-    fireEvent.click(screen.getByRole("button", { name: /Comments/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Comment\b/i }));
     await screen.findByLabelText("Add a supportive comment");
 
     // Switch tab to trigger a new feed request that returns 403 adult_required
@@ -161,5 +161,40 @@ describe("Stale client visibility after revocation (JF-011)", () => {
 
     // Both the stale CommentsSheet and the member feed view MUST be cleared on 403 revocation
     expect(screen.queryByLabelText("Add a supportive comment")).toBeNull();
+    expect(screen.queryByText(FEED_POST.caption)).toBeNull();
+  });
+
+  it("JF-008: shows launch-restricted notice on comments and messages without revoking posts", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/api/social/profile")) return Response.json(ACTIVE_ME);
+        if (url.startsWith("/api/social/feed")) return Response.json({ items: [FEED_POST], nextCursor: null });
+        if (url.startsWith("/api/social/circles")) return Response.json({ circles: [] });
+        if (url.endsWith("/comments") || url.startsWith("/api/social/messages")) {
+          return Response.json({ error: "launch_restricted" }, { status: 403 });
+        }
+        return Response.json({ ok: true });
+      }),
+    );
+
+    render(React.createElement(CommunityWorkspace));
+    await screen.findByText(FEED_POST.caption);
+
+    fireEvent.click(screen.getByRole("button", { name: /Comment/i }));
+    await screen.findByText("Comments and messages aren’t open yet.");
+    expect(screen.queryByLabelText("Add a supportive comment")).toBeNull();
+    expect(screen.getByText(FEED_POST.caption)).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Comments" })).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Share via DM" }));
+    await screen.findByText("Comments and messages aren’t open yet.");
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    expect(screen.getByText(FEED_POST.caption)).toBeTruthy();
   });
 });

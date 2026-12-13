@@ -5,7 +5,13 @@ import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
-import { getComments, isQualityGateError, postComment } from "@/components/social/social-client";
+import {
+  LAUNCH_RESTRICTED_COPY,
+  getComments,
+  isLaunchRestrictedError,
+  isQualityGateError,
+  postComment,
+} from "@/components/social/social-client";
 import { JADAS_QUALITY_GATE_MESSAGE, type SocialCommentView, type SocialPostView } from "@/lib/social/types";
 
 export default function CommentsSheet({
@@ -22,6 +28,7 @@ export default function CommentsSheet({
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [launchRestricted, setLaunchRestricted] = useState(false);
   const loading = loadedPostId !== post.id;
 
   useEffect(() => {
@@ -29,11 +36,18 @@ export default function CommentsSheet({
     void getComments(post.id)
       .then((res) => {
         if (!live) return;
+        setLaunchRestricted(false);
         setComments(res.items);
         setError(null);
       })
       .catch((cause) => {
-        if (live) setError(cause instanceof Error ? cause.message : "Could not load comments.");
+        if (!live) return;
+        if (isLaunchRestrictedError(cause)) {
+          setLaunchRestricted(true);
+          setError(null);
+          return;
+        }
+        setError(cause instanceof Error ? cause.message : "Could not load comments.");
       })
       .finally(() => {
         if (live) setLoadedPostId(post.id);
@@ -53,7 +67,10 @@ export default function CommentsSheet({
       setDraft("");
       onCommentAdded(post.id);
     } catch (cause) {
-      if (isQualityGateError(cause)) {
+      if (isLaunchRestrictedError(cause)) {
+        setLaunchRestricted(true);
+        setError(null);
+      } else if (isQualityGateError(cause)) {
         setError(cause.message || JADAS_QUALITY_GATE_MESSAGE);
       } else {
         setError(cause instanceof Error ? cause.message : "Could not post comment.");
@@ -69,52 +86,60 @@ export default function CommentsSheet({
       subtitle={`@${post.author.handle} · ${post.caption.slice(0, 56)}`}
       onClose={onClose}
       footer={
-        <form onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-2">
-          <label htmlFor="comment-draft" className="text-caption text-muted">
-            Add a supportive comment
-          </label>
-          <textarea
-            id="comment-draft"
-            rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Share encouragement or ask about the recipe…"
-            className="well min-h-11 w-full bg-transparent p-3 text-body-md text-charcoal outline-none placeholder:text-muted"
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            block
-            disabled={!draft.trim() || submitting}
-            status={submitting ? "pending" : "idle"}
-          >
-            Post comment
-          </Button>
-        </form>
+        launchRestricted ? undefined : (
+          <form onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-2">
+            <label htmlFor="comment-draft" className="text-caption text-muted">
+              Add a supportive comment
+            </label>
+            <textarea
+              id="comment-draft"
+              rows={2}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Share encouragement or ask about the recipe…"
+              className="well min-h-11 w-full bg-transparent p-3 text-body-md text-charcoal outline-none placeholder:text-muted"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              block
+              disabled={!draft.trim() || submitting}
+              status={submitting ? "pending" : "idle"}
+            >
+              Post comment
+            </Button>
+          </form>
+        )
       }
     >
       <div className="flex flex-col gap-3">
-        {error && <Notice tone="error" title={error} />}
-        {loading ? (
-          <p role="status" className="m-0 text-caption text-muted">Loading comments…</p>
-        ) : comments.length === 0 ? (
-          <p className="m-0 text-caption text-muted">No comments yet. Start the thread.</p>
+        {launchRestricted ? (
+          <Notice tone="info" title={LAUNCH_RESTRICTED_COPY} />
         ) : (
-          <ul className="m-0 flex flex-col gap-2 p-0">
-            {comments.map((comment) => (
-              <li key={comment.id} className="flex flex-col gap-1 rounded-[16px] bg-fog p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-caption font-semibold text-charcoal">
-                    {comment.author.displayName} <span className="font-normal text-muted">@{comment.author.handle}</span>
-                  </span>
-                  <Tag tone={comment.author.tribe === "sweet" ? "yellow" : "olive"}>
-                    {comment.author.tribe === "sweet" ? "Sugar" : "Salt"}
-                  </Tag>
-                </div>
-                <p className="m-0 text-body-md text-graphite">{comment.body}</p>
-              </li>
-            ))}
-          </ul>
+          <>
+            {error && <Notice tone="error" title={error} />}
+            {loading ? (
+              <p role="status" className="m-0 text-caption text-muted">Loading comments…</p>
+            ) : comments.length === 0 ? (
+              <p className="m-0 text-caption text-muted">No comments yet. Start the thread.</p>
+            ) : (
+              <ul className="m-0 flex flex-col gap-2 p-0">
+                {comments.map((comment) => (
+                  <li key={comment.id} className="flex flex-col gap-1 rounded-[16px] bg-fog p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-caption font-semibold text-charcoal">
+                        {comment.author.displayName} <span className="font-normal text-muted">@{comment.author.handle}</span>
+                      </span>
+                      <Tag tone={comment.author.tribe === "sweet" ? "yellow" : "olive"}>
+                        {comment.author.tribe === "sweet" ? "Sugar" : "Salt"}
+                      </Tag>
+                    </div>
+                    <p className="m-0 text-body-md text-graphite">{comment.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
     </Sheet>
