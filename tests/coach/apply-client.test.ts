@@ -292,7 +292,8 @@ describe("applyCoachAction", () => {
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-capped-0`)).toBeNull();
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-capped-1`)).not.toBeNull();
     expect(localStorage.getItem(`smc:u:${h.userId}:coach-action:a-capped-50`)).not.toBeNull();
-    expect([...storage.keys()].filter((key) => key.startsWith(`smc:u:${h.userId}:coach-action:a-capped-`)))
+    expect([...storage.keys()].filter((key) => key.startsWith(`smc:u:${h.userId}:coach-action:a-capped-`)
+      && !key.endsWith(":receipt")))
       .toHaveLength(50);
   });
 

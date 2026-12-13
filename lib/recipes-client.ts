@@ -12,8 +12,8 @@ import { getRevision } from "@/lib/db/catalog-cache";
 import { computeRecipeNutrients, recipeNutritionStatus, type Per100gByRef, type RecipeItemInput,
   type RecipeNutrition } from "@/lib/recipes/nutrients";
 import type { NutrientCode } from "@/lib/nutrients/codes";
-import { allRows, getRow, putRow } from "@/lib/sync/idb";
-import { enqueue } from "@/lib/sync/outbox";
+import { allRows, getRow, type QueuePrecondition } from "@/lib/sync/idb";
+import { enqueueWithRow } from "@/lib/sync/outbox";
 import { browserClient } from "@/lib/supabase/client";
 
 export type RecipeInput = {
@@ -89,8 +89,12 @@ export async function loadPartialRecipeRefIds(h: AccountHandle = accountHandle()
   }
 }
 
-export async function saveRecipe(input: RecipeInput): Promise<{ recipeId: string; rev: number }> {
-  const h = accountHandle();
+/** The row and its op are one write: a recipe on the phone always has the op that sends it. A caller
+ *  that awaited anything first passes the account it started with, and what must hold at the write. */
+export async function saveRecipe(
+  input: RecipeInput, opts: { account?: AccountHandle; precondition?: QueuePrecondition } = {},
+): Promise<{ recipeId: string; rev: number }> {
+  const h = opts.account ?? accountHandle();
   const recipeId = input.id ?? crypto.randomUUID();
   const rev = (input.baseRev ?? 0) + 1;
   const payload = {
@@ -100,16 +104,15 @@ export async function saveRecipe(input: RecipeInput): Promise<{ recipeId: string
   const { perServing, coverage } = await provisionalNutrients(
     input.items, input.servings, input.yieldGrams, h);
   const existing = (await getRow(h, "recipes", recipeId)) as RecipeRow | undefined;
-  await putRow(h, "recipes", recipeId, {
+  await enqueueWithRow(h, {
     ...existing, ...payload, rev, deleted_at: null,
     nutrients_per_serving: { ...perServing, coverage },
     updated_at: new Date().toISOString(),
-  });
-  await enqueue(h, {
+  }, {
     op_id: input.opId ?? crypto.randomUUID(), entity: "recipes", entity_id: recipeId,
     kind: input.baseRev === undefined ? "create" : "update",
     base_rev: input.baseRev ?? null, payload, client_ts: new Date().toISOString(),
-  });
+  }, Date.now(), opts.precondition);
   return { recipeId, rev };
 }
 
@@ -127,8 +130,7 @@ export async function deleteRecipe(recipe: RecipeRow): Promise<void> {
   if (!existing || existing.deleted_at) throw new Error("This recipe has already been removed.");
   if (existing.rev !== recipe.rev) throw new Error("This recipe changed. Reopen it before removing.");
   const at = new Date().toISOString();
-  await putRow(h, "recipes", recipe.id, { ...existing, deleted_at: at, rev: existing.rev + 1 });
-  await enqueue(h, {
+  await enqueueWithRow(h, { ...existing, deleted_at: at, rev: existing.rev + 1 }, {
     op_id: crypto.randomUUID(), entity: "recipes", entity_id: recipe.id,
     kind: "delete", base_rev: existing.rev, payload: {}, client_ts: at,
   });

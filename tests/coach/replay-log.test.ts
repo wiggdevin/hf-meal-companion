@@ -22,7 +22,20 @@ const server = vi.hoisted(() => ({
   entries: new Map<string, Record<string, unknown>>(),
   recipes: new Map<string, Record<string, unknown>>(),
   unreadable: false,
+  /** The server's Undo record of one card, when it holds one. */
+  undo: null as Record<string, unknown> | null,
+  /** This phone's storage refuses every queued write (it is full). */
+  full: false,
 }));
+
+vi.mock("@/lib/sync/idb", async (original) => {
+  const real = await original<typeof import("@/lib/sync/idb")>();
+  const unlessFull = <A extends unknown[], R>(write: (...args: A) => Promise<R>) => async (...args: A) => {
+    if (server.full) throw new Error("QuotaExceededError");
+    return write(...args);
+  };
+  return { ...real, appendOp: unlessFull(real.appendOp), appendOpWithRow: unlessFull(real.appendOpWithRow) };
+});
 
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/supabase/client", () => ({
@@ -37,13 +50,14 @@ vi.mock("@/lib/supabase/client", () => ({
   }),
 }));
 
-import { applyCoachAction } from "@/lib/coach/apply-client";
+import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
 import { undoLog } from "@/lib/coach/apply-log";
 import { forgetLoggedEntry } from "@/lib/log-commit-client";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { deleteRecipe, listRecipes, saveRecipe } from "@/lib/recipes-client";
 import { loadStore, saveStore } from "@/lib/store";
 import { allOps, deleteOp, getRow, putRow } from "@/lib/sync/idb";
+import { getWater } from "@/lib/water-client";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 const DATE = "2026-12-12";
@@ -66,6 +80,13 @@ let online: boolean;
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (!online) throw new TypeError("Failed to fetch");
+  if (server.undo && url.startsWith("/api/coach/undo")) {
+    if (url === `/api/coach/undo/${String(server.undo.id)}`) {
+      server.undo = { ...server.undo, undoneAt: "2026-12-12T13:00:00.000Z" };
+      return Response.json({ undo: server.undo, performed: "server" });
+    }
+    return Response.json(init?.method === "POST" ? { undo: server.undo } : { next: null, undos: [server.undo] });
+  }
   if (!url.includes("/api/log/commit")) return new Response("{}", { status: 404 });
   const req = JSON.parse(String(init?.body)) as LogCommitRequest;
   posts.push(req);
@@ -95,16 +116,26 @@ async function freshPhone(userId = TEST_USER): Promise<void> {
   saveStore({ ...loadStore(), days: {} });
   resetLiveCommits();
 }
-/** Only the ring of applied cards goes: 50 newer cards evicted this one. */
+/** This phone forgot the card (storage cleared), but still holds its rows. */
 function evictRing(): void {
   for (const key of Object.keys(localStorage)) if (key.includes("coach-action")) localStorage.removeItem(key);
 }
+/** 50 newer cards pushed this one out of the ring: its Undo token is gone, its receipt is not. */
+function evictToken(): void {
+  for (const key of Object.keys(localStorage)) {
+    if (key.includes("coach-action") && !key.endsWith(":receipt")) localStorage.removeItem(key);
+  }
+}
+/** Already done, with no Undo: what is stored is not what this card wrote (JG-004). */
+const DONE = { status: "applied", notices: ["This was already done, so nothing was saved again."] };
 const only = (): Row => [...server.entries.values()][0];
 
 beforeEach(async () => {
   server.entries.clear();
   server.recipes.clear();
   server.unreadable = false;
+  server.undo = null;
+  server.full = false;
   posts = [];
   online = true;
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -145,7 +176,7 @@ describe("log_meal replayed (JG-004)", () => {
     online = false;
     expect(await apply(logAction)).toMatchObject({ status: "applied", token: { baseRev: null } });
     evictRing();
-    expect(await apply(logAction)).toMatchObject({ status: "applied", token: { baseRev: null } });
+    expect(await apply(logAction)).toEqual(DONE);
     expect((await allOps(h)).filter((op) => op.entity === "log_entries")).toHaveLength(1);
     expect(cards()).toHaveLength(1);
   });
@@ -166,8 +197,7 @@ describe("log_meal replayed (JG-004)", () => {
     server.entries.set(String(row.id), { ...row, rev: 3, note: "half only", title: "Just chicken",
       eaten_at: "2026-12-12T18:00:00.000Z", items: [{ ...first, qty: 75, grams: 75 }] });
     await freshPhone();
-    expect(await apply(logAction)).toMatchObject({ status: "applied",
-      token: { baseRev: 3, eatenAt: "2026-12-12T18:00:00.000Z" } });
+    expect(await apply(logAction)).toEqual(DONE);
     expect(cards()).toHaveLength(1);
     expect(cards()[0]).toMatchObject({ name: "Just chicken", note: "half only", grams: 75,
       at: "2026-12-12T18:00:00.000Z" });
@@ -180,7 +210,7 @@ describe("log_meal replayed (JG-004)", () => {
     const row = only();
     server.entries.set(String(row.id), { ...row, rev: 2, local_date: "2026-12-11" });
     await freshPhone();
-    expect(await apply(logAction)).toMatchObject({ status: "applied", token: { date: "2026-12-11" } });
+    expect(await apply(logAction)).toEqual(DONE);
     expect(loadStore().days[DATE]?.extras ?? []).toEqual([]);
     expect(loadStore().days["2026-12-11"]?.extras).toHaveLength(1);
   });
@@ -202,7 +232,7 @@ describe("log_meal replayed after the person removed the meal (JG-004)", () => {
 
   it("stays removed while an Undo made offline still waits to be sent", async () => {
     const first = await apply(logAction);
-    if (first.status !== "applied" || first.token.kind !== "log_meal") throw new Error("not applied");
+    if (first.status !== "applied" || first.token?.kind !== "log_meal") throw new Error("not applied");
     await undoLog(first.token);
     evictRing();
     expect(await apply(logAction)).toMatchObject(REMOVED);
@@ -253,8 +283,7 @@ describe("save_recipe replayed (JG-004)", () => {
     const [op] = await recipeOps();
     await saveRecipe({ id: op.entity_id, baseRev: 1, name: "My bowl", servings: 2, items: [] });
     evictRing();
-    expect(await apply(recipeAction)).toMatchObject({ status: "applied",
-      token: { recipeId: op.entity_id, rev: 2 } });
+    expect(await apply(recipeAction)).toEqual(DONE);
     expect((await listRecipes()).map((row) => row.name)).toEqual(["My bowl"]);
     expect(await recipeOps()).toHaveLength(2);
   });
@@ -270,21 +299,147 @@ describe("save_recipe replayed (JG-004)", () => {
 
   it.each([
     ["removed", "2026-12-12T13:00:00.000Z", { status: "failed", reason: expect.stringMatching(/removed this recipe/i) }],
-    ["edited", null, { status: "applied", token: { rev: 4 } }],
+    ["edited", null, DONE],
   ])("writes nothing over a recipe %s on another device", async (_name, deletedAt, expected) => {
     await apply(recipeAction);
     const [op] = await recipeOps();
     await deleteOp(h, op.op_id);
     server.recipes.set(op.entity_id, { rev: 4, deleted_at: deletedAt });
     await freshPhone();
-    expect(await apply(recipeAction)).toMatchObject(expected);
+    expect(await apply(recipeAction)).toEqual(expected);
     expect(await recipeOps()).toEqual([]);
     expect(await listRecipes()).toEqual([]);
   });
 
-  it("still saves when the server cannot be asked: the stable op id keeps it one write", async () => {
+  it("saves nothing while the server cannot say if the recipe is there or was removed, then saves it once", async () => {
     server.unreadable = true;
+    expect(await apply(recipeAction)).toMatchObject({ status: "failed",
+      reason: expect.stringMatching(/could not check.*try again/i) });
+    expect(await listRecipes()).toEqual([]);
+    expect(await recipeOps()).toEqual([]);
+    server.unreadable = false;
     expect((await apply(recipeAction)).status).toBe("applied");
     expect(await listRecipes()).toHaveLength(1);
+  });
+
+  it("leaves no recipe behind when its write fails, so a Retry saves it instead of calling it saved (review 9)", async () => {
+    server.full = true;
+    expect((await apply(recipeAction)).status).toBe("failed");
+    expect(await listRecipes()).toEqual([]);
+    server.full = false;
+    expect((await apply(recipeAction)).status).toBe("applied");
+    expect(await recipeOps()).toHaveLength(1);
+  });
+
+  it("keeps the recipe for the account that tapped, not the one that took over (review 6)", async () => {
+    const tapped = h;
+    const other = await resetTestAccount(OTHER_USER);
+    await expect(saveRecipe({ name: "Bowl", servings: 1, items: [] }, { account: tapped })).rejects.toThrow();
+    expect((await allOps(other)).filter((op) => op.entity === "recipes")).toEqual([]);
+  });
+});
+
+describe("an Undo never takes back what the person did since (JG-004, review 10)", () => {
+  const token = async (action: CoachAction) => {
+    const result = await apply(action);
+    if (result.status !== "applied" || !result.token) throw new Error("not applied");
+    return result.token;
+  };
+  const undo = (id: string, held: Awaited<ReturnType<typeof token>>) =>
+    undoCoachAction(id, held, { owner: TEST_USER, fetchImpl });
+
+  it("leaves a logged meal that was edited", async () => {
+    const held = await token(logAction);
+    const id = posts[0].entry_id;
+    await putRow(h, "log_entries", id, { ...only(), rev: 2, note: "half only" });
+    await expect(undo("card-1", held)).rejects.toThrow(/changed this meal since/i);
+    expect(await getRow(h, "log_entries", id)).toMatchObject({ rev: 2, deleted_at: null });
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("leaves a recipe that was edited, and takes back one that was not", async () => {
+    const held = await token(recipeAction);
+    const [row] = await listRecipes();
+    await saveRecipe({ id: row.id, baseRev: 1, name: "My bowl", servings: 2, items: [] });
+    await expect(undo("card-2", held)).rejects.toThrow(/changed since/i);
+    expect((await listRecipes()).map((recipe) => recipe.name)).toEqual(["My bowl"]);
+    const second = await token({ ...recipeAction, actionId: "card-3" });
+    await undo("card-3", second);
+    expect((await listRecipes()).map((recipe) => recipe.name)).toEqual(["My bowl"]);
+  });
+});
+
+describe("one card id is one content and one write (JG-004)", () => {
+  const water: CoachAction = { kind: "log_water", actionId: "card-w", date: DATE, ml: 480, flagged: [] };
+  const cups = async () => (await getWater(DATE, "rest")).cups;
+
+  it.each([
+    ["other foods", { ...logAction, items: [item("White rice", REF_2)] } as CoachAction],
+    ["another kind", { ...recipeAction, actionId: "card-1" } as CoachAction],
+  ])("refuses the same id with %s, before any write (review 13)", async (_name, other) => {
+    await apply(logAction);
+    expect(await apply(other)).toMatchObject({ status: "failed", reason: expect.stringMatching(/card changed/i) });
+    evictToken();
+    expect((await apply(other)).status).toBe("failed");
+    expect(posts).toHaveLength(1);
+    expect(await listRecipes()).toEqual([]);
+    expect(cards().map((card) => card.name)).toEqual(["Chicken and rice"]);
+  });
+
+  it("takes the same content again when only the checks' verdicts differ", async () => {
+    await apply(logAction);
+    expect((await apply({ ...logAction, flagged: ["Chicken breast"] })).status).toBe("applied");
+    expect(posts).toHaveLength(1);
+  });
+
+  it("a meal undone on the server stays undone here, whatever this phone's copy said (review 11)", async () => {
+    const first = await apply(logAction);
+    if (first.status !== "applied" || !first.token) throw new Error("not applied");
+    const id = posts[0].entry_id;
+    server.undo = { id: "3f1b1a2c-0000-4000-8000-0000000000d1", actionId: "card-1", kind: "log_meal",
+      threadId: null, messageId: null, createdAt: "2026-12-12T12:00:00.000Z",
+      expiresAt: "2999-01-01T00:00:00.000Z", undoneAt: null, expired: false, serverUndoable: true,
+      target: { date: DATE, entryId: id } };
+    await undoCoachAction("card-1", first.token, { owner: TEST_USER, fetchImpl });
+    expect(cards()).toEqual([]);
+    expect(await getRow(h, "log_entries", id)).toBeUndefined();
+    expect(await apply(logAction)).toMatchObject({ status: "failed", reason: expect.stringMatching(/undid this/i) });
+    expect(cards()).toEqual([]);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("adds the cups once, also after 50 newer cards (review 14)", async () => {
+    expect((await apply(water)).status).toBe("applied");
+    const after = await cups();
+    expect(after).toBe(2);
+    evictToken();
+    expect(await apply(water)).toEqual(DONE);
+    expect(await cups()).toBe(after);
+  });
+
+  it("sends the cups under one op id from a second device, so the server takes them once (review 14)", async () => {
+    const ids: string[] = [];
+    for (let phone = 0; phone < 2; phone += 1) {
+      await freshPhone();
+      await apply(water);
+      ids.push(...(await allOps(h)).filter((op) => op.entity === "water_log").map((op) => op.op_id));
+    }
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("does not add the cups again when the first run's end was never noted (the app closed)", async () => {
+    const { writeReceipt } = await import("@/lib/coach/action-receipt");
+    writeReceipt(h, water, "pending");
+    expect(await apply(water)).toMatchObject({ status: "failed", reason: expect.stringMatching(/may be saved already/i) });
+    expect(await cups()).toBe(0);
+  });
+
+  it("runs a failed card again", async () => {
+    server.full = true;
+    expect((await apply(water)).status).toBe("failed");
+    server.full = false;
+    expect((await apply(water)).status).toBe("applied");
+    expect(await cups()).toBe(2);
   });
 });

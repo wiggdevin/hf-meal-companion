@@ -26,6 +26,9 @@ vi.mock("@/lib/foods/prefs-client", async (importOriginal) => ({
 }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({ readRulesState: mocks.readRulesState }));
 vi.mock("@/lib/plan-day-client", () => ({ saveMealEdit: mocks.saveMealEdit }));
+/** No recipe of this card's on the server yet. */
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: () => ({ select: () => ({ eq: () => ({
+  maybeSingle: async () => ({ data: null, error: null }) }) }) }) }) }));
 vi.mock("@/lib/recipes-client", () => ({ saveRecipe: mocks.saveRecipe }));
 vi.mock("@/lib/coach/undo-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/coach/undo-client")>(), startRecording: mocks.startRecording,

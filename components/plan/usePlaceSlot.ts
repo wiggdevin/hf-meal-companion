@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import { ACTION_TIMEOUT_REASON, applyCoachAction } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
-import type { ApplyResult } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyResult } from "@/lib/coach/apply-shared";
 import { AccountChanged, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 
@@ -31,7 +31,7 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
     setPlacing(true);
     onError(null);
     let settled = false;
-    const finish = (result: ApplyResult) => {
+    const finish = (result: ApplyResult | AlreadyDone) => {
       settled = true;
       inFlight.current = false;
       try { assertCurrent(h); }

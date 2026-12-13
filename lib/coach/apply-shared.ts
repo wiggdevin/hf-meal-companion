@@ -34,6 +34,14 @@ export type ApplyResult =
   | { status: "failed"; reason: string; askConfirm?: true };
 
 /**
+ * JG-004: the card's write is there already and this phone no longer has its Undo. None is made
+ * from what is stored now: it would take back what the person changed since.
+ */
+export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
+export const alreadyDone = (notices: readonly string[] = []): AlreadyDone =>
+  ({ status: "applied", notices: [...notices, "This was already done, so nothing was saved again."] });
+
+/**
  * What an Undo can report besides "done" (t23 #8). `nutritionUnchecked`: only an Undo that commits
  * a log entry again (delete_entry puts the entry back) can say this, with the same meaning as on
  * ApplyResult. `already`: this tap found the action already undone — by an earlier tap (this phone
@@ -46,7 +54,7 @@ export type ApplyContext = {
   tz: string; now?: Date; fetchImpl?: typeof fetch;
   /** The action came from the deterministic no-Gemini path, for outcome telemetry only. */
   fastPath?: boolean;
-  onSettled?: (result: ApplyResult) => void;
+  onSettled?: (result: ApplyResult | AlreadyDone) => void;
   /** The coach thread the action came from; narrows the server's undo record lookup. */
   threadId?: string | null;
   /**

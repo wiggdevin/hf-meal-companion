@@ -12,7 +12,7 @@
 import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight }
   from "@/lib/coach/apply-body";
 import {
-  applyDeleteEntry, applyMoveEntry, applySaveRecipe, undoDeleteEntry, undoMoveEntry, undoSaveRecipe,
+  applyDeleteEntry, applyMoveEntry, undoDeleteEntry, undoMoveEntry,
 } from "@/lib/coach/apply-entries";
 import { applyLogGut, undoLogGut } from "@/lib/coach/apply-gut";
 import { applyLog, undoLog } from "@/lib/coach/apply-log";
@@ -23,7 +23,7 @@ import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedul
 import { applySetShoppingFocus, undoSetShoppingFocus } from "@/lib/coach/apply-shopping-focus";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
-import { accountHandle, assertCurrent } from "@/lib/device/account";
+import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
 
@@ -32,15 +32,19 @@ type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
 const foodList = { apply: applyFoodListMark, undo: undoFoodListMark };
 const slotItem = { apply: applySlot, undo: undoSlot };
 
-/** A list add always needs the network, so its module stays out of the home page's first load. It
- *  runs for the account at the tap: one that took over while the module loaded gets nothing. */
-async function shopping<T>(run: (m: typeof import("@/lib/coach/apply-shopping")) => Promise<T>): Promise<T> {
-  const account = accountHandle();
-  const loaded = await import("@/lib/coach/apply-shopping").catch(() => null);
+/** A list add and a recipe save always need the network, so their modules stay out of the home
+ *  page's first load. One runs for the account at the tap (the apply's own, when it has one): one
+ *  that took over while the module loaded gets nothing. */
+async function loaded<M, T>(
+  module: Promise<M>, run: (m: M, account: AccountHandle) => Promise<T>, account = accountHandle(),
+): Promise<T> {
+  const ready = await module.catch(() => null);
   assertCurrent(account);
-  if (!loaded) throw new Error("Shopping did not load. Connect and try again.");
-  return run(loaded);
+  if (!ready) throw new Error("That part of Dash did not load. Connect and try again.");
+  return run(ready, account);
 }
+const shopping = () => import("@/lib/coach/apply-shopping");
+const recipe = () => import("@/lib/coach/apply-recipe");
 
 /** Each apply receives `(action, ctx)`; the ones that need no context ignore the second argument. */
 const BINDINGS: Bindings = {
@@ -54,7 +58,10 @@ const BINDINGS: Bindings = {
   set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot },
   delete_entry: { apply: applyDeleteEntry, undo: undoDeleteEntry },
   move_entry: { apply: applyMoveEntry, undo: undoMoveEntry },
-  save_recipe: { apply: applySaveRecipe, undo: undoSaveRecipe },
+  save_recipe: {
+    apply: (action, ctx) => loaded(recipe(), (m, account) => m.applySaveRecipe(action, { ...ctx, account }), ctx.account),
+    undo: (token) => loaded(recipe(), (m, account) => m.undoSaveRecipe(token, account)),
+  },
   shift_schedule: { apply: applyShiftSchedule, undo: undoShiftSchedule },
   log_water: { apply: applyLogWater, undo: undoLogWater },
   log_weight: { apply: applyLogWeight, undo: (token) => undoLogWeight(token) },
@@ -63,8 +70,8 @@ const BINDINGS: Bindings = {
   add_to_eats: foodList,
   remove_from_eats: foodList,
   add_to_shopping_list: {
-    apply: (action, ctx) => shopping((m) => m.applyAddToShoppingList(action, ctx)),
-    undo: (token) => shopping((m) => m.undoAddToShoppingList(token)),
+    apply: (action, ctx) => loaded(shopping(), (m, account) => m.applyAddToShoppingList(action, { ...ctx, account }), ctx.account),
+    undo: (token) => loaded(shopping(), (m, account) => m.undoAddToShoppingList(token, account)),
   },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },

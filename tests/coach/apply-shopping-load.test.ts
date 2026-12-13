@@ -33,6 +33,6 @@ it("writes nothing when the account changes while the module loads", async () =>
 
 it("says so, and writes nothing, when the module cannot be loaded", async () => {
   onLoad(() => { throw new Error("chunk"); });
-  await expect(tap()).rejects.toThrow("Shopping did not load. Connect and try again.");
+  await expect(tap()).rejects.toThrow(/did not load\. Connect and try again\./);
   expect(add).not.toHaveBeenCalled();
 });

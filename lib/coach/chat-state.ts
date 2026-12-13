@@ -88,7 +88,7 @@ export type ChatEvent =
       messageId?: string }
   | { type: "connection"; online: boolean }
   | { type: "restore"; messages: ChatMessage[]; actions?: ChatAction[] }
-  | { type: "action_applied"; actionId: string; token: UndoToken; nutritionUnchecked?: true; notices?: string[] }
+  | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   /** `askConfirm`: the apply found the action gated after all; it goes back to the user (F-119). */
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started"; actionId: string }

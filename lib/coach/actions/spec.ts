@@ -10,7 +10,7 @@
  */
 
 import type { z } from "zod";
-import type { ApplyContext, ApplyResult, UndoOutcome } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome } from "@/lib/coach/apply-shared";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { IntentArgInput, IntentArgOutput } from "@/lib/coach/intent-args";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -153,7 +153,7 @@ export interface ActionSpec<D extends SpecTypes> {
  * (tests/speed/client-import-graph.test.ts, tests/coach/sanity-integration.test.ts).
  */
 export interface ApplyBinding<D extends SpecTypes> {
-  apply(action: D["action"], ctx: ApplyContext): Promise<ApplyResult>;
+  apply(action: D["action"], ctx: ApplyContext): Promise<ApplyResult | AlreadyDone>;
   undo(token: D["token"]): Promise<UndoOutcome>;
 }
 

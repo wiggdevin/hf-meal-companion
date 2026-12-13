@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: () => ({
   eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }) }));
 
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
-import { applySaveRecipe } from "@/lib/coach/apply-entries";
+import { applySaveRecipe } from "@/lib/coach/apply-recipe";
 import { filterRecipeActions } from "@/lib/coach/recipe-policy";
 import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { resetTestAccount } from "@/tests/helpers/account";

@@ -14,20 +14,25 @@ vi.mock("@/lib/recipe-access-client", () => ({
   recipeAccessForCurrentAccount: (account?: unknown) => access.enabled(account),
 }));
 
+type Line = { id: string; name: string; revision?: number };
+/** `created` left out: this call made every line it answers (a first run). */
+type AddAnswer = { lines: Line[]; failed: string[]; uncertain: string[]; created?: Map<string, string> };
 const client = vi.hoisted(() => ({
   add: vi.fn(async (_names: string[], _today: string, _tz: string, _ids?: string[], _account?: unknown) =>
-    ({ lines: [] as unknown[], failed: [] as string[], uncertain: [] as string[] })),
+    ({ lines: [] as Line[], failed: [] as string[], uncertain: [] as string[] }) as AddAnswer),
   del: vi.fn(async (_line: unknown, _account?: unknown) => undefined),
-  list: vi.fn(async (_periodId: string) => ({ period: null, lines: [] as unknown[] })),
+  list: vi.fn(async (_periodId: string, _account?: unknown) => ({ period: null, lines: [] as unknown[] })),
 }));
 vi.mock("@/lib/shopping-client", async () => {
   const real = await vi.importActual<typeof import("@/lib/shopping-client")>("@/lib/shopping-client");
   return { shoppingAnswerStatus: real.shoppingAnswerStatus, shoppingRefused: real.shoppingRefused,
     ShoppingRequestFailed: real.ShoppingRequestFailed,
-  addToCurrentShoppingList: (names: string[], today: string, tz: string, ids?: string[], account?: unknown) =>
-    client.add(names, today, tz, ids, account),
+  addToCurrentShoppingList: async (names: string[], today: string, tz: string, ids?: string[], account?: unknown) => {
+    const answer = await client.add(names, today, tz, ids, account);
+    return { created: new Map(answer.lines.map((line) => [line.id, line.name])), ...answer };
+  },
   deleteShoppingLine: (line: unknown, account?: unknown) => client.del(line, account),
-  getShoppingPeriod: (periodId: string) => client.list(periodId),
+  getShoppingPeriod: (periodId: string, account?: unknown) => client.list(periodId, account),
   };
 });
 
@@ -252,7 +257,7 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
         + "This card can't undo them. Check Shopping and remove them there." });
   });
 
-  it("counts a line the route no longer finds (404) as taken back", async () => {
+  it("says nothing of a line that is gone already (404)", async () => {
     client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: [] })
       .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
     client.del.mockRejectedValueOnce(new ShoppingRequestFailed("Shopping item not found.", 404));
@@ -288,21 +293,30 @@ describe("applyAddToShoppingList: the same card applied again (JG-004)", () => {
     expect(client.list).not.toHaveBeenCalled();
   });
 
-  it("says nothing was added when the person removed every item since", async () => {
+  it("says the items are no longer on the list, not who took them off (review 15)", async () => {
     client.add.mockResolvedValue({ lines: LINES.map((line) => ({ ...line, revision: 2 })), failed: [], uncertain: [] });
     expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "failed",
-      reason: "You removed eggs and oat milk from your list after this was added. Ask for it again to add it back." });
-    expect(client.list).toHaveBeenCalledWith("p1");
+      reason: "eggs and oat milk are no longer on your list. Ask again to add them back." });
+    expect(client.list).toHaveBeenCalledWith("p1", bound);
     expect(client.del).not.toHaveBeenCalled();
   });
 
-  it("keeps what is still there, names what was removed, and gives Undo only the live lines", async () => {
+  it("gives Undo only the lines still as this card wrote them, and says what was left (review 10)", async () => {
+    const edited = { ...LINES[0], revision: 2, note: "the brown ones" };
+    client.add.mockResolvedValue({ lines: [edited, LINES[1]], failed: [], uncertain: [], created: new Map() });
+    client.list.mockResolvedValue({ period: null, lines: [edited, LINES[1]] });
+    expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "applied",
+      token: { kind: "add_to_shopping_list", lines: [LINES[1]] },
+      notices: ["eggs changed on your list since, so Undo leaves it there."] });
+  });
+
+  it("gives no Undo when the one line left was changed since", async () => {
     const checked = { ...LINES[0], revision: 2, checked: true };
     client.add.mockResolvedValue({ lines: [checked, { ...LINES[1], revision: 3 }], failed: [], uncertain: [] });
     client.list.mockResolvedValue({ period: null, lines: [checked] });
     expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "applied",
-      token: { kind: "add_to_shopping_list", lines: [checked] },
-      notices: ["You removed oat milk from your list after this was added, so it was left off."] });
+      notices: ["oat milk is no longer on your list, so it was left off.",
+        "This was already done, so nothing was saved again."] });
   });
 
   it("claims nothing, and deletes nothing, when the list cannot be read back", async () => {
@@ -336,12 +350,22 @@ describe("applyAddToShoppingList: the same card applied again (JG-004)", () => {
     expect(idsOf(3)).toEqual(idsOf(2));
   });
 
-  it("never rolls back a line the person has changed since an earlier apply", async () => {
-    const edited = { ...LINES[0], revision: 2 };
-    client.add.mockResolvedValueOnce({ lines: [edited], failed: ["oat milk"], uncertain: [] })
-      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
-    expect((await applyAddToShoppingList(action, ctx)).status).toBe("failed");
+  it.each([1, 2])("takes back no line an earlier run made, at revision %i (review 7)", async (revision) => {
+    client.add.mockResolvedValueOnce({ lines: [{ ...LINES[0], revision }], failed: ["oat milk"], uncertain: [],
+      created: new Map() }).mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
+    const result = await applyAddToShoppingList(action, ctx);
     expect(client.del).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: "failed", reason: "Not every item saved. eggs may still be on your list, "
+      + "and this card can't undo it. Check Shopping and remove it there." });
+  });
+
+  it("keeps the id of a line somebody else took off, so a Retry does not bring it back (review 8)", async () => {
+    client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: [] })
+      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
+    client.del.mockRejectedValueOnce(new ShoppingRequestFailed("Shopping item not found.", 404));
+    expect((await applyAddToShoppingList(action, ctx)).status).toBe("failed");
+    await applyAddToShoppingList(action, ctx);
+    expect(idsOf(2)).toEqual(idsOf(0));
   });
 });
 
@@ -349,8 +373,8 @@ describe("undoAddToShoppingList", () => {
   it("deletes every line the action created", async () => {
     await undoAddToShoppingList({ kind: "add_to_shopping_list", lines: LINES });
     expect(client.del).toHaveBeenCalledTimes(2);
-    expect(client.del).toHaveBeenCalledWith(LINES[0], undefined);
-    expect(client.del).toHaveBeenCalledWith(LINES[1], undefined);
+    expect(client.del).toHaveBeenCalledWith(LINES[0], bound);
+    expect(client.del).toHaveBeenCalledWith(LINES[1], bound);
   });
 
   it("does nothing, and throws nothing, when the action created no lines", async () => {
