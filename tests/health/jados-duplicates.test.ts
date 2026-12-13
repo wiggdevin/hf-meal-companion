@@ -141,11 +141,11 @@ describe("one workout from HealthKit and a hand log (JE-002)", () => {
       .toMatchObject({ sessions: 1, minutes: 60, kcal: 340 });
   });
 
-  it("pins today's value: Liquid reports 2 sessions and 116 minutes for the one session", () => {
+  it("JE-002 Liquid counts the HealthKit session and its hand-logged copy as one session", () => {
     const out = computeLiquidDynamicNutrition(liquidInput({ todayWorkouts: [manual, healthKit],
       todayActiveEnergy: { kcal: 350, coverage: "intervals",
         windows: [{ start: healthKit.start, end: healthKit.end }] } }));
-    expect(out.exercise).toMatchObject({ sessions: 2, minutes: 116 });
+    expect(out.exercise).toMatchObject({ sessions: 1, minutes: 60 });
   });
 });
 
