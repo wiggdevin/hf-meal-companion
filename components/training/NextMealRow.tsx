@@ -22,7 +22,10 @@ import type { RuleMark as RuleMarkValue, Store } from "@/lib/types";
 /** The plan on this screen may not be the plan Today shows: a planned recipe could not be read. */
 const RECIPES_UNREAD: RuleMarkValue = { verdict: "unknown", reason: "Your planned recipes could not be checked just now." };
 
-/** This phone's copy of the day, read again when a sync, a log or a return to the app can have changed it. */
+/**
+ * This phone's copy of the day, read again when a sync, a log or a return to the app can have changed it.
+ * The clock alone also moves it, as on Today: that reads the phone only and asks the server nothing.
+ */
 function useStoredDay(): { store: Store; today: string; minutes: number; pass: number } {
   const read = () => {
     const now = new Date();
@@ -31,9 +34,16 @@ function useStoredDay(): { store: Store; today: string; minutes: number; pass: n
   const [day, setDay] = useState(() => ({ ...read(), pass: 0 }));
   useEffect(() => {
     const again = () => setDay((held) => ({ ...read(), pass: held.pass + 1 }));
+    const tick = window.setInterval(() => setDay((held) => ({ ...read(), pass: held.pass })), 60_000);
+    const visible = () => { if (document.visibilityState === "visible") again(); };
     const events = [SYNCED_EVENT, LOG_QUEUED_EVENT, "focus"];
     events.forEach((name) => window.addEventListener(name, again));
-    return () => events.forEach((name) => window.removeEventListener(name, again));
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.clearInterval(tick);
+      events.forEach((name) => window.removeEventListener(name, again));
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, []);
   return day;
 }
