@@ -128,7 +128,7 @@ describe("water client", () => {
     await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
     await addCups(day, 1);
     const [next] = await allOps(h);
-    await applyResult(h, { op_id: next.op_id, status: "applied", rev: 2 }, next);
+    await applyResult(h, { op_id: next.op_id, status: "applied", rev: 2, seq: 2 }, next);
     await addCups(day, 1);
     expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 4 });
     const later = [await allOps(h), await getRow(h, "water_log", day)];
