@@ -33,7 +33,7 @@ export type McpServerLike = {
   ): void;
 };
 
-const constraintsPutFields = (constraintsPutSchema as z.ZodObject<z.ZodRawShape>).shape;
+const constraintsPutFields = (constraintsPutSchema as unknown as z.ZodObject<z.ZodRawShape>).shape;
 
 const json = (v: unknown): Content =>
   ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
