@@ -26,14 +26,12 @@ export function CoachErrorNotice({ message, detail, retryable, onRetry }: {
   </Notice>;
 }
 
-export function CoachSendFeedbackToast({ notice, onDismiss, unresolved, retryable, onRetry }: {
+export function CoachSendFeedbackToast({ notice, onDismiss, detail, retryable, onRetry }: {
   notice: ActionFeedbackNotice | null; onDismiss: () => void;
-  unresolved: boolean; retryable: boolean; onRetry: () => void;
+  detail?: string; retryable: boolean; onRetry: () => void;
 }) {
   return <ActionFeedbackToast notice={notice} onDismiss={onDismiss}
-    detail={unresolved
-      ? "This reply may have saved. Try again to recover it before sending another message. You can start a new conversation from Conversations."
-      : undefined}
+    detail={detail}
     action={retryable ? { label: "Try again", action: onRetry } : undefined} />;
 }
 

@@ -5,6 +5,9 @@ import { currentAccountOrNull, isCurrent, onAccountReady, onAccountGone } from "
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { useAppearance } from "@/components/dash/use-appearance";
 import CompanionFace from "@/components/dash/DashFace";
+import {
+  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
+} from "@/components/Onboarding/OnboardingSignOut";
 import { Icon, Kit, Runner } from "./Kit";
 
 const mark = { c: "pounce", b: "press", a: "breakaway" };
@@ -39,11 +42,12 @@ export default function FirstRun({ children }: { children: ReactNode }) {
   const owner = epoch === undefined ? null : currentAccountOrNull();
   const [finished, setFinished] = useState<number>();
   const [guide, setGuide] = useState<number>();
+  const signOut = useOnboardingSignOut();
   const active = owner && finished !== owner.epoch && !readAccountItem(owner, "setup-intro")
     && !readAccountItem(owner, "onboarding-legacy-draft");
   if (!active) return <div className="jados-setup">{children}</div>;
   const second = guide === owner.epoch;
-  return <main className="first-run">
+  return <main className="first-run matte">
     <Kit screen="setupPhone">
       <div key={String(second)} className={"setupStep " + (second ? "s1" : "s0")}>
         {second && <div className="setupTop"><button type="button" aria-label="Back" onClick={() => setGuide(undefined)}>
@@ -63,13 +67,15 @@ export default function FirstRun({ children }: { children: ReactNode }) {
           </div>
         </>}</div></div>
         <div className="setupBottom">
-          <button type="button" className="mainAction" onClick={() => {
+          <button type="button" className="mainAction" disabled={signOut.busy} onClick={() => {
             if (!isCurrent(owner)) return;
             if (!second) { setGuide(owner.epoch); return; }
             writeAccountItem(owner, "setup-intro", "seen");
             setFinished(owner.epoch);
           }}>{second ? "Set my goal" : "Get started"} <Icon name="arrow" /></button>
           <small>Your settings can be changed later.</small>
+          <OnboardingSignOutButton state={signOut} />
+          <OnboardingSignOutNotice notice={signOut.notice} className="mt-1" />
         </div>
       </div>
     </Kit>
