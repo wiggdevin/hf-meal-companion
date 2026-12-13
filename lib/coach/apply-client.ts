@@ -22,7 +22,7 @@ import { assertNoQueuedEdit } from "@/lib/coach/apply-log";
 import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { acrossTabs } from "@/lib/coach/action-lock";
-import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
+import { findReceipt, keepReceipt } from "@/lib/coach/action-receipt";
 import { alreadyDone, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
   type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
@@ -65,9 +65,11 @@ export const CONFIRM_FIRST_REASON = "Confirm this change first.";
 export const UNDONE_REASON = "You undid this, so it was not saved again. Ask for it again to save it.";
 export const OTHER_CONTENT_REASON = "This card changed after it was used, so nothing was saved. Ask for it again.";
 export const MAYBE_DONE_REASON = "This may be saved already. Check it on Today before you ask for it again.";
-/** Kinds whose second run is another write: it adds again, or takes the next line that matches. */
-const ADDS_UP: ReadonlySet<CoachAction["kind"]> = new Set(["log_water", "shift_schedule",
-  "add_slot_item", "remove_slot_item"]);
+export const NO_RECEIPT_REASON = "This phone's storage is full, so nothing was saved. Free some space and try again.";
+/** Kinds whose second run is another write: it adds again, takes the next line that matches, or
+ *  puts the card's meal over what the person made of it since (JG-021). */
+const RUNS_ONCE: ReadonlySet<CoachAction["kind"]> = new Set(["log_water", "shift_schedule", "add_slot_item",
+  "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot"]);
 export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 
 function withTimeout<T>(promise: Promise<T>, reason: string): Promise<T> {
@@ -134,14 +136,14 @@ const inTurn = <T>(h: AccountHandle, actionId: string, work: () => Promise<T>): 
 
 /** JG-004: what this phone already knows of the card, or null when it may run. An undone card never
  *  comes back, and one id is one content, before anything is recalled. */
-function settledBefore(h: AccountHandle, action: CoachAction): ApplyResult | AlreadyDone | null {
+async function settledBefore(h: AccountHandle, action: CoachAction): Promise<ApplyResult | AlreadyDone | null> {
   if (isUndoneHere(h, action.actionId)) return { status: "failed", reason: UNDONE_REASON };
-  const receipt = readReceipt(h, action);
+  const receipt = await findReceipt(h, action);
   if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
   const prior = recalled(h, action.actionId);
   if (prior) return prior.result;
   if (receipt === "applied") return alreadyDone();
-  if (receipt === "pending" && ADDS_UP.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
+  if (receipt === "pending" && RUNS_ONCE.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
   return null;
 }
 
@@ -177,7 +179,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
   let ran = false;
   const work = inTurn(h, action.actionId, async (): Promise<ApplyResult | AlreadyDone> => {
     // Read in the card's turn: another tab may have applied or undone it while this one waited.
-    const settled = settledBefore(h, action);
+    const settled = await settledBefore(h, action);
     if (settled) return settled;
     ran = true;
     try {
@@ -187,9 +189,9 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       };
       await recheck();
       assertCurrent(h);
-      writeReceipt(h, action, "pending");
+      if (!await keepReceipt(h, action, "pending") && RUNS_ONCE.has(action.kind)) throw new Error(NO_RECEIPT_REASON);
       const result = await runApply(action, { ...ctx, account: h, recheck });
-      writeReceipt(h, action, result.status);
+      await keepReceipt(h, action, result.status);
       remember(h, action.actionId, result, ctx.rules);
       if (result.status === "applied" && result.token && isCurrent(h)) {
         void startRecording(h, action, result.token,
@@ -197,7 +199,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       }
       return result;
     } catch (error) {
-      writeReceipt(h, action, "failed");
+      await keepReceipt(h, action, "failed");
       return { status: "failed",
         reason: error instanceof Error ? error.message : "That did not save." };
     }

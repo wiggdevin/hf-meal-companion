@@ -4,6 +4,7 @@
  * JG-002, whole screen with the real dispatcher: a plan write goes through only under the rules its
  * answer was judged under. The server puts them on the answer; `current` is its token at the tap.
  */
+import "fake-indexeddb/auto";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CoachShell from "@/components/coach/CoachShell";

@@ -46,7 +46,7 @@ vi.mock("@/lib/sync/outbox", () => ({
   mutateUserSettings: vi.fn(),
 }));
 vi.mock("@/lib/sync/idb", () => ({
-  allOps: mocks.allOps, getRow: mocks.getRow, closeAllAccountDbs: vi.fn(),
+  allOps: mocks.allOps, getRow: mocks.getRow, closeAllAccountDbs: vi.fn(), getMeta: async () => undefined,
 }));
 
 import {

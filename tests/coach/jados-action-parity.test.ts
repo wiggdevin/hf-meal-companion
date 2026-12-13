@@ -65,6 +65,7 @@ vi.mock("@/lib/sync/idb", () => ({
   allOps: mocks.allOps,
   closeAllAccountDbs: vi.fn(),
   getRow: mocks.getRow,
+  getMeta: async () => undefined,
 }));
 
 import { markFood } from "@/components/CoachChat";

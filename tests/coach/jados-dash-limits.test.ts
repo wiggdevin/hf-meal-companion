@@ -10,8 +10,8 @@ import { acceptedRecipe, act, ahead, applied, apply, chicken, CHICKEN, DATE, fre
   openWorld, own, server, shown, SLOT, stockedKitchen, undo, undoSays } from "./fixtures/jados-phone";
 import { STAMP } from "./fixtures/rules-stamp";
 import { storedRecipe } from "./fixtures/skip-undo-meals";
-import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
-import { resetApplyState } from "@/lib/coach/apply-client";
+import { findReceipt, readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
+import { MAYBE_DONE_REASON, NO_RECEIPT_REASON, resetApplyState } from "@/lib/coach/apply-client";
 import type { UndoToken } from "@/lib/coach/apply-shared";
 import { AccountChanged, bindAccount, type AccountHandle } from "@/lib/device/account";
 import { saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
@@ -24,6 +24,7 @@ import { parseMealSnapshot } from "@/lib/meals/snapshot";
 import { shiftTime } from "@/lib/plan";
 import { resolveDay } from "@/lib/resolve";
 import { loadStore, saveStore } from "@/lib/store";
+import * as idb from "@/lib/sync/idb";
 import { allOps } from "@/lib/sync/idb";
 import { nextMealSlot, restoreAddedMeal } from "@/lib/today/meal-actions";
 import { targetDayType } from "@/lib/targets";
@@ -177,8 +178,8 @@ describe("what the rules check lets back", () => {
 });
 
 describe("one card, one write", () => {
-  // A pending receipt lets the card run again, and the swap does not look at what changed since.
-  it.fails("JG-021: a swap whose receipt never settled does not replay over the person's edit", async () => {
+  // The receipt says the card may have run, so it does not run again.
+  it("JG-021: a swap whose receipt never settled does not replay over the person's edit", async () => {
     const action = swap(DATE);
     await applied(action, STAMP);
     // The app closed between the write and the note that it is done.
@@ -192,8 +193,8 @@ describe("one card, one write", () => {
     await apply(action, STAMP);
     expect(shown()).toEqual(["My own soup 50"]);
   });
-  // With no receipt and no recall nothing knows the card ran, and an added line has no id of its own.
-  it.fails("JG-021: an add runs once when the phone cannot store its receipt", async () => {
+  // localStorage takes neither the receipt nor the recall, so the receipt is in IndexedDB.
+  it("JG-021: an add runs once when the phone cannot store its receipt", async () => {
     await meal(DATE, line("Oats, dry"));
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
@@ -206,6 +207,54 @@ describe("one card, one write", () => {
     await apply(add, STAMP);
     expect(shown()).toEqual(["Oats, dry 50", "Blueberries, raw 150"]);
   });
+  const storageFull = () => {
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key.includes("coach-")) throw new DOMException("full", "QuotaExceededError");
+      real.call(this, key, value);
+    });
+  };
+  it("a card that was undone does not come back when the phone cannot store its notes", async () => {
+    await meal(DATE, line("Oats, dry"));
+    storageFull();
+    const add = act("add_slot_item", { item: berries });
+    await undo(add, await applied(add, STAMP));
+    resetApplyState();
+    await apply(add, STAMP);
+    expect(shown()).toEqual(["Oats, dry 50"]);
+  });
+  it("a write that was refused on the way can be tried again, with and without room in localStorage", async () => {
+    for (const [full, version] of [[false, 4], [true, 5]] as const) {
+      if (full) storageFull();
+      await meal(DATE, line("Oats, dry"));
+      const add = act("add_slot_item", { item: berries });
+      const release = ahead();
+      const first = apply(add, { ...STAMP, rulesVersion: version });
+      await vi.waitFor(async () => expect(await findReceipt(h, add)).toBe("pending"));
+      server.rulesVersion = version + 1; // moved while the write waited for its turn
+      await release();
+      expect(await first).toMatchObject({ status: "failed" });
+      expect(shown()).toEqual(["Oats, dry 50"]);
+      await applied(add, { ...STAMP, rulesVersion: version + 1 });
+      expect(shown()).toEqual(["Oats, dry 50", "Blueberries, raw 150"]);
+    }
+  });
+  it("nothing is written when the phone can store the receipt in neither place", async () => {
+    await meal(DATE, line("Oats, dry"));
+    storageFull();
+    vi.spyOn(idb, "putMeta").mockRejectedValue(new Error("QuotaExceededError"));
+    expect(await apply(act("add_slot_item", { item: berries }), STAMP))
+      .toEqual({ status: "failed", reason: NO_RECEIPT_REASON });
+    expect(shown()).toEqual(["Oats, dry 50"]);
+  });
+  it.each(["set_slot_meal", "set_slot_item", "move_slot", "skip_slot", "restore_slot"])(
+    "%s whose receipt never settled leaves the meal as it is now", async (kind) => {
+      const action = { ...swap(DATE), kind, item: chicken, time: "09:00" } as ReturnType<typeof act>;
+      writeReceipt(h, action, "pending");
+      await meal(DATE, line("My own soup"));
+      expect(await apply(action, STAMP)).toEqual({ status: "failed", reason: MAYBE_DONE_REASON });
+      expect(shown()).toEqual(["My own soup 50"]);
+    });
 });
 
 describe("the meals Dash can change", () => {

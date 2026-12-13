@@ -4,6 +4,7 @@
  * turn was asked under against the server's current one. Real dispatcher and appliers; only
  * persistence and the two reads are mocked.
  */
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCoachAction, resetApplyState } from "@/lib/coach/apply-client";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
