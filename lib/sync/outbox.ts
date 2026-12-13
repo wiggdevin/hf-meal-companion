@@ -15,7 +15,7 @@ import { encodeKey } from "./keys";
 import { type Row } from "./merge";
 import { serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
 import { isRoleDelta } from "./role-delta";
-import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow } from "./row-queue";
+import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow, settleReplayedWater } from "./row-queue";
 import { projectMirroredPlanDay } from "./plan-days";
 import { clearPulledUserSettings, mutateSettingsRow, USER_SETTINGS_KEY, settleUserSettings, selectAndFreezeSettings } from "./settings";
 import { OP_ENTITIES, type OpResult, type OpsResponse, type SyncOp } from "./types";
@@ -237,6 +237,7 @@ export async function applyResult(
     // no more (lib/sync/settings.ts).
     return settleUserSettings(h, op, { status: "duplicate" }, now());
   }
+  if (result.status === "duplicate" && op.entity === "water_log") return settleReplayedWater(h, op);
   if (result.status === "gone") return onGone(h, op, now);
   return dropOp(h, op); // 'duplicate': the op has nothing left to do
 }

@@ -5,6 +5,8 @@ import { allOps, getLastError, getRow, putRow } from "@/lib/sync/idb";
 import { addCups, addCupsWithRev, getWater, readWaterSettings, setCups, setGoal, setWaterPrefs, undoAddedCups }
   from "@/lib/water-client";
 import { applyResult } from "@/lib/sync/outbox";
+import { putPulledRow, releasePullHolds } from "@/lib/sync/row-queue";
+import type { ChangeRow } from "@/lib/sync/types";
 import { lbToKg } from "@/lib/health/units";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
@@ -67,16 +69,45 @@ describe("water client", () => {
     expect(await getRow(h, "water_log", "2026-09-19")).toBeUndefined();
   });
 
-  /** Open (JG-013): a replayed coach card is one op on the server, so it answers `duplicate` and the
-   *  day there stays 2. The outbox drops the op without reading the row back, so this phone shows 4
-   *  until the next pull of that day. One card on one phone adds once (tests/coach/replay-log.test.ts). */
-  it.fails("JG-013: a second device that replays an add shows the server's count once it answers duplicate", async () => {
+  /** JG-013: a replayed coach card is one op on the server, so it answers `duplicate` and the day
+   *  there stays 2. This phone goes back to the count it added to. One card on one phone adds once
+   *  (tests/coach/replay-log.test.ts). */
+  it("JG-013: a second device that replays an add shows the server's count once it answers duplicate", async () => {
     await putRow(h, "water_log", "2026-09-19", { local_date: "2026-09-19", cups: 2, rev: 1 });
     await addCupsWithRev("2026-09-19", 2, h, "aaaaaaaa-0000-4000-8000-0000000000f1");
     const [op] = await allOps(h);
     await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
     expect(await allOps(h)).toEqual([]);
     expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 2 });
+  });
+
+  it("JG-013: this phone's own add whose answer was lost keeps its count until its echo is read", async () => {
+    const day = "2026-09-19";
+    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f2");
+    const [op] = await allOps(h);
+    // The pull that comes before every push finds the row as the server wrote it.
+    const echo = { seq: 9, entity: "water_log", entity_key: day, op: "update", rev: 2,
+      current: { local_date: day, cups: 4, rev: 2 } } as unknown as ChangeRow;
+    expect(await putPulledRow(h, echo)).toBe("held");
+    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+    expect(await allOps(h)).toEqual([]);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 4 });
+    expect(await releasePullHolds(h, 12)).toBe(8); // the echo is read again
+  });
+
+  it("JG-013: a change made here since the replay is kept", async () => {
+    const day = "2026-09-19";
+    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f3");
+    const [op] = await allOps(h);
+    await setCups(day, 7);
+    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7 });
+    const [own] = await allOps(h);
+    expect(own.payload).toMatchObject({ cups: 7 });
+    await applyResult(h, { op_id: own.op_id, status: "duplicate" }, own); // not a card's add: only the op leaves
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7 });
   });
 
   it("sets an absolute count: two quick sets land on the last, never on their sum", async () => {

@@ -135,7 +135,7 @@ function writeCups(
 
 async function writeCupsNow(
   h: AccountHandle, localDate: string, target: (current: number, rev: number | null) => number,
-  opId: string = crypto.randomUUID(),
+  cardOp?: string,
 ): Promise<number> {
   try {
     assertCurrent(h);
@@ -153,9 +153,11 @@ async function writeCupsNow(
     const payload = { local_date: localDate, cups: Math.round(next) };
     // One write (JG-004): a count that shows is a count that is sent, and a failed one is neither.
     await enqueueWithRow(h, { ...row, ...payload, rev: (rev ?? 0) + 1 }, {
-      op_id: opId, entity: "water_log", entity_id: localDate,
+      op_id: cardOp ?? crypto.randomUUID(), entity: "water_log", entity_id: localDate,
       kind: rev === null ? "create" : "update", base_rev: rev, payload,
-      client_ts: new Date().toISOString() });
+      client_ts: new Date().toISOString(),
+      // A card's add may have run on another phone: what to go back to then (JG-013, row-queue.ts).
+      ...(cardOp ? { base_fields: { cups: current } } : {}) });
     return payload.cups;
   } catch (e) {
     // A tap that fails must be visible and retryable, never a silent unhandled rejection
