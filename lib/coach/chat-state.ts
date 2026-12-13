@@ -19,10 +19,14 @@ import { ASSISTANT_NAME } from "@/lib/brand";
 import { localIsoDate } from "@/lib/settings/date";
 import type { Provenance } from "@/lib/types";
 import {
-  TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorWording, type TurnErrorWording,
+  TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorPresentation, turnErrorWording,
+  type TurnErrorWording,
 } from "@/lib/coach/turn-error";
 
-export { TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorWording, type TurnErrorWording };
+export {
+  TURN_ERROR_WORDING, turnErrorDetail, turnErrorNextStep, turnErrorPresentation, turnErrorWording,
+  type TurnErrorWording,
+};
 
 export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
 /** The coach is off (COACH_ENABLED, lib/capabilities.ts): the /coach card and the dock say the same. */

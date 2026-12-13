@@ -21,7 +21,7 @@ import {
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
-  turnErrorDetail, type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
+  turnErrorPresentation, type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
 import {
   CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, postTurn, readCache, recentEntriesFor, writeCache,
 } from "@/lib/coach-client";
@@ -202,10 +202,10 @@ export default function CoachShell({
    * now answers synchronously (`true` once it has committed to the turn, `false` on every early
    * return) and hands the actual network round trip to `sendTurn`, which runs after it returns.
    */
+  const { unresolvedFirstTurn, inlineDetail, toastDetail } = turnErrorPresentation(state);
   const send = useCallback((text: string, retryOf?: string | null): boolean => {
     if (restoring || restoreError || state.typing || state.composerDisabled) return false;
-    if (!state.threadId && state.retryable && state.pendingMessageId
-      && state.errorOutcome === "uncertain" && retryOf !== state.pendingMessageId) return false;
+    if (unresolvedFirstTurn && retryOf !== state.pendingMessageId) return false;
     if (onOpenHistorySource && !historySourceThreadId && asksAboutAnotherConversation(text)) {
       onOpenHistorySource?.();
       return false;
@@ -248,15 +248,9 @@ export default function CoachShell({
     })();
     return true;
   }, [account, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
-    onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz]);
+    onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz, unresolvedFirstTurn]);
   useCoachDockSubmit(send, !restoring && !restoreError && !state.typing && !state.composerDisabled);
 
-  const unresolvedFirstTurn = !state.threadId && state.retryable && !!state.pendingMessageId
-    && state.errorOutcome === "uncertain";
-  const inlineErrorDetail = turnErrorDetail({ outcome: state.errorOutcome, code: state.errorCode,
-    retryable: state.retryable, unresolvedFirstTurn, includePrefix: true });
-  const toastErrorDetail = turnErrorDetail({ outcome: state.errorOutcome, code: state.errorCode,
-    retryable: state.retryable, unresolvedFirstTurn, includePrefix: false });
   const turnBlocked = state.composerDisabled || restoring || state.typing || !!restoreError;
   const composerOff = turnBlocked || unresolvedFirstTurn;
   const controls = useAttachmentControls({ account, blocked: turnBlocked,
@@ -297,7 +291,7 @@ export default function CoachShell({
     <ShellComposedCards composed={state.composed} messages={state.messages} blocksShown={!!renderExtras} tz={tz}
       onAction={(action, cardIndex, messageId) => dispatch({ type: "compose_action", action, cardIndex, messageId })} />
     {state.error && !sendFeedback.notice && <CoachErrorNotice message={state.error} retryable={state.retryable}
-      detail={inlineErrorDetail}
+      detail={inlineDetail}
       onRetry={() => { void (controls.retryableAttachmentMessageId !== null
         && controls.retryableAttachmentMessageId === state.pendingMessageId
         ? controls.retryAttachment() : send(state.pendingText, state.pendingMessageId)); }} />}
@@ -327,7 +321,7 @@ export default function CoachShell({
       {/* The page's own composer box is gone (the dock is the one ask field now); this slot keeps
           only what the dock cannot host itself: the history chip above and the send toast below. */}
       {typeof toolbar === "function" ? toolbar(controls) : toolbar}
-      <CoachSendFeedbackToast notice={sendFeedback.notice} onDismiss={sendFeedback.dismiss} detail={toastErrorDetail}
+      <CoachSendFeedbackToast notice={sendFeedback.notice} onDismiss={sendFeedback.dismiss} detail={toastDetail}
         retryable={!!state.error && state.retryable} onRetry={() => { void (controls.retryableAttachmentMessageId !== null && controls.retryableAttachmentMessageId === state.pendingMessageId
             ? controls.retryAttachment() : send(state.pendingText, state.pendingMessageId)); }} />
     </div>}

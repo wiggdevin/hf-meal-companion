@@ -120,3 +120,20 @@ export function turnErrorDetail(opts: {
   }
   return undefined;
 }
+
+export function turnErrorPresentation(state: {
+  threadId: string | null;
+  retryable: boolean;
+  pendingMessageId: string | null;
+  errorOutcome?: TurnErrorWording | null;
+  errorCode?: string | null;
+}): { unresolvedFirstTurn: boolean; inlineDetail?: string; toastDetail?: string } {
+  const unresolvedFirstTurn = !state.threadId && state.retryable && !!state.pendingMessageId
+    && state.errorOutcome === "uncertain";
+  const base = { outcome: state.errorOutcome, code: state.errorCode, retryable: state.retryable, unresolvedFirstTurn };
+  return {
+    unresolvedFirstTurn,
+    inlineDetail: turnErrorDetail({ ...base, includePrefix: true }),
+    toastDetail: turnErrorDetail({ ...base, includePrefix: false }),
+  };
+}
