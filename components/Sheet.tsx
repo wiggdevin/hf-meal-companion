@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MORPH, SPRINGS } from "@/lib/design/motion";
 import { springScrollIntoView } from "@/lib/dom/spring-scroll";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
@@ -41,6 +41,13 @@ export function useSheetPresentation() {
  *  moved on (components/ui/lazy-sheet.tsx). */
 export const SheetTakesFocus = createContext<{ readonly current: boolean }>({ current: true });
 
+/** Read once, as the sheet mounts: an effect that runs again must not take the focus it left alone. */
+function useTakesFocus(): boolean {
+  const now = useContext(SheetTakesFocus);
+  const [takes] = useState(() => now.current);
+  return takes;
+}
+
 /** The gap between a card and the panel joined under it (globals.css .attached-sheet); it opens and
  *  closes with the panel rather than appearing at once. */
 const ATTACHED_GAP = 8;
@@ -49,7 +56,7 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   title: string; subtitle?: string; header?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
-  const takesFocus = useContext(SheetTakesFocus);
+  const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -57,7 +64,7 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (takesFocus.current) panel.focus({ preventScroll: true });
+    if (takesFocus) panel.focus({ preventScroll: true });
     // Bring the panel into view on the same spring it grows on. A meal card scrolls itself, since
     // only it knows how far it will fold (components/useCardAttachScroll.ts).
     const stopScroll = panel.closest("[data-card-group]") ? () => {} : springScrollIntoView(panel, !!reduceMotion);
@@ -120,14 +127,14 @@ export type SheetInset = { label: string; glyph?: ReactNode };
 function InsetSheet({ title, subtitle, inset, onClose, children, footer }: {
   title: string; subtitle?: string; inset?: SheetInset; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
-  const takesFocus = useContext(SheetTakesFocus);
+  const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (takesFocus.current) panel.focus({ preventScroll: true });
+    if (takesFocus) panel.focus({ preventScroll: true });
     function onKeyDown(e: KeyboardEvent) {
       if (isSheetCloseKey(e.key)) onCloseRef.current();
     }
@@ -196,7 +203,7 @@ function ModalSheet({
   const reduceMotion = useReducedMotion();
   const scrimDuration = reduceMotion ? 0.12 : 0.2;
 
-  const takesFocus = useContext(SheetTakesFocus);
+  const takesFocus = useTakesFocus();
   const dialogRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -235,7 +242,7 @@ function ModalSheet({
     );
     // A flow that names its own first field (`data-autofocus`, e.g. a search box) starts there;
     // otherwise the first control. Never scrolls: the card is placed, it must not move to focus.
-    if (takesFocus.current) {
+    if (takesFocus) {
       (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0])?.focus({ preventScroll: true });
     }
 

@@ -3,7 +3,7 @@
  *  load that fails leaves the page usable and can be tried again. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { useEffect, useState } from "react";
+import { Fragment, StrictMode, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import Sheet, { AttachedSheetHost, InsetSheetHost } from "@/components/Sheet";
 import { lazySheet, PRELOAD_AFTER_MS, SLOW_OPEN_MS, useIdlePreload } from "@/components/ui/lazy-sheet";
@@ -16,7 +16,8 @@ const code = { default: Plan };
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
 type Where = "modal" | "attached" | "inset";
-function page(Lazy: ReturnType<typeof lazySheet<Props>>, where: Where = "modal", reducedMotion: "always" | "never" = "always") {
+function page(Lazy: ReturnType<typeof lazySheet<Props>>, where: Where = "modal", reducedMotion: "always" | "never" = "always",
+  Mode: ComponentType<{ children: ReactNode }> = Fragment) {
   function Page() {
     const [open, setOpen] = useState(false);
     const [count, setCount] = useState(0);
@@ -29,7 +30,7 @@ function page(Lazy: ReturnType<typeof lazySheet<Props>>, where: Where = "modal",
         : <AnimatePresence>{sheet}</AnimatePresence>}
     </MotionConfig>;
   }
-  render(<Page />);
+  render(<Mode><Page /></Mode>);
   const opener = screen.getByRole("button", { name: "Open plan" });
   opener.focus();
   return opener;
@@ -152,6 +153,18 @@ describe("code that comes late", () => {
         expect(inside().contains(document.activeElement)).toBe(true);
       });
     });
+
+  // `next dev` runs every effect twice as a sheet mounts.
+  it.each(["modal", "attached", "inset"] as const)("leaves focus alone in strict mode too (%s)", async (kind) => {
+    const { load, arrive } = held();
+    fireEvent.click(page(lazySheet<Props>(load, "Plan meal"), kind, "always", StrictMode));
+    await slow();
+    const other = screen.getByRole("button", { name: /^Logged/ });
+    other.focus();
+    await arrive();
+    expect(screen.getByRole("button", { name: "First field" })).toBeTruthy();
+    expect(document.activeElement).toBe(other);
+  });
 
   it("leaves focus where it went before the sheet had said anything", async () => {
     const { load, arrive } = held();

@@ -485,7 +485,7 @@ function looseState(row: SettingsRow, queued: readonly SettingsOp[]): SettingsBa
 /** Best-effort recovery for a payload built before this device kept a baseline: keep only the fields
  *  that differ from the row the server holds, because the row it WAS built on was never recorded.
  *  Exported for the empty baseline (`establishEmptySettingsBaseline`, lib/sync/settings.ts): there
- *  the row to diff against is `{}`, so every column of the payload becomes an intent. */
+ *  the row to diff against is `{}`, so every column of the payload becomes an intent, but for an empty zone. */
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
   for (const op of queued) {

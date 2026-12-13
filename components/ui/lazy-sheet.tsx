@@ -50,7 +50,7 @@ export function lazySheet<P extends { onClose: () => void }>(load: Loader<P>, ti
     const loading = present && !Content && wait !== "failed";
     const takesFocus = useRef(true);
     const waiting = useRef<HTMLDivElement>(null);
-    const [opener] = useState(() => document.activeElement);
+    const [opener] = useState(() => typeof document === "undefined" ? null : document.activeElement);
 
     useEffect(() => {
       if (!loading) return;

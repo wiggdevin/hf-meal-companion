@@ -689,7 +689,7 @@ export default function Today() {
     const { shown, fresh } = atTap(slotId);
     if (shown?.eaten) void toggleEaten(slotId, false);
     else if (!shown || !fresh || !sameMeal(shown, fresh)) mealMoved(fresh);
-    else if (hasUnseenMark(shown, fresh)) refresh();
+    else if (hasUnseenMark(shown, fresh)) { refresh(); openSlotCard(slotId); }
     else void toggleEaten(slotId, true);
   }
 
