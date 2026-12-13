@@ -14,11 +14,15 @@
  * writes nothing, so it never replaces a newer edit made on the workout itself. A row the person
  * removed stays removed.
  *
+ * Whatever else the account has under that `request_id` is not the session's, so the finish is refused
+ * (`workout_taken`) rather than taken for done; the workout routes accept no such id.
+ *
  * **Unreadable rows.** A row this code cannot parse answers 409. While it is live (`unreadable`) the
  * only change it takes is `discard`, which frees the account's one live slot and keeps the stored
  * detail. Once it has ended (`unreadable_ended`) it takes none.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ianaTimeZoneSchema } from "@/lib/health/contract";
 import { HttpError } from "@/lib/server/auth";
 import {
   trainingSessionSchema,
@@ -30,7 +34,7 @@ import {
 
 const TABLE = "training_sessions";
 const COLUMNS = "id, kind, origin, tz, status, started_at, ended_at, title, notes, rpe, active_kcal, "
-  + "distance_m, details_rev, pauses, sets, rest, imports, history, rev";
+  + "distance_m, details_rev, pauses, sets, rest, history, rev";
 /** Tries of one conditional write before the caller is asked to come back. */
 const WRITE_TRIES = 6;
 const RECENT = 20;
@@ -39,7 +43,7 @@ type Row = {
   id: string; kind: string; origin: string; tz: string; status: string; started_at: string;
   ended_at: string | null; title: string | null; notes: string | null; rpe: number | null;
   active_kcal: number | null; distance_m: number | null; details_rev: number; pauses: unknown;
-  sets: unknown; rest: unknown; imports: unknown; history: unknown; rev: number;
+  sets: unknown; rest: unknown; history: unknown; rev: number;
 };
 
 export type OpsOutcome = { session: TrainingSession; applied: number };
@@ -54,19 +58,24 @@ function failed(what: string, error: { message: string; code?: string }): never 
 }
 
 function refused(r: Rejection): HttpError {
-  const status = r.code === "stale" || r.code === "session_closed" || r.code === "already_finished" ? 409
+  const status = ["stale", "session_closed", "already_finished", "workout_taken"].includes(r.code) ? 409
     : r.code === "not_found" ? 404 : 422;
   return new HttpError(status, r.code, r.message);
 }
 
-const WINDOW: Rejection = { code: "workout_window",
-  message: "The workout of this session was edited to start later than this end. Correct the workout first." };
+const REFUSED_BY_WORKOUT: Record<"workout_window" | "workout_taken", Rejection> = {
+  workout_window: { code: "workout_window",
+    message: "The workout of this session was edited on its own, and this time would leave it no length or more than a day. Correct the workout first." },
+  workout_taken: { code: "workout_taken", message: "Another workout is stored in the place of this session's workout." },
+};
 const busy = () => new HttpError(503, "busy", "This session is changing. Try again.");
-const notFound = () => new HttpError(404, "not_found", "Session not found.");
+/** Not `not_found`: that one is a set this session does not have, and the rest of the session goes on. */
+const notFound = () => new HttpError(404, "session_not_found", "Session not found.");
 const isLive = (row: Row) => row.status === "active" || row.status === "paused";
 const unreadable = (row: Row) => (isLive(row)
   ? new HttpError(409, "unreadable", "This session was saved in a form that cannot be read. Discard it to start another one.")
   : new HttpError(409, "unreadable_ended", "This session has ended, and it was saved in a form that cannot be read."));
+const isZone = (tz: string) => ianaTimeZoneSchema.safeParse(tz).success;
 const isTime = (t: string) => !Number.isNaN(Date.parse(t));
 /** A time with no date (`infinity`) stays as it is, and the schema then refuses it. */
 const utc = (t: string) => (isTime(t) ? new Date(t).toISOString() : t);
@@ -79,7 +88,7 @@ function parsed(row: Row): TrainingSession | null {
     pauses: row.pauses,
     details: { title: row.title, notes: row.notes, rpe: row.rpe, activeKcal: row.active_kcal,
       distanceM: row.distance_m },
-    detailsRev: row.details_rev, sets: row.sets, rest: row.rest, imports: row.imports,
+    detailsRev: row.details_rev, sets: row.sets, rest: row.rest,
     history: row.history, rev: row.rev,
   });
   if (result.success) return result.data;
@@ -98,8 +107,8 @@ function toRow(s: TrainingSession, now: Date): Record<string, unknown> {
   return { id: s.id, kind: s.kind, origin: s.origin, tz: s.tz, status: s.status,
     started_at: s.startedAt, ended_at: s.endedAt, title: s.details.title, notes: s.details.notes,
     rpe: s.details.rpe, active_kcal: s.details.activeKcal, distance_m: s.details.distanceM,
-    details_rev: s.detailsRev, pauses: s.pauses, sets: s.sets, rest: s.rest, imports: s.imports,
-    history: s.history, exercise_keys: performedKeys(s), rev: s.rev, updated_at: now.toISOString() };
+    details_rev: s.detailsRev, pauses: s.pauses, sets: s.sets, rest: s.rest, history: s.history,
+    exercise_keys: performedKeys(s), rev: s.rev, updated_at: now.toISOString() };
 }
 
 async function readRow(client: SupabaseClient, userId: string, id: string): Promise<Row | null> {
@@ -112,10 +121,11 @@ async function readRow(client: SupabaseClient, userId: string, id: string): Prom
 /**
  * One transaction: the session as `after`, and what that changes in its workout. `before` is the copy
  * the change was made on, null for a new session. `moved`: another device wrote first. `taken`: the id
- * or the account's live slot is in use. Nothing is stored unless the answer is `stored`.
+ * or the account's live slot is in use. `workout_window`, `workout_taken`: its workout refused the
+ * change. Nothing is stored unless the answer is `stored`.
  */
 async function store(client: SupabaseClient, userId: string, before: TrainingSession | null, after: TrainingSession,
-  now: Date): Promise<"stored" | "moved" | "taken" | "workout_window"> {
+  now: Date): Promise<"stored" | "moved" | "taken" | "workout_window" | "workout_taken"> {
   const correction = before?.status === "finished" ? landedCorrection(before, after) : {};
   const { data, error } = await client.rpc("store_training_session", {
     p_session: { user_id: userId, ...toRow(after, now) },
@@ -124,7 +134,7 @@ async function store(client: SupabaseClient, userId: string, before: TrainingSes
     p_correction: Object.keys(correction).length > 0 ? correction : undefined,
   });
   if (before === null && error?.code === "23505") return "taken";
-  if (error?.message === "workout_window") return "workout_window";
+  if (error?.message === "workout_window" || error?.message === "workout_taken") return error.message;
   if (error) failed("training_sessions store", error);
   return data === true ? "stored" : "moved";
 }
@@ -154,7 +164,7 @@ export async function listSessions(client: SupabaseClient, userId: string):
   const active = row && parsed(row);
   return {
     active, unreadable: row && !active ? row.id : null,
-    recent: rows.filter((r) => isTime(r.started_at) && (r.ended_at === null || isTime(r.ended_at)))
+    recent: rows.filter((r) => isZone(r.tz) && isTime(r.started_at) && (r.ended_at === null || isTime(r.ended_at)))
       .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz,
         startedAt: utc(r.started_at), endedAt: r.ended_at === null ? null : utc(r.ended_at) })),
   };
@@ -183,14 +193,15 @@ export async function priorPerformance(client: SupabaseClient, userId: string, e
  * one is live. A retry finds its own row and only adds what is new. 409 `active_session` when the
  * account has another live session: resume, finish or discard that one first. Nothing else is refused
  * here: an operation that is not possible stops the run, and `applied` (0 included) says how many were
- * stored, so a phone that never saw the first answer still learns that its start went through.
+ * stored, so a phone that never saw the first answer still learns that its start went through. The one
+ * exception is 409 `workout_taken`: the session ends in these operations and its workout cannot land.
  */
 export async function createSession(client: SupabaseClient, userId: string, start: TrainingStart,
   ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
   const run = applyOps(startSession(start, now), ops, now);
-  if (await store(client, userId, null, run.session, now) === "stored") {
-    return { session: run.session, applied: run.applied };
-  }
+  const outcome = await store(client, userId, null, run.session, now);
+  if (outcome === "stored") return { session: run.session, applied: run.applied };
+  if (outcome === "workout_taken") throw refused(REFUSED_BY_WORKOUT.workout_taken);
   if (await readRow(client, userId, start.id)) {
     const { session, applied } = await storeOps(client, userId, start.id, ops, now);
     return { session, applied };
@@ -199,10 +210,11 @@ export async function createSession(client: SupabaseClient, userId: string, star
 }
 
 /**
- * Applies operations in order and stores them in one write. The first refused one stops the run: the
- * ones before it stay stored and `applied` says how many. When nothing came before it, its own
- * error is thrown (409 `stale`, `session_closed`, `already_finished`, `unreadable`, `unreadable_ended`;
- * 404; 422). Details a finish could not bring along are no refusal: its history entry carries `refused`.
+ * Applies operations in order and stores them. The first refused one stops the run: the ones before it
+ * stay stored and `applied` says how many. When nothing came before it, its own error is thrown (409
+ * `stale`, `session_closed`, `already_finished`, `workout_taken`, `unreadable`, `unreadable_ended`; 404
+ * `session_not_found`, or `not_found` for a set; 422). Details a finish could not bring along are no
+ * refusal: its history entry carries `refused`.
  */
 export async function applySessionOps(client: SupabaseClient, userId: string, id: string,
   ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
@@ -214,29 +226,42 @@ export async function applySessionOps(client: SupabaseClient, userId: string, id
 const namesTime = (op: TrainingOp) => op.type === "details"
   && (op.patch.startedAt !== undefined || op.patch.endedAt !== undefined);
 
-async function storeOps(client: SupabaseClient, userId: string, id: string, sent: TrainingOp[], now: Date):
+/**
+ * One write takes as many operations as it can. A new time correction goes alone: the workout decides
+ * whether it fits, as that row is at that moment, so a batch gets the answer its operations would get
+ * one by one. So does a finish whose workout could not land, to name the operation that was refused.
+ */
+async function storeOps(client: SupabaseClient, userId: string, id: string, ops: TrainingOp[], now: Date):
     Promise<StoreOutcome> {
-  let ops = sent;
-  for (let i = 0; i < WRITE_TRIES; i += 1) {
+  let applied = 0;
+  let finishAlone = false;
+  for (let misses = 0; misses < WRITE_TRIES;) {
     const row = await readRow(client, userId, id);
     if (!row) throw notFound();
     const current = parsed(row);
     if (!current) {
-      if (!ops.some((op) => op.type === "discard")) throw unreadable(row);
+      const discard = ops.findIndex((op, i) => i >= applied && op.type === "discard");
+      if (discard < 0) throw unreadable(row);
       const session = await discardUnreadable(client, userId, row, now);
-      if (session) return { session, applied: ops.length, rejection: null };
+      // What came before the discard went with the session. What comes after it did not run.
+      if (session) return { session, applied: discard + 1, rejection: null };
+      misses += 1;
       continue;
     }
-    const run = applyOps(current, ops, now);
+    const known = new Set(current.history.map((h) => h.op.opId));
+    const rest = ops.slice(applied);
+    const single = rest.findIndex((op) => !known.has(op.opId) && (namesTime(op) || (finishAlone && op.type === "finish")));
+    const run = applyOps(current, single < 0 ? rest : rest.slice(0, Math.max(single, 1)), now);
     const outcome = run.session.rev === current.rev ? "stored" : await store(client, userId, current, run.session, now);
-    if (outcome === "stored") return run;
-    if (outcome === "workout_window") {
-      // Only a new time correction can do this. Store what comes before the first one, or try that one
-      // alone, so that the operation refused is the one that does not fit.
-      const known = new Set(current.history.map((h) => h.op.opId));
-      const first = ops.findIndex((op) => namesTime(op) && !known.has(op.opId));
-      if (first === 0 && ops.length === 1) return { session: current, applied: 0, rejection: WINDOW };
-      ops = ops.slice(0, Math.max(first, 1));
+    if (outcome === "stored") {
+      applied += run.applied;
+      if (run.rejection || applied === ops.length) return { session: run.session, applied, rejection: run.rejection };
+    } else if (outcome === "workout_window" || (outcome === "workout_taken" && single === 0)) {
+      return { session: current, applied, rejection: REFUSED_BY_WORKOUT[outcome] };
+    } else if (outcome === "workout_taken") {
+      finishAlone = true;
+    } else {
+      misses += 1;
     }
   }
   throw busy();
@@ -257,7 +282,7 @@ async function discardUnreadable(client: SupabaseClient, userId: string, row: Ro
     if (error) failed("training_sessions update", error);
     if (!data) return null;
   }
-  const blank = startSession({ id: row.id, kind: row.kind as TrainingSession["kind"], tz: row.tz,
+  const blank = startSession({ id: row.id, kind: row.kind as TrainingSession["kind"], tz: isZone(row.tz) ? row.tz : "UTC",
     origin: row.origin as TrainingSession["origin"],
     startedAt: isTime(row.started_at) ? row.started_at : now.toISOString() }, now);
   return { ...blank, status: "discarded", detailsRev: row.details_rev, rev };

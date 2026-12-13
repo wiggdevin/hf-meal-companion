@@ -1,6 +1,6 @@
 /**
  * GET /api/training/sessions/[id] — JWT, 120/min/user (JADOS 05a). One session with its history.
- * 409 `unreadable`, or `unreadable_ended` when it is no longer live.
+ * 404 `session_not_found`. 409 `unreadable`, or `unreadable_ended` when it is no longer live.
  */
 import { requireUser } from "@/lib/server/auth";
 import { jsonError } from "@/lib/server/http";

@@ -36,14 +36,19 @@ export class TrainingDb {
     return this.tables.health_workouts.filter((r) => r.user_id === userId && r.deleted_at === null);
   }
 
-  /** A synced HealthKit workout, as the ingest function leaves it (idempotent on the vendor id). */
+  /**
+   * A synced HealthKit workout, as the ingest function leaves it: one row per vendor id, and a record
+   * sent again replaces its figures unless the row was removed (20270113090100_health_ingest_v2.sql).
+   */
   importWorkout(userId: string,
     w: { vendorId: string; modality: string; start: string; end: string; activeKcal: number; tz?: string }) {
-    const seen = this.tables.health_workouts.some((r) => r.user_id === userId && r.vendor_workout_id === w.vendorId);
+    const record = { modality: w.modality, start_time: w.start, end_time: w.end, tz: w.tz ?? "America/New_York",
+      active_kcal: w.activeKcal };
+    const seen = this.tables.health_workouts.find((r) => r.user_id === userId && r.vendor_workout_id === w.vendorId);
+    if (seen?.deleted_at === null) Object.assign(seen, record, { rev: (seen.rev as number) + 1 });
     if (seen) return;
     this.tables.health_workouts.push({ ...this.workoutDefaults(), user_id: userId, source_id: "source-watch",
-      vendor_workout_id: w.vendorId, modality: w.modality, start_time: w.start, end_time: w.end, tz: w.tz ?? "America/New_York",
-      active_kcal: w.activeKcal, health_sources: { kind: "apple_healthkit" } });
+      vendor_workout_id: w.vendorId, ...record, health_sources: { kind: "apple_healthkit" } });
   }
 
   client(userId: string): SupabaseClient {
@@ -86,6 +91,10 @@ export class TrainingDb {
   /** The statements of the SQL function, with no wait between them. The caller undoes a failure. */
   private storeBoth(userId: string, { p_session: s, p_base_rev, p_workout, p_correction }: StoreArgs): Answer {
     const no = (error: Err): Answer => ({ data: null, error });
+    if (!((s.rev as number) > (p_base_rev ?? 0))) return no({ code: "22023", message: "the new rev must come after the base rev" });
+    if (p_base_rev === undefined && s.status === "finished" && !p_workout) {
+      return no({ code: "22023", message: "a finished session needs its workout" });
+    }
     const lostSession = this.lost("training_sessions");
     if (lostSession) return no(lostSession);
     if (p_base_rev === undefined) {
@@ -100,16 +109,20 @@ export class TrainingDb {
     }
     const request_id = `training:${s.id as string}`;
     const workout = this.tables.health_workouts.find((r) => r.user_id === userId && r.request_id === request_id);
-    if (p_workout && !workout) {
+    if (p_workout) {
+      if (workout) return no({ code: "P0001", message: "workout_taken" });
       const error = this.lost("health_workouts")
         ?? this.insert("health_workouts", userId, { user_id: userId, request_id, ...p_workout });
       if (error) return no(error);
     }
     if (p_correction && workout && workout.deleted_at === null) {
-      const next = { ...workout, ...p_correction, rev: (workout.rev as number) + 1 };
+      const next: DbRow = { ...workout, ...p_correction, rev: (workout.rev as number) + 1 };
       const error = this.lost("health_workouts");
       if (error) return no(error);
-      if (this.violation("health_workouts", next, workout)) return no({ code: "P0001", message: "workout_window" });
+      const minutes = (Date.parse(next.end_time as string) - Date.parse(next.start_time as string)) / 60_000;
+      if (("start_time" in p_correction || "end_time" in p_correction) && !(minutes > 0 && minutes <= 1440)) {
+        return no({ code: "P0001", message: "workout_window" });
+      }
       Object.assign(workout, next);
     }
     return { data: true, error: null };

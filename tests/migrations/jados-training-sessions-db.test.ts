@@ -10,7 +10,9 @@
  * - A finished row has an end after its start, an open one has none, and a lift has no distance.
  * - The same id under two accounts is no conflict. Deleting the account removes its sessions.
  * - store_training_session keeps both the session and its workout, or neither; it writes nothing on a
- *   `rev` that moved, nothing of another account, and nothing to a workout the person removed.
+ *   `rev` that moved, nothing of another account, and nothing to a workout the person removed. It
+ *   refuses a place that another workout has, a workout over a day long, a finished session with no
+ *   workout and a `rev` that does not move on.
  * - The down file removes the table and the function and leaves health_workouts.
  */
 import { readFileSync } from "node:fs";
@@ -30,7 +32,7 @@ describe("training_sessions migration text", () => {
     expect([...code.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1])).toEqual(["store_training_session"]);
     expect(code).not.toMatch(/create (or replace )?trigger|security definer/i);
     expect([...code.matchAll(/alter table public\.(\w+)\s+(\w+ \w+)/g)].map((m) => [m[1], m[2]])).toEqual([
-      ["training_sessions", "drop constraint"], ["training_sessions", "add constraint"], ["training_sessions", "enable row"]]);
+      ["training_sessions", "drop column"], ["training_sessions", "drop constraint"], ["training_sessions", "add constraint"], ["training_sessions", "enable row"]]);
   });
 
   it("runs the function as the caller, with a fixed search path, for signed-in people only", () => {
@@ -168,7 +170,7 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
   describe("store_training_session", () => {
     const session = (user: string, rev: number, over: Record<string, unknown> = {}) => JSON.stringify({ user_id: user, id: sid(1),
       kind: "lift", origin: "web", tz: "America/New_York", status: "active", started_at: "2027-03-10T18:00:00Z", ended_at: null,
-      details_rev: 1, pauses: [], sets: [], imports: [], history: [], exercise_keys: ["squat"], rev,
+      details_rev: 1, pauses: [], sets: [], history: [], exercise_keys: ["squat"], rev,
       updated_at: "2027-03-10T19:00:00Z", ...over });
     const finished = { status: "finished", ended_at: "2027-03-10T19:00:00Z" };
     const workout = { modality: "strength", start_time: "2027-03-10T18:00:00Z", end_time: "2027-03-10T19:00:00Z", tz: "America/New_York" };
@@ -208,6 +210,38 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
         "the same rev again:false", "finished 2 7 | 3 7 by hand",
         "impossible window:P0001:workout_window", "finished 2 7 | 3 7 by hand",
         "removed workout:true", "finished 3 9 | 3 7 by hand removed"]);
+    });
+
+    it("refuses a finish when another workout has its place, and keeps that one", () => {
+      const taken = `insert into public.health_workouts (user_id, request_id, modality, start_time, end_time, tz, notes)
+        values ('${A}', 'training:${sid(1)}', 'hiit', '2027-03-09T18:00:00Z', '2027-03-09T19:00:00Z', 'UTC', 'other');`;
+      expect(seeded(asUser(A, [
+        taken, store("added finished", session(A, 1, finished), null, workout), state,
+        store("start", session(A, 1), null), store("finish", session(A, 2, finished), 1, workout), state,
+      ].join("\n")))).toEqual(["added finished:P0001:workout_taken", "no session | 1 - other",
+        "start:true", "finish:P0001:workout_taken", "active 1 - | 1 - other"]);
+    });
+
+    it("checks the length of the workout as it becomes, only when a time is corrected", () => {
+      const at = (rev: number) => session(A, rev, { ...finished, rpe: 7 });
+      expect(seeded(asUser(A, [
+        store("added finished", session(A, 1, finished), null, workout),
+        "update public.health_workouts set start_time = '2027-03-09T18:30:00Z', rev = 2;",
+        store("a minute over a day", at(2), 1, null, { end_time: "2027-03-10T18:31:00Z" }), state,
+        store("one day", at(2), 1, null, { end_time: "2027-03-10T18:30:00Z" }),
+        "update public.health_workouts set start_time = '2027-03-08T18:30:00Z', rev = 4;",
+        store("effort of a long one", at(3), 2, null, { rpe: 7 }), state,
+      ].join("\n")))).toEqual(["added finished:true", "a minute over a day:P0001:workout_window", "finished 1 - | 2 - -",
+        "one day:true", "effort of a long one:true", "finished 3 7 | 5 7 -"]);
+    });
+
+    it("refuses a finished session with no workout and a rev that does not move on", () => {
+      expect(seeded(asUser(A, [
+        store("finished, no workout", session(A, 1, finished), null), state,
+        store("start", session(A, 3), null),
+        store("same rev", session(A, 3, { rpe: 5 }), 3), store("older rev", session(A, 2, { rpe: 5 }), 3), state,
+      ].join("\n")))).toEqual(["finished, no workout:22023:", "no session | no workout", "start:true",
+        "same rev:22023:", "older rev:22023:", "active 3 - | no workout"]);
     });
 
     it("writes nothing of another account", () => {
