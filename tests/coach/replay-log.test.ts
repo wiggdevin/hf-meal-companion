@@ -55,6 +55,7 @@ import { undoLog } from "@/lib/coach/apply-log";
 import { forgetLoggedEntry } from "@/lib/log-commit-client";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { deleteRecipe, listRecipes, saveRecipe } from "@/lib/recipes-client";
+import { toMessageView } from "@/lib/coach/message-view";
 import { loadStore, saveStore } from "@/lib/store";
 import { allOps, deleteOp, getRow, putRow } from "@/lib/sync/idb";
 import { getWater } from "@/lib/water-client";
@@ -390,6 +391,21 @@ describe("one card id is one content and one write (JG-004)", () => {
     await apply(logAction);
     expect((await apply({ ...logAction, flagged: ["Chicken breast"] })).status).toBe("applied");
     expect(posts).toHaveLength(1);
+  });
+
+  it("takes a failed card again as history gives it back, with the checks the server added since", async () => {
+    const { writeReceipt } = await import("@/lib/coach/action-receipt");
+    writeReceipt(h, logAction, "failed");
+    // lib/server/coach-sanity.ts writes these on the stored card after the answer was sent.
+    const stored = JSON.parse(JSON.stringify(logAction)) as { items: Row[] };
+    stored.items = stored.items.map((line) => ({ ...line, sanity: { status: "ok", warnings: [] },
+      typicalServing: { grams: 140, label: "1 piece" }, marks: [] }));
+    const fromHistory = toMessageView({ id: "m1", role: "assistant", content: "", seq: 2,
+      created_at: "2026-12-12T12:00:00.000Z", tool_calls: { actions: [stored] } } as never).actions![0];
+    expect(fromHistory).toMatchObject({ items: [{ typicalServing: { grams: 140 } }, {}] });
+
+    expect(await apply(fromHistory)).toMatchObject({ status: "applied" });
+    expect(cards()).toHaveLength(1);
   });
 
   it("a meal undone on the server stays undone here, whatever this phone's copy said (review 11)", async () => {

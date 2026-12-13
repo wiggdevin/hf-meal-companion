@@ -11,8 +11,8 @@ import { accountKey, isCurrent, type AccountHandle } from "@/lib/device/account"
 /** `pending`: a run began and its end was never noted (the app closed, another tab has it). */
 export type ReceiptState = "pending" | "applied" | "failed";
 
-/** What the checks said about the content, and the id itself, are not the content. */
-const NOT_CONTENT = new Set(["actionId", "flagged", "refusals", "verdict"]);
+/** The id, and what the checks said (the server adds some to the stored card later), are not content. */
+const NOT_CONTENT = new Set(["actionId", "flagged", "refusals", "verdict", "marks", "sanity", "typicalServing"]);
 
 /** FNV-1a twice: to tell two contents apart, not to keep one secret. */
 function printOf(action: CoachAction): string {
