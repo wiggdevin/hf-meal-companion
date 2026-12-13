@@ -52,7 +52,7 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   if (view.unavailable) return <Notice tone="error" title="This phone's storage can't be read"
-    action={{ label: "Try again", onClick: () => { void store.reload(); } }}>
+    action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (view.sessions === null) return null;
   return <section aria-label="Training sessions" className="flex flex-col gap-4">

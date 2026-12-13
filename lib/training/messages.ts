@@ -76,7 +76,7 @@ function attempt(op: TrainingConflict["op"], { session, conflicts }: LocalTraini
     case "finish": return op.details === undefined ? "Finishing the session" : `The details given at the finish${details(op.details)}`;
     case "discard": return "Discarding the session";
     case "rest_start": case "rest_clear": return "A change to the rest timer";
-    case "details": return `A correction to the session's details${details(op.patch)}`;
+    case "details": return `A correction to the session's details${details(op.patch ?? {})}`;
     default: return "Something saved earlier";
   }
 }
@@ -92,6 +92,7 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** A change this phone refused at once; nothing was stored. */
 export function refusalMessage(code: string): string {
   if (code === "active_session") return "Another session is in progress. Finish or discard it first.";
+  if (code === "not_cleared") return "It is discarded in your account, but this phone could not remove its copy. Try again.";
   if (code === "not_found") return "That is no longer on this phone.";
   if (code === "no_active_time") return "This session has no active time yet. Resume it, or discard it.";
   if (code === "stale") return "This changed on your other device while you were editing. Look at the new figures, then correct them again.";

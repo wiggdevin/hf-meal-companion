@@ -9,8 +9,8 @@ import SessionHeader from "./SessionHeader";
 import type { TrainingStore } from "./store";
 import { preferredDistance } from "./units";
 
-/** A distance being typed: on which copy of the session, and what the field showed before. */
-type Typed = { text: string; baseRev: number; before: string };
+/** A distance being typed: on which copy of the session, and what the field showed before, in which unit. */
+type Typed = { text: string; baseRev: number; before: string; beforeUnit: DistanceUnit };
 
 /**
  * A run that is still open: one started on another device, or one this phone was closed on while it
@@ -28,7 +28,8 @@ export default function LiveRun({ store, session, onFinished, onDiscarded }: {
   const distance = parseDistance(text, unit);
   const edit = (next: string) => {
     const before = typed?.before ?? text;
-    setTyped(next === before ? null : { text: next, before, baseRev: typed?.baseRev ?? session.detailsRev });
+    const beforeUnit = typed?.beforeUnit ?? unit;
+    setTyped(next === before && unit === beforeUnit ? null : { text: next, before, beforeUnit, baseRev: typed?.baseRev ?? session.detailsRev });
   };
   return <>
     <p role="status" className="sr-only">{said}</p>

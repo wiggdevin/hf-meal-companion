@@ -47,7 +47,8 @@ export default function SessionHeader({ store, session, given, finishDisabled = 
   }
   async function finish(at?: string) {
     setAsking(null);
-    const failed = await store.end(session.id, { type: "finish", ...(at ? { at } : {}), ...given });
+    if (finishDisabled) return;
+    const failed = await store.end(session.id, { type: "finish", ...(at ? { at, endGiven: true } : {}), ...given });
     setRefusal(failed);
     if (failed === null) onFinished();
   }
@@ -58,7 +59,8 @@ export default function SessionHeader({ store, session, given, finishDisabled = 
     if (failed === null) onDiscarded();
   }
 
-  return <CardFrame as="section" tone="ink" title={titleText({ kind: session.kind, title: session.details.title })}
+  return <>
+    <CardFrame as="section" tone="ink" title={titleText({ kind: session.kind, title: session.details.title })}
     meta={`${paused ? "Paused" : "In progress"}. Started ${dayText(session.startedAt, session.tz)}, ${timeText(session.startedAt, session.tz)}`}>
     <div className="flex items-baseline gap-2">
       <p role="timer" className="numeral m-0 text-numeral-lg">{clockText(seconds)}</p>
@@ -66,12 +68,14 @@ export default function SessionHeader({ store, session, given, finishDisabled = 
     </div>
     {children}
     {refusal && <p role="alert" className="m-0 text-caption">{refusal.message}</p>}
-    {seconds > DAY_SECONDS ? <EndTime session={session} onEnd={(at) => { void finish(at); }} />
+    {seconds > DAY_SECONDS ? <EndTime session={session} disabled={finishDisabled} onEnd={(at) => { void finish(at); }} />
       : <div className="flex flex-wrap gap-2">
         <Button variant={paused ? "primary" : "secondary"} onClick={() => { void pause(); }}>{paused ? "Resume" : "Pause"}</Button>
         <Button variant="secondary" disabled={finishDisabled} onClick={() => setAsking("finish")}>{`Finish ${noun}`}</Button>
       </div>}
     <div><Button variant="ghost" onClick={() => setAsking("discard")}>{`Discard ${noun}`}</Button></div>
+    </CardFrame>
+    {/* Beside the card, not in it: a card keeps its layers to itself, so the cards after it would cover the sheet. */}
     <AnimatePresence>
       {asking === "finish" && <ConfirmSheet key="finish" title={`Finish this ${noun}?`} confirmLabel="Finish"
         cancelLabel="Keep going" onConfirm={() => { void finish(); }} onCancel={() => setAsking(null)}>{finishText(session)}</ConfirmSheet>}
@@ -79,11 +83,11 @@ export default function SessionHeader({ store, session, given, finishDisabled = 
         cancelLabel="Keep it" onConfirm={() => { void discard(); }} onCancel={() => setAsking(null)}>
         Nothing of it is kept as a workout. This can&apos;t be undone.</ConfirmSheet>}
     </AnimatePresence>
-  </CardFrame>;
+  </>;
 }
 
 /** A session left open for more than a day has to say when it really ended. */
-function EndTime({ session, onEnd }: { session: TrainingSession; onEnd: (at: string) => void }) {
+function EndTime({ session, disabled, onEnd }: { session: TrainingSession; disabled: boolean; onEnd: (at: string) => void }) {
   const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
   const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
   const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
@@ -94,7 +98,7 @@ function EndTime({ session, onEnd }: { session: TrainingSession; onEnd: (at: str
       <Field id="end-day" label="Day it ended" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
       <Field id="end-time" label="Time it ended" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
     </div>
-    <div><Button variant="primary" disabled={end === null}
+    <div><Button variant="primary" disabled={disabled || end === null}
       onClick={() => { if (end) onEnd(end.toISOString()); }}>Finish at this time</Button></div>
   </div>;
 }

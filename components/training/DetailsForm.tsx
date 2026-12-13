@@ -6,6 +6,7 @@ import Field from "@/components/ui/Field";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { fromMetres, timeInput } from "@/lib/training/figures";
 import type { TrainingSession } from "@/lib/training/schema";
+import { DETAILS, refuseChanged } from "@/lib/training/shared";
 import { dateInZone, instantAt } from "@/lib/zoned-time";
 import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy } from "./FigureFields";
 import type { Refusal, TimedOp, TrainingStore } from "./store";
@@ -28,7 +29,7 @@ function fieldsOf(s: TrainingSession, unit: DistanceUnit) {
 export default function DetailsForm({ store, session, onDone }: {
   store: TrainingStore; session: TrainingSession; onDone: () => void;
 }) {
-  const [baseRev] = useState(session.detailsRev);
+  const [seen] = useState(session);
   const [openedUnit] = useState<DistanceUnit>(() => preferredDistance(store.h));
   const [unit, setUnit] = useState(openedUnit);
   const [first] = useState(() => fieldsOf(session, openedUnit));
@@ -58,7 +59,10 @@ export default function DetailsForm({ store, session, onDone }: {
       ...(changed("endDay", "endTime") && { endedAt: end.toISOString() }),
     };
     if (Object.keys(patch).length === 0) { onDone(); return; }
-    const failed = await store.change(session.id, () => [{ type: "details", baseRev, patch }]);
+    const failed = await store.change(session.id, (s) => {
+      refuseChanged(seen.details, s.details, DETAILS);
+      return [{ type: "details", baseRev: seen.detailsRev, patch }];
+    });
     if (failed === null) onDone();
     else setRefusal(failed.code === "invalid"
       ? { ...failed, message: "The end has to be after the start, and neither can be in the future." } : failed);

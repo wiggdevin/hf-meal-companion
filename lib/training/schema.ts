@@ -86,9 +86,11 @@ export const trainingOpSchema = z.discriminatedUnion("type", [
   z.object({ ...op, type: z.literal("resume") }),
   /**
    * `baseRev` is the `detailsRev` the details were written on. From an older copy they are left out
-   * and the history entry says so (`refused`); the session ends either way.
+   * and the history entry says so (`refused`); the session ends either way. `endGiven`: the person said when
+   * it really ended, so `at` is that time and wins over every pause after it, on the phone and the server alike.
    */
-  z.object({ ...op, type: z.literal("finish"), baseRev: rev.optional(), details: details.partial().optional() })
+  z.object({ ...op, type: z.literal("finish"), baseRev: rev.optional(), details: details.partial().optional(),
+    endGiven: z.literal(true).optional() })
     .refine((o) => o.details === undefined || o.baseRev !== undefined, "details need a baseRev"),
   z.object({ ...op, type: z.literal("discard") }),
   z.object({ ...op, type: z.literal("set_add"), setId: id, exercise, fields: setFields.partial().optional() }),

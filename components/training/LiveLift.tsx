@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
@@ -10,7 +10,7 @@ import { loadStore } from "@/lib/store";
 import { keepSetDraft, readSetDraft, readTrainingPrefs, rememberTrainingPrefs, type SetDraft } from "@/lib/training/device-prefs";
 import { clockText, lengthText, sideText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets } from "@/lib/training/shared";
+import { exerciseKey, liveSets, refuseChanged, SET_FIGURES } from "@/lib/training/shared";
 import LastTime from "./LastTime";
 import RestTimer from "./RestTimer";
 import SessionHeader from "./SessionHeader";
@@ -44,7 +44,14 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
   const others = groups.filter((g) => g !== current);
 
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
-  const go = (exercise: string) => { setRefusal(null); change(nextDraft(session, exercise, draft.unit)); };
+  /** The fields of the next set, or the name of the next exercise: the button that opened them is gone, so they take the focus. */
+  const fields = useRef<HTMLDivElement>(null);
+  const went = useRef(false);
+  useEffect(() => {
+    if (went.current) (fields.current?.querySelector("#exercise-name") as HTMLElement | null ?? fields.current)?.focus();
+    went.current = false;
+  }, [draft.exercise]);
+  const go = (exercise: string) => { went.current = true; setRefusal(null); change(nextDraft(session, exercise, draft.unit)); };
 
   const restText = () => (rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "");
 
@@ -79,7 +86,9 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
     completing.current.add(set.id);
     let made = false;
     const failed = await store.change(session.id, (s) => {
-      made = !s.sets.find((x) => x.id === set.id)?.done;
+      const now = s.sets.find((x) => x.id === set.id);
+      made = !now?.done;
+      if (made) refuseChanged(set, now, SET_FIGURES);
       return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...(rest > 0 ? { restSeconds: rest } : {}) }] : [];
     });
     completing.current.delete(set.id);
@@ -97,7 +106,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
     <p role="status" className="sr-only">{said}</p>
     <SessionHeader store={store} session={session} onSaid={setSaid} onFinished={onFinished} onDiscarded={onDiscarded} />
     <RestTimer store={store} session={session} />
-    {draft.exercise === "" ? <><ExerciseForm first={groups.length === 0} onChoose={go} />{problem}</>
+    {draft.exercise === "" ? <><ExerciseForm ref={fields} first={groups.length === 0} onChoose={go} />{problem}</>
       : <CardFrame as="section" title={draft.exercise}
         aside={<Button variant="ghost" onClick={() => go("")}>Next exercise</Button>}>
         {/* Keyed by the exercise, so one exercise never shows the record of another. */}
@@ -106,7 +115,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
             exercise: draft.exercise }, draft.unit), rpe: "" })} />
         {current && rows(current.sets)}
         {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
-          : <NextSet draft={draft} session={session} rest={rest} onChange={change} onAdd={(done) => { void addSet(done); }}
+          : <NextSet ref={fields} draft={draft} session={session} rest={rest} onChange={change} onAdd={(done) => { void addSet(done); }}
             onRest={(seconds) => { setRest(seconds); rememberTrainingPrefs(h, { restSeconds: seconds }); }} />}
         {problem}
       </CardFrame>}
@@ -118,13 +127,14 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
 }
 
 /** The fields of the next set. One tap records them as they stand. */
-function NextSet({ draft, session, rest, onChange, onAdd, onRest }: {
+function NextSet({ ref, draft, session, rest, onChange, onAdd, onRest }: {
+  ref: Ref<HTMLDivElement>;
   draft: SetDraft; session: TrainingSession; rest: number; onChange: (next: SetDraft) => void;
   onAdd: (done: boolean) => void; onRest: (seconds: number) => void;
 }) {
   const { errors, valid } = checkDraft(draft);
   const name = [`set ${nextSetNumber(session, draft)}`, sideText(draft.side)].filter(Boolean).join(", ");
-  return <div role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3">
+  return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
     <p className="m-0 text-caption font-semibold text-charcoal first-letter:uppercase">{name}</p>
     <SetFigures draft={draft} errors={errors} onChange={onChange} />
     <Button variant="primary" size="lg" block disabled={!valid} onClick={() => onAdd(true)}>{`Complete ${name}`}</Button>
@@ -141,17 +151,17 @@ function NextSet({ draft, session, rest, onChange, onAdd, onRest }: {
   </div>;
 }
 
-function ExerciseForm({ first, onChoose }: { first: boolean; onChoose: (exercise: string) => void }) {
+function ExerciseForm({ ref, first, onChoose }: { ref: Ref<HTMLDivElement>; first: boolean; onChoose: (exercise: string) => void }) {
   const [name, setName] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() !== "") onChoose(name.trim());
   };
-  return <CardFrame as="section" title={first ? "First exercise" : "Next exercise"}>
+  return <div ref={ref}><CardFrame as="section" title={first ? "First exercise" : "Next exercise"}>
     <form className="flex flex-col gap-3" onSubmit={submit}>
       <Field id="exercise-name" label="Exercise" hint="Use the same name each time, so you see what you did last time."
         value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} />
       <Button variant="primary" type="submit" disabled={name.trim() === ""}>Use this exercise</Button>
     </form>
-  </CardFrame>;
+  </CardFrame></div>;
 }

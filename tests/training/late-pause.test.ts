@@ -15,8 +15,8 @@ function pausedInHour25() {
   const pause = trainingOpSchema.parse({ opId: randomUUID(), at: at(25 * HOUR).toISOString(), type: "pause" });
   return applyOps(start, [pause], at(25 * HOUR)).session;
 }
-const finishAt = (minutes: number) =>
-  trainingOpSchema.parse({ opId: randomUUID(), at: at(minutes).toISOString(), type: "finish" });
+const finishAt = (minutes: number, endGiven = true) =>
+  trainingOpSchema.parse({ opId: randomUUID(), at: at(minutes).toISOString(), type: "finish", ...(endGiven && { endGiven }) });
 
 it("an end before the last pause is taken, and the pauses after it are cut off with it", () => {
   const { session, rejection } = applyOp(pausedInHour25(), finishAt(HOUR), at(26 * HOUR));
@@ -38,4 +38,19 @@ it("a pause that reaches over the end given is cut at that end", () => {
   expect(rejection).toBeNull();
   expect(session!.pauses).toEqual([expect.objectContaining({ endedAt: at(HOUR).toISOString() })]);
   expect(activeMs(session!, at(26 * HOUR))).toBe(30 * 60_000);
+});
+
+it("the server gives the same end when it holds a pause the phone never saw", () => {
+  // Hours 2 to 4 were a pause on another device, so at hour 25 the server counts 23 active hours, under the limit.
+  const start = startSession({ id: randomUUID(), kind: "lift", origin: "web", tz: ZONE, startedAt: at(0).toISOString() }, at(0));
+  const op = (minutes: number, type: string) =>
+    trainingOpSchema.parse({ opId: randomUUID(), at: at(minutes).toISOString(), type });
+  const there = applyOps(start, [op(2 * HOUR, "pause"), op(4 * HOUR, "resume")], at(4 * HOUR)).session;
+  const { session, rejection } = applyOps(there, [op(25 * HOUR, "pause"), finishAt(HOUR)], at(26 * HOUR));
+  expect(rejection).toBeNull();
+  expect(session).toMatchObject({ status: "finished", endedAt: at(HOUR).toISOString(), pauses: [] });
+});
+
+it("a finish no one gave a time for never moves before the last pause", () => {
+  expect(applyOp(pausedInHour25(), finishAt(HOUR, false), at(26 * HOUR)).rejection?.code).toBe("too_long");
 });

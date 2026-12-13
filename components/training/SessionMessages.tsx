@@ -45,7 +45,7 @@ export default function SessionMessages({ store, sessions, unreadable, shownId }
 }
 
 const discardUnreadable = (store: TrainingStore, id: string): Promise<Refusal> => store.discardUnreadable(id)
-  .then((r) => r && { ...r, message: "Discarding it needs a connection. Try again when you are online." });
+  .then((r) => (r?.code === "failed" ? { ...r, message: "Discarding it needs a connection. Try again when you are online." } : r));
 
 /** What this phone recorded, inside a notice: its body is one paragraph, so the list is made of spans. */
 function Recorded({ held, store }: { held: LocalTrainingSession; store: TrainingStore }) {

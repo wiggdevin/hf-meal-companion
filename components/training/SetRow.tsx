@@ -8,7 +8,7 @@ import Tag from "@/components/ui/Tag";
 import type { SetDraft } from "@/lib/training/device-prefs";
 import { loadText, repsText, setText, sideText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { setNumber } from "@/lib/training/shared";
+import { refuseChanged, SET_FIGURES, setNumber } from "@/lib/training/shared";
 import { checkDraft, draftOf } from "./set-draft";
 import { SetFigures, SetKind } from "./SetFields";
 import type { Refusal, TrainingStore } from "./store";
@@ -61,10 +61,12 @@ function SetEditor({ store, session, set, name, onDone }: {
   const relabelled = seen.load !== null && seen.unit !== draft.unit && figures.load !== null;
 
   async function write(op: "save" | "open" | "remove") {
-    const failed = await store.change(session.id, () => [op === "remove"
-      ? { type: "set_remove", setId: seen.id, baseRev: seen.rev }
-      : { type: "set_update", setId: seen.id, baseRev: seen.rev,
-        patch: op === "open" ? { done: false } : { ...figures, exercise } }]);
+    const failed = await store.change(session.id, (s) => {
+      refuseChanged(seen, s.sets.find((x) => x.id === seen.id), SET_FIGURES);
+      return [op === "remove" ? { type: "set_remove", setId: seen.id, baseRev: seen.rev }
+        : { type: "set_update", setId: seen.id, baseRev: seen.rev,
+          patch: op === "open" ? { done: false } : { ...figures, exercise } }];
+    });
     setRefusal(failed);
     if (failed === null) onDone();
   }

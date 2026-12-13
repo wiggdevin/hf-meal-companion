@@ -245,7 +245,10 @@ export async function discardUnreadableSession(h: AccountHandle, sessionId: stri
     Promise<void> {
   const op = trainingOpSchema.parse({ opId: crypto.randomUUID(), at: clock(opts).toISOString(), type: "discard" });
   await call(h, `${ENDPOINT}/${sessionId}/ops`, { ops: [op] }, opts);
-  await changeEntries(h, (entries) => ({ entries: entries.filter((e) => e.id !== sessionId), result: undefined }));
+  await changeEntries(h, (entries) => ({ entries: entries.filter((e) => e.id !== sessionId), result: undefined })).catch((e) => {
+    rethrowAccountChanged(e);
+    throw new TrainingRefused("not_cleared", "Discarded in the account, and still on this device.");
+  });
 }
 
 /** Keeps a finished session here so it can be corrected, offline too. */

@@ -132,20 +132,20 @@ function finish(s: TrainingSession, op: Extract<TrainingOp, { type: "finish" }>,
     return Object.keys(given).length === 0 ? same(s)
       : reject("already_finished", "This session is already finished. Correct it instead.");
   }
-  const moved = clamp(ms(op.at), lastTransition(s), now.getTime());
-  const asked = clamp(ms(op.at), ms(s.startedAt), now.getTime());
-  // A lift left open past the limit and paused only then could never end at the time it really had: the
-  // end given wins over those late pauses, which go with it.
-  const late = activeMs({ ...s, endedAt: isoOf(moved) }, now) > MAX_SESSION_MINUTES * 60_000;
-  const end = isoOf(late ? asked : moved);
+  // A lift left open past the limit and paused only then could never end at the time it really had, so an end the
+  // person gave wins over the pauses after it. The operation says so itself: the server can hold other pauses than
+  // the phone did, and must not work out another end.
+  const byHand = op.endGiven === true;
+  const ended = clamp(ms(op.at), byHand ? ms(s.startedAt) : lastTransition(s), now.getTime());
+  const end = isoOf(ended);
   const refused = !agrees && op.baseRev !== s.detailsRev ? "stale" as const : undefined;
   // `detailsRev` moves on a refusal too: a change the same device queued after this finish names the
   // revision the finish would have made, and must not pass for a change of the other device's copy.
   const { next, before } = refused ? { next: { ...s, detailsRev: s.detailsRev + 1 }, before: null }
     : changeDetails(s, given);
   const done: TrainingSession = { ...next, status: "finished", endedAt: end, rest: null,
-    pauses: next.pauses.filter((p) => !late || ms(p.startedAt) < asked)
-      .map((p) => (p.endedAt === null || (late && ms(p.endedAt) > asked) ? { ...p, endedAt: end } : p)) };
+    pauses: next.pauses.filter((p) => !byHand || ms(p.startedAt) < ended)
+      .map((p) => (p.endedAt === null || ms(p.endedAt) > ended ? { ...p, endedAt: end } : p)) };
   checkWindow(done, now);
   return { next: done, before, refused };
 }

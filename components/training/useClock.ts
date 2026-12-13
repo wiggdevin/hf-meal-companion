@@ -27,7 +27,7 @@ export function useClock(read: (now: Date) => number): number {
 /**
  * Lets a number that grows with time stand still, instead of fall, once the clock was set back. The
  * time source stays the wall clock: `performance.now` can stop while a phone is locked. This is the limit
- * of it: until the clock has caught up the number stands still, and after a reload, or for what is
+ * of it: until the number has caught up it stands still, and after a reload, or for what is
  * stored in that time, the new clock is taken as it is. Nothing here finds out the true time.
  */
 function neverBack(): (now: Date, value: number) => number {
@@ -38,7 +38,8 @@ function neverBack(): (now: Date, value: number) => number {
     wentBack ||= now.getTime() < last;
     last = now.getTime();
     // Without a clock change a smaller number is a real one, like a start that was corrected elsewhere.
-    shown = wentBack ? Math.max(shown, value) : value;
+    if (value >= shown) wentBack = false;
+    if (!wentBack) shown = value;
     return shown;
   };
 }

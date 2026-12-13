@@ -22,6 +22,16 @@ export class TrainingRefused extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = "TrainingRefused"; }
 }
 
+/**
+ * Refuses a change made on figures the person did not see. A `rev` alone can't tell: a change made here and one made
+ * on another device each count one up from the same copy, so two different copies can carry the same number.
+ */
+export function refuseChanged<T extends object>(seen: T, now: T | undefined, keys: readonly (keyof T)[]): void {
+  if (now && keys.some((key) => seen[key] !== now[key])) throw new TrainingRefused("stale", "This changed since it was shown.");
+}
+export const SET_FIGURES = ["rev", "exercise", "load", "unit", "reps", "rpe", "side", "bodyweight", "done"] as const;
+export const DETAILS = ["title", "notes", "rpe", "activeKcal", "distanceM"] as const;
+
 const ms = (t: string) => Date.parse(t);
 export const clamp = (t: number, lo: number, hi: number) => Math.max(lo, Math.min(t, hi));
 
