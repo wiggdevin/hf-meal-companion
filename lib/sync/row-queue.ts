@@ -199,8 +199,10 @@ export async function settleAppliedRow(
  */
 export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promise<void> {
   const db = await openAccountDb(h);
-  const revs = await db.get(META_STORE, PULL_HOLD_REVS_KEY) as Holds | undefined;
-  const back = op.base_fields !== undefined && op.base_rev !== null && !((revs?.[rowKey(op)] ?? 0) > op.base_rev);
+  const [holds, revs] = await Promise.all([PULL_HOLDS_KEY, PULL_HOLD_REVS_KEY].map((key) =>
+    db.get(META_STORE, key) as Promise<Holds | undefined>));
+  const echo = holds?.[rowKey(op)] === undefined ? 0 : revs?.[rowKey(op)] ?? 0;
+  const back = op.base_fields !== undefined && op.base_rev !== null && echo <= op.base_rev;
   const outcome = back ? await settleAppliedRow(h, op, (local) =>
     local ? { ...local, ...op.base_fields, rev: op.base_rev } : null) : "missing";
   if (outcome === "missing") await deleteOp(h, op.op_id);

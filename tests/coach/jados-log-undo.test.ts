@@ -11,6 +11,7 @@ import { STAMP } from "./fixtures/rules-stamp";
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
 import { undoLog } from "@/lib/coach/apply-log";
 import type { CoachAction } from "@/lib/coach/actions";
+import { UNDO_ERRORS } from "@/lib/coach/undo-types";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { resetLiveCommits } from "@/lib/log/live-commits";
@@ -24,7 +25,7 @@ import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 type Row = Record<string, unknown>;
 /** The one logged meal as the server holds it, and the server's Undo record of its card. */
 const server = vi.hoisted(() => ({ entry: null as Row | null, undo: null as Row | null,
-  asked: null as null | ((step: "read" | "perform") => void), refuses: false }));
+  asked: null as null | ((step: "read" | "perform") => void), refuses: null as string | null }));
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({
   auth: { getClaims: async () => ({ data: { claims: { sub: "user" } } }), getSession: async () => ({ data: { session: null } }) },
@@ -41,7 +42,7 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (server.undo && url.startsWith("/api/coach/undo")) {
     const performs = url === `/api/coach/undo/${String(server.undo.id)}`;
     server.asked?.(performs ? "perform" : "read");
-    if (performs && server.refuses) return Response.json({ error: "undo_conflict" }, { status: 409 });
+    if (performs && server.refuses) return Response.json({ error: server.refuses }, { status: 409 });
     if (!performs) {
       return Response.json(init?.method === "POST" ? { undo: server.undo } : { next: null, undos: [server.undo] });
     }
@@ -60,7 +61,7 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 let h: AccountHandle;
 beforeEach(async () => {
-  Object.assign(server, { entry: null, undo: null, asked: null, refuses: false });
+  Object.assign(server, { entry: null, undo: null, asked: null, refuses: null });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h = await resetTestAccount(TEST_USER);
   (globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
@@ -165,10 +166,19 @@ describe("JG-020: the server's Undo and an edit that still waits on this phone",
     const token = await logged();
     serverCanUndo(token.entryId);
     let saved: Promise<void> | undefined;
-    during("perform", () => { server.refuses = true; saved = saveExtraNote(DATE, token.entryId, NOTE); });
+    during("perform", () => { server.refuses = UNDO_ERRORS.conflict; saved = saveExtraNote(DATE, token.entryId, NOTE); });
     expect(await undoCard(token)).not.toBe("undone");
     await saved;
     expect(now()).toEqual(kept);
+  });
+  // The phone's Undo takes the entry's turn itself, so the server's must have let go of it.
+  it("an Undo the server leaves to the phone still runs there", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    server.refuses = UNDO_ERRORS.localOnly;
+    expect(await undoCard(token)).toBe("undone");
+    expect(cards()).toEqual([]);
+    expect((await queued()).map((op) => op.kind)).toEqual(["delete"]);
   });
 });
 
