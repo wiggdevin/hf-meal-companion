@@ -13,7 +13,7 @@ the right to change meals, which nobody agreed to.
 |---|---|---|---|---|---|---|---|---|
 | JA-001 | `get_today` | `read` | `date?` | Token's own `user_id` on every account query; a failed plan read is an error | n/a | read | n/a | **Built** |
 | JA-001 | `get_nutrition_totals` | `read` | `from`, `to` (31 days) | Same | n/a | read | n/a | **Built** |
-| a | `preview_day` | `read` | `date?` | Same; a failed settings, plan or recipe read is an error | It is the preview | read; returns the revisions it read | n/a | To build |
+| a | `preview_day` | `read` | `date?` | Same; a failed settings, plan or recipe read is an error | It is the preview | read; returns the revisions it read | n/a | **Built** |
 | b | mark a planned meal eaten, and undo | none covers it | `date`, `slot`, `requestId` | Slot holds a saved plate or an accepted recipe | not needed | operation id from `requestId`; same id with other content = 409 `idempotency_conflict` | a second operation with a null `eaten_at` | **Blocked** |
 | c | meals per day: preview, apply | none covers it | `mealsPerDay`, `revision`, `requestId` | `user_settings.rev` equals the previewed one | see blockers | as b | apply the earlier count | **Blocked** |
 | d | set or swap a slot's meal: preview, apply | none covers it | `date`, `slot`, foods, `revision`, `requestId` | `plan_days.rev`, then current admission at execution (hard rules, allergies, Avoid, usable nutrition) | see blockers | as b | restore the earlier override | **Blocked** |

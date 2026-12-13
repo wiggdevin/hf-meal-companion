@@ -11,8 +11,8 @@
 | Metric | Count |
 |---|---:|
 | Total write actions inventoried (`actions[]`) | **73** |
-| Read-only MCP tools catalogued (`readOnlyMcpTools[]`) | **15** |
-| Total MCP tools accounted for (`TOOL_SCOPES` in `lib/mcp/registry.ts`) | **21** (6 write + 15 read-only) |
+| Read-only MCP tools catalogued (`readOnlyMcpTools[]`) | **16** |
+| Total MCP tools accounted for (`TOOL_SCOPES` in `lib/mcp/registry.ts`) | **22** (6 write + 16 read-only) |
 | Total Dash `ACTION_SPECS` kinds accounted for (`lib/coach/actions/index.ts`) | **23** |
 | Write actions reachable via **UI** | **71** |
 | Write actions reachable via **Dash** (actions + interactive write blocks + turn/undo endpoints) | **30** |
@@ -216,7 +216,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 
 ---
 
-## 6. Read-Only MCP Tools Appendix (15 Tools)
+## 6. Read-Only MCP Tools Appendix (16 Tools)
 
 Catalogued here and in `action-inventory.json#readOnlyMcpTools` so every entry in `TOOL_SCOPES` (`lib/mcp/registry.ts:10-13`) is guarded by CI without inflating write-action counts.
 
@@ -230,10 +230,11 @@ Catalogued here and in `action-inventory.json#readOnlyMcpTools` so every entry i
 | `get_targets` | `expenditure:read` | `lib/mcp/expenditure-tools.ts:59` | automatic display | `tests/mcp/expanded.test.ts` |
 | `get_constraints` | `coach:read` | `lib/mcp/coach-tools.ts:27` | automatic display | `tests/mcp/set-constraints-hold.test.ts` |
 | `list_coach_messages` | `coach:read` | `lib/mcp/coach-tools.ts:34` | automatic display | `tests/mcp/route-hardening.test.ts` |
-| `get_today` | `meals:read` | `lib/mcp/meals-tools.ts:27` | automatic display | `tests/mcp/today-iso.test.ts` |
-| `get_nutrition_totals` | `meals:read` | `lib/mcp/meals-tools.ts:44` | automatic display | `tests/mcp/expanded.test.ts` |
-| `get_target_history` | `meals:read` | `lib/mcp/meals-tools.ts:91` | automatic display | `tests/mcp/expanded.test.ts` |
-| `get_pending_proposals` | `meals:read` | `lib/mcp/meals-tools.ts:107` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_today` | `meals:read` | `lib/mcp/meals-tools.ts:41` | automatic display | `tests/mcp/today-iso.test.ts` |
+| `preview_day` | `read` | `lib/mcp/meals-tools.ts:48` | automatic display | `tests/mcp/preview-day.test.ts` |
+| `get_nutrition_totals` | `meals:read` | `lib/mcp/meals-tools.ts:52` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_target_history` | `meals:read` | `lib/mcp/meals-tools.ts:96` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_pending_proposals` | `meals:read` | `lib/mcp/meals-tools.ts:104` | automatic display | `tests/mcp/expanded.test.ts` |
 | `list_foods` | `foods:read` | `lib/mcp/foods-tools.ts:19` | automatic display | `tests/mcp/expanded.test.ts` |
 | `list_shopping_lists` | `shopping:read` | `lib/mcp/shopping-tools.ts:23` | automatic display | `tests/mcp/expanded.test.ts` |
 | `get_shopping_list` | `shopping:read` | `lib/mcp/shopping-tools.ts:29` | automatic display | `tests/mcp/expanded.test.ts` |
