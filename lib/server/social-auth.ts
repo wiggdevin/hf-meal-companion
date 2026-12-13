@@ -241,16 +241,9 @@ export async function requireAdultSocialUser(
     throw new HttpError(503, "social_unavailable", "Could not load social profile.");
   }
 
-  let profileRow = (profileData ?? null) as SocialProfileRow | null;
+  const profileRow = (profileData ?? null) as SocialProfileRow | null;
   if (profileRow && !profileRow.is_adult) {
-    const { error: syncErr } = await admin
-      .schema("social")
-      .from("profiles")
-      .update({ is_adult: true, updated_at: new Date().toISOString() })
-      .eq("public_profile_id", profileRow.public_profile_id);
-    if (!syncErr) {
-      profileRow = { ...profileRow, is_adult: true };
-    }
+    throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
   }
 
   if (profileRow && !profileRow.is_active) {
