@@ -107,6 +107,38 @@ describe("a change made while the food projection waits", () => {
     await pass();
     expect(tofu()).toMatchObject({ status: "avoid", role: "carb" });
   });
+
+  it("a food another device removed stays removed when only its role changed here; a mark set here brings it back", async () => {
+    wait.snapshot.mockResolvedValue({ foods: [], prefs: [], refs: [] });
+    wait.meanwhile = async () => tap({ role: "carb" });
+    const before = loadStore();
+    await pass();
+    expect(tofu()).toBeUndefined();
+    saveStore(before);
+    wait.meanwhile = async () => tap({ status: "avoid" });
+    await pass();
+    expect(tofu().status).toBe("avoid");
+  });
+
+  it("a copy added here meanwhile with no mark never hides another device's Avoid", async () => {
+    const copy = { ...tofu(), status: "neutral" as const };
+    saveStore(defaultStore());
+    const rows = await wait.snapshot();
+    wait.snapshot.mockResolvedValue({ ...rows, prefs: [{ ...rows.prefs[0], status: "avoid", note: "hurt" }] });
+    wait.meanwhile = async () => saveStore({ ...loadStore(), foods: { [TOFU]: copy } });
+    await pass();
+    expect(tofu()).toMatchObject({ status: "avoid", note: "hurt" });
+  });
+});
+
+it("another device's Avoid and its note show while a role changed here is still queued", async () => {
+  const rows = await wait.snapshot();
+  wait.snapshot.mockResolvedValue({ ...rows, prefs: [{ ...rows.prefs[0], status: "avoid", note: "hurt" }] });
+  tap({ role: "carb" });
+  await enqueue(h, { op_id: "33333333-3333-4333-8333-333333333334", entity: "user_food_prefs", entity_id: REF,
+    kind: "update", base_rev: 1, payload: { role: "carb" }, client_ts: "2026-10-20T12:00:00.000Z" });
+  await pass();
+  expect(tofu()).toMatchObject({ status: "avoid", note: "hurt", role: "carb" });
 });
 
 it("a queued Avoid holds over the food's queued role", async () => {

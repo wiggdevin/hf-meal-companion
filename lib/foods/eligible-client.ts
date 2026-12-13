@@ -51,16 +51,18 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
      */
     open?: OpenWorldInputs,
     /** JC-009: when a hard rule next starts or ends on its own (ms); null for none, absent when not known. */
-    readonly boundary?: number | null) {
+    readonly boundary?: number | null,
+    /** The instant (ms) it ends at: also one that only one of two rules reads named, which `boundary` leaves out. */
+    endsAt: number | null | undefined = boundary) {
     super(ids);
     this.evidence = evidence;
     this.inputsAt = accountId ? snapshotInputWrites(accountId) : 0;
     this.openInputs = open;
     // A boundary already behind this phone's clock: the answer was built before it, so it is over as it
     // lands. A clock that runs ahead gets no new suggestion until the server's next boundary is ahead of it.
-    this.endsAt = typeof boundary === "number" ? boundary : Infinity;
+    this.endsAt = typeof endsAt === "number" ? endsAt : Infinity;
   }
-  private readonly endsAt: number;
+  readonly endsAt: number;
   /** The stored answer of up to 7 days ago, not one of now: a Dash plan write does not go by it. */
   offlineCopy = false;
   private readonly evidence: MealEvidence | null | undefined;
@@ -265,7 +267,8 @@ async function offlineEligible(account: AccountHandle, foods: Record<string, Foo
  * the server's current one reaches here.
  */
 function openStamped(foods: Record<string, Food>, refs: FoodPrefRefCache, snapshot: MealSnapshotV3,
-  startedAt: number, accountId: string, boundary: number | null | undefined): StampedEligibleSet {
+  startedAt: number, accountId: string, boundary: number | null | undefined,
+  endsAt: number | null | undefined = boundary): StampedEligibleSet {
   const open = openWorldInputs(snapshot, foods, refs);
   const ids = Object.keys(open.foods);
   const body = snapshot.eligible;
@@ -274,7 +277,7 @@ function openStamped(foods: Record<string, Food>, refs: FoodPrefRefCache, snapsh
   const local = new Set(ids.filter((id) => foods[id] !== undefined));
   return new StampedEligibleSet(ids, eligibleLocalMarks(foods, refs, body.excluded, local), judgedKey, startedAt,
     open.evidence, Date.parse(snapshot.computedAt), accountId, eligibleLocalSentences(foods, refs, body.excluded, local),
-    open, boundary);
+    open, boundary, endsAt);
 }
 
 /** Admitted under the token the server just answered, and no newer one was seen meanwhile (JA-014). */
@@ -370,7 +373,7 @@ export async function loadEligibleLocalFoodIds(
   if (second.state !== "stale") return second.set;
   const set = second.set;
   return new StampedEligibleSet(set, set.marks, set.rulesKey, set.epoch, null, set.verifiedAt, set.accountId,
-    set.sentences, undefined, set.boundary);
+    set.sentences, undefined, set.boundary, set.endsAt);
 }
 
 async function readEligibleOnce(account: AccountHandle, foods: Record<string, Food>):
@@ -518,7 +521,8 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
  * after it, is the one it was admitted under; otherwise no new suggestion is made from it (the
  * caller reads once more). Offline right after the answer: no new suggestion either. `before` is
  * the state read before it: a rule boundary that differs was crossed while the answer was built
- * (JC-009), so it is not used; one not said on either side leaves the answer good for this run only.
+ * (JC-009), so it is not used; one said on one side only leaves the answer good for this run, up to
+ * that boundary.
  */
 async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food>, snapshot: MealSnapshotV3,
   startedAt: number, inputsAtStart: number, generation: number, before: RulesState | null):
@@ -540,7 +544,7 @@ async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food
   const [was, boundary] = [before?.ruleBoundaryAt, current.ruleBoundaryAt];
   const crossed = was !== undefined && boundary !== undefined && was !== boundary;
   const until = was === undefined ? undefined : boundary;
-  const set = openStamped(foods, refs, snapshot, startedAt, account.userId, until);
+  const set = openStamped(foods, refs, snapshot, startedAt, account.userId, until, boundary ?? was);
   // The world closed (release list, hold) after this answer was built: never used either.
   if (current.world !== "open" || crossed || !currentToken(account, current.token, snapshotToken(snapshot))) {
     // Admitted under an older token or before a boundary: never used. An empty set clears nothing and generates

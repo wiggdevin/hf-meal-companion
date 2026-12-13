@@ -357,7 +357,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
             postId: SHRIMP_POST.id, title: "Garlic Shrimp Bowl", servings: 1,
             creator: { handle: "creator_bowl", displayName: "Creator Bowl" }, steps: [],
             rulesToken: { rulesVersion: 5, evidenceVersion: 2 }, before: macros, minIngredientsToOmit: 2,
-            ingredients: [fits(0, "Shrimp"), fits(1, "Rice, white, long-grain, cooked"), fits(2, "Broccoli"),
+            ingredients: [fits(0, "Shrimp"), fits(1, "Rice, white, long-grain, cooked"), { ...fits(2, "Canned salmon, pink"), foodDbId: "canned-salmon-pink" },
               { ...fits(3, "Peanut sauce"), status: "blocked", reasonCode: "policy", reason: "Peanut sauce has peanut.",
                 replacements: [{ foodRefId: "ref-tahini", name: "Tahini", grams: 20, nutrition: macros },
                   { foodRefId: "ref-salsa", name: "Salsa", grams: 20, nutrition: macros }] }],
@@ -387,6 +387,14 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
       await dialog.findByText("Could not save right now.");
       expect(saves).toHaveLength(1);
       expect(saves[0].choices).toContainEqual({ seq: 0, action: "omit" });
+    });
+
+    it("holds an ingredient that is a kind of the food on Avoid", async () => {
+      avoidHere("salmon");
+      const { dialog, save } = await openSheet();
+      dialog.getByText("Canned salmon, pink is on your Avoid list.");
+      fireEvent.click(dialog.getByRole("button", { name: "Salsa" }));
+      expect(save.disabled).toBe(true);
     });
 
     it.each([["a kept ingredient", "shrimp", "Shrimp is on your Avoid list."],

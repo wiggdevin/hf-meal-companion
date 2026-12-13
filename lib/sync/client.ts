@@ -235,12 +235,17 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
   return 1;
 }
 
-/** What changed on this phone since `before` goes over `foods`, field by field: the person's own last word. */
+/**
+ * What changed on this phone since `before` goes over `foods`, field by field: the person's own last
+ * word. A food the server no longer has comes back only when its mark changed here, and a copy added
+ * here with no mark says nothing about the server's food, which may be on Avoid.
+ */
 function keepLateChanges(foods: Record<string, Food>, before: Record<string, Food>, now: Record<string, Food>): void {
   for (const id of new Set([...Object.keys(before), ...Object.keys(now)])) {
     if (JSON.stringify(before[id]) === JSON.stringify(now[id])) continue;
     if (!now[id]) delete foods[id];
-    else if (!foods[id] || !before[id]) foods[id] = now[id];
+    else if (!foods[id]) { if (before[id]?.status !== now[id].status) foods[id] = now[id]; }
+    else if (!before[id]) { if (now[id].status !== "neutral") foods[id] = now[id]; }
     else {
       const [was, is] = [before[id], now[id]] as unknown as Record<string, unknown>[];
       const changed = [...new Set([...Object.keys(was), ...Object.keys(is)])]
@@ -298,7 +303,11 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   for (const op of pending) {
     const id = op.entity === "user_foods" ? op.entity_id
       : op.entity === "user_food_prefs" ? foodIdByRef.get(op.entity_id) : undefined;
-    if (id && op.kind !== "delete" && store.foods[id]) foods[id] = store.foods[id];
+    if (!id || op.kind === "delete" || !store.foods[id]) continue;
+    // The change waits, but another device's mark is still the mark, with its note.
+    const { status, note } = foods[id] ?? store.foods[id];
+    foods[id] = { ...store.foods[id], ...("status" in op.payload ? {} : { status }),
+      ...("note" in op.payload ? {} : { note }) };
   }
   // After the rows: a queued role or edit shows the stored food, whose status can be older than the mark.
   for (const [id, food] of Object.entries(foods)) {

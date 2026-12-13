@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { saveFoodEdits, setFoodMembership } from "@/lib/foods/prefs-client";
+import * as idb from "@/lib/sync/idb";
 import { allOps, type OwnedOp } from "@/lib/sync/idb";
 import { drainOutbox, enqueue, retryParked, type PushFn } from "@/lib/sync/outbox";
 import { headOfLine } from "@/lib/sync/row-queue";
@@ -201,6 +202,19 @@ describe("a role chosen while an older one is still queued", () => {
     await sync();
     expect(server.pref).toMatchObject({ status: "eats", role: "protein" });
     expect(await allOps(h)).toEqual([]);
+  });
+
+  it("is not saved past a queue that cannot be read: the older one could land over it", async () => {
+    await carbQueued();
+    const read = vi.spyOn(idb, "allOps").mockRejectedValueOnce(new Error("blocked"));
+    const before = server.pref?.role;
+    const result = await save("protein").catch((error: unknown) => error);
+    read.mockRestore();
+    expect(result instanceof Error || !(result as { saved: { role: boolean } }).saved.role).toBe(true);
+    expect(server.pref?.role).toBe(before);
+    await save("protein");
+    await sync();
+    expect(server.pref).toMatchObject({ role: "protein" });
   });
 
   it("changed back and forth: the last one wins", async () => {

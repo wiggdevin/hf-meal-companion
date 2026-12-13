@@ -7,6 +7,8 @@ export type AdaptMacros = {
 
 export type AdaptReplacement = {
   foodRefId: string;
+  /** The bundled food it is, if any: the phone's Avoid check matches on it. */
+  foodDbId?: string | null;
   name: string;
   grams: number;
   nutrition: AdaptMacros;
@@ -25,6 +27,9 @@ export type AdaptIngredientReasonCode =
 export type AdaptIngredientPreview = {
   seq: number;
   name: string;
+  /** The foods it was matched to: the phone's Avoid check matches on them ("Salmon" holds "Canned salmon, pink"). */
+  foodDbId?: string | null;
+  foodRefId?: string | null;
   grams: number | null;
   status: AdaptIngredientStatus;
   reasonCode: AdaptIngredientReasonCode | null;

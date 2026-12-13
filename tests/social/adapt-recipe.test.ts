@@ -738,6 +738,20 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     );
   });
 
+  it("names the food each ingredient was matched to, which the phone's own Avoid check needs", async () => {
+    state.admittedUniverseIds = ["canned-salmon-pink"];
+    const post = state.db!.tables["social.posts"].find((row) => row.id === POST_SAFE)!;
+    post.recipe_payload = { title: "Salmon Bowl", steps: [], ingredients: [
+      { name: "Canned salmon, pink", grams: 120 }, { name: "Chicken, breast, raw", grams: 170 }] };
+    const adaptRoute = await loadAdaptRoute();
+    const res = await adaptRoute.GET(req(`http://localhost/api/social/posts/${POST_SAFE}/adapt`),
+      { params: Promise.resolve({ id: POST_SAFE }) });
+    const preview = await res.json();
+    expect(preview.ingredients).toMatchObject([
+      { status: "pass", foodDbId: "canned-salmon-pink", foodRefId: null },
+      { status: "pass", foodDbId: null, foodRefId: REF_CHICKEN }]);
+  });
+
   it("blocks an Avoid ingredient with plain reason, offers at most 3 admitted replacements, and saves the replaced recipe", async () => {
     const adaptRoute = await loadAdaptRoute();
     const previewRes = await adaptRoute.GET(

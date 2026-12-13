@@ -21,6 +21,8 @@ import { HAS_DB, runSql } from "../helpers/supabase";
 
 const UP = readFileSync("supabase/migrations/20270116090000_jados_training_sessions.sql", "utf8");
 const DOWN = readFileSync("supabase/migrations/down/20270116090000_jados_training_sessions.down.sql", "utf8");
+/** The import links point at the sessions, so their own down file runs first: newest first. */
+const LINKS_DOWN = readFileSync("supabase/migrations/down/20270118090000_jados_training_import_links.down.sql", "utf8");
 const A = "a0000000-0000-4000-8000-0000000005a1";
 const B = "a0000000-0000-4000-8000-0000000005a2";
 const sid = (n: number) => `c0000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
@@ -258,7 +260,7 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
   });
 
   it("removes the table and the function with the down file and leaves the workouts", () => {
-    expect(seeded(DOWN, `insert into r (v) select (to_regclass('public.training_sessions') is null)::text
+    expect(seeded(LINKS_DOWN, DOWN, `insert into r (v) select (to_regclass('public.training_sessions') is null)::text
       || (to_regproc('public.store_training_session') is null)::text
       || (to_regclass('public.health_workouts') is not null)::text;`)).toEqual(["truetruetrue"]);
   });

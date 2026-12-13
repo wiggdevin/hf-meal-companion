@@ -371,6 +371,23 @@ describe("JC-009: a held open answer ends when a hard rule starts or ends on its
     expect(server.asked).toContain(FULL);
   });
 
+  it.each([["before", FULL], ["after", "/api/foods/rules-version"]])(
+    "a boundary named only %s the body still ends the answer, and it is not held", async (_side, then) => {
+      const routes = fetch;
+      server.boundary = then === FULL ? DAWN : null;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        const answer = await routes(url);
+        if (url === FULL) server.boundary = then === FULL ? null : DAWN;
+        return answer;
+      }));
+      const { set, ids } = await pool();
+      expect(ids).toContain(CHICKEN);
+      vi.setSystemTime(new Date(DAWN));
+      expect(openWorldOf(set)).toBeUndefined();
+      await next();
+      expect(server.asked).toContain(FULL);
+    });
+
   it("a boundary crossed between the token and the check after the body: the answer is not used", async () => {
     const routes = fetch;
     // Every try: the read before the body says DAWN, the one after it LATER.

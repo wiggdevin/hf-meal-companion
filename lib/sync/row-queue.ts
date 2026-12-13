@@ -231,6 +231,11 @@ export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promi
       tx.objectStore(op.entity).get(op.entity_id) as Promise<Record<string, unknown> | undefined>,
     ]);
     assertCurrent(h);
+    // Another drain settled it first: what is here now already has the right count, and is newer.
+    if (!ops.some((queued) => queued.op_id === op.op_id)) {
+      await done;
+      return;
+    }
     let cups = Number(op.base_fields.cups);
     let rev = op.base_rev;
     for (const next of queuedAfter(ops, op)) {

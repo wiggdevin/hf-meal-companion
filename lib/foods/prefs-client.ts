@@ -960,12 +960,12 @@ async function applyFoodRow(h: AccountHandle, supabase: SupabaseClient,
  * no row to hold it, or lose that row to a queued removal, so the role is queued behind the mark and
  * the answer is "queued"; nothing is read or written on the server. The same while an older role queued
  * here still waits, also once the mark has settled: sent directly, the older one would land over it
- * (JA-015). A role the coach queued (no `after`) gives way to a stored one by itself.
+ * (JA-015); a queue that cannot be read may hold one, so nothing is saved then. A role the coach queued (no `after`) gives way to a stored one by itself.
  */
 export async function saveFoodRole(h: AccountHandle, supabase: SupabaseClient, name: string,
   refId: string, role: Food["role"], onApplied: () => void = () => {}): Promise<"saved" | "queued"> {
-  const own = await allOps(h).then((ops) => ops.filter((op) => op.after !== undefined), () => []);
-  const waiting = latestQueued(own, "user_food_prefs", refId);
+  const own = await allOps(h).catch(() => { throw new FoodMembershipSaveError(); });
+  const waiting = latestQueued(own.filter((op) => op.after !== undefined), "user_food_prefs", refId);
   if (waiting || await foodMarkQueued(h, name)) {
     // Adding a food asks twice (the catalog copy, then the sheet's own save): one op is enough.
     if (waiting?.payload.role === role) return "queued";

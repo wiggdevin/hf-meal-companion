@@ -467,6 +467,8 @@ export async function previewAdaptRecipe(
       return {
         seq: item.seq,
         name: item.name,
+        foodDbId: item.graphKey,
+        foodRefId: item.foodRefId,
         grams: item.grams,
         status: "pass",
         reasonCode: null,
@@ -505,6 +507,7 @@ export async function previewAdaptRecipe(
         if (!per100) return [];
         return [{
           foodRefId: cand.foodRefId,
+          foodDbId: admission.swapRefFoods.get(cand.foodRefId)?.graphKey ?? null,
           name: cand.name,
           grams: item.grams as number,
           nutrition: scaleMacros(per100, item.grams as number),
@@ -515,6 +518,8 @@ export async function previewAdaptRecipe(
     return {
       seq: item.seq,
       name: item.name,
+      foodDbId: item.graphKey,
+      foodRefId: item.foodRefId,
       grams: item.grams,
       status: "blocked",
       reasonCode: item.reasonCode,

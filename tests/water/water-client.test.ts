@@ -121,6 +121,15 @@ describe("water client", () => {
     expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 2 });
   });
 
+  it("JG-013: an answer that comes after another drain settled the add changes nothing", async () => {
+    const { set, add } = await setThenReplay();
+    for (const op of [set, add]) await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+    await setCups(day, 3);
+    const later = [await allOps(h), await getRow(h, "water_log", day)];
+    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
+    expect([await allOps(h), await getRow(h, "water_log", day)]).toEqual(later);
+  });
+
   it("JG-013: the add's own echo, held after the earlier edit's, keeps the count", async () => {
     const { set, add } = await setThenReplay();
     await putPulledRow(h, row(9, 5, 2));
