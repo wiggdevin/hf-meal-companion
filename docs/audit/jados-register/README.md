@@ -137,6 +137,8 @@ Journey replay at `3cd67a9` (2026-12-13, navigation rebuild merged locally, A1, 
 | JD-012 | Lead, A3 replay | 04a list | S4 | The list holds things a person buys | Water and cooked foods appear as purchases | replay A3 | 04a | open |
 | JB-019 | Lead review | 02 dark pages | S2 | Words on every JADOS page can be read | Four faults this branch caused, 1.08 to 1.14:1: "Have AI build my list" and its Start button, the profile letter on Shop, Foods, Train and Community, "Your suggested meal plan" on Today | `tests/design/jados-dark-text.test.ts` | 02 | fixed `f1ba8d2`; all 3 tests fail on the old CSS; six pages rescanned at 390 px, only known false positives left |
 | JB-020 | Lead review | 07a Community | S4 | The intro line shows in full | "18+ only · … Swimwear OK…" is cut off | seen at 390 px | 07a | open |
+| JA-014 | Lead, 320 px check | 01/02 Today | S2 | A planned recipe the server cleared can be logged | An account with nothing on Favored (a new account that skipped the starter foods) read "Checking against your updated food rules" on every planned recipe for good, and the main button stayed "Review". The server's eligible answer left out the diet flags it was judged under when it had no food to judge, so the phone trusted nothing in it. The open-world answer carries the same body; that path was read, not run, because the open world is not released locally. Older than this branch | `lib/server/eligible-foods.test.ts` (2 tests failed before the fix); local app, closed account, before and after | 02 | fixed by the lead; cross-family review asked |
+| JD-013 | Lead, 320 px check | 04a list | S2 | Share can be reached on the smallest phone | With two stores saved the three list buttons did not wrap and Share sat off the right edge at 320 px. Caused by this branch (the comparison button) | local app at 320 px: the button is at x 137 to 181 after the fix; no unit test, jsdom has no layout | 04a | fixed by the lead |
 | JC-001 | Lane C | A1/A2 restricted cohorts | S2 | Halal and kosher accounts get plates from plain plant foods | 0 eligible foods: every food needs a certificate and nothing produces one (`verifiedPreferenceFlags`) | `it.fails` in `tests/meals/jados-restricted-cohorts.test.ts` | 01, 03 | open; **owner ruling + religious-rule review** |
 | JC-002 | Lane C | Menu claim | S3 | Plan §Admission: a "gluten-free" menu claim without evidence stays unverified and out of eligible results | Still one of 3 picks with "Ask about gluten, wheat" | `jados-claims` | 03 | lead ruled by the plan text: defect; fixed `f83c260` by W2-C1 (Gemini), merged `fd798c5`; lead confirmed the test fails on the old source; only ever drops dishes; Opus review done (SHIP, WARN fixed `f94187d`): a claim word on one ingredient ("kosher salt", "vegan mayo") dropped the whole dish, and claim dishes used up the Avoid lookups. **Owner question: the rule also removes the dishes a vegan or gluten-free person looks for (an all-vegan menu gives 0 picks)** |
 | JC-003 | Lane C | Swap | S3 | A calorie change never moves the protein portion (AGENTS.md guarded rule) | Saved-meal swap 500→700 kcal moves protein 45→62 g | `jados-swaps` | 03 | fixed `e324f4c` by W2-C1 (Gemini), merged `fd798c5`; lead confirmed the test fails on the old source; carbs and fat scale, a meal that cannot fit is left out; Opus review done (SHIP, WARN fixed `f94187d`): a saved or recent meal short of the slot's protein now ranks after every meal that fits |
@@ -199,3 +201,14 @@ Frozen values do not exist yet. Per the plan, QA and the ranking owner freeze a 
 | 04a | A3 with price modes, A4 with denied access | A3 replayed, store comparison missing; A4 not started |
 | 05a | A5 lift and manual/import | not started |
 | 06 | A7 charts, full-day replay A1–A7 | not started |
+
+### Replay and small-phone check on `612f728` (2026-12-13)
+
+Two replay runs agree (digest `5c859d91933093ea`), with no FAIL and no BLOCKED row. A2-H5 (a pinned
+food is kept), A3-H5 (store comparison names no cheapest store when prices are missing) and A3-H6
+(nothing is shared before the second tap) pass. The agent write rows stay GAP. The one earlier Shop
+mode "Currency for this list" timeout did not come back; its cause is unknown.
+
+Today, Shop, Train, Community, the coach, the comparison sheet and the share sheet were opened at
+320 x 640 in the local app: no page scrolls sideways, all dock labels fit. That check found JA-014
+and JD-013. Long meal names and the Community intro line are still cut with an ellipsis at 320 px.
