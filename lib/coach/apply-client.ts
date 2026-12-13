@@ -20,6 +20,7 @@ import { applyBindingFor } from "@/lib/coach/actions/apply";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
+import { acrossTabs } from "@/lib/coach/action-lock";
 import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
 import { alreadyDone, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
   type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
@@ -63,8 +64,9 @@ export const CONFIRM_FIRST_REASON = "Confirm this change first.";
 export const UNDONE_REASON = "You undid this, so it was not saved again. Ask for it again to save it.";
 export const OTHER_CONTENT_REASON = "This card changed after it was used, so nothing was saved. Ask for it again.";
 export const MAYBE_DONE_REASON = "This may be saved already. Check it on Today before you ask for it again.";
-/** Kinds whose write adds to what is stored, so a second run is never the same write. */
-const ADDS_UP: ReadonlySet<CoachAction["kind"]> = new Set(["log_water", "shift_schedule"]);
+/** Kinds whose second run is another write: it adds again, or takes the next line that matches. */
+const ADDS_UP: ReadonlySet<CoachAction["kind"]> = new Set(["log_water", "shift_schedule",
+  "add_slot_item", "remove_slot_item"]);
 export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 
 function withTimeout<T>(promise: Promise<T>, reason: string): Promise<T> {
@@ -125,6 +127,23 @@ function forget(h: AccountHandle | null, actionId: string): void {
   } catch { /* The write was still undone; a stale recall can only suppress a repeat apply. */ }
 }
 
+/** One card is one turn, its apply and its Undo, in every tab. Without Web Locks this tab guards itself only. */
+const inTurn = <T>(h: AccountHandle, actionId: string, work: () => Promise<T>): Promise<T> =>
+  acrossTabs(accountKey(h, `${APPLIED_ACTION_PREFIX}${actionId}:lock`), work);
+
+/** JG-004: what this phone already knows of the card, or null when it may run. An undone card never
+ *  comes back, and one id is one content, before anything is recalled. */
+function settledBefore(h: AccountHandle, action: CoachAction): ApplyResult | AlreadyDone | null {
+  if (isUndoneHere(h, action.actionId)) return { status: "failed", reason: UNDONE_REASON };
+  const receipt = readReceipt(h, action);
+  if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
+  const prior = recalled(h, action.actionId);
+  if (prior) return prior.result;
+  if (receipt === "applied") return alreadyDone();
+  if (receipt === "pending" && ADDS_UP.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
+  return null;
+}
+
 /** Design §8.5: a kind this build has no binding for fails honestly instead of writing anything. */
 function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
   const binding = applyBindingFor(action.kind);
@@ -141,16 +160,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
   if (needsConfirmation(action) && ctx.confirmed !== true) {
     return { status: "failed", reason: CONFIRM_FIRST_REASON, askConfirm: true };
   }
-  // JG-004: an undone card never comes back, and one id is one content, before anything is recalled.
-  if (isUndoneHere(h, action.actionId)) return { status: "failed", reason: UNDONE_REASON };
-  const receipt = readReceipt(h, action);
-  if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
-  const prior = recalled(h, action.actionId);
-  if (prior) return prior.result;
-  const pending = applying.get(action.actionId);
-  if (pending) return { status: "failed", reason: ACTION_PENDING_REASON };
-  if (receipt === "applied") return alreadyDone();
-  if (receipt === "pending" && ADDS_UP.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
+  if (applying.has(action.actionId)) return { status: "failed", reason: ACTION_PENDING_REASON };
   // T0 §1: one run per action card — the budget in spec §6 is "action card applied ≤ 5 s". Its own
   // handle, like every other path's: two cards applied together are two taps, and a failed one
   // must take its own run with it rather than whichever is latest (Grok pass 25, LOW 4).
@@ -163,7 +173,12 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
     measure("coach-action", run);
   };
   let timedOut = false;
-  const work = (async (): Promise<ApplyResult | AlreadyDone> => {
+  let ran = false;
+  const work = inTurn(h, action.actionId, async (): Promise<ApplyResult | AlreadyDone> => {
+    // Read in the card's turn: another tab may have applied or undone it while this one waited.
+    const settled = settledBefore(h, action);
+    if (settled) return settled;
+    ran = true;
     try {
       const recheck = async () => { // JG-002
         const refusal = await foodRefusal(h, action, ctx.rules);
@@ -185,7 +200,8 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       return { status: "failed",
         reason: error instanceof Error ? error.message : "That did not save." };
     }
-  })();
+  }).catch((error: unknown): ApplyResult => ({ status: "failed",
+    reason: error instanceof Error ? error.message : "That did not save." }));
   applying.set(action.actionId, work);
   void work.then((result) => {
     if (applying.get(action.actionId) === work) applying.delete(action.actionId);
@@ -196,7 +212,9 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
     // Only an action that was applied is a sample. A failure or a timeout measured alongside the
     // ones that worked would pull the p95 the budget is judged on in whichever direction the
     // failures happened to lie (Grok pass 2, LOW 15); `postTurn` already works this way.
-    if (result.status === "applied") measure("coach-action", run);
+    // A card that was settled before ran nothing, so it is no sample either.
+    if (!ran) discardRun("coach-action", run);
+    else if (result.status === "applied") measure("coach-action", run);
     else if (ctx.fastPath) measureFailure();
     else discardRun("coach-action", run);
     return result;
@@ -261,7 +279,8 @@ export async function undoCoachAction(
   const timingRun = ctx.fastPath ? beginRun("coach-action") : null;
   if (timingRun) mark("coach-action", "action-undone", timingRun);
   let timedOut = false;
-  const work = undoWork(h, actionId, token ?? null, ctx).then((outcome) => {
+  const undo = () => undoWork(h, actionId, token ?? null, ctx);
+  const work = (h === null ? undo() : inTurn(h, actionId, undo)).then((outcome) => {
     forget(h, actionId);
     return outcome;
   });
