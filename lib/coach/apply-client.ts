@@ -18,6 +18,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyBindingFor } from "@/lib/coach/actions/apply";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { assertNoQueuedEdit } from "@/lib/coach/apply-log";
 import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { acrossTabs } from "@/lib/coach/action-lock";
@@ -249,6 +250,7 @@ async function undoWork(
   // JG-002: neither the server nor this phone brings back a food that is on Avoid now.
   const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
   if (held) throw new Error(held);
+  if (token?.kind === "log_meal" && !isUndoneHere(h, actionId)) await assertNoQueuedEdit(h, token.entryId);
   const plan = await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
   if (plan.via === "server") {
     await projectServerUndo(h, plan.record, token);
