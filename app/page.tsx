@@ -24,6 +24,7 @@ import { savingElsewhere } from "@/lib/log/today-state";
 import { readDeferred, retryDeferred } from "@/lib/log/picked-deferred";
 import MealSwapSheet from "@/components/MealSwapSheet";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
+import { slotIsReplaced, swapBaseMealId } from "@/lib/today/swap-base";
 import LogFoodSheet from "@/components/LogFoodSheet";
 import { labelAttempts, logLabelFood, settleLabelLog } from "@/components/LogFoodSheet.picks";
 import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
@@ -630,14 +631,14 @@ export default function Today() {
   }
 
   async function chooseMealAlternative(slotId: SlotId, option: SwapAlternative) {
-    const baseMealId = resolved.slots.find((s) => s.slot === slotId)?.meal?.id ?? null;
+    const baseMealId = swapBaseMealId(resolved.slots.find((s) => s.slot === slotId)?.meal?.id);
     await saveMealEdit(viewedDate, slotId, baseMealId,
       { components: option.components, planned: plannedComponents(slotId), title: option.name });
     refresh();
   }
 
   async function backToSuggestedMeal(slotId: SlotId) {
-    const baseMealId = resolved.slots.find((s) => s.slot === slotId)?.meal?.id ?? null;
+    const baseMealId = swapBaseMealId(resolved.slots.find((s) => s.slot === slotId)?.meal?.id);
     await saveMealEdit(viewedDate, slotId, baseMealId,
       { components: null, planned: plannedComponents(slotId), title: null });
     refresh();
@@ -956,7 +957,7 @@ export default function Today() {
       onClose={() => setPlanSlot(null)} onPlaced={refresh} />;
     if (swapSlot === id && activeSlot?.meal && isMealSlot(swapSlot)) return <MealSwapSheet key={`swap-${viewedDate}-${swapSlot}-${activeSlot.time}`}
       slot={activeSlot} date={viewedDate} target={swapTarget} foods={store.foods}
-      currentOverride={!!swapOverride && (!swapOverride.followPlan || !!swapOverride.title)}
+      currentOverride={slotIsReplaced(swapOverride, activeSlot.meal.id)}
       onSelect={(option) => chooseMealAlternative(swapSlot, option)}
       onReset={() => backToSuggestedMeal(swapSlot)}
       onEdit={() => { setEditSlot(swapSlot); setSwapSlot(null); }}

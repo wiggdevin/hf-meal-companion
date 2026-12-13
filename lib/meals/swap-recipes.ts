@@ -40,6 +40,12 @@ export function hasUsableRecipeNutrition(recipe: RecipeCandidate): boolean {
     RECIPE_MACROS.every((key) => knownNumber(item.nutrition[key]) !== null));
 }
 
+/** Whether any number on the card rests on an estimate, which the card then says. */
+export function estimatedRecipeNutrition(recipe: RecipeCandidate): boolean {
+  return [recipe.nutritionPerServing, ...recipe.ingredients.map((item) => item.nutrition)]
+    .some((nutrition) => Object.values(nutrition).some((value) => value.status === "estimated"));
+}
+
 /** Whether any ingredient matches a live Avoid mark held on this device (name family or ref id). */
 export function recipeAvoidedLocally(
   recipe: Pick<RecipeCandidate, "ingredients">,

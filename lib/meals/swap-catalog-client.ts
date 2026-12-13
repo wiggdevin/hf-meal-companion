@@ -4,7 +4,7 @@
  * (JA-005). Keeps swap-recipe admission and placement code off Today's initial `/` bundle while
  * reusing the existing catalog search, freshness, and preview/accept boundaries.
  */
-import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
 import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
@@ -15,9 +15,11 @@ import { judgedRulesKey, phoneRulesKey, recipesJudgedNow } from "@/lib/recipes/r
 import { recipePhoto } from "@/lib/recipes-hub/hub";
 import { localDate } from "@/lib/recipes-hub/put-in-meal";
 import {
-  admittedSwapRecipes, emptySwapGuidance, recipeAvoidedLocally, scaledRecipeIngredients,
+  admittedSwapRecipes, emptySwapGuidance, estimatedRecipeNutrition, recipeAvoidedLocally, scaledRecipeIngredients,
   swapRecipeQuery, type AdmittedSwapRecipe, type SwapEmptyGuidance, type SwapRecipeAdmission,
 } from "@/lib/meals/swap-recipes";
+import { syncOnce } from "@/lib/sync/client";
+import { allOps } from "@/lib/sync/idb";
 import type { Macros, SlotId } from "@/lib/types";
 
 export type CatalogRead = { recipes: RecipeCandidate[]; judgedKey: string; limitations: string[] };
@@ -65,6 +67,7 @@ export function recipeCardView(admitted: AdmittedSwapRecipe) {
     name: admitted.recipe.name,
     image: recipePhoto(admitted.recipe),
     macros: admitted.macros,
+    estimated: estimatedRecipeNutrition(admitted.recipe),
     rows: lines.map((item) => ({
       key: item.seq,
       label: `${displayAmount(item.quantity, 2)} ${item.unit} ${item.name}`,
@@ -73,6 +76,27 @@ export function recipeCardView(admitted: AdmittedSwapRecipe) {
   };
 }
 
+/**
+ * Whether this day's own edits have reached the server, pushing them first. The accept records the
+ * slot as the server holds it: a swap still queued here would count as a newer choice and hide the
+ * recipe the person just picked.
+ */
+async function dayEditsSaved(h: AccountHandle, date: string): Promise<boolean> {
+  const queued = async () => (await allOps(h))
+    .some((op) => op.entity === "plan_days" && op.entity_id === date);
+  try {
+    if (!await queued()) return true;
+    await syncOnce(h);
+    // A pass already running read the outbox before this edit; one more sends it.
+    if (await queued()) await syncOnce(h);
+    return !await queued();
+  } catch (cause) {
+    rethrowAccountChanged(cause);
+    return false;
+  }
+}
+
+/** Places the recipe at the portion its card showed, so the saved numbers are the ones chosen. */
 export async function commitSwapRecipe(input: {
   account: AccountHandle;
   admitted: AdmittedSwapRecipe;
@@ -87,7 +111,12 @@ export async function commitSwapRecipe(input: {
     throw new Error("Your food rules changed. Reopen swaps to see safe choices.");
   }
   const targetDate = input.date ?? localDate();
-  const preview = await previewRecipePlan(input.admitted.recipe.recipeId, targetDate, input.slot);
+  if (!await dayEditsSaved(input.account, targetDate)) {
+    throw new Error("Your last change to this day hasn’t saved yet. Check your connection and try again.");
+  }
+  assertCurrent(input.account);
+  const preview = await previewRecipePlan(input.admitted.recipe.recipeId, targetDate, input.slot,
+    input.admitted.servingFraction);
   assertCurrent(input.account);
   if (preview.recipe.revisionId !== input.admitted.recipe.revisionId) {
     throw new Error("This recipe changed. Reopen swaps to see the latest version.");

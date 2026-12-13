@@ -44,8 +44,9 @@ function SwapGlyph() {
 }
 
 /** An open swap card: each of the meal's items with its own calories, then "Swap to this". */
-function SwapDetail({ listLabel, rows, saving, status, onSwap }: {
+function SwapDetail({ listLabel, rows, note, saving, status, onSwap }: {
   listLabel: string;
+  note?: string;
   rows: { key: string | number; label: string; kcal: number }[];
   saving: boolean; status: ButtonStatus; onSwap: () => void;
 }) {
@@ -57,6 +58,7 @@ function SwapDetail({ listLabel, rows, saving, status, onSwap }: {
         <span className="shrink-0 text-tiny tabular-nums text-muted">{item.kcal} kcal</span>
       </li>)}
     </ul>
+    {note && <p className="m-0 text-tiny text-muted">{note}</p>}
     <Button variant="primary" size="lg" block disabled={saving && status === "idle"} status={status}
       aria-disabled={saving || undefined} confirmLabel="Swapped" errorLabel="Try again"
       onClick={() => { if (!saving) onSwap(); }}>Swap to this</Button>
@@ -129,7 +131,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     let live = true;
     void import("@/lib/meals/swap-catalog-client")
       .then((mod) => { if (live) setCatalogMod(mod); })
-      .catch(() => { if (live) setCatalogError("Couldn’t load recipes right now. Try again."); });
+      .catch(() => { if (live) setCatalogError("Couldn’t load more meal options right now. Try again."); });
     return () => { live = false; };
   }, [account, target, slot.eaten, catalogMod, attempt, catalogAttempt]);
 
@@ -282,15 +284,17 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
       target, currentMealId: slot.meal?.id, currentMealName: slot.meal?.name })
     : null;
   const catalogRecipes = !loading && !loadFailed && catalogAdmission ? catalogAdmission.recipes : [];
+  const noOptions = options.length === 0 && recent.length === 0 && catalogRecipes.length === 0;
   const catalogUnchecked = !loading && !loadFailed
     && Boolean(catalogAdmission?.rulesUnchecked && catalogAdmission.recipes.length === 0);
+  /** Without recipe access the same load only brings the empty-state help, needed when nothing is offered. */
+  const helperError = recipesOn || noOptions ? catalogError : null;
   const catalogNotice = !loadFailed && !slot.eaten
-    ? (catalogError ?? (catalogUnchecked
+    ? (helperError ?? (catalogUnchecked
       ? (catalog?.limitations[0] ?? "Recipes couldn’t be checked against your current food rules. Try again.")
       : null))
     : null;
   const eatsCount = Object.values(foods).filter((food) => food.status === "eats").length;
-  const noOptions = options.length === 0 && recent.length === 0 && catalogRecipes.length === 0;
   const waiting = loading || catalogPending || (recipesOn && recipesStale)
     || (recipeAccess.loading && noOptions && !loadFailed)
     || (noOptions && !loadFailed && !catalogNotice && !slot.eaten && !!account && !!target && !catalogMod);
@@ -313,6 +317,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
       description: ingredientLine(admitted.recipe.ingredients), values: view.macros,
       tag: <Tag size="md" tone="olive">Recipe</Tag>,
       detail: <SwapDetail listLabel={`${view.name} ingredients`} rows={view.rows} saving={saving}
+        note={view.estimated ? "Sized to this meal’s target from estimated nutrition." : undefined}
         status={swap.status} onSwap={() => { void swapToRecipe(admitted); }} />,
     };
   }) : [];
