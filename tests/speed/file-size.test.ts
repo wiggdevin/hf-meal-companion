@@ -28,8 +28,9 @@ const BASELINES: Record<string, number> = {
    * tests — the empty-anchors repro and the protein-first/carb-fat-last ordering case.
    */
   "tests/coach/context.test.ts": 437,
-  /** +5 in W029: an applied membership op hands the server-assigned revision to the mark cache. */
-  "lib/sync/outbox-membership.ts": 42,
+  /** +5 in W029: an applied membership op hands the server-assigned revision to the mark cache.
+   *  +2 in W13-F5: an answered mark with a newer one queued leaves first (lib/sync/queued-marks.ts). */
+  "lib/sync/outbox-membership.ts": 44,
   /** +3 in Phase 9 slice 1: the transcript cache is filed under the account the shell was rendered
    *  for, and a write for an account that has since gone is skipped. */
   /** +3 in the 2026-10-01 audit: food-ideas taps queue onto the shell's action ledger (Undo). */

@@ -16,6 +16,7 @@ import {
 } from "@/lib/foods/prefs-client";
 import { loadStore, setFoodNote, setFoodStatus, upsertFood } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
+import { foodMarkQueued } from "@/lib/sync/queued-marks";
 import { accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { PRESS_SLOP_PX, swipeDismissDecision } from "@/lib/today/presentation";
 import styles from "./MyFoods.module.css";
@@ -343,6 +344,14 @@ function membershipCopy(food: Food, next: Food["status"]): string {
   return `${food.name} removed from ${food.status === "avoid" ? "Avoid" : "Favorites"}.`;
 }
 
+/** A mark the server has not answered yet: held on this phone and sent by the next sync. */
+const WILL_SYNC = "It will sync.";
+
+/** The words for a food just added, when its mark is only queued yet. */
+function addedWillSync(food: Food, list: string) {
+  return { tone: "success" as const, message: `${food.name} added to ${list} on this phone. ${WILL_SYNC}` };
+}
+
 /**
  * Eats membership writes through the shared ActionFeedback (FluidVoice F01-F09): the row moves at
  * once, the durable normalized-name op follows, a failure rolls the row back with the shared alert,
@@ -377,6 +386,7 @@ function useMembershipChange(setFoods: (foods: Record<string, Food>) => void,
     const untouched = () => !movedOn() && (!superseded() || loadStore().foods[id]?.updatedAt === moved.updatedAt);
     setFoods(loadStore().foods);
     setSaveError(null);
+    let queued = false;
     void feedback.run(async () => {
       intent = reserveFoodMembershipIntent(moved.name, h);
       const result = await setFoodMembership(moved.name, next === "neutral" ? null : next,
@@ -384,11 +394,13 @@ function useMembershipChange(setFoods: (foods: Record<string, Food>) => void,
       const notice = foodMembershipNotice(result);
       if (notice && isCurrent(h)) setSaveError(notice);
       if (result && isCurrent(h)) onSaved?.(moved);
+      queued = result === null && await foodMarkQueued(h, moved.name);
       return result;
     // The row's Remove (or the sheet) is gone by the time the write lands, so the confirmation
     // needs the notice even when there is nothing to undo (a neutral row's Clear marks).
     }, { kind: "change", queue: true, confirm: "notice", stale: () => !isCurrent(h) || superseded(),
-      successMessage: membershipCopy(previous, next),
+      // Read once the write has answered, so the words can say what is still to sync.
+      get successMessage() { return `${membershipCopy(previous, next)}${queued ? ` ${WILL_SYNC}` : ""}`; },
       failureMessage: foodMembershipError,
       undo: previous.status === next ? undefined
         : { action: () => { if (isCurrent(h) && !movedOn()) change(id, previous.status); } },
@@ -540,6 +552,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
                 if (!isCurrent(h)) return;
                 const notice = foodMembershipNotice(result.membership);
                 if (notice) setSaveError(notice);
+                if (result.syncing) membership.feedback.notify(addedWillSync(placed, "Favorites"));
               }).catch((error: unknown) => { if (isCurrent(h)) setSaveError(foodMembershipError(error)); });
               setAdding(null);
             }}
@@ -660,6 +673,7 @@ export function AvoidFoods({ renderAvoidStatus, onAvoidSaved }: {
                 onAvoidSaved?.(avoided);
                 const notice = foodMembershipNotice(result.membership);
                 if (notice) setSaveError(notice);
+                if (result.syncing) membership.feedback.notify(addedWillSync(avoided, "Avoid"));
               }).catch((error: unknown) => { if (isCurrent(h)) setSaveError(foodMembershipError(error)); });
               setAdding(false);
             }}

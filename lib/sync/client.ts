@@ -26,6 +26,7 @@ import { hasQueuedOp } from "@/lib/log-commit-settle";
 import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
+import { newestQueuedMarks } from "./queued-marks";
 import { gutDayOf, projectGutDays } from "./gut-days";
 import {
   applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline,
@@ -236,7 +237,8 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
   // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
-  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId } = await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } =
+    await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
   const snapshot = await loadAccountFoodSnapshot(h);
@@ -252,22 +254,12 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   }
   const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
     store.foods, rowIds);
-  const membership = new Map<string, { status: "eats" | "avoid" | null;
-    note: string | null; rev: number }>();
-  for (const op of pending) {
-    if (op.entity !== "food_membership" || typeof op.payload.name_norm !== "string") continue;
-    const status = op.payload.status;
-    if (status !== "eats" && status !== "avoid" && status !== null) continue;
-    const rev = typeof op.payload.rev === "number" ? op.payload.rev : -1;
-    const name = op.payload.name_norm;
-    if (rev > (membership.get(name)?.rev ?? -1)) membership.set(name, {
-      status, note: typeof op.payload.note === "string" ? op.payload.note : null, rev,
-    });
-  }
+  const membership = newestQueuedMarks(pending);
   // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
-  // tap here compares with what the server holds; queued names keep their local mark.
-  const adopted = snapshot.memberships
-    ? adoptServerMemberships(h, snapshot.memberships, new Set(membership.keys()), writeMark) : 0;
+  // tap here compares with what the server holds; a queued name holds its newest queued mark.
+  const adopted = (snapshot.memberships
+    ? adoptServerMemberships(h, snapshot.memberships, new Set(membership.keys()), writeMark) : 0)
+    + await restoreQueuedMemberships(h);
   for (const [id, food] of Object.entries(foods)) {
     const pendingStatus = membership.get(normalizeFoodName(food.name));
     if (pendingStatus) foods[id] = { ...food, status: pendingStatus.status ?? "neutral",

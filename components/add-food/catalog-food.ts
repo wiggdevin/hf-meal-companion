@@ -4,14 +4,13 @@ import { getFoodDetail } from "@/lib/catalog-client";
 import { accountFoodKcalPer100g, accountFoodPer100g } from "@/lib/catalog/account-food-nutrients";
 import { MACRO_NUTRIENT_CODES, type Food, type MacroKey } from "@/lib/foods";
 import { inferFoodRole } from "@/lib/foods/role";
-import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { foodRefsFor, saveFoodRole, setFoodMembership } from "@/lib/foods/prefs-client";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import { accountHandle, assertCurrent } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import { browserClient } from "@/lib/supabase/client";
 import { putRow } from "@/lib/sync/idb";
 import { enqueue } from "@/lib/sync/outbox";
-import type { OpResult } from "@/lib/sync/types";
 
 const CATALOG_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
@@ -58,29 +57,13 @@ export async function addCatalogFood(
     ...(kcalPer100g === null ? {} : { kcalPerUnit: kcalPer100g / 100 }),
     ...(Object.keys(per100g).length === 0 ? { nutritionUnknown: true } : unmeasuredMacros(per100g)),
     status: targetStatus, updatedAt: now, catalogFoodId };
-  await setFoodMembership(food.name, targetStatus, { food, acknowledge: true, account: h });
-  const ref = await withAccount(h, () => client.from("food_refs").select("id")
-    .eq("kind", "user").eq("user_food_id", id).single());
-  if (ref.error) throw new Error("Could not finish adding that food.");
-  const pref = await withAccount(h, (owner) => client.from("user_food_prefs")
-    .select("rev,status,note,no_cook").eq("user_id", owner).eq("food_ref_id", ref.data.id).single());
-  if (pref.error) throw new Error("Could not finish adding that food.");
-  const prefPayload = { status: targetStatus, role, no_cook: pref.data.no_cook ?? false,
-    note: pref.data.note ?? null };
-  const applied = await withAccount(h, (owner) => client.rpc("apply_sync_op", {
-    p_user_id: owner, p_op: {
-      op_id: crypto.randomUUID(), entity: "user_food_prefs", entity_id: ref.data.id,
-      kind: "update", base_rev: pref.data.rev, payload: prefPayload, client_ts: now,
-    } }));
-  const result = applied.data as OpResult | null;
-  if (applied.error || result?.status !== "applied") {
-    throw new Error("Could not finish adding that food.");
-  }
-  await Promise.all([
-    putRow(h, "user_foods", id, { ...row, food_ref_id: ref.data.id, rev: written.data.rev,
-      updated_at: now }),
-    putRow(h, "user_food_prefs", ref.data.id, { ...prefPayload, user_id: userId,
-      food_ref_id: ref.data.id, rev: result.rev, updated_at: now }),
-  ]);
+  await setFoodMembership(food.name, targetStatus, { food, userFoodId: id, acknowledge: true, account: h });
+  // The mark resolved the food's refs and cached them, so this asks the network for nothing new. The
+  // mark may only be queued yet (offline, or behind an older one): the role then waits for it.
+  const refs = await foodRefsFor(food, h, client);
+  if (!refs) throw new Error("Could not finish adding that food.");
+  await saveFoodRole(h, client, food.name, refs.userRefId, role);
+  await putRow(h, "user_foods", id, { ...row, food_ref_id: refs.userRefId, rev: written.data.rev,
+    updated_at: now });
   return food;
 }

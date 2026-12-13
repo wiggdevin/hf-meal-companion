@@ -69,10 +69,14 @@ export type OutboxOp = OwnedOp & {
    *  standing instead of merging the Undo over a newer change (lib/sync/outbox-conflict.ts). Device
    *  only: `wireOp` strips it. */
   undo?: true;
+  /** A food's role chosen while its mark was still queued (W13-F5 A3): the normalized name of that
+   *  mark. The drain holds this op until no mark of the name is queued, because before that the
+   *  server can have no row to hold the role. Device only: `wireOp` strips it. */
+  after?: string;
 };
 
 /** A queued op with the bookkeeping its writer may attach at queue time. */
-export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev" | "undo">;
+export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev" | "undo" | "after">;
 
 /** The store layout, shared by the per-account database and the legacy database. */
 export function upgradeStores(db: IDBPDatabase): void {
@@ -335,16 +339,16 @@ export function outboxRow(h: AccountHandle, op: QueuedSyncOp, seq: number, now: 
 /** Strip this device's queue bookkeeping; the op and its owner go on the wire (spec §0.5). */
 export function wireOp(op: OutboxOp): OwnedOp {
   const { seq, attempts, error_attempts, queued_at, next_attempt_at, intents, generation,
-    note_base, base_fields, field_stamps, parked_build, exact_rev, undo, ...rest } = op;
+    note_base, base_fields, field_stamps, parked_build, exact_rev, undo, after, ...rest } = op;
   void seq; void attempts; void error_attempts; void queued_at; void next_attempt_at;
   void intents; void generation; void note_base; void base_fields; void field_stamps; void parked_build;
-  void exact_rev; void undo;
+  void exact_rev; void undo; void after;
   return rest;
 }
 
 /** Allocates this device's next queue number and stores the op in the same transaction. */
 export async function appendOp(
-  h: AccountHandle, op: SyncOp, now: number = Date.now(),
+  h: AccountHandle, op: QueuedSyncOp, now: number = Date.now(),
 ): Promise<OutboxOp> {
   return writeOp(h, op, null, now);
 }

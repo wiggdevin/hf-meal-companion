@@ -206,5 +206,6 @@ it("treats an offline initial membership acknowledgement as queued, not failed",
     { supabase: server.client, ensureMembership: true });
   expect(result.syncing).toBe(true);
   expect(server.membershipCalls).toEqual([{ status: "eats", note: null }]);
-  expect((await allOps(h)).map((op) => op.entity)).toEqual(["food_membership"]);
+  // The role waits behind the mark (W13-F5 A3): a removal queued before it could still drop the row.
+  expect((await allOps(h)).map((op) => op.entity)).toEqual(["food_membership", "user_food_prefs"]);
 });

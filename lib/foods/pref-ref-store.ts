@@ -16,14 +16,17 @@ let last: { raw: string | null; parsed: StoredPrefRefs } = { raw: null, parsed: 
 /** The entries localStorage refused, read over the stored blob until a write succeeds. */
 let unsaved: StoredPrefRefs = {};
 
-const revOf = (entry: unknown) => Number((entry as { rev?: unknown } | undefined)?.rev ?? -1);
+type Revs = { rev?: unknown; sentRev?: unknown } | undefined;
+const revOf = (entry: unknown) => Number((entry as Revs)?.rev ?? -1);
+/** What the mark's own tap asked for: a server revision (`rev`) given to an older mark outranks nothing. */
+const hintOf = (entry: unknown) => Number((entry as Revs)?.sentRev ?? revOf(entry));
 
-/** The stored blob with the unsaved entries over it; another tab's later mark (its `rev`) stands. */
+/** The stored blob with the unsaved entries over it; another tab's later mark stands. */
 function withUnsaved(stored: StoredPrefRefs): StoredPrefRefs {
   const merged = { ...stored };
   for (const [userId, entries] of Object.entries(unsaved)) {
     merged[userId] = { ...stored[userId], ...Object.fromEntries(Object.entries(entries)
-      .filter(([key, entry]) => revOf(stored[userId]?.[key]) <= revOf(entry))) };
+      .filter(([key, entry]) => hintOf(stored[userId]?.[key]) <= revOf(entry))) };
   }
   return merged;
 }
