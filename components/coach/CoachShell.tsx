@@ -5,7 +5,7 @@ import Coach from "@/components/jados/Coach";
 
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { CoachErrorNotice, CoachSendFeedbackToast, threadRestoreFailure } from "./CoachShellCards";
+import { CoachErrorNotice, CoachSendFeedbackToast, ThreadRestoreNotice, threadRestoreFailure } from "./CoachShellCards";
 import ShellComposedCards from "@/components/coach/ShellComposedCards";
 import CoachSuggestions from "@/components/CoachSuggestions";
 import CoachDraftBubble from "@/components/coach/CoachDraftBubble";
@@ -32,7 +32,6 @@ import { useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import { loadStore } from "@/lib/store";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { CoachDraft, CoachTurnRequest } from "@/lib/coach/types";
-import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 export { CoachComposedCards, CoachErrorNotice, threadRestoreFailure } from "./CoachShellCards";
 export { default as CoachFrame } from "@/components/coach/CoachFrame";
@@ -281,20 +280,12 @@ export default function CoachShell({
       <Coach send={send} disabled={composerOff} tz={tz} />
     )}
     {restoring && <p role="status">Loading saved messages…</p>}
-    {restoreError && (restoreError === "denied"
-      ? <Notice tone="error" title="Sign in to read your conversation.">
-          <a className="tap underline" href="/sign-in?next=/coach">Sign in</a>
-        </Notice>
-      : restoreError === "missing"
-      ? <Notice tone="error" title="This conversation is no longer available."
-          action={{ label: "Start a new conversation", onClick: () => {
-            setRestoreId(null); setRestoreError(null); setOlderMessages([]);
-            setHasOlder(false); followDispatch({ type: "reset" });
-          } }} />
-      : <Notice tone="error" title="Could not refresh saved messages. Your saved copy is shown."
-          action={{ label: "Retry loading", disabled: restoring, onClick: () => {
-            setRestoring(true); setRestoreAttempt((attempt) => attempt + 1);
-          } }} />)}
+    {restoreError && <ThreadRestoreNotice error={restoreError} restoring={restoring}
+      onStart={() => {
+        setRestoreId(null); setRestoreError(null); setOlderMessages([]);
+        setHasOlder(false); followDispatch({ type: "reset" });
+      }}
+      onRetry={() => { setRestoring(true); setRestoreAttempt((attempt) => attempt + 1); }} />}
     {state.typing && <CoachDraftBubble draft={draft} />}
     <CoachSuggestions suggestions={state.suggestions} draft={state.draft} onOpenDraft={onOpenDraft} />
     <ShellComposedCards composed={state.composed} messages={state.messages} blocksShown={!!renderExtras} tz={tz}
