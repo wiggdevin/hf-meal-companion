@@ -43,7 +43,8 @@ describe("integration test selection", () => {
     const files = integrationTestFiles(path.join(__dirname, "..", ".."));
     expect(files).toContain("tests/sync/food-membership-ops-db.test.ts");
     expect(files.length).toBeGreaterThanOrEqual(88);
-    expect(files.length).toBeLessThan(200);
+    // A ceiling far below the whole suite (1,900+ files): 200 of them used a database on 2026-12-13.
+    expect(files.length).toBeLessThan(300);
     expect(files.every((file) => file.startsWith("tests/"))).toBe(true);
   });
 
