@@ -13,7 +13,7 @@ Cross-lane defect register and gate scorecard for [the master plan](../../plans/
 | A | Claude Opus 5.5, high | Paired human/agent replay A1, A2, A6 | `docs/audit/jados-replay/`, `scripts/readiness/`, `tests/readiness/` | running | — |
 | B | Gemini 4 Neon, high | Route/state matrix, UI accessibility | `docs/audit/jados-ui/`, `tests/ui/jados-*` | running | — |
 | C | Claude Opus 5.5, high | Ranking and admission regressions | `docs/audit/jados-ranking/`, `tests/meals/jados-*` | running | — |
-| D | Gemini 4 Neon, high | Baskets and prices | `docs/audit/jados-shopping/`, `tests/shopping/jados-*` | running | — |
+| D | Gemini 4 Neon (ran `gemini-4-neon-high`) | Baskets and prices | `docs/audit/jados-shopping/`, `tests/shopping/jados-*` | merged `fed8301`; lead verified; Opus review of the 3 lib fixes running | `6ad574d` `0acfc1e` `00de0b1` `b6fe37e` `9d24dcb` |
 | E | Claude Opus 5.5, high | Session continuity, energy, time zones | `docs/audit/jados-health/`, `tests/health/jados-*` | running | — |
 | F | Gemini 4 Neon, high | Community access boundaries | `docs/audit/jados-social/`, `tests/social/jados-*` | running | — |
 
@@ -28,6 +28,17 @@ Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> �
 
 | L-003 | Lead | Local test runtime | S3 | Local suite matches CI | On the agent shell's default Node 24, `tests/speed/optimistic-commit.test.ts` fails 111 of 153 (IndexedDB). Under Node 22.18 (the repo's engine) 153/153 pass; CI on `90136a9` is green. Base full run on Node 24: 18,466 passed, 112 failed, 1,794 skipped | `mise exec node@22.18.0 -- pnpm exec vitest run tests/speed/optimistic-commit.test.ts` | 01 | not an app defect; all lanes run on Node 22 |
 | L-004 | Lead | Spend safety | S2 | A local dev server makes no paid model calls | The shell also exports `OPENROUTER_API_KEY` and `TYPESAFE_API_KEY`; a dev server started from it would make metered coach and Jev calls | Lanes A and B start Next with an allowlisted environment; the Dash natural-language path is a recorded GAP in this wave | 01 | contained by procedure |
+| JD-001 | Lane D | A3 pack rounding | S2 | A positive need below 0.001 g buys one pack | Rounded to 0 packs and $0 | `tests/shopping/jados-units-packaging.test.ts` | 04a | fixed `6ad574d` (review pending) |
+| JD-002 | Lane D | A3 store choice | S2 | Regeneration keeps a line's explicit store | `storePlaceId` dropped | `jados-store-persistence.test.ts` | 04a | fixed `0acfc1e` (review pending) |
+| JD-003 | Lane D | A3 store choice | S2 | Pricing uses a line's chosen store when no session store is set | Newer quote from another store won | `jados-pricing-quotes.test.ts` | 04a | fixed `00de0b1` (review pending) |
+| JD-004 | Lane D | Online-only boundary | S3 | Delete/restore of a non-synced entity cannot be queued offline | Client queued it; server enum would reject it on push | `jados-online-only-outbox.test.ts` | 04c | fixed by lead `8fe3593`; 1,086 outbox-related tests pass |
+| JD-005 | Lane D | A3 pantry | S2 | Pantry older than 14 days is asked about | Still subtracted (TS and SQL `recipe_accept_preview`) | `it.fails` | 04a | open; needs SQL + TS change |
+| JD-006 | Lane D | A3 pantry | S2 | A checked line reopens when its buy quantity grows | Stays checked (TS and SQL) | `it.fails` | 04a | open; needs SQL + TS change |
+| JD-007 | Lane D | A3 compare | S2 | Single-store comparison never borrows another store's quote | Falls back to other stores (pinned by Phase 20 D3 test) | `it.fails` | 04a | open; needs a strict comparison API |
+| JD-008 | Lane D | A3 loose produce | S3 | Avocado, cucumber, lemon, lime have per-item weights | `null` | `it.fails` | 04a | open |
+| JD-009 | Lane D | A3 scale 2→4 | S3 | Dinner scales without scaling breakfast | Diners are period-wide only | `it.fails` | 04a | open; contract change |
+| JD-010 | Lane D | Legacy price path | S2 | Flag-off path rejects stale and $0 quotes | Accepted (path frozen by Phase 20 D1) | `it.fails` | 04a | open |
+| JD-011 | Lane D | 04a export | S3 | Export keeps store groups, units, checked amounts | Flat text | `it.fails` | 04a | open |
 
 Local backend note: the stack started from an existing local volume (no backup taken; local data only). The lead applied the 12 pending branch migrations to it with `supabase migration up --local` and started the stack with `--ignore-health-check`; all nine containers then reported healthy. L-001 is also a deploy-order hazard: `config.toml` exposes `social` before the migration that creates it exists in a target database.
 
