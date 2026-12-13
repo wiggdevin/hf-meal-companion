@@ -60,6 +60,8 @@ export function clock12(time: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
 }
 
+export type SlotPlanStatus = "ready" | "loading" | "unknown";
+
 export type SlotChoice = { slotId: string; label: string; time: string; planned: string | null; eaten: boolean };
 
 /** The day's meal slots in time order, each with what is planned there now (null when empty). */
@@ -70,19 +72,27 @@ export function slotChoices(slots: readonly Pick<ResolvedSlot, "slot" | "label" 
     .sort((a, b) => a.time.localeCompare(b.time));
 }
 
-/** What a slot chip says under its name: "Empty", "Chicken & rice", or "Eaten". */
-export function slotState(choice: SlotChoice): string {
+/**
+ * What a slot chip says under its name: "Eaten", "Checking…", "Chicken & rice", "Status unknown",
+ * or "Empty". Never says "Empty" while the day's planned recipes are still loading or unknown.
+ */
+export function slotState(choice: SlotChoice, status: SlotPlanStatus = "ready"): string {
   if (choice.eaten) return "Eaten";
-  return choice.planned ?? "Empty";
+  if (status === "loading") return "Checking…";
+  if (choice.planned) return choice.planned;
+  if (status === "unknown") return "Status unknown";
+  return "Empty";
 }
 
 /**
  * The slot chosen when the picker opens or the day changes: the one asked for (the meal being
- * viewed), else the first empty slot, else nothing — a planned slot is never pre-chosen, so a
- * replacement is always the person's own pick. Eaten slots are never chosen.
+ * viewed), else the first confirmed-empty slot, else nothing — a planned or unchecked slot is
+ * never pre-chosen, so a replacement is always the person's own pick. Eaten slots are never chosen.
  */
-export function defaultSlot(choices: readonly SlotChoice[], wanted?: string | null): string | null {
+export function defaultSlot(choices: readonly SlotChoice[], wanted?: string | null,
+  status: SlotPlanStatus = "ready"): string | null {
   const open = choices.filter((choice) => !choice.eaten);
   if (wanted && open.some((choice) => choice.slotId === wanted)) return wanted;
+  if (status !== "ready") return null;
   return open.find((choice) => choice.planned === null)?.slotId ?? null;
 }
