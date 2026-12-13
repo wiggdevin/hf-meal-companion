@@ -75,8 +75,8 @@ html:has(.pass-sheet[open]) .morphing-dock { visibility:hidden }
 main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(100px + var(--safe-bottom));background:var(--dash-paper);color:white }
 main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1),.feed-meta,#feed-filters { margin:0 15px 16px }
 #feed-filters { padding-top:16px;scroll-margin-top:var(--safe-top) }
-#feed-filters [role=tablist] { overflow:auto;scrollbar-width:none }
-#feed-filters [role=tablist]>button { flex:none }
+#feed-filters [role=group] { overflow:auto;scrollbar-width:none }
+#feed-filters [role=group]>button { flex:none }
 main:has(.community-top) [data-testid=community-feed] { overflow:visible }
 body:has(.community-top) .morphing-dock { display:none }
 .jados .kit .dock { position:fixed;z-index:29;width:min(314px,96vw);bottom:max(24px,var(--safe-bottom)) }
