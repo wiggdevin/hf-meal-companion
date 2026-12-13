@@ -97,21 +97,18 @@ describe("dayProgress on a DST day (JE-007)", () => {
   const springNow = new Date(spring.at);
   const fallNow = new Date(fall.at + 30 * 60_000);
 
-  it("pins today's values: wall-clock minutes over 1440 (0.125 and 0.0625)", () => {
-    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(180 / 1440, 6);
-    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(90 / 1440, 6);
+  it("JE-007 dayProgress is elapsed real time over the day's real length on spring forward (2/23)", () => {
+    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(120 / 1380, 6);
   });
 
-  it.fails("JE-007 dayProgress is elapsed real time over the day's real length on spring forward (2/23)", () => {
-    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(120 / 1380, 3);
+  it("JE-007 dayProgress is elapsed real time over the day's real length on fall back (2.5/25)", () => {
+    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(150 / 1500, 6);
   });
 
-  it.fails("JE-007 dayProgress is elapsed real time over the day's real length on fall back (2.5/25)", () => {
-    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(150 / 1500, 3);
-  });
-
-  it("an ordinary day is unaffected", () => {
+  it("an ordinary day is unaffected, and past/future dates return 1 and 0", () => {
     expect(dayProgress("2027-03-10", NY, new Date("2027-03-10T17:00:00.000Z"))).toBeCloseTo(720 / 1440, 6);
+    expect(dayProgress("2027-03-09", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(1);
+    expect(dayProgress("2027-03-11", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(0);
   });
 });
 
