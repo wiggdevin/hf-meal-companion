@@ -26,6 +26,9 @@ The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane 
 | W3-D1 | Gemini 4 Neon, high | 04a: strict store comparison (JD-007), pantry question on the list (JD-005 UI) | done `a8344f4`, `be53737`, merged `cd2a98b` |
 | W3-E1 | Claude Opus 5.5, high | 05a: shared session record and lifting data layer, no screen (GAP-01, GAP-02); migration `20270116090000` | running |
 | W3-G1 | Gemini 4 Neon, high | 03: action inventory and parity checks | running |
+| W4-F13 | Gemini 4 Neon, high | 07a: leave and return to the community (JF-013) | running |
+
+Combined check at `2a8aa5d` (2026-12-13, Node 22, no database): `pnpm test` 18,921 passed, 17 expected failures, 1,796 skipped; `pnpm lint` and `pnpm build` clean; bundle budget passes with 4 KB left on `/` (975.9 of 980 KB), so the navigation rebuild must not add to it.
 
 Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> …")` tests, so CI stays green and the defect cannot be forgotten. A fix turns the `it.fails` into a normal test.
 
