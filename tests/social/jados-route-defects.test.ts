@@ -459,16 +459,19 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004a: GET /api/social/profile must not report adultVerified=true or sign avatarUrl when adult_verified is false", async () => {
+  it("JF-004a: GET /api/social/profile must not report adultVerified=true or sign avatarUrl when adult_verified is false", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.social_accounts"][0].adult_verified = false;
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
     expect(body.adultVerified).toBe(false);
     expect(body.profile).toBeNull();
     expect(body.avatarUrl).toBeNull();
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004b: GET /api/social/profile must not hydrate social profile, sign avatarUrl, or write badges when social_opted_in is false", async () => {
+  it("JF-004b: GET /api/social/profile must not hydrate social profile, sign avatarUrl, or write badges when social_opted_in is false", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.social_accounts"][0].social_opted_in = false;
     state.db!.tables["public.social_metric_consents"].push({
       user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1,
@@ -477,12 +480,15 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
 
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
+    expect(body.adultVerified).toBe(false);
     expect(body.profile).toBeNull();
     expect(body.avatarUrl).toBeNull();
     expect(state.db!.tables["social.profile_badges"]).toHaveLength(0);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004c: GET /api/social/profile must report adultVerified=false and skip Flex Chips when minor_under_18 is set", async () => {
+  it("JF-004c: GET /api/social/profile must report adultVerified=false and skip Flex Chips when minor_under_18 is set", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.user_dietary_profiles"].push({ user_id: USER_1, profile_id: "minor_under_18" });
     state.db!.tables["public.social_metric_consents"].push({
       user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1,
@@ -492,7 +498,10 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
     expect(body.adultVerified).toBe(false);
+    expect(body.profile).toBeNull();
+    expect(body.avatarUrl).toBeNull();
     expect(state.db!.tables["social.profile_badges"]).toHaveLength(0);
+    expect(state.adminCalls).toBe(0);
   });
 
   it.fails("JF-005a: PUT /api/social/profile must deny 403 when minor_under_18 dietary profile is set despite adult birthDate in body", async () => {

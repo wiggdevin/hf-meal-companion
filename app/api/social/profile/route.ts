@@ -19,7 +19,8 @@ import {
   signSocialMediaUrl,
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
-import { isVerifiedAdult } from "@/lib/social/adult";
+import type { EligibilityProfile } from "@/lib/profile/rate-eligibility";
+import { evaluateStrictAdultEligibility, isVerifiedAdult } from "@/lib/social/adult";
 import type { FlexChip, FlexMetric } from "@/lib/social/types";
 
 export const runtime = "nodejs";
@@ -88,6 +89,61 @@ async function readConsentMap(
   return { flags, versions };
 }
 
+type ProfileAgeSignals = {
+  birthYear: unknown;
+  fallbackBirthDate: string | null;
+  dietaryProfiles: EligibilityProfile[];
+};
+
+function extractSettingsBirthDate(row: Record<string, unknown> | null): string | null {
+  if (!row) return null;
+  for (const key of ["adult_birth_date", "birth_date", "dob"] as const) {
+    const val = row[key];
+    if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  }
+  const inputs = row.profile_inputs;
+  if (inputs && typeof inputs === "object") {
+    const raw = (inputs as Record<string, unknown>).birthDate;
+    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  }
+  return null;
+}
+
+async function readProfileAgeSignals(
+  client: Awaited<ReturnType<typeof requireUser>>["client"],
+  userId: string,
+): Promise<ProfileAgeSignals> {
+  const [settingsRes, profilesRes] = await Promise.all([
+    client.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
+    client.from("user_dietary_profiles").select("profile_id, source").eq("user_id", userId),
+  ]);
+  if (settingsRes.error || profilesRes.error) {
+    throw new HttpError(503, "social_unavailable", "Could not verify account eligibility.");
+  }
+  const settingsRow = (settingsRes.data ?? null) as Record<string, unknown> | null;
+  const rawProfiles = Array.isArray(profilesRes.data)
+    ? (profilesRes.data as { profile_id?: unknown; source?: unknown }[])
+    : [];
+  const dietaryProfiles: EligibilityProfile[] = rawProfiles
+    .filter((row): row is { profile_id: string; source?: unknown } => typeof row.profile_id === "string")
+    .map((row) => ({
+      profileId: row.profile_id,
+      source: typeof row.source === "string" ? row.source : null,
+    }));
+  return {
+    birthYear: settingsRow ? settingsRow.birth_year : undefined,
+    fallbackBirthDate: extractSettingsBirthDate(settingsRow),
+    dietaryProfiles,
+  };
+}
+
+function authoritativeAgeCheckDate(req: Request, serverDate: string): string {
+  const requestedDay = clientDayFromRequest(req);
+  return requestedDay && /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) && requestedDay < serverDate
+    ? requestedDay
+    : serverDate;
+}
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const { userId, client } = await requireUser(req);
@@ -95,17 +151,37 @@ export async function GET(req: Request): Promise<Response> {
 
     const day = await accountDay(client, userId, {
       purpose: "socialProfileGet",
-      clientDay: clientDayFromRequest(req),
     });
+    const ageCheckDate = authoritativeAgeCheckDate(req, day.date);
 
-    const [account, fallbackDob, consents] = await Promise.all([
+    const [account, signals, consents] = await Promise.all([
       readSocialAccount(client, userId),
-      readFallbackBirthDate(client, userId),
+      readProfileAgeSignals(client, userId),
       readConsentMap(client, userId),
     ]);
 
-    const effectiveBirthDate = account?.adult_birth_date ?? fallbackDob;
-    const adultVerified = effectiveBirthDate !== null && isVerifiedAdult(effectiveBirthDate, day.date);
+    const eligibility = evaluateStrictAdultEligibility({
+      birthDate: account?.adult_birth_date ?? null,
+      onDate: ageCheckDate,
+      birthYear: signals.birthYear,
+      fallbackBirthDate: signals.fallbackBirthDate,
+      adultVerified: account?.adult_verified === true,
+      socialOptedIn: account?.social_opted_in === true,
+      dietaryProfiles: signals.dietaryProfiles,
+    });
+
+    if (!eligibility.allowed) {
+      return socialJson({
+        adultVerified: false,
+        hasProfile: false,
+        tribe: account?.tribe ?? null,
+        socialOptedIn: account?.social_opted_in ?? false,
+        profile: null,
+        avatarUrl: null,
+        consents: consents.flags,
+        badges: [] as FlexChip[],
+      });
+    }
 
     const admin = adminClient();
     const { data: profileRowData, error: profileErr } = await admin
@@ -125,9 +201,9 @@ export async function GET(req: Request): Promise<Response> {
       is_active: boolean;
     } | null;
 
-    if (!row || !row.is_active) {
+    if (!row || !row.is_active || !row.is_adult) {
       return socialJson({
-        adultVerified,
+        adultVerified: row?.is_adult === false ? false : true,
         hasProfile: false,
         tribe: account?.tribe ?? null,
         socialOptedIn: account?.social_opted_in ?? false,
@@ -144,7 +220,7 @@ export async function GET(req: Request): Promise<Response> {
     ]);
     let profile = profilesMap.get(row.public_profile_id) ?? null;
 
-    if (adultVerified && row.is_adult && profile) {
+    if (profile) {
       const badgeByMetric = new Map(profile.badges.map((b) => [b.metric, b]));
       const needsRefresh = FLEX_METRICS.some((metric) => {
         if (!consents.flags[metric]) return false;
@@ -167,7 +243,7 @@ export async function GET(req: Request): Promise<Response> {
     }
 
     return socialJson({
-      adultVerified,
+      adultVerified: true,
       hasProfile: profile !== null,
       tribe: account?.tribe ?? profile?.tribe ?? null,
       socialOptedIn: account?.social_opted_in ?? false,
