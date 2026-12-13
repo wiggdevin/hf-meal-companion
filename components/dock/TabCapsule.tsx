@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence, animate, motion, useMotionTemplate, useMotionValue, useTransform, useVelocity,
 } from "motion/react";
-import { Activity, House, Settings, Utensils, type LucideIcon } from "lucide-react";
+import { Dumbbell, House, ShoppingBasket, Users, type LucideIcon } from "lucide-react";
 import {
   BUBBLE, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MOVE, TRAIL_EDGE,
   lensVar, sheen, sheenOff,
@@ -14,13 +14,25 @@ import styles from "@/components/TabBar.module.css";
 
 type Tab = { href: string; label: string; icon: LucideIcon };
 
-/** The capsule's four destinations. The assistant lives in its own bubble beside it on every screen. */
+/** The capsule's four destinations (JQ1). The assistant lives in its own bubble beside it on every
+ *  screen; Profile (`/settings`) is the avatar in each page's header, so it has no tab. */
 export const TABS: Tab[] = [
   { href: "/", label: "Today", icon: House },
-  { href: "/body", label: "Body", icon: Activity },
-  { href: "/foods", label: "Foods", icon: Utensils },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/shop", label: "Shop", icon: ShoppingBasket },
+  { href: "/train", label: "Train", icon: Dumbbell },
+  { href: "/community", label: "Community", icon: Users },
 ];
+
+/** Pages that belong to a tab without being its address: the old `/body` is Train, and the week,
+ *  foods and recipes are Today's. */
+const TAB_OF_PAGE: Record<string, string> = { "/body": "/train", "/week": "/", "/foods": "/", "/recipes": "/" };
+
+/** The lit tab for a path (a sub-path counts as its page), or -1 on Profile, Coach and the rest. */
+export function tabIndexFor(pathname: string): number {
+  const page = `/${pathname.split("/")[1] ?? ""}`;
+  const href = TAB_OF_PAGE[page] ?? page;
+  return TABS.findIndex((tab) => tab.href === href);
+}
 
 type Slot = { x: number; w: number };
 

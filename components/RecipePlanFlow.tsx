@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useState } from "react";
 import Button from "@/components/ui/Button";
 import DateField from "@/components/ui/DateField";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -51,16 +51,6 @@ function firstSlot(slots: readonly SlotChoice[], date: string, wanted?: string |
 function mealSlotsOn(date: string): SlotChoice[] {
   const read = date ? readMealSlots(date) : [];
   return read.length > 0 ? read : ANY_MEAL;
-}
-
-/** The Groceries link: on Foods, a same-page hash change, which is what switches its tab
- *  (FoodsTabs follows `hashchange`; a client navigation to the same path does not fire it). */
-function openShopping(event: MouseEvent<HTMLAnchorElement>) {
-  if (window.location.pathname !== "/foods") return;
-  event.preventDefault();
-  // Already #shopping (the tab was switched by hand since): setting it again fires nothing.
-  if (window.location.hash === "#shopping") window.dispatchEvent(new HashChangeEvent("hashchange"));
-  else window.location.hash = "shopping";
 }
 
 function today(): string {
@@ -151,7 +141,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
       <Button onClick={onClose}>Close</Button></div>
     {saved ? <>
       <Notice tone="success" title="Added to the plan.">
-        <Link href="/foods#shopping" onClick={openShopping} className="tap underline">Plan groceries in Shopping</Link></Notice>
+        <Link href="/shop" className="tap underline">Plan groceries in Shop</Link></Notice>
       <RuleMark mark={verdictNow(savedMark, savedInputs, inputsNow)} />
     </> : <>
       <div className="grid grid-cols-2 gap-2">

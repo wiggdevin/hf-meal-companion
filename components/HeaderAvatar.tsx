@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { browserClient } from "@/lib/supabase/client";
 
-/** The Today header's profile avatar: the account initial in a glass circle. Opens settings for now;
-    a quick-preferences popover replaces the link later. */
+/** The Profile action in every primary page's header: the account initial in a glass circle. Profile
+    has no dock tab, so this is the way there. */
 export default function HeaderAvatar() {
   const [initial, setInitial] = useState("H");
 
@@ -20,7 +20,7 @@ export default function HeaderAvatar() {
   }, []);
 
   return (
-    <Link href="/settings" aria-label="Profile and preferences" className="tap inline-flex shrink-0 items-center justify-center">
+    <Link href="/settings" aria-label="Profile" className="tap inline-flex size-11 shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary items-center justify-center">
       <span className="pill inline-flex">
         <span className="pill-in grid size-10 place-items-center rounded-full text-body-sm font-medium text-charcoal">
           {initial}

@@ -154,7 +154,7 @@ export default function Today(props: Props) {
         {section === "Daily score" && <>
           <p>{health.row?.readiness_score == null ? "No readiness reading for this day." : "Readiness from your connected health source. Dots show available readings."}</p>
           {health.offline && <p>Showing saved readings while offline.</p>}
-          <Link href="/body" className="primary">Activity and sleep</Link>
+          <Link href="/train" className="primary">Activity and sleep</Link>
         </>}
         {section === "Live widgets" && <Widgets row={health.row} minutes={minutes} water={water} next={next}
           protein={day.consumed.protein} partial={partial} onScore={() => show("Daily score")} onPlan={openPlan}

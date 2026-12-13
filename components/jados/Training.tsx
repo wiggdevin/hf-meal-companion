@@ -92,7 +92,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
       <small>{new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "narrow" })}</small>{date.slice(8)}</div>)}</div>
     <p>Highlighted training dates repeat for four weeks. Saving here won’t log a workout or change your calorie targets.</p>
     {error && <p role="alert">{error}</p>}
-    {before && before.written === raw && (raw === null || JSON.stringify({ count, start, name: name.trim() }) === raw) ? <div className="row"><b role="status">{raw ? "Saved in Body on this device" : "Schedule removed"}</b>
+    {before && before.written === raw && (raw === null || JSON.stringify({ count, start, name: name.trim() }) === raw) ? <div className="row"><b role="status">{raw ? "Saved in Train on this device" : "Schedule removed"}</b>
       <button type="button" onClick={() => commit(before.original, true)}>Undo</button></div>
       : <div className="row">{saved && <button type="button" onClick={() => commit(null)}>Clear</button>}
         <button type="button" className="mainAction" disabled={!name.trim()}

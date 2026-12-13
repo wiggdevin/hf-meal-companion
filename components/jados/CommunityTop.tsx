@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import HeaderAvatar from "@/components/HeaderAvatar";
 import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
 import type { SocialPostView, SocialProfilePublic } from "@/lib/social/types";
 
@@ -26,7 +27,7 @@ export default function CommunityTop({ posts, me, messages, profile, create, fol
           ? <button aria-label="Direct messages" type="button" onClick={messages}><Icon name="send" /></button>
           : <span className="size-11" aria-hidden="true" />}
         <Wordmark />
-        <span className="size-11" aria-hidden="true" />
+        <HeaderAvatar />
       </div>
       <div className="row">
         <button type="button" onClick={following}><b>Following ({me?.followingCount ?? people.size})</b></button>
@@ -49,16 +50,15 @@ export default function CommunityTop({ posts, me, messages, profile, create, fol
         <button type="button" aria-label="Dismiss invite" onClick={() => setInvite(false)}><Icon name="x" /></button>
       </div>}
       {invite && shareLink && <input readOnly aria-label="Invite link" onFocus={(e) => e.target.select()} value={shareLink} />}
+      <nav className="communityRow" aria-label="Community controls">
+        <Link href="/community" className={!saved ? "selected" : ""} aria-label="Community home"
+          onClick={() => { if (saved) showSaved(); window.scrollTo({ top: 0 }); }}><Icon name="today" /></Link>
+        <button type="button" aria-label="Discover" onClick={discover}><Icon name="search" /></button>
+        <button type="button" aria-label="Create a post" onClick={create}><Icon name="plus" /></button>
+        <button type="button" aria-label="Show saved posts in this feed" aria-pressed={saved} className={saved ? "selected" : ""}
+          onClick={showSaved}><Icon name="heart" /></button>
+        <button type="button" aria-label="Profile & Flex Chips" onClick={profile}><Avatar seed={me?.publicProfileId} /></button>
+      </nav>
     </div>
-    <nav className="dock" aria-label="Community navigation">
-      <Link href="/community" className={!saved ? "selected" : ""} aria-label="Community home"
-        onClick={() => { if (saved) showSaved(); window.scrollTo({ top: 0 }); }}><Icon name="today" /></Link>
-      <button type="button" aria-label="Discover" onClick={discover}><Icon name="search" /></button>
-      <button type="button" aria-label="Create a post" onClick={create}><Icon name="plus" /></button>
-      <button type="button" aria-label="Show saved posts in this feed" aria-pressed={saved} className={saved ? "selected" : ""}
-        onClick={showSaved}><Icon name="heart" /></button>
-      <Link href="/" aria-label="Private Today"><Icon name="tiles" /></Link>
-      <button type="button" aria-label="Profile & Flex Chips" onClick={profile}><Avatar seed={me?.publicProfileId} /></button>
-    </nav>
   </Kit>;
 }

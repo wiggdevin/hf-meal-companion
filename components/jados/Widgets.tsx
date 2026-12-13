@@ -45,11 +45,11 @@ export default function Widgets(props: Props) {
       {locked ? <LockPreview {...props} /> : <div className="widgetSet">
         <Link href="/foods#recipes" className="pill timer"><Icon name="timer" size={38} />
           <span>Cook mode<small>Start a timer in a recipe</small></span><Icon name="next" /></Link>
-        <Link href="/body" className="pill run"><div><Icon name="walk" size={48} /><small>Training</small></div>
+        <Link href="/train" className="pill run"><div><Icon name="walk" size={48} /><small>Training</small></div>
           <div><b>{minutes == null ? "—" : minutes + " min"}</b>
             <small>{row?.steps?.toLocaleString() ?? "—"} steps</small>
             <small>{row?.active_kcal == null ? "—" : Math.round(row.active_kcal)} active kcal</small></div></Link>
-        <Link href="/body" className="pill heart"><Icon name="heart" size={25} />
+        <Link href="/train" className="pill heart"><Icon name="heart" size={25} />
           <b>{row?.resting_heart_rate == null ? "—" : Math.round(row.resting_heart_rate)}</b> bpm
           <small>Resting heart rate</small></Link>
         <button type="button" className="pill water" onClick={onWater}>

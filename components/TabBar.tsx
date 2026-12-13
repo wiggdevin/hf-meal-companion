@@ -7,9 +7,10 @@ import { AnimatePresence, useReducedMotion } from "motion/react";
 import type { BodyCapability } from "@/lib/health/capability";
 import AssistantField from "@/components/dock/AssistantField";
 import ChatOverlay from "@/components/dock/ChatOverlay";
+import { ASK_IN_PAGE_EVENT } from "@/components/dock/ask-in-page";
 import { onOverlayEntry, useChatHistory } from "@/components/dock/chat-history";
 import { localIsoDate, scopeForLocation, type ChatScope } from "@/components/dock/chat-scope";
-import TabCapsule, { TABS, rememberTab } from "@/components/dock/TabCapsule";
+import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
 import { BUBBLE, COACH_HREF, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { useUnreadTracking } from "@/components/coach/unread-threads";
@@ -111,10 +112,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   const router = useRouter();
   const reduce = useReducedMotion() ?? false;
   const onCoach = pathname === COACH_HREF || pathname.startsWith(`${COACH_HREF}/`);
-  // /week is a page of Today, so it lights Today.
-  const activeIndex = TABS.findIndex((tab) =>
-    tab.href === "/" ? pathname === "/" || pathname === "/week" || pathname.startsWith("/week/")
-      : pathname.startsWith(tab.href));
+  const activeIndex = tabIndexFor(pathname);
   useEffect(() => { rememberTab(activeIndex); }, [activeIndex]);
   // The dock owns the unread badge, so it asks for it: on open and on each return to the app.
   useUnreadTracking();
@@ -156,6 +154,14 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
     if (onCoach) return;
     setChat({ path: pathname, scope: scopeForLocation(pathname, window.location.search, localIsoDate()) });
   }, [onCoach, pathname]);
+  // "Send to Dash" on a card: the question is already parked for the next chat, so open it here, over
+  // the page it is about, instead of leaving for /coach.
+  useEffect(() => {
+    if (onCoach) return;
+    const ask = (event: Event) => { event.preventDefault(); openChat(); };
+    window.addEventListener(ASK_IN_PAGE_EVENT, ask);
+    return () => window.removeEventListener(ASK_IN_PAGE_EVENT, ask);
+  }, [onCoach, openChat]);
   function openFullChat() {
     // Replace the overlay's own history entry, so Back from /coach returns to the page, not to it.
     if (onOverlayEntry()) router.replace(COACH_HREF);

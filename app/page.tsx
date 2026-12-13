@@ -43,7 +43,6 @@ import DuplicateEntryCard from "@/components/today/DuplicateEntryCard";
 import { nextMeal } from "@/lib/today/board";
 import { todayPageTitle } from "@/lib/today/page-title";
 import TodayHeader from "@/components/today/TodayHeader";
-import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import DayNutrients from "@/components/DayNutrients";
 import InstallPrompt from "@/components/InstallPrompt";
 import Notice from "@/components/ui/Notice";
@@ -1072,7 +1071,6 @@ export default function Today() {
               }} />
           </div>
         </details>
-        <CommunityEntryLink compact />
         <DuplicateEntryCard date={viewedDate} extras={resolved.extras} feedback={todayFeedback} />
 
         <DayNutrients day={resolved} accountId={currentAccountOrNull()?.userId ?? null} />
@@ -1128,7 +1126,7 @@ export default function Today() {
         <section className="flex flex-col gap-3 pb-8" aria-label="Today's plan">
           <div className="plan-title">
             <h2 className="section-title m-0 px-1 text-heading-sm leading-heading-sm">Your suggested meal plan</h2>
-            {recipeAccess.enabled && <Link href="/foods#shopping" prefetch={false}>Shopping</Link>}
+            <Link href="/foods" prefetch={false}>Foods</Link>
           </div>
           {recipeAccess.enabled && acceptedError && <Notice tone="error" title={acceptedError}
             action={{ label: "Retry", onClick: () => window.dispatchEvent(new Event("recipe-plan-accepted")) }} />}

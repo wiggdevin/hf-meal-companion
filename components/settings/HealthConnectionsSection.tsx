@@ -114,8 +114,8 @@ export default function HealthConnectionsSection({
             onOpen={onManage}
           />
           <div className="mx-5 border-t border-hairline" />
-          <Link href="/body" className={`tap flex min-h-14 items-center px-5 ${ROW_TITLE}`}>
-            Body dashboard →
+          <Link href="/train" className={`tap flex min-h-14 items-center px-5 ${ROW_TITLE}`}>
+            Open Train →
           </Link>
         </div>
       </div>

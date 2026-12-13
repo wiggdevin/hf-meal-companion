@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useAppearance } from "@/components/dash/use-appearance";
 import CompanionPicker from "@/components/dash/DashPicker";
 
@@ -38,7 +39,6 @@ import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Notice from "@/components/ui/Notice";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
-import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export default function SettingsPage() {
@@ -63,12 +63,13 @@ export default function SettingsPage() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
-      <PageTitle title="Settings" />
+      <PageTitle eyebrow="Settings" title="Profile" />
       <nav className="settings-shortcuts" aria-label="Jump to setting">
         <a href="#health">Health</a>
         <a href="#goals">Goals</a>
         <a href="#schedule">Schedule</a>
         <a href="#account">Account</a>
+        <Link href="/foods">Foods</Link>
       </nav>
 
       <div className="flex flex-col gap-1">
@@ -77,9 +78,8 @@ export default function SettingsPage() {
           <span><b>Try Ask Dash</b><small>Five examples with sample data</small></span><span aria-hidden="true">↗</span>
         </a>
       </div>
-      <CommunityEntryLink compact />
 
-      <SettingsSection title="Profile">
+      <SettingsSection title="Your details">
         <AppProfileCard settings={settings} setup={setup}
           training={trainingResolved} rest={restResolved} targetsStatus={targetsStatus}
           onProfileSaved={retryTargets} />
@@ -191,8 +191,8 @@ export default function SettingsPage() {
         onMealsPerDayChange={setMealsPerDay}
         onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
 
-      {/* "Food preferences" left Settings (U17, 2026-10-04): its two links only led back to Foods,
-          which the dock already reaches. */}
+      {/* "Food preferences" left Settings (U17, 2026-10-04): its two links only led back to Foods.
+          The shortcuts above link there once, since the dock no longer does (gate 02). */}
       <DataAccountSection>
         <ExportCard />
         <SyncStatus />

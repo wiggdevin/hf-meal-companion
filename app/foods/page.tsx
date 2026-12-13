@@ -2,7 +2,7 @@ import FoodsTabs from "@/components/FoodsTabs";
 import { APP_NAME } from "@/lib/brand";
 
 /**
- * The Foods tab. Two halves behind one control — Eats, what you can eat; Avoids, what you
+ * Foods: a page of Today, linked from Today, Shop and Profile. Two halves behind one control — Eats, what you can eat; Avoids, what you
  * cannot — so no card reads twice (docs/plans/2026-09-16-foods-eats-avoids.md).
  *
  * JADOS shell (brand v2 mockup): heavy title on the white or black ground, 20 px gutters,

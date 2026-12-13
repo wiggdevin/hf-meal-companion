@@ -20,7 +20,7 @@
 .jados .macroRing svg rect { fill:white }
 .jados .macroRing svg text { fill:#131316 }
 .jados .macroRing .empty-arc { stroke:#ededf1 }
-.jados .kit .tiles button { display:block;min-height:0;text-align:left;width:100% }
+.jados .kit .tiles button { display:block;min-height:44px;text-align:left;width:100% }
 .jados .kit .tiles>div:last-child small:before { background:#1ebe8f }
 .jados .kit .period-note { font-size:12px;text-align:center;margin-bottom:12px }
 .jados .mealList button>span:nth-child(2) { text-align:left;overflow-wrap:anywhere }
@@ -44,7 +44,8 @@ html:has(.pass-sheet[open]) { overflow:hidden }
   .jados .kit .pass-sheet[open]::backdrop { animation:jados-veil .25s .15s both }
   .jados .kit .pass-sheet[open] { animation:jados-liftSheet var(--speed) var(--ease) .21s both }
 }
-main:has(.today-surface) { padding:0 15px var(--safe-bottom);max-width:448px }
+/* The dock's clearance is the body's bottom padding (app/globals.css); this page adds none and takes none. */
+main:has(.today-surface) { padding-block:0;padding-inline:15px;max-width:448px }
 :root[data-ground="black"]:has(.today-surface) { --color-paper:#070708;--color-background:#070708 }
 [data-ground="white"] .today-surface { margin:0 -15px;padding:0 15px 15px;background:#070708;border-radius:0 0 28px 28px }
 #day-controls { scroll-margin-top:calc(var(--safe-top) + 12px) }
@@ -62,7 +63,7 @@ main:has(.today-surface) { padding:0 15px var(--safe-bottom);max-width:448px }
 #day-controls summary::after { content:"+";color:var(--dash-hot);font-size:24px }
 #day-controls[open] summary::after { content:"−" }
 #day-controls[open] summary { margin-bottom:14px }
-html:has(.pass-sheet[open]) .morphing-dock { visibility:hidden }
+html:has(:is(.pass-sheet,.dash-dialog)[open]) .morphing-dock { visibility:hidden }
 
 .jados .kit .sheet .attached-post { display:flex;align-items:flex-start;padding:6px 12px;gap:8px;background:#292a2c;border-radius:18px }
 .jados .kit .attached-post details { flex:1;min-width:0;text-align:left;overflow-wrap:anywhere }
@@ -72,16 +73,20 @@ html:has(.pass-sheet[open]) .morphing-dock { visibility:hidden }
 .jados .kit .dash-prompts { display:flex;flex-wrap:wrap;padding:10px 0;gap:5px;scrollbar-width:none }
 .jados .dash-prompts button { padding:0 8px;background:#2c2c2f;border-radius:24px;font-size:14px }
 .jados .dash-prompts [aria-pressed=true] { background:var(--hot);color:#080809 }
-main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(100px + var(--safe-bottom));background:var(--dash-paper);color:white }
+main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(136px + var(--safe-bottom));background:var(--dash-paper);color:white }
 main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1),.feed-meta,#feed-filters { margin:0 15px 16px }
 #feed-filters { padding-top:16px;scroll-margin-top:var(--safe-top) }
 #feed-filters [role=group] { overflow:auto;scrollbar-width:none }
 #feed-filters [role=group]>button { flex:none }
 main:has(.community-top) [data-testid=community-feed] { overflow:visible }
-body:has(.community-top) .morphing-dock { display:none }
-.jados .kit .dock { position:fixed;z-index:29;width:min(314px,96vw);bottom:max(24px,var(--safe-bottom)) }
-.jados .dock a { border-radius:50%;color:#c9cacc }
-.jados .dock button:nth-child(4):after { display:none }
+/* The black feed runs under the dock, so it carries the clearance the body has on other pages. */
+body:has(.community-top) { padding-bottom:0 }
+.community-page:has(.community-top) .community-profile { display:none }
+.community-page .jados-title { padding-right:52px }
+.jados .communityRow { display:flex;align-items:center;justify-content:space-between;height:58px;margin:12px 0 4px;padding:6px 10px;border-radius:45px;border:1px solid #ffffff17;background:linear-gradient(114deg,#20242e,#161719) }
+.jados .communityRow :is(a,button) { display:grid;place-items:center;border-radius:50%;color:#c9cacc }
+.jados .communityRow .selected { background:#ffffff29;color:white }
+.jados .communityRow .avatar { width:27px;height:27px }
 .jados .following { min-height:50px }
 .jados .socialTop>.row button:first-child { color:white }
 .jados .kit .byline>div { display:flex;align-items:center;gap:7px;padding:3px 10px 3px 3px;color:white;background:#0006;border-radius:26px;min-width:0;overflow:hidden;white-space:nowrap }

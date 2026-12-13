@@ -121,7 +121,7 @@ export default function PickList({ lines, onAdd, onRemove, overrides }: {
     <div className="flex flex-col gap-4">
       {error && <Notice tone="error" title={error} />}
       {stars.error && <Notice tone="error" title={stars.error} />}
-      {section("Favorites", favorites, "Star or favorite foods on the Foods tab to see them here.")}
+      {section("Favorites", favorites, "Star or favorite foods in Foods to see them here.")}
       {section("Often eaten", often, "Foods you log often show up here.")}
     </div>
   );
