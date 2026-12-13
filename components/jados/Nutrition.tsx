@@ -10,7 +10,7 @@ import type { TodayLive } from "@/lib/today/resolve-inputs";
 
 export function MacroRing({ shares, label, kcal }: { shares: number[]; label: string; kcal: string }) {
   return <div className="macroRing">
-    <svg viewBox="0 0 210 210" fill="none" aria-label={shares.length
+    <svg role="img" viewBox="0 0 210 210" fill="none" aria-label={shares.length
       ? `Protein ${shares[0]}%, carbs ${shares[1]}%, fat ${shares[2]}%` : "No macros logged"}>
       {!shares.length && <circle className="empty-arc" cx="105" cy="105" r="82" strokeWidth="17" />}
       {shares.map((pct, i) => {

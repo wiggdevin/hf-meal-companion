@@ -6,7 +6,7 @@ import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
 import type { SocialPostView, SocialProfilePublic } from "@/lib/social/types";
 
 export default function CommunityTop({ posts, me, messages, profile, create, following, discover, saved, showSaved }: {
-  posts: SocialPostView[]; me: SocialProfilePublic | null; messages: () => void; profile: () => void;
+  posts: SocialPostView[]; me: SocialProfilePublic | null; messages?: () => void; profile: () => void;
   create: () => void; following: () => void; discover: () => void; saved: boolean; showSaved: () => void;
 }) {
   const [invite, setInvite] = useState(true);
@@ -22,9 +22,11 @@ export default function CommunityTop({ posts, me, messages, profile, create, fol
   return <Kit screen="community" className="community-top">
     <div className="socialTop">
       <div className="head">
-        <button aria-label="DMs" type="button" onClick={messages}><Icon name="send" /></button>
+        {messages
+          ? <button aria-label="Direct messages" type="button" onClick={messages}><Icon name="send" /></button>
+          : <span className="size-11" aria-hidden="true" />}
         <Wordmark />
-        <button aria-label="Community messages" type="button" onClick={messages}><Icon name="bell" /></button>
+        <span className="size-11" aria-hidden="true" />
       </div>
       <div className="row">
         <button type="button" onClick={following}><b>Following ({me?.followingCount ?? people.size})</b></button>

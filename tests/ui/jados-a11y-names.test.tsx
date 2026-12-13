@@ -1,24 +1,24 @@
 // @vitest-environment jsdom
 /**
- * Accessible names on primary JADOS controls (Wave 01 · Lane B).
- * Covers TabBar/dock, Today, AskDash, Widgets, CartProgress, DayRings, FirstRun,
- * plus executable `it.fails` defect reproductions (JB-007, JB-010, JB-011, JB-012).
+ * Accessible names on primary JADOS controls (Wave 01 · Lane B / Gate 02 a11y fixes).
+ * Covers TabBar/dock, Today, AskDash, Widgets, CartProgress, DayRings, FirstRun, CommunityTop,
+ * verified fixes (JB-008, JB-010, JB-011, JB-012), and remaining `it.fails` reproduction (JB-007).
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
 import AskDash from "@/components/jados/AskDash";
 import CartProgress from "@/components/jados/CartProgress";
+import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
 import Discover from "@/components/jados/Discover";
 import FirstRun from "@/components/jados/FirstRun";
 import { MacroRing } from "@/components/jados/Nutrition";
 import Today from "@/components/jados/Today";
 import Widgets from "@/components/jados/Widgets";
+import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import LogNowButton from "@/components/today/LogNowButton";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { SocialPostView } from "@/lib/social/types";
@@ -189,13 +189,107 @@ describe("JADOS reproduced a11y & control defects", () => {
     expect(assistant.querySelector(".dash-face")).not.toBeNull();
   });
 
-  it.fails("JB-010: MacroRing SVG carries role='img' so assistive tech announces its aria-label", () => {
-    render(<MacroRing shares={[27, 48, 25]} label="Kcal logged" kcal="1,440" />);
-    expect(screen.getByRole("img", { name: "Protein 27%, carbs 48%, fat 25%" })).toBeTruthy();
+  it("JB-008: CommunityTop exposes one Direct messages header button and omits it when messages are gated", () => {
+    const onMessages = vi.fn();
+    const { container, rerender } = render(
+      <CommunityTop
+        posts={[]}
+        me={null}
+        messages={onMessages}
+        profile={vi.fn()}
+        create={vi.fn()}
+        following={vi.fn()}
+        discover={vi.fn()}
+        saved={false}
+        showSaved={vi.fn()}
+      />,
+    );
+
+    const head = container.querySelector<HTMLElement>(".head")!;
+    const headButtons = within(head).getAllByRole("button");
+    expect(headButtons).toHaveLength(1);
+    expect(headButtons[0].getAttribute("aria-label")).toBe("Direct messages");
+    expect(within(head).queryByRole("button", { name: "Community messages" })).toBeNull();
+    expect(within(head).queryByRole("button", { name: "DMs" })).toBeNull();
+
+    fireEvent.click(headButtons[0]);
+    expect(onMessages).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <CommunityTop
+        posts={[]}
+        me={null}
+        profile={vi.fn()}
+        create={vi.fn()}
+        following={vi.fn()}
+        discover={vi.fn()}
+        saved={false}
+        showSaved={vi.fn()}
+      />,
+    );
+    expect(within(container.querySelector<HTMLElement>(".head")!).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getByLabelText("JADOS")).toBeTruthy();
   });
 
-  it.fails("JB-011: Discover masonry card button exposes dish title or caption in its accessible name", () => {
-    const post = {
+  it("JB-010: MacroRing SVG carries role='img' so assistive tech announces its aria-label", () => {
+    const { rerender } = render(<MacroRing shares={[27, 48, 25]} label="Kcal logged" kcal="1,440" />);
+    expect(screen.getByRole("img", { name: "Protein 27%, carbs 48%, fat 25%" })).toBeTruthy();
+
+    rerender(<MacroRing shares={[]} label="Kcal logged" kcal="—" />);
+    expect(screen.getByRole("img", { name: "No macros logged" })).toBeTruthy();
+  });
+
+  it("JB-010: Today formats calorie balance as whole numbers without .00 decimals", () => {
+    const renderToday = (day: ResolvedDay) => render(
+      <CapabilitiesProvider value={CAPABILITIES}>
+        <Today
+          day={day}
+          store={STORE}
+          live={LIVE}
+          today="2026-12-12"
+          minutes={1080}
+          health={HEALTH}
+          bodyEnabled={false}
+          water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
+          logButton={<LogNowButton onOpen={vi.fn()} />}
+          onScan={vi.fn()}
+          onEntry={vi.fn()}
+          onDate={vi.fn()}
+          onWater={vi.fn()}
+        />
+      </CapabilitiesProvider>,
+    );
+
+    const { container, unmount } = renderToday(DAY);
+    const balance = container.querySelector(".balance")!;
+    expect(balance.querySelector("small")?.textContent).toBe("Calories left");
+    expect(balance.querySelector("div")?.textContent).toBe("760");
+    expect(balance.textContent).not.toMatch(/\.\d{2}/);
+    unmount();
+
+    const overDay: ResolvedDay = {
+      ...DAY,
+      consumed: { ...DAY.consumed, kcal: 2350.6 },
+    };
+    const overRender = renderToday(overDay);
+    const overBalance = overRender.container.querySelector(".balance")!;
+    expect(overBalance.querySelector("small")?.textContent).toBe("Calories over");
+    expect(overBalance.querySelector("div")?.textContent).toBe("151");
+    overRender.unmount();
+
+    const noTargetDay: ResolvedDay = {
+      ...DAY,
+      targets: null,
+      consumed: { ...DAY.consumed, kcal: 1440.4 },
+    };
+    const loggedRender = renderToday(noTargetDay);
+    const loggedBalance = loggedRender.container.querySelector(".balance")!;
+    expect(loggedBalance.querySelector("small")?.textContent).toBe("Calories logged");
+    expect(loggedBalance.querySelector("div")?.textContent).toBe("1,440");
+  });
+
+  it("JB-011: Discover masonry card button exposes dish title or caption in its accessible name", () => {
+    const recipePost = {
       id: "post-1",
       kind: "recipe",
       caption: "Quick dinner bowl",
@@ -206,21 +300,84 @@ describe("JADOS reproduced a11y & control defects", () => {
       author: { publicProfileId: "author-1", handle: "chef_a", displayName: "Chef A", isFollowing: true },
     } as unknown as SocialPostView;
 
+    const captionPost = {
+      id: "post-2",
+      kind: "photo",
+      caption: "Crispy tofu stir fry",
+      mealCostCents: null,
+      mediaUrl: null,
+      posterUrl: null,
+      recipePayload: null,
+      author: { publicProfileId: "author-2", handle: "chef_b", displayName: "Chef B", isFollowing: false },
+    } as unknown as SocialPostView;
+
     render(
       <CapabilitiesProvider value={CAPABILITIES}>
-        <Discover posts={[post]} />
+        <Discover posts={[recipePost, captionPost]} />
       </CapabilitiesProvider>,
     );
 
-    expect(screen.getByRole("button", { name: /Salmon rice bowl/i })).toBeTruthy();
+    const recipeBtn = screen.getByRole("button", { name: /Salmon rice bowl/i });
+    expect(recipeBtn.getAttribute("aria-label")).toContain("$7.40");
+    expect(recipeBtn.textContent).toContain("$7.40");
+
+    const captionBtn = screen.getByRole("button", { name: /Crispy tofu stir fry/i });
+    expect(captionBtn.getAttribute("aria-label")).toContain("Chef B");
+    expect(captionBtn.textContent).toContain("Chef B");
   });
 
-  it.fails("JB-012: CommunityWorkspace feed filter tablist owns role='tab' children rather than aria-pressed chips", () => {
-    const src = readFileSync(join(process.cwd(), "components/social/CommunityWorkspace.tsx"), "utf8");
-    const tablistStart = src.indexOf('role="tablist" aria-label="Feed filter"');
-    expect(tablistStart).toBeGreaterThan(-1);
-    const snippet = src.slice(tablistStart, tablistStart + 650);
-    expect(snippet).toContain('role="tab"');
-    expect(snippet).toContain("aria-selected");
+  it("JB-012: CommunityWorkspace feed filter uses role='group' over aria-pressed toggle chips", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/social/profile")) {
+        return Response.json({
+          adultVerified: true,
+          hasProfile: true,
+          tribe: "sweet",
+          socialOptedIn: true,
+          avatarUrl: null,
+          profile: {
+            publicProfileId: "prof-1",
+            handle: "me_jados",
+            displayName: "Sam",
+            bio: "",
+            tribe: "sweet",
+            city: "Los Angeles",
+            followerCount: 1,
+            followingCount: 1,
+            badges: [],
+          },
+          consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          badges: [],
+        });
+      }
+      if (url.startsWith("/api/social/circles")) {
+        return Response.json({ circles: [] });
+      }
+      return Response.json({ items: [], nextCursor: null });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const { container } = render(<CommunityWorkspace />);
+      const group = await screen.findByRole("group", { name: "Feed filter" });
+      const filtersRoot = container.querySelector("#feed-filters")!;
+      expect(filtersRoot.querySelector('[role="tablist"]')).toBeNull();
+
+      const buttons = within(group).getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        "For You",
+        "Sweet (Sugar)",
+        "Salty (Salt)",
+        "Following",
+      ]);
+      expect(within(group).getByRole("button", { name: "For You" }).getAttribute("aria-pressed")).toBe("true");
+      expect(within(group).getByRole("button", { name: "Salty (Salt)" }).getAttribute("aria-pressed")).toBe("false");
+
+      fireEvent.click(within(group).getByRole("button", { name: "Salty (Salt)" }));
+      expect(within(group).getByRole("button", { name: "Salty (Salt)" }).getAttribute("aria-pressed")).toBe("true");
+      expect(within(group).getByRole("button", { name: "For You" }).getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

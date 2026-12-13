@@ -64,10 +64,8 @@ export default function Today(props: Props) {
   const next = nextMeal(day.slots, props.minutes);
   const planned = next && day.slots.find(slot => slot.slot === next.slot);
   const partial = dayHasPartialNutrition(day);
-  const left = day.targets ? day.targets.kcal - day.consumed.kcal : null;
-  const [whole, decimal] = Math.abs(left ?? day.consumed.kcal).toLocaleString("en-US", {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
-  }).split(".");
+  const left = day.targets ? Math.round(day.targets.kcal - day.consumed.kcal) : null;
+  const calories = n(Math.abs(left ?? day.consumed.kcal));
   const panel = useRef<HTMLDialogElement>(null);
   const [section, setSection] = useState<"Meal details" | "Daily score" | "Share" | "Live widgets" | null>(null);
   const [copied, setCopied] = useState("");
@@ -103,7 +101,7 @@ export default function Today(props: Props) {
         </button>
         <button type="button" className="bell" aria-label="Live widgets" onClick={() => show("Live widgets")}><Icon name="bell" /></button>
         <div className="balance"><small>{left == null ? "Calories logged" : left < 0 ? "Calories over" : "Calories left"}</small>
-          <div>{partial && (left == null || left < 0 ? "≥" : "≤")}{whole}<span>.{decimal}</span></div>
+          <div>{partial && (left == null || left < 0 ? "≥" : "≤")}{calories}</div>
         </div>
       </div>
       <div className="roundActions">
