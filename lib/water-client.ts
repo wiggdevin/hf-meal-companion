@@ -22,7 +22,6 @@ import { dietPrefsWithWater, waterPrefsOfDietPrefs, waterUnitFor, type WaterGoal
 import type { WaterUnit } from "@/lib/water-units";
 import { getRow, setLastError } from "@/lib/sync/idb";
 import { enqueueWithRow, mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
-import { retryStaleRead, StaleQueueRead } from "@/lib/sync/row-queue";
 import type { DayType } from "@/lib/types";
 
 const SETTINGS_KEY = USER_SETTINGS_KEY;
@@ -126,8 +125,7 @@ export async function setCups(
 let waterQueue: Promise<unknown> = Promise.resolve();
 
 /** An add is remembered as one, so it can be worked out again from a corrected count (`added`, lib/sync/idb.ts). */
-type Change = { add: number } | { set: number };
-type Target = (current: number, rev: number | null) => Change;
+type Target = (current: number, rev: number | null) => { add: number } | { set: number };
 
 function writeCups(
   localDate: string, target: Target,
@@ -142,8 +140,29 @@ async function writeCupsNow(
   h: AccountHandle, localDate: string, target: Target, cardOp?: string,
 ): Promise<number> {
   try {
-    // Sync may correct the count between the read and the write: then it is read again.
-    return await retryStaleRead(() => writeCupsOnce(h, localDate, target, cardOp));
+    assertCurrent(h);
+    const row = (await getRow(h, "water_log", localDate)) as
+      { cups?: number; rev?: number } | undefined;
+    const current = Number(row?.cups ?? 0);
+    const change = target(current, typeof row?.rev === "number" ? row.rev : null);
+    const wanted = "add" in change ? current + change.add : change.set;
+    const next = wanted >= current
+      ? mergeCups(current, wanted)               // a cup the user drank is never un-drunk
+      : Math.max(0, wanted);                     // their own correction, applied as the user asked
+    // Already there (a set to the stored count): nothing to write or sync.
+    if (row && Math.round(next) === current) return current;
+    const rev = typeof row?.rev === "number" ? row.rev : null;
+    // Whole cups only (an integer column); this also heals a stale fractional count left on the device.
+    const payload = { local_date: localDate, cups: Math.round(next) };
+    // One write (JG-004): a count that shows is a count that is sent, and a failed one is neither.
+    await enqueueWithRow(h, { ...row, ...payload, rev: (rev ?? 0) + 1 }, {
+      op_id: cardOp ?? crypto.randomUUID(), entity: "water_log", entity_id: localDate,
+      kind: rev === null ? "create" : "update", base_rev: rev, payload,
+      client_ts: new Date().toISOString(),
+      // A card's add may have run on another phone: what to go back to then (JG-013, row-queue.ts).
+      ...(cardOp ? { base_fields: { cups: current } } : {}),
+      ...("add" in change ? { added: change.add } : {}) });
+    return payload.cups;
   } catch (e) {
     // A tap that fails must be visible and retryable, never a silent unhandled rejection
     // (finding 66): record it where the settings card already reads a last-failure message.
@@ -152,34 +171,6 @@ async function writeCupsNow(
     await setLastError(h, shortMessage(e));
     throw e;
   }
-}
-
-async function writeCupsOnce(h: AccountHandle, localDate: string, target: Target, cardOp?: string): Promise<number> {
-  assertCurrent(h);
-  const row = (await getRow(h, "water_log", localDate)) as
-    { cups?: number; rev?: number } | undefined;
-  const current = Number(row?.cups ?? 0);
-  const change = target(current, typeof row?.rev === "number" ? row.rev : null);
-  const wanted = "add" in change ? current + change.add : change.set;
-  const next = wanted >= current
-    ? mergeCups(current, wanted)               // a cup the user drank is never un-drunk
-    : Math.max(0, wanted);                     // their own correction, applied as the user asked
-  // Already there (a set to the stored count): nothing to write or sync.
-  if (row && Math.round(next) === current) return current;
-  const rev = typeof row?.rev === "number" ? row.rev : null;
-  // Whole cups only (an integer column); this also heals a stale fractional count left on the device.
-  const payload = { local_date: localDate, cups: Math.round(next) };
-  // One write (JG-004): a count that shows is a count that is sent, and a failed one is neither.
-  await enqueueWithRow(h, { ...row, ...payload, rev: (rev ?? 0) + 1 }, {
-    op_id: cardOp ?? crypto.randomUUID(), entity: "water_log", entity_id: localDate,
-    kind: rev === null ? "create" : "update", base_rev: rev, payload,
-    client_ts: new Date().toISOString(),
-    // A card's add may have run on another phone: what to go back to then (JG-013, row-queue.ts).
-    ...(cardOp ? { base_fields: { cups: current } } : {}),
-    ...("add" in change ? { added: change.add } : {}) }, undefined, ({ current: now }) => {
-    if ((now?.rev ?? null) !== rev || Number(now?.cups ?? 0) !== current) throw new StaleQueueRead();
-  });
-  return payload.cups;
 }
 
 export async function setGoal(cups: number, dayType: DayType): Promise<number> {
