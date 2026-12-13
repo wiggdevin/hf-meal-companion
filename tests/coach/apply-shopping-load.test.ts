@@ -9,7 +9,7 @@ import { applyBindingFor } from "@/lib/coach/actions/apply";
 
 const add = vi.fn(async () => ({ status: "applied", token: {} }));
 /** Registered per test: a mocked module that loaded once is not loaded again. */
-const onLoad = (during: () => void) => vi.doMock("@/lib/coach/apply-shopping", () => {
+const onLoad = (during: () => void) => vi.doMock("@/lib/coach/apply-online", () => {
   during();
   return { applyAddToShoppingList: add, undoAddToShoppingList: vi.fn() };
 });

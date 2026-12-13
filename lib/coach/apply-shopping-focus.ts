@@ -12,7 +12,7 @@
  */
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
-import { accountHandle, rethrowAccountChanged } from "@/lib/device/account";
+import { accountHandle, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
 import { undoShoppingFocusWrite, writeShoppingFocus } from "@/lib/shopping/focus-client";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
@@ -38,6 +38,6 @@ export async function applySetShoppingFocus(
 }
 
 /** Undoes exactly this write; throws `ShoppingFocusSuperseded` when a later choice is in place. */
-export async function undoSetShoppingFocus(token: FocusToken): Promise<void> {
-  await undoShoppingFocusWrite(accountHandle(), token.actionId);
+export async function undoSetShoppingFocus(token: FocusToken, h: AccountHandle = accountHandle()): Promise<void> {
+  await undoShoppingFocusWrite(h, token.actionId);
 }
