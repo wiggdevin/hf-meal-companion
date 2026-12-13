@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Accessible names on primary JADOS controls (Wave 01 · Lane B).
- * Covers TabBar/dock, Today, AskDash, Widgets, CartProgress, DayRings, FirstRun,
- * plus executable `it.fails` defect reproductions (JB-007, JB-010, JB-011, JB-012).
+ * Accessible names on primary JADOS controls (Wave 01 · Lane B / Gate 02 a11y fixes).
+ * Covers TabBar/dock, Today, AskDash, Widgets, CartProgress, DayRings, FirstRun, CommunityTop,
+ * verified fixes (JB-008, JB-010, JB-011, JB-012), and remaining `it.fails` reproduction (JB-007).
  */
 import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -11,6 +11,7 @@ import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
 import AskDash from "@/components/jados/AskDash";
 import CartProgress from "@/components/jados/CartProgress";
+import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
 import Discover from "@/components/jados/Discover";
 import FirstRun from "@/components/jados/FirstRun";
@@ -186,6 +187,48 @@ describe("JADOS reproduced a11y & control defects", () => {
     const assistant = container.querySelector("[data-dock-assistant]")!;
     expect(assistant.querySelector(".lucide-sparkles")).toBeNull();
     expect(assistant.querySelector(".dash-face")).not.toBeNull();
+  });
+
+  it("JB-008: CommunityTop exposes one Direct messages header button and omits it when messages are gated", () => {
+    const onMessages = vi.fn();
+    const { container, rerender } = render(
+      <CommunityTop
+        posts={[]}
+        me={null}
+        messages={onMessages}
+        profile={vi.fn()}
+        create={vi.fn()}
+        following={vi.fn()}
+        discover={vi.fn()}
+        saved={false}
+        showSaved={vi.fn()}
+      />,
+    );
+
+    const head = container.querySelector<HTMLElement>(".head")!;
+    const headButtons = within(head).getAllByRole("button");
+    expect(headButtons).toHaveLength(1);
+    expect(headButtons[0].getAttribute("aria-label")).toBe("Direct messages");
+    expect(within(head).queryByRole("button", { name: "Community messages" })).toBeNull();
+    expect(within(head).queryByRole("button", { name: "DMs" })).toBeNull();
+
+    fireEvent.click(headButtons[0]);
+    expect(onMessages).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <CommunityTop
+        posts={[]}
+        me={null}
+        profile={vi.fn()}
+        create={vi.fn()}
+        following={vi.fn()}
+        discover={vi.fn()}
+        saved={false}
+        showSaved={vi.fn()}
+      />,
+    );
+    expect(within(container.querySelector<HTMLElement>(".head")!).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getByLabelText("JADOS")).toBeTruthy();
   });
 
   it("JB-010: MacroRing SVG carries role='img' so assistive tech announces its aria-label", () => {
