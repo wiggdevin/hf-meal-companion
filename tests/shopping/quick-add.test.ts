@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boughtName, listAsText, parseListText, parseQuickAdd } from "@/lib/shopping/quick-add";
+import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const line = (over: Partial<ShoppingLine> & { name: string }): ShoppingLine => ({
@@ -26,6 +26,25 @@ describe("parseQuickAdd", () => {
     const many = Array.from({ length: 30 }, (_, i) => `item ${i}`).join(",");
     expect(parseQuickAdd(many)).toHaveLength(20);
     expect(parseQuickAdd("x".repeat(200))[0]).toHaveLength(160);
+  });
+
+  it("reads a line copied out of a list as the food alone, so its Avoid mark still matches", () => {
+    const rows = ["☐ broccoli — raw weight unknown", "☐ Rice, white, cooked — 360 g (2 × 180 g pack)",
+      "☑ Tofu (Off your rules: Tofu has soy, which your rules exclude.)"];
+    const names = ["broccoli", "Rice, white, cooked", "Tofu"];
+    expect(parseQuickAdd(rows.join("\n"))).toEqual(names);
+    // A one-row box drops or replaces the line breaks of a paste.
+    expect(parseQuickAdd(rows.join(" "))).toEqual(names);
+    expect(parseQuickAdd(rows.join(""))).toEqual(names);
+    expect(parseQuickAdd("broccoli — raw weight unknown, eggs")).toEqual(["broccoli", "eggs"]);
+    expect(parseQuickAdd(rows.join("\n"), [line({ name: "Broccoli" })])).toEqual(names.slice(1));
+  });
+
+  it("keeps a copied name with commas whole while it waits in the box", () => {
+    const many = Array.from({ length: 22 }, (_, i) => `☐ Rice, kind ${i}`).join("\n");
+    const { items, rest } = planQuickAdd(many);
+    expect(items).toHaveLength(20);
+    expect(quickAddParts(rest).map((part) => part.name)).toEqual(["Rice, kind 20", "Rice, kind 21"]);
   });
 });
 

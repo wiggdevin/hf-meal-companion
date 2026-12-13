@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
-import { planQuickAdd } from "@/lib/shopping/quick-add";
+import { planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const key = (name: string) => name.trim().toLocaleLowerCase().replace(/\s+/g, " ");
@@ -30,7 +30,7 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
   const [busy, setBusy] = useState(false);
   const feedback = useActionFeedback();
   const plan = planQuickAdd(text, lines);
-  const typed = new Set(text.split(/[,;\n]+/).map(key).filter(Boolean));
+  const typed = new Set(quickAddParts(text).map((part) => key(part.name)));
   /** Typed names that are on the list already ticked: each can be put back. */
   const bought = isChecked && onUncheck
     ? lines.filter((line) => typed.has(key(line.name)) && isChecked(line)) : [];
@@ -49,7 +49,7 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
     const sent = text;
     const names = plan.items;
     const added = names.length === 1 ? `${names[0]} added` : `${names.length} items added`;
-    const left = plan.rest ? plan.rest.split(", ").length : 0;
+    const left = quickAddParts(plan.rest).length;
     setBusy(true);
     // The field clears as the items land, so the count is said in the notice.
     const outcome = await feedback.run(() => onAdd(names), { kind: "commit", confirm: "notice",
@@ -62,7 +62,8 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
   function putBack(line: ShoppingLine) {
     onUncheck?.(line);
     const gone = key(line.name);
-    setText((current) => current.split(/[,;\n]+/).filter((part) => key(part) !== gone).join(", "));
+    setText((current) => quickAddParts(current).filter((part) => key(part.name) !== gone)
+      .map((part) => part.text).join(", "));
   }
 
   return <div className="shop-add flex flex-col gap-2">

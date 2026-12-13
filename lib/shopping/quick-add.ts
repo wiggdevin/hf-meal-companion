@@ -23,18 +23,37 @@ export type QuickAddPlan = {
   duplicates: number;
 };
 
+/** One typed item: its name, and how it goes back in the box when it stays there. */
+type QuickAddPart = { name: string; text: string };
+
+/**
+ * The items in the box. A line copied out of a list ("☐ rice, white — 200 g") is one item, commas
+ * included, without its amount, rule mark or weight note, so it still meets its Avoid mark. The box
+ * has one row, so a pasted list arrives without its line breaks: each ☐ or ☑ starts an item.
+ */
+export function quickAddParts(text: string): QuickAddPart[] {
+  const tidy = (name: string) => name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
+  return text.replace(/[\s,;]*([☐☑])/g, "\n$1").split("\n").flatMap((row) => {
+    const copied = ITEM_LINE.exec(row.trim());
+    if (copied) {
+      const name = tidy(readItemBody(copied[2]).name);
+      return name ? [{ name, text: `☐ ${name}` }] : [];
+    }
+    return row.split(/[,;]+/).map((part) => tidy(withoutWeightNote(part.trim())))
+      .filter(Boolean).map((name) => ({ name, text: name }));
+  });
+}
+
 /** Items typed as "2 avocados, eggs; oat milk" or one per line. "and" never splits an item. */
 export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = []): QuickAddPlan {
   const seen = new Set(existing.map((line) => key(line.name)));
   const items: string[] = [];
   const rest: string[] = [];
   let duplicates = 0;
-  for (const raw of text.split(/[,;\n]+/)) {
-    const name = raw.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
-    if (!name) continue;
+  for (const { name, text: kept } of quickAddParts(text)) {
     if (seen.has(key(name))) { duplicates += 1; continue; }
     seen.add(key(name));
-    if (items.length === MAX_QUICK_ITEMS) rest.push(name);
+    if (items.length === MAX_QUICK_ITEMS) rest.push(kept);
     else items.push(name);
   }
   return { items, rest: rest.join(", "), duplicates };
@@ -176,6 +195,23 @@ function stripRuleSuffix(body: string): string {
   return body;
 }
 
+/** Our own share note, never part of the food: a pasted "broccoli" must still meet its Avoid mark. */
+function withoutWeightNote(body: string): string {
+  return body.endsWith(RAW_WEIGHT_UNKNOWN) ? body.slice(0, -RAW_WEIGHT_UNKNOWN.length) : body;
+}
+
+/** What follows the box on a copied line, as `formatLine` wrote it. */
+function readItemBody(text: string): Pick<ExportedListItem, "name" | "grams" | "unit" | "packs" | "packageGrams"> {
+  const body = stripRuleSuffix(text);
+  const amtMatch = AMOUNT_SUFFIX.exec(body);
+  if (!amtMatch) {
+    return { name: withoutWeightNote(body), grams: null, unit: null, packs: null, packageGrams: null };
+  }
+  return { name: body.slice(0, amtMatch.index), grams: Number(amtMatch[1]), unit: "g",
+    packs: amtMatch[3] ? Number(amtMatch[3]) : null,
+    packageGrams: amtMatch[4] ? Number(amtMatch[4]) : null };
+}
+
 /** True when an `"In cart"` heading is the flat-list checked divider rather than a store named `"In cart"`. */
 function isFlatInCartDivider(
   rawLines: readonly string[],
@@ -211,24 +247,7 @@ export function parseListText(text: string): { title: string; items: ExportedLis
       currentStore = row === NO_STORE_LABEL ? null : row;
       continue;
     }
-    const checked = itemMatch[1] === "☑";
-    let body = stripRuleSuffix(itemMatch[2]);
-    let grams: number | null = null;
-    let unit: "g" | null = null;
-    let packs: number | null = null;
-    let packageGrams: number | null = null;
-    const amtMatch = AMOUNT_SUFFIX.exec(body);
-    if (amtMatch) {
-      grams = Number(amtMatch[1]);
-      unit = "g";
-      packs = amtMatch[3] ? Number(amtMatch[3]) : null;
-      packageGrams = amtMatch[4] ? Number(amtMatch[4]) : null;
-      body = body.slice(0, amtMatch.index);
-    } else if (body.endsWith(RAW_WEIGHT_UNKNOWN)) {
-      // Our own share note, never part of the food: a pasted "broccoli" must still meet its Avoid mark.
-      body = body.slice(0, -RAW_WEIGHT_UNKNOWN.length);
-    }
-    items.push({ name: body, checked, grams, unit, packs, packageGrams, store: currentStore });
+    items.push({ ...readItemBody(itemMatch[2]), checked: itemMatch[1] === "☑", store: currentStore });
   }
   return { title, items };
 }

@@ -316,6 +316,23 @@ describe("shopping routes attach current-rule marks", () => {
       .toEqual(["blocked", null]);
   });
 
+  it("marks a line under an Avoid family that has no food ref, and never reads a failed page as none", async () => {
+    mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
+    // The grouped line is named after the purchase; only its sources say which rice was avoided.
+    const items = [{ name: "Rice", identity: null, sources: [{ ingredientName: "cooked rice" }, { ingredientName: "white rice" }] },
+      { name: "paper towels", identity: null }];
+    const marks = async (rows: unknown[] | Error) => {
+      const client = recordingClient({ user_food_prefs: [], food_membership_revisions: rows }, calls);
+      const context = await loadShoppingRuleContext(client, userId, items);
+      return { context, verdicts: withShoppingRuleMarks(items, context).map((item) => item.ruleMark?.verdict ?? null) };
+    };
+    expect((await marks([{ name_norm: "cooked rice" }])).verdicts).toEqual(["blocked", null]);
+    expect(calls.filter((call) => call.table === "food_membership_revisions" && call.method === "eq")
+      .map((call) => call.args)).toEqual([["user_id", userId], ["status", "avoid"]]);
+    expect((await marks([])).verdicts).toEqual([null, null]);
+    expect((await marks(new Error("page failed"))).context.avoid).toBeNull();
+  });
+
   it("pages a full Avoid page and reads catalog Avoid names", async () => {
     mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
     const full = Array.from({ length: 1000 }, (_, index) => ({

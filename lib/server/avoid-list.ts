@@ -44,12 +44,15 @@ export async function readAvoidList(client: SupabaseClient, userId: string): Pro
   return { refIds, names };
 }
 
+/** Every family-level Avoid mark: it has no food ref, so `readAvoidList` cannot see it. */
+export async function readAvoidMarks(client: SupabaseClient, userId: string): Promise<string[]> {
+  const marks = await fetchAllRows<{ name_norm: string }>((from, to) => client.from("food_membership_revisions")
+    .select("name_norm").eq("user_id", userId).eq("status", "avoid").order("name_norm").range(from, to));
+  return marks.map((row) => row.name_norm);
+}
+
 /** Every Avoid family: the names of avoided refs and every family-level Avoid mark. */
 export async function readAvoidNames(client: SupabaseClient, userId: string): Promise<string[]> {
-  const [list, marks] = await Promise.all([
-    readAvoidList(client, userId),
-    fetchAllRows<{ name_norm: string }>((from, to) => client.from("food_membership_revisions")
-      .select("name_norm").eq("user_id", userId).eq("status", "avoid").order("name_norm").range(from, to)),
-  ]);
-  return [...list.names, ...marks.map((row) => row.name_norm)];
+  const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
+  return [...list.names, ...marks];
 }
