@@ -434,7 +434,9 @@ describe("an edit made after the action survives its Undo", () => {
     expect(held()?.time).toBe("10:40");
     expect(held(DATE, "meal-2" as SlotId)).toBeUndefined();
   });
-  // A token from before `title` existed speaks for the lines only.
+  // A token from before `title` existed (2026-12-13) speaks for the lines only. It cannot tell the name
+  // Dash gave from the person's: to keep every name would leave Dash's on the meal that comes back, and
+  // to refuse would end Undo for every older card that has a dish name.
   it.fails("JG-024: an older swap's Undo keeps a name given to the meal since", async () => {
     await meal(DATE, line("Oats, dry"));
     const action = swap(DATE);
@@ -445,8 +447,8 @@ describe("an edit made after the action survives its Undo", () => {
     await undoSays(action, token);
     expect(held()).toMatchObject({ title: "Sunday chicken" });
   });
-  // A removed line goes back at its index, whatever meal is there now.
-  it.fails("JG-024: a removed line does not come back into another meal", async () => {
+  // It goes back only while the slot still has a line the removal left.
+  it("JG-024: a removed line does not come back into another meal", async () => {
     own({ "Oats, dry": "allowed", [BAR]: "allowed" });
     await meal(DATE, line("Oats, dry"), line(BAR));
     const remove = act("remove_slot_item", { name: BAR });
@@ -454,5 +456,42 @@ describe("an edit made after the action survives its Undo", () => {
     await meal(DATE, line("Salmon, cooked"), line("White rice, cooked"));
     await undoSays(remove, token);
     expect(shown()).toEqual(["Salmon, cooked 50", "White rice, cooked 50"]);
+  });
+  it("a removed line comes back beside the lines the person resized or added since", async () => {
+    own({ "Oats, dry": "allowed", [BAR]: "allowed" });
+    await meal(DATE, line("Oats, dry"), line(BAR));
+    const remove = act("remove_slot_item", { name: BAR });
+    const token = await applied(remove, STAMP);
+    await meal(DATE, line("Oats, dry", 80), line("Salmon, cooked"));
+    expect(await undoSays(remove, token)).toBe("undone");
+    expect(shown()).toEqual(["Oats, dry 80", `${BAR} 50`, "Salmon, cooked 50"]);
+  });
+  it("a removed line does not come back twice, into a skipped meal, or into the plan's own meal", async () => {
+    own({ "Oats, dry": "allowed", [BAR]: "allowed" });
+    const since: (() => Promise<unknown>)[] = [
+      () => meal(DATE, line("Oats, dry", 80), line(BAR)),
+      () => saveItemOverride(DATE, SLOT, { baseMealId: null, components: [line("Oats, dry")], removed: true }),
+      () => saveMealEdit(DATE, SLOT, null, { planned: [line("Oats, dry")], components: null }),
+    ];
+    for (const change of since) {
+      await meal(DATE, line("Oats, dry"), line(BAR));
+      const remove = act("remove_slot_item", { name: BAR });
+      const token = await applied(remove, STAMP);
+      await change();
+      const before = held();
+      expect(await undoSays(remove, token)).toMatch(/has changed since Peanut bar was removed|No Meal 1 was found/);
+      expect(held()).toEqual(before);
+    }
+  });
+  it("the only line of a meal comes back while the meal is still empty, not into the next one", async () => {
+    own({ [BAR]: "allowed" });
+    for (const next of [false, true]) {
+      await meal(DATE, line(BAR));
+      const remove = act("remove_slot_item", { name: BAR });
+      const token = await applied(remove, STAMP);
+      if (next) await meal(DATE, line("Salmon, cooked"));
+      await undoSays(remove, token);
+      expect(shown()).toEqual(next ? ["Salmon, cooked 50"] : [`${BAR} 50`]);
+    }
   });
 });
