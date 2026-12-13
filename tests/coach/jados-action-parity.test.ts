@@ -382,7 +382,7 @@ describe("JG-009 (S3) — Dash system prompt gates set_shopping_focus when Shopp
     expect(prompt).not.toContain("add_to_shopping_list");
   });
 
-  it.fails("JG-009: buildSystemPrompt omits set_shopping_focus when shoppingEnabled is false", () => {
+  it("JG-009: buildSystemPrompt omits set_shopping_focus when shoppingEnabled is false", () => {
     const prompt = buildSystemPrompt({
       constraints: emptyConstraints,
       today: DATE,
