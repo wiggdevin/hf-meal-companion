@@ -148,11 +148,24 @@ export const MODALITY_LABELS: Record<WorkoutModality, string> = {
   strength: "Strength", endurance: "Cardio", hiit: "Intervals", recovery: "Mobility", other: "Other",
 };
 
-/** A quick log: a session of `minutes` that ended at `now`. */
+function freshRequestId(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `workout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** A quick log: a session of `minutes` that ended at `now`, carrying a fresh requestId per tap. */
 export function presetWorkout(modality: WorkoutModality, minutes: number, now: Date, tz: string,
-  extra: { activeKcal?: number | null; rpe?: number | null } = {}): WorkoutCreate {
-  return { modality, start: new Date(now.getTime() - minutes * 60_000).toISOString(),
-    end: now.toISOString(), tz, activeKcal: extra.activeKcal ?? null, rpe: extra.rpe ?? null };
+  extra: { activeKcal?: number | null; rpe?: number | null; requestId?: string } = {}): WorkoutCreate {
+  return {
+    requestId: extra.requestId ?? freshRequestId(),
+    modality,
+    start: new Date(now.getTime() - minutes * 60_000).toISOString(),
+    end: now.toISOString(),
+    tz,
+    activeKcal: extra.activeKcal ?? null,
+    rpe: extra.rpe ?? null,
+  };
 }
 
 function localWallParts(instant: Date, tz: string): {

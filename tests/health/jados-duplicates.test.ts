@@ -164,17 +164,23 @@ describe("a retried manual log (JE-003, JE-004)", () => {
     expect(b.id).toBe(a.id);
   });
 
-  it("pins today's value: the quick-log body has no requestId, so a retry inserts a second row", async () => {
-    const body = presetWorkout("strength", 45, NOW, ZONE);
-    expect(body).not.toHaveProperty("requestId");
-    const db = insertingClient();
-    await createWorkout(db.client, USER_ID, body);
-    await createWorkout(db.client, USER_ID, body);
-    expect(db.inserts()).toBe(2);
-  });
-
-  it.fails("JE-003 the phone's quick log (presetWorkout) carries a requestId so a retried POST lands once", () => {
-    expect(presetWorkout("strength", 45, NOW, ZONE).requestId).toEqual(expect.any(String));
+  it("JE-003 the phone's quick log (presetWorkout) carries a fresh requestId per tap so a retried POST lands once", async () => {
+    const first = presetWorkout("strength", 45, NOW, ZONE);
+    const second = presetWorkout("strength", 45, NOW, ZONE);
+    expect(first.requestId).toEqual(expect.any(String));
+    expect(second.requestId).toEqual(expect.any(String));
+    expect(second.requestId).not.toBe(first.requestId);
+    let inserted = false;
+    const { client } = fakeClient((_table, mine) => {
+      if (mine.some((c) => c.op === "insert")) {
+        if (inserted) return { data: null, error: { code: "23505", message: "duplicate" } };
+        inserted = true;
+      }
+      return { data: workoutRow({ id: "w-1", start_time: first.start, end_time: first.end }), error: null };
+    });
+    const a = await createWorkout(client, USER_ID, first);
+    const b = await createWorkout(client, USER_ID, first);
+    expect(b.id).toBe(a.id);
   });
 
   it("pins today's value: the MCP log_workout schema strips a requestId, so the insert has none", async () => {
