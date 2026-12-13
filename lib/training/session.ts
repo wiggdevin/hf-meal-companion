@@ -26,7 +26,9 @@ import {
 } from "@/lib/training/schema";
 
 export type RejectionCode = "stale" | "session_closed" | "already_finished" | "not_found" | "invalid"
-  | "no_active_time" | "too_long" | "session_full";
+  | "no_active_time" | "too_long" | "session_full"
+  /** Only the server finds this one: the workout was edited on its own, and the end does not fit it. */
+  | "workout_window";
 export type Rejection = { code: RejectionCode; message: string };
 export type ApplyResult = { session: TrainingSession; rejection: null } | { session: null; rejection: Rejection };
 
@@ -255,10 +257,10 @@ function changeOf(s: TrainingSession, op: TrainingOp, now: Date): Change {
     case "link_import": {
       if (s.imports.some((i) => i.source === op.source && i.externalId === op.externalId)) return same(s);
       if (s.imports.length >= MAX_IMPORTS) reject("session_full", "This session has too many linked imports.");
-      const { source, externalId, modality, startedAt, endedAt } = op;
+      const { source, externalId, modality, startedAt, endedAt, tz } = op;
       const length = ms(endedAt) - ms(startedAt);
       if (length <= 0 || length > MAX_WORKOUT_MINUTES * 60_000) reject("invalid", "The linked workout has no possible length.");
-      return { next: { ...s, imports: [...s.imports, { source, externalId, modality, startedAt, endedAt }] }, before: null };
+      return { next: { ...s, imports: [...s.imports, { source, externalId, modality, startedAt, endedAt, tz }] }, before: null };
     }
   }
 }
@@ -297,33 +299,45 @@ export type LandedWorkout = {
   active_kcal: number | null; distance_m: number | null; rpe: number | null; notes: string | null;
 };
 
+const importMs = (i: TrainingSession["imports"][number]) => ms(i.endedAt) - ms(i.startedAt);
+/** The linked import the workout goes by: the longest one, the first of two as long. */
+function countedImport(s: TrainingSession): TrainingSession["imports"][number] | undefined {
+  return [...s.imports].sort((a, b) => importMs(b) - importMs(a))[0];
+}
+
 /**
  * The `health_workouts` row of a finished session. That table has no pause field and the energy rule
  * prices an unknown burn per minute of the window (lib/nutrition/liquid-dynamic.ts), so the window
  * is the real start plus the ACTIVE time: two hours paused must not add two hours of energy. The
  * real end and the pauses stay on the session. Kcal stays null unless the person gave a figure.
  *
- * With a linked import the row takes that record's kind and window (the longest one's) instead. It is
- * then a hand copy of the synced workout, which the week summary and the energy rule count once.
+ * With a linked import the row takes that record's kind, window and time zone instead. It is then a
+ * hand copy of the synced workout, which the week summary and the energy rule count once. They count by
+ * local day, and a row's day is its start in its own zone: two zones could put one activity on two days.
  */
 export function landedWorkout(s: TrainingSession): LandedWorkout {
   if (s.status !== "finished" || s.endedAt === null) throw new Error("only a finished session lands");
   const active = activeMs(s, new Date(ms(s.endedAt)));
-  const length = (i: TrainingSession["imports"][number]) => ms(i.endedAt) - ms(i.startedAt);
-  const [linked] = [...s.imports].sort((a, b) => length(b) - length(a));
+  const linked = countedImport(s);
   const window = linked
-    ? { modality: linked.modality, start_time: isoOf(ms(linked.startedAt)), end_time: isoOf(ms(linked.endedAt)) }
-    : { modality: MODALITY[s.kind], start_time: s.startedAt, end_time: isoOf(ms(s.startedAt) + active) };
-  return { ...window, title: s.details.title, tz: s.tz, active_kcal: s.details.activeKcal,
+    ? { modality: linked.modality, start_time: isoOf(ms(linked.startedAt)), end_time: isoOf(ms(linked.endedAt)), tz: linked.tz }
+    : { modality: MODALITY[s.kind], start_time: s.startedAt, end_time: isoOf(ms(s.startedAt) + active), tz: s.tz };
+  return { ...window, title: s.details.title, active_kcal: s.details.activeKcal,
     distance_m: s.details.distanceM, rpe: s.details.rpe, notes: s.details.notes };
 }
 
-/** The columns of the landed row an operation may change; every other operation leaves it alone. */
-export function landedColumns(op: TrainingOp): (keyof LandedWorkout)[] {
-  if (op.type === "link_import") return ["modality", "start_time", "end_time"];
-  if (op.type !== "details") return [];
+/**
+ * What the operations `after` has on top of `before` (both finished) change in the workout: the columns
+ * they name, and no other, because the workout can also be edited on its own. The session's own times
+ * say nothing about the workout once it goes by an import.
+ */
+export function landedCorrection(before: TrainingSession, after: TrainingSession): Partial<LandedWorkout> {
+  const linked = countedImport(after) !== undefined;
   const column: Record<string, (keyof LandedWorkout)[]> = { title: ["title"], notes: ["notes"], rpe: ["rpe"],
     activeKcal: ["active_kcal"], distanceM: ["distance_m"],
-    startedAt: ["start_time", "end_time"], endedAt: ["end_time"] };
-  return [...new Set(Object.keys(defined(op.patch)).flatMap((k) => column[k]))];
+    startedAt: linked ? [] : ["start_time", "end_time"], endedAt: linked ? [] : ["end_time"] };
+  const columns = after.history.slice(before.history.length)
+    .flatMap(({ op }) => (op.type === "details" ? Object.keys(defined(op.patch)).flatMap((k) => column[k]) : []));
+  if (countedImport(before) !== countedImport(after)) columns.push("modality", "start_time", "end_time", "tz");
+  return pick(landedWorkout(after), columns) as Partial<LandedWorkout>;
 }

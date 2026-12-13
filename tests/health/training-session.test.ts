@@ -59,7 +59,7 @@ describe("start, pause, resume, finish, discard", () => {
       op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 5 }, restSeconds: 90 }, at(8)),
       op({ type: "rest_clear" }, at(9)), op({ type: "details", baseRev: 1, patch: { rpe: 7 } }, at(9)),
       op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-1",
-        modality: "strength", startedAt: at(0).toISOString(), endedAt: at(8).toISOString() }, at(9)),
+        modality: "strength", startedAt: at(0).toISOString(), endedAt: at(8).toISOString(), tz: ZONE }, at(9)),
       op({ type: "set_remove", setId, baseRev: 2 }, at(9)), op({ type: "finish" }, at(10))];
     const done = applyOps(begin(), ops, at(10));
     expect(done).toMatchObject({ applied: ops.length, rejection: null });
@@ -254,9 +254,9 @@ describe("the workout a finished session lands", () => {
 
   it("a linked import gives the workout its window and kind, whatever the times say later", () => {
     const link = (from: number, to: number, externalId: string) => op({ type: "link_import", source: "apple_healthkit",
-      externalId, modality: "hiit", startedAt: at(from).toISOString(), endedAt: at(to).toISOString() }, at(90));
-    const window = (s: TrainingSession) => { const w = landedWorkout(s); return [w.modality, w.start_time, w.end_time]; };
-    const imported = ["hiit", at(2).toISOString(), at(50).toISOString()];
+      externalId, modality: "hiit", startedAt: at(from).toISOString(), endedAt: at(to).toISOString(), tz: "America/Chicago" }, at(90));
+    const window = (s: TrainingSession) => { const w = landedWorkout(s); return [w.modality, w.start_time, w.end_time, w.tz]; };
+    const imported = ["hiit", at(2).toISOString(), at(50).toISOString(), "America/Chicago"];
     let s = run(run(begin(), op({ type: "finish" }, at(60))), link(2, 50, "fixture-1"));
     expect(window(s)).toEqual(imported);
     expect([s.startedAt, s.endedAt]).toEqual([at(0).toISOString(), at(60).toISOString()]);
