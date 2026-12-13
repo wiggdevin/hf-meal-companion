@@ -189,9 +189,61 @@ describe("JADOS reproduced a11y & control defects", () => {
     expect(assistant.querySelector(".dash-face")).not.toBeNull();
   });
 
-  it.fails("JB-010: MacroRing SVG carries role='img' so assistive tech announces its aria-label", () => {
-    render(<MacroRing shares={[27, 48, 25]} label="Kcal logged" kcal="1,440" />);
+  it("JB-010: MacroRing SVG carries role='img' so assistive tech announces its aria-label", () => {
+    const { rerender } = render(<MacroRing shares={[27, 48, 25]} label="Kcal logged" kcal="1,440" />);
     expect(screen.getByRole("img", { name: "Protein 27%, carbs 48%, fat 25%" })).toBeTruthy();
+
+    rerender(<MacroRing shares={[]} label="Kcal logged" kcal="—" />);
+    expect(screen.getByRole("img", { name: "No macros logged" })).toBeTruthy();
+  });
+
+  it("JB-010: Today formats calorie balance as whole numbers without .00 decimals", () => {
+    const renderToday = (day: ResolvedDay) => render(
+      <CapabilitiesProvider value={CAPABILITIES}>
+        <Today
+          day={day}
+          store={STORE}
+          live={LIVE}
+          today="2026-12-12"
+          minutes={1080}
+          health={HEALTH}
+          bodyEnabled={false}
+          water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
+          logButton={<LogNowButton onOpen={vi.fn()} />}
+          onScan={vi.fn()}
+          onEntry={vi.fn()}
+          onDate={vi.fn()}
+          onWater={vi.fn()}
+        />
+      </CapabilitiesProvider>,
+    );
+
+    const { container, unmount } = renderToday(DAY);
+    const balance = container.querySelector(".balance")!;
+    expect(balance.querySelector("small")?.textContent).toBe("Calories left");
+    expect(balance.querySelector("div")?.textContent).toBe("760");
+    expect(balance.textContent).not.toMatch(/\.\d{2}/);
+    unmount();
+
+    const overDay: ResolvedDay = {
+      ...DAY,
+      consumed: { ...DAY.consumed, kcal: 2350.6 },
+    };
+    const overRender = renderToday(overDay);
+    const overBalance = overRender.container.querySelector(".balance")!;
+    expect(overBalance.querySelector("small")?.textContent).toBe("Calories over");
+    expect(overBalance.querySelector("div")?.textContent).toBe("151");
+    overRender.unmount();
+
+    const noTargetDay: ResolvedDay = {
+      ...DAY,
+      targets: null,
+      consumed: { ...DAY.consumed, kcal: 1440.4 },
+    };
+    const loggedRender = renderToday(noTargetDay);
+    const loggedBalance = loggedRender.container.querySelector(".balance")!;
+    expect(loggedBalance.querySelector("small")?.textContent).toBe("Calories logged");
+    expect(loggedBalance.querySelector("div")?.textContent).toBe("1,440");
   });
 
   it.fails("JB-011: Discover masonry card button exposes dish title or caption in its accessible name", () => {
