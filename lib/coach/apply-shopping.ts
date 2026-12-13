@@ -12,10 +12,12 @@
 
 import type { CoachAction } from "@/lib/coach/actions";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
-import { AccountChanged, accountHandle, isCurrent } from "@/lib/device/account";
+import { replayId } from "@/lib/coach/replay";
+import { AccountChanged, accountHandle, accountKey, assertCurrent, isCurrent, rethrowAccountChanged,
+  type AccountHandle } from "@/lib/device/account";
 import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
-import { addToCurrentShoppingList, deleteShoppingLine, shoppingAnswerStatus, shoppingRefused }
-  from "@/lib/shopping-client";
+import { addToCurrentShoppingList, deleteShoppingLine, getShoppingPeriod, shoppingAnswerStatus,
+  shoppingRefused } from "@/lib/shopping-client";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 
@@ -76,6 +78,37 @@ function unique(names: readonly string[]): string[] {
 type ShoppingAction = Extract<CoachAction, { kind: "add_to_shopping_list" }>;
 type ShoppingToken = Extract<UndoToken, { kind: "add_to_shopping_list" }>;
 
+/** Per item, how often this card's own rollback took its line back. The server keeps a deleted
+ *  line under its request id, so a Retry of that item needs a new one. */
+const retriesKey = (h: AccountHandle, action: ShoppingAction) =>
+  accountKey(h, `coach-shopping-retry:${action.actionId}`);
+
+function readRetries(key: string): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(key) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+function writeRetries(key: string, retries: Record<string, number>): void {
+  try { localStorage.setItem(key, JSON.stringify(retries)); }
+  catch { /* Without it a Retry finds the deleted line and says so; it never adds one twice. */ }
+}
+
+/** JG-004: the server answers an id it has seen with that same row, also when the person removed
+ *  it since. A new line is revision 1, so only a changed one is looked up on its list. */
+async function splitRemoved(lines: ShoppingLine[], account: AccountHandle,
+): Promise<{ live: ShoppingLine[]; removed: ShoppingLine[] }> {
+  const changed = lines.filter((line) => line.revision > 1);
+  const listed = new Set<string>();
+  for (const periodId of new Set(changed.map((line) => line.periodId))) {
+    assertCurrent(account);
+    const list = await getShoppingPeriod(periodId);
+    assertCurrent(account);
+    if (list.readComplete === false) throw new Error("partial list");
+    for (const line of list.lines) listed.add(line.id);
+  }
+  const removed = changed.filter((line) => !listed.has(line.id));
+  return { live: lines.filter((line) => !removed.includes(line)), removed };
+}
+
 function today(ctx: Pick<ApplyContext, "tz" | "now">): string | null {
   const tz = ctx.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
   return dateInZone(ctx.now ?? new Date(), tz);
@@ -92,23 +125,27 @@ export async function applyAddToShoppingList(
   if (!enabled) return { status: "failed", reason: SHOPPING_UNAVAILABLE_REASON };
   const date = today(ctx);
   if (!date) return { status: "failed", reason: "Could not read today's date." };
-  // One id per item for both tries (DeepSeek audit round 9): the retry of an add that saved but
-  // lost its answer gets that same row back, never a second one.
-  const ids = new Map(action.names.map((name) => [name, crypto.randomUUID()]));
-  const idsOf = (names: readonly string[]) => names.map((name) => ids.get(name) ?? crypto.randomUUID());
+  // One id per item for both tries (DeepSeek audit round 9), and for every later apply of this card
+  // (JG-004): an add that saved but lost its answer gets that same row back, never a second one.
+  const retryKey = retriesKey(account, action);
+  const retries = readRetries(retryKey);
+  const idsOf = (names: readonly string[]) => Promise.all(names.map((name) =>
+    replayId(account, action, `${retries[name] ?? 0}:${name}`)));
   const saved: ShoppingLine[] = [];
   // Names whose latest try failed without the route refusing it: that add may still have saved.
   let uncertain: string[] = [];
   try {
     // From here on a switch can leave lines behind; before here (the gate) it wrote nothing.
-    const first = await addToCurrentShoppingList(action.names, date, ctx.tz, idsOf(action.names), account);
+    const first = await addToCurrentShoppingList(action.names, date, ctx.tz,
+      await idsOf(action.names), account);
     saved.push(...first.lines);
     uncertain = first.uncertain;
     // One retry for what failed; if anything still did not save, the card says so and the saved
     // part is taken back, so the list never holds half of an add the card calls failed (DeepSeek
     // audit round 8: a partial-add notice reached no screen).
     if (first.failed.length > 0) {
-      const retry = await addToCurrentShoppingList(first.failed, date, ctx.tz, idsOf(first.failed), account);
+      const retry = await addToCurrentShoppingList(first.failed, date, ctx.tz,
+        await idsOf(first.failed), account);
       saved.push(...retry.lines);
       uncertain = retry.uncertain;
       if (retry.failed.length > 0) throw new Error("partial add");
@@ -120,7 +157,9 @@ export async function applyAddToShoppingList(
     if (error instanceof AccountChanged || !isCurrent(account)) throw new ShoppingAddInterrupted();
     // Also when the retry itself throws (round 9): what did save is taken back, and any line that
     // could not be taken back is named, since nothing can undo it from this card (W020).
-    const taken = uniqueLines(saved);
+    // A line past revision 1 was there before this apply and the person changed it: not ours to take.
+    const all = uniqueLines(saved);
+    const taken = all.filter((line) => line.revision <= 1);
     const rollback = await Promise.allSettled(taken.map((line) => deleteShoppingLine(line, account)));
     // A switch during the rollback: never name this account's items to the one that took over.
     if (!isCurrent(account)
@@ -128,13 +167,31 @@ export async function applyAddToShoppingList(
       throw new ShoppingAddInterrupted();
     }
     const outcomes = rollback.map(rollbackOutcome);
+    for (const [index, line] of taken.entries()) {
+      if (outcomes[index] === "gone") retries[line.name] = (retries[line.name] ?? 0) + 1;
+    }
+    if (outcomes.includes("gone")) writeRetries(retryKey, retries);
     const namesWhere = (outcome: "kept" | "maybe") =>
       taken.filter((_, index) => outcomes[index] === outcome).map((line) => line.name);
     const kept = unique(namesWhere("kept"));
-    const maybe = unique([...namesWhere("maybe"), ...uncertain]).filter((name) => !kept.includes(name));
+    const earlier = all.filter((line) => line.revision > 1).map((line) => line.name);
+    const maybe = unique([...namesWhere("maybe"), ...earlier, ...uncertain]).filter((name) => !kept.includes(name));
     return { status: "failed", reason: leftBehindReason(kept, maybe) };
   }
-  return { status: "applied", token: { kind: "add_to_shopping_list", lines: uniqueLines(saved) } };
+  let split: Awaited<ReturnType<typeof splitRemoved>>;
+  try { split = await splitRemoved(uniqueLines(saved), account); }
+  catch (error) {
+    rethrowAccountChanged(error);
+    if (!isCurrent(account)) throw new ShoppingAddInterrupted();
+    return { status: "failed", reason: "Could not check your list. Try again." };
+  }
+  const { live, removed } = split;
+  const gone = `You removed ${namesOf(unique(removed.map((line) => line.name)))} from your list after this was added`;
+  if (removed.length > 0 && live.length === 0) {
+    return { status: "failed", reason: `${gone}. Ask for it again to add it back.` };
+  }
+  return { status: "applied", token: { kind: "add_to_shopping_list", lines: live },
+    ...(removed.length > 0 ? { notices: [`${gone}, so ${removed.length === 1 ? "it was" : "they were"} left off.`] } : {}) };
 }
 
 /** Deletes every line the action created; a line the user already removed is simply gone. */

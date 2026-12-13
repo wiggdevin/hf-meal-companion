@@ -18,6 +18,7 @@ const client = vi.hoisted(() => ({
   add: vi.fn(async (_names: string[], _today: string, _tz: string, _ids?: string[], _account?: unknown) =>
     ({ lines: [] as unknown[], failed: [] as string[], uncertain: [] as string[] })),
   del: vi.fn(async (_line: unknown, _account?: unknown) => undefined),
+  list: vi.fn(async (_periodId: string) => ({ period: null, lines: [] as unknown[] })),
 }));
 vi.mock("@/lib/shopping-client", async () => {
   const real = await vi.importActual<typeof import("@/lib/shopping-client")>("@/lib/shopping-client");
@@ -26,6 +27,7 @@ vi.mock("@/lib/shopping-client", async () => {
   addToCurrentShoppingList: (names: string[], today: string, tz: string, ids?: string[], account?: unknown) =>
     client.add(names, today, tz, ids, account),
   deleteShoppingLine: (line: unknown, account?: unknown) => client.del(line, account),
+  getShoppingPeriod: (periodId: string) => client.list(periodId),
   };
 });
 
@@ -54,6 +56,8 @@ beforeEach(() => {
   access.enabled.mockReset().mockResolvedValue(true);
   client.add.mockReset().mockResolvedValue({ lines: LINES, failed: [], uncertain: [] });
   client.del.mockReset().mockResolvedValue(undefined);
+  client.list.mockReset().mockResolvedValue({ period: null, lines: [] });
+  localStorage.clear();
 });
 afterEach(() => { unbindAccount(); });
 
@@ -261,6 +265,83 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
       .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
     expect(await applyAddToShoppingList(action, { tz: "America/Denver" }))
       .toEqual({ status: "failed", reason: "Those items did not save. Try again." });
+  });
+});
+
+/** JG-004: the request id comes from the account, the card and the item. The server answers a
+ *  request id it has seen with that same row, at its current revision, also when it was removed. */
+describe("applyAddToShoppingList: the same card applied again (JG-004)", () => {
+  const ctx = { tz: "America/Denver" };
+  const idsOf = (call: number) => client.add.mock.calls[call][3];
+
+  it("sends the same id per item every time, and other ids for another card or account", async () => {
+    await applyAddToShoppingList(action, ctx);
+    localStorage.clear();
+    await applyAddToShoppingList(action, ctx);
+    await applyAddToShoppingList({ ...action, actionId: "a2" }, ctx);
+    unbindAccount(); bindAccount("22222222-2222-4222-8222-222222222222");
+    await applyAddToShoppingList(action, ctx);
+    expect(new Set(idsOf(0)).size).toBe(2);
+    expect(idsOf(1)).toEqual(idsOf(0));
+    expect(new Set([0, 2, 3].flatMap((call) => idsOf(call)!)).size).toBe(6);
+    // Nothing had changed on the list (revision 1), so no extra read was made.
+    expect(client.list).not.toHaveBeenCalled();
+  });
+
+  it("says nothing was added when the person removed every item since", async () => {
+    client.add.mockResolvedValue({ lines: LINES.map((line) => ({ ...line, revision: 2 })), failed: [], uncertain: [] });
+    expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "failed",
+      reason: "You removed eggs and oat milk from your list after this was added. Ask for it again to add it back." });
+    expect(client.list).toHaveBeenCalledWith("p1");
+    expect(client.del).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is still there, names what was removed, and gives Undo only the live lines", async () => {
+    const checked = { ...LINES[0], revision: 2, checked: true };
+    client.add.mockResolvedValue({ lines: [checked, { ...LINES[1], revision: 3 }], failed: [], uncertain: [] });
+    client.list.mockResolvedValue({ period: null, lines: [checked] });
+    expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "applied",
+      token: { kind: "add_to_shopping_list", lines: [checked] },
+      notices: ["You removed oat milk from your list after this was added, so it was left off."] });
+  });
+
+  it("claims nothing, and deletes nothing, when the list cannot be read back", async () => {
+    client.add.mockResolvedValue({ lines: [{ ...LINES[0], revision: 2 }, LINES[1]], failed: [], uncertain: [] });
+    client.list.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "failed",
+      reason: "Could not check your list. Try again." });
+    expect(client.del).not.toHaveBeenCalled();
+  });
+
+  it("does not read the list under an account that took over", async () => {
+    client.add.mockImplementationOnce(async () => {
+      unbindAccount(); bindAccount("other-user");
+      return { lines: [{ ...LINES[0], revision: 2 }], failed: [], uncertain: [] };
+    });
+    await expect(applyAddToShoppingList(action, ctx)).rejects.toBeInstanceOf(AccountChanged);
+    expect(client.list).not.toHaveBeenCalled();
+  });
+
+  it("uses a new id only for the line its own rollback took back", async () => {
+    client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: ["oat milk"] })
+      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: ["oat milk"] });
+    expect((await applyAddToShoppingList(action, ctx)).status).toBe("failed");
+    expect((await applyAddToShoppingList(action, ctx)).status).toBe("applied");
+    const [eggs, milk] = idsOf(0)!;
+    // Its old id now names a deleted line. The other one may have landed: its id finds that row.
+    expect(idsOf(2)![0]).not.toBe(eggs);
+    expect(idsOf(2)![1]).toBe(milk);
+    // A later replay of the card asks for the lines that were kept, not the one taken back.
+    expect((await applyAddToShoppingList(action, ctx)).status).toBe("applied");
+    expect(idsOf(3)).toEqual(idsOf(2));
+  });
+
+  it("never rolls back a line the person has changed since an earlier apply", async () => {
+    const edited = { ...LINES[0], revision: 2 };
+    client.add.mockResolvedValueOnce({ lines: [edited], failed: ["oat milk"], uncertain: [] })
+      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
+    expect((await applyAddToShoppingList(action, ctx)).status).toBe("failed");
+    expect(client.del).not.toHaveBeenCalled();
   });
 });
 

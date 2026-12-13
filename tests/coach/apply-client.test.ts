@@ -22,6 +22,11 @@ vi.mock("@/lib/store", () => ({
   loadStore: mocks.loadStore,
   removeExtra: mocks.removeExtra,
 }));
+// The entry and its items take their ids from the account and the card (JG-004); the derived ids
+// themselves are tested in tests/coach/replay-log.test.ts.
+vi.mock("@/lib/foods/uuid5", () => ({
+  uuidV5: async (_namespace: string, name: string) => (name.includes(":item:") ? ITEM_ID : ENTRY_ID),
+}));
 vi.mock("@/lib/resolve", () => ({ resolveDay: mocks.resolveDay }));
 vi.mock("@/lib/plan-day-client", () => ({ saveMealEdit: mocks.saveMealEdit }));
 vi.mock("@/lib/log-commit-client", async (importOriginal) => {
@@ -125,8 +130,6 @@ afterEach(() => { vi.useRealTimers(); resetTimings(); });
 
 describe("applyCoachAction", () => {
   it("logs one grounded meal at the slot time and mirrors it into Today", async () => {
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const action: CoachAction = {
       actionId: "a-log", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], note: "  Felt fine  ", flagged: [],
@@ -157,8 +160,6 @@ describe("applyCoachAction", () => {
   });
 
   it("uses the supplied dish title for the commit and Today card", async () => {
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     await applyCoachAction({
       actionId: "a-titled-log", kind: "log_meal", date: DATE, slot: "snack",
       title: "Spaghetti bolognese", items: [grounded()], flagged: [],
@@ -172,8 +173,6 @@ describe("applyCoachAction", () => {
   });
 
   it("passes a null catalog revision through to the commit contract", async () => {
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     await applyCoachAction({
       actionId: "a-null-revision", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded({ catalogFoodRevisionId: null })], flagged: [],
@@ -193,8 +192,6 @@ describe("applyCoachAction", () => {
       });
       return { status: "queued" };
     });
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const result = await applyCoachAction({
       actionId: "a-log", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
@@ -212,8 +209,6 @@ describe("applyCoachAction", () => {
   });
 
   it("applies the same actionId only once", async () => {
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const action: CoachAction = {
       actionId: "a-idempotent", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
@@ -229,14 +224,13 @@ describe("applyCoachAction", () => {
     vi.useFakeTimers();
     const commit = deferred<Awaited<ReturnType<typeof mocks.commitLogEntry>>>();
     mocks.commitLogEntry.mockReturnValueOnce(commit.promise);
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const action: CoachAction = {
       actionId: "a-late", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
     };
     const settled = vi.fn();
     const pending = applyCoachAction(action, { owner: TEST_USER, tz: "UTC", onSettled: settled });
+    await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ status: "failed", reason: ACTION_TIMEOUT_REASON });
     await expect(applyCoachAction(action, { owner: TEST_USER, tz: "UTC" }))
@@ -276,8 +270,6 @@ describe("applyCoachAction", () => {
 
   it("does not retain a recall record for a failed apply", async () => {
     mocks.commitLogEntry.mockResolvedValueOnce({ status: "invalid", issues: [] });
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     await applyCoachAction({
       actionId: "a-failed", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
@@ -576,8 +568,6 @@ describe("undoCoachAction", () => {
     mocks.commitLogEntry.mockResolvedValueOnce({ status: "ok", entry_id: ENTRY_ID, rev: 1,
       items: [], totals: { local_date: DATE, nutrients: [], micro_coverage_pct: 0 },
       nutrition_unchecked: true });
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const result = await applyCoachAction({
       actionId: "a-unchecked", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],
@@ -589,8 +579,6 @@ describe("undoCoachAction", () => {
   });
 
   it("leaves nutritionUnchecked off a coach log the server checked", async () => {
-    vi.spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValueOnce(ENTRY_ID).mockReturnValueOnce(ITEM_ID);
     const result = await applyCoachAction({
       actionId: "a-checked", kind: "log_meal", date: DATE, slot: "meal-1",
       items: [grounded()], flagged: [],

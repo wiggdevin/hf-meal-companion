@@ -19,6 +19,8 @@ import { browserClient } from "@/lib/supabase/client";
 export type RecipeInput = {
   id?: string; name: string; servings: number; yieldGrams?: number | null;
   items: RecipeItemInput[]; baseRev?: number;
+  /** A caller that may send the same create twice names its op: the server applies an op id once. */
+  opId?: string;
 };
 
 export type RecipeRow = {
@@ -104,7 +106,7 @@ export async function saveRecipe(input: RecipeInput): Promise<{ recipeId: string
     updated_at: new Date().toISOString(),
   });
   await enqueue(h, {
-    op_id: crypto.randomUUID(), entity: "recipes", entity_id: recipeId,
+    op_id: input.opId ?? crypto.randomUUID(), entity: "recipes", entity_id: recipeId,
     kind: input.baseRev === undefined ? "create" : "update",
     base_rev: input.baseRev ?? null, payload, client_ts: new Date().toISOString(),
   });

@@ -12,6 +12,7 @@ import { resolveDay } from "@/lib/resolve";
 import { addExtra, loadStore, removeExtra } from "@/lib/store";
 import { isCompleteEntryRow } from "@/lib/log/entry-row";
 import { allOps, getRow } from "@/lib/sync/idb";
+import { priorEntry, replayedEntry, replayId, showStoredEntry, type Row } from "@/lib/coach/replay";
 import { enqueue } from "@/lib/sync/outbox";
 import type { FoodComponent, LoggedFood } from "@/lib/types";
 import {
@@ -20,6 +21,11 @@ import {
 } from "@/lib/coach/apply-shared";
 
 type LogAction = Extract<CoachAction, { kind: "log_meal" }>;
+
+const REMOVED: ApplyResult = { status: "failed",
+  reason: "You removed this meal after it was logged. Ask for it again to log it." };
+const UNREAD: ApplyResult = { status: "failed",
+  reason: "Could not check if this meal is still in your log. Try again." };
 
 function localExtra(action: LogAction, entryId: string,
   itemIds: string[], eatenAt: Date, title: string, components: FoodComponent[]): LoggedFood {
@@ -68,8 +74,20 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
   const lines = componentsFor(action.items);
   if (!lines.ok) return { status: "failed", reason: lines.reason };
 
-  const entryId = crypto.randomUUID();
-  const itemIds = action.items.map(() => crypto.randomUUID());
+  const entryId = await replayId(h, action);
+  const itemIds = await Promise.all(action.items.map((_, index) => replayId(h, action, `item:${index}`)));
+  const card = localExtra(action, entryId, itemIds, eatenAt, title, lines.components);
+  /** The entry exists already: show it as it is stored, and write nothing. */
+  const already = (row: Row): ApplyResult => {
+    showStoredEntry(h, action.date, card, row);
+    return { status: "applied", token: { kind: "log_meal", entryId,
+      date: typeof row.local_date === "string" ? row.local_date : action.date,
+      baseRev: typeof row.rev === "number" ? row.rev : null,
+      eatenAt: typeof row.eaten_at === "string" ? row.eaten_at : eatenAt.toISOString() } };
+  };
+  const prior = await priorEntry(h, entryId);
+  if (prior) return prior === "removed" ? REMOVED : already(prior);
+
   const request = { ...buildCommitRequest({
     entryId, eatenAt, tz: ctx.tz, slot: action.slot, note: action.note,
     title, method: "text",
@@ -80,6 +98,11 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
     })),
   }), local_date: action.date };
   const result = await commitLogEntry(request, { fetchImpl: ctx.fetchImpl, account: h });
+  if (["discarded", "deleted", "gone"].includes(result.status)) return REMOVED;
+  if (result.status === "ok" && result.replayed) {
+    const stored = await replayedEntry(h, entryId);
+    return stored === "removed" ? REMOVED : stored ? already(stored) : UNREAD;
+  }
   if (result.status !== "ok" && result.status !== "queued") {
     return { status: "failed", reason: `The meal did not save (${result.status.replace(/_/g, " ")}).` };
   }
@@ -87,7 +110,7 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
   // entry's server card on the day: that card is newer than ours, and one entry is never two cards.
   assertCurrent(h);
   const shown = loadStore().days?.[action.date]?.extras?.some((extra) => extra.id === entryId);
-  if (!shown) addExtra(action.date, localExtra(action, entryId, itemIds, eatenAt, title, lines.components));
+  if (!shown) addExtra(action.date, card);
   const baseRev = result.status === "ok" ? result.rev : null;
   return { status: "applied",
     token: { kind: "log_meal", date: action.date, entryId, baseRev, eatenAt: eatenAt.toISOString() },

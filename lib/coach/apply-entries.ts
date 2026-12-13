@@ -14,6 +14,8 @@ import {
 } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
+import { replayId } from "@/lib/coach/replay";
+import { withinBudget } from "@/lib/fetch-with-deadline";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { buildCommitRequest } from "@/lib/log-client";
@@ -288,6 +290,24 @@ export async function undoMoveEntry(
   updateExtra(token.date, token.entryId, { at: clock.toISOString() });
 }
 
+/** What is already stored under this card's recipe id: this phone's row, else the server's. Null:
+ *  nothing, or no answer. The save then carries the same ids, so the server still writes it once. */
+async function priorRecipe(h: AccountHandle, id: string): Promise<{ rev: number; removed: boolean } | null> {
+  const local = await getRow(h, "recipes", id) as { rev: number; deleted_at?: string | null } | undefined;
+  if (local) return { rev: local.rev, removed: Boolean(local.deleted_at) };
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  type Answer = { data: { rev: number; deleted_at: string | null } | null };
+  try {
+    const read = withAccount(h, () => browserClient().from("recipes")
+      .select("rev, deleted_at").eq("id", id).maybeSingle()) as Promise<Answer>;
+    const { data } = await withinBudget<Answer>(read, "prefs", { data: null });
+    return data && { rev: data.rev, removed: Boolean(data.deleted_at) };
+  } catch (e) {
+    rethrowAccountChanged(e);
+    return null;
+  }
+}
+
 export async function applySaveRecipe(
   action: Extract<CoachAction, { kind: "save_recipe" }>,
 ): Promise<ApplyResult> {
@@ -301,8 +321,15 @@ export async function applySaveRecipe(
     return { status: "failed",
       reason: notices.join(" ") || "No verified ingredients remain, so the recipe was not saved." };
   }
-  const { recipeId, rev } = await saveRecipe({
-    name: action.name, servings: 1,
+  const h = accountHandle();
+  const id = await replayId(h, action);
+  const prior = await priorRecipe(h, id);
+  assertCurrent(h);
+  if (prior?.removed) {
+    return { status: "failed", reason: "You removed this recipe after it was saved. Ask for it again to save it." };
+  }
+  const { recipeId, rev } = prior ? { recipeId: id, rev: prior.rev } : await saveRecipe({
+    id, opId: await replayId(h, action, "op"), name: action.name, servings: 1,
     items: allowed.map((item, index) => ({
       seq: index + 1, foodRefId: item.foodRefId, qty: item.grams, unit: "g",
       grams: item.grams, state: "raw" as const,

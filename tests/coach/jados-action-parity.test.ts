@@ -380,7 +380,7 @@ describe("JG-004 (S2) — Dash log_meal mints fresh random entryId on replay aft
     expect(mocks.commitLogEntry).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("JG-004: replaying the same log_meal actionId after localStorage eviction reuses a deterministic entry_id", async () => {
+  it("JG-004: replaying the same log_meal actionId after localStorage eviction reuses a deterministic entry_id", async () => {
     const action: CoachAction = {
       actionId: "act-log-replay-1",
       kind: "log_meal",
