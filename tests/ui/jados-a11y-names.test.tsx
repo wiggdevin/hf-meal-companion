@@ -246,8 +246,8 @@ describe("JADOS reproduced a11y & control defects", () => {
     expect(loggedBalance.querySelector("div")?.textContent).toBe("1,440");
   });
 
-  it.fails("JB-011: Discover masonry card button exposes dish title or caption in its accessible name", () => {
-    const post = {
+  it("JB-011: Discover masonry card button exposes dish title or caption in its accessible name", () => {
+    const recipePost = {
       id: "post-1",
       kind: "recipe",
       caption: "Quick dinner bowl",
@@ -258,13 +258,30 @@ describe("JADOS reproduced a11y & control defects", () => {
       author: { publicProfileId: "author-1", handle: "chef_a", displayName: "Chef A", isFollowing: true },
     } as unknown as SocialPostView;
 
+    const captionPost = {
+      id: "post-2",
+      kind: "photo",
+      caption: "Crispy tofu stir fry",
+      mealCostCents: null,
+      mediaUrl: null,
+      posterUrl: null,
+      recipePayload: null,
+      author: { publicProfileId: "author-2", handle: "chef_b", displayName: "Chef B", isFollowing: false },
+    } as unknown as SocialPostView;
+
     render(
       <CapabilitiesProvider value={CAPABILITIES}>
-        <Discover posts={[post]} />
+        <Discover posts={[recipePost, captionPost]} />
       </CapabilitiesProvider>,
     );
 
-    expect(screen.getByRole("button", { name: /Salmon rice bowl/i })).toBeTruthy();
+    const recipeBtn = screen.getByRole("button", { name: /Salmon rice bowl/i });
+    expect(recipeBtn.getAttribute("aria-label")).toContain("$7.40");
+    expect(recipeBtn.textContent).toContain("$7.40");
+
+    const captionBtn = screen.getByRole("button", { name: /Crispy tofu stir fry/i });
+    expect(captionBtn.getAttribute("aria-label")).toContain("Chef B");
+    expect(captionBtn.textContent).toContain("Chef B");
   });
 
   it.fails("JB-012: CommunityWorkspace feed filter tablist owns role='tab' children rather than aria-pressed chips", () => {

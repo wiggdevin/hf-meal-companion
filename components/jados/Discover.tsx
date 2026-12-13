@@ -5,6 +5,18 @@ import { Icon, Kit, Runner, Art } from "./Kit";
 import AskDash from "./AskDash";
 import type { SocialPostView } from "@/lib/social/types";
 
+function postCardLabel(post: SocialPostView): string {
+  const title = post.recipePayload?.title?.trim()
+    || post.caption.trim().replace(/\s+/g, " ").slice(0, 80);
+  const price = post.mealCostCents == null ? null : `$${(post.mealCostCents / 100).toFixed(2)}`;
+  const author = post.author.displayName?.trim();
+  const subject = title || (author ? `${author}’s ${post.kind} post` : "Community post");
+  const parts = [subject];
+  if (title && author) parts.push(`by ${author}`);
+  if (price) parts.push(price);
+  return parts.join(", ");
+}
+
 export default function Discover({ posts }: { posts: SocialPostView[] }) {
   const [budget, setBudget] = useState("");
   const shown = budget === "" ? posts : posts.filter((p) => p.mealCostCents != null && p.mealCostCents <= Number(budget) * 100)
@@ -20,7 +32,7 @@ export default function Discover({ posts }: { posts: SocialPostView[] }) {
     <div className="masonry">{[0, 1].map((col) => <div key={col}>
       {shown.filter((_, i) => i % 2 === col).map((post) => {
         const image = post.kind === "video" ? post.posterUrl : post.mediaUrl;
-        return <button key={post.id} type="button" onClick={() => document.getElementById("post-" + post.id)?.scrollIntoView({ block: "center" })}>
+        return <button key={post.id} type="button" aria-label={postCardLabel(post)} onClick={() => document.getElementById("post-" + post.id)?.scrollIntoView({ block: "center" })}>
           {image ?
             // eslint-disable-next-line @next/next/no-img-element -- signed user media
             <img className="portrait" alt="" src={image} /> :
