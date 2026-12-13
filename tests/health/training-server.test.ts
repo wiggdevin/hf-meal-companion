@@ -4,6 +4,7 @@
  * `TrainingDb` stands in for Postgres.
  */
 import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { summarizeWorkouts, type Workout } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
@@ -167,6 +168,28 @@ describe("changes", () => {
     expect((await priorPerformance(mine(), USER_ID, "squat", newest))?.sets[0].load).toBe(80);
     expect(await priorPerformance(mine(), USER_ID, "Bench press", null)).toBeNull();
     expect(await priorPerformance(db.client(OTHER_USER), OTHER_USER, "Squat", null)).toBeNull();
+  });
+});
+
+describe("prior performance with a free-text exercise name", () => {
+  const NAME = 'Press, "over\\head" {wide}';
+
+  it("finds the name whatever it contains, and not another exercise that is a part of it", async () => {
+    const s = start();
+    const setId = randomUUID();
+    await createSession(mine(), USER_ID, s, [op({ type: "set_add", setId, exercise: NAME }, at(1)),
+      op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 5 } }, at(2)), op({ type: "finish" }, at(30))], at(30));
+    expect((await priorPerformance(mine(), USER_ID, NAME, null))?.sessionId).toBe(s.id);
+    expect(await priorPerformance(mine(), USER_ID, "Press", null)).toBeNull();
+  });
+
+  it("the real client library sends one quoted array element", async () => {
+    const urls: URL[] = [];
+    const client = createClient("http://db.test", "fixture-key", { auth: { persistSession: false }, global: {
+      fetch: async (input) => { urls.push(new URL(String(input))); return Response.json([]); } } });
+    expect(await priorPerformance(client, USER_ID, NAME, null)).toBeNull();
+    expect(urls.map((u) => u.searchParams.get("exercise_keys")))
+      .toEqual([String.raw`cs.{"press, \"over\\head\" {wide}"}`]);
   });
 });
 

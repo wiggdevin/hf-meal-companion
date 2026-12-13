@@ -71,6 +71,12 @@ export class TrainingDb {
   }
 }
 
+/** The elements of a one-dimensional Postgres array literal. */
+function elementsOf(literal: string): string[] {
+  return [...literal.slice(1, -1).matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g)]
+    .map((m) => (m[1] === undefined ? m[2].trim() : m[1].replace(/\\(.)/g, "$1")));
+}
+
 class Query implements PromiseLike<Answer> {
   private filters: ((r: DbRow) => boolean)[] = [];
   private write: { op: "insert" | "update"; value: DbRow } | null = null;
@@ -87,7 +93,11 @@ class Query implements PromiseLike<Answer> {
   neq(c: string, v: unknown) { return this.where((r) => r[c] !== v); }
   is(c: string, v: unknown) { return this.where((r) => r[c] === v); }
   in(c: string, v: unknown[]) { return this.where((r) => v.includes(r[c])); }
-  contains(c: string, v: unknown[]) { return this.where((r) => v.every((x) => (r[c] as unknown[]).includes(x))); }
+  /** As the client library sends it: an array is joined with commas and nothing is quoted. */
+  contains(c: string, v: string | unknown[]) {
+    const wanted = elementsOf(typeof v === "string" ? v : `{${v.join(",")}}`);
+    return this.where((r) => wanted.every((x) => (r[c] as unknown[]).includes(x)));
+  }
   gte(c: string, v: string) { return this.where((r) => Date.parse(r[c] as string) >= Date.parse(v)); }
   lt(c: string, v: string) { return this.where((r) => Date.parse(r[c] as string) < Date.parse(v)); }
   order(column: string, o: { ascending: boolean }) { this.sort = { column, ascending: o.ascending }; return this; }

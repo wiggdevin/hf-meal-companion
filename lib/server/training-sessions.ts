@@ -108,11 +108,17 @@ export async function listSessions(client: SupabaseClient, userId: string):
   };
 }
 
+/**
+ * One text value as a Postgres array literal. The client library joins an array filter with commas and
+ * quotes nothing, and an exercise name is free text ("Press, overhead").
+ */
+const arrayOf = (value: string) => `{"${value.replace(/["\\]/g, "\\$&")}"}`;
+
 /** The last finished session with a completed set of this exercise: what was done, no suggestion. */
 export async function priorPerformance(client: SupabaseClient, userId: string, exercise: string,
   exceptId: string | null): Promise<PriorPerformance | null> {
   let query = client.from(TABLE).select(COLUMNS).eq("user_id", userId).eq("status", "finished")
-    .contains("exercise_keys", [exerciseKey(exercise)]);
+    .contains("exercise_keys", arrayOf(exerciseKey(exercise)));
   if (exceptId !== null) query = query.neq("id", exceptId);
   const { data, error } = await query.order("started_at", { ascending: false }).limit(1).maybeSingle();
   if (error) failed("training_sessions prior", error);
@@ -123,15 +129,19 @@ export async function priorPerformance(client: SupabaseClient, userId: string, e
  * Starts a session, with any operations the phone already queued for it. The row is inserted in the
  * state those operations lead to, so a session started and finished offline lands even while another
  * one is live. A retry finds its own row and only adds what is new. 409 `active_session` when the
- * account has another live session: resume, finish or discard that one first. An operation refused
- * here leaves the session started with the ones before it (`applied`), as in `applySessionOps`.
+ * account has another live session: resume, finish or discard that one first. Nothing else is refused
+ * here: an operation that is not possible stops the run, and `applied` (0 included) says how many were
+ * stored, so a phone that never saw the first answer still learns that its start went through.
  */
 export async function createSession(client: SupabaseClient, userId: string, start: TrainingStart,
   ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
   const run = applyOps(startSession(start, now), ops, now);
   const { error } = await client.from(TABLE).insert({ user_id: userId, ...toRow(run.session, now) });
   if (error?.code === "23505") {
-    if (await readSession(client, userId, start.id)) return applySessionOps(client, userId, start.id, ops, now);
+    if (await readSession(client, userId, start.id)) {
+      const { session, applied } = await storeOps(client, userId, start.id, ops, now);
+      return { session, applied };
+    }
     throw new HttpError(409, "active_session", "Another session is in progress. Resume, finish or discard it first.");
   }
   if (error) failed("training_sessions insert", error);
@@ -145,17 +155,24 @@ export async function createSession(client: SupabaseClient, userId: string, star
  */
 export async function applySessionOps(client: SupabaseClient, userId: string, id: string,
   ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
+  const { session, applied, rejection } = await storeOps(client, userId, id, ops, now);
+  if (rejection && applied === 0) throw refused(rejection);
+  return { session, applied };
+}
+
+async function storeOps(client: SupabaseClient, userId: string, id: string, ops: TrainingOp[], now: Date):
+    Promise<OpsOutcome & { rejection: Rejection | null }> {
   for (let i = 0; i < WRITE_TRIES; i += 1) {
     const current = await getSession(client, userId, id);
     const run = applyOps(current, ops, now);
-    if (run.rejection && run.applied === 0) throw refused(run.rejection);
     if (run.session.rev !== current.rev) {
       const { data, error } = await client.from(TABLE).update(toRow(run.session, now))
         .eq("user_id", userId).eq("id", id).eq("rev", current.rev).select("id").maybeSingle();
       if (error) failed("training_sessions update", error);
       if (!data) continue; // another device wrote first: run the operations on its result
     }
-    return landIfFinished(client, userId, run.session, ops.slice(0, run.applied), run.applied);
+    const landed = await landIfFinished(client, userId, run.session, ops.slice(0, run.applied), run.applied);
+    return { ...landed, rejection: run.rejection };
   }
   throw busy();
 }

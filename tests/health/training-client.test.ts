@@ -243,6 +243,24 @@ describe("two devices", () => {
     expect((await held())[0].sync).toBe("synced");
   });
 
+  it("a start whose answer was lost, ended by the other device meanwhile, never wedges this device", async () => {
+    const { session } = await begin();
+    signal = "lost";
+    await sync();
+    signal = "online";
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    await record(session.id, { type: "discard" });
+    await sync();
+    await use("phone");
+    await record(session.id, { type: "pause" });
+    await sync();
+    const [entry] = await held();
+    expect(entry).toMatchObject({ blocked: null, sync: "conflict", session: { status: "discarded" } });
+    expect(entry.conflicts.map((c) => [c.op.type, c.code])).toEqual([["pause", "session_closed"]]);
+    expect((await begin()).session.status).toBe("active");
+  });
+
   it("a session this device believed live and another one finished is dropped when the server says so", async () => {
     const { session } = await begin();
     await sync();
