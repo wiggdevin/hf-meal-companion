@@ -67,6 +67,7 @@ import { latestWins } from "@/lib/today/latest-wins";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { useWaterLine } from "@/lib/today/water-and-weight";
 import { useRebalancePanel } from "@/lib/rebalance/panel-client";
+import { plannedRuleMark } from "@/lib/rule-mark";
 import { todayResolveInputs, type TodayLive } from "@/lib/today/resolve-inputs";
 import { openSlotCard } from "@/lib/today/open-slot-card";
 import { mergeTimeline } from "@/lib/today-timeline";
@@ -637,6 +638,15 @@ export default function Today() {
     });
   }
 
+  /** The one-tap log on Today and the Overview. The plan is resolved again at the tap, so a meal the food
+   *  rules mark now, or are still checking, opens in its card, where the reason stands by the eaten button. */
+  function logPlanned(slotId: SlotId) {
+    const slot = planInputs.current(viewedDate).slots.find((item) => item.slot === slotId);
+    if (!slot || !plannedRuleMark(slot)) { void toggleEaten(slotId); return; }
+    refresh();
+    openSlotCard(slotId);
+  }
+
   async function selectSwap(slotId: SlotId, mealId: string | null) {
     await saveSwap(viewedDate, slotId, mealId);
     setSwapSlot(null);
@@ -1029,7 +1039,7 @@ export default function Today() {
           onDate={selectDate} onEntry={setOpenEntry}
           title={title} eyebrow={eyebrow} onToday={isToday ? undefined : () => selectDate(todayIso)}
           needsTargets={everSynced && targetRevisionOn(store.settings, undefined) === null}
-          onLogMeal={(slot) => void toggleEaten(slot)}
+          onLogMeal={logPlanned}
           logMealControl={(slot) => todayFeedback.controlPropsFor(`eaten:${slot}`)}
           logButton={(wide) => <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
             wide={wide} opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
@@ -1077,7 +1087,7 @@ export default function Today() {
                 next: nextMeal(resolved.slots, isToday ? nowM : null),
                 planned: resolved.slots.filter((slot) => slot.meal !== null).length,
                 eaten: resolved.slots.filter((slot) => slot.meal !== null && slot.eaten).length,
-                onMarkEaten: (slot) => void toggleEaten(slot),
+                onMarkEaten: logPlanned,
                 markEatenControl: (slot) => todayFeedback.controlPropsFor(`eaten:${slot}`),
                 store: planStore,
                 eligibleIds: eligibleFoodIds ?? undefined,

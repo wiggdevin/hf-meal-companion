@@ -15,6 +15,7 @@ import Today from "@/components/jados/Today";
 import LogNowButton from "@/components/today/LogNowButton";
 import { SETTLE_MS } from "@/components/today/overview/NextMealRow";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
+import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import type { ResolvedDay, ResolvedSlot, SlotId, Store } from "@/lib/types";
 import { installAppStyles, px } from "@/tests/helpers/app-styles";
 
@@ -50,6 +51,9 @@ const DAY: ResolvedDay = {
   ],
   extras: [], waterCups: 5,
 };
+/** The day with another meal in the next slot. */
+const withNext = (next: ResolvedSlot): ResolvedDay =>
+  ({ ...DAY, slots: DAY.slots.map((item) => item.slot === next.slot ? next : item) });
 const NOTHING_PLANNED: ResolvedDay = { ...DAY, slots: DAY.slots.map((item) => ({ ...item, meal: null, eaten: false })) };
 const HEALTH = { localDate: DAY.date, row: null, days: [], estimate: null, loading: false, offline: false,
   fetchedAt: null, stale: false };
@@ -157,6 +161,32 @@ describe("JB-004: one primary action, Dash and at most two secondary actions", (
     expect(on.onLogMeal.mock.calls).toEqual([["meal-2"], ["meal-3"]]);
   });
 
+  it("ignores a tap meant for the meal that was just replaced in the same slot", () => {
+    const { on, update } = mount();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    update({ day: withNext(slot("meal-2", "18:30", "Peanut noodles")) });
+    const replaced = screen.getByRole("button", { name: "Log Peanut noodles" });
+    clock.mockReturnValue(10_000 + SETTLE_MS - 1);
+    fireEvent.click(replaced);
+    expect(on.onLogMeal).not.toHaveBeenCalled();
+    clock.mockReturnValue(10_000 + SETTLE_MS);
+    fireEvent.click(replaced);
+    expect(on.onLogMeal.mock.calls).toEqual([["meal-2"]]);
+  });
+
+  it("writes the next meal's time as the meal card does, everywhere it is shown", async () => {
+    const { container } = mount({ minutes: 720, day: withNext(slot("meal-2", "13:30", "Salmon rice bowl")) });
+    expect(container.querySelector(".nextMeal")!.textContent).toContain("Next · 1:30 PM");
+    openMore();
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Meal details" }));
+    expect(sheet().textContent).toContain("1:30 PM");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    openMore();
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Live widgets" }));
+    await waitFor(() => expect(sheet().textContent).toContain("Next meal1:30 PM"));
+    expect(document.body.textContent).not.toContain("13:30");
+  });
+
   it("wears the page's busy state while the mark is being saved", () => {
     mount({ logMealControl: (id) => ({ disabled: id === "meal-2", "aria-busy": true }) });
     const primary = screen.getByRole<HTMLButtonElement>("button", { name: "Log Salmon rice bowl" });
@@ -168,6 +198,31 @@ describe("JB-004: one primary action, Dash and at most two secondary actions", (
     mount({ day: { ...DAY, slots: DAY.slots.map((item) => ({ ...item, eaten: true })) } });
     expect(screen.getByText("Every planned meal is logged")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Log what you ate" })).toBeTruthy();
+  });
+});
+
+describe("a planned meal the food rules mark", () => {
+  it.each<[string, Partial<ResolvedSlot>, string]>([
+    ["blocked", { ruleMark: { verdict: "blocked", reason: "Peanut butter has peanut, which your rules exclude." } },
+      "Off your rulesPeanut butter has peanut, which your rules exclude."],
+    ["unknown", { ruleMark: { verdict: "unknown", reason: "Granola has not been verified against your current food rules." } },
+      "CheckGranola has not been verified against your current food rules."],
+    ["still being checked", { ruleMark: { verdict: "unknown", reason: RECIPE_RECHECK } }, `Check${RECIPE_RECHECK}`],
+    ["marked on one ingredient only", { componentRuleMarks: [null, { verdict: "blocked", reason: "whey is off." }] },
+      "Off your rulesWhey is off."],
+  ])("%s: says so beside the action, which reads Review", (_state, over, words) => {
+    const { container } = mount({ day: withNext(slot("meal-2", "18:30", "Salmon rice bowl", over)) });
+    expect(screen.queryByRole("button", { name: /^Log Salmon/ })).toBeNull();
+    const review = screen.getByRole("button", { name: "Review Salmon rice bowl" });
+    const mark = container.querySelector<HTMLElement>(".todayPrimary [data-rule-mark]")!;
+    expect(mark.textContent).toBe(words);
+    expect(document.getElementById(review.getAttribute("aria-describedby")!)!.contains(mark)).toBe(true);
+  });
+
+  it("an unmarked meal shows no mark and keeps its one-tap Log", () => {
+    const { container } = mount();
+    expect(container.querySelector(".todayPrimary [data-rule-mark]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Log Salmon rice bowl" }).hasAttribute("aria-describedby")).toBe(false);
   });
 });
 

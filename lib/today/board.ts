@@ -7,7 +7,8 @@
 import { completionFor, mondayFor, shiftCalendarDay } from "@/lib/today/calendar";
 import { dayHasPartialNutrition, resolveDay } from "@/lib/resolve";
 import { illustrativeMealImage } from "@/lib/today/meal-art";
-import type { ResolvedSlot, Store } from "@/lib/types";
+import { plannedRuleMark, ruleMarkKey } from "@/lib/rule-mark";
+import type { ResolvedSlot, RuleMark, Store } from "@/lib/types";
 
 export type NextMeal = {
   slot: ResolvedSlot["slot"];
@@ -18,7 +19,16 @@ export type NextMeal = {
   protein: number;
   /** The meal card's own illustrative photo, when its foods support one. */
   image: string | null;
+  mealId?: string;
+  /** The meal's worst mark under the current food rules: it is reviewed before it is logged. */
+  mark?: RuleMark | null;
 };
+
+/** Which meal a control is showing, and under which verdict. A slot alone is not enough: a swap puts
+ *  another meal in the same slot. */
+export function nextMealKey(next: NextMeal | null): string {
+  return next ? [next.slot, next.mealId, next.name, next.kcal, next.protein, ruleMarkKey(next.mark)].join("|") : "";
+}
 
 /** "08:30" → minutes after midnight; an unreadable time sorts last. */
 function minutes(time: string): number {
@@ -46,6 +56,8 @@ export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null): Next
     kcal: Math.round(pick.macros.kcal),
     protein: Math.round(pick.macros.protein),
     image: illustrativeMealImage(pick.meal?.name ?? pick.label, pick.components),
+    mealId: pick.meal?.id,
+    mark: plannedRuleMark(pick),
   };
 }
 

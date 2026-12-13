@@ -10,6 +10,7 @@ import type { WaterRead } from "@/lib/water-client";
 import { useAppearance } from "@/components/dash/use-appearance";
 import { formatCount } from "@/lib/plan/ingredient-step";
 import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
+import RuleMark from "@/components/ui/RuleMark";
 import GeneratedMeal from "./MealPanel";
 import AskDash from "./AskDash";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
@@ -19,7 +20,7 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { loggedMeals } from "@/lib/today/jados";
 import { openSlotCard } from "@/lib/today/open-slot-card";
-import { SETTLE_MS } from "@/components/today/overview/NextMealRow";
+import { clock, useSettledMeal } from "@/components/today/overview/NextMealRow";
 import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
 import Nutrition from "./Nutrition";
 import Score, { useTraining } from "./Score";
@@ -33,7 +34,7 @@ type Props = {
   title: string; eyebrow: string; onToday?: () => void;
   /** No target revision is in force for this account: setup is the one primary action. */
   needsTargets?: boolean;
-  /** Marks the next planned meal eaten. */
+  /** Marks the next planned meal eaten; the page opens its card instead while the food rules mark it. */
   onLogMeal: (slot: SlotId) => void;
   logMealControl?: (slot: SlotId) => ButtonHTMLAttributes<HTMLButtonElement>;
   /** The log sheet's opener, as the wide primary button or as a round one beside it. */
@@ -109,14 +110,9 @@ export default function Today(props: Props) {
   };
   const leaveFor = (action: () => void) => { close(); action(); };
   // A tap this soon after the next meal changed was meant for the meal that just left.
-  const shown = useRef(next?.slot);
-  const changedAt = useRef(-Infinity);
-  useEffect(() => {
-    if (shown.current !== next?.slot) changedAt.current = performance.now();
-    shown.current = next?.slot;
-  }, [next?.slot]);
+  const settled = useSettledMeal(next);
   const logMeal = () => {
-    if (next && performance.now() - changedAt.current >= SETTLE_MS) onLogMeal(next.slot);
+    if (next && settled()) onLogMeal(next.slot);
   };
   // One primary action: set the targets up, log the next planned meal, or log what was eaten.
   const primary = needsTargets ? "setup" : next ? "meal" : "log";
@@ -140,17 +136,20 @@ export default function Today(props: Props) {
       </div>
       <div className="nextMeal">
         <div>
-          <span>{next ? "Next · " + next.time : "Plan"}</span>
+          <span>{next ? "Next · " + clock(next.time) : "Plan"}</span>
           <b>{next?.name ?? (day.slots.some(slot => slot.meal) ? "Every planned meal is logged" : "Nothing planned yet")}</b>
         </div>
         <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
-          context={next ? day.date + " · " + next.time + " · " + n(next.kcal) + " kcal" : day.date} />
+          context={next ? day.date + " · " + clock(next.time) + " · " + n(next.kcal) + " kcal" : day.date} />
       </div>
       <div className="todayPrimary">
         {primary === "setup" && <><Link href="/settings#goals">Set up your targets</Link>
           <p>You have no calorie or macro targets yet. You can still log what you eat.</p></>}
-        {primary === "meal" && <button type="button" {...control} onClick={logMeal}>
-          <Icon name="check" size={18} /><span>Log {next!.name}</span></button>}
+        {primary === "meal" && <>
+          <button type="button" {...control} onClick={logMeal} aria-describedby={next!.mark ? "next-meal-mark" : undefined}>
+            {!next!.mark && <Icon name="check" size={18} />}<span>{next!.mark ? "Review" : "Log"} {next!.name}</span></button>
+          {next!.mark && <div id="next-meal-mark" className="mealMark"><RuleMark mark={next!.mark} /></div>}
+        </>}
         {primary === "log" && logButton(true)}
       </div>
       <div className="roundActions">
@@ -180,10 +179,10 @@ export default function Today(props: Props) {
         {section === "Meals logged" && <MealRows {...props} onLeave={close} />}
         {section === "Meal details" && <>
           {next && planned ? <>
-            <SlotRuleMarkLine mark={planned.ruleMark ?? null} />
+            <SlotRuleMarkLine mark={next.mark ?? null} />
             <GeneratedMeal heading="h3" node={{
-              type: "meal", view: "plate", name: next.name, eyebrow: day.date + " · " + next.time, ...planned.macros,
-              items: planned.ruleMark === null && !planned.componentRuleMarks?.some(Boolean)
+              type: "meal", view: "plate", name: next.name, eyebrow: day.date + " · " + clock(next.time), ...planned.macros,
+              items: planned.ruleMark === null && !next.mark
                 ? planned.components.map(item => `${formatCount(item.qty)} ${item.unit} ${item.name}`) : undefined,
             }} />
           </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}

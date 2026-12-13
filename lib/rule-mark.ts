@@ -1,4 +1,4 @@
-import type { RuleMark } from "@/lib/types";
+import type { ResolvedSlot, RuleMark } from "@/lib/types";
 
 /** The words for a rule mark, by verdict: a line the rules exclude, or one the app cannot confirm
  *  yet. One table for the tag (components/ui/RuleMark.tsx) and for text that leaves the app. */
@@ -28,4 +28,11 @@ export function ruleMarkReason(mark: RuleMark): string {
 export function worseRuleMark(a: RuleMark | null | undefined, b: RuleMark | null | undefined): RuleMark | null {
   const rank = (mark: RuleMark | null | undefined) => (!mark ? 0 : mark.verdict === "blocked" ? 2 : 1);
   return rank(b) > rank(a) ? b ?? null : a ?? null;
+}
+
+/** The worst mark a planned slot carries, its own or any ingredient's; an eaten slot is history and has
+ *  none. While it has one, "still being checked" (`unknown`) included, no one-tap action logs the meal. */
+export function plannedRuleMark(slot: Pick<ResolvedSlot, "eaten" | "ruleMark" | "componentRuleMarks">): RuleMark | null {
+  if (slot.eaten) return null;
+  return [slot.ruleMark, ...(slot.componentRuleMarks ?? [])].reduce<RuleMark | null>(worseRuleMark, null);
 }

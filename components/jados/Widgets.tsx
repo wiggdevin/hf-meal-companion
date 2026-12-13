@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import type { WaterRead } from "@/lib/water-client";
 import { formatWater } from "@/lib/water-units";
+import { clock } from "@/components/today/overview/NextMealRow";
 import { Icon, Kit, Wordmark } from "./Kit";
 import Score from "./Score";
 
@@ -58,7 +59,7 @@ export default function Widgets(props: Props) {
         </button>
         <Link className="pill friend" href="/community"><span className="row"><b>Community</b><Icon name="send" /></span></Link>
         <button type="button" className="pill sunset" onClick={onPlan}>
-          <span className="row"><b>Next meal</b><span>{next?.time ?? "Plan"}</span></span>
+          <span className="row"><b>Next meal</b><span>{next ? clock(next.time) : "Plan"}</span></span>
           <span className="daylight"><i /><i /><i /></span><span>{next?.name ?? "View your day"}</span></button>
         <Link className="pill audio" href="/coach"><b>JADOS</b><Icon name="wave" />Ask Dash <Icon name="mic" /></Link>
       </div>}

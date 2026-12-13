@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /** Today as one surface: one title, one tap to log the plan, setup when targets are missing (JB-004, JB-005, JA-006). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Today from "@/app/page";
-import type { Macros, Meal, ResolvedDay, ResolvedSlot, Store } from "@/lib/types";
+import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import type { Macros, Meal, ResolvedDay, ResolvedSlot, RuleMark, Store } from "@/lib/types";
 import { closeAccount } from "@/lib/device/account";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -105,6 +106,59 @@ describe("Today, one surface", () => {
     await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
     expect(saveEaten.mock.calls[0].slice(0, 2)).toEqual([isoDaysAgo(0), "meal-1"]);
     expect(saveEaten.mock.calls[0][2]).toEqual(expect.any(String)); // eaten at this time, not cleared
+  });
+
+  describe("a planned meal the food rules mark is reviewed before it is logged", () => {
+    const BLOCKED: RuleMark = { verdict: "blocked", reason: "Oats has gluten, which your rules exclude." };
+    const UNKNOWN: RuleMark = { verdict: "unknown", reason: "Oats has not been verified against your current food rules." };
+    const PENDING: RuleMark = { verdict: "unknown", reason: RECIPE_RECHECK };
+    const marked = (mark: RuleMark): ResolvedSlot =>
+      ({ ...PLANNED_SLOT, ruleMark: mark, componentRuleMarks: [mark] });
+    const card = () => document.querySelector<HTMLElement>('[data-slot-card="meal-1"]')!;
+    const tap = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+    const opened = () => card().querySelector('[aria-expanded="true"]') !== null;
+    beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+
+    it.each([["blocked", BLOCKED], ["unknown", UNKNOWN], ["still being checked", PENDING]])(
+      "%s: the primary action opens the meal's card and writes nothing; the card then logs it", async (_state, mark) => {
+        await renderToday([marked(mark)]);
+        expect(document.querySelector(".todayPrimary")!.textContent).toContain(mark.reason);
+        await tap("Review Oats and berries");
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(opened()).toBe(true);
+        expect(card().contains(document.activeElement)).toBe(true);
+        expect(card().textContent).toContain(mark.reason);
+        await act(async () => { fireEvent.click(within(card()).getByRole("button", { name: /eaten/i })); });
+        await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+      });
+
+    it("the Overview's check says the same and opens the same card", async () => {
+      await renderToday([marked(BLOCKED)]);
+      expect(screen.queryByRole("button", { name: "Mark Oats and berries eaten" })).toBeNull();
+      await tap(/^Review Oats and berries before/);
+      expect(saveEaten).not.toHaveBeenCalled();
+      expect(opened()).toBe(true);
+    });
+
+    it("a mark that arrives while Today is open turns Log into Review", async () => {
+      await renderToday([PLANNED_SLOT]);
+      expect(screen.getByRole("button", { name: "Log Oats and berries" })).toBeTruthy();
+      pinned.day = { ...pinned.day, slots: [marked(PENDING)] };
+      await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+      await tap("Review Oats and berries");
+      expect(saveEaten).not.toHaveBeenCalled();
+    });
+
+    it.each([["the primary action", "Log Oats and berries"], ["the Overview's check", "Mark Oats and berries eaten"]])(
+      "a mark that is newer than the screen still stops %s", async (_control, name) => {
+        await renderToday([PLANNED_SLOT]);
+        // The rules changed under the page: nothing has told it to render again.
+        pinned.day = { ...pinned.day, slots: [marked(BLOCKED)] };
+        await tap(name);
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(opened()).toBe(true);
+        expect(document.querySelector(".todayPrimary")!.textContent).toContain(BLOCKED.reason);
+      });
   });
 
   it("JA-006: offers setup once a sync has shown there are no targets, never before", async () => {
