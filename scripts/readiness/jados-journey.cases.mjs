@@ -91,7 +91,7 @@ export async function humanA1(h) {
       pass: !leaked && facts.planned.length === 0 && facts.kcalLogged === 0 && snap.targets.length === 0 && snap.selections.length === 0,
       persisted: { targets: snap.targets, selections: snap.selections }, afterReload: facts, before, after: await h.shot(page, "a1-h5-after") };
   });
-  for (const [id, where, path] of [["A1-H6", "Today", "/"], ["A1-H7", "Settings", "/settings"]]) {
+  for (const [id, where, path] of [["A1-H6", "Today", "/"], ["A1-H7", "Profile", "/settings"]]) {
     await h.step(A(id, "human", `Missing targets offer setup on ${where}`, `Open ${where} as the second profile`,
       `${where} says the targets are missing and offers setup`), async () => {
       await page.goto(`${h.origin}${path}`, { waitUntil: "domcontentloaded" });
