@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types";
 import type { AdaptedLine, AdaptationIssue } from "@/lib/recipes/adapt";
 import type { Macros } from "@/lib/types";
+import { MAX_DINERS, MEAL_PEOPLE_KEYS } from "./diners";
 import type { PlanPreview } from "./planner";
 import type { PriceSummary } from "./pricing";
 import type { ShoppingLine, ShoppingPeriod } from "./types";
@@ -19,8 +20,11 @@ const identity = z.object({ foodRefId: id.nullable(), foodDbId: z.string().max(1
   purchaseState: z.enum(["raw", "cooked", "ready_to_eat", "as_purchased"]),
   variantKey: z.string().min(1).max(120) })
   .refine((value) => Boolean(value.foodRefId || value.foodDbId));
+const mealPeopleKey = z.enum(MEAL_PEOPLE_KEYS);
+const mealPeople = z.partialRecord(mealPeopleKey, z.number().int().positive().max(MAX_DINERS)).nullable();
 const periodDraft = z.object({ startDate: date, endDate: date,
-  timezone, people: z.number().int().positive().max(30),
+  timezone, people: z.number().int().positive().max(MAX_DINERS),
+  mealPeople: mealPeople.optional(),
   mealCoverage: z.array(z.string().min(1).max(80)).min(1).max(6),
   mode: z.enum(["simple", "balanced"]), effort: z.enum(["none", "minimal", "standard"]),
   maxActiveMinutes: z.number().int().nonnegative().max(1440).nullable(),

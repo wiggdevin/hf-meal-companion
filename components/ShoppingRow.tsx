@@ -12,6 +12,7 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { displayAmount } from "@/lib/recipes/preview-display";
+import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 /** "400 g · for 3 meals · ripe ones": what the row says under the item's name. */
@@ -19,7 +20,7 @@ export function rowMeta(line: ShoppingLine): string | null {
   const grams = line.buyGrams ?? line.needGrams;
   const meals = new Set(line.sources.map((source) => `${source.localDate}:${source.slotId}`)).size;
   const parts = [
-    grams === null ? null : `${displayAmount(grams)} g`,
+    grams === null ? (isCookedUnknownRaw(line) ? "Cooked in recipe · amount unknown" : null) : `${displayAmount(grams)} g`,
     meals === 0 ? null : `for ${meals} meal${meals === 1 ? "" : "s"}`,
     line.note,
   ].filter((part): part is string => !!part);

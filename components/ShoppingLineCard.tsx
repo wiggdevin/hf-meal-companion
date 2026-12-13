@@ -8,6 +8,7 @@ import { displayAmount } from "@/lib/recipes/preview-display";
 import Disclosure from "@/components/ui/Disclosure";
 import RuleMark from "@/components/ui/RuleMark";
 import { CATEGORY_LABEL, mealLabel, shoppingDate } from "@/lib/shopping/labels";
+import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 
 export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId">>;
 export default function ShoppingLineCard({ line, selected = true, showBought = true,
@@ -70,7 +71,11 @@ export default function ShoppingLineCard({ line, selected = true, showBought = t
         {line.packageGrams !== null && <span className="ground-muted block">Package {displayAmount(line.packageGrams)} g</span>}</div>
     </div>}
     {line.purchaseConversionStatus !== "known" && line.origin === "plan" && <p className="ground-muted m-0 text-sm">
-      {line.purchaseConversionStatus === "unknown" ? "The package size isn't known, so the Buy amount is a guess." : "The Buy amount is estimated from a typical package."}
+      {isCookedUnknownRaw(line)
+        ? "Listed from a cooked recipe amount; raw purchase weight is not converted, so check how much to buy."
+        : line.purchaseConversionStatus === "unknown"
+          ? "The package size isn't known, so the Buy amount is a guess."
+          : "The Buy amount is estimated from a typical package."}
     </p>}
     {line.sources.length > 0 && <Disclosure variant="row" size="sm" bodyClassName="pb-2 text-sm"
       title={`Needed for ${line.sources.length} planned use${line.sources.length === 1 ? "" : "s"}`}>

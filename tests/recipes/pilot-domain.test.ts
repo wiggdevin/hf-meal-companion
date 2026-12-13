@@ -43,7 +43,9 @@ describe("published pilot domain", () => {
     const shopping = aggregateShopping(period(), [{ recipe: stew, localDate: "2026-10-01",
       slotId: "dinner", batchId: "batch-1", servingsConsumed: 4 }], { identityFor });
     const identities = shopping.lines.map((line) => identityKey(line.identity!));
-    expect(new Set(identities).size).toBe(stew.ingredients.length);
+    // JD-012: plain tap water is omitted from shopping lines; the 5 purchased ingredients stay distinct.
+    expect(new Set(identities).size).toBe(stew.ingredients.length - 1);
+    expect(shopping.lines.find((line) => line.identity?.foodDbId === "water")).toBeUndefined();
     expect(shopping.lines.find((line) => line.identity?.foodDbId === "carrot-raw")?.needGrams)
       .toBe(250);
     expect(shopping.lines.find((line) => line.identity?.foodDbId === "onion-raw")?.needGrams)

@@ -3,6 +3,7 @@
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
+import { normalizeMealPeople } from "@/lib/shopping/diners";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
@@ -88,8 +89,9 @@ export async function listShoppingPeriods(startDate?: string, endDate?: string,
 }
 /** The preview's draft is strict and carries no title (a list's name is saved on the period). */
 function previewDraft(draft: ShoppingDraft): Omit<ShoppingDraft, "title"> {
-  const { title: _title, ...rest } = draft;
-  return rest;
+  const { title: _title, mealPeople, ...rest } = draft;
+  const cleaned = normalizeMealPeople(mealPeople);
+  return cleaned ? { ...rest, mealPeople: cleaned } : rest;
 }
 export async function previewShopping(input: ShoppingPreviewInput,
   period: ShoppingPeriod | null, account?: AccountHandle): Promise<ShoppingPreviewResult> {

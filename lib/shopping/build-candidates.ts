@@ -14,6 +14,7 @@
  *   recipes, each in the order its source gave.
  */
 import { baseFoodName } from "@/lib/foods/base-name";
+import { isPlainTapWater } from "@/lib/shopping/purchase-form";
 import type { RuleMark } from "@/lib/types";
 
 export type CandidateSource = "favored" | "starred" | "eaten" | "meal" | "recipe";
@@ -89,6 +90,7 @@ export function buildCandidates(input: {
   const merged = new Map<string, { name: string; sources: CandidateSource[]; ruleMark: RuleMark | null }>();
   for (const row of ordered) {
     const name = row.name.trim().replace(/\s+/g, " ");
+    if (isPlainTapWater(name)) continue;
     const key = candidateKey(name);
     if (!key) continue;
     const mark = row.ruleMark ?? null;

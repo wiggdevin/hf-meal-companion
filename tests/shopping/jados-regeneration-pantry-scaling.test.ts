@@ -237,9 +237,7 @@ describe("JADOS shopping: dinner scaled 2->4 servings (personal portions separat
     expect(four.choices[0].batchId).not.toBe(four.choices[1].batchId);
   });
 
-  it.fails("JD-009 scales dinner from 2 to 4 diners independently of breakfast in a multi-meal period", () => {
-    // ShoppingPeriod.people is a single period-wide scalar; PlanSlot has no per-slot diner count.
-    // Scaling dinner 2->4 in a breakfast+dinner period unavoidably multiplies breakfast to 4 too.
+  it("JD-009 scales dinner from 2 to 4 diners independently of breakfast in a multi-meal period", () => {
     const oats = syntheticCandidate({
       recipeId: "recipe-oats",
       revisionId: "recipe-oats-v1",
@@ -250,8 +248,13 @@ describe("JADOS shopping: dinner scaled 2->4 servings (personal portions separat
     });
     const dinner = syntheticCandidate({ dishTags: ["dinner"] });
 
+    // Dinner for 4 while breakfast stays 1 (via optional mealPeople override on the period).
     const plan = planShoppingPeriod({
-      period: syntheticPeriod({ people: 4, mealCoverage: ["breakfast", "dinner"] }),
+      period: syntheticPeriod({
+        people: 1,
+        mealCoverage: ["breakfast", "dinner"],
+        mealPeople: { dinner: 4 },
+      }),
       slots: [
         { localDate: "2026-12-14", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
         { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
@@ -264,9 +267,54 @@ describe("JADOS shopping: dinner scaled 2->4 servings (personal portions separat
 
     const breakfastChoice = plan.choices.find((c) => c.slotId === "meal-1")!;
     const dinnerChoice = plan.choices.find((c) => c.slotId === "meal-3")!;
-    // Expected for JADOS A3 ("scale dinner 2->4"): dinner serves 4 while solo breakfast stays 1.
     expect(dinnerChoice.servingsConsumed).toBe(4);
     expect(breakfastChoice.servingsConsumed).toBe(1);
+    expect(plan.shopping.lines.find((l) => l.name === "Oats")?.needGrams).toBe(80);
+    expect(plan.shopping.lines.find((l) => l.name === "Chickpeas")?.needGrams).toBe(800);
+
+    // Dinner for 4 and breakfast for 2 over several days; regeneration keeps per-meal diners,
+    // store assignments and hand-added lines.
+    const manual = syntheticManualLine({
+      id: "m-sparkling",
+      name: "Sparkling water",
+      storePlaceId: STORE_HARBOR.placeId,
+    });
+    const priorChickpeas = syntheticLine({
+      id: "l-chickpeas-saved",
+      name: "Chickpeas",
+      identity: syntheticIdentity("ref-chickpeas"),
+      storePlaceId: STORE_HARBOR.placeId,
+    });
+    const multiDay = planShoppingPeriod({
+      period: syntheticPeriod({
+        people: 2,
+        mealCoverage: ["breakfast", "dinner"],
+        mealPeople: { dinner: 4 },
+      }),
+      slots: [
+        { localDate: "2026-12-14", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
+        { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
+        { localDate: "2026-12-15", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
+        { localDate: "2026-12-15", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
+      ],
+      candidates: [oats, dinner],
+      basket: [],
+      pins: [],
+      aggregate: { identityFor: syntheticIdentityFor, existingLines: [priorChickpeas, manual] },
+    });
+    expect(multiDay.choices.filter((c) => c.slotId === "meal-1").map((c) => c.servingsConsumed)).toEqual([2, 2]);
+    expect(multiDay.choices.filter((c) => c.slotId === "meal-3").map((c) => c.servingsConsumed)).toEqual([4, 4]);
+    expect(multiDay.shopping.lines.find((l) => l.name === "Oats")?.needGrams).toBe(320);
+    expect(multiDay.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({
+      id: "l-chickpeas-saved",
+      needGrams: 1600,
+      storePlaceId: STORE_HARBOR.placeId,
+    });
+    expect(multiDay.shopping.lines.find((l) => l.id === "m-sparkling")).toMatchObject({
+      origin: "manual",
+      name: "Sparkling water",
+      storePlaceId: STORE_HARBOR.placeId,
+    });
   });
 });
 

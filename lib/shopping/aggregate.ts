@@ -4,6 +4,7 @@ import type {
   IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingSource,
 } from "@/lib/shopping/types";
 import { dateIn, PANTRY_BOX_DAYS } from "./focus";
+import { isPlainTapWater, purchaseLineName } from "./purchase-form";
 import { purchaseMassGrams } from "./purchase-mass";
 
 export type RecipeUse = {
@@ -150,7 +151,10 @@ export function aggregateShopping(
     // Purchase the selected portions, even when several slots share preparation.
     // Rounding a fractional portion to a whole authored batch would overbuy.
     for (const ingredient of recipe.ingredients) {
+      // JD-012: plain tap water used as a cooking liquid never becomes a purchase line.
+      if (isPlainTapWater(ingredient.name)) continue;
       const identity = options.identityFor(ingredient);
+      const lineName = purchaseLineName(ingredient);
       const key = identity ? identityKey(identity)
         : `unresolved:${recipe.revisionId}:${ingredient.seq}`;
       const sourceMasses = group.map((use) => ingredient.purchaseGrams === null
@@ -178,7 +182,7 @@ export function aggregateShopping(
       } else {
         rows.set(key, {
           id: stableLineId(period.id, key), periodId: period.id, origin: "plan",
-          name: ingredient.name, identity,
+          name: lineName, identity,
           category: options.categoryFor?.(ingredient)
             ?? (ingredient.required ? "core" : "optional_extra"),
           needGrams: need, confirmedStockGrams: null, buyGrams: null,

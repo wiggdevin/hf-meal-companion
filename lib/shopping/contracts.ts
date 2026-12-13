@@ -5,14 +5,19 @@
  * importers. These exports are frozen: add to them, never remove or change one.
  */
 import type { IngredientIdentity, ShoppingPeriod } from "@/lib/shopping/types";
+import { isValidDinerCount, MAX_DINERS, type MealPeople } from "@/lib/shopping/diners";
 
 /**
  * The planner's editable period fields. `title` is optional (1-60 characters, null untitled);
  * the period routes store it, the preview's strict draft never carries it.
+ * `mealPeople` (optional, JD-009) overrides `people` for specific meals.
  */
 export type ShoppingDraft = Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" | "people" |
   "mealCoverage" | "mode" | "effort" | "maxActiveMinutes" | "variety" |
-  "budgetAmount" | "currency" | "locale" | "lockMode"> & { title?: string | null };
+  "budgetAmount" | "currency" | "locale" | "lockMode"> & {
+  title?: string | null;
+  mealPeople?: MealPeople;
+};
 
 /**
  * What a preview is asked for. `excludeRecipeIds` (optional) names recipes the planner drops
@@ -54,6 +59,14 @@ export function draftProblem(draft: ShoppingDraft, { needMeals = true }: { needM
   if (!realCalendarDate(draft.startDate) || !realCalendarDate(draft.endDate)) return "Enter real calendar dates.";
   if (draft.endDate < draft.startDate) return "Through must be on or after From.";
   if (!Number.isInteger(draft.people) || draft.people < 1) return "People must be a whole number, 1 or more.";
+  if (draft.people > MAX_DINERS) return `People can be at most ${MAX_DINERS}.`;
+  if (draft.mealPeople) {
+    for (const value of Object.values(draft.mealPeople)) {
+      if (value !== undefined && !isValidDinerCount(value)) {
+        return `Diners for each meal must be a whole number from 1 to ${MAX_DINERS}.`;
+      }
+    }
+  }
   if (needMeals && !draft.mealCoverage.length) return "Pick at least one meal.";
   return null;
 }

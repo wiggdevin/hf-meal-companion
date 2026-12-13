@@ -1,4 +1,5 @@
 import type { RuleMark } from "@/lib/types";
+import type { MealPeople } from "@/lib/shopping/diners";
 
 /** Account-owned period and basket state. Derived requirements pin source revisions. */
 export type ShoppingPeriod = {
@@ -8,6 +9,8 @@ export type ShoppingPeriod = {
   endDate: string;
   timezone: string;
   people: number;
+  /** Optional diners override per meal slot or occasion (JD-009). Absent means `people`. */
+  mealPeople?: MealPeople;
   mealCoverage: string[];
   mode: "simple" | "balanced";
   effort: "none" | "minimal" | "standard";

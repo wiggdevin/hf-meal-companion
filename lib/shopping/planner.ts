@@ -8,7 +8,9 @@ import {
   aggregateShopping, identityKey, isPantryStockFresh, packageBuyGrams, pantryAsOfDate,
   type AggregateOptions, type RecipeUse, type ShoppingAggregation,
 } from "@/lib/shopping/aggregate";
+import { dinersForSlot, type MealPeopleKey } from "@/lib/shopping/diners";
 import { PANTRY_BOX_DAYS } from "@/lib/shopping/focus";
+import { isPlainTapWater } from "@/lib/shopping/purchase-form";
 
 /** `targetProtein` (grams) adds the protein-shortfall term to the fit (audit S3); null skips it. */
 export type PlanSlot = { localDate: string; slotId: string; targetKcal: number | null;
@@ -18,14 +20,19 @@ export type PlanSlot = { localDate: string; slotId: string; targetKcal: number |
    * dish tags name that meal are preferred; a slot with no fitting recipe still gets the best one,
    * and the preview says so (Phase 17 O4). Absent: no meal-type preference.
    */
-  occasion?: Occasion };
+  occasion?: Occasion;
+  /** Optional per-slot diner override (JD-009). Absent resolves from `period.mealPeople` or `period.people`. */
+  people?: number;
+  /** Coverage key that placed this slot (including occasion fallbacks), for `period.mealPeople` lookup. */
+  coverageKey?: MealPeopleKey };
 
 /** The weight of a recipe's meal type in a slot's score: above a pin, below nothing hard. */
 export const OCCASION_WEIGHT = 20;
 const mealName = (slotId: string) => `Meal ${slotId.slice(5)}`;
 /** A slot whose recipe the user already accepted. It is planned as-is, never re-chosen. */
 export type KeptSlot = { localDate: string; slotId: string; recipe: RecipeCandidate;
-  servingFraction: number; selectionId: string };
+  servingFraction: number; selectionId: string;
+  occasion?: Occasion; people?: number; coverageKey?: MealPeopleKey };
 export type PlannerInput = {
   period: ShoppingPeriod;
   slots: readonly PlanSlot[];
@@ -56,6 +63,8 @@ export type PlanChoice = RecipeUse & { candidateRevisionId: string;
   servingFraction: number; preparedOn: string; reuseLimitDays: 3; storageGuidance: string;
   /** Set on a kept accepted selection; such a choice is its own one-slot batch. */
   keptSelectionId?: string;
+  /** Set only when `period.mealPeople` supplied this slot's diner count (JD-009). */
+  dinerKey?: MealPeopleKey;
   /**
    * Served protein minus the slot's protein target, in grams (negative is short); null when the
    * slot has no protein target, the recipe's protein is unknown, or the choice was kept as-is.
@@ -97,7 +106,7 @@ export function periodWindows(period: ShoppingPeriod): PlanWindow[] {
 
 function ingredientsOf(candidate: RecipeCandidate, identityFor: AggregateOptions["identityFor"]):
   (IngredientIdentity | null)[] {
-  return candidate.ingredients.map(identityFor);
+  return candidate.ingredients.map((item) => isPlainTapWater(item.name) ? null : identityFor(item));
 }
 
 const confirmStockReason = (names: readonly string[]) =>
@@ -128,8 +137,10 @@ function hardReason(input: PlannerInput, candidate: RecipeCandidate,
       if (stock.userId !== input.period.userId || stock.confirmedGrams === null || stock.confirmedGrams <= 0) continue;
       (isPantryStockFresh(stock, asOf, input.period.timezone) ? allowed : stale).add(identityKey(stock.identity));
     }
-    const missing = identities.flatMap((identity, index) =>
-      identity && allowed.has(identityKey(identity)) ? [] : [{ identity, name: candidate.ingredients[index].name }]);
+    const missing = identities.flatMap((identity, index) => {
+      if (isPlainTapWater(candidate.ingredients[index].name)) return [];
+      return identity && allowed.has(identityKey(identity)) ? [] : [{ identity, name: candidate.ingredients[index].name }];
+    });
     if (missing.length > 0) {
       // Old stock is the only thing missing: ask about it, never call it outside the pantry.
       if (missing.every(({ identity }) => identity && stale.has(identityKey(identity)))) {
@@ -229,11 +240,13 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
       if (row.localDate < input.period.startDate || row.localDate > input.period.endDate) {
         throw new RangeError("Kept slot is outside the shopping period");
       }
+      const { diners, dinerKey } = dinersForSlot(input.period, row);
       return { recipe: row.recipe, localDate: row.localDate, slotId: row.slotId,
-        servingsConsumed: roundServings(input.period.people * row.servingFraction),
+        servingsConsumed: roundServings(diners * row.servingFraction),
         servingFraction: row.servingFraction, batchId: `kept:${row.selectionId}`,
         candidateRevisionId: row.recipe.revisionId, preparedOn: row.localDate,
         reuseLimitDays: 3 as const, keptSelectionId: row.selectionId, proteinGapGrams: null,
+        ...(dinerKey ? { dinerKey } : {}),
         storageGuidance: "Your accepted recipe for this meal, kept as you chose it." };
     });
   const unfilledSlots: PlanPreview["unfilledSlots"] = [];
@@ -252,6 +265,7 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
     if (slot.localDate < input.period.startDate || slot.localDate > input.period.endDate) {
       throw new RangeError("Plan slot is outside the shopping period");
     }
+    const { diners: slotDiners, dinerKey } = dinersForSlot(input.period, slot);
     const ranked: { recipe: RecipeCandidate; score: number }[] = [];
     const slotReasons = new Set<string>();
     const baselinePrice = aggregateShopping(input.period, chosen, input.aggregate)
@@ -261,7 +275,7 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
       const hard = hardReason(input, candidate, identities);
       if (hard) { slotReasons.add(hard); continue; }
       const use: RecipeUse = { recipe: candidate, localDate: slot.localDate, slotId: slot.slotId,
-        servingsConsumed: roundServings(input.period.people
+        servingsConsumed: roundServings(slotDiners
           * suggestedServingFraction(candidate, slot.targetKcal)),
         batchId: null };
       const preview = aggregateShopping(input.period, [...chosen, use], input.aggregate);
@@ -303,7 +317,7 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
     } else if (proteinGapGrams !== null && slot.targetProtein && proteinFit < 1) {
       proteinShort.push(`${best.name} is ${Math.abs(proteinGapGrams)} g short of the protein for ${slot.localDate} ${slot.slotId}.`);
     }
-    const servingsConsumed = roundServings(input.period.people * servingFraction);
+    const servingsConsumed = roundServings(slotDiners * servingFraction);
     // Judge each batch by its FIRST row (audit A046): a later row of an older batch is never the
     // way in, or the batch would outlive its storage window.
     const prior = chosen.find((use) => {
@@ -328,6 +342,7 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
     chosen.push({ recipe: best, localDate: slot.localDate, slotId: slot.slotId,
       servingsConsumed, servingFraction, proteinGapGrams, batchId, candidateRevisionId: best.revisionId,
       preparedOn: prior?.preparedOn ?? slot.localDate, reuseLimitDays: 3,
+      ...(dinerKey ? { dinerKey } : {}),
       storageGuidance: "This plan reuses a prepared batch for at most three calendar days within one shopping week. Follow the recipe's storage instructions." });
     for (const identity of ingredientsOf(best, input.aggregate.identityFor)) {
       if (identity) pinKeys.delete(identityKey(identity));

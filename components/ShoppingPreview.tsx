@@ -14,6 +14,7 @@ import { proteinShortGrams } from "@/lib/nutrition-display";
 import { sameRuleMark } from "@/lib/rule-mark";
 import { meterWords } from "@/lib/shopping/pricing";
 import { formatMoney, mealLabel, shoppingDate, shoppingRange } from "@/lib/shopping/labels";
+import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 
 export type ShoppingPreviewData = {
   period: ShoppingPeriod;
@@ -37,6 +38,7 @@ export type ShoppingPreviewData = {
 function amount(line: ShoppingLine): string {
   if (line.buyGrams !== null) return `${displayAmount(line.buyGrams)} g to buy`;
   if (line.needGrams !== null) return `${displayAmount(line.needGrams)} g needed · package amount to buy unknown`;
+  if (isCookedUnknownRaw(line)) return "raw weight unknown (cooked in recipe)";
   return "purchase amount unknown";
 }
 /** Grams still to buy: the pack-rounded amount, else need less confirmed stock (as aggregateShopping). */
