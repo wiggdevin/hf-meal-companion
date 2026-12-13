@@ -21,7 +21,8 @@ import {
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
-  turnErrorPresentation, type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
+  type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
+import { turnErrorView } from "@/lib/coach/turn-error";
 import {
   CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, postTurn, readCache, recentEntriesFor, writeCache,
 } from "@/lib/coach-client";
@@ -202,7 +203,7 @@ export default function CoachShell({
    * now answers synchronously (`true` once it has committed to the turn, `false` on every early
    * return) and hands the actual network round trip to `sendTurn`, which runs after it returns.
    */
-  const { unresolvedFirstTurn, inlineDetail, toastDetail } = turnErrorPresentation(state);
+  const [unresolvedFirstTurn, inlineDetail, toastDetail] = turnErrorView(state.threadId, state.retryable, state.pendingMessageId, state.errorCode);
   const send = useCallback((text: string, retryOf?: string | null): boolean => {
     if (restoring || restoreError || state.typing || state.composerDisabled) return false;
     if (unresolvedFirstTurn && retryOf !== state.pendingMessageId) return false;

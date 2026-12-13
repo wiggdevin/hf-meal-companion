@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { currentAccountOrNull, isCurrent, onAccountReady, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { currentAccountOrNull, isCurrent, onAccountReady, onAccountGone } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { useAppearance } from "@/components/dash/use-appearance";
 import CompanionFace from "@/components/dash/DashFace";
@@ -35,13 +35,22 @@ function subscribe(refresh: () => void) {
   return () => { ready(); gone(); };
 }
 
-function FirstRunIntro({ owner, onDone }: { owner: AccountHandle; onDone: () => void }) {
-  const [second, setSecond] = useState(false);
+/** Only the first-run route gets an intro. Editing a profile and resuming the standard form bypass it. */
+export default function FirstRun({ children }: { children: ReactNode }) {
+  // Account handles are newly allocated on each read. The epoch is the stable React snapshot.
+  const epoch = useSyncExternalStore(subscribe, () => currentAccountOrNull()?.epoch, () => undefined);
+  const owner = epoch === undefined ? null : currentAccountOrNull();
+  const [finished, setFinished] = useState<number>();
+  const [guide, setGuide] = useState<number>();
   const signOut = useOnboardingSignOut();
+  const active = owner && finished !== owner.epoch && !readAccountItem(owner, "setup-intro")
+    && !readAccountItem(owner, "onboarding-legacy-draft");
+  if (!active) return <div className="jados-setup">{children}</div>;
+  const second = guide === owner.epoch;
   return <main className="first-run matte">
     <Kit screen="setupPhone">
       <div key={String(second)} className={"setupStep " + (second ? "s1" : "s0")}>
-        {second && <div className="setupTop"><button type="button" aria-label="Back" onClick={() => setSecond(false)}>
+        {second && <div className="setupTop"><button type="button" aria-label="Back" onClick={() => setGuide(undefined)}>
           <Icon name="back" /></button><b>Your setup</b><small>01</small></div>}
         <div className="setupScroll"><div className="stepContent">{second ? <>
           <div className="welcomeDash"><CompanionFace size={138} /></div>
@@ -60,29 +69,15 @@ function FirstRunIntro({ owner, onDone }: { owner: AccountHandle; onDone: () => 
         <div className="setupBottom">
           <button type="button" className="mainAction" disabled={signOut.busy} onClick={() => {
             if (!isCurrent(owner)) return;
-            if (!second) { setSecond(true); return; }
+            if (!second) { setGuide(owner.epoch); return; }
             writeAccountItem(owner, "setup-intro", "seen");
-            onDone();
+            setFinished(owner.epoch);
           }}>{second ? "Set my goal" : "Get started"} <Icon name="arrow" /></button>
           <small>Your settings can be changed later.</small>
-          <div className="mt-1 flex flex-col items-center gap-1">
-            <OnboardingSignOutButton state={signOut} />
-            <OnboardingSignOutNotice notice={signOut.notice} />
-          </div>
+          <OnboardingSignOutButton state={signOut} />
+          <OnboardingSignOutNotice notice={signOut.notice} className="mt-1" />
         </div>
       </div>
     </Kit>
   </main>;
-}
-
-/** Only the first-run route gets an intro. Editing a profile and resuming the standard form bypass it. */
-export default function FirstRun({ children }: { children: ReactNode }) {
-  // Account handles are newly allocated on each read. The epoch is the stable React snapshot.
-  const epoch = useSyncExternalStore(subscribe, () => currentAccountOrNull()?.epoch, () => undefined);
-  const owner = epoch === undefined ? null : currentAccountOrNull();
-  const [finished, setFinished] = useState<number>();
-  const active = owner && finished !== owner.epoch && !readAccountItem(owner, "setup-intro")
-    && !readAccountItem(owner, "onboarding-legacy-draft");
-  if (!active) return <div className="jados-setup">{children}</div>;
-  return <FirstRunIntro key={owner.epoch} owner={owner} onDone={() => setFinished(owner.epoch)} />;
 }

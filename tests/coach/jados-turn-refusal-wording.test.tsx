@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachShell from "@/components/coach/CoachShell";
-import * as chatState from "@/lib/coach/chat-state";
+import { TURN_ERROR_WORDING } from "@/lib/coach/turn-error";
 import { CoachError } from "@/lib/coach-client";
 
 const mocks = vi.hoisted(() => ({ postTurn: vi.fn() }));
@@ -111,9 +111,7 @@ function sendViaDock(text: string): void {
 
 describe("JA-009: honest Dash turn refusal wording", () => {
   it("classifies every typed code reachable from POST /api/coach so a new code without a decision fails", () => {
-    const prodTable = (chatState as Record<string, unknown>).TURN_ERROR_WORDING as
-      | Readonly<Record<string, WordingClass>>
-      | undefined;
+    const prodTable = TURN_ERROR_WORDING;
     expect(prodTable).toBeDefined();
 
     const expectedByCode = new Map(ROUTE_CODE_TABLE.map((entry) => [entry.code, entry.wording]));
