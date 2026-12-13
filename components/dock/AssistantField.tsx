@@ -80,11 +80,14 @@ const FLICK_SPEED = 350;
  * grows it upward into the attach tray; flicking down puts the tray away.
  */
 export default function AssistantField({ open, width, onCoach, reduce, onOpen, onClose, dock,
-  chatOpen = false, onOpenChat, onCloseChat }: {
+  chatOpen = false, onOpenChat, onCloseChat, onDraft }: {
   open: boolean; width: number; onCoach: boolean; reduce: boolean;
   onOpen: () => void; onClose: () => void; dock: RefObject<HTMLElement | null>;
   /** The chat overlay is up over this page (U22): the field is its composer. */
-  chatOpen?: boolean; onOpenChat?: () => void; onCloseChat?: () => void;
+  chatOpen?: boolean; /** `own`: the question brings its own subject, so the draft in the box does not set the scope. */
+  onOpenChat?: (own?: boolean) => void; onCloseChat?: () => void;
+  /** Whether the box holds words, so the dock can keep the scope they were begun with. */
+  onDraft?: (begun: boolean) => void;
 }) {
   const capabilities = useCapabilities();
   // A delivered weekly review waits unopened (components/coach/unread-threads.ts): the bubble and
@@ -126,12 +129,12 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
    *  opens the overlay, which sends it once its thread is ready (U22, 2026-10-04: no route change).
    *  DeepSeek audit 2026-10-02, finding 2: a chat that declines the turn says so synchronously, so
    *  use-composer-input's send() keeps the draft (use-dock-submit's `detail.accepted`). */
-  function submitText(text: string): boolean {
+  function submitText(text: string, own = false): boolean {
     // With the coach off nothing would answer: the field keeps the draft and says so (browser walk
     // 2026-12-08 E2E-4: /coach parked it for a chat that never mounts, Today posted to a 404).
     if (!capabilities.coach) { setCoachOff(true); return false; }
     const taken = deliverDockText(text);
-    if (!live) onOpenChat?.();
+    if (!live) onOpenChat?.(own);
     return taken;
   }
   // A question parked for a chat that never got ready is dropped when that chat goes away (the
@@ -141,13 +144,14 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
     if (wasLive.current && !live) clearCoachDockText();
     wasLive.current = live;
   }, [live]);
-  const controls = useComposerInput(dockState.disabled, submitText);
+  const controls = useComposerInput(dockState.disabled, (text) => submitText(text));
   const {
     input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents,
   } = controls;
   const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : null);
   const measured = width > 0;
   const hasText = draft.trim().length > 0;
+  useEffect(() => { onDraft?.(hasText); }, [hasText, onDraft]);
   /* Grok audit 2026-10-02, finding 1: this field used to override CoachMic's own caret-sensitive
    * readyToSend with `hasText && !listening`, so the one control became Send the instant the box
    * held anything and a dictated transcript could never be appended to. canSend restores the old
@@ -435,7 +439,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
     </motion.form>
 
     <AnimatePresence initial={false}>
-      {!open && <motion.button key="ask" type="button" onClick={onOpen}
+      {!open && <motion.button key="ask" type="button" onClick={onOpen} data-dock-ask=""
         aria-label={askName} title={askName}
         className={`${styles.tab} tap absolute inset-0 flex items-center justify-center rounded-full`}
         initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
@@ -459,7 +463,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
         transition={spring("smooth", reduce)}>
         <WeighInField unit={weightUnit} disabled={dockState.disabled} value={weightDraft}
           onValueChange={setWeightDraft} onClose={closeWeighIn}
-          onAsk={(text) => { setWeighing(false); submitText(text); }} />
+          onAsk={(text) => { setWeighing(false); submitText(text, true); }} />
       </motion.div>}
     </AnimatePresence>
     {/* Grok audit 2026-10-02, finding 2: a mic error (permission denied, no speech heard) never

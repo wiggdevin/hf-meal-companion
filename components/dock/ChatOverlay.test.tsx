@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TabBar from "@/components/TabBar";
+import { clearCoachDockText, queueCoachDockText } from "@/components/coach/use-dock-submit";
+import { askInPage } from "@/components/dock/ask-in-page";
 import { CHAT_HISTORY_KEY } from "@/components/dock/chat-history";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 
@@ -37,6 +39,7 @@ afterEach(() => {
   nav.push.mockReset();
   nav.replace.mockReset();
   document.body.style.overflow = "";
+  clearCoachDockText();
 });
 
 /** Closed for the user: hidden from assistive tech at once (its exit may still be playing). */
@@ -108,5 +111,167 @@ describe("the chat overlay", () => {
     openChat();
     fireEvent.click(screen.getByRole("button", { name: "Open full chat" }));
     expect(nav.replace).toHaveBeenCalledWith("/coach");
+  });
+});
+
+/** The one dock across pages: the layout keeps it mounted while the page under it changes. */
+const app = (page: React.ReactNode = "Page") => <><main data-testid="page">{page}</main><TabBar /></>;
+const box = () => screen.getByRole<HTMLTextAreaElement>("searchbox", { name: "Ask JADOS" });
+const openField = () => fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
+const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
+const send = () => fireEvent.keyDown(box(), { key: "Enter" });
+const scope = () => JSON.parse(screen.getByTestId("conversation").getAttribute("data-scope")!);
+/** The page under the dock changes, as a route change does. */
+function go(view: ReturnType<typeof render>, href: string) {
+  nav.path = href.split("?")[0];
+  window.history.replaceState(null, "", href);
+  view.rerender(app());
+}
+
+describe("an unsent question keeps its subject", () => {
+  const TODAY = { kind: "page", page: "today", date: "2026-10-02" };
+  function draftOnToday() {
+    nav.path = "/";
+    window.history.replaceState(null, "", "/?d=2026-10-02");
+    const view = render(app());
+    openField();
+    write("What could I have instead");
+    return view;
+  }
+
+  it("is about the page and the day it was begun on, wherever it is sent", () => {
+    const view = draftOnToday();
+    go(view, "/foods");
+    openField();
+    write("What could I have instead tonight?");
+    send();
+    expect(scope()).toEqual(TODAY);
+    expect(screen.getByText("On Today")).toBeTruthy();
+  });
+
+  it("keeps its day when Today moves to another one", () => {
+    const view = draftOnToday();
+    go(view, "/?d=2026-10-05");
+    send();
+    expect(scope()).toEqual(TODAY);
+  });
+
+  it("keeps its subject when the Chat tile carries it", () => {
+    const view = draftOnToday();
+    go(view, "/foods");
+    openField();
+    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
+    expect(scope()).toEqual(TODAY);
+  });
+
+  it("keeps the subject of the chat it was typed into", () => {
+    nav.path = "/";
+    window.history.replaceState(null, "", "/?d=2026-10-02");
+    const view = render(app());
+    openField();
+    write("First question");
+    send();
+    write("And then");
+    go(view, "/foods");
+    openField();
+    send();
+    expect(scope()).toEqual(TODAY);
+  });
+
+  it("belongs to the page on screen once the old words are cleared, or sent", async () => {
+    const view = draftOnToday();
+    go(view, "/foods");
+    openField();
+    write("");
+    write("Is rice on my list?");
+    send();
+    expect(scope()).toEqual({ kind: "page", page: "foods" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await closed();
+    clearCoachDockText();
+    go(view, "/settings");
+    openField();
+    write("Change my goal");
+    send();
+    expect(scope()).toEqual({ kind: "page", page: "settings" });
+  });
+
+  it("does not lend its subject to a card's own question", () => {
+    const view = draftOnToday();
+    go(view, "/foods");
+    act(() => { queueCoachDockText("Compare these meals"); askInPage(); });
+    expect(scope()).toEqual({ kind: "page", page: "foods" });
+  });
+});
+
+describe("closing the chat gives the focus back", () => {
+  const card = <button type="button" onClick={() => { queueCoachDockText("Compare these"); askInPage(); }}>Send to Dash</button>;
+  /** Each focus() call: where it went, whether it could land there, and its options. */
+  function watchFocus() {
+    const calls: { target: HTMLElement; inert: boolean; preventScroll: boolean }[] = [];
+    const real = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function focus(this: HTMLElement, options) {
+      calls.push({ target: this, inert: this.closest("[inert]") !== null, preventScroll: options?.preventScroll === true });
+      real.call(this, options);
+    });
+    return calls;
+  }
+  function openFromCard() {
+    const view = render(app(card));
+    const opener = screen.getByRole("button", { name: "Send to Dash" });
+    opener.focus();
+    fireEvent.click(opener);
+    // A browser drops the focus of an element that became inert; jsdom does not.
+    opener.blur();
+    screen.getByRole("dialog", { name: "Chat with JADOS" });
+    return { view, opener };
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("to the control that opened it, once the page is free again and without a scroll", async () => {
+    const { opener } = openFromCard();
+    const calls = watchFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await closed();
+    expect(document.activeElement).toBe(opener);
+    expect(calls).toEqual([{ target: opener, inert: false, preventScroll: true }]);
+  });
+
+  it("from the close button, whose own focus leaves with the card", async () => {
+    const { opener } = openFromCard();
+    const close = screen.getAllByRole("button", { name: "Close chat" }).at(-1)!;
+    close.focus();
+    fireEvent.click(close);
+    await closed();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("to the dock's ask button when the ask field opened it and has folded away", async () => {
+    render(app());
+    openField();
+    box().focus();
+    write("Is rice on my list?");
+    send();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await closed();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask JADOS" }));
+  });
+
+  it("to the dock's ask button when the opener is gone", async () => {
+    const { view } = openFromCard();
+    view.rerender(app("Nothing here"));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await closed();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask JADOS" }));
+  });
+
+  it("but not across a route change: the new page owns its focus", async () => {
+    const { view } = openFromCard();
+    const calls = watchFocus();
+    nav.path = "/settings";
+    view.rerender(app(card));
+    await closed();
+    expect(calls).toEqual([]);
   });
 });

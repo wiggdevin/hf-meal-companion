@@ -9,6 +9,8 @@ import AssistantField from "@/components/dock/AssistantField";
 import ChatOverlay from "@/components/dock/ChatOverlay";
 import { ASK_IN_PAGE_EVENT } from "@/components/dock/ask-in-page";
 import { onOverlayEntry, useChatHistory } from "@/components/dock/chat-history";
+import { useChatFocusReturn } from "@/components/dock/chat-focus";
+import { useDraftScope } from "@/components/dock/draft-scope";
 import { localIsoDate, scopeForLocation, type ChatScope } from "@/components/dock/chat-scope";
 import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
 import { BUBBLE, COACH_HREF, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
@@ -150,15 +152,21 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
 
   const closeChatNow = useCallback(() => { setChat(null); setOpen(false); }, [setOpen]);
   const dismissChat = useChatHistory(chatOpen, closeChatNow);
-  const openChat = useCallback(() => {
+  // Words typed into an open chat are about that chat; anywhere else, about the page on screen.
+  const openScope = chatOpen && chat ? chat.scope : null;
+  const { onDraft, scopeToOpen } = useDraftScope(useCallback(() =>
+    openScope ?? scopeForLocation(pathname, window.location.search, localIsoDate()), [openScope, pathname]));
+  const rememberOpener = useChatFocusReturn(chatOpen, pathname, dock);
+  const openChat = useCallback((own = false) => {
     if (onCoach) return;
-    setChat({ path: pathname, scope: scopeForLocation(pathname, window.location.search, localIsoDate()) });
-  }, [onCoach, pathname]);
+    rememberOpener();
+    setChat({ path: pathname, scope: scopeToOpen(own) });
+  }, [onCoach, pathname, rememberOpener, scopeToOpen]);
   // "Send to Dash" on a card: the question is already parked for the next chat, so open it here, over
   // the page it is about, instead of leaving for /coach.
   useEffect(() => {
     if (onCoach) return;
-    const ask = (event: Event) => { event.preventDefault(); openChat(); };
+    const ask = (event: Event) => { event.preventDefault(); openChat(true); };
     window.addEventListener(ASK_IN_PAGE_EVENT, ask);
     return () => window.removeEventListener(ASK_IN_PAGE_EVENT, ask);
   }, [onCoach, openChat]);
@@ -199,7 +207,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
           reduce={reduce} onUnfold={closeField} />
         <AssistantField open={fieldOpen} width={capsuleWidth} onCoach={onCoach} reduce={reduce}
           onOpen={openField} onClose={() => setOpen(false)} dock={dock}
-          chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} />
+          chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} onDraft={onDraft} />
       </div>
     </nav>
   </>;
