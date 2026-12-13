@@ -73,15 +73,21 @@ export function slotChoices(slots: readonly Pick<ResolvedSlot, "slot" | "label" 
 }
 
 /**
- * What a slot chip says under its name: "Eaten", "Checking…", "Chicken & rice", "Status unknown",
- * or "Empty". Never says "Empty" while the day's planned recipes are still loading or unknown.
+ * What a slot chip says under its name for a given plan-load status: "Eaten", "Checking…",
+ * "Chicken & rice", "Status unknown", or "Empty". Never says "Empty" while the day's planned
+ * recipes are still loading or unknown.
  */
-export function slotState(choice: SlotChoice, status: SlotPlanStatus = "ready"): string {
+export function slotStateFor(choice: SlotChoice, status: SlotPlanStatus): string {
   if (choice.eaten) return "Eaten";
   if (status === "loading") return "Checking…";
   if (choice.planned) return choice.planned;
   if (status === "unknown") return "Status unknown";
   return "Empty";
+}
+
+/** What a settled slot chip says under its name: "Empty", "Chicken & rice", or "Eaten". */
+export function slotState(choice: SlotChoice): string {
+  return slotStateFor(choice, "ready");
 }
 
 /**

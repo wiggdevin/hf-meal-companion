@@ -37,7 +37,7 @@ import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
 import { recipeRuleInputs, useRecipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
-import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoices, slotState,
+import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoices, slotStateFor,
   type SlotChoice, type SlotPlanStatus } from "@/lib/recipes-hub/put-in-meal";
 import { displayAmount } from "@/lib/recipes/preview-display";
 import { resolveDay } from "@/lib/resolve";
@@ -264,7 +264,7 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
       {slots.length === 0 ? <Notice tone="neutral" title={<>No meals are laid out for {when} yet.</>} />
         : <div role="group" aria-label="Meal" className="grid grid-cols-2 gap-2">
           {slots.map((slot) => { const on = slot.slotId === chosen?.slotId;
-            const state = slotState(slot, slotStatus);
+            const state = slotStateFor(slot, slotStatus);
             const replacing = slotStatus !== "loading" && !slot.eaten && Boolean(slot.planned);
             const knownEmpty = slotStatus === "ready" && !slot.eaten && !slot.planned;
             const tone = on ? "text-on-primary" : slot.eaten ? "text-muted"
