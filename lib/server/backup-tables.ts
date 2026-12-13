@@ -82,6 +82,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // Lane 4: workouts (after health_sources, which they reference), hand-logged sleep and the
   // Liquid Dynamic Nutrition opt-in.
   table("health_workouts"), table("manual_sleep_logs"),
+  // JADOS 05a: live and finished training sessions (sets, pauses and history are in the row).
+  table("training_sessions", "user_id", "id"),
   table("dynamic_nutrition_preferences", "user_id"),
   // JADOS private social account state and per-metric consent toggles.
   table("social_accounts", "user_id"),

@@ -26,6 +26,13 @@ export const healthFixtures: Record<string, Builder> = {
       start_time: "2040-01-01T12:00:00Z", end_time: "2040-01-01T12:45:00Z", tz: "UTC" },
     match: { id }, touch: () => ({ rpe: 7 }) };
   },
+  // Finished, so it never meets the one-live-session index of another probe.
+  training_sessions: async (owner) => {
+    const id = randomUUID();
+    return { table: "training_sessions", row: { id, user_id: owner, kind: "lift", origin: "web", tz: "UTC",
+      status: "finished", started_at: "2040-01-01T12:00:00Z", ended_at: "2040-01-01T12:45:00Z" },
+    match: { user_id: owner, id }, touch: () => ({ rpe: 7 }) };
+  },
   manual_sleep_logs: async (owner) => {
     const id = randomUUID();
     return { table: "manual_sleep_logs", row: { id, user_id: owner, local_date: "2040-01-02",

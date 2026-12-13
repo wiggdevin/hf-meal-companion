@@ -37,6 +37,7 @@
   "health_samples": { "ops": ["select"], "owner": "user_id", "seed": "health_samples" },
   "health_sources": { "ops": ["select"], "owner": "user_id", "seed": "health_sources" },
   "health_workouts": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "health_workouts" },
+  "training_sessions": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_sessions" },
   "ingest_events": { "ops": ["select"], "owner": "user_id", "seed": "ingest_events" },
   "job_runs": { "ops": ["select"], "owner": "user_id", "seed": "job_runs" },
   "log_entries": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "log_entries" },
