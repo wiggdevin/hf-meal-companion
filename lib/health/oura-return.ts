@@ -4,7 +4,7 @@
  * dot-segment path such as `/.//evil.example` normalises to `//evil.example`, which the callback
  * then re-read as a protocol-relative URL on another host.
  */
-export const OURA_RETURN_PATHS: readonly string[] = ["/", "/settings", "/onboarding", "/body", "/foods"];
+export const OURA_RETURN_PATHS: readonly string[] = ["/", "/settings", "/onboarding", "/train", "/body", "/foods"];
 
 const DEFAULT_RETURN = "/settings";
 

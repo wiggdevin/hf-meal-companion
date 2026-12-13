@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import TabBar from "@/components/TabBar";
 import { noteScreen } from "@/lib/feedback-client";
 
-const PRIMARY_ROUTES = ["/body", "/foods", "/coach", "/settings", "/week", "/community"] as const;
+const PRIMARY_ROUTES = ["/shop", "/train", "/community", "/body", "/foods", "/coach", "/settings", "/week"] as const;
 
 export function isPrimaryRoute(pathname: string): boolean {
   if (pathname === "/") return true;

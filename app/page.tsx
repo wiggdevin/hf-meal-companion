@@ -11,19 +11,18 @@ import {
 import DayTypeToggle from "@/components/DayTypeToggle";
 import { formatMacro } from "@/components/nutrition/spec";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import LogNowButton from "@/components/today/LogNowButton";
 import TodaySurface from "@/components/jados/Today";
 import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
 import { dayHasPartialNutrition, entryMacros, generatedNotesForDay, planningSlotTarget, resolveDay, scaledSlotTarget } from "@/lib/resolve";
-import { SYNCED_EVENT } from "@/lib/sync/client";
+import { SYNCED_EVENT, targetsReadAt } from "@/lib/sync/client";
 import {
   forgetLoggedEntry, LOG_QUEUED_EVENT, logEntryStates, retryUnsavedCommit,
 } from "@/lib/log-commit-client";
 import { savingElsewhere } from "@/lib/log/today-state";
 import { readDeferred, retryDeferred } from "@/lib/log/picked-deferred";
-import MealSwapSheet from "@/components/MealSwapSheet";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
+import { slotIsReplaced, swapBaseMealId } from "@/lib/today/swap-base";
 import LogFoodSheet from "@/components/LogFoodSheet";
 import { labelAttempts, logLabelFood, settleLabelLog } from "@/components/LogFoodSheet.picks";
 import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
@@ -42,15 +41,13 @@ import DayCard from "@/components/today/DayCard";
 import DuplicateEntryCard from "@/components/today/DuplicateEntryCard";
 import { nextMeal } from "@/lib/today/board";
 import { todayPageTitle } from "@/lib/today/page-title";
-import TodayHeader from "@/components/today/TodayHeader";
-import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import DayNutrients from "@/components/DayNutrients";
 import InstallPrompt from "@/components/InstallPrompt";
 import Notice from "@/components/ui/Notice";
+import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import SlotCard, { SlotCardEnter, type SlotVariant } from "@/components/SlotCard";
 import { useMealFavorites } from "@/components/today/useMealFavorites";
 import SwapSheet from "@/components/SwapSheet";
-import PlanSheet from "@/components/PlanSheet";
 import type { TimingRun } from "@/lib/timing";
 import BarcodeScanSheet from "@/components/BarcodeScanSheet";
 import ScanConfirmSheet from "@/components/ScanConfirmSheet";
@@ -68,6 +65,7 @@ import { latestWins } from "@/lib/today/latest-wins";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { useWaterLine } from "@/lib/today/water-and-weight";
 import { useRebalancePanel } from "@/lib/rebalance/panel-client";
+import { plannedRuleMark } from "@/lib/rule-mark";
 import { todayResolveInputs, type TodayLive } from "@/lib/today/resolve-inputs";
 import { openSlotCard } from "@/lib/today/open-slot-card";
 import { mergeTimeline } from "@/lib/today-timeline";
@@ -78,6 +76,7 @@ import { useTodayBody } from "@/lib/health/today-card";
 import ProposalCard from "@/components/ProposalCard";
 import { fetchProposals, visibleProposal, type Fresh } from "@/lib/estimator-client";
 import { fetchTargetState, settingsWithTargetRevision } from "@/lib/targets/client";
+import { targetRevisionOn } from "@/lib/targets/revision";
 import type { ProposalSummary } from "@/lib/api-types";
 import OnboardingInvite from "@/components/Onboarding/OnboardingInvite";
 import TodayTour from "@/components/tour/TodayTour";
@@ -103,7 +102,11 @@ import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import SlotCook from "@/components/today/SlotCook";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
-const EditSlotSheet = dynamic(() => import("@/components/EditSlotSheet"));
+// Sheets most visits never open: their code is fetched once the page has settled.
+const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edit meal");
+const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
+const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
+const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet];
 
 // ------------------------------------------------------------- date glue
 //
@@ -182,6 +185,7 @@ function ShellSkeleton() {
 // -------------------------------------------------------------- the page
 
 export default function Today() {
+  useIdlePreload(LAZY_SHEETS);
   const recipeAccess = useRecipeAccess();
   const [mounted, setMounted] = useState(false);
   const [viewedDate, setViewedDate] = useState("");
@@ -439,6 +443,20 @@ export default function Today() {
     };
   }, []);
 
+  // Until the account's targets have been read to the end, a phone with none may only be one that has
+  // not pulled them yet: setup is offered after that read, never before it.
+  const [targetsRead, setTargetsRead] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const read = () => {
+      const account = currentAccountOrNull();
+      if (account) void targetsReadAt(account).then((at) => { if (live) setTargetsRead(at !== null); }, () => undefined);
+    };
+    read();
+    window.addEventListener(SYNCED_EVENT, read);
+    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
+  }, []);
+
   useEffect(() => {
     const nowDate = new Date();
     lastSyncIso.current = toIsoDate(nowDate);
@@ -623,6 +641,15 @@ export default function Today() {
     });
   }
 
+  /** The one-tap log on Today and the Overview. The plan is resolved again at the tap, so a meal the food
+   *  rules mark now, or are still checking, opens in its card, where the reason stands by the eaten button. */
+  function logPlanned(slotId: SlotId) {
+    const slot = planInputs.current(viewedDate).slots.find((item) => item.slot === slotId);
+    if (!slot || !plannedRuleMark(slot)) { void toggleEaten(slotId); return; }
+    refresh();
+    openSlotCard(slotId);
+  }
+
   async function selectSwap(slotId: SlotId, mealId: string | null) {
     await saveSwap(viewedDate, slotId, mealId);
     setSwapSlot(null);
@@ -630,14 +657,14 @@ export default function Today() {
   }
 
   async function chooseMealAlternative(slotId: SlotId, option: SwapAlternative) {
-    const baseMealId = resolved.slots.find((s) => s.slot === slotId)?.meal?.id ?? null;
+    const baseMealId = swapBaseMealId(resolved.slots.find((s) => s.slot === slotId)?.meal?.id);
     await saveMealEdit(viewedDate, slotId, baseMealId,
       { components: option.components, planned: plannedComponents(slotId), title: option.name });
     refresh();
   }
 
   async function backToSuggestedMeal(slotId: SlotId) {
-    const baseMealId = resolved.slots.find((s) => s.slot === slotId)?.meal?.id ?? null;
+    const baseMealId = swapBaseMealId(resolved.slots.find((s) => s.slot === slotId)?.meal?.id);
     await saveMealEdit(viewedDate, slotId, baseMealId,
       { components: null, planned: plannedComponents(slotId), title: null });
     refresh();
@@ -956,7 +983,7 @@ export default function Today() {
       onClose={() => setPlanSlot(null)} onPlaced={refresh} />;
     if (swapSlot === id && activeSlot?.meal && isMealSlot(swapSlot)) return <MealSwapSheet key={`swap-${viewedDate}-${swapSlot}-${activeSlot.time}`}
       slot={activeSlot} date={viewedDate} target={swapTarget} foods={store.foods}
-      currentOverride={!!swapOverride && (!swapOverride.followPlan || !!swapOverride.title)}
+      currentOverride={slotIsReplaced(swapOverride, activeSlot.meal.id)}
       onSelect={(option) => chooseMealAlternative(swapSlot, option)}
       onReset={() => backToSuggestedMeal(swapSlot)}
       onEdit={() => { setEditSlot(swapSlot); setSwapSlot(null); }}
@@ -1000,7 +1027,6 @@ export default function Today() {
 
   // The page title carries the viewed date now (the Day card no longer does).
   const { title, eyebrow } = todayPageTitle(viewedDate, todayIso);
-  const greetingFor = (minutes: number) => minutes < 0 ? undefined : minutes < 720 ? "Good morning," : minutes < 1080 ? "Good afternoon," : "Good evening,";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1014,8 +1040,12 @@ export default function Today() {
         <TodaySurface key={viewedDate} day={resolved} store={store} live={live} today={todayIso}
           health={bodyRead} bodyEnabled={bodyCapability === "enabled"} water={water} minutes={isToday ? nowM : null}
           onDate={selectDate} onEntry={setOpenEntry}
-          logButton={<LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
-            opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
+          title={title} eyebrow={eyebrow} onToday={isToday ? undefined : () => selectDate(todayIso)}
+          needsTargets={targetsRead && targetRevisionOn(store.settings, undefined) === null}
+          onLogMeal={logPlanned}
+          logMealControl={(slot) => todayFeedback.controlPropsFor(`eaten:${slot}`)}
+          logButton={(wide) => <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
+            wide={wide} opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
           onScan={publicFeatureScan() ? () => { setHandoffSlot(null); setScanReady(true); } : undefined}
           onWater={() => {
             const controls = document.querySelector<HTMLDetailsElement>("#day-controls");
@@ -1024,27 +1054,24 @@ export default function Today() {
             controls.scrollIntoView({ block: "start" });
             controls.querySelector<HTMLButtonElement>("[data-cup-control]")?.focus({ preventScroll: true });
           }} />
-        <details id="day-controls" open={!isToday || undefined}>
+        <details id="day-controls">
           <summary>Calendar, water and day settings</summary>
           <div className="flex flex-col gap-4">
-            <TodayHeader eyebrow={eyebrow} title={title} greeting={isToday ? greetingFor(nowM) : undefined}
-              back={isToday ? undefined : { href: "/", label: "Back to today",
-                onClick: (event) => { event.preventDefault(); selectDate(todayIso); } }}
-              trailing={<>
-                <DayTypeToggle
-                  key={viewedDate}
-                  date={viewedDate}
-                  quickMeals={resolved.isFloorDay}
-                  dayType={resolved.dayType}
-                  override={getDay(viewedDate)?.dayTypeOverride}
-                  onSaved={refresh}
-                />
-                {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
-                <Link href="/week" aria-label="Open the Week screen"
-                  className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
-                  Week
-                </Link>
-              </>} />
+            <div className="flex min-w-0 items-center justify-end gap-2 px-1">
+              <DayTypeToggle
+                key={viewedDate}
+                date={viewedDate}
+                quickMeals={resolved.isFloorDay}
+                dayType={resolved.dayType}
+                override={getDay(viewedDate)?.dayTypeOverride}
+                onSaved={refresh}
+              />
+              {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
+              <Link href="/week" aria-label="Open the Week screen"
+                className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
+                Week
+              </Link>
+            </div>
 
             {/* The strip's `store` is the raw store, not planStore: the strip now projects each day
                 itself through resolveStripDay (lib/today/resolve-strip-day.ts), so planStore would
@@ -1063,7 +1090,7 @@ export default function Today() {
                 next: nextMeal(resolved.slots, isToday ? nowM : null),
                 planned: resolved.slots.filter((slot) => slot.meal !== null).length,
                 eaten: resolved.slots.filter((slot) => slot.meal !== null && slot.eaten).length,
-                onMarkEaten: (slot) => void toggleEaten(slot),
+                onMarkEaten: logPlanned,
                 markEatenControl: (slot) => todayFeedback.controlPropsFor(`eaten:${slot}`),
                 store: planStore,
                 eligibleIds: eligibleFoodIds ?? undefined,
@@ -1072,7 +1099,6 @@ export default function Today() {
               }} />
           </div>
         </details>
-        <CommunityEntryLink compact />
         <DuplicateEntryCard date={viewedDate} extras={resolved.extras} feedback={todayFeedback} />
 
         <DayNutrients day={resolved} accountId={currentAccountOrNull()?.userId ?? null} />
@@ -1128,7 +1154,7 @@ export default function Today() {
         <section className="flex flex-col gap-3 pb-8" aria-label="Today's plan">
           <div className="plan-title">
             <h2 className="section-title m-0 px-1 text-heading-sm leading-heading-sm">Your suggested meal plan</h2>
-            {recipeAccess.enabled && <Link href="/foods#shopping" prefetch={false}>Shopping</Link>}
+            <Link href="/foods" prefetch={false}>Foods</Link>
           </div>
           {recipeAccess.enabled && acceptedError && <Notice tone="error" title={acceptedError}
             action={{ label: "Retry", onClick: () => window.dispatchEvent(new Event("recipe-plan-accepted")) }} />}

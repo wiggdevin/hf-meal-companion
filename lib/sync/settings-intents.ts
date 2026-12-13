@@ -51,11 +51,14 @@ export type SettingsRow = Record<string, unknown>;
  *    `taste`), the keys this edit added and removed. The replay removes and adds exactly those on the
  *    server's list (at most `SET_CAPS`), so a pending Settings edit neither drops a chip the server
  *    added nor brings back one the server's Undo removed.
+ *  - `fill`: the app's own value for a column the account may not have set yet (the captured zone). It
+ *    stands only while the server's row has none: over a stored value it applies nothing, and once the
+ *    row names one the intent is dropped (`unmetIntents`).
  * An intent without them (every other column, a non-object value) replaces the whole value. One
  * recorded by an older build is upgraded against the baseline row it was built on (`upgradeIntents`).
  */
 export type SetDelta = { add: string[]; remove: string[] };
-export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta };
+export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; fill?: true };
 
 /**
  * Object columns several writers rewrite whole and the server also writes (diet_prefs: flags, text,
@@ -75,6 +78,15 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const has = (value: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
+/** Whether a column holds something a `fill` must leave alone. */
+export const isFilled = (value: unknown): boolean =>
+  typeof value === "string" ? value.trim() !== "" : value !== null && value !== undefined;
+
+/** The intents still worth sending over `row`: a `fill` it has already answered is done. */
+function unmetIntents(row: SettingsRow, intents: readonly SettingsIntent[]): SettingsIntent[] {
+  return intents.filter((intent) => !intent.fill || !isFilled(row[intent.key]));
+}
 
 /** The sub-keys whose values differ between two objects. */
 function changedSubKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
@@ -133,6 +145,7 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
 
 /** An intent's value laid onto the value the payload holds so far: whole, by sub-key, or by delta. */
 function applyIntent(current: unknown, intent: SettingsIntent): unknown {
+  if (intent.fill && isFilled(current)) return current;
   const cap = SET_COLUMNS.get(intent.key);
   if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap);
   if (!intent.sub || !isPlainObject(intent.value)) return intent.value;
@@ -152,10 +165,12 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
 /**
  * Two intents for one key, the second recorded later: the later value wins. Sub-key intents keep the
  * union of their sub-keys (the later value was built on a mirror that already held the earlier one's
- * changes, so it carries them); deltas compose; anything whole makes that part whole.
+ * changes, so it carries them); deltas compose; anything whole makes that part whole. A later `fill`
+ * stays one, and an edit over an earlier `fill` is the person's own.
  */
 function composeIntents(earlier: SettingsIntent, later: SettingsIntent): SettingsIntent {
   const { key, value } = later;
+  if (later.fill) return later;
   if (SET_COLUMNS.has(key)) {
     return earlier.delta && later.delta ? { key, value, delta: composeDelta(earlier.delta, later.delta) } : { key, value };
   }
@@ -284,7 +299,7 @@ export function diffIntents(row: SettingsRow, payload: SettingsRow): SettingsInt
  * reverted). This is how a device that upgrades with a legacy op chain collapses to one generation.
  */
 export function foldQueued(base: SettingsRow, intents: readonly SettingsIntent[],
-    payload: SettingsRow): SettingsIntent[] {
+    payload: SettingsRow, fills: readonly SettingsIntent[] = []): SettingsIntent[] {
   const byKey = new Map(intents.map((intent) => [intent.key, intent]));
   for (const [key, value] of Object.entries(payload)) {
     if (SERVER_OWNED.has(key)) continue;
@@ -298,6 +313,9 @@ export function foldQueued(base: SettingsRow, intents: readonly SettingsIntent[]
     if (typed && sameValue(applyIntent(base[key], existing), value)) continue;
     if (sameValue(base[key], value)) { byKey.delete(key); continue; }
     if (existing && sameValue(applyIntent(base[key], existing), value)) continue;
+    // The payload restates a value the app filled in, not one the person chose.
+    const fill = fills.find((intent) => intent.key === key && sameValue(intent.value, value));
+    if (fill) { byKey.set(key, fill); continue; }
     byKey.set(key, editIntent(key, base[key], value));
   }
   return [...byKey.values()];
@@ -379,11 +397,11 @@ function withoutHeld(payload: SettingsRow, held: readonly SettingsIntent[]): Set
  * mirror it read from already carries) leaves the list alone.
  */
 export function foldEdit(current: SettingsRow, intents: readonly SettingsIntent[],
-    payload: SettingsRow): SettingsIntent[] {
+    payload: SettingsRow, fill: readonly string[] = []): SettingsIntent[] {
   const byKey = new Map(intents.map((intent) => [intent.key, intent]));
   for (const [key, value] of Object.entries(payload)) {
     if (SERVER_OWNED.has(key) || sameValue(current[key], value)) continue;
-    const edit = editIntent(key, current[key], value);
+    const edit: SettingsIntent = fill.includes(key) ? { key, value, fill: true } : editIntent(key, current[key], value);
     const earlier = byKey.get(key);
     byKey.set(key, earlier ? composeIntents(earlier, edit) : edit);
   }
@@ -470,8 +488,10 @@ function looseState(row: SettingsRow, queued: readonly SettingsOp[]): SettingsBa
  *  the row to diff against is `{}`, so every column of the payload becomes an intent. */
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
-  for (const op of queued) intents = foldQueued(row, intents, op.payload);
-  return intents;
+  for (const op of queued) {
+    intents = foldQueued(row, intents, op.payload, (op.intents ?? []).filter((intent) => isIntent(intent) && intent.fill));
+  }
+  return unmetIntents(row, intents);
 }
 
 /** What one write commits besides the op and its mirror row, for idb.mutateRowWithOp. */
@@ -514,7 +534,7 @@ export function inFlight(state: SettingsBaseline | null, queued: readonly Settin
  * — with its intent snapshot riding the op (the record `markSentSettings` freezes at send time).
  */
 export function confirmedWrite<T>(mirror: SettingsRow, stored: SettingsBaseline | null,
-    queued: readonly SettingsOp[], writer: SyncOp, result: T): SettingsWrite<T> {
+    queued: readonly SettingsOp[], writer: SyncOp, result: T, fill: readonly string[] = []): SettingsWrite<T> {
   const sent = inFlight(stored, queued);
   const frozen = sent?.intents ?? [];
   const state = stored ?? looseState(mirror, queued);
@@ -526,7 +546,7 @@ export function confirmedWrite<T>(mirror: SettingsRow, stored: SettingsBaseline 
       intents = foldQueued(known, intents, op.payload);
     }
   }
-  intents = foldEdit(mirror, intents, writer.payload);
+  intents = foldEdit(mirror, intents, writer.payload, fill);
   const baseRev = pendingRev(state, sent);
   const generation = state.generation + 1;
   const next: SettingsBaseline = { ...state, generation, intents, sent: sent?.op_id ?? null };
@@ -563,7 +583,8 @@ export function nextState(stored: SettingsBaseline | null, settled: SettingsOp |
     // upgraded against it (while it is still that row) before the server's row replaces it.
     return { row: stripServerOwned(settlement.row), rev: settlement.rev, sent: null,
       generation: known.generation,
-      intents: mergeIntents((settled ? frozenIntents(known, settled)?.intents : undefined) ?? [], known.intents) };
+      intents: unmetIntents(settlement.row,
+        mergeIntents((settled ? frozenIntents(known, settled)?.intents : undefined) ?? [], known.intents)) };
   }
   if (settlement.status === "applied") return afterApplied(known, settled, settlement.rev);
   if (settlement.status === "duplicate") {
@@ -603,6 +624,6 @@ function neverSawRow(state: SettingsBaseline): boolean {
 function afterPull(known: SettingsBaseline, pull: Extract<SettingsSettlement, { status: "pull" }>,
     queued: readonly SettingsOp[]): SettingsBaseline {
   if (known.rev !== null && pull.rev <= known.rev) return known;
-  const intents = neverSawRow(known) ? looseRecovery(pull.row, queued) : known.intents;
+  const intents = neverSawRow(known) ? looseRecovery(pull.row, queued) : unmetIntents(pull.row, known.intents);
   return { ...known, row: stripServerOwned(pull.row), rev: pull.rev, intents };
 }

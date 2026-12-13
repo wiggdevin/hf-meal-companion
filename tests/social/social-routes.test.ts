@@ -1039,10 +1039,21 @@ describe("JADOS social end-to-end route behavior", () => {
     const authorIds: string[] = [];
     for (let a = 0; a < 15; a += 1) {
       const profileId = `88888888-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
+      const authorUserId = `77777777-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
       authorIds.push(profileId);
+      ctx.db!.tables["public.social_accounts"].push({
+        user_id: authorUserId,
+        public_profile_id: profileId,
+        adult_verified: true,
+        adult_birth_date: "1990-01-01",
+        adult_verified_at: "2026-12-01T00:00:00Z",
+        tribe: "salty",
+        social_opted_in: true,
+        updated_at: "2026-12-01T00:00:00Z",
+      });
       ctx.db!.tables["social.profiles"].push({
         public_profile_id: profileId,
-        user_id: `77777777-0000-4000-8000-${String(a + 1).padStart(12, "0")}`,
+        user_id: authorUserId,
         handle: `feed_author_${a}`,
         display_name: `Feed Author ${a}`,
         bio: "Daily bowls",
@@ -1129,7 +1140,8 @@ describe("JADOS social end-to-end route behavior", () => {
         tribe: "sweet",
       }),
     );
-    expect(res.status).toBe(503);
+    // The post is stored, so the reply says so: a 503 here made people publish it twice (JF-013t).
+    expect(res.status).toBe(201);
     expect(ctx.db!.tables["social.posts"].some((p) => p.media_path === keepMedia)).toBe(true);
     expect(ctx.db!.removedPaths).not.toContain(keepMedia);
     expect(ctx.db!.storageFiles.has(keepMedia)).toBe(true);
@@ -1231,6 +1243,16 @@ describe("JADOS social end-to-end route behavior", () => {
     const convQuiet = "44444444-4444-4444-8444-444444444442";
     const user3 = "30000000-0000-4000-8000-000000000003";
     const profCId = "33333333-3333-4333-8333-333333333339";
+    ctx.db!.tables["public.social_accounts"].push({
+      user_id: user3,
+      public_profile_id: profCId,
+      adult_verified: true,
+      adult_birth_date: "1991-01-01",
+      adult_verified_at: "2026-12-01T00:00:00Z",
+      tribe: "salty",
+      social_opted_in: true,
+      updated_at: "2026-12-01T00:00:00Z",
+    });
     ctx.db!.tables["social.profiles"].push({
       public_profile_id: profCId,
       user_id: user3,

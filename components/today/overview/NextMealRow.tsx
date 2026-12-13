@@ -7,7 +7,10 @@ import CardFrame from "@/components/ui/CardFrame";
 import Button from "@/components/ui/Button";
 import { formatMacro } from "@/components/nutrition/spec";
 import { FADES, INSTANT, SPRINGS } from "@/lib/design/motion";
-import type { NextMeal } from "@/lib/today/board";
+import { formatTime } from "@/components/SlotCard";
+import RuleMark from "@/components/ui/RuleMark";
+import { nextMealKey, type NextMeal } from "@/lib/today/board";
+import { ruleMarkReason } from "@/lib/rule-mark";
 import type { OverviewControl, OverviewWhen } from "@/components/today/overview/types";
 import type { SlotId } from "@/lib/types";
 import styles from "@/components/today/overview/OverviewFace.module.css";
@@ -15,12 +18,19 @@ import styles from "@/components/today/overview/OverviewFace.module.css";
 /** A tap this soon after the next meal changed was meant for the check that just left. */
 export const SETTLE_MS = 400;
 
-/** "13:30" → "1:30 PM". */
-function clock(time: string): string {
-  const [h, m] = time.split(":").map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return time;
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+/** Whether the meal on screen has stood for SETTLE_MS. A swap in the same slot counts as another meal. */
+export function useSettledMeal(next: NextMeal | null): () => boolean {
+  const key = nextMealKey(next);
+  const shown = useRef(key);
+  const changedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (key !== shown.current) { shown.current = key; changedAt.current = performance.now(); }
+  }, [key]);
+  return () => changedAt.current === null || performance.now() - changedAt.current >= SETTLE_MS;
 }
+
+/** "13:30" → "1:30 PM", as the meal card writes it. */
+export const clock = (time: string): string => formatTime(time).toUpperCase();
 
 /** "2 of 4 meals"; nothing when the eaten count is not known. */
 export function mealProgress(eaten: number | undefined, planned: number): string | null {
@@ -54,7 +64,8 @@ function Segments({ eaten, planned }: { eaten: number; planned: number }) {
  * The cockpit's meals block (UI makeover §4 item 2, §11): how many of the day's planned meals are
  * eaten ("2 of 4 meals"), and the next one with its time, name, calories and protein. A tap opens
  * that meal's card on Today; the 44 px check marks it eaten, ignoring a second tap that lands within
- * SETTLE_MS of the next meal sliding in. With nothing next it says the day's meals are all eaten, or
+ * SETTLE_MS of the next meal sliding in. A meal the food rules mark says so, and its check opens the
+ * card instead, where the mark's reason stands beside the eaten button. With nothing next it says the day's meals are all eaten, or
  * that none are planned, never a scolding.
  */
 export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, markEatenControl, onOpenSlot }: {
@@ -68,15 +79,9 @@ export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, m
   onOpenSlot?: (slot: SlotId) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
-  const changedAt = useRef<number | null>(null);
-  const shownSlot = useRef(next?.slot ?? null);
-  useEffect(() => {
-    const slot = next?.slot ?? null;
-    if (slot !== shownSlot.current) { shownSlot.current = slot; changedAt.current = performance.now(); }
-  }, [next?.slot]);
+  const settled = useSettledMeal(next);
   const markEaten = (slot: NextMeal["slot"]) => {
-    if (changedAt.current !== null && performance.now() - changedAt.current < SETTLE_MS) return;
-    onMarkEaten?.(slot);
+    if (settled()) onMarkEaten?.(slot);
   };
   const open = (slot: SlotId) => {
     if (onOpenSlot) { onOpenSlot(slot); return; }
@@ -107,11 +112,13 @@ export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, m
             <span className={styles.nextMeta}>
               <span className="kcal font-semibold">{formatMacro(next.kcal)}</span> kcal · {formatMacro(next.protein)} g protein
             </span>
+            {next.mark && <span><RuleMark variant="tag" mark={next.mark} /></span>}
           </span>
         </button>
         {onMarkEaten && <Button variant="primary" shape="circle" {...markEatenControl?.(next.slot)}
           className={markEatenControl?.(next.slot).className}
-          aria-label={`Mark ${next.name} eaten`} onClick={() => markEaten(next.slot)}>
+          aria-label={next.mark ? `Review ${next.name} before you mark it eaten. ${ruleMarkReason(next.mark)}` : `Mark ${next.name} eaten`}
+          onClick={() => markEaten(next.slot)}>
           <CheckIcon />
         </Button>}
       </Leaving> : <motion.div key="none" className={styles.next}

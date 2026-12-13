@@ -27,6 +27,7 @@ import {
 } from "@/lib/social/moderation";
 import {
   decodeCursor,
+  encodeCursor,
   rankSocialFeed,
   type CandidatePost,
   type RankViewerContext,
@@ -353,6 +354,146 @@ export async function getViewerFollowedIds(
   );
 }
 
+type ProfileVisibilityRow = {
+  public_profile_id: string;
+  user_id: string;
+  is_adult: boolean;
+  is_active: boolean;
+};
+
+export type OptInLookupCache = {
+  users: Map<string, boolean>;
+  failed: boolean;
+};
+
+export function createOptInCache(seedOptedInUserIds?: readonly string[]): OptInLookupCache {
+  const users = new Map<string, boolean>();
+  if (seedOptedInUserIds) {
+    for (const uid of seedOptedInUserIds) {
+      if (uid) users.set(uid, true);
+    }
+  }
+  return { users, failed: false };
+}
+
+/**
+ * Returns the subset of `userIds` whose `public.social_accounts` row exists and has
+ * `social_opted_in === true`. Missing rows count as out. Runs chunks in parallel and throws on any
+ * read failure so callers fail closed and hide content.
+ */
+async function readSocialOptedInUsers(
+  admin: SupabaseClient,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const batchResults = await Promise.all(
+    chunk(ids).map((batch) =>
+      fetchAllRows<{ user_id: string; social_opted_in: boolean }>((from, to) =>
+        admin
+          .from("social_accounts")
+          .select("user_id, social_opted_in")
+          .in("user_id", batch)
+          .order("user_id")
+          .range(from, to),
+      ),
+    ),
+  );
+  const optedIn = new Set<string>();
+  for (const rows of batchResults) {
+    for (const row of rows) {
+      if (row.social_opted_in === true && typeof row.user_id === "string") {
+        optedIn.add(row.user_id);
+      }
+    }
+  }
+  return optedIn;
+}
+
+/**
+ * Resolves the subset of `profiles` that are currently visible in the community: `is_active`,
+ * `is_adult`, and `public.social_accounts.social_opted_in === true`. Fails closed for any uncached
+ * user ID if `public.social_accounts` cannot be read, while preserving already-verified entries
+ * seeded in `cache.users` (e.g., the authenticated caller).
+ */
+async function visibleOptedInProfileIds(
+  admin: SupabaseClient,
+  profiles: readonly ProfileVisibilityRow[],
+  cache?: OptInLookupCache,
+): Promise<Set<string>> {
+  const eligible = profiles.filter(
+    (row) => row.is_active === true && row.is_adult === true && Boolean(row.user_id),
+  );
+  if (eligible.length === 0) return new Set();
+
+  const missingUserIds = [
+    ...new Set(
+      eligible
+        .map((row) => row.user_id)
+        .filter((uid) => !cache || !cache.users.has(uid)),
+    ),
+  ];
+
+  let freshlyOptedIn = new Set<string>();
+  if (missingUserIds.length > 0 && !cache?.failed) {
+    try {
+      freshlyOptedIn = await readSocialOptedInUsers(admin, missingUserIds);
+      if (cache) {
+        for (const uid of missingUserIds) {
+          cache.users.set(uid, freshlyOptedIn.has(uid));
+        }
+      }
+    } catch (error) {
+      if (cache) cache.failed = true;
+      console.error("social opt-in check failed; hiding unverified content", {
+        error: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }
+
+  return new Set(
+    eligible
+      .filter((row) => (cache ? cache.users.get(row.user_id) === true : freshlyOptedIn.has(row.user_id)))
+      .map((row) => row.public_profile_id),
+  );
+}
+
+async function fetchProfileVisibilityRows(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+): Promise<ProfileVisibilityRow[] | null> {
+  const uniqueIds = [...new Set(profileIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+  const batches = await Promise.all(
+    chunk(uniqueIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("profiles")
+        .select("public_profile_id, user_id, is_adult, is_active")
+        .in("public_profile_id", batch),
+    ),
+  );
+  for (const res of batches) {
+    if (res.error) {
+      console.error("social profile visibility read failed; hiding content", {
+        error: res.error.message,
+      });
+      return null;
+    }
+  }
+  return batches.flatMap((res) => (res.data ?? []) as ProfileVisibilityRow[]);
+}
+
+async function loadVisibleProfileIds(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+  cache?: OptInLookupCache,
+): Promise<Set<string>> {
+  const rows = await fetchProfileVisibilityRows(admin, profileIds);
+  if (!rows) return new Set();
+  return visibleOptedInProfileIds(admin, rows, cache);
+}
+
 /**
  * The profiles whose stored weight badge may still be shown. The badge is written only when its
  * owner opens their own profile, so a hold saved since (an eating-disorder answer, a minor profile)
@@ -373,20 +514,34 @@ async function weightSharingProfiles(
   }
 }
 
-export async function hydrateProfiles(
+async function hydrateProfilesCore(
   admin: SupabaseClient,
   profileIds: readonly string[],
   viewerProfileId?: string | null,
-): Promise<Map<string, SocialProfilePublic>> {
+  options?: {
+    cache?: OptInLookupCache;
+    extraVisibilityProfileIds?: readonly string[];
+    preloadedProfileRows?: readonly ProfileRow[];
+  },
+): Promise<{ profiles: Map<string, SocialProfilePublic>; visibleIds: Set<string> }> {
   const uniqueIds = [...new Set(profileIds.filter(Boolean))];
+  const extraIds = [...new Set((options?.extraVisibilityProfileIds ?? []).filter(Boolean))];
   const map = new Map<string, SocialProfilePublic>();
-  if (uniqueIds.length === 0) return map;
+  if (uniqueIds.length === 0 && extraIds.length === 0) {
+    return { profiles: map, visibleIds: new Set() };
+  }
 
+  const preloadedById = new Map<string, ProfileRow>(
+    (options?.preloadedProfileRows ?? []).map((r) => [r.public_profile_id, r]),
+  );
+  const missingProfileIds = uniqueIds.filter((id) => !preloadedById.has(id));
   const idBatches = chunk(uniqueIds, IN_CHUNK_SIZE);
+  const missingProfileBatches = chunk(missingProfileIds, IN_CHUNK_SIZE);
+
   const [profileBatchResults, badgeBatchResults, followerBatchResults, followingBatchResults] =
     await Promise.all([
       Promise.all(
-        idBatches.map((batch) =>
+        missingProfileBatches.map((batch) =>
           admin
             .schema("social")
             .from("profiles")
@@ -417,7 +572,7 @@ export async function hydrateProfiles(
           admin
             .schema("social")
             .from("follows")
-            .select("follower_profile_id")
+            .select("follower_profile_id, following_profile_id")
             .in("follower_profile_id", batch),
         ),
       ),
@@ -429,18 +584,50 @@ export async function hydrateProfiles(
     }
   }
 
-  const profileRows = profileBatchResults.flatMap((res) => (res.data ?? []) as ProfileRow[]);
+  const fetchedProfileRows = profileBatchResults.flatMap((res) => (res.data ?? []) as ProfileRow[]);
+  const profileRows: ProfileRow[] = [
+    ...uniqueIds.map((id) => preloadedById.get(id)).filter((r): r is ProfileRow => r !== undefined),
+    ...fetchedProfileRows,
+  ];
   const badgeRows = badgeBatchResults.flatMap((res) => (res.data ?? []) as BadgeRow[]);
   const followerRows = followerBatchResults.flatMap(
     (res) => (res.data ?? []) as { follower_profile_id: string; following_profile_id: string }[],
   );
   const followingRows = followingBatchResults.flatMap(
-    (res) => (res.data ?? []) as { follower_profile_id: string }[],
+    (res) => (res.data ?? []) as { follower_profile_id: string; following_profile_id: string }[],
   );
 
-  const weightAllowed = await weightSharingProfiles(admin, profileRows, badgeRows);
+  const loadedProfileIds = new Set(profileRows.map((row) => row.public_profile_id));
+  const unseenVisibilityIds = new Set<string>();
+  for (const id of extraIds) {
+    if (!loadedProfileIds.has(id)) unseenVisibilityIds.add(id);
+  }
+  for (const row of followerRows) {
+    if (row.follower_profile_id && !loadedProfileIds.has(row.follower_profile_id)) {
+      unseenVisibilityIds.add(row.follower_profile_id);
+    }
+  }
+  for (const row of followingRows) {
+    if (row.following_profile_id && !loadedProfileIds.has(row.following_profile_id)) {
+      unseenVisibilityIds.add(row.following_profile_id);
+    }
+  }
+
+  const extraVisibilityRows = unseenVisibilityIds.size > 0
+    ? await fetchProfileVisibilityRows(admin, [...unseenVisibilityIds])
+    : [];
+
+  const allVisibilityRows: ProfileVisibilityRow[] = [
+    ...profileRows,
+    ...(extraVisibilityRows ?? []),
+  ];
+  const visibleIds = await visibleOptedInProfileIds(admin, allVisibilityRows, options?.cache);
+
+  const visibleProfileRows = profileRows.filter((row) => visibleIds.has(row.public_profile_id));
+  const weightAllowed = await weightSharingProfiles(admin, visibleProfileRows, badgeRows);
   const badgesByProfile = new Map<string, FlexChip[]>();
   for (const row of badgeRows) {
+    if (!visibleIds.has(row.public_profile_id)) continue;
     if (row.metric === "weight_milestone" && !weightAllowed.has(row.public_profile_id)) continue;
     const list = badgesByProfile.get(row.public_profile_id) ?? [];
     list.push({
@@ -456,6 +643,7 @@ export async function hydrateProfiles(
   const followerCounts = new Map<string, number>();
   const viewerFollowsSet = new Set<string>();
   for (const row of followerRows) {
+    if (!visibleIds.has(row.follower_profile_id)) continue;
     followerCounts.set(row.following_profile_id, (followerCounts.get(row.following_profile_id) ?? 0) + 1);
     if (viewerProfileId && row.follower_profile_id === viewerProfileId) {
       viewerFollowsSet.add(row.following_profile_id);
@@ -464,11 +652,11 @@ export async function hydrateProfiles(
 
   const followingCounts = new Map<string, number>();
   for (const row of followingRows) {
+    if (row.following_profile_id && !visibleIds.has(row.following_profile_id)) continue;
     followingCounts.set(row.follower_profile_id, (followingCounts.get(row.follower_profile_id) ?? 0) + 1);
   }
 
-  for (const row of profileRows) {
-    if (!row.is_active || !row.is_adult) continue;
+  for (const row of visibleProfileRows) {
     map.set(row.public_profile_id, {
       publicProfileId: row.public_profile_id,
       handle: row.handle,
@@ -483,22 +671,69 @@ export async function hydrateProfiles(
     });
   }
 
-  return map;
+  return { profiles: map, visibleIds };
+}
+
+export async function hydrateProfiles(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+  viewerProfileId?: string | null,
+  cache?: OptInLookupCache,
+): Promise<Map<string, SocialProfilePublic>> {
+  const { profiles } = await hydrateProfilesCore(admin, profileIds, viewerProfileId, { cache });
+  return profiles;
+}
+
+type PostCounts = Pick<SocialPostView, "likeCount" | "commentCount" | "saveCount" | "viewerLiked" | "viewerSaved">;
+
+async function toPostView(
+  admin: SupabaseClient,
+  row: SocialPostDbRow,
+  author: SocialProfilePublic,
+  counts: PostCounts,
+  signMedia: boolean,
+): Promise<SocialPostView> {
+  const sign = signMedia && row.status === "published";
+  const [mediaUrl, posterUrl] = await Promise.all([
+    signSocialMediaUrl(admin, row.media_path, sign),
+    signSocialMediaUrl(admin, row.poster_path, sign),
+  ]);
+  return {
+    id: row.id,
+    author,
+    kind: row.kind,
+    caption: row.caption,
+    mediaUrl,
+    posterUrl,
+    mimeType: row.mime_type,
+    durationSec: row.duration_sec,
+    tribe: row.tribe,
+    city: row.city,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    recipePayload: row.recipe_payload ?? null,
+    mealCostCents: row.meal_cost_cents,
+    spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+    ...counts,
+    createdAt: row.created_at,
+  };
 }
 
 async function hydratePosts(
   admin: SupabaseClient,
   rows: readonly SocialPostDbRow[],
   viewerProfileId: string,
-  options: { signMedia: boolean },
+  options: {
+    signMedia: boolean;
+    cache?: OptInLookupCache;
+    prehydratedProfiles?: Map<string, SocialProfilePublic>;
+  },
 ): Promise<SocialPostView[]> {
   if (rows.length === 0) return [];
-  const authorIds = rows.map((r) => r.author_profile_id);
+  const authorIds = [...new Set(rows.map((r) => r.author_profile_id).filter(Boolean))];
   const postIds = rows.map((r) => r.id);
   const postBatches = chunk(postIds, IN_CHUNK_SIZE);
 
-  const [profiles, reactionBatches, commentBatches] = await Promise.all([
-    hydrateProfiles(admin, authorIds, viewerProfileId),
+  const [reactionBatches, commentBatches] = await Promise.all([
     Promise.all(
       postBatches.map((batch) =>
         admin
@@ -513,71 +748,84 @@ async function hydratePosts(
         admin
           .schema("social")
           .from("comments")
-          .select("post_id")
+          .select("post_id, author_profile_id")
           .in("post_id", batch)
           .eq("status", "published"),
       ),
     ),
   ]);
 
+  const reactionRows = reactionBatches.flatMap(
+    (res) => (res.data ?? []) as { post_id: string; viewer_profile_id: string; kind: string }[],
+  );
+  const commentRows = commentBatches.flatMap(
+    (res) => (res.data ?? []) as { post_id: string; author_profile_id?: string }[],
+  );
+
+  const extraVisibilityIds: string[] = [];
+  for (const row of reactionRows) {
+    if (row.viewer_profile_id) extraVisibilityIds.push(row.viewer_profile_id);
+  }
+  for (const row of commentRows) {
+    if (row.author_profile_id) extraVisibilityIds.push(row.author_profile_id);
+  }
+
+  const missingAuthorIds = options.prehydratedProfiles
+    ? authorIds.filter((id) => !options.prehydratedProfiles!.has(id))
+    : authorIds;
+
+  let profiles: Map<string, SocialProfilePublic>;
+  let visibleIds: Set<string>;
+  if (missingAuthorIds.length === 0 && options.prehydratedProfiles) {
+    profiles = options.prehydratedProfiles;
+    const prehydratedIds = new Set(options.prehydratedProfiles.keys());
+    const extraNeeded = extraVisibilityIds.filter((id) => !prehydratedIds.has(id));
+    const extraVisible = extraNeeded.length > 0
+      ? await loadVisibleProfileIds(admin, extraNeeded, options.cache)
+      : new Set<string>();
+    visibleIds = new Set([...prehydratedIds, ...extraVisible]);
+  } else {
+    const core = await hydrateProfilesCore(admin, authorIds, viewerProfileId, {
+      cache: options.cache,
+      extraVisibilityProfileIds: extraVisibilityIds,
+    });
+    profiles = core.profiles;
+    visibleIds = core.visibleIds;
+  }
+
   const likeCounts = new Map<string, number>();
   const saveCounts = new Map<string, number>();
   const viewerLiked = new Set<string>();
   const viewerSaved = new Set<string>();
 
-  for (const res of reactionBatches) {
-    for (const row of (res.data ?? []) as { post_id: string; viewer_profile_id: string; kind: string }[]) {
-      if (row.kind === "like") {
-        likeCounts.set(row.post_id, (likeCounts.get(row.post_id) ?? 0) + 1);
-        if (row.viewer_profile_id === viewerProfileId) viewerLiked.add(row.post_id);
-      } else if (row.kind === "save_recipe") {
-        saveCounts.set(row.post_id, (saveCounts.get(row.post_id) ?? 0) + 1);
-        if (row.viewer_profile_id === viewerProfileId) viewerSaved.add(row.post_id);
-      }
+  for (const row of reactionRows) {
+    if (!visibleIds.has(row.viewer_profile_id)) continue;
+    if (row.kind === "like") {
+      likeCounts.set(row.post_id, (likeCounts.get(row.post_id) ?? 0) + 1);
+      if (row.viewer_profile_id === viewerProfileId) viewerLiked.add(row.post_id);
+    } else if (row.kind === "save_recipe") {
+      saveCounts.set(row.post_id, (saveCounts.get(row.post_id) ?? 0) + 1);
+      if (row.viewer_profile_id === viewerProfileId) viewerSaved.add(row.post_id);
     }
   }
 
   const commentCounts = new Map<string, number>();
-  for (const res of commentBatches) {
-    for (const row of (res.data ?? []) as { post_id: string }[]) {
-      commentCounts.set(row.post_id, (commentCounts.get(row.post_id) ?? 0) + 1);
-    }
+  for (const row of commentRows) {
+    if (row.author_profile_id && !visibleIds.has(row.author_profile_id)) continue;
+    commentCounts.set(row.post_id, (commentCounts.get(row.post_id) ?? 0) + 1);
   }
 
   const views: SocialPostView[] = [];
   for (const row of rows) {
     const author = profiles.get(row.author_profile_id);
     if (!author) continue;
-    const isPublished = row.status === "published";
-    const [mediaUrl, posterUrl] = options.signMedia && isPublished
-      ? await Promise.all([
-          signSocialMediaUrl(admin, row.media_path, true),
-          signSocialMediaUrl(admin, row.poster_path, true),
-        ])
-      : [null, null];
-
-    views.push({
-      id: row.id,
-      author,
-      kind: row.kind,
-      caption: row.caption,
-      mediaUrl,
-      posterUrl,
-      mimeType: row.mime_type,
-      durationSec: row.duration_sec,
-      tribe: row.tribe,
-      city: row.city,
-      tags: Array.isArray(row.tags) ? row.tags : [],
-      recipePayload: row.recipe_payload ?? null,
-      mealCostCents: row.meal_cost_cents,
-      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+    views.push(await toPostView(admin, row, author, {
       likeCount: likeCounts.get(row.id) ?? 0,
       commentCount: commentCounts.get(row.id) ?? 0,
       saveCount: saveCounts.get(row.id) ?? 0,
       viewerLiked: viewerLiked.has(row.id),
       viewerSaved: viewerSaved.has(row.id),
-      createdAt: row.created_at,
-    });
+    }, options.signMedia));
   }
   return views;
 }
@@ -609,21 +857,30 @@ export type FeedQuery = {
   limit?: number;
 };
 
+const MAX_FEED_CANDIDATE_SCAN = 2000;
+
 async function fetchPublishedFeedCandidateRows(
   admin: SupabaseClient,
-  target: number,
+  startOffset: number,
+  targetCount: number,
+  asOfIso?: string | null,
 ): Promise<SocialPostDbRow[]> {
   const out: SocialPostDbRow[] = [];
-  const pageSize = Math.min(1000, target);
-  for (let offset = 0; offset < target; offset += pageSize) {
-    const to = Math.min(target - 1, offset + pageSize - 1);
-    const { data, error } = await admin
+  const endExclusive = startOffset + targetCount;
+  const pageSize = Math.min(1000, targetCount);
+  for (let offset = startOffset; offset < endExclusive; offset += pageSize) {
+    const to = Math.min(endExclusive - 1, offset + pageSize - 1);
+    let q = admin
       .schema("social")
       .from("posts")
       .select(
         "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
       )
-      .eq("status", "published")
+      .eq("status", "published");
+    if (asOfIso) {
+      q = q.lte("created_at", asOfIso);
+    }
+    const { data, error } = await q
       .order("created_at", { ascending: false })
       .range(offset, to);
     if (error) {
@@ -648,10 +905,13 @@ export async function listFeedPosts(
   if (query.cursor && !decodedCursor) {
     throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
   }
+  const snapshotNowMs = decodedCursor ? Date.parse(decodedCursor.asOf) : Date.now();
+  const asOfIso = decodedCursor ? decodedCursor.asOf : null;
   const asOfMs = decodedCursor ? Date.parse(decodedCursor.asOf) : null;
-  const candidateTarget = Math.min(2000, Math.max(400, (decodedCursor?.offset ?? 0) + limit * 6));
 
-  const [blockedIds, followedIds, viewerCirclesRes, hiddenRes, viewerLikesRes, rawPostRows] =
+  // Always scan the same fixed-size window (up to MAX_FEED_CANDIDATE_SCAN) for a cursor snapshot
+  // so the ranked pool never shifts mid-pagination (JF-015).
+  const [blockedIds, followedIds, viewerCirclesRes, hiddenRes, viewerLikesRes, allCirclesRes, rawWindow] =
     await Promise.all([
       getMutualBlockedIds(admin, viewerId),
       getViewerFollowedIds(admin, viewerId),
@@ -672,24 +932,17 @@ export async function listFeedPosts(
         .select("post_id")
         .eq("viewer_profile_id", viewerId)
         .in("kind", ["like", "save_recipe"]),
-      fetchPublishedFeedCandidateRows(admin, candidateTarget),
+      admin
+        .schema("social")
+        .from("circles")
+        .select("id, slug, name, tribe, city, description"),
+      fetchPublishedFeedCandidateRows(admin, 0, MAX_FEED_CANDIDATE_SCAN, asOfIso),
     ]);
 
-  let candidateRows = rawPostRows.filter((row) => {
-    if (blockedIds.has(row.author_profile_id)) return false;
-    if (asOfMs !== null && Number.isFinite(asOfMs)) {
-      const createdMs = Date.parse(row.created_at);
-      if (Number.isFinite(createdMs) && createdMs > asOfMs) return false;
-    }
-    return true;
-  });
+  const hasMoreUnscannedRows = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
+  const oldestScannedCreatedAt = rawWindow.length > 0 ? rawWindow[rawWindow.length - 1].created_at : null;
 
-  // Resolve joined circle cities + optional ?circle= filter
-  const { data: allCirclesData } = await admin
-    .schema("social")
-    .from("circles")
-    .select("id, slug, name, tribe, city, description");
-  const allCircles = (allCirclesData ?? []) as CircleRow[];
+  const allCircles = (allCirclesRes.data ?? []) as CircleRow[];
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
 
   const joinedCircleCities: string[] = [];
@@ -699,11 +952,13 @@ export async function listFeedPosts(
   }
 
   let effectiveCityFilter = query.city;
+  let matchedCircle: CircleRow | null = null;
+  let circleMemberIds: Set<string> | null = null;
   if (query.circle) {
     const needle = query.circle.trim().toLowerCase();
-    const matchedCircle = allCircles.find(
+    matchedCircle = allCircles.find(
       (c) => c.id.toLowerCase() === needle || c.slug.toLowerCase() === needle,
-    );
+    ) ?? null;
     if (!matchedCircle) {
       return { items: [], nextCursor: null, totalEligible: 0 };
     }
@@ -712,28 +967,70 @@ export async function listFeedPosts(
       .from("circle_members")
       .select("public_profile_id")
       .eq("circle_id", matchedCircle.id);
-    const memberIds = new Set(
+    circleMemberIds = new Set(
       ((memberRows ?? []) as { public_profile_id: string }[]).map((m) => m.public_profile_id),
     );
     if (matchedCircle.city && !effectiveCityFilter) {
       effectiveCityFilter = matchedCircle.city;
     }
+  }
+
+  let candidateRows = rawWindow.filter((row) => {
+    if (blockedIds.has(row.author_profile_id)) return false;
+    if (asOfMs !== null && Number.isFinite(asOfMs)) {
+      const createdMs = Date.parse(row.created_at);
+      if (Number.isFinite(createdMs) && createdMs > asOfMs) return false;
+    }
+    return true;
+  });
+
+  if (matchedCircle && circleMemberIds) {
+    const circle = matchedCircle;
+    const memberIds = circleMemberIds;
     candidateRows = candidateRows.filter((row) => {
       if (memberIds.has(row.author_profile_id)) return true;
-      if (matchedCircle.tribe && row.tribe === matchedCircle.tribe) return true;
-      if (matchedCircle.slug === "under-8-meals") {
+      if (circle.tribe && row.tribe === circle.tribe) return true;
+      if (circle.slug === "under-8-meals") {
         return typeof row.meal_cost_cents === "number" && row.meal_cost_cents <= 800;
       }
-      if (matchedCircle.slug === "fitness-routines") {
+      if (circle.slug === "fitness-routines") {
         return row.kind === "routine" || (row.tags ?? []).some((t) => /fitness|workout|routine/.test(t));
       }
-      if (matchedCircle.slug === "high-protein-recipes") {
+      if (circle.slug === "high-protein-recipes") {
         const protein = row.recipe_payload?.proteinG ?? 0;
         return row.kind === "recipe" && (protein >= 25 || (row.tags ?? []).some((t) => /protein/.test(t)));
       }
-      return Boolean(matchedCircle.city);
+      return Boolean(circle.city);
     });
   }
+
+  // Stage 1: Verify only candidate post authors (not likers/commenters/followers of unreturned
+  // candidates) before ranking so large reaction counts do not explode query count.
+  const optInCache = createOptInCache();
+  const uniqueAuthorIds = [...new Set(candidateRows.map((r) => r.author_profile_id).filter(Boolean))];
+  const authorProfileBatches = await Promise.all(
+    chunk(uniqueAuthorIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("profiles")
+        .select("public_profile_id, user_id, handle, display_name, bio, avatar_path, tribe, city, is_adult, is_active")
+        .in("public_profile_id", batch),
+    ),
+  );
+  for (const res of authorProfileBatches) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load social profiles.");
+    }
+  }
+  const authorProfileRows = authorProfileBatches.flatMap((res) => (res.data ?? []) as ProfileRow[]);
+  const visibleAuthorIds = await visibleOptedInProfileIds(admin, authorProfileRows, optInCache);
+  if (optInCache.failed) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+
+  const authorRowById = new Map(authorProfileRows.map((row) => [row.public_profile_id, row]));
+  const visibleRows = candidateRows.filter((row) => visibleAuthorIds.has(row.author_profile_id));
+  const rowById = new Map(visibleRows.map((r) => [r.id, r]));
 
   const hiddenPostIds = new Set(
     ((hiddenRes.data ?? []) as { post_id: string }[]).map((r) => r.post_id),
@@ -742,84 +1039,161 @@ export async function listFeedPosts(
     ((viewerLikesRes.data ?? []) as { post_id: string }[]).map((r) => r.post_id),
   );
 
-  const rowById = new Map(candidateRows.map((r) => [r.id, r]));
-  const hydrated = await hydratePosts(admin, candidateRows, viewerId, { signMedia: false });
-
   const preferredTags = new Set<string>();
-  for (const post of hydrated) {
-    if (likedIds.has(post.id)) {
-      for (const tag of post.tags) preferredTags.add(tag);
+  for (const row of visibleRows) {
+    if (likedIds.has(row.id) && Array.isArray(row.tags)) {
+      for (const tag of row.tags) preferredTags.add(tag);
     }
   }
 
-  const candidatePostIds = hydrated.map((p) => p.id);
+  // Stage 2: Fetch ranking engagement counts in parallel chunks for visible candidates only.
+  const candidatePostIds = visibleRows.map((r) => r.id);
+  const candidatePostBatches = chunk(candidatePostIds, IN_CHUNK_SIZE);
+  const [reactionBatches, commentBatches, eventBatches] = candidatePostIds.length > 0
+    ? await Promise.all([
+        Promise.all(
+          candidatePostBatches.map((batch) =>
+            admin
+              .schema("social")
+              .from("post_reactions")
+              .select("post_id, viewer_profile_id, kind")
+              .in("post_id", batch),
+          ),
+        ),
+        Promise.all(
+          candidatePostBatches.map((batch) =>
+            admin
+              .schema("social")
+              .from("comments")
+              .select("post_id, author_profile_id")
+              .in("post_id", batch)
+              .eq("status", "published"),
+          ),
+        ),
+        Promise.all(
+          candidatePostBatches.map((batch) =>
+            admin
+              .schema("social")
+              .from("feed_events")
+              .select("post_id, event_type, viewer_profile_id, created_at")
+              .in("post_id", batch),
+          ),
+        ),
+      ])
+    : [[], [], []];
+
+  const allReactionRows = reactionBatches.flatMap(
+    (res) => (res.data ?? []) as { post_id: string; viewer_profile_id: string; kind: string }[],
+  );
+  const allCommentRows = commentBatches.flatMap(
+    (res) => (res.data ?? []) as { post_id: string; author_profile_id?: string }[],
+  );
+
+  const rawLikeCounts = new Map<string, number>();
+  const rawSaveCounts = new Map<string, number>();
+  for (const row of allReactionRows) {
+    if (row.kind === "like") {
+      rawLikeCounts.set(row.post_id, (rawLikeCounts.get(row.post_id) ?? 0) + 1);
+    } else if (row.kind === "save_recipe") {
+      rawSaveCounts.set(row.post_id, (rawSaveCounts.get(row.post_id) ?? 0) + 1);
+    }
+  }
+  const rawCommentCounts = new Map<string, number>();
+  for (const row of allCommentRows) {
+    rawCommentCounts.set(row.post_id, (rawCommentCounts.get(row.post_id) ?? 0) + 1);
+  }
+
   const eventCounts = new Map<
     string,
     { impression: number; complete: number; quickSkip: number; follow: number; share: number; notInterested: number }
   >();
-  if (candidatePostIds.length > 0) {
-    const eventBatches = await Promise.all(
-      chunk(candidatePostIds, IN_CHUNK_SIZE).map((batch) =>
-        admin
-          .schema("social")
-          .from("feed_events")
-          .select("post_id, event_type, viewer_profile_id, created_at")
-          .in("post_id", batch),
-      ),
-    );
-    for (const res of eventBatches) {
-      for (const ev of (res.data ?? []) as {
-        post_id: string;
-        event_type: string;
-        viewer_profile_id?: string;
-        created_at?: string;
-      }[]) {
-        if (asOfMs !== null && Number.isFinite(asOfMs) && ev.created_at) {
-          const evMs = Date.parse(ev.created_at);
-          if (Number.isFinite(evMs)) {
-            if (evMs > asOfMs) continue;
-            // Exclude the viewer's own page-1 impressions recorded at/after the snapshot timestamp so scores don't drift across pages.
-            if (ev.event_type === "impression" && ev.viewer_profile_id === viewerId && evMs >= asOfMs) {
-              continue;
-            }
+  for (const res of eventBatches) {
+    for (const ev of (res.data ?? []) as {
+      post_id: string;
+      event_type: string;
+      viewer_profile_id?: string;
+      created_at?: string;
+    }[]) {
+      if (asOfMs !== null && Number.isFinite(asOfMs) && ev.created_at) {
+        const evMs = Date.parse(ev.created_at);
+        if (Number.isFinite(evMs)) {
+          if (evMs > asOfMs) continue;
+          // Exclude the viewer's own page-1 impressions recorded at/after the snapshot timestamp so scores don't drift across pages.
+          if (ev.event_type === "impression" && ev.viewer_profile_id === viewerId && evMs >= asOfMs) {
+            continue;
           }
         }
-        const bucket = eventCounts.get(ev.post_id) ?? {
-          impression: 0,
-          complete: 0,
-          quickSkip: 0,
-          follow: 0,
-          share: 0,
-          notInterested: 0,
-        };
-        if (ev.event_type === "impression") bucket.impression += 1;
-        else if (ev.event_type === "complete") bucket.complete += 1;
-        else if (ev.event_type === "quick_skip") bucket.quickSkip += 1;
-        else if (ev.event_type === "follow") bucket.follow += 1;
-        else if (ev.event_type === "dm_share") bucket.share += 1;
-        else if (ev.event_type === "not_interested") bucket.notInterested += 1;
-        eventCounts.set(ev.post_id, bucket);
       }
+      const bucket = eventCounts.get(ev.post_id) ?? {
+        impression: 0,
+        complete: 0,
+        quickSkip: 0,
+        follow: 0,
+        share: 0,
+        notInterested: 0,
+      };
+      if (ev.event_type === "impression") bucket.impression += 1;
+      else if (ev.event_type === "complete") bucket.complete += 1;
+      else if (ev.event_type === "quick_skip") bucket.quickSkip += 1;
+      else if (ev.event_type === "follow") bucket.follow += 1;
+      else if (ev.event_type === "dm_share") bucket.share += 1;
+      else if (ev.event_type === "not_interested") bucket.notInterested += 1;
+      eventCounts.set(ev.post_id, bucket);
     }
   }
 
-  const candidates: CandidatePost[] = hydrated.map((post) => {
-    const row = rowById.get(post.id)!;
-    const ev = eventCounts.get(post.id);
+  const candidates: CandidatePost[] = visibleRows.map((row) => {
+    const authorRow = authorRowById.get(row.author_profile_id)!;
+    const ev = eventCounts.get(row.id);
+    const likeCount = rawLikeCounts.get(row.id) ?? 0;
+    const saveCount = rawSaveCounts.get(row.id) ?? 0;
+    const commentCount = rawCommentCounts.get(row.id) ?? 0;
+    const postShell: SocialPostView = {
+      id: row.id,
+      author: {
+        publicProfileId: authorRow.public_profile_id,
+        handle: authorRow.handle,
+        displayName: authorRow.display_name,
+        bio: authorRow.bio ?? "",
+        tribe: authorRow.tribe,
+        city: authorRow.city ?? null,
+        followerCount: 0,
+        followingCount: 0,
+        badges: [],
+      },
+      kind: row.kind,
+      caption: row.caption,
+      mediaUrl: null,
+      posterUrl: null,
+      mimeType: row.mime_type,
+      durationSec: row.duration_sec,
+      tribe: row.tribe,
+      city: row.city,
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      recipePayload: row.recipe_payload ?? null,
+      mealCostCents: row.meal_cost_cents,
+      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+      likeCount,
+      commentCount,
+      saveCount,
+      viewerLiked: false,
+      viewerSaved: false,
+      createdAt: row.created_at,
+    };
     return {
-      post,
+      post: postShell,
       status: row.status,
       authorIsAdult: true,
       completeCount: ev?.complete ?? 0,
       impressionCount: ev?.impression ?? 0,
-      likeCount: post.likeCount,
-      saveCount: post.saveCount,
-      commentCount: post.commentCount,
+      likeCount,
+      saveCount,
+      commentCount,
       followFromPostCount: ev?.follow ?? 0,
       shareCount: ev?.share ?? 0,
       quickSkipCount: ev?.quickSkip ?? 0,
       notInterestedCount: ev?.notInterested ?? 0,
-      authorQualityPrior: Math.max(0, Math.min(1, post.spectrumScore / 100)),
+      authorQualityPrior: Math.max(0, Math.min(1, postShell.spectrumScore / 100)),
       coEngagementScore: 0,
     };
   });
@@ -839,7 +1213,7 @@ export async function listFeedPosts(
   const ranked = rankSocialFeed({
     viewer,
     candidates,
-    nowMs: asOfMs ?? Date.now(),
+    nowMs: snapshotNowMs,
     tribeFilter: query.filter,
     cityFilter: effectiveCityFilter,
     tagFilter: query.tag,
@@ -847,7 +1221,74 @@ export async function listFeedPosts(
     limit,
   });
 
-  const items = await attachSignedUrls(admin, ranked.items, rowById);
+  // Stage 3: Resolve full author profiles (badges, visible follower/following counts) and visible
+  // reaction/comment counts ONLY for the <= limit returned items.
+  let items: SocialPostView[] = [];
+  if (ranked.items.length > 0) {
+    const returnedPostIds = new Set(ranked.items.map((p) => p.id));
+    const returnedReactions = allReactionRows.filter((r) => returnedPostIds.has(r.post_id));
+    const returnedComments = allCommentRows.filter((r) => returnedPostIds.has(r.post_id));
+    const returnedAuthorIds = [...new Set(ranked.items.map((p) => p.author.publicProfileId))];
+    const extraVisibilityIds: string[] = [];
+    for (const r of returnedReactions) {
+      if (r.viewer_profile_id) extraVisibilityIds.push(r.viewer_profile_id);
+    }
+    for (const c of returnedComments) {
+      if (c.author_profile_id) extraVisibilityIds.push(c.author_profile_id);
+    }
+
+    const { profiles: hydratedAuthors, visibleIds } = await hydrateProfilesCore(
+      admin,
+      returnedAuthorIds,
+      viewerId,
+      {
+        cache: optInCache,
+        extraVisibilityProfileIds: extraVisibilityIds,
+        preloadedProfileRows: returnedAuthorIds
+          .map((id) => authorRowById.get(id))
+          .filter((r): r is ProfileRow => r !== undefined),
+      },
+    );
+    if (optInCache.failed) {
+      throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+    }
+
+    const likeCounts = new Map<string, number>();
+    const saveCounts = new Map<string, number>();
+    const viewerLiked = new Set<string>();
+    const viewerSaved = new Set<string>();
+    for (const r of returnedReactions) {
+      if (!visibleIds.has(r.viewer_profile_id)) continue;
+      if (r.kind === "like") {
+        likeCounts.set(r.post_id, (likeCounts.get(r.post_id) ?? 0) + 1);
+        if (r.viewer_profile_id === viewerId) viewerLiked.add(r.post_id);
+      } else if (r.kind === "save_recipe") {
+        saveCounts.set(r.post_id, (saveCounts.get(r.post_id) ?? 0) + 1);
+        if (r.viewer_profile_id === viewerId) viewerSaved.add(r.post_id);
+      }
+    }
+    const commentCounts = new Map<string, number>();
+    for (const c of returnedComments) {
+      if (c.author_profile_id && !visibleIds.has(c.author_profile_id)) continue;
+      commentCounts.set(c.post_id, (commentCounts.get(c.post_id) ?? 0) + 1);
+    }
+
+    const hydratedPage: SocialPostView[] = [];
+    for (const post of ranked.items) {
+      const author = hydratedAuthors.get(post.author.publicProfileId);
+      if (!author) continue;
+      hydratedPage.push({
+        ...post,
+        author,
+        likeCount: likeCounts.get(post.id) ?? 0,
+        commentCount: commentCounts.get(post.id) ?? 0,
+        saveCount: saveCounts.get(post.id) ?? 0,
+        viewerLiked: viewerLiked.has(post.id),
+        viewerSaved: viewerSaved.has(post.id),
+      });
+    }
+    items = await attachSignedUrls(admin, hydratedPage, rowById);
+  }
 
   if (items.length > 0) {
     try {
@@ -866,9 +1307,22 @@ export async function listFeedPosts(
     }
   }
 
+  let nextCursor = ranked.nextCursor;
+  if (!nextCursor && hasMoreUnscannedRows && oldestScannedCreatedAt) {
+    const oldestMs = Date.parse(oldestScannedCreatedAt);
+    if (Number.isFinite(oldestMs)) {
+      nextCursor = encodeCursor({
+        v: 1,
+        offset: 0,
+        asOf: new Date(oldestMs - 1).toISOString(),
+        tailAuthors: items.slice(-2).map((p) => p.author.publicProfileId),
+      });
+    }
+  }
+
   return {
     items,
-    nextCursor: ranked.nextCursor,
+    nextCursor,
     totalEligible: ranked.totalEligible,
   };
 }
@@ -877,50 +1331,102 @@ export async function listPosts(
   admin: SupabaseClient,
   viewerProfileId: string,
   filters: { authorHandle?: string; kind?: PostKind; tribe?: Tribe; limit?: number },
+  internal?: {
+    cache?: OptInLookupCache;
+    prehydratedProfiles?: Map<string, SocialProfilePublic>;
+    authorProfileId?: string;
+  },
 ): Promise<SocialPostView[]> {
   const limit = Math.max(1, Math.min(50, filters.limit ?? 20));
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  const optInCache = internal?.cache ?? createOptInCache();
 
-  let authorIdFilter: string | null = null;
-  if (filters.authorHandle) {
+  let authorIdFilter: string | null = internal?.authorProfileId ?? null;
+  if (!authorIdFilter && filters.authorHandle) {
     const cleanHandle = filters.authorHandle.trim().toLowerCase();
-    const { data: authorRow } = await admin
+    const { data: authorRow, error: authorErr } = await admin
       .schema("social")
       .from("profiles")
-      .select("public_profile_id, is_adult, is_active")
+      .select("public_profile_id, user_id, is_adult, is_active")
       .eq("handle", cleanHandle)
       .maybeSingle();
-    const row = authorRow as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+    if (authorErr) return [];
+    const row = authorRow as ProfileVisibilityRow | null;
     if (!row || !row.is_adult || !row.is_active || blockedIds.has(row.public_profile_id)) {
+      return [];
+    }
+    const visible = await visibleOptedInProfileIds(admin, [row], optInCache);
+    if (optInCache.failed) {
+      throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+    }
+    if (!visible.has(row.public_profile_id)) {
       return [];
     }
     authorIdFilter = row.public_profile_id;
   }
 
-  let q = admin
-    .schema("social")
-    .from("posts")
-    .select(
-      "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
-    )
-    .eq("status", "published")
-    .order("created_at", { ascending: false })
-    .limit(limit * 2);
+  const MAX_POSTS_SCAN = 1000;
+  const windowSize = authorIdFilter ? limit : Math.max(limit * 4, 100);
+  const visibleRows: SocialPostDbRow[] = [];
 
-  if (authorIdFilter) q = q.eq("author_profile_id", authorIdFilter);
-  if (filters.kind) q = q.eq("kind", filters.kind);
-  if (filters.tribe) q = q.eq("tribe", filters.tribe);
+  for (let offset = 0; offset < MAX_POSTS_SCAN && visibleRows.length < limit; offset += windowSize) {
+    const to = Math.min(MAX_POSTS_SCAN - 1, offset + windowSize - 1);
+    let q = admin
+      .schema("social")
+      .from("posts")
+      .select(
+        "id, author_profile_id, kind, caption, media_path, poster_path, mime_type, duration_sec, tribe, city, tags, recipe_payload, meal_cost_cents, status, spectrum_score, created_at",
+      )
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .range(offset, to);
 
-  const { data, error } = await q;
-  if (error) {
-    throw new HttpError(503, "social_unavailable", "Could not load posts.");
+    if (authorIdFilter) q = q.eq("author_profile_id", authorIdFilter);
+    if (filters.kind) q = q.eq("kind", filters.kind);
+    if (filters.tribe) q = q.eq("tribe", filters.tribe);
+
+    const { data, error } = await q;
+    if (error) {
+      throw new HttpError(503, "social_unavailable", "Could not load posts.");
+    }
+
+    const batch = (data ?? []) as SocialPostDbRow[];
+    const nonBlocked = batch.filter((r) => !blockedIds.has(r.author_profile_id));
+    if (nonBlocked.length > 0) {
+      if (authorIdFilter) {
+        visibleRows.push(...nonBlocked);
+      } else {
+        const authorRows = await fetchProfileVisibilityRows(
+          admin,
+          nonBlocked.map((r) => r.author_profile_id),
+        );
+        const visibleAuthors = await visibleOptedInProfileIds(admin, authorRows ?? [], optInCache);
+        // A failed read is an error, never an empty community.
+        if (!authorRows || optInCache.failed) {
+          throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+        }
+        for (const r of nonBlocked) {
+          if (visibleAuthors.has(r.author_profile_id)) {
+            visibleRows.push(r);
+            if (visibleRows.length >= limit) break;
+          }
+        }
+      }
+    }
+
+    if (batch.length < to - offset + 1) break;
   }
 
-  const rows = ((data ?? []) as SocialPostDbRow[])
-    .filter((r) => !blockedIds.has(r.author_profile_id))
-    .slice(0, limit);
-
-  return hydratePosts(admin, rows, viewerProfileId, { signMedia: true });
+  const pageRows = visibleRows.slice(0, limit);
+  const hydrated = await hydratePosts(admin, pageRows, viewerProfileId, {
+    signMedia: true,
+    cache: optInCache,
+    prehydratedProfiles: internal?.prehydratedProfiles,
+  });
+  if (optInCache.failed) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+  return hydrated;
 }
 
 export async function loadProfileByHandle(
@@ -935,13 +1441,13 @@ export async function loadProfileByHandle(
   const { data, error } = await admin
     .schema("social")
     .from("profiles")
-    .select("public_profile_id, is_adult, is_active")
+    .select("public_profile_id, user_id, is_adult, is_active")
     .eq("handle", cleanHandle)
     .maybeSingle();
   if (error) {
     throw new HttpError(503, "social_unavailable", "Could not load profile.");
   }
-  const row = (data ?? null) as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+  const row = (data ?? null) as ProfileVisibilityRow | null;
   if (!row || !row.is_adult || !row.is_active) {
     return null;
   }
@@ -951,12 +1457,21 @@ export async function loadProfileByHandle(
     return null;
   }
 
-  const [profilesMap, posts] = await Promise.all([
-    hydrateProfiles(admin, [row.public_profile_id], viewerProfileId),
-    listPosts(admin, viewerProfileId, { authorHandle: cleanHandle, limit: 24 }),
-  ]);
+  const optInCache = createOptInCache();
+  const profilesMap = await hydrateProfiles(admin, [row.public_profile_id], viewerProfileId, optInCache);
   const profile = profilesMap.get(row.public_profile_id);
   if (!profile) return null;
+
+  const posts = await listPosts(
+    admin,
+    viewerProfileId,
+    { authorHandle: cleanHandle, limit: 24 },
+    {
+      cache: optInCache,
+      prehydratedProfiles: profilesMap,
+      authorProfileId: row.public_profile_id,
+    },
+  );
   return { profile, posts };
 }
 
@@ -977,7 +1492,7 @@ export type CreatePostInput = {
 
 export async function createPublishedPost(
   admin: SupabaseClient,
-  ctx: AdultSocialContext & { publicProfileId: string },
+  ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic },
   input: CreatePostInput,
 ): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
@@ -1118,17 +1633,29 @@ export async function createPublishedPost(
   }
 
   // Post-insert hydration runs outside quarantine cleanup so transient read errors never delete published media.
-  const hydrated = await hydratePosts(admin, [insertedRow], authorId, { signMedia: true });
-  if (!hydrated[0]) {
-    throw new HttpError(503, "social_unavailable", "Could not load published post.");
+  // The post is stored by now, so no read failure may answer an error: the person would post it twice.
+  // Fall back to the author profile this request already verified; a new post has no counts yet.
+  try {
+    const [hydrated] = await hydratePosts(admin, [insertedRow], authorId, {
+      signMedia: true,
+      cache: createOptInCache([ctx.userId]),
+    });
+    if (hydrated) return hydrated;
+  } catch (error) {
+    console.error("published post could not be re-read; answering from the stored row", {
+      error: error instanceof Error ? error.message : "unknown",
+    });
   }
-  return hydrated[0];
+  return toPostView(admin, insertedRow, ctx.profile, {
+    likeCount: 0, commentCount: 0, saveCount: 0, viewerLiked: false, viewerSaved: false,
+  }, true);
 }
 
 async function readPublishedPostRow(
   admin: SupabaseClient,
   postId: string,
   viewerProfileId: string,
+  cache?: OptInLookupCache,
 ): Promise<SocialPostDbRow> {
   const { data, error } = await admin
     .schema("social")
@@ -1152,14 +1679,22 @@ async function readPublishedPostRow(
     throw new HttpError(404, "post_not_found", "Post not found.");
   }
 
-  const { data: authorRow } = await admin
+  const { data: authorRow, error: authorErr } = await admin
     .schema("social")
     .from("profiles")
-    .select("is_adult, is_active")
+    .select("public_profile_id, user_id, is_adult, is_active")
     .eq("public_profile_id", row.author_profile_id)
     .maybeSingle();
-  const author = authorRow as { is_adult?: boolean; is_active?: boolean } | null;
-  if (!author || author.is_adult !== true || author.is_active !== true) {
+  if (authorErr) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+  const author = authorRow as ProfileVisibilityRow | null;
+  if (!author || author.is_adult !== true || author.is_active !== true || !author.user_id) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
+  const visible = await visibleOptedInProfileIds(admin, [author], cache);
+  if (!visible.has(author.public_profile_id)) {
     throw new HttpError(404, "post_not_found", "Post not found.");
   }
 
@@ -1230,7 +1765,15 @@ export async function cloneRecipeToUserDraft(
   userId: string,
   post: SocialPostDbRow,
   client: SupabaseClient = admin,
+  options?: { authorVerifiedVisible?: boolean },
 ): Promise<{ recipeId: string; revisionId: string; name: string; ingredientCount: number }> {
+  if (!options?.authorVerifiedVisible) {
+    const visible = await loadVisibleProfileIds(admin, [post.author_profile_id]);
+    if (!visible.has(post.author_profile_id)) {
+      throw new HttpError(404, "post_not_found", "Post not found.");
+    }
+  }
+
   const payload = post.recipe_payload;
   const title = payload?.title?.trim() ?? "";
   if (!payload || !title) {
@@ -1602,13 +2145,18 @@ export async function interactWithPost(
     const { data: rawPost } = await admin
       .schema("social")
       .from("posts")
-      .select("author_profile_id")
+      .select("author_profile_id, status")
       .eq("id", postId)
       .maybeSingle();
-    const targetId = (rawPost as { author_profile_id?: string } | null)?.author_profile_id;
+    const postRow = rawPost as { author_profile_id?: string; status?: string } | null;
+    const targetId = postRow?.status === "published" ? postRow.author_profile_id : undefined;
     if (!targetId) throw new HttpError(404, "post_not_found", "Post not found.");
     if (targetId === viewerId) {
       throw new HttpError(400, "cannot_block_self", "You cannot block your own profile.");
+    }
+    const visible = await loadVisibleProfileIds(admin, [targetId]);
+    if (!visible.has(targetId)) {
+      throw new HttpError(404, "post_not_found", "Post not found.");
     }
     const { error: blockErr } = await admin
       .schema("social")
@@ -1656,7 +2204,9 @@ export async function interactWithPost(
   }
 
   if (input.action === "save_recipe") {
-    const cloned = await cloneRecipeToUserDraft(admin, ctx.userId, post, client);
+    const cloned = await cloneRecipeToUserDraft(admin, ctx.userId, post, client, {
+      authorVerifiedVisible: true,
+    });
     const { error } = await admin
       .schema("social")
       .from("post_reactions")
@@ -1777,8 +2327,24 @@ export async function listPostComments(
   postId: string,
   options?: { before?: string },
 ): Promise<SocialCommentView[]> {
-  await readPublishedPostRow(admin, postId, viewerProfileId);
+  const { data: postData, error: postErr } = await admin
+    .schema("social")
+    .from("posts")
+    .select("id, author_profile_id, status")
+    .eq("id", postId)
+    .maybeSingle();
+  if (postErr) {
+    throw new HttpError(503, "social_unavailable", "Could not load post.");
+  }
+  const postRow = (postData ?? null) as { id: string; author_profile_id: string; status: string } | null;
+  if (!postRow || postRow.status !== "published") {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  if (blockedIds.has(postRow.author_profile_id)) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
 
   let query = admin
     .schema("social")
@@ -1807,11 +2373,15 @@ export async function listPostComments(
     .filter((r) => !blockedIds.has(r.author_profile_id))
     .reverse();
 
+  // Check post author + all commenter profiles in one batched opt-in query.
   const profiles = await hydrateProfiles(
     admin,
-    rows.map((r) => r.author_profile_id),
+    [postRow.author_profile_id, ...rows.map((r) => r.author_profile_id)],
     viewerProfileId,
   );
+  if (!profiles.has(postRow.author_profile_id)) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
 
   const out: SocialCommentView[] = [];
   for (const r of rows) {
@@ -1840,7 +2410,8 @@ export async function createPostComment(
   postId: string,
   body: string,
 ): Promise<SocialCommentView> {
-  const post = await readPublishedPostRow(admin, postId, ctx.publicProfileId);
+  const optInCache = createOptInCache();
+  const post = await readPublishedPostRow(admin, postId, ctx.publicProfileId, optInCache);
   const commentId = randomUUID();
 
   const mod = await moderateAndAuditText(admin, {
@@ -1872,7 +2443,8 @@ export async function createPostComment(
 
   await recordFeedEventNonFatal(admin, ctx.publicProfileId, postId, "comment");
 
-  const profiles = await hydrateProfiles(admin, [ctx.publicProfileId], ctx.publicProfileId);
+  optInCache.users.set(ctx.userId, true);
+  const profiles = await hydrateProfiles(admin, [ctx.publicProfileId], ctx.publicProfileId, optInCache);
   const author = profiles.get(ctx.publicProfileId);
   const row = data as {
     id: string;
@@ -1975,10 +2547,20 @@ export async function listConversations(
     }
   }
 
-  const visibleConvs = allConvs
+  const candidateConvs = allConvs.filter((conv) => {
+    const peerId = peerByConv.get(conv.id);
+    return Boolean(peerId && !blockedIds.has(peerId));
+  });
+
+  if (candidateConvs.length === 0) return [];
+
+  const allPeerIds = [...new Set(candidateConvs.map((c) => peerByConv.get(c.id)!))];
+  const profiles = await hydrateProfiles(admin, [viewerProfileId, ...allPeerIds], viewerProfileId);
+
+  const visibleConvs = candidateConvs
     .filter((conv) => {
       const peerId = peerByConv.get(conv.id);
-      return Boolean(peerId && !blockedIds.has(peerId));
+      return Boolean(peerId && profiles.has(peerId));
     })
     .slice(0, 50);
 
@@ -2002,10 +2584,6 @@ export async function listConversations(
       }),
     )
   ).filter((row): row is MessageDbRow => row !== null);
-
-  const visiblePeerIds = [...new Set(visibleConvs.map((c) => peerByConv.get(c.id)!))];
-  const senderIds = latestMsgRows.map((m) => m.sender_profile_id);
-  const profiles = await hydrateProfiles(admin, [...visiblePeerIds, ...senderIds], viewerProfileId);
 
   const lastMsgByConv = new Map<string, SocialMessageView>();
   for (const row of latestMsgRows) {
@@ -2074,19 +2652,17 @@ export async function listConversationMessages(
   if (peerIds.length === 0) {
     throw new HttpError(403, "social_profile_inactive", "Messaging is unavailable with this account.");
   }
-  const { data: peerProfiles, error: peerErr } = await admin
+  const participantIds = [...new Set([viewerProfileId, ...peerIds])];
+  const { data: participantProfiles, error: peerErr } = await admin
     .schema("social")
     .from("profiles")
-    .select("public_profile_id, is_active, is_adult")
-    .in("public_profile_id", peerIds);
+    .select("public_profile_id, user_id, is_active, is_adult")
+    .in("public_profile_id", participantIds);
   if (peerErr) {
     throw new HttpError(503, "social_unavailable", "Could not verify conversation participants.");
   }
-  const peerById = new Map(
-    ((peerProfiles ?? []) as { public_profile_id: string; is_active: boolean; is_adult: boolean }[]).map(
-      (p) => [p.public_profile_id, p],
-    ),
-  );
+  const participantRows = (participantProfiles ?? []) as ProfileVisibilityRow[];
+  const peerById = new Map(participantRows.map((p) => [p.public_profile_id, p]));
   for (const peerId of peerIds) {
     const peer = peerById.get(peerId);
     if (!peer || peer.is_active !== true) {
@@ -2094,6 +2670,14 @@ export async function listConversationMessages(
     }
     if (peer.is_adult !== true) {
       throw new HttpError(403, "adult_required", "Messaging is strictly limited to verified 18+ accounts.");
+    }
+  }
+
+  const optInCache = createOptInCache();
+  const visibleParticipants = await visibleOptedInProfileIds(admin, participantRows, optInCache);
+  for (const peerId of peerIds) {
+    if (!visibleParticipants.has(peerId)) {
+      throw new HttpError(404, "conversation_not_found", "Conversation not found.");
     }
   }
 
@@ -2124,22 +2708,26 @@ export async function listConversationMessages(
     admin,
     rows.map((r) => r.sender_profile_id),
     viewerProfileId,
+    optInCache,
   );
 
-  return rows.map((row) => {
+  const out: SocialMessageView[] = [];
+  for (const row of rows) {
     const sender = profiles.get(row.sender_profile_id);
-    return {
+    if (!sender) continue;
+    out.push({
       id: row.id,
       conversationId: row.conversation_id,
       senderProfileId: row.sender_profile_id,
-      senderHandle: sender?.handle ?? "",
-      senderDisplayName: sender?.displayName ?? "",
+      senderHandle: sender.handle,
+      senderDisplayName: sender.displayName,
       body: row.body,
       sharedPostId: row.shared_post_id,
       spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
       createdAt: row.created_at,
-    };
-  });
+    });
+  }
+  return out;
 }
 
 export async function sendDirectMessage(
@@ -2190,13 +2778,13 @@ export async function sendDirectMessage(
   const { data: recipientRow, error: recErr } = await admin
     .schema("social")
     .from("profiles")
-    .select("public_profile_id, is_adult, is_active")
+    .select("public_profile_id, user_id, is_adult, is_active")
     .eq("public_profile_id", recipientId)
     .maybeSingle();
   if (recErr) {
     throw new HttpError(503, "social_unavailable", "Could not verify recipient.");
   }
-  const recipient = recipientRow as { public_profile_id: string; is_adult: boolean; is_active: boolean } | null;
+  const recipient = recipientRow as ProfileVisibilityRow | null;
   if (!recipient || !recipient.is_active) {
     throw new HttpError(404, "recipient_not_found", "Recipient profile not found.");
   }
@@ -2204,8 +2792,14 @@ export async function sendDirectMessage(
     throw new HttpError(403, "adult_required", "Messaging is strictly limited to verified 18+ accounts.");
   }
 
+  const optInCache = createOptInCache();
+  const visibleRecipients = await visibleOptedInProfileIds(admin, [recipient], optInCache);
+  if (!visibleRecipients.has(recipient.public_profile_id)) {
+    throw new HttpError(404, "recipient_not_found", "Recipient profile not found.");
+  }
+
   if (input.sharedPostId) {
-    await readPublishedPostRow(admin, input.sharedPostId, senderId);
+    await readPublishedPostRow(admin, input.sharedPostId, senderId, optInCache);
   }
 
   const messageId = randomUUID();
@@ -2292,7 +2886,8 @@ export async function sendDirectMessage(
     await recordFeedEventNonFatal(admin, senderId, input.sharedPostId, "dm_share");
   }
 
-  const profiles = await hydrateProfiles(admin, [senderId], senderId);
+  optInCache.users.set(ctx.userId, true);
+  const profiles = await hydrateProfiles(admin, [senderId], senderId, optInCache);
   const sender = profiles.get(senderId);
   const row = msgData as {
     id: string;
@@ -2336,10 +2931,20 @@ export async function listCircles(
     throw new HttpError(503, "social_unavailable", "Could not load circles.");
   }
 
+  const memberRows = membersRes.error
+    ? []
+    : ((membersRes.data ?? []) as { circle_id: string; public_profile_id: string }[]);
+  const visibleMembers = await loadVisibleProfileIds(
+    admin,
+    memberRows.map((row) => row.public_profile_id),
+  );
+
   const counts = new Map<string, number>();
   const joined = new Set<string>();
-  for (const row of (membersRes.data ?? []) as { circle_id: string; public_profile_id: string }[]) {
-    counts.set(row.circle_id, (counts.get(row.circle_id) ?? 0) + 1);
+  for (const row of memberRows) {
+    if (visibleMembers.has(row.public_profile_id)) {
+      counts.set(row.circle_id, (counts.get(row.circle_id) ?? 0) + 1);
+    }
     if (row.public_profile_id === viewerProfileId) joined.add(row.circle_id);
   }
 

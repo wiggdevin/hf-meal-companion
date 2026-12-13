@@ -22,7 +22,7 @@ export function useTraining(date: string, enabled: boolean) {
 }
 
 export default function Score({ row, minutes, protein, partial, onOpen }: {
-  row: DailyHealthRow | null; minutes?: number; protein: number; partial: boolean; onOpen: () => void;
+  row: DailyHealthRow | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
 }) {
   const sleep = row?.sleep_minutes;
   const stats = [
@@ -35,9 +35,9 @@ export default function Score({ row, minutes, protein, partial, onOpen }: {
   return <div className="score">
     <div className="scoreSide">
       <small>Daily score</small>
-      <button type="button" className="scoreNo" onClick={onOpen} aria-label="Open daily readiness and activity">
+      {onOpen ? <button type="button" className="scoreNo" onClick={onOpen} aria-label="Open daily readiness and activity">
         {row?.readiness_score ?? "—"}
-      </button>
+      </button> : <span className="scoreNo">{row?.readiness_score ?? "—"}</span>}
       <div className="gridDots" aria-hidden="true">
         {Array.from({ length: 88 }, (_, i) => <i key={i} className={i >= 77 && i < 77 + measured ? "lit" : ""} />)}
       </div>

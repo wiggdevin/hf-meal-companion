@@ -87,7 +87,7 @@ export default function BodyTodayCardView({ day, tdeeKcal = null, tdeeLine = nul
 
   return (
     <section className="shell">
-      <a href="/body" className="tap surface flex flex-col gap-2 px-5 py-4 no-underline">
+      <a href="/train" className="tap surface flex flex-col gap-2 px-5 py-4 no-underline">
         <span className="flex items-center justify-between gap-2">
           <span className={LABEL}>Body</span>
           <span aria-hidden="true" className={LABEL}>View</span>
@@ -128,7 +128,7 @@ export default function BodyTodayCardView({ day, tdeeKcal = null, tdeeLine = nul
 
         <span className={LABEL}>{tdeeLine !== null ? <KcalText text={tdeeLineText(tdeeLine)} />
           : tdeeKcal !== null ? <KcalText text={`Burns about ${int(tdeeKcal)} kcal a day`} />
-            : profileError ? "Couldn't read your profile — open Body" : "Still learning your burn"}</span>
+            : profileError ? "Couldn't read your profile — open Train" : "Still learning your burn"}</span>
       </a>
     </section>
   );

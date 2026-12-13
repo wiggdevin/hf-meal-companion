@@ -2,14 +2,17 @@
  * A small stateful stand-in for PostgREST over `training_sessions` and `health_workouts`, for the
  * JADOS 05a tests. It enforces what the migrations promise and the code leans on: the primary key,
  * one live session per account, one workout per `request_id` (removed rows included), the window
- * checks, owner-only rows, and an update that matches nothing when `rev` moved. It stands in for the
- * SQL, it does not prove it: tests/migrations/jados-training-sessions-db.test.ts does, on Postgres.
+ * checks, owner-only rows, an update that matches nothing when `rev` moved, and
+ * `store_training_session`, which keeps both writes or neither. It stands in for the SQL, it does not
+ * prove it: tests/migrations/jados-training-sessions-db.test.ts and
+ * tests/health/training-store-db.test.ts do, on Postgres.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type DbRow = Record<string, unknown>;
 type Err = { code: string; message: string };
 type Answer = { data: unknown; error: Err | null };
+type StoreArgs = { p_session: DbRow; p_base_rev?: number; p_workout?: DbRow; p_correction?: DbRow };
 
 /** Postgres answers a timestamptz with a numeric offset, not with `Z`. */
 const pgTime = (v: unknown) => (typeof v === "string" ? v.replace(/Z$/, "+00:00") : v);
@@ -18,8 +21,12 @@ const LIVE = ["active", "paused"];
 
 export class TrainingDb {
   readonly tables: Record<string, DbRow[]> = { training_sessions: [], health_workouts: [] };
-  /** Answers these errors, in order, to the next writes of a table (a crash between two writes). */
+  /** Answers these errors, in order, to the next writes of a table. */
   readonly failNextWrite: { table: string; error: Err }[] = [];
+  /** How many more write requests arrive before the connection is gone. A transaction is one. */
+  writesLeft = Infinity;
+  /** Runs once, after the next committed write of a table and before its caller hears of it (a race). */
+  afterWrite: { table: string; run: () => Promise<void> } | null = null;
   /** Runs once, after the next read of a table and before its caller writes (a race). */
   afterRead: { table: string; run: () => Promise<void> } | null = null;
   private nextId = 1;
@@ -29,17 +36,96 @@ export class TrainingDb {
     return this.tables.health_workouts.filter((r) => r.user_id === userId && r.deleted_at === null);
   }
 
-  /** A synced HealthKit workout, as the ingest function leaves it (idempotent on the vendor id). */
-  importWorkout(userId: string, w: { vendorId: string; modality: string; start: string; end: string; activeKcal: number }) {
-    const seen = this.tables.health_workouts.some((r) => r.user_id === userId && r.vendor_workout_id === w.vendorId);
+  /**
+   * A synced HealthKit workout, as the ingest function leaves it: one row per vendor id, and a record
+   * sent again replaces its figures unless the row was removed (20270113090100_health_ingest_v2.sql).
+   */
+  importWorkout(userId: string,
+    w: { vendorId: string; modality: string; start: string; end: string; activeKcal: number; tz?: string }) {
+    const record = { modality: w.modality, start_time: w.start, end_time: w.end, tz: w.tz ?? "America/New_York",
+      active_kcal: w.activeKcal };
+    const seen = this.tables.health_workouts.find((r) => r.user_id === userId && r.vendor_workout_id === w.vendorId);
+    if (seen?.deleted_at === null) Object.assign(seen, record, { rev: (seen.rev as number) + 1 });
     if (seen) return;
     this.tables.health_workouts.push({ ...this.workoutDefaults(), user_id: userId, source_id: "source-watch",
-      vendor_workout_id: w.vendorId, modality: w.modality, start_time: w.start, end_time: w.end, tz: "America/New_York",
-      active_kcal: w.activeKcal, health_sources: { kind: "apple_healthkit" } });
+      vendor_workout_id: w.vendorId, ...record, health_sources: { kind: "apple_healthkit" } });
   }
 
   client(userId: string): SupabaseClient {
-    return { from: (table: string) => new Query(this, table, userId) } as unknown as SupabaseClient;
+    return { from: (table: string) => new Query(this, table, userId),
+      rpc: (name: string, args: StoreArgs) => {
+        if (name !== "store_training_session") throw new Error(`no stand-in for ${name}`);
+        return this.store(userId, JSON.parse(JSON.stringify(args)) as StoreArgs);
+      } } as unknown as SupabaseClient;
+  }
+
+  /** The error the next write of a table meets before it does anything, if any. */
+  lost(table: string): Err | null {
+    const at = this.failNextWrite.findIndex((f) => f.table === table);
+    return at < 0 ? null : this.failNextWrite.splice(at, 1)[0].error;
+  }
+  /** One write request leaves the app. */
+  send(): Err | null {
+    if (this.writesLeft <= 0) return { code: "08006", message: "connection lost" };
+    this.writesLeft -= 1;
+    return null;
+  }
+  async committed(table: string): Promise<void> {
+    const race = this.afterWrite;
+    if (race?.table !== table) return;
+    this.afterWrite = null;
+    await race.run();
+  }
+
+  private async store(userId: string, args: StoreArgs): Promise<Answer> {
+    await Promise.resolve();
+    const gone = this.send();
+    if (gone) return { data: null, error: gone };
+    const before = Object.entries(this.tables).map(([table, rows]) => [table, rows.map((r) => ({ ...r }))] as const);
+    const answer = this.storeBoth(userId, args);
+    if (answer.error) for (const [table, rows] of before) this.tables[table] = rows;
+    else if (answer.data === true) await this.committed("training_sessions");
+    return answer;
+  }
+
+  /** The statements of the SQL function, with no wait between them. The caller undoes a failure. */
+  private storeBoth(userId: string, { p_session: s, p_base_rev, p_workout, p_correction }: StoreArgs): Answer {
+    const no = (error: Err): Answer => ({ data: null, error });
+    if (!((s.rev as number) > (p_base_rev ?? 0))) return no({ code: "22023", message: "the new rev must come after the base rev" });
+    if (p_base_rev === undefined && s.status === "finished" && !p_workout) {
+      return no({ code: "22023", message: "a finished session needs its workout" });
+    }
+    const lostSession = this.lost("training_sessions");
+    if (lostSession) return no(lostSession);
+    if (p_base_rev === undefined) {
+      const error = this.insert("training_sessions", userId, s);
+      if (error) return no(error);
+    } else {
+      const row = this.sessions(userId).find((r) => s.user_id === userId && r.id === s.id && r.rev === p_base_rev);
+      if (!row) return { data: false, error: null };
+      const error = this.violation("training_sessions", { ...row, ...s }, row);
+      if (error) return no(error);
+      Object.assign(row, s);
+    }
+    const request_id = `training:${s.id as string}`;
+    const workout = this.tables.health_workouts.find((r) => r.user_id === userId && r.request_id === request_id);
+    if (p_workout) {
+      if (workout) return no({ code: "P0001", message: "workout_taken" });
+      const error = this.lost("health_workouts")
+        ?? this.insert("health_workouts", userId, { user_id: userId, request_id, ...p_workout });
+      if (error) return no(error);
+    }
+    if (p_correction && workout && workout.deleted_at === null) {
+      const next: DbRow = { ...workout, ...p_correction, rev: (workout.rev as number) + 1 };
+      const error = this.lost("health_workouts");
+      if (error) return no(error);
+      const minutes = (Date.parse(next.end_time as string) - Date.parse(next.start_time as string)) / 60_000;
+      if (("start_time" in p_correction || "end_time" in p_correction) && !(minutes > 0 && minutes <= 1440)) {
+        return no({ code: "P0001", message: "workout_window" });
+      }
+      Object.assign(workout, next);
+    }
+    return { data: true, error: null };
   }
 
   insert(table: string, userId: string, value: DbRow): Err | null {
@@ -49,6 +135,7 @@ export class TrainingDb {
     return this.violation(table, row, null) ?? (this.tables[table].push(row), null);
   }
 
+  /** Not here: the refusal of `infinity`. Tests put one in a stored row and change that row again. */
   violation(table: string, row: DbRow, self: DbRow | null): Err | null {
     const others = this.tables[table].filter((r) => r !== self && r.user_id === row.user_id);
     const unique = { code: "23505", message: "duplicate key" };
@@ -107,12 +194,14 @@ class Query implements PromiseLike<Answer> {
     await Promise.resolve(); // two requests in flight interleave here, as they do over the network
     const rows = this.db.tables[this.table];
     if (this.write) {
-      const at = this.db.failNextWrite.findIndex((f) => f.table === this.table);
-      if (at >= 0) return { rows: [], error: this.db.failNextWrite.splice(at, 1)[0].error };
+      const error = this.db.send() ?? this.db.lost(this.table);
+      if (error) return { rows: [], error };
     }
     if (this.write?.op === "insert") {
       const error = this.db.insert(this.table, this.userId, this.write.value);
-      return { rows: error ? [] : [rows[rows.length - 1]], error };
+      const added = error ? [] : [rows[rows.length - 1]];
+      if (!error) await this.db.committed(this.table);
+      return { rows: added, error };
     }
     let found = rows.filter((r) => r.user_id === this.userId && this.filters.every((f) => f(r)));
     if (this.write) {
@@ -122,6 +211,7 @@ class Query implements PromiseLike<Answer> {
         if (error) return { rows: [], error };
         Object.assign(row, next);
       }
+      if (found.length > 0) await this.db.committed(this.table);
       return { rows: found, error: null };
     }
     const { sort } = this;

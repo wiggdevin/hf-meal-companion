@@ -28,9 +28,11 @@ function loadInventory(): ActionInventory {
 function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean } = {}) {
   const handlers = new Map<string, Handler>();
   const schemas = new Map<string, { parse: (v: unknown) => unknown }>();
-  const waterOps = new Map<string, number>();
+  const waterOps = new Map<string, { date: string; cups: number }>();
+  const changeLog: Row[] = [];
   const workouts: Row[] = [];
   const sleepRows: Row[] = [];
+  const constraintWrites: Row[] = [];
   const shoppingLines: Row[] = [
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -54,16 +56,31 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
 
         if (pathname.includes("/rpc/")) {
           if (table === "apply_sync_op") {
-            const op = body.p_op as { op_id: string; entity: string; payload: { cups?: number } };
+            const op = body.p_op as { op_id: string; entity: string; entity_id: string; payload: { cups?: number } };
             if (op.entity === "water_log") {
               if (waterOps.has(op.op_id)) {
-                return Response.json({ status: "duplicate", cups: waterOps.get(op.op_id) });
+                return Response.json({ op_id: op.op_id, status: "duplicate" });
               }
-              waterOps.set(op.op_id, Number(op.payload.cups ?? 0));
-              return Response.json({ status: "applied" });
+              const cups = Number(op.payload.cups ?? 0);
+              waterOps.set(op.op_id, { date: op.entity_id, cups });
+              changeLog.push({
+                user_id: body.p_user_id,
+                op_id: op.op_id,
+                entity: "water_log",
+                entity_key: op.entity_id,
+                current: { user_id: body.p_user_id, local_date: op.entity_id, cups, rev: 1 },
+              });
+              return Response.json({ op_id: op.op_id, status: "applied" });
             }
           }
           return Response.json({ error: "unexpected_rpc" }, { status: 500 });
+        }
+
+        if (table === "change_log") {
+          const opId = searchParams.get("op_id")?.replace(/^eq\./, "");
+          const uid = searchParams.get("user_id")?.replace(/^eq\./, "");
+          const match = changeLog.find((r) => r.op_id === opId && (!uid || r.user_id === uid)) ?? null;
+          return Response.json(match);
         }
 
         if (table === "user_settings") {
@@ -83,7 +100,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
                 { status: 409 },
               );
             }
-            const inserted = { id: crypto.randomUUID(), ...body };
+            const inserted = { id: crypto.randomUUID(), rev: 1, ...body };
             workouts.push(inserted);
             return Response.json(inserted);
           }
@@ -103,7 +120,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
                 { status: 409 },
               );
             }
-            const inserted = { id: crypto.randomUUID(), ...body };
+            const inserted = { id: crypto.randomUUID(), rev: 1, ...body };
             sleepRows.push(inserted);
             return Response.json(inserted);
           }
@@ -138,6 +155,10 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
               { status: 500 },
             );
           }
+          if (method === "POST" || method === "PATCH") {
+            constraintWrites.push(body);
+            return Response.json(body);
+          }
           return Response.json(null);
         }
 
@@ -166,7 +187,9 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
     workouts,
     sleepRows,
     waterOps,
+    constraintWrites,
     schemas,
+    handlers,
     async call(name: string, rawArgs: Row = {}): Promise<ToolResult> {
       const schema = schemas.get(name);
       const parsed = schema ? (schema.parse(rawArgs) as Row) : rawArgs;
@@ -212,7 +235,7 @@ describe("JG-005 (S2) — MCP log_workout allows omitting requestId and duplicat
     expect(h.workouts).toHaveLength(1);
   });
 
-  it.fails("JG-005: log_workout requires requestId (or prevents duplicate inserts on retry without requestId)", async () => {
+  it("JG-005: log_workout requires requestId and rejects calls without one without inserting rows", async () => {
     const h = createMcpHarness();
     const argsWithoutRequestId = {
       modality: "endurance",
@@ -221,9 +244,44 @@ describe("JG-005 (S2) — MCP log_workout allows omitting requestId and duplicat
     };
 
     // Parity with log_sleep, log_water, add_shopping_item, set_shopping_checked:
-    // calling log_workout twice without requestId must not insert duplicate rows.
-    await h.call("log_workout", argsWithoutRequestId);
-    await h.call("log_workout", argsWithoutRequestId);
+    // omitting requestId must be refused by both the input schema and the handler.
+    await expect(h.call("log_workout", argsWithoutRequestId)).rejects.toThrow();
+    const direct = await h.handlers.get("log_workout")!(argsWithoutRequestId);
+    expect(direct.isError).toBe(true);
+    expect(JSON.parse(direct.content[0].text)).toMatchObject({ error: "invalid_arguments" });
+    expect(h.workouts).toHaveLength(0);
+  });
+});
+
+describe("JG-011 (S3) — a reused request id with another entry", () => {
+  const CASES = [
+    ["log_workout", "workouts", { modality: "strength" }],
+    ["log_sleep", "sleepRows", {}],
+  ] as const;
+  it.each(CASES)("JG-011: %s refuses it and keeps the first entry", async (tool, rows, extra) => {
+    const h = createMcpHarness();
+    const first = { ...extra, requestId: "reused", start: "2026-10-10T17:00:00Z", end: "2026-10-10T18:00:00Z" };
+    const changed = [
+      { ...first, start: "2026-10-11T07:00:00Z", end: "2026-10-11T08:00:00Z" },
+      ...(tool === "log_workout" ? [{ ...first, modality: "endurance" }] : []),
+    ];
+    expect((await h.call(tool, first)).isError).toBeUndefined();
+    for (const args of changed) {
+      const out = await h.call(tool, args);
+      expect(out.isError).toBe(true);
+      expect(JSON.parse(out.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+    }
+    // The same moment in another offset is still a retry.
+    expect((await h.call(tool, { ...first, start: "2026-10-10T10:00:00-07:00" })).isError).toBeUndefined();
+    expect(h[rows]).toHaveLength(1);
+  });
+
+  it("JG-011: a retry of a workout that was corrected since then still replays", async () => {
+    const h = createMcpHarness();
+    const args = { modality: "strength", requestId: "edited", start: "2026-10-10T17:00:00Z", end: "2026-10-10T18:00:00Z" };
+    await h.call("log_workout", args);
+    Object.assign(h.workouts[0], { rev: 2, end_time: "2026-10-10T18:30:00Z" });
+    expect((await h.call("log_workout", args)).isError).toBeUndefined();
     expect(h.workouts).toHaveLength(1);
   });
 });
@@ -268,17 +326,33 @@ describe("JG-007 (S2) — MCP log_water returns duplicate instead of idempotency
     expect(JSON.parse(retry.content[0].text)).toMatchObject({ status: "duplicate" });
   });
 
-  it.fails("JG-007: log_water reusing requestId with different cups returns isError idempotency_conflict", async () => {
+  it("JG-007: log_water reusing requestId with different cups or date returns isError idempotency_conflict", async () => {
     const h = createMcpHarness();
     const requestId = "44444444-4444-4444-8444-444444444444";
 
-    await h.call("log_water", { date: DATE, cups: 6, requestId });
-    const conflicting = await h.call("log_water", { date: DATE, cups: 9, requestId });
+    const first = await h.call("log_water", { date: DATE, cups: 6, requestId });
+    expect(first.isError).toBeUndefined();
 
     // Parity with set_shopping_checked (lib/mcp/shopping-tools.ts:51) and add_shopping_item:
-    // reusing a requestId with a conflicting payload must fail as idempotency_conflict.
-    expect(conflicting.isError).toBe(true);
-    expect(JSON.parse(conflicting.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+    // reusing a requestId with a conflicting cup count or date must fail as idempotency_conflict.
+    const conflictingCups = await h.call("log_water", { date: DATE, cups: 9, requestId });
+    expect(conflictingCups.isError).toBe(true);
+    expect(JSON.parse(conflictingCups.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+
+    const conflictingDate = await h.call("log_water", { date: "2026-10-11", cups: 6, requestId });
+    expect(conflictingDate.isError).toBe(true);
+    expect(JSON.parse(conflictingDate.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+
+    // A later distinct requestId updating water does not break an idempotent retry of the original request.
+    const later = await h.call("log_water", {
+      date: DATE,
+      cups: 8,
+      requestId: "66666666-6666-4666-8666-666666666666",
+    });
+    expect(later.isError).toBeUndefined();
+    const retryOriginal = await h.call("log_water", { date: DATE, cups: 6, requestId });
+    expect(retryOriginal.isError).toBeUndefined();
+    expect(JSON.parse(retryOriginal.content[0].text)).toMatchObject({ status: "duplicate", requestId });
   });
 });
 
@@ -297,16 +371,38 @@ describe("JG-008 (S3) — MCP set_constraints bypasses tool() error wrapping and
     expect(JSON.parse(result.content[0].text)).toHaveProperty("error");
   });
 
-  it.fails("JG-008: set_constraints catches HttpError and returns structured isError instead of rejecting uncaught", async () => {
-    const h = createMcpHarness({ constraintsFail: true });
+  it("JG-008: set_constraints catches HttpError, rejects unknown keys, and never mutates on refusal", async () => {
+    const failing = createMcpHarness({ constraintsFail: true });
 
-    // Expected: like every tool()-wrapped MCP handler (lib/mcp/tool.ts:6-22), set_constraints
-    // catches HttpError and returns { isError: true, content } rather than rejecting uncaught.
-    const result = await h.call("set_constraints", {
+    // Like every tool()-wrapped MCP handler (lib/mcp/tool.ts:6-22), set_constraints catches
+    // HttpError and returns { isError: true, content } without leaking raw database errors.
+    const result = await failing.call("set_constraints", {
       baseRev: 0,
       avoidAllergens: ["peanut"],
     });
     expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "unavailable" });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: "internal",
+      message: "Could not read the constraint profile.",
+    });
+    expect(result.content[0].text).not.toContain("database connection reset");
+
+    // Unknown keys are refused at both schema parse and direct handler invocation, with zero writes.
+    const h = createMcpHarness();
+    const withUnknown = { baseRev: 0, avoidAllergens: ["peanut"], userId: "other-user" };
+    await expect(h.call("set_constraints", withUnknown)).rejects.toThrow();
+    const directUnknown = await h.handlers.get("set_constraints")!(withUnknown);
+    expect(directUnknown.isError).toBe(true);
+    expect(JSON.parse(directUnknown.content[0].text)).toEqual({ error: "invalid_arguments" });
+    expect(h.constraintWrites).toHaveLength(0);
+
+    // Existing allergen/rule validation (one-line rule names) still refuses bad input as isError without writing.
+    const badName = await h.call("set_constraints", {
+      baseRev: 0,
+      avoidAllergens: ["peanut\ninjected"],
+    });
+    expect(badName.isError).toBe(true);
+    expect(JSON.parse(badName.content[0].text)).toMatchObject({ error: "invalid_rule_name" });
+    expect(h.constraintWrites).toHaveLength(0);
   });
 });

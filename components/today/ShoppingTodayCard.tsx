@@ -67,7 +67,7 @@ export default function ShoppingTodayCard({ enabled, today }: { enabled: boolean
   if (!enabled || items.length === 0) return null;
   const names = items.slice(0, 3).map((line) => line.name).join(", ");
   const mark = listRuleMark(items);
-  return <div className="shell"><Link href="/foods#shopping" className="tap surface flex min-h-12 items-center gap-3 px-5 py-4">
+  return <div className="shell"><Link href="/shop" className="tap surface flex min-h-12 items-center gap-3 px-5 py-4">
     <ShoppingBasket size={20} aria-hidden="true" className="shrink-0 text-charcoal" />
     <span className="flex min-w-0 flex-col">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

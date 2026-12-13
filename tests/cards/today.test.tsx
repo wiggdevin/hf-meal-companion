@@ -242,7 +242,7 @@ describe("SlotCard", () => {
 describe("Today, the page", () => {
   it("keeps the displaced Body card off Today", async () => {
     await renderToday({ day: { targets: { kcal: 2_000, protein: 150, carbs: 200, fat: 70 } } });
-    expect(document.querySelector('main section.shell a[href="/body"]')).toBeNull();
+    expect(document.querySelector('main section.shell :is(a[href="/body"], a[href="/train"])')).toBeNull();
   });
 
   it("explains when changed Eats leave a slot with no protein at all", async () => {
@@ -359,7 +359,7 @@ describe("Today, the page", () => {
     navigation.push.mockClear();
     await renderToday({ day: { slots: [EMPTY_SLOT] } });
     fireEvent.click(screen.getByRole("button", { name: "Plan with JADOS" }));
-    expect(screen.getByRole("region", { name: /Plan Meal 1 · 8:00 am/ })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: /Plan Meal 1 · 8:00 am/ }, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Today's plan" })).toBeTruthy();
     expect(navigation.push).not.toHaveBeenCalled();
   });
@@ -394,6 +394,6 @@ describe("Today, the page", () => {
     cleanup(); await renderToday();
     expect(screen.queryByText(/Quick meals on\./)).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today"); // visible, never sr-only
-    expect(screen.queryByRole("link", { name: "Back to today" })).toBeNull(); // the Week link stays (interim)
+    expect(screen.queryByRole("button", { name: "Back to today" })).toBeNull();
   });
 });

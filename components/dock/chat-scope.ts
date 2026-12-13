@@ -15,12 +15,14 @@ import { parseUrlDate } from "@/lib/url-date";
 export type ChatPage = CoachPage;
 export type ChatScope = Extract<CoachScope, { kind: "page" } | { kind: "global" }>;
 
+/** Train asks as `body` and Shop as `foods`: the server knows those pages and no others. Community
+ *  has no page of its own there, so it asks about the whole app. */
 const PAGE_FOR_PATH: Record<string, ChatPage> = {
-  "/": "today", "/body": "body", "/foods": "foods", "/settings": "settings",
+  "/": "today", "/train": "body", "/body": "body", "/shop": "foods", "/foods": "foods", "/settings": "settings",
 };
 
 const PAGE_LABEL: Record<ChatPage, string> = {
-  today: "Today", body: "Body", foods: "Foods", settings: "Settings",
+  today: "Today", body: "Train", foods: "Foods", settings: "Profile",
 };
 
 /** The dock page a path belongs to (a sub-path counts as its tab), or null for /coach and others. */

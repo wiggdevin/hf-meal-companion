@@ -33,18 +33,13 @@ export function BasketLink({ recipe }: { recipe: RecipeCandidate }) {
   const [error, setError] = useState("");
   if (changed || mark || recipe.eligibility.status !== "eligible" || recipe.publicationState !== "published"
     || !recipe.ingredients.length || recipe.servings <= 0 || recipe.source.rightsKind === "link_only") return null;
-  return <><Link href="/foods#shopping" prefetch={false} className="basket-link" onNavigate={(event) => {
+  return <><Link href="/shop" prefetch={false} className="basket-link" onNavigate={(event) => {
     const owner = currentAccountOrNull();
     if (!owner || isAccountClosing()) { event.preventDefault(); setError("Sign in to open Shopping."); return; }
     if (snapshot() && pending?.recipe.revisionId !== recipe.revisionId) {
-      event.preventDefault(); setError("Review your current basket in Shopping first."); return;
+      event.preventDefault(); setError("Review your current basket in Shop first."); return;
     }
     stage({ owner, recipe, rules: recipeRuleInputs() });
-    if (window.location.pathname === "/foods") {
-      event.preventDefault();
-      window.location.hash = "shopping";
-      window.scrollTo({ top: 0 });
-    }
   }}><Icon name="foods" size={17} /> Review basket</Link>{error && <small role="alert">{error}</small>}</>;
 }
 

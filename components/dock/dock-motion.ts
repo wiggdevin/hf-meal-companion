@@ -7,6 +7,12 @@ export const BUBBLE = 64;
 export const SPLIT = 10;
 export const PAD = 6;
 export const TAB_GAP = 4;
+/** Under 360 px the spacing gives way, never the labels: the tabs touch and the bubble sits closer,
+ *  so the longest label still has its full width. */
+export const COMPACT_SPLIT = 4;
+export const COMPACT_TAB_GAP = 0;
+/** The smallest tab, as wide as a touch target. */
+export const TAB_MIN = 44;
 /** Height the ask field grows to when its attach tray is out. */
 export const TRAY_OPEN = 136;
 /** The dock's own lift off the safe-area bottom (TabBar's `nav`); shared with CoachShell so its

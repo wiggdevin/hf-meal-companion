@@ -90,24 +90,13 @@ describe("Adjust portion", () => {
     expect(portion.textContent).not.toMatch(/Revision-backed|Missing evidence/);
   });
 
-  it("switches the Foods tab to Shopping with a hash change once a recipe is added", async () => {
+  it("links to Shop once a recipe is added", async () => {
     plan.preview.mockResolvedValue(preview());
     plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
-    window.history.replaceState(null, "", "/foods");
-    const changed = vi.fn();
-    window.addEventListener("hashchange", changed);
     render(<RecipePlanFlow recipe={recipe("Satay")} onClose={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Preview portion" })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to plan" })); });
-    fireEvent.click(screen.getByRole("link", { name: "Plan groceries in Shopping" }));
-    expect(window.location.hash).toBe("#shopping");
-    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
-    // Already #shopping (the tab switched by hand since): the tap still announces the hash.
-    changed.mockClear();
-    fireEvent.click(screen.getByRole("link", { name: "Plan groceries in Shopping" }));
-    expect(changed).toHaveBeenCalledTimes(1);
-    window.removeEventListener("hashchange", changed);
-    window.history.replaceState(null, "", "/");
+    expect(screen.getByRole("link", { name: "Plan groceries in Shop" }).getAttribute("href")).toBe("/shop");
   });
 
   it("starts today on the next meal by the clock, not the first of the day", () => {

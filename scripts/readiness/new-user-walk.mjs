@@ -254,10 +254,10 @@ async function main() {
     const localFoods = await page.evaluate(() => Object.keys(JSON.parse(
       localStorage.getItem("meal-companion:store:v1") ?? "{\"foods\":{}}"
     ).foods ?? {}).length);
-    // Design §2.2: every scheduled slot resolves empty for a zero-food account, and an empty slot
-    // draws "Nothing planned yet." with no tick (components/SlotCard.tsx:153-173) — so this copy,
-    // not a tick count, is what proves the slots resolved.
+    // Design §2.2: each scheduled slot of a zero-food account is empty and draws "Nothing planned yet."
+    // with no tick (components/SlotCard.tsx:153-173), so this copy proves the slots resolved.
     const slots = await page.getByText("Nothing planned yet.", { exact: true }).count();
+    await page.locator("#day-controls > summary").click(); // Today keeps the calendar and water in here
     const water = await page.locator('button[aria-label^="Water:"]').count();
     const dayStrip = await page.getByRole("group", { name: "Days" }).count();
     // Zero foods rotate nothing (lib/resolve.ts:175-178): one empty card per scheduled slot, exactly.
@@ -320,9 +320,9 @@ async function main() {
         + `protein copy=${/hit-rate[^\n]*/i.exec(text)?.[0] ?? "missing"}; `
         + `calorie copy=${/average[^\n]*/i.exec(text)?.[0] ?? "missing"}` };
   });
-  await step(7, "open /body and /settings; scan visible text and document titles", async () => {
+  await step(7, "open /train and /settings; scan visible text and document titles", async () => {
     const seen = [];
-    await page.goto(`${ORIGIN}/body`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${ORIGIN}/train`, { waitUntil: "domcontentloaded" });
     await poll(async () => (await bodyText()).trim().length > 0);
     seen.push(`${await page.title()}\n${await bodyText()}`);
     await page.goto(`${ORIGIN}/settings`, { waitUntil: "domcontentloaded" });
@@ -334,7 +334,7 @@ async function main() {
     const hits = personal(seen.join("\n")); const settings = seen[1];
     const missing = SETTINGS_SECTION_TITLES.filter((name) => !settings.includes(name));
     return { pass: hits.length === 0 && missing.length === 0,
-      observation: `body empty=${/Nothing here yet/.test(seen[0])}; settings missing=${missing.join(",") || "none"}; `
+      observation: `train empty=${/Nothing here yet/.test(seen[0])}; profile missing=${missing.join(",") || "none"}; `
         + `personal=${hits.join(",") || "none"}` };
   });
   await step(8, "send one coach turn: What have I eaten so far today?", async () => {

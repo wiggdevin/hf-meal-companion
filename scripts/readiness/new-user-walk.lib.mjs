@@ -231,12 +231,12 @@ export function scheduledSlotCount(dayType) {
 }
 
 /**
- * The h2 titles the Settings page mounts, in order (components/settings/Section.tsx draws them):
- * app/settings/page.tsx, then the Profile, Health, Targets, Water, Schedule and Data & account
+ * The h2 titles the Profile page (`/settings`) mounts, in order (components/settings/Section.tsx draws them):
+ * app/settings/page.tsx, then the Your details, Health, Targets, Water, Schedule and Data & account
  * sections. "Food preferences" left Settings on 2026-10-04 (U17).
  */
 export const SETTINGS_SECTION_TITLES = [
-  "Profile", "Body profile & units", "Health connections", "Goals & targets", "Water",
+  "Your details", "Health connections", "Goals & targets", "Water",
   "Schedule & reminders", "Data & account",
 ];
 

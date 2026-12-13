@@ -12,7 +12,7 @@ import {
 } from "@/lib/device/account";
 import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
-  setLastError, setLastSyncAt, type OutboxOp,
+  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp,
 } from "./idb";
 import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import { normalizeFoodName } from "@/lib/foods/normalize";
@@ -412,7 +412,7 @@ export async function pullChanges(
   // must refresh on every sync pass, including one with an already-consumed cursor. They are
   // projections of what was pulled, not the pull: a failed read here must not keep the outbox
   // from pushing (audit 2026-10-10 A080), so it is reported, and the pass goes on.
-  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays);
+  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays, !hasMore);
 
   return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
     ...(projectionError === null ? {} : { projectionError }) };
@@ -451,14 +451,22 @@ async function replayPlanDays(
 }
 
 /** The post-pull projections, each on its own; the first failure's line (or null) and how many
- *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried. */
+ *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried; `whole`
+ *  says the feed was read to its end, so "no targets" found now is the account's answer. */
 async function projectAfterPull(
-  h: AccountHandle, gutDays: ReadonlySet<string>,
+  h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean,
 ): Promise<{ failure: string | null; changed: number }> {
   let failure: string | null = null;
   let changed = 0;
   const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
-  for (const project of [refreshFoodProjection, refreshTargetHistory, projectGut]) {
+  /** The first whole read counts as a change, so a page waiting for it hears SYNCED_EVENT. */
+  const readTargets = async (x: AccountHandle) => {
+    const made = await refreshTargetHistory(x);
+    if (!whole || await getTargetsReadAt(x) !== null) return made;
+    await setTargetsReadAt(x, new Date().toISOString());
+    return made + 1;
+  };
+  for (const project of [refreshFoodProjection, readTargets, projectGut]) {
     try {
       changed += await project(h);
     } catch (e) {
@@ -472,6 +480,12 @@ async function projectAfterPull(
 
 export function lastSyncAt(h: AccountHandle): Promise<string | null> {
   return getLastSyncAt(h);
+}
+
+/** When the account's targets were first read to the end of the change feed, or null: until then "no
+ *  targets" may only mean "not here yet" (more pages to pull, or a failed projection). */
+export function targetsReadAt(h: AccountHandle): Promise<string | null> {
+  return getTargetsReadAt(h);
 }
 
 export function lastError(h: AccountHandle): Promise<string | null> {

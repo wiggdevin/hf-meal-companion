@@ -25,6 +25,7 @@ export const CATALOG_STORE = "catalog_revisions";
 
 export const CURSOR_KEY = "cursor";
 const LAST_SYNC_KEY = "last_sync_at";
+const TARGETS_READ_KEY = "targets_read_at";
 /** This device's queue counter. Exported so a settlement can allocate a seq inside its own
  *  transaction (lib/sync/settings.ts) instead of opening a second one. */
 export const OUTBOX_SEQ_KEY = "outbox_seq";
@@ -556,6 +557,15 @@ export async function setCursor(h: AccountHandle, seq: number): Promise<void> {
 
 export async function getLastSyncAt(h: AccountHandle): Promise<string | null> {
   return (await getMeta<string>(h, LAST_SYNC_KEY)) ?? null;
+}
+
+/** When this phone first held the account's whole change feed with its targets read from it, or null. */
+export async function getTargetsReadAt(h: AccountHandle): Promise<string | null> {
+  return (await getMeta<string>(h, TARGETS_READ_KEY)) ?? null;
+}
+
+export async function setTargetsReadAt(h: AccountHandle, iso: string): Promise<void> {
+  await putMeta(h, TARGETS_READ_KEY, iso);
 }
 
 export async function setLastSyncAt(h: AccountHandle, iso: string): Promise<void> {

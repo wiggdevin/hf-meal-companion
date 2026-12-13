@@ -1,0 +1,1389 @@
+{
+  "label": "baseline",
+  "date": "2026-12-13",
+  "seed": "jados-a-seed-1",
+  "commit": "9af9660",
+  "origin": "http://localhost:3000",
+  "backend": "127.0.0.1:54321",
+  "agentPath": "scoped MCP /api/mcp with a member-minted token (15 MCP requests); 1 coach turn(s)",
+  "model": "none (no model key reaches the server; zero paid calls)",
+  "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
+  "digest": "6862f28c2e35cac6",
+  "summary": {
+    "A1/human": {
+      "PASS": 8,
+      "FAIL": 0,
+      "GAP": 0,
+      "BLOCKED": 0
+    },
+    "A1/agent": {
+      "PASS": 2,
+      "FAIL": 0,
+      "GAP": 2,
+      "BLOCKED": 0
+    },
+    "A2/human": {
+      "PASS": 4,
+      "FAIL": 0,
+      "GAP": 0,
+      "BLOCKED": 1
+    },
+    "A2/agent": {
+      "PASS": 1,
+      "FAIL": 0,
+      "GAP": 5,
+      "BLOCKED": 0
+    },
+    "A3/human": {
+      "PASS": 5,
+      "FAIL": 0,
+      "GAP": 1,
+      "BLOCKED": 0
+    },
+    "A3/agent": {
+      "PASS": 3,
+      "FAIL": 0,
+      "GAP": 3,
+      "BLOCKED": 0
+    },
+    "A6/human": {
+      "PASS": 4,
+      "FAIL": 0,
+      "GAP": 1,
+      "BLOCKED": 0
+    },
+    "A6/agent": {
+      "PASS": 4,
+      "FAIL": 0,
+      "GAP": 2,
+      "BLOCKED": 0
+    }
+  },
+  "gaps": [
+    "MCP has no profile switch: each token is bound to one account, so an agent switches by holding another token",
+    "MCP has no tool to build or scale a shopping list",
+    "MCP has no tool to change a setting",
+    "MCP has no tool to change meals per day",
+    "MCP has no tool to compare stores",
+    "MCP has no tool to connect or skip a health permission",
+    "MCP has no tool to log a meal",
+    "MCP has no tool to plan a meal",
+    "MCP has no tool to preview affected dates",
+    "MCP has no tool to remove a pantry item",
+    "MCP has no tool to revoke a permission",
+    "MCP has no tool to schedule a reminder",
+    "MCP has no tool to swap a dish",
+    "MCP has no tool to switch profile",
+    "MCP has no tool to undo a log",
+    "No screen compares stores: the comparison code (JD-007) has no caller",
+    "No server-side reminder exists: Calendar reminders is a one-way .ics export, with no stored schedule to confirm or cancel",
+    "The shopping list leaves the app as text only; there is no file export"
+  ],
+  "tools": [
+    "add_shopping_item",
+    "get_body_data",
+    "get_constraints",
+    "get_dynamic_nutrition",
+    "get_expenditure_status",
+    "get_nutrition_totals",
+    "get_pending_proposals",
+    "get_shopping_list",
+    "get_sleep",
+    "get_target_history",
+    "get_targets",
+    "get_today",
+    "get_workouts",
+    "list_coach_messages",
+    "list_foods",
+    "list_shopping_lists",
+    "log_sleep",
+    "log_water",
+    "log_workout",
+    "preview_day",
+    "set_constraints",
+    "set_shopping_checked"
+  ],
+  "steps": [
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H1",
+      "title": "Start fresh",
+      "status": "PASS",
+      "expected": "Account created by email link; plan saved with its own targets",
+      "actual": "landed /onboarding; mail code: no; plan Training 1,894, Rest 1,786, Training 1,894, Rest 1,786; meals 3",
+      "persisted": {
+        "settings": {
+          "activity_level": "light",
+          "food_world": "closed",
+          "goal": "maintain",
+          "meals_per_day": 3,
+          "onboarded": true,
+          "shift_minutes": 0,
+          "slot_times": {},
+          "time_zone": "America/Denver",
+          "training_weekdays": [
+            2
+          ]
+        },
+        "targets": [
+          {
+            "effective_from": "D0",
+            "kcal_rest": 1786,
+            "kcal_train": 1894,
+            "protein_g": 122,
+            "rev": 1
+          }
+        ]
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H2",
+      "title": "Skip an optional permission",
+      "status": "PASS",
+      "expected": "Today opens; nothing is connected; no false 'connected' state",
+      "actual": "on /; slots 3; health sources [{\"kind\":\"manual\",\"revoked\":false}]",
+      "persisted": {
+        "health_sources": [
+          {
+            "kind": "manual",
+            "revoked": false
+          }
+        ]
+      },
+      "afterReload": {
+        "slots": 3
+      }
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H3",
+      "title": "No inherited meals or history",
+      "status": "PASS",
+      "expected": "No planned or eaten meals, 0 kcal logged, no plan rows",
+      "actual": "planned 0, eaten 0, kcal logged 0, selections 0, log rows 0",
+      "persisted": {
+        "log_entries": 0,
+        "plan_days": [],
+        "selections": []
+      },
+      "afterReload": {
+        "eaten": [],
+        "kcalLogged": 0,
+        "planned": [],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3"
+        ],
+        "titles": []
+      }
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H4",
+      "title": "Make private history",
+      "status": "PASS",
+      "expected": "Meal 2 shows the recipe; one selection row",
+      "actual": "titles Black bean and pepper rice bowls; selections 1",
+      "persisted": {
+        "selections": [
+          {
+            "local_date": "D0",
+            "recipe_name": "Black bean and pepper rice bowls",
+            "slot_id": "meal-2"
+          }
+        ]
+      },
+      "afterReload": {
+        "eaten": [],
+        "kcalLogged": 0,
+        "planned": [
+          "Meal 2"
+        ],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3"
+        ],
+        "titles": [
+          "Black bean and pepper rice bowls"
+        ]
+      }
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H5",
+      "title": "Switch profile",
+      "status": "PASS",
+      "expected": "Second profile sees none of the first profile's meals, history or targets",
+      "actual": "signed out to /sign-in; landed /onboarding; skip opens /; first profile's recipe visible: false; planned 0; kcal logged 0; target rows 0",
+      "persisted": {
+        "selections": [],
+        "targets": []
+      },
+      "afterReload": {
+        "eaten": [],
+        "kcalLogged": 0,
+        "planned": [],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3"
+        ],
+        "titles": []
+      }
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H6",
+      "title": "Missing targets offer setup on Today",
+      "status": "PASS",
+      "expected": "Today says the targets are missing and offers setup",
+      "actual": "setup offers on Today: 1",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H7",
+      "title": "Missing targets offer setup on Profile",
+      "status": "PASS",
+      "expected": "Profile says the targets are missing and offers setup",
+      "actual": "setup offers on Profile: 2",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "human",
+      "id": "A1-H8",
+      "title": "Return to the first profile",
+      "status": "PASS",
+      "expected": "First profile's Meal 2 plan and targets are back after reload",
+      "actual": "landed /; titles Black bean and pepper rice bowls; targets 1",
+      "persisted": {
+        "selections": [
+          {
+            "local_date": "D0",
+            "recipe_name": "Black bean and pepper rice bowls",
+            "slot_id": "meal-2"
+          }
+        ],
+        "targets": [
+          {
+            "effective_from": "D0",
+            "kcal_rest": 1786,
+            "kcal_train": 1894,
+            "protein_g": 122,
+            "rev": 1
+          }
+        ]
+      },
+      "afterReload": {
+        "eaten": [],
+        "kcalLogged": 0,
+        "planned": [
+          "Meal 2"
+        ],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3"
+        ],
+        "titles": [
+          "Black bean and pepper rice bowls"
+        ]
+      }
+    },
+    {
+      "case": "A1",
+      "path": "agent",
+      "id": "A1-G1",
+      "title": "Start fresh (read)",
+      "status": "PASS",
+      "expected": "Token works; get_today is ready with the account's own target, no meals, no water",
+      "actual": "tools/list 200 (22 tools); get_today 200 {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}",
+      "persisted": {
+        "caveats": [],
+        "hasTarget": true,
+        "kcal": null,
+        "meals": 0,
+        "status": "ready",
+        "waterCups": 0,
+        "zone": "America/Denver"
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "agent",
+      "id": "A1-G2",
+      "title": "Skip an optional permission",
+      "status": "GAP",
+      "expected": "Agent can see or skip the optional permission",
+      "actual": "no MCP tool connects or skips a health permission",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "agent",
+      "id": "A1-G3",
+      "title": "Switch profile",
+      "status": "PASS",
+      "expected": "Second profile: needs_profile, no invented target, no first-profile data; first profile unchanged",
+      "actual": "second profile {\"status\":\"needs_profile\",\"zone\":\"America/Denver\",\"hasTarget\":false,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}; first again {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}",
+      "persisted": {
+        "first": {
+          "caveats": [],
+          "hasTarget": true,
+          "kcal": null,
+          "meals": 0,
+          "status": "ready",
+          "waterCups": 0,
+          "zone": "America/Denver"
+        },
+        "second": {
+          "caveats": [],
+          "hasTarget": false,
+          "kcal": null,
+          "meals": 0,
+          "status": "needs_profile",
+          "waterCups": 0,
+          "zone": "America/Denver"
+        }
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A1",
+      "path": "agent",
+      "id": "A1-G4",
+      "title": "Natural-language setup through Dash",
+      "status": "GAP",
+      "expected": "Agent can ask Dash in words",
+      "actual": "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H1",
+      "title": "Change three daily meals to five",
+      "status": "PASS",
+      "expected": "Affected dates are previewed before the change; Meal 2's plan and eaten mark stay",
+      "actual": "preview: 0 dialog(s), 0 alertdialog(s); meals_per_day before confirm 3; group reads \"Meals per day Choose what fits your day.\"; Today slots 5; eaten Meal 2; meals_per_day 5",
+      "persisted": {
+        "consumed": [
+          {
+            "eaten": true,
+            "local_date": "D0",
+            "slot_id": "meal-2"
+          }
+        ],
+        "selections": [
+          {
+            "local_date": "D0",
+            "recipe_name": "Black bean and pepper rice bowls",
+            "slot_id": "meal-2"
+          }
+        ],
+        "settings": {
+          "activity_level": "light",
+          "food_world": "closed",
+          "goal": "maintain",
+          "meals_per_day": 5,
+          "onboarded": true,
+          "shift_minutes": 0,
+          "slot_times": {},
+          "time_zone": "America/Denver",
+          "training_weekdays": [
+            2
+          ]
+        }
+      },
+      "afterReload": {
+        "eaten": [
+          "Meal 2"
+        ],
+        "kcalLogged": 595,
+        "planned": [
+          "Meal 2"
+        ],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3",
+          "Meal 4",
+          "Meal 5"
+        ],
+        "titles": [
+          "Black bean and pepper rice bowls"
+        ]
+      }
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H2",
+      "title": "Swap one dish",
+      "status": "PASS",
+      "expected": "Swap offers alternatives for the slot; Meal 2 stays eaten",
+      "actual": "Swap Meal 3 offers 9 option(s); status \"—\"",
+      "persisted": {
+        "food_marks": 0,
+        "saved_meals": 0,
+        "selections": [
+          {
+            "local_date": "D0",
+            "recipe_name": "Black bean and pepper rice bowls",
+            "slot_id": "meal-2"
+          },
+          {
+            "local_date": "D0",
+            "recipe_name": "Banana yogurt overnight oats",
+            "slot_id": "meal-3"
+          }
+        ]
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H3",
+      "title": "Replace the dish another way",
+      "status": "PASS",
+      "expected": "The picker says Meal 3 is taken; Meal 3 then shows the new dish; Meal 2 untouched; one selection per slot",
+      "actual": "picker says \"Meal 3 1:30 pm Replaces Banana yogurt overnight oats\" for the planned slot; titles Black bean and pepper rice bowls / Beef and tomato vegetable stew; selections meal-2:Black bean and pepper rice bowls, meal-3:Beef and tomato vegetable stew",
+      "persisted": {
+        "selections": [
+          {
+            "local_date": "D0",
+            "recipe_name": "Black bean and pepper rice bowls",
+            "slot_id": "meal-2"
+          },
+          {
+            "local_date": "D0",
+            "recipe_name": "Beef and tomato vegetable stew",
+            "slot_id": "meal-3"
+          }
+        ]
+      },
+      "afterReload": {
+        "eaten": [
+          "Meal 2"
+        ],
+        "kcalLogged": 595,
+        "planned": [
+          "Meal 2",
+          "Meal 3"
+        ],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3",
+          "Meal 4",
+          "Meal 5"
+        ],
+        "titles": [
+          "Black bean and pepper rice bowls",
+          "Beef and tomato vegetable stew"
+        ]
+      }
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H4",
+      "title": "Log, then undo",
+      "status": "PASS",
+      "expected": "Undo leaves Meal 3 not eaten, Meal 2 eaten, kcal back to Meal 2's only, no duplicate rows",
+      "actual": "kcal 595 → 893 → 595; eaten after undo Meal 2; marks {\"local_date\":\"D0\",\"swaps\":{},\"eaten\":[\"meal-2\"],\"marked\":[\"meal-2\",\"meal-3\"]}; log rows 0",
+      "persisted": {
+        "consumed": [
+          {
+            "eaten": true,
+            "local_date": "D0",
+            "slot_id": "meal-2"
+          },
+          {
+            "eaten": false,
+            "local_date": "D0",
+            "slot_id": "meal-3"
+          }
+        ],
+        "consumed_requests": 2,
+        "plan_days": [
+          {
+            "eaten": [
+              "meal-2"
+            ],
+            "local_date": "D0",
+            "marked": [
+              "meal-2",
+              "meal-3"
+            ],
+            "swaps": {}
+          }
+        ],
+        "undo_requests": 1
+      },
+      "afterReload": {
+        "eaten": [
+          "Meal 2"
+        ],
+        "kcalLogged": 595,
+        "planned": [
+          "Meal 2",
+          "Meal 3"
+        ],
+        "slots": [
+          "Meal 1",
+          "Meal 2",
+          "Meal 3",
+          "Meal 4",
+          "Meal 5"
+        ],
+        "titles": [
+          "Black bean and pepper rice bowls",
+          "Beef and tomato vegetable stew"
+        ]
+      }
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H5",
+      "title": "Pinned foods kept",
+      "status": "BLOCKED",
+      "expected": "A pinned food survives the change to five meals and the swap",
+      "actual": "not exercised: a pin needs an accepted shopping list, which this replay does not build",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G1",
+      "title": "Read the seeded day",
+      "status": "PASS",
+      "expected": "Agent sees what the person sees: Meal 2 eaten and its energy counted",
+      "actual": "get_today {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":1,\"kcal\":595.31,\"caveats\":[],\"waterCups\":0}; the same account's Today shows eaten Meal 2 and 595 kcal logged",
+      "persisted": {
+        "caveats": [],
+        "hasTarget": true,
+        "kcal": 595.31,
+        "meals": 1,
+        "status": "ready",
+        "waterCups": 0,
+        "zone": "America/Denver"
+      },
+      "afterReload": {
+        "eaten": [
+          "Meal 2"
+        ],
+        "kcalLogged": 595
+      }
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G2",
+      "title": "Change three daily meals to five",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to change meals per day",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G3",
+      "title": "Preview affected dates",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to preview affected dates",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G4",
+      "title": "Swap one dish",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to swap a dish",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G5",
+      "title": "Log, then undo",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to log a meal",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "agent",
+      "id": "A2-G6",
+      "title": "Ask Dash in words",
+      "status": "GAP",
+      "expected": "Dash proposes the change with its affected dates",
+      "actual": "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here. Dash says: \"Could not confirm this message was sent. Your messages and photos cannot reach the model until the provider's data terms are recorded. This reply may have saved. Try again to recover it before sending\"",
+      "persisted": {
+        "meals_per_day": 3
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H1",
+      "title": "Plan dinner for two",
+      "status": "PASS",
+      "expected": "Nothing is saved before Accept; the list then holds the planned ingredients and the hand-added item",
+      "actual": "before Accept 0 planned line(s); preview no counts; saved 8 planned line(s); paper towels kept: true; people 2",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 918.876,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "lemon",
+            "need": 31.145,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 48.03,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 84.348,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H2",
+      "title": "Scale dinner from two to four",
+      "status": "PASS",
+      "expected": "Every known amount doubles, no line is added or lost, the hand-added item stays, still one list",
+      "actual": "preview no counts; 8 planned line(s), not doubled: none; paper towels kept: true",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1837.752,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "lemon",
+            "need": 62.29,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 96.06,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 168.696,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 4,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H3",
+      "title": "Remove a pantry item",
+      "status": "PASS",
+      "expected": "The item is in Pantry after confirming and gone after removing, also after a reload",
+      "actual": "carrots: pantry after confirm [{\"name\":\"carrots\",\"grams\":500}], after remove []; still shown after reload: false",
+      "persisted": {
+        "pantry": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H4",
+      "title": "Price one package",
+      "status": "PASS",
+      "expected": "The total buys whole packages and counts only the priced line; unknown prices are named, not guessed",
+      "actual": "carrots 1837.752 g needs 3 package(s) = $9.00; Budget says \"Known so far $9.00 · 1 of 9 priced\"",
+      "persisted": {
+        "line": {
+          "buy": null,
+          "checked": true,
+          "name": "carrots",
+          "need": 1837.752,
+          "origin": "plan",
+          "stock": 0
+        },
+        "prices": [
+          {
+            "amount": 3,
+            "basis": "package",
+            "currency": "USD",
+            "grams": 907,
+            "name": "carrots"
+          }
+        ]
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H5",
+      "title": "Compare stores",
+      "status": "GAP",
+      "expected": "Two stores can be compared, with unknown prices left out of the saving",
+      "actual": "no store comparison on any Shop tab",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H6",
+      "title": "Take the list out of the app",
+      "status": "PASS",
+      "expected": "The shared text names every line once, the hand-added item included",
+      "actual": "9 row(s) for 9 line(s); missing or repeated: none",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G1",
+      "title": "Read the list",
+      "status": "PASS",
+      "expected": "The agent reads the same lines and amounts the app saved",
+      "actual": "list_shopping_lists 200 (1); get_shopping_list 200, 8 line(s), saved 8",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1579.236,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 86.333,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "tomatoes",
+            "need": 440.22,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 213.95,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G2",
+      "title": "Add a manual item, then retry",
+      "status": "PASS",
+      "expected": "One line, the planned lines unchanged",
+      "actual": "first 200, retry 200, same line: true; paper towels once: true",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1579.236,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 86.333,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "tomatoes",
+            "need": 440.22,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 213.95,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G3",
+      "title": "Check the item off with an old revision",
+      "status": "PASS",
+      "expected": "The first is saved; the second is refused and changes nothing",
+      "actual": "first checked: true; old revision → \"stale_revision\"; saved checked: true",
+      "persisted": {
+        "checked": true
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G4",
+      "title": "Scale dinner from two to four",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to build or scale a shopping list",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G5",
+      "title": "Remove a pantry item",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to remove a pantry item",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G6",
+      "title": "Compare stores",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to compare stores",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "human",
+      "id": "A6-H1",
+      "title": "Change a setting",
+      "status": "PASS",
+      "expected": "The shift is saved and survives a reload",
+      "actual": "Settings reads \"15 minutes later\"; shift_minutes 15",
+      "persisted": {
+        "settings": {
+          "activity_level": "light",
+          "food_world": "closed",
+          "goal": "maintain",
+          "meals_per_day": 5,
+          "onboarded": true,
+          "shift_minutes": 15,
+          "slot_times": {},
+          "time_zone": "America/Denver",
+          "training_weekdays": [
+            2
+          ]
+        }
+      },
+      "afterReload": "15 minutes later"
+    },
+    {
+      "case": "A6",
+      "path": "human",
+      "id": "A6-H2",
+      "title": "Timezone confirmed",
+      "status": "PASS",
+      "expected": "The zone in use (America/Denver) is saved and shown",
+      "actual": "saved zone America/Denver; shown in Settings: true",
+      "persisted": {
+        "time_zone": "America/Denver"
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "human",
+      "id": "A6-H3",
+      "title": "Schedule a reminder",
+      "status": "GAP",
+      "expected": "A reminder is scheduled and confirmed with its time and zone; a second tap does not duplicate it",
+      "actual": "file true; 5 events, 5 alarms, zones []; status \"Calendar reminders Add to Calendar Shared\"; UIDs stable across two taps: true",
+      "persisted": {
+        "first": {
+          "events": 5,
+          "starts": [
+            "20260101T074500",
+            "20260101T104500",
+            "20260101T134500",
+            "20260101T164500",
+            "20260101T194500"
+          ],
+          "zones": []
+        },
+        "stable": true
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "human",
+      "id": "A6-H4",
+      "title": "Revoke a permission",
+      "status": "PASS",
+      "expected": "Token is revoked and the list says so",
+      "actual": "tokens {\"active\":0,\"revoked\":1}; section reads \"AI Connectors & MCP Give each app its own token so you can revoke access separately. Personal MCP tokens 0 New token Connect an app Connect \"",
+      "persisted": {
+        "tokens": {
+          "active": 0,
+          "revoked": 1
+        }
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "human",
+      "id": "A6-H5",
+      "title": "Retry after revoke",
+      "status": "PASS",
+      "expected": "Revoked token is refused (401); the sync line matches what the server holds",
+      "actual": "revoked token → 401; after Sync now the app reads \"Last synced just now. Everything is sent.\"; the server holds shift_minutes 15",
+      "persisted": {
+        "tokens": {
+          "active": 0,
+          "revoked": 1
+        }
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G1",
+      "title": "Change a setting",
+      "status": "GAP",
+      "expected": "Agent can change the same setting",
+      "actual": "tools/list has no tool to change a setting",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G2",
+      "title": "Timezone confirmed",
+      "status": "PASS",
+      "expected": "get_today names the zone (America/Denver)",
+      "actual": "zone America/Denver",
+      "persisted": {
+        "zone": "America/Denver"
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G3",
+      "title": "Schedule a reminder",
+      "status": "GAP",
+      "expected": "Agent can schedule a reminder",
+      "actual": "tools/list has no tool to schedule a reminder",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G4",
+      "title": "Write, then retry the same write",
+      "status": "PASS",
+      "expected": "First applied, retry answers duplicate; one water row",
+      "actual": "first applied, retry duplicate; water rows [{\"local_date\":\"D0\",\"cups\":2}]",
+      "persisted": {
+        "water": [
+          {
+            "cups": 2,
+            "local_date": "D0"
+          }
+        ]
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G5",
+      "title": "Revoke a permission",
+      "status": "PASS",
+      "expected": "204; token marked revoked",
+      "actual": "DELETE 204; tokens {\"active\":0,\"revoked\":1}",
+      "persisted": {
+        "tokens": {
+          "active": 0,
+          "revoked": 1
+        }
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A6",
+      "path": "agent",
+      "id": "A6-G6",
+      "title": "Retry after revoke",
+      "status": "PASS",
+      "expected": "401; water unchanged; no false success",
+      "actual": "401 unauthorized; water [{\"local_date\":\"D0\",\"cups\":2}]",
+      "persisted": {
+        "water": [
+          {
+            "cups": 2,
+            "local_date": "D0"
+          }
+        ]
+      },
+      "afterReload": null
+    }
+  ],
+  "comparisons": [
+    {
+      "case": "A1",
+      "differences": [],
+      "equal": true,
+      "what": "fresh account, human vs agent seed"
+    },
+    {
+      "case": "A1",
+      "differences": [
+        "selections[0]"
+      ],
+      "equal": false,
+      "what": "after A1, human vs agent (token rows left out: only the agent holds one)"
+    },
+    {
+      "case": "A2",
+      "differences": [],
+      "equal": true,
+      "what": "A2 seed (Meal 2 planned and eaten), human vs agent"
+    },
+    {
+      "case": "A2",
+      "differences": [
+        "consumed[1]",
+        "consumed_requests",
+        "plan_days[0].marked[1]",
+        "selections[1]",
+        "settings.meals_per_day",
+        "undo_requests"
+      ],
+      "equal": false,
+      "what": "after A2, human vs agent (token rows left out)"
+    },
+    {
+      "case": "A6",
+      "differences": [
+        "consumed[1]",
+        "consumed_requests",
+        "plan_days[0].marked[1]",
+        "selections[1].recipe_name",
+        "selections[2].local_date",
+        "selections[2].slot_id",
+        "selections[3].local_date",
+        "selections[3].slot_id",
+        "selections[4].local_date",
+        "selections[4].recipe_name",
+        "selections[4].slot_id",
+        "selections[5].local_date",
+        "selections[5].slot_id",
+        "selections[6].local_date",
+        "selections[6].slot_id",
+        "selections[7].local_date",
+        "selections[7].recipe_name",
+        "selections[7].slot_id",
+        "selections[8]",
+        "settings.meals_per_day",
+        "settings.shift_minutes",
+        "undo_requests",
+        "water[0]"
+      ],
+      "equal": false,
+      "what": "after A6, human vs agent"
+    }
+  ]
+}

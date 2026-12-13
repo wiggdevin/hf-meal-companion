@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import HeaderAvatar from "@/components/HeaderAvatar";
 import PageTitle from "@/components/ui/PageTitle";
 import CardFrame from "@/components/ui/CardFrame";
 import { ProteinChart } from "@/components/jados/Coach";
@@ -203,7 +204,7 @@ export default function WeekPage() {
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
     >
       <header className="jados-week flex flex-col gap-2.5 px-1">
-        <PageTitle title="Week" back={{ href: "/", label: "Today" }} />
+        <PageTitle title="Week" back={{ href: "/", label: "Today" }} trailing={<HeaderAvatar />} />
 
         <div className="flex items-center justify-between gap-2">
           <button

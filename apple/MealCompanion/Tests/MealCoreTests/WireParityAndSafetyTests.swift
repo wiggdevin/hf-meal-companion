@@ -256,7 +256,7 @@ struct WireParityAndSafetyTests {
 
     @Test("BLOCK #6: ServerLiquidDynamicDTO decodes all 5 statuses and rejects protein cut")
     func serverLiquidDynamicAllStatuses() throws {
-        func json(status: String, dynamic: String = "null", delta: String = "null") -> Data {
+        func json(status: String, dynamic: String = "null", delta: String = "null", loadKcal: String = "500") -> Data {
             Data("""
             {
               "version": "liquid-1.0.0",
@@ -270,7 +270,7 @@ struct WireParityAndSafetyTests {
               "preview": null,
               "recoveryState": "steady",
               "dominantModality": "strength",
-              "exercise": {"sessions": 1, "minutes": 45, "addedKcal": 200, "loadKcal": 500, "expectedKcal": 300},
+              "exercise": {"sessions": 1, "minutes": 45, "addedKcal": 200, "loadKcal": \(loadKcal), "expectedKcal": 300},
               "week": {"days": [], "rollKcal": 0, "loggedDays": 5},
               "drivers": [{"kind": "exercise", "label": "1 session, 45 min", "deltaKcal": 100, "detail": "Logged sessions count once."}],
               "summary": "Status \(status)"
@@ -301,6 +301,13 @@ struct WireParityAndSafetyTests {
             #expect(state.suggested == nil)
             #expect(state.delta == nil)
         }
+
+        // JE-010: an unknown energy load is null on the wire, and must not fail the whole response.
+        let unknownLoad = try JSONDecoder().decode(
+            ServerLiquidDynamicDTO.self, from: json(status: "insufficient", loadKcal: "null"))
+        let exercise = try #require(unknownLoad.exercise)
+        #expect(exercise.sessions == 1)
+        #expect(exercise.loadKcal == nil)
 
         // Invariant: negative protein delta on a cut MUST be rejected.
         let badCut = try JSONDecoder().decode(

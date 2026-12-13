@@ -14,7 +14,7 @@ import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
 import CommunityFeed from "@/components/social/CommunityFeed";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
-import ProfilePanel from "@/components/social/ProfilePanel";
+import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
 import CommentsSheet from "@/components/social/CommentsSheet";
 import MessagesSheet from "@/components/social/MessagesSheet";
 import {
@@ -82,14 +82,18 @@ export default function CommunityWorkspace() {
   const [meLoading, setMeLoading] = useState(true);
   const [meError, setMeError] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [leftNotice, setLeftNotice] = useState<string | null>(null);
+  const leftNoticeRef = useRef<HTMLDivElement | null>(null);
 
   const [posts, setPosts] = useState<SocialPostView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [settledFeedKey, setSettledFeedKey] = useState<string | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedErrorKind, setFeedErrorKind] = useState<"initial" | "more">("initial");
   const [actionError, setActionError] = useState<string | null>(null);
   const [circles, setCircles] = useState<SocialCircle[]>([]);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
   const sessionEpochRef = useRef(0);
   const feedEpochRef = useRef(0);
 
@@ -122,12 +126,14 @@ export default function CommunityWorkspace() {
 
   const clearSocialState = useCallback(() => {
     sessionEpochRef.current += 1;
+    setSessionEpoch(sessionEpochRef.current);
     feedEpochRef.current += 1;
     setPosts([]);
     setNextCursor(null);
     setLoadingMore(false);
     setSettledFeedKey(null);
     setFeedError(null);
+    setFeedErrorKind("initial");
     setActionError(null);
     setCircles([]);
     setShowProfile(false);
@@ -162,12 +168,39 @@ export default function CommunityWorkspace() {
     setMeLoading(false);
   }, [clearSocialState]);
 
+  const handleCommunityLeft = useCallback(() => {
+    clearSocialState();
+    setMe((prev) =>
+      prev
+        ? {
+            ...prev,
+            socialOptedIn: false,
+            hasProfile: false,
+            profile: null,
+            avatarUrl: null,
+            consents: {
+              weight_milestone: false,
+              avg_meal_cost: false,
+              active_streak: false,
+            },
+            badges: [],
+          }
+        : null,
+    );
+    setMeError(null);
+    setAccessError(null);
+    setOptInError(null);
+    setLeftNotice("You left the community. Nothing was deleted — you can come back any time.");
+    setMeLoading(false);
+  }, [clearSocialState]);
+
   const applySocialMe = useCallback((data: SocialMeResponse) => {
     const active = Boolean(data.adultVerified && data.socialOptedIn && data.hasProfile && data.profile);
     if (!active) {
       clearSocialState();
     } else {
       setMinorLocked(false);
+      setLeftNotice(null);
     }
     setAccessError(null);
     setMe(data);
@@ -195,11 +228,13 @@ export default function CommunityWorkspace() {
       setMeLoading(false);
       return;
     }
+    // A reply that started before a leave, a revocation or an account change is out of date.
+    const epoch = sessionEpochRef.current;
     try {
       const data = await getSocialMe();
-      applySocialMe(data);
+      if (sessionEpochRef.current === epoch) applySocialMe(data);
     } catch (cause) {
-      if (!isSocialRevocationError(cause)) {
+      if (sessionEpochRef.current === epoch && !isSocialRevocationError(cause)) {
         setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
       }
     } finally {
@@ -214,12 +249,14 @@ export default function CommunityWorkspace() {
     });
     const loadFor = (account: AccountHandle | null) => {
       if (!account) return;
+      const epoch = sessionEpochRef.current;
+      const current = () => live && sessionEpochRef.current === epoch;
       void getSocialMe()
         .then((data) => {
-          if (live) applySocialMe(data);
+          if (current()) applySocialMe(data);
         })
         .catch((cause) => {
-          if (live && !isSocialRevocationError(cause)) {
+          if (current() && !isSocialRevocationError(cause)) {
             setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
           }
         })
@@ -237,6 +274,7 @@ export default function CommunityWorkspace() {
       setMe(null);
       setMinorLocked(false);
       setAccessError(null);
+      setLeftNotice(null);
       setMeError(null);
       setOptInError(null);
     });
@@ -248,12 +286,19 @@ export default function CommunityWorkspace() {
     };
   }, [applySocialMe, clearSocialState, handleSocialRevocation]);
 
+  useEffect(() => {
+    if (leftNotice) {
+      leftNoticeRef.current?.focus();
+    }
+  }, [leftNotice]);
+
   const resetFeedState = useCallback(() => {
     feedEpochRef.current += 1;
     setPosts([]);
     setNextCursor(null);
     setLoadingMore(false);
     setFeedError(null);
+    setFeedErrorKind("initial");
     setActionError(null);
   }, []);
 
@@ -268,8 +313,10 @@ export default function CommunityWorkspace() {
       setNextCursor(res.nextCursor ?? null);
       setLoadingMore(false);
       setFeedError(null);
+      setFeedErrorKind("initial");
     } catch (cause) {
       if (feedEpochRef.current !== epoch) return;
+      setFeedErrorKind("initial");
       setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
     } finally {
       if (feedEpochRef.current === epoch) {
@@ -290,9 +337,11 @@ export default function CommunityWorkspace() {
         setNextCursor(res.nextCursor ?? null);
         setLoadingMore(false);
         setFeedError(null);
+        setFeedErrorKind("initial");
       })
       .catch((cause) => {
         if (live && feedEpochRef.current === epoch) {
+          setFeedErrorKind("initial");
           setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
         }
       })
@@ -321,8 +370,10 @@ export default function CommunityWorkspace() {
         return appended.length > 0 ? [...prev, ...appended] : prev;
       });
       setNextCursor(res.nextCursor ?? null);
+      setFeedErrorKind("initial");
     } catch (cause) {
       if (feedEpochRef.current === epoch) {
+        setFeedErrorKind("more");
         setFeedError(cause instanceof Error ? cause.message : "Could not load more posts.");
       }
     } finally {
@@ -356,13 +407,15 @@ export default function CommunityWorkspace() {
     }
 
     setOptInBusy(true);
+    const epoch = sessionEpochRef.current;
     try {
+      const cleanCity = city.trim();
       const saved = await saveSocialProfile({
         birthDate,
         handle: cleanHandle,
         displayName: displayName.trim(),
         tribe,
-        city: city.trim() || null,
+        ...(cleanCity ? { city: cleanCity } : {}),
         consents: {
           weight_milestone: false,
           avg_meal_cost: false,
@@ -370,9 +423,11 @@ export default function CommunityWorkspace() {
         },
       });
       clearStashedTribePreference();
-      applySocialMe(saved);
+      if (sessionEpochRef.current === epoch) applySocialMe(saved);
+      // Something changed the session while this saved: ask the server which state is true now.
+      else await fetchAccountSocial(currentAccountOrNull());
     } catch (cause) {
-      if (!isSocialRevocationError(cause)) {
+      if (sessionEpochRef.current === epoch && !isSocialRevocationError(cause)) {
         setOptInError(cause instanceof Error ? cause.message : "Could not complete opt-in.");
       }
     } finally {
@@ -517,6 +572,12 @@ export default function CommunityWorkspace() {
           <Notice tone="error" title={accessError} />
         )}
 
+        {leftNotice && (
+          <div ref={leftNoticeRef} tabIndex={-1} className="outline-none">
+            <Notice tone="info" title={leftNotice} onDismiss={() => setLeftNotice(null)} />
+          </div>
+        )}
+
         {meLoading && !me && (
           <div className="shell" role="status" aria-label="Loading JADOS Community">
             <div className="surface h-48 rounded-[24px] bg-fog" />
@@ -608,6 +669,19 @@ export default function CommunityWorkspace() {
           </CardFrame>
         )}
 
+        {!meLoading && !isMember && me?.socialOptedIn && (
+          <CardFrame
+            as="section"
+            size="md"
+            title="Community membership"
+            meta="Your account is still opted in"
+          >
+            <div className="mt-3">
+              <LeaveCommunityControl onLeft={handleCommunityLeft} />
+            </div>
+          </CardFrame>
+        )}
+
         {isMember && me && (
           <>
             <CommunityTop
@@ -622,14 +696,19 @@ export default function CommunityWorkspace() {
             {savedOnly && <Button variant="secondary" onClick={() => setSavedOnly(false)}>Saved in this feed · Show all</Button>}
             {showProfile && (
               <ProfilePanel
+                key={sessionEpoch}
                 me={me}
                 circles={circles}
-                onSaved={(updated) => applySocialMe(updated)}
+                onSaved={(updated) => {
+                  if (sessionEpochRef.current !== sessionEpoch) return;
+                  applySocialMe(updated);
+                }}
                 onCircleToggled={(circleId, joined) => {
                   setCircles((prev) =>
                     prev.map((c) => (c.id === circleId ? { ...c, joined } : c)),
                   );
                 }}
+                onLeft={handleCommunityLeft}
                 onClose={() => setShowProfile(false)}
               />
             )}
@@ -646,7 +725,17 @@ export default function CommunityWorkspace() {
               <Notice
                 tone="error"
                 title={feedError}
-                action={{ label: "Try again", onClick: () => { setSettledFeedKey(null); void fetchFeed(); } }}
+                action={{
+                  label: "Try again",
+                  onClick: () => {
+                    if (feedErrorKind === "more" && nextCursor) {
+                      void handleLoadMore();
+                    } else {
+                      setSettledFeedKey(null);
+                      void fetchFeed();
+                    }
+                  },
+                }}
               />
             )}
 

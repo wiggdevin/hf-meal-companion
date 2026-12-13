@@ -175,8 +175,8 @@ export type Settings = {
   /** JS weekday numbers: Sunday = 0 through Saturday = 6. */
   trainingWeekdays?: number[] | null;
   dietPrefs?: DietPrefs | null;
-  /** W5 (lib/profile/cuisines.ts): up to 6 cuisines and a chosen country; mascot (lib/profile/mascot.ts) absent = 'sprout'; companionsHidden absent = none hidden. */
-  cuisines?: CuisineKey[] | null; countryCode?: string | null; mascot?: import("./profile/mascot").MascotKey; companionsHidden?: string[];
+  /** W5 (lib/profile/cuisines.ts): up to 6 cuisines and a chosen country; mascot (lib/profile/mascot.ts) absent = 'sprout'; companionsHidden absent = none hidden; timeZone (the account's saved IANA zone) null = none saved, absent = not read on this phone yet. */
+  cuisines?: CuisineKey[] | null; countryCode?: string | null; mascot?: import("./profile/mascot").MascotKey; companionsHidden?: string[]; timeZone?: string | null;
   onboardedAt?: string | null;
   /** Synchronized cache of the latest server target revision. Legacy blobs may hold only macros. */
   activeTargetProfile?: ActiveTargetProfile | null;

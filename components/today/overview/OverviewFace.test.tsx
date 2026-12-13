@@ -133,6 +133,13 @@ describe("OverviewFace · meals", () => {
     expect(onMarkEaten).not.toHaveBeenCalled();
   });
 
+  it("holds the check for a meal replaced in the same slot", () => {
+    const { onMarkEaten, rerenderWith } = mount();
+    rerenderWith({ next: { ...NEXT, name: "Peanut noodles" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mark Peanut noodles eaten" }));
+    expect(onMarkEaten).not.toHaveBeenCalled();
+  });
+
   it("says all eaten when every planned meal is in, never a scolding", () => {
     const { root } = mount({ next: null, eaten: 4 });
     expect(root().textContent).toContain("4 of 4 meals");

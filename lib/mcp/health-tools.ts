@@ -161,11 +161,12 @@ export function registerHealthTools(server: McpServerLike,
     {
       title: "Log a workout",
       description:
-        "Record a manual workout session (strength, endurance, hiit, recovery, or other) with ISO " +
-        "start/end timestamps and optional active kcal, RPE (1-10) and notes. requestId is optional: " +
-        "use a new one for each workout, and repeat it only to retry the same workout.",
+        "Record a manual workout session idempotently using a required requestId (strength, " +
+        "endurance, hiit, recovery, or other) with ISO start/end timestamps, optional IANA time " +
+        "zone (default: the account's own), and optional active kcal, RPE (1-10) and notes. Use a " +
+        "new requestId for each workout, and repeat it only to retry the same workout.",
       inputSchema: z.object({
-        requestId: z.string().min(1).max(100).optional(),
+        requestId: z.string().min(1).max(100),
         modality: z.enum(WORKOUT_MODALITIES),
         title: z.string().trim().min(1).max(120).nullable().optional(),
         start: z.iso.datetime({ offset: true }),
@@ -177,8 +178,12 @@ export function registerHealthTools(server: McpServerLike,
       }),
     },
     safeTool(async (args) => {
+      const requestIdCheck = z.string().min(1).max(100).safeParse(args.requestId);
+      if (!requestIdCheck.success) {
+        throw new HttpError(400, "invalid_arguments", "requestId is required (1-100 characters).");
+      }
       const tz = args.tz ?? await storedZone(ctx, "mcp log_workout");
-      const parsed = workoutCreateSchema.safeParse({ ...args, tz });
+      const parsed = workoutCreateSchema.safeParse({ ...args, requestId: requestIdCheck.data, tz });
       if (!parsed.success) {
         throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid workout.");
       }

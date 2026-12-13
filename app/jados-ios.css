@@ -87,7 +87,7 @@ html[data-ios] .sign-in-stage .btn-secondary { background:#151517;color:white;bo
   html[data-ios] .macroRing b { animation:phone-value .2s var(--phone-ease) }
   html[data-ios] .sign-in-stage :is(.shell,h1) { animation:phone-appear .28s var(--phone-ease) backwards }
   html[data-ios] .sign-in-stage .shell { animation-delay:.045s }
-  html[data-ios] .jados :is(.roundActions,.postActions,.sheetTitle,.tiles,.dock) :is(button,a) {
+  html[data-ios] .jados :is(.roundActions,.postActions,.sheetTitle,.tiles,.communityRow) :is(button,a) {
     transition:transform .14s var(--phone-ease);
   }
   html[data-ios] .jados .roundActions :is(button,a):active { transform:scale(.95) }

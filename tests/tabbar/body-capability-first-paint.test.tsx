@@ -8,7 +8,7 @@ import TabBar from "@/components/TabBar";
 
 vi.mock("next/navigation", () => ({ usePathname: vi.fn(() => "/"), useRouter: () => ({ push: vi.fn() }) }));
 
-const LINKS = ['href="/"', 'href="/body"', 'href="/foods"', 'href="/settings"'];
+const LINKS = ['href="/"', 'href="/shop"', 'href="/train"', 'href="/community"'];
 
 describe("TabBar's first render stays geometry-stable", () => {
   it("always renders the four fixed destinations and the JADOS bubble", () => {

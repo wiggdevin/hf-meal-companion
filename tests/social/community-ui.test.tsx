@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import ProfilePanel from "@/components/social/ProfilePanel";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
 import CommentsSheet from "@/components/social/CommentsSheet";
 import MessagesSheet from "@/components/social/MessagesSheet";
-import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import TribeSelector from "@/components/Onboarding/TribeSelector";
 import {
   persistTribeBestEffort,
@@ -18,7 +17,7 @@ import {
   getSocialMe,
   type SocialMeResponse,
 } from "@/components/social/social-client";
-import { ACCOUNT_HEADER, bindAccount, unbindAccount } from "@/lib/device/account";
+import { ACCOUNT_HEADER, accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import {
   JADAS_QUALITY_GATE_MESSAGE,
   type SocialCircle,
@@ -182,6 +181,7 @@ const SAVEABLE_RECIPE_POST: SocialPostView = {
 function mockFetchRoutes(handlers: {
   profileGet?: () => Response;
   profilePut?: (body: Record<string, unknown>) => Response;
+  profileDelete?: () => Response;
   feedGet?: (url: string) => Response;
   postsPost?: (body: Record<string, unknown>) => Response;
   uploadUrlPost?: (body: Record<string, unknown>) => Response;
@@ -202,6 +202,15 @@ function mockFetchRoutes(handlers: {
     }
     if (url.startsWith("/api/social/profile") && method === "PUT") {
       return handlers.profilePut ? handlers.profilePut(body) : Response.json(makeMe());
+    }
+    if (url.startsWith("/api/social/profile") && method === "DELETE") {
+      return handlers.profileDelete
+        ? handlers.profileDelete()
+        : Response.json({
+            ok: true,
+            socialOptedIn: false,
+            consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          });
     }
     if (url.startsWith("/api/social/feed") && method === "GET") {
       return handlers.feedGet
@@ -746,15 +755,9 @@ describe("accountFetch compliance & navigation", () => {
     }
   });
 
-  it("renders CommunityEntryLink to /community and TribeSelector choices", () => {
+  it("renders the TribeSelector choices", () => {
     const onChange = vi.fn();
-    render(
-      <div>
-        <CommunityEntryLink compact />
-        <TribeSelector value="sweet" onChange={onChange} />
-      </div>,
-    );
-    expect(screen.getByRole("link", { name: "Open JADOS Community" }).getAttribute("href")).toBe("/community");
+    render(<TribeSelector value="sweet" onChange={onChange} />);
     const group = screen.getByRole("group", { name: "JADOS Tribe" });
     fireEvent.click(within(group).getByRole("button", { name: "Just A Dash Of Salt · Salty" }));
     expect(onChange).toHaveBeenCalledWith("salty");
@@ -786,5 +789,361 @@ describe("accountFetch compliance & navigation", () => {
     await persistTribeBestEffort("salty");
     expect(putBodies).toEqual([expect.objectContaining({ tribe: "salty" })]);
     expect(readStashedTribePreference()).toBeNull();
+  });
+});
+
+describe("JF-013: Leave the community UI", () => {
+  it("JF-013j: ProfilePanel shows a quiet confirm step before DELETE and supports cancel", async () => {
+    const onLeft = vi.fn();
+    const fetchSpy = mockFetchRoutes({});
+    render(
+      <ProfilePanel
+        me={makeMe()}
+        circles={CIRCLES}
+        onSaved={vi.fn()}
+        onCircleToggled={vi.fn()}
+        onLeft={onLeft}
+      />,
+    );
+
+    const leaveTrigger = screen.getByRole("button", { name: "Leave the community" });
+    expect(leaveTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Other members stop seeing your profile and posts now/i)).toBeNull();
+
+    // Open confirm step
+    fireEvent.click(leaveTrigger);
+    expect(leaveTrigger.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen.getByText(
+        "Other members stop seeing your profile and posts now. Nothing is deleted, and you can come back any time.",
+      ),
+    ).toBeTruthy();
+
+    // Cancel closes confirm without calling DELETE
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onLeft).not.toHaveBeenCalled();
+
+    // Reopen and confirm
+    fireEvent.click(leaveTrigger);
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+    await waitFor(() => expect(onLeft).toHaveBeenCalledTimes(1));
+
+    const delCall = fetchSpy.mock.calls.find(
+      ([u, init]) => String(u) === "/api/social/profile" && init?.method === "DELETE",
+    );
+    expect(delCall).toBeTruthy();
+    expect(new Headers(delCall?.[1]?.headers).get(ACCOUNT_HEADER)).toBe(USER_ID);
+  });
+
+  it("JF-013k: leaving via CommunityWorkspace clears community posts on screen and moves focus to the You left notice", async () => {
+    mockFetchRoutes({});
+    render(<CommunityWorkspace />);
+
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+      expect(screen.queryByText(SALTY_POST.caption)).toBeNull();
+    });
+    expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+    const leftText = screen.getByText(/You left the community/i);
+    expect(leftText).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(leftText)).toBe(true);
+  });
+
+  it("JF-013l: failed DELETE uses neutral error wording and retrying Leave now finishes the exit", async () => {
+    let deleteAttempts = 0;
+    mockFetchRoutes({
+      profileDelete: () => {
+        deleteAttempts += 1;
+        if (deleteAttempts === 1) {
+          return Response.json(
+            { error: "social_unavailable", message: "Could not turn off community metric consents." },
+            { status: 503 },
+          );
+        }
+        return Response.json({
+          ok: true,
+          socialOptedIn: false,
+          consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+        });
+      },
+    });
+    render(<CommunityWorkspace />);
+
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("We could not confirm that you left. Check again.");
+    expect(alert.textContent).not.toContain("You are still in the community");
+
+    // Retrying Leave now finishes the job
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+    await waitFor(() => {
+      expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+    });
+    expect(deleteAttempts).toBe(2);
+    expect(screen.getByText(/You left the community/i)).toBeTruthy();
+  });
+
+  it("JF-013m: exit control is reachable when GET returns no profile with socialOptedIn: true (suspended or ineligible)", async () => {
+    for (const adultVerified of [true, false]) {
+      cleanup();
+      mockFetchRoutes({
+        profileGet: () =>
+          Response.json(
+            makeMe({
+              adultVerified,
+              hasProfile: false,
+              socialOptedIn: true,
+              profile: null,
+              avatarUrl: null,
+              badges: [],
+            }),
+          ),
+      });
+
+      render(<CommunityWorkspace />);
+      const leaveTrigger = await screen.findByRole("button", { name: "Leave the community" });
+      fireEvent.click(leaveTrigger);
+      fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Leave the community" })).toBeNull();
+      });
+      expect(screen.getByText(/You left the community/i)).toBeTruthy();
+    }
+  });
+
+  it("JF-013n-ui: Leave is disabled while a profile save is pending and a late save response after leaving is ignored", async () => {
+    let resolveSave!: (res: Response) => void;
+    const savePromise = new Promise<Response>((r) => { resolveSave = r; });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.startsWith("/api/social/profile") && method === "GET") return Response.json(makeMe());
+        if (url.startsWith("/api/social/profile") && method === "PUT") return savePromise;
+        if (url.startsWith("/api/social/profile") && method === "DELETE") {
+          return Response.json({
+            ok: true,
+            socialOptedIn: false,
+            consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          });
+        }
+        if (url.startsWith("/api/social/feed")) return Response.json({ items: [SAMPLE_POST], nextCursor: null });
+        if (url.startsWith("/api/social/circles")) return Response.json({ circles: CIRCLES });
+        return Response.json({ ok: true });
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+
+    // Start a profile save -> Leave button must be disabled while save is pending
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    const leaveBtn = screen.getByRole("button", { name: "Leave the community" }) as HTMLButtonElement;
+    expect(leaveBtn.disabled).toBe(true);
+
+    // Even if a revocation/leave occurs while save is in flight, a late save response must be ignored
+    // Trigger 403 revocation via Like to bump session epoch while savePromise is still pending
+    // (or simulate via a separate workspace test with Leave succeeding)
+    resolveSave(Response.json(makeMe()));
+    await waitFor(() => expect(leaveBtn.disabled).toBe(false));
+
+    // Now test late save response after Leave: start save via a second pending promise, leave via onLeft/revocation
+    cleanup();
+    let resolveLateSave!: (res: Response) => void;
+    const lateSave = new Promise<Response>((r) => { resolveLateSave = r; });
+    const onSavedSpy = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.startsWith("/api/social/profile") && method === "GET") return Response.json(makeMe());
+        if (url.startsWith("/api/social/profile") && method === "PUT") {
+          onSavedSpy();
+          return lateSave;
+        }
+        if (url.startsWith("/api/social/profile") && method === "DELETE") {
+          return Response.json({
+            ok: true,
+            socialOptedIn: false,
+            consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          });
+        }
+        if (url.startsWith("/api/social/feed")) return Response.json({ items: [SAMPLE_POST], nextCursor: null });
+        if (url.startsWith("/api/social/circles")) return Response.json({ circles: CIRCLES });
+        if (url.includes("/interact")) {
+          return Response.json(
+            { error: "social_opt_in_required", message: "Opted out in another tab." },
+            { status: 403 },
+          );
+        }
+        return Response.json({ ok: true });
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(onSavedSpy).toHaveBeenCalledTimes(1));
+
+    // Another tab leaves -> interaction receives 403 revocation, clearing community content
+    fireEvent.click(screen.getByRole("button", { name: /^Like/i }));
+    await waitFor(() => expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull());
+
+    // Now the stale save resolves -> MUST be ignored by session epoch
+    resolveLateSave(Response.json(makeMe()));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+  });
+
+  it("JF-013w-ui: a membership reply that started before Leave does not bring the member view back", async () => {
+    let resolveLateGet!: (res: Response) => void;
+    const lateGet = new Promise<Response>((r) => { resolveLateGet = r; });
+    let gets = 0;
+    const base = mockFetchRoutes({});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/api/social/profile") && (init?.method ?? "GET").toUpperCase() === "GET") {
+          gets += 1;
+          return gets === 1 ? Response.json(makeMe()) : lateGet;
+        }
+        return base(input, init);
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    await screen.findByText(SAMPLE_POST.caption);
+    // The account finishes its start-up, which reads the membership a second time.
+    act(() => { markAccountReady(accountHandle()); });
+    await waitFor(() => expect(gets).toBe(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave now" }));
+    await screen.findByRole("heading", { name: "Join JADOS Community" });
+
+    await act(async () => {
+      resolveLateGet(Response.json(makeMe()));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+    expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+  });
+
+  it("JF-013x-ui: a join still lands when an older membership reply arrives while it saves", async () => {
+    const outside = { adultVerified: false, hasProfile: false, socialOptedIn: false, profile: null };
+    let joined = false;
+    let gets = 0;
+    let resolveJoin!: () => void;
+    const joinGate = new Promise<void>((r) => { resolveJoin = r; });
+    const base = mockFetchRoutes({
+      profileGet: () => { gets += 1; return Response.json(joined ? makeMe() : makeMe(outside)); },
+    });
+    const putSpy = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/api/social/profile") && (init?.method ?? "GET").toUpperCase() === "PUT") {
+          putSpy();
+          await joinGate;
+          return Response.json(makeMe());
+        }
+        return base(input, init);
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    fireEvent.change(await screen.findByLabelText("Date of birth (18+ check)"), { target: { value: "1991-04-12" } });
+    fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "return_chef" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Return Chef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      markAccountReady(accountHandle());
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(gets).toBe(2);
+    joined = true;
+    await act(async () => { resolveJoin(); });
+    await screen.findByText(SAMPLE_POST.caption);
+  });
+
+  it("JF-013o-ui: Join form omits blank city and does not send empty bio on return", async () => {
+    const putBodies: Array<Record<string, unknown>> = [];
+    mockFetchRoutes({
+      profileGet: () =>
+        Response.json(makeMe({ adultVerified: false, hasProfile: false, socialOptedIn: false, profile: null })),
+      profilePut: (body) => {
+        putBodies.push(body);
+        return Response.json(makeMe());
+      },
+    });
+
+    render(<CommunityWorkspace />);
+    const dob = await screen.findByLabelText("Date of birth (18+ check)");
+    fireEvent.change(dob, { target: { value: "1991-04-12" } });
+    fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "return_chef" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Return Chef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
+
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    expect(Object.prototype.hasOwnProperty.call(putBodies[0], "city")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(putBodies[0], "bio")).toBe(false);
+  });
+
+  it("JF-013d-ui: failed Load more (503) preserves nextCursor and Try again retries the next page", async () => {
+    const requestedUrls: string[] = [];
+    let page2Calls = 0;
+    mockFetchRoutes({
+      feedGet: (url) => {
+        requestedUrls.push(url);
+        if (url.includes("cursor=page-2-tok")) {
+          page2Calls += 1;
+          if (page2Calls === 1) {
+            return Response.json(
+              { error: "social_unavailable", message: "Could not verify community visibility." },
+              { status: 503 },
+            );
+          }
+          return Response.json({ items: [SALTY_POST], nextCursor: null });
+        }
+        return Response.json({ items: [SAMPLE_POST], nextCursor: "page-2-tok" });
+      },
+    });
+
+    render(<CommunityWorkspace />);
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not verify community visibility.");
+    expect(screen.getByText(SAMPLE_POST.caption)).toBeTruthy();
+
+    // Clicking Try again on the error notice must retry WITH the preserved cursor (not reload page 1)
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(SALTY_POST.caption);
+    expect(screen.getByText(SAMPLE_POST.caption)).toBeTruthy();
+    expect(requestedUrls.filter((u) => u.includes("cursor=page-2-tok"))).toHaveLength(2);
   });
 });

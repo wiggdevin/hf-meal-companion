@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { localDateOf } from "@/lib/health/daily";
 import {
-  MAX_HISTORY, trainingOpSchema, trainingSessionSchema,
+  MAX_HISTORY, trainingOpSchema, trainingSessionSchema, trainingStartSchema,
   type TrainingOp, type TrainingSession,
 } from "@/lib/training/schema";
 import {
@@ -58,7 +58,6 @@ describe("start, pause, resume, finish, discard", () => {
       op({ type: "set_add", setId, exercise: "Squat" }, at(7)),
       op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 5 }, restSeconds: 90 }, at(8)),
       op({ type: "rest_clear" }, at(9)), op({ type: "details", baseRev: 1, patch: { rpe: 7 } }, at(9)),
-      op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-1" }, at(9)),
       op({ type: "set_remove", setId, baseRev: 2 }, at(9)), op({ type: "finish" }, at(10))];
     const done = applyOps(begin(), ops, at(10));
     expect(done).toMatchObject({ applied: ops.length, rejection: null });
@@ -92,9 +91,16 @@ describe("start, pause, resume, finish, discard", () => {
   });
 
   it("a second finish is harmless, unless it says something different", () => {
-    const done = run(begin(), op({ type: "finish", details: { rpe: 7 } }, at(30)));
+    const done = run(begin(), op({ type: "finish", baseRev: 1, details: { rpe: 7 } }, at(30)));
     expect(run(done, op({ type: "finish" }, at(40))).endedAt).toBe(at(30).toISOString());
-    expect(code(done, op({ type: "finish", details: { rpe: 9 } }, at(40)))).toBe("already_finished");
+    expect(code(done, op({ type: "finish", baseRev: 2, details: { rpe: 9 } }, at(40)))).toBe("already_finished");
+  });
+
+  it("a second finish whose details agree is refused too: the change queued after it names another revision", () => {
+    const phone = op({ type: "finish", baseRev: 1, details: { title: "Legs", rpe: 9 } }, at(30));
+    const done = run(begin(), phone);
+    expect(code(done, op({ type: "finish", baseRev: 1, details: { title: "Legs" } }, at(31)))).toBe("already_finished");
+    expect(run(done, phone, at(40))).toBe(done);
   });
 
   it("a session with no active time, or longer than a day, is refused instead of given a made-up length", () => {
@@ -105,11 +111,41 @@ describe("start, pause, resume, finish, discard", () => {
     expect(run(forgotten, op({ type: "finish" }, at(45)), at(3 * 1440)).endedAt).toBe(at(45).toISOString());
   });
 
+  const full = () => ({ ...begin(), history: Array.from({ length: MAX_HISTORY }, () => (
+    { op: op({ type: "rest_clear" }, at(1)), receivedAt: at(1).toISOString(), before: null })) });
+
   it("a full session can still be finished", () => {
-    const s = { ...begin(), history: Array.from({ length: MAX_HISTORY }, () => (
-      { op: op({ type: "rest_clear" }, at(1)), receivedAt: at(1).toISOString(), before: null })) };
-    expect(code(s, op({ type: "pause" }, at(2)))).toBe("session_full");
-    expect(code(s, op({ type: "finish" }, at(2)))).toBeNull();
+    expect(code(full(), op({ type: "pause" }, at(2)))).toBe("session_full");
+    expect(code(full(), op({ type: "finish" }, at(2)))).toBeNull();
+  });
+
+  it.each(["finish", "discard"] as const)("a full session takes one %s; another one is refused, its retry is not", (type) => {
+    const last = op({ type }, at(2));
+    const ended = run(full(), last);
+    expect(ended.history).toHaveLength(MAX_HISTORY + 1);
+    expect(code(ended, op({ type }, at(3)))).toBe("session_full");
+    expect(run(ended, last, at(3))).toBe(ended);
+  });
+
+  it("details given with a finish from an older copy are left out and reported; the session still ends", () => {
+    const saved = run(begin(), op({ type: "details", baseRev: 1, patch: { rpe: 9 } }, at(50)));
+    const late = op({ type: "finish", baseRev: 1, details: { rpe: 7, title: "Legs" } }, at(49));
+    const done = run(saved, late, at(55));
+    expect(done).toMatchObject({ status: "finished", endedAt: at(49).toISOString(), details: { rpe: 9, title: null } });
+    expect(done.history.at(-1)).toMatchObject({ op: { opId: late.opId }, refused: "stale", before: null });
+    expect(trainingSessionSchema.parse(done)).toEqual(done);
+    // What the same device queued after that finish was made on the refused values.
+    expect(code(done, op({ type: "details", baseRev: 2, patch: { rpe: 6 } }, at(52)), at(55))).toBe("stale");
+  });
+
+  it("details given with a finish are taken from a current copy, and from an older one that agrees", () => {
+    const saved = run(begin(), op({ type: "details", baseRev: 1, patch: { rpe: 9 } }, at(20)));
+    for (const [baseRev, rpe] of [[2, 7], [1, 9]]) {
+      const done = run(saved, op({ type: "finish", baseRev, details: { rpe } }, at(30)));
+      expect([done.status, done.details.rpe, done.history.at(-1)!.refused]).toEqual(["finished", rpe, undefined]);
+    }
+    expect(trainingOpSchema.safeParse({ opId: randomUUID(), at: at(30).toISOString(), type: "finish",
+      details: { rpe: 7 } }).success).toBe(false);
   });
 });
 
@@ -139,15 +175,19 @@ describe("sets", () => {
     expect(code(begin(), add({ load: 40 }))).toBe("invalid");
     expect(code(begin(), add({ load: -10, unit: "kg" }))).toBe("invalid");
     expect(code(begin("run"), add({}))).toBe("invalid");
-    expect(code(begin(), op({ type: "finish", details: { distanceM: 5000 } }, at(30)))).toBe("invalid");
+    expect(code(begin(), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(30)))).toBe("invalid");
   });
 
-  it("two devices on one set: the older copy is stale; two taps on the same set are one completion", () => {
+  it("two devices on one set: the older copy is stale, also a completion that agrees with the first", () => {
     const phone = op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 8 } }, at(3));
     const s = run(planned(), phone);
     expect(code(s, op({ type: "set_update", setId, baseRev: 1, patch: { reps: 6 } }, at(3)))).toBe("stale");
-    expect(code(s, op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 6 } }, at(3)))).toBe("stale");
-    expect(run(s, op({ type: "set_complete", setId, baseRev: 1 }, at(4))).sets).toEqual(s.sets);
+    for (const actual of [{ reps: 6 }, { reps: 8 }, undefined]) {
+      expect(code(s, op({ type: "set_complete", setId, baseRev: 1, actual }, at(3)))).toBe("stale");
+    }
+    expect(run(s, phone, at(4))).toBe(s);
+    // The same copy tapped twice is one completion.
+    expect(run(s, op({ type: "set_complete", setId, baseRev: 2 }, at(4))).sets).toEqual(s.sets);
   });
 
   it("set numbers survive a removal and count per exercise and side", () => {
@@ -206,9 +246,30 @@ describe("corrections and history", () => {
   });
 });
 
+describe("what can be stored", () => {
+  const started = (startedAt: string) => trainingStartSchema.safeParse({ id: randomUUID(), kind: "lift", origin: "web",
+    tz: ZONE, startedAt }).success;
+  it.each(["0000-01-01T00:00:00Z", "0000-12-31T23:59:59.999Z", "0001-01-01T00:00:00+01:00", "9999-12-31T23:30:00-01:00"])(
+    "refuses %s: Postgres or a four-digit year cannot hold it in UTC", (time) => { expect(started(time)).toBe(false); });
+  it.each(["0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"])("takes %s", (time) => { expect(started(time)).toBe(true); });
+
+  it.each([["a NUL", "Leg\0s"], ["half of a surrogate pair", "Leg\ud83d"]])("refuses %s in every text", (_name, bad) => {
+    const base = { opId: randomUUID(), at: at(1).toISOString() };
+    const bodies = [{ type: "details", baseRev: 1, patch: { title: bad } }, { type: "details", baseRev: 1, patch: { notes: bad } },
+      { type: "set_add", setId: randomUUID(), exercise: bad }, { type: "pause", device: bad },
+      { type: "set_add", setId: randomUUID(), exercise: "Row", fields: { group: bad } }];
+    expect(bodies.map((b) => trainingOpSchema.safeParse({ ...base, ...b }).success)).toEqual(bodies.map(() => false));
+    expect(trainingOpSchema.safeParse({ ...base, type: "details", baseRev: 1, patch: { title: "Legs 🏋️" } }).success).toBe(true);
+  });
+
+  it("refuses a stored time zone that does not exist", () => {
+    expect(trainingSessionSchema.safeParse({ ...begin(), tz: "Mars/Olympus" }).success).toBe(false);
+  });
+});
+
 describe("the workout a finished session lands", () => {
   it("a run keeps its distance, and everything the person did not say stays null", () => {
-    const s = run(begin("run"), op({ type: "finish", details: { distanceM: 5000 } }, at(28)));
+    const s = run(begin("run"), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(28)));
     expect(landedWorkout(s)).toEqual({ modality: "endurance", title: null, start_time: at(0).toISOString(),
       end_time: at(28).toISOString(), tz: ZONE, active_kcal: null, distance_m: 5000, rpe: null, notes: null });
     expect(landedWorkout(run(begin("run"), op({ type: "finish" }, at(28)))).distance_m).toBeNull();
