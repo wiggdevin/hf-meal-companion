@@ -20,10 +20,10 @@ import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction }
   from "@/lib/coach/apply-profile";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
-import { applyAddToShoppingList, undoAddToShoppingList } from "@/lib/coach/apply-shopping";
 import { applySetShoppingFocus, undoSetShoppingFocus } from "@/lib/coach/apply-shopping-focus";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { accountHandle, assertCurrent } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
 
@@ -31,6 +31,16 @@ type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
 
 const foodList = { apply: applyFoodListMark, undo: undoFoodListMark };
 const slotItem = { apply: applySlot, undo: undoSlot };
+
+/** A list add always needs the network, so its module stays out of the home page's first load. It
+ *  runs for the account at the tap: one that took over while the module loaded gets nothing. */
+async function shopping<T>(run: (m: typeof import("@/lib/coach/apply-shopping")) => Promise<T>): Promise<T> {
+  const account = accountHandle();
+  const loaded = await import("@/lib/coach/apply-shopping").catch(() => null);
+  assertCurrent(account);
+  if (!loaded) throw new Error("Shopping did not load. Connect and try again.");
+  return run(loaded);
+}
 
 /** Each apply receives `(action, ctx)`; the ones that need no context ignore the second argument. */
 const BINDINGS: Bindings = {
@@ -52,7 +62,10 @@ const BINDINGS: Bindings = {
   set_targets: { apply: applySetTargets, undo: (token) => undoSettingsAction(token) },
   add_to_eats: foodList,
   remove_from_eats: foodList,
-  add_to_shopping_list: { apply: applyAddToShoppingList, undo: undoAddToShoppingList },
+  add_to_shopping_list: {
+    apply: (action, ctx) => shopping((m) => m.applyAddToShoppingList(action, ctx)),
+    undo: (token) => shopping((m) => m.undoAddToShoppingList(token)),
+  },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
   set_shopping_focus: { apply: applySetShoppingFocus, undo: undoSetShoppingFocus },
