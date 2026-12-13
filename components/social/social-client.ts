@@ -113,6 +113,12 @@ export type SaveSocialProfileInput = {
   consents?: Partial<Record<FlexMetric, boolean>>;
 };
 
+export type LeaveSocialResponse = {
+  ok: boolean;
+  socialOptedIn: boolean;
+  consents: Record<FlexMetric, boolean>;
+};
+
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 
 export type SocialFeedParams = {
@@ -253,6 +259,17 @@ export async function saveSocialProfile(input: SaveSocialProfileInput): Promise<
     { budget: "prefs" },
   );
   return parseSocialResponse<SocialMeResponse>(h, res);
+}
+
+export async function leaveSocialCommunity(): Promise<LeaveSocialResponse> {
+  const h = accountHandle();
+  const res = await accountFetch(
+    h,
+    "/api/social/profile",
+    { method: "DELETE" },
+    { budget: "prefs" },
+  );
+  return parseSocialResponse<LeaveSocialResponse>(h, res);
 }
 
 export async function getPublicProfile(

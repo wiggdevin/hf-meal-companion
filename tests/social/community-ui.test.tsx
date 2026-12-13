@@ -182,6 +182,7 @@ const SAVEABLE_RECIPE_POST: SocialPostView = {
 function mockFetchRoutes(handlers: {
   profileGet?: () => Response;
   profilePut?: (body: Record<string, unknown>) => Response;
+  profileDelete?: () => Response;
   feedGet?: (url: string) => Response;
   postsPost?: (body: Record<string, unknown>) => Response;
   uploadUrlPost?: (body: Record<string, unknown>) => Response;
@@ -202,6 +203,15 @@ function mockFetchRoutes(handlers: {
     }
     if (url.startsWith("/api/social/profile") && method === "PUT") {
       return handlers.profilePut ? handlers.profilePut(body) : Response.json(makeMe());
+    }
+    if (url.startsWith("/api/social/profile") && method === "DELETE") {
+      return handlers.profileDelete
+        ? handlers.profileDelete()
+        : Response.json({
+            ok: true,
+            socialOptedIn: false,
+            consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          });
     }
     if (url.startsWith("/api/social/feed") && method === "GET") {
       return handlers.feedGet
@@ -786,5 +796,116 @@ describe("accountFetch compliance & navigation", () => {
     await persistTribeBestEffort("salty");
     expect(putBodies).toEqual([expect.objectContaining({ tribe: "salty" })]);
     expect(readStashedTribePreference()).toBeNull();
+  });
+});
+
+describe("JF-013: Leave the community UI", () => {
+  it("JF-013j: ProfilePanel shows a quiet confirm step before DELETE and supports cancel", async () => {
+    const onLeft = vi.fn();
+    const fetchSpy = mockFetchRoutes({});
+    render(
+      <ProfilePanel
+        me={makeMe()}
+        circles={CIRCLES}
+        onSaved={vi.fn()}
+        onCircleToggled={vi.fn()}
+        onLeft={onLeft}
+      />,
+    );
+
+    const leaveTrigger = screen.getByRole("button", { name: "Leave the community" });
+    expect(leaveTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Other members stop seeing your profile and posts now/i)).toBeNull();
+
+    // Open confirm step
+    fireEvent.click(leaveTrigger);
+    expect(leaveTrigger.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen.getByText(
+        "Other members stop seeing your profile and posts now. Nothing is deleted, and you can come back any time.",
+      ),
+    ).toBeTruthy();
+
+    // Cancel closes confirm without calling DELETE
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onLeft).not.toHaveBeenCalled();
+
+    // Reopen and confirm
+    fireEvent.click(leaveTrigger);
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+    await waitFor(() => expect(onLeft).toHaveBeenCalledTimes(1));
+
+    const delCall = fetchSpy.mock.calls.find(
+      ([u, init]) => String(u) === "/api/social/profile" && init?.method === "DELETE",
+    );
+    expect(delCall).toBeTruthy();
+    expect(new Headers(delCall?.[1]?.headers).get(ACCOUNT_HEADER)).toBe(USER_ID);
+  });
+
+  it("JF-013k: leaving via CommunityWorkspace clears community posts on screen on DELETE success", async () => {
+    mockFetchRoutes({});
+    render(<CommunityWorkspace />);
+
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+      expect(screen.queryByText(SALTY_POST.caption)).toBeNull();
+    });
+    expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+    expect(screen.getByText(/You left the community/i)).toBeTruthy();
+  });
+
+  it("JF-013l: failed DELETE shows an error notice and leaves the member in with posts still visible", async () => {
+    mockFetchRoutes({
+      profileDelete: () =>
+        Response.json(
+          { error: "social_unavailable", message: "Could not leave the community." },
+          { status: 503 },
+        ),
+    });
+    render(<CommunityWorkspace />);
+
+    await screen.findByText(SAMPLE_POST.caption);
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("That did not work. You are still in the community.");
+    expect(screen.getByText(SAMPLE_POST.caption)).toBeTruthy();
+  });
+
+  it("JF-013m: exit control is reachable when GET returns no profile with socialOptedIn: true (suspended or ineligible)", async () => {
+    for (const adultVerified of [true, false]) {
+      cleanup();
+      mockFetchRoutes({
+        profileGet: () =>
+          Response.json(
+            makeMe({
+              adultVerified,
+              hasProfile: false,
+              socialOptedIn: true,
+              profile: null,
+              avatarUrl: null,
+              badges: [],
+            }),
+          ),
+      });
+
+      render(<CommunityWorkspace />);
+      const leaveTrigger = await screen.findByRole("button", { name: "Leave the community" });
+      fireEvent.click(leaveTrigger);
+      fireEvent.click(screen.getByRole("button", { name: "Leave now" }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Leave the community" })).toBeNull();
+      });
+      expect(screen.getByText(/You left the community/i)).toBeTruthy();
+    }
   });
 });

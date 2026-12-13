@@ -160,11 +160,9 @@ export async function GET(req: Request): Promise<Response> {
       });
     }
 
-    const [profilesMap, avatarUrl] = await Promise.all([
-      hydrateProfiles(admin, [row.public_profile_id], row.public_profile_id),
-      signSocialMediaUrl(admin, row.avatar_path, true),
-    ]);
+    const profilesMap = await hydrateProfiles(admin, [row.public_profile_id], row.public_profile_id);
     let profile = profilesMap.get(row.public_profile_id) ?? null;
+    const avatarUrl = profile ? await signSocialMediaUrl(admin, row.avatar_path, true) : null;
 
     if (profile) {
       const badgeByMetric = new Map(profile.badges.map((b) => [b.metric, b]));
@@ -406,21 +404,72 @@ export async function PUT(req: Request): Promise<Response> {
     }
 
     const badges = await recomputeFlexChips(admin, userId, publicProfileId, day.date);
-    const [profilesMap, updatedConsents, avatarUrl] = await Promise.all([
+    const [profilesMap, updatedConsents] = await Promise.all([
       hydrateProfiles(admin, [publicProfileId], publicProfileId),
       readConsentMap(client, userId),
-      signSocialMediaUrl(admin, existingProfile?.avatar_path, true),
     ]);
+    const hydratedProfile = profilesMap.get(publicProfileId) ?? null;
+    const avatarUrl = hydratedProfile
+      ? await signSocialMediaUrl(admin, existingProfile?.avatar_path, true)
+      : null;
 
     return socialJson({
       adultVerified: true,
-      hasProfile: true,
+      hasProfile: hydratedProfile !== null,
       tribe: input.tribe,
       socialOptedIn: true,
-      profile: profilesMap.get(publicProfileId) ?? null,
+      profile: hydratedProfile,
       avatarUrl,
       consents: updatedConsents.flags,
       badges,
+    });
+  } catch (err) {
+    return socialError(err);
+  }
+}
+
+export async function DELETE(req: Request): Promise<Response> {
+  try {
+    const { userId, client } = await requireUser(req);
+    await enforceRateLimit(`social:profile:write:${userId}`, 20, 60);
+
+    const nowIso = new Date().toISOString();
+
+    // End community access first so a subsequent consent-revocation failure leaves the member out
+    // and retrying DELETE finishes turning off consents idempotently.
+    const { error: accountErr } = await client
+      .from("social_accounts")
+      .update({
+        social_opted_in: false,
+        updated_at: nowIso,
+      })
+      .eq("user_id", userId);
+    if (accountErr) {
+      throw new HttpError(503, "social_unavailable", "Could not leave the community.");
+    }
+
+    const { error: consentErr } = await client
+      .from("social_metric_consents")
+      .update({
+        enabled: false,
+        enabled_at: null,
+        revoked_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("user_id", userId)
+      .eq("enabled", true);
+    if (consentErr) {
+      throw new HttpError(503, "social_unavailable", "Could not turn off community metric consents.");
+    }
+
+    return socialJson({
+      ok: true,
+      socialOptedIn: false,
+      consents: {
+        weight_milestone: false,
+        avg_meal_cost: false,
+        active_streak: false,
+      },
     });
   } catch (err) {
     return socialError(err);

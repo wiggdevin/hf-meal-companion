@@ -502,6 +502,10 @@ describe("Care accolades, private media isolation, and background lifecycle boun
       tribe: "sweet", city: null, is_adult: true, is_active: true,
     });
     const THIRD_USER = "30000000-0000-4000-8000-000000000203";
+    state.db!.tables["public.social_accounts"].push(
+      { user_id: OTHER_USER, public_profile_id: MINOR_PROF, adult_verified: true, social_opted_in: true },
+      { user_id: THIRD_USER, public_profile_id: other, adult_verified: true, social_opted_in: true },
+    );
     state.db!.tables["social.profiles"].push(profile(MINOR_PROF, OTHER_USER), profile(other, THIRD_USER));
     state.db!.tables["social.profile_badges"].push(
       badge(MINOR_PROF, "weight_milestone"), badge(MINOR_PROF, "active_streak"), badge(other, "weight_milestone"));

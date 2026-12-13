@@ -14,7 +14,7 @@ import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
 import CommunityFeed from "@/components/social/CommunityFeed";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
-import ProfilePanel from "@/components/social/ProfilePanel";
+import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
 import CommentsSheet from "@/components/social/CommentsSheet";
 import MessagesSheet from "@/components/social/MessagesSheet";
 import {
@@ -82,6 +82,7 @@ export default function CommunityWorkspace() {
   const [meLoading, setMeLoading] = useState(true);
   const [meError, setMeError] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [leftNotice, setLeftNotice] = useState<string | null>(null);
 
   const [posts, setPosts] = useState<SocialPostView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -162,12 +163,39 @@ export default function CommunityWorkspace() {
     setMeLoading(false);
   }, [clearSocialState]);
 
+  const handleCommunityLeft = useCallback(() => {
+    clearSocialState();
+    setMe((prev) =>
+      prev
+        ? {
+            ...prev,
+            socialOptedIn: false,
+            hasProfile: false,
+            profile: null,
+            avatarUrl: null,
+            consents: {
+              weight_milestone: false,
+              avg_meal_cost: false,
+              active_streak: false,
+            },
+            badges: [],
+          }
+        : null,
+    );
+    setMeError(null);
+    setAccessError(null);
+    setOptInError(null);
+    setLeftNotice("You left the community. Nothing was deleted — you can come back any time.");
+    setMeLoading(false);
+  }, [clearSocialState]);
+
   const applySocialMe = useCallback((data: SocialMeResponse) => {
     const active = Boolean(data.adultVerified && data.socialOptedIn && data.hasProfile && data.profile);
     if (!active) {
       clearSocialState();
     } else {
       setMinorLocked(false);
+      setLeftNotice(null);
     }
     setAccessError(null);
     setMe(data);
@@ -237,6 +265,7 @@ export default function CommunityWorkspace() {
       setMe(null);
       setMinorLocked(false);
       setAccessError(null);
+      setLeftNotice(null);
       setMeError(null);
       setOptInError(null);
     });
@@ -517,6 +546,10 @@ export default function CommunityWorkspace() {
           <Notice tone="error" title={accessError} />
         )}
 
+        {leftNotice && (
+          <Notice tone="info" title={leftNotice} onDismiss={() => setLeftNotice(null)} />
+        )}
+
         {meLoading && !me && (
           <div className="shell" role="status" aria-label="Loading JADOS Community">
             <div className="surface h-48 rounded-[24px] bg-fog" />
@@ -608,6 +641,19 @@ export default function CommunityWorkspace() {
           </CardFrame>
         )}
 
+        {!meLoading && !isMember && me?.socialOptedIn && (
+          <CardFrame
+            as="section"
+            size="md"
+            title="Community membership"
+            meta="Your account is still opted in"
+          >
+            <div className="mt-3">
+              <LeaveCommunityControl onLeft={handleCommunityLeft} />
+            </div>
+          </CardFrame>
+        )}
+
         {isMember && me && (
           <>
             <CommunityTop
@@ -630,6 +676,7 @@ export default function CommunityWorkspace() {
                     prev.map((c) => (c.id === circleId ? { ...c, joined } : c)),
                   );
                 }}
+                onLeft={handleCommunityLeft}
                 onClose={() => setShowProfile(false)}
               />
             )}
