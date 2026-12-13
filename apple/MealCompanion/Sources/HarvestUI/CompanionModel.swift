@@ -85,7 +85,7 @@ public final class CompanionModel {
         self.secrets = secrets
         self.health = health
         self.transport = transport
-        self.settings = SettingsFile.load(root: root)
+        self.settings = RetiredServerMove.run(SettingsFile.load(root: root), secrets: secrets, root: root)
         self.selectedDay = CalendarDay(Date(), in: timeZone)
     }
 

@@ -36,7 +36,7 @@ struct AuthSignInTests {
 
     @Test("Default server URL is exported while AppSettings.serverURL remains optional")
     func defaultServerURL() {
-        #expect(MealServerDefaults.defaultServerURL == "https://hf-meal-companion-git-feat-meal-c-fe39c1-devin-wiggins-projects.vercel.app")
+        #expect(MealServerDefaults.defaultServerURL == "https://hf-mc-3320b3f7.vercel.app")
         let empty = AppSettings()
         #expect(empty.serverURL == nil)
         #expect(empty.validatedServerURL == nil)

@@ -12,7 +12,13 @@ import CryptoKit
 
 /// Default deployment URL pre-filled in Sign-In and Settings so new devices connect without typing.
 public enum MealServerDefaults {
-    public static let defaultServerURL = "https://hf-meal-companion-git-feat-meal-c-fe39c1-devin-wiggins-projects.vercel.app"
+    public static let defaultServerURL = "https://hf-mc-3320b3f7.vercel.app"
+
+    /// Addresses earlier builds saved on the phone that now have to open the default server. Each one
+    /// used the same database, so its sign-in and tokens stay valid there (`RetiredServerMove`).
+    public static let retiredServerURLs: Set<String> = [
+        "https://hf-meal-companion-git-feat-meal-c-fe39c1-devin-wiggins-projects.vercel.app",
+    ]
 }
 
 /// Normalizes a server base URL to its origin (`scheme://host[:port]`, lowercased, no trailing

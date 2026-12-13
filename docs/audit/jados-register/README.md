@@ -72,7 +72,7 @@ Combined check at `af0e1f8` (2026-12-13, Node 22, no database): `pnpm test` 19,1
 
 Combined check at `c0e37ae` (2026-12-13, Node 22, no database): `pnpm test` 19,179 passed, 25 expected failures, 1,839 skipped, and 2 failed: `ScheduleSection.tsx` was 444 lines, over the 400-line rule. Fixed by moving the meal-count card to `components/settings/MealCountCard.tsx`; the settings, card, speed, tenancy and design specs were rerun after the move, the full suite was not (CI runs it). Lint, build and bundle budget clean: `/` 979.2 of 980 KB, all chunks 1,442.8 of 1,515 KB.
 
-Phone builds (owner request, 2026-12-13: put the app on the phone every so often): build 5 from `6b5a532`, signed Release, installed over build 4 on the paired iPhone; 89 Swift tests passed. The app shows this branch's Vercel preview, so a push updates its screens and a reinstall is needed only for native changes. Not opened or exercised on the phone by an agent.
+Phone builds (owner request, 2026-12-13: put the app on the phone every so often): build 5 from `6b5a532`, signed Release, installed over build 4 on the paired iPhone; 89 Swift tests passed. The app shows this branch's Vercel preview, so a push updates its screens and a reinstall is needed only for native changes. Not opened or exercised on the phone by an agent. Build 6 followed, also on the preview. Build 7 opens production instead: it moves a saved preview address, its sign-in, tokens and Apple Health position to the production address (`RetiredServerMove.swift`), so nobody signs in again and no health sample is sent twice.
 
 Journey replay at `e787ebe` (2026-12-13, A1, A2, A6, two runs, local stack): both runs agree, digest `05e7eb0cde3eb2dd`. A2-H1 (meal count) and A2-G1 (agent day read) now pass. Two checks still fail: A1-H6 (setup on Today, JA-006) and A6-H2 (time zone, JA-007), both in W6-N. A2-H5 stays blocked and the agent GAP rows wait on a write scope. CI on `86f579e`: all 10 checks green.
 
@@ -236,12 +236,12 @@ Each case gets a recorded result for every available step, or a named owner and 
 | --- | --- | --- | --- |
 | A1 fresh start, skip permission, switch profile | Lane A, human + agent paths | A | wave 1 |
 | A2 3→5 meals, swap, log, undo | Lane A paths; Lane C admission/pin/swap unit cases | A, C | wave 1 |
-| A3 scale 2→4, pantry, compare, export | Lane D unit cases and 04a–d capability gaps | D | replayed 2026-12-13; store comparison is a gap |
+| A3 scale 2→4, pantry, compare, export | Lane D unit cases and 04a–d capability gaps | D | replayed 2026-12-13 with the store comparison (A3-H5) and the share preview (A3-H6); the human steps pass |
 | A4 nearby lunch, denied location | Lane C menu-claim admission; Lane D capability gaps | C, D | wave 2 |
-| A5 lift/run, lock, interrupt, import | Lane E unit cases and 05a/05b capability doc | E | wave 2 (05a only; 05b needs a device) |
+| A5 lift/run, lock, interrupt, import | Lane E unit cases and 05a/05b capability doc | E | replayed 2026-12-13: 9 of 10 steps pass, 1 gap (an agent has no training-session tools, JG-026). 05b needs a device |
 | A6 setting, reminder, revoke, retry | Lane A paths | A | wave 1 |
-| A7 fatigue/coffee/chart, remove a source | paired replay written 2026-12-13 | Lead | ran once alone, before the JE-019 fix: 6 of 9 steps pass; H2 failed (JE-019, since fixed), H3 needs a model, G3 is a gap (JG-026) |
-| A8 creator adapt, club, block, retract | Lane F boundary matrix; Lane C creator claims; paired replay written 2026-12-13 | F, C, Lead | 7 of 9 steps pass alone; adapt and agent tools are gaps |
+| A7 fatigue/coffee/chart, remove a source | paired replay written 2026-12-13 | Lead | replayed on `1b414b75`: 7 of 9 steps pass; H3 is BLOCKED (it needs a model), G3 is a gap (JG-026) |
+| A8 creator adapt, club, block, retract | Lane F boundary matrix; Lane C creator claims; paired replay written 2026-12-13 | F, C, Lead | replayed on `1b414b75`: 8 of 9 steps pass, adapt included; agent tools are a gap (JG-026) |
 | A9 household, automation, checkout, refund | GAP expected (no household or checkout capability); Lane D records it | D | held until 04c/08 |
 
 ## Avoid by name in recipes (review W14-R1, 2026-12-13)
@@ -279,7 +279,15 @@ Earlier runs, and what they led to:
 | --- | --- |
 | First full run | 17 of 18 passed, but the rules saw page loads only, not the app's own requests. `coach-phone` did not start: every test phone shared one address and hit a request limit. Both fixed in the runner (`f35334f2`) |
 | Second full run | stopped: Today and Shop failed at 1280 px on `503` from "Connect Oura". Local runs have no Oura client id, so the refusal is right. The runner now names that answer (`1b414b75`) |
-| A refused save and a forced 500 | both failed the run, as they must |
+| A forced 500 and a refused save | both stopped the run. The 500 was caught by an exploration rule (`no_request_fails`). The refused save was caught earlier, by the runner's own account setup: a refusal (4xx) during exploration is listed, never failed |
+
+Each rule was also checked with a fault put in on purpose (15 s, Today, phone width):
+
+| Rule | With a fault |
+| --- | --- |
+| `an_avoided_food_is_never_planned`, `the_accounts_are_seeded`, `no_broken_value_is_shown`, `every_control_has_a_name`, `no_other_account_shows`, `no_request_fails` | fails, as it must |
+| `no_sideways_scroll` | **passed** with a 3,000 px element on the page. The rule is not shown able to fail, so its result says nothing. Probably the page cuts content that is too wide instead of scrolling; not diagnosed |
+| `the_session_holds` | not tested: the fault run stopped at sign-in (no sign-in email arrived) |
 
 **No app fault was found by the exploration itself.** What it does not show:
 
@@ -295,11 +303,11 @@ Frozen values do not exist yet. Per the plan, QA and the ranking owner freeze a 
 | Gate | Required cases | State |
 | --- | --- | --- |
 | 01 | Inventory + paired register, every case has a result or a named owner and gate | in progress |
-| 02 | A1 + deep links, A2 logging, A6 settings | baseline recorded; rebuild in progress |
-| 03 | A1, A2, A6 in full, A7 evidence and permissions | in progress |
-| 04a | A3 with price modes, A4 with denied access | A3 replayed, store comparison missing; A4 not started |
-| 05a | A5 lift and manual/import | lift, run and one shared session built and reviewed; explicit import link built and reviewed (migration not applied to production); paired replay of A5 on 2026-12-13: 9 of 10 steps pass, 1 gap (an agent has no training-session tools) |
-| 06 | A7 charts, full-day replay A1–A7 | not started |
+| 02 | A1 + deep links, A2 logging, A6 settings | rebuild merged; A1, A2 and A6 human steps replayed on `1b414b75`, no FAIL |
+| 03 | A1, A2, A6 in full, A7 evidence and permissions | human steps replayed, no FAIL; agent write rows are gaps until a write scope is decided; reminders not tried on a real phone |
+| 04a | A3 with price modes, A4 with denied access | A3 replayed with the store comparison; A4 has no paired replay |
+| 05a | A5 lift and manual/import | lift, run and one shared session built and reviewed; explicit import link built and reviewed (migration `20270118090000`); paired replay of A5 on 2026-12-13: 9 of 10 steps pass, 1 gap (an agent has no training-session tools) |
+| 06 | A7 charts, full-day replay A1–A7 | A7 replayed alone; no full-day replay |
 
 ### Final checks on `1b414b75` (2026-12-13)
 
