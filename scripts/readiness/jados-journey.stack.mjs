@@ -94,6 +94,8 @@ export function snapshot(stack, userId) {
       'eaten', mark->>'eaten_at' is not null) order by local_date, slot_id), '[]') from recipe_consumed_slot_state where user_id = ${u}),
     'consumed_requests', (select count(*) from recipe_consumed_requests where user_id = ${u}),
     'undo_requests', (select count(*) from recipe_consumed_undo_requests where user_id = ${u}),
+    'food_marks', (select count(*) from user_food_prefs where user_id = ${u}),
+    'saved_meals', (select count(*) from favorites_meals where user_id = ${u} and deleted_at is null),
     'log_entries', (select count(*) from log_entries where user_id = ${u}),
     'water', (select coalesce(json_agg(json_build_object('local_date', local_date, 'cups', cups) order by local_date), '[]')
       from water_log where user_id = ${u}),

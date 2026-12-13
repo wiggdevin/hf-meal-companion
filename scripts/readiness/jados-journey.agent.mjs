@@ -7,7 +7,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createHash } from "node:crypto";
 
-/** The intents A1, A2 and A6 need, and the tool that would carry each one, if any exists. */
+/**
+ * The intents A1, A2 and A6 need, with the tool names each one could ship under. The names are
+ * guesses: none exists today, so a tool that ships under another name must be added here. The full
+ * tools/list answer is in the receipt, so a reader can check a "missing" verdict by eye.
+ * `set_constraints` (food rules: allergies, avoided foods, conditions) is not one of these intents.
+ */
 export const INTENT_TOOLS = {
   "read today": ["get_today"],
   "connect or skip a health permission": ["connect_health", "skip_permission"],

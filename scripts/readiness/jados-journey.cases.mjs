@@ -11,8 +11,10 @@ import { McpClient, missingIntents, mintToken, requestIdFor, revokeToken, todayS
 const RECIPE_A = "Black bean and pepper rice bowls";
 const RECIPE_B = "Banana yogurt overnight oats";
 const RECIPE_C = "Beef and tomato vegetable stew";
-const NL_GAP = "agent NL path blocked: no local model (spend not authorized)";
+/** Two gates: the data-terms flag (lib/ai/attestation.ts) is off here, and the model behind it needs a paid key. */
+const NL_GAP = "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here";
 
+const pick = (row, keys) => Object.fromEntries(keys.map((key) => [key, row[key]]));
 const A = (id, path, title, input, expected) => ({ case: id.slice(0, 2), path, id, title, input, expected });
 
 /** Seeds the agent's account through the same UI a person uses: sign-up, onboarding, skip. */
@@ -138,7 +140,7 @@ export async function agentA1(h) {
     return { actual: `second profile ${JSON.stringify(a)}; first again ${JSON.stringify(b)}`,
       pass: a.status === "needs_profile" && !a.hasTarget && a.meals === 0 && b.status === "ready", persisted: { second: a, first: b } };
   });
-  await h.step(A("A1-G4", "agent", "Natural-language setup through Dash", "(not sent: Dash needs a model)",
+  await h.step(A("A1-G4", "agent", "Natural-language setup through Dash", "(not sent: free text needs a paid model or intent read)",
     "Agent can ask Dash in words"), async () => ({ actual: NL_GAP, gap: true }));
   h.compare("A1", "after A1, human vs agent (token rows left out: only the agent holds one)", h.snap(h.accounts.H.id), h.snap(G.id), ["tokens"]);
 }
@@ -183,7 +185,7 @@ export async function humanA2(h) {
     const after = await h.shot(page, "a2-h2-after");
     await page.getByRole("region", { name: "Swap Meal 3" }).getByRole("button", { name: "Close" }).click({ timeout: 3_000 }).catch(() => {});
     return { actual: `Swap Meal 3 offers ${swap.options.length} option(s); status "${swap.status ?? "—"}"`,
-      pass: swap.options.length > 0, persisted: { selections: h.snap(H.id).selections }, before, after };
+      pass: swap.options.length > 0, persisted: pick(h.snap(H.id), ["selections", "food_marks", "saved_meals"]), before, after };
   });
   await h.step(A("A2-H3", "human", "Replace the dish another way", `Plan → ${RECIPE_C} → Put it in a meal → Meal 3 → Put in Meal 3, today`,
     "The picker says Meal 3 is taken; Meal 3 then shows the new dish; Meal 2 untouched; one selection per slot"), async () => {
@@ -214,6 +216,9 @@ export async function humanA2(h) {
       persisted: { plan_days: snap.plan_days, consumed: snap.consumed, consumed_requests: snap.consumed_requests, undo_requests: snap.undo_requests },
       afterReload: facts, before, after: await h.shot(page, "a2-h4-after") };
   });
+  await h.step(A("A2-H5", "human", "Pinned foods kept", "(not driven: the only pin control is \"Keep this ingredient in my plan\" on a shopping line)",
+    "A pinned food survives the change to five meals and the swap"), async () => ({
+    actual: "not exercised: a pin needs an accepted shopping list, which this replay does not build", blocked: true }));
 }
 
 export async function agentA2(h) {
@@ -245,7 +250,7 @@ export async function agentA2(h) {
     await page.waitForTimeout(12_000);
     const alert = (await page.getByRole("dialog", { name: "Chat with JADOS" }).getByRole("alert").allInnerTexts().catch(() => [])).join(" ").replace(/\s+/g, " ");
     const after = await h.shot(page, "a2-g6-after");
-    if (alert) h.finding(`Dash with no model: "${alert.slice(0, 160)}"`);
+    if (alert) h.finding(`Dash, refused by the data-terms gate: "${alert.slice(0, 160)}"`);
     return { actual: `${NL_GAP}. Dash says: "${alert.slice(0, 200) || "no alert"}"`, gap: true, after,
       persisted: { meals_per_day: h.snap(h.accounts.G.id).settings.meals_per_day } };
   });
