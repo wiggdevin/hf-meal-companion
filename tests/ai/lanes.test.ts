@@ -109,7 +109,7 @@ describe("the lane table (Phase 13 §3)", () => {
     // These are protocol, path, time-zone and MIME strings, not provider/model slugs.
     const nonModels = new Set([
       "America/Denver", "America/Los_Angeles", "America/New_York", "n/a",
-      "docs/evals", "docs/features.md", "supabase/migrations", "tools/call",
+      "docs/evals", "docs/features.md", "supabase/migrations", "tools/call", "tools/list",
       "application/json", "application/pdf", "application/x-ndjson", "application/x-www-form-urlencoded",
       "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav",
       "image/gif", "image/jpeg", "image/png", "image/webp",
