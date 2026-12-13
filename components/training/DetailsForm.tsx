@@ -8,8 +8,8 @@ import { fromMetres, timeInput } from "@/lib/training/figures";
 import type { TrainingSession } from "@/lib/training/schema";
 import { dateInZone, instantAt } from "@/lib/zoned-time";
 import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy } from "./FigureFields";
-import { preferredDistance } from "./LiveRun";
 import type { Refusal, TimedOp, TrainingStore } from "./store";
+import { preferredDistance } from "./units";
 
 type Patch = Extract<TimedOp, { type: "details" }>["patch"];
 const textOf = (n: number | null) => (n === null ? "" : String(n));
@@ -29,7 +29,7 @@ export default function DetailsForm({ store, session, onDone }: {
   store: TrainingStore; session: TrainingSession; onDone: () => void;
 }) {
   const [baseRev] = useState(session.detailsRev);
-  const [openedUnit] = useState<DistanceUnit>(() => preferredDistance(store));
+  const [openedUnit] = useState<DistanceUnit>(() => preferredDistance(store.h));
   const [unit, setUnit] = useState(openedUnit);
   const [first] = useState(() => fieldsOf(session, openedUnit));
   const [now, setNow] = useState(first);

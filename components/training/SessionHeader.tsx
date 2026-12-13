@@ -6,15 +6,14 @@ import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Field from "@/components/ui/Field";
-import { MAX_WORKOUT_MINUTES } from "@/lib/health/workouts";
 import { clockText, dayText, kindText, timeInput, timeText, titleText } from "@/lib/training/figures";
 import type { SessionDetails, TrainingSession } from "@/lib/training/schema";
-import { activeMs, liveSets } from "@/lib/training/session";
+import { activeMs, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
 import { dateInZone, instantAt } from "@/lib/zoned-time";
 import type { Refusal, TrainingStore } from "./store";
-import { useClock } from "./useClock";
+import { useElapsed } from "./useClock";
 
-const DAY_SECONDS = MAX_WORKOUT_MINUTES * 60;
+const DAY_SECONDS = MAX_SESSION_MINUTES * 60;
 
 function finishText(session: TrainingSession): string {
   if (session.kind === "run") return "You can correct the run afterwards, but not continue it.";
@@ -26,10 +25,10 @@ function finishText(session: TrainingSession): string {
 }
 
 /** The live session: what it is, how long it has run, and pause, finish and discard. */
-export default function SessionHeader({ store, session, details, finishDisabled = false, onSaid, onFinished, onDiscarded, children }: {
+export default function SessionHeader({ store, session, given, finishDisabled = false, onSaid, onFinished, onDiscarded, children }: {
   store: TrainingStore; session: TrainingSession;
-  /** What the person entered for the session itself; it goes with the finish. */
-  details?: Partial<SessionDetails>;
+  /** What the person entered for the session itself, and the copy of it they saw. It goes with the finish. */
+  given?: { details: Partial<SessionDetails>; baseRev: number };
   finishDisabled?: boolean;
   /** One sentence for a screen reader after a change. */
   onSaid: (text: string) => void;
@@ -37,17 +36,17 @@ export default function SessionHeader({ store, session, details, finishDisabled 
 }) {
   const [asking, setAsking] = useState<"finish" | "discard" | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(null);
-  const seconds = useClock((now) => Math.floor(activeMs(session, now) / 1000));
+  const seconds = useElapsed((now) => Math.floor(activeMs(session, now) / 1000));
   const paused = session.status === "paused";
   const noun = kindText(session.kind).toLowerCase();
 
   async function pause() {
-    setRefusal(await store.change(session.id, (s) => [{ type: s.status === "paused" ? "resume" : "pause" }]));
-    onSaid(paused ? "Resumed." : "Paused.");
+    const failed = await store.change(session.id, () => [{ type: paused ? "resume" : "pause" }]);
+    setRefusal(failed);
+    if (failed === null) onSaid(paused ? "Resumed." : "Paused.");
   }
   async function finish(at?: string) {
     setAsking(null);
-    const given = details && Object.keys(details).length > 0 ? { details, baseRev: session.detailsRev } : {};
     const failed = await store.end(session.id, { type: "finish", ...(at ? { at } : {}), ...given });
     setRefusal(failed);
     if (failed === null) onFinished();

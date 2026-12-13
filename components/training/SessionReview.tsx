@@ -6,12 +6,12 @@ import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import { dayText, distanceText, kindText, lengthText, timeText, titleText, UNKNOWN } from "@/lib/training/figures";
 import type { TrainingSession } from "@/lib/training/schema";
-import { activeMs, exerciseKey, liveSets } from "@/lib/training/session";
+import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
 import DetailsForm from "./DetailsForm";
-import { preferredDistance } from "./LiveRun";
 import { setsByExercise } from "./set-draft";
 import SetRow from "./SetRow";
 import type { TrainingStore } from "./store";
+import { preferredDistance } from "./units";
 
 function Figure({ label, value }: { label: string; value: string }) {
   return <div className="flex min-w-0 items-baseline justify-between gap-3 py-2">
@@ -44,7 +44,7 @@ export default function SessionReview({ store, session, readOnly, onClose }: {
         <Figure label="Time" value={end === null ? `${timeText(session.startedAt, tz)} to unknown` : `${timeText(session.startedAt, tz)} to ${ends}`} />
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
-        {session.kind === "run" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store))} />
+        {session.kind === "run" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store.h))} />
           : <Figure label="Sets done" value={String(sets.filter((s) => s.done).length)} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />

@@ -2,7 +2,8 @@
  * The figures of a training session as words, and typed text as figures. Pure. A figure nobody gave
  * reads "unknown": never 0, and never an estimate.
  */
-import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import type { SessionDetails, TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { liveSets, setNumber } from "@/lib/training/shared";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 
 export const UNKNOWN = "Unknown";
@@ -78,3 +79,31 @@ export const timeInput = (at: Date, tz: string): string =>
 export const kindText = (kind: TrainingSession["kind"]): string => (kind === "lift" ? "Lift" : "Run");
 export const titleText = (s: { kind: TrainingSession["kind"]; title: string | null }): string =>
   s.title ?? kindText(s.kind);
+
+/** Everything recorded in a session, one line each, for when there is no other place left to read it. */
+export function recordedLines(s: TrainingSession, unit: DistanceUnit): string[] {
+  const { details: d, tz } = s;
+  return [
+    `Time: ${timeText(s.startedAt, tz)} to ${s.endedAt === null ? "unknown" : timeText(s.endedAt, tz)}`,
+    ...liveSets(s).map((set) => `${[`${set.exercise}, set ${setNumber(s, set.id)}`, sideText(set.side)].filter(Boolean).join(", ")}: `
+      + `${setText(set)}${set.done ? "" : " (not done)"}`),
+    ...(d.distanceM === null ? [] : [`Distance: ${distanceText(d.distanceM, unit)}`]),
+    ...(d.rpe === null ? [] : [`Effort: ${d.rpe} of 10`]),
+    ...(d.activeKcal === null ? [] : [`Active energy: ${Math.round(d.activeKcal)} kcal`]),
+    ...(d.notes ? [`Notes: ${d.notes}`] : []),
+  ];
+}
+
+/** The figures of a change to the session itself: "effort 7, 300 kcal". What it did not name is left out. */
+export function detailsText(d: Partial<SessionDetails> & { startedAt?: string; endedAt?: string }, unit: DistanceUnit,
+  tz: string): string {
+  return [
+    ...(d.title ? [`name ${d.title}`] : []),
+    ...(d.distanceM == null ? [] : [distanceText(d.distanceM, unit)]),
+    ...(d.rpe == null ? [] : [`effort ${d.rpe}`]),
+    ...(d.activeKcal == null ? [] : [`${Math.round(d.activeKcal)} kcal`]),
+    ...(d.startedAt === undefined ? [] : [`start ${timeText(d.startedAt, tz)}`]),
+    ...(d.endedAt === undefined ? [] : [`end ${timeText(d.endedAt, tz)}`]),
+    ...(d.notes ? [`notes: ${d.notes}`] : []),
+  ].join(", ");
+}

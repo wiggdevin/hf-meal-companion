@@ -2,14 +2,13 @@
 
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
-import { MAX_WORKOUT_KCAL } from "@/lib/health/contract";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { parseFigure, toMetres, type Typed } from "@/lib/training/figures";
-import { MAX_DISTANCE_M } from "@/lib/training/schema";
+import { MAX_DISTANCE_M, MAX_SESSION_KCAL } from "@/lib/training/shared";
 import { ChipGroup } from "./SetFields";
 
 export const parseEffort = (text: string): Typed => parseFigure(text, { min: 1, max: 10, step: 1 });
-export const parseEnergy = (text: string): Typed => parseFigure(text, { min: 0, max: MAX_WORKOUT_KCAL });
+export const parseEnergy = (text: string): Typed => parseFigure(text, { min: 0, max: MAX_SESSION_KCAL });
 /** In metres. The limit holds in either unit. */
 export function parseDistance(text: string, unit: DistanceUnit): Typed {
   const typed = parseFigure(text, { min: 0, max: MAX_DISTANCE_M });

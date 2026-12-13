@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 /** Twice a second, so a shown second is never skipped. */
 const TICK_MS = 500;
@@ -22,4 +22,29 @@ function subscribe(refresh: () => void): () => void {
 export function useClock(read: (now: Date) => number): number {
   const snapshot = () => read(new Date());
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/**
+ * Lets a number that grows with time stand still, instead of fall, once the clock was set back. The
+ * time source stays the wall clock: `performance.now` can stop while a phone is locked. This is the limit
+ * of it: until the clock has caught up the number stands still, and after a reload, or for what is
+ * stored in that time, the new clock is taken as it is. Nothing here finds out the true time.
+ */
+function neverBack(): (now: Date, value: number) => number {
+  let last = 0;
+  let shown = 0;
+  let wentBack = false;
+  return (now, value) => {
+    wentBack ||= now.getTime() < last;
+    last = now.getTime();
+    // Without a clock change a smaller number is a real one, like a start that was corrected elsewhere.
+    shown = wentBack ? Math.max(shown, value) : value;
+    return shown;
+  };
+}
+
+/** `useClock` for the elapsed time of a session. */
+export function useElapsed(read: (now: Date) => number): number {
+  const [steady] = useState(neverBack);
+  return useClock((now) => steady(now, read(now)));
 }

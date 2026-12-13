@@ -18,12 +18,14 @@
  *   A deliberate time correction (`details`) is checked strictly instead.
  */
 import type { WorkoutModality } from "@/lib/health/contract";
-import { MAX_WORKOUT_MINUTES } from "@/lib/health/workouts";
 import {
   MAX_HISTORY, MAX_SETS,
   type PriorPerformance, type SessionDetails, type SessionKind, type TrainingOp, type TrainingSession,
   type TrainingSet, type TrainingStart,
 } from "@/lib/training/schema";
+import { activeMs, clamp, exerciseKey, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
+
+export { activeMs, exerciseKey, liveSets, restRemainingMs, setNumber } from "@/lib/training/shared";
 
 export type RejectionCode = "stale" | "session_closed" | "already_finished" | "not_found" | "invalid"
   | "no_active_time" | "too_long" | "session_full"
@@ -40,18 +42,12 @@ const NO_DETAILS: SessionDetails = { title: null, notes: null, rpe: null, active
 
 const ms = (t: string) => Date.parse(t);
 const isoOf = (t: number) => new Date(t).toISOString();
-const clamp = (t: number, lo: number, hi: number) => Math.max(lo, Math.min(t, hi));
 
 class Rejected extends Error {
   constructor(readonly rejection: Rejection) { super(rejection.message); }
 }
 function reject(code: RejectionCode, message: string): never {
   throw new Rejected({ code, message });
-}
-
-/** Two spellings of one exercise name are one exercise. */
-export function exerciseKey(name: string): string {
-  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export function startSession(input: TrainingStart, now: Date): TrainingSession {
@@ -61,35 +57,6 @@ export function startSession(input: TrainingStart, now: Date): TrainingSession {
     details: { ...NO_DETAILS, title: input.title ?? null }, detailsRev: 1,
     sets: [], rest: null, history: [], rev: 1,
   };
-}
-
-/** Time between start and end (or `now`) with every pause taken out, in milliseconds. */
-export function activeMs(s: Pick<TrainingSession, "startedAt" | "endedAt" | "pauses">, now: Date): number {
-  const start = ms(s.startedAt);
-  const end = s.endedAt === null ? now.getTime() : ms(s.endedAt);
-  const paused = s.pauses.reduce((sum, p) => {
-    const from = clamp(ms(p.startedAt), start, end);
-    const to = p.endedAt === null ? end : clamp(ms(p.endedAt), start, end);
-    return sum + Math.max(0, to - from);
-  }, 0);
-  return Math.max(0, end - start - paused);
-}
-
-export function restRemainingMs(s: Pick<TrainingSession, "rest">, now: Date): number {
-  return s.rest === null ? 0 : Math.max(0, ms(s.rest.endsAt) - now.getTime());
-}
-
-export function liveSets(s: Pick<TrainingSession, "sets">): TrainingSet[] {
-  return s.sets.filter((x) => x.removedAt === null);
-}
-
-/** 1 for the first set of its exercise and side, 2 for the next; null for a removed or unknown set. */
-export function setNumber(s: Pick<TrainingSession, "sets">, setId: string): number | null {
-  const target = liveSets(s).find((x) => x.id === setId);
-  if (!target) return null;
-  const peers = liveSets(s).filter((x) => x.side === target.side
-    && exerciseKey(x.exercise) === exerciseKey(target.exercise));
-  return peers.indexOf(target) + 1;
 }
 
 /** The exercises with at least one completed set, for the prior-performance lookup. */
@@ -111,7 +78,7 @@ function lastTransition(s: TrainingSession): number {
 function checkWindow(s: TrainingSession, now: Date): void {
   const active = activeMs(s, now);
   if (active <= 0) reject("no_active_time", "This session has no active time. Discard it, or correct its times.");
-  if (active > MAX_WORKOUT_MINUTES * 60_000) {
+  if (active > MAX_SESSION_MINUTES * 60_000) {
     reject("too_long", "This session is longer than a day. Finish it with the time it really ended.");
   }
 }

@@ -4,8 +4,8 @@
  */
 import { parseFigure } from "@/lib/training/figures";
 import type { SetDraft, TrainingPrefs } from "@/lib/training/device-prefs";
-import { MAX_LOAD, type PriorPerformance, type TrainingSession, type TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets } from "@/lib/training/session";
+import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { exerciseKey, liveSets, MAX_LOAD } from "@/lib/training/shared";
 import type { WeightUnit } from "@/lib/health/units";
 
 type Figures = Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">;

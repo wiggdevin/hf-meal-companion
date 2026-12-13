@@ -1,19 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
-import { MAX_WORKOUT_MINUTES } from "@/lib/health/workouts";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { parseFigure, timeInput } from "@/lib/training/figures";
-import { dateInZone, instantAt } from "@/lib/zoned-time";
+import { pastInstantAt } from "@/lib/training/past-instant";
+import { MAX_SESSION_MINUTES } from "@/lib/training/shared";
+import { dateInZone } from "@/lib/zoned-time";
 import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy } from "./FigureFields";
-import { preferredDistance } from "./LiveRun";
 import { ChipGroup } from "./SetFields";
 import type { Refusal, TrainingStore } from "./store";
+import { preferredDistance } from "./units";
 
 const seconds = (hours: string, minutes: string, secs: string): number | null => {
   const parts = [parseFigure(hours, { min: 0, max: 24, step: 1 }), parseFigure(minutes, { min: 0, max: 1440, step: 1 }),
@@ -24,7 +25,7 @@ const seconds = (hours: string, minutes: string, secs: string): number | null =>
 /** What is wrong with the time of the run, or null. The length is real time, also across a clock change. */
 function timeError(length: number | null, end: Date | null, now: Date): string | null {
   if (length === null) return "Enter whole numbers for the time.";
-  if (length > MAX_WORKOUT_MINUTES * 60) return "A run can be one day at most.";
+  if (length > MAX_SESSION_MINUTES * 60) return "A run can be one day at most.";
   if (end === null) return "Enter when the run ended.";
   return end.getTime() > now.getTime() ? "That end time has not come yet." : null;
 }
@@ -33,12 +34,13 @@ function timeError(length: number | null, end: Date | null, now: Date): string |
 export default function RunForm({ store, tz, onLogged, onCancel }: {
   store: TrainingStore; tz: string; onLogged: () => void; onCancel: () => void;
 }) {
-  const [opened] = useState(() => new Date());
-  const [unit, setUnit] = useState<DistanceUnit>(() => preferredDistance(store));
+  /** The minute the form was opened: the end it offers, and a moment, not a clock time that can come twice. */
+  const [opened] = useState(() => new Date(Math.floor(Date.now() / 60_000) * 60_000));
+  const [unit, setUnit] = useState<DistanceUnit>(() => preferredDistance(store.h));
   const [distance, setDistance] = useState("");
   const [time, setTime] = useState({ hours: "", minutes: "", seconds: "" });
   const [yesterday, setYesterday] = useState(false);
-  const [ended, setEnded] = useState(() => timeInput(opened, tz));
+  const [typedEnd, setTypedEnd] = useState<string | null>(null);
   const [effort, setEffort] = useState("");
   const [energy, setEnergy] = useState("");
   const [saving, setSaving] = useState(false);
@@ -46,14 +48,18 @@ export default function RunForm({ store, tz, onLogged, onCancel }: {
   const metres = parseDistance(distance, unit);
   const rpe = parseEffort(effort);
   const kcal = parseEnergy(energy);
+  const heading = useRef<HTMLSpanElement>(null);
+  // The button that opened the form is gone, so the keyboard and a screen reader go on here.
+  useEffect(() => { heading.current?.focus(); }, []);
+  const ended = typedEnd ?? timeInput(opened, tz);
   const length = seconds(time.hours, time.minutes, time.seconds);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     const now = new Date();
     const today = dateInZone(now, tz);
-    const end = today === null || ended === "" ? null
-      : instantAt(yesterday ? shiftCalendarDay(today, -1) : today, ended, tz);
+    const end = typedEnd === null && !yesterday ? opened : today === null || ended === "" ? null
+      : pastInstantAt(yesterday ? shiftCalendarDay(today, -1) : today, ended, tz, now);
     const wrong = timeError(length, end, now);
     if (wrong !== null || end === null || !length) { setProblem(wrong ?? "Enter how long the run took."); return; }
     setSaving(true);
@@ -67,7 +73,7 @@ export default function RunForm({ store, tz, onLogged, onCancel }: {
   const part = (key: keyof typeof time, label: string) => <Field id={`run-${key}`} label={label} className="flex-1"
     inputMode="numeric" autoComplete="off" value={time[key]} onChange={(e) => setTime({ ...time, [key]: e.target.value })} />;
 
-  return <CardFrame as="section" title="Log a run" meta="Enter what you know. Leave the rest empty.">
+  return <CardFrame as="section" title={<span ref={heading} tabIndex={-1} className="outline-none">Log a run</span>} meta="Enter what you know. Leave the rest empty.">
     <form className="flex flex-col gap-3" onSubmit={(e) => { void save(e); }}>
       <DistanceField id="run-distance" text={distance} unit={unit} valid={metres.valid} onText={setDistance}
         onUnit={(next) => { setUnit(next); rememberTrainingPrefs(store.h, { distanceUnit: next }); }} />
@@ -79,7 +85,7 @@ export default function RunForm({ store, tz, onLogged, onCancel }: {
           <Chip selected={!yesterday} onClick={() => setYesterday(false)}>Today</Chip>
           <Chip selected={yesterday} onClick={() => setYesterday(true)}>Yesterday</Chip>
         </ChipGroup></div>
-        <Field id="run-ended" label="Ended at" type="time" value={ended} onChange={(e) => setEnded(e.target.value)} />
+        <Field id="run-ended" label="Ended at" type="time" value={ended} onChange={(e) => setTypedEnd(e.target.value)} />
       </div>
       <EffortAndEnergy id="run" effort={effort} energy={energy} onEffort={setEffort} onEnergy={setEnergy} />
       {problem && <p role="alert" className="m-0 text-caption text-alert">{problem}</p>}
