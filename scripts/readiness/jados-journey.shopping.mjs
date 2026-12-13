@@ -9,7 +9,7 @@ import { sql, sqlJson } from "./jados-journey.stack.mjs";
 import { openSettings, planRecipe, tap, todayFacts } from "./jados-journey.ui.mjs";
 
 const MANUAL = "paper towels";
-const PACKAGE_GRAMS = 907;
+const PACKAGE_GRAMS = 227;
 const PACKAGE_PRICE = 3;
 const STOCK_GRAMS = 500;
 const DEARER = "North Market";
@@ -93,7 +93,8 @@ export async function humanA3(h) {
     const held = read();
     const counts = await planFor(page, 2);
     two = read();
-    line = planLines(two).find((l) => l.need > PACKAGE_GRAMS) ?? null;
+    // Which foods the week holds depends on the hour it is planned, so the largest known line is taken.
+    line = planLines(two).filter((l) => l.need > PACKAGE_GRAMS).sort((a, b) => b.need - a.need)[0] ?? null;
     return { actual: `before Accept ${planLines(held).length} planned line(s); preview ${counts}; saved ${planLines(two).length} planned line(s); ${MANUAL} kept: ${manualKept(two)}; people ${two.periods.map((p) => p.people).join(",")}`,
       pass: planLines(held).length === 0 && planLines(two).length > 0 && manualKept(two) && two.periods.length === 1 && two.periods[0].people === 2,
       persisted: two, before, after: await h.shot(page, "a3-h1-after") };

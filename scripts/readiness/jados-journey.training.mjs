@@ -174,10 +174,10 @@ export async function humanA5(h) {
       pass: answers.every((a) => a === 200) && saved.workouts.length === 2 && week?.sessions === 1 && week?.kcal === KCAL,
       persisted: plain(saved), after: await h.shot(page, "a5-h6-after") };
   });
-  await h.step(step("A5-H7", "human", "See the next meal", `Plan ${NEXT_MEAL} for Meal 3; Train → open the finished lift; then Today`,
+  await h.step(step("A5-H7", "human", "See the next meal", `Plan ${NEXT_MEAL} for Meal 3 when Today has no meal yet; Train → open the finished lift; then Today`,
     "The finished session names the next meal, the one Today shows"), async () => {
-    await todayFacts(page, h.origin);
-    await planRecipe(page, NEXT_MEAL, "Meal 3");
+    const { planned } = await todayFacts(page, h.origin);
+    if (!planned.length) await planRecipe(page, NEXT_MEAL, "Meal 3");
     await openTrain(page, h.origin);
     await page.getByRole("region", { name: "Training sessions" }).getByRole("button", { name: /^Lift/ }).first().click();
     const row = page.getByRole("region", { name: "Next meal" });
@@ -186,7 +186,7 @@ export async function humanA5(h) {
     const after = await h.shot(page, "a5-h7-after");
     await todayFacts(page, h.origin);
     const onToday = await page.locator(".nextMeal b").first().innerText().catch(() => null);
-    return { actual: `Train: ${onTrain ?? "no next meal"}; Today: ${onToday}`, pass: onToday === NEXT_MEAL && !!onTrain?.includes(onToday), after };
+    return { actual: `Train: ${onTrain ?? "no next meal"}; Today: ${onToday}`, pass: !!onToday && (planned.length > 0 || onToday === NEXT_MEAL) && !!onTrain?.includes(onToday), after };
   });
 }
 

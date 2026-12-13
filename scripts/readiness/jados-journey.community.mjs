@@ -157,11 +157,6 @@ export async function humanA8(h) {
     return { actual: `feed ${feed.status}; both meals shown ${shown}; private fields ${leaks.length ? leaks.join(", ") : "none"}`,
       pass: feed.status === 200 && shown && text.includes("Banana (120g)") && leaks.length === 0, after: await h.shot(page, "a8-h2-after") };
   });
-  await h.step(step("A8-H3", "human", "Adapt the meal to my rules", "Look for an adapt control on the post", "The meal can be changed to fit my foods and target"), async () => {
-    const found = await card(page, CREATOR_POSTS[0]).getByRole("button", { name: /adapt/i }).count();
-    if (!found) h.gapNote("community: a creator's meal can be saved as it is, but not adapted to my rules");
-    return { actual: found ? "an adapt control is offered" : "no adapt control; only Save recipe", gap: !found, pass: found > 0 };
-  });
   await h.step(step("A8-H4", "human", "Save the meal", `Save recipe on "${CREATOR_POSTS[0].title}"`, "One recipe of mine with both foods; the creator's post is unchanged"), async () => {
     await card(page, CREATOR_POSTS[0]).getByRole("button", { name: /^Save recipe/ }).click();
     await sleep(4_000);
@@ -181,6 +176,29 @@ export async function humanA8(h) {
     const pressed = await card(page, CREATOR_POSTS[1]).getByRole("button", { name: /^Save recipe/ }).getAttribute("aria-pressed");
     return { actual: `page says "${said}"; button pressed ${pressed}; my recipes ${saved.saved.length}`,
       pass: /blueberries/i.test(said ?? "") && pressed === "false" && saved.saved.length === 1, persisted: saved, after: await h.shot(page, "a8-h5-after") };
+  });
+  await h.step(step("A8-H3", "human", "Adapt the meal to my rules", `The refusal's own "Adapt for me" → take the first replacement for ${AVOIDED} → Save adapted recipe`,
+    "The avoided food is named and replaced by an admitted one; one new recipe names the creator; the creator's post is unchanged"), async () => {
+    await page.getByRole("alert").getByRole("button", { name: "Adapt for me", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Adapt for me" });
+    const list = sheet.getByRole("region", { name: "Ingredients" });
+    await list.waitFor({ timeout: 30_000 });
+    const before = await h.shot(page, "a8-h3-before");
+    const post = () => sqlJson(h.stack, `select recipe_payload from social.posts where caption = '${CREATOR_POSTS[1].caption}'`);
+    const was = JSON.stringify(post());
+    const choices = list.getByRole("group", { name: /^Replacements for /i }).getByRole("button");
+    if (!await choices.count()) return { actual: `no replacement offered: ${(await list.innerText()).replace(/\s+/g, " ")}`, pass: false, before };
+    const taken = (await choices.first().innerText()).trim();
+    await choices.first().click();
+    await sheet.getByRole("button", { name: "Save adapted recipe", exact: true }).click();
+    await sheet.getByRole("button", { name: "Done", exact: true }).waitFor({ timeout: 30_000 });
+    const after = await h.shot(page, "a8-h3-after");
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    const saved = community(h, H.id).saved;
+    const adapted = saved.find((r) => /Adapted from @a8_creator/.test(r.name));
+    const kept = JSON.stringify(post()) === was;
+    return { actual: `${AVOIDED} → ${taken}; my recipes ${JSON.stringify(saved)}; creator's post unchanged ${kept}`,
+      pass: !new RegExp(AVOIDED, "i").test(taken) && saved.length === 2 && adapted?.items === 2 && kept, persisted: { saved }, before, after };
   });
   await h.step(step("A8-H6", "human", "Join a club", `Profile → Circles → ${CLUB} → Join → reload`, "The club reads Joined, also after a reload"), async () => {
     const row = () => page.getByRole("heading", { name: "Circles", exact: true }).locator("xpath=..")
@@ -209,7 +227,7 @@ export async function humanA8(h) {
     const later = CREATOR_POSTS.filter((p) => text.includes(p.caption)).length;
     const other = (await feedAs(h, h.phones.agent, G.id)).captions.filter((c) => CREATOR_POSTS.some((p) => p.caption === c)).length;
     const saved = community(h, H.id);
-    return { actual: `their posts on screen ${now}, after reload ${later}; another member sees ${other}; my saved recipe stays ${saved.saved.length === 1}`,
+    return { actual: `their posts on screen ${now}, after reload ${later}; another member sees ${other}; my saved recipe stays ${saved.saved.some((r) => r.name === "A8 banana bowl")}`,
       pass: now === 0 && later === 0 && other === 2 && saved.blocks === 1, persisted: saved, after: await h.shot(page, "a8-h7-after") };
   });
   await h.step(step("A8-H8", "human", "Take back my own post", "Withdraw post on my own post → confirm", "The post leaves my feed and every other member's feed"), async () => {
