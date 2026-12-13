@@ -423,14 +423,20 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
   it("denies cross-account DM conversation read, foreign mediaPath attach, and x-smc-account mismatch", async () => {
     // Another account's DM conversation
-    const foreignConv = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_23}`));
-    expect(foreignConv.status).toBe(404);
-    expect(await foreignConv.text()).not.toContain("Private between 2 and 3");
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
+      const foreignConv = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_23}`));
+      expect(foreignConv.status).toBe(404);
+      expect(await foreignConv.text()).not.toContain("Private between 2 and 3");
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     // Foreign mediaPath
     const foreignMedia = await postsRoute.POST(
@@ -551,25 +557,43 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     expect(res.status).toBe(403);
   });
 
-  it.fails("JF-008a: POST /api/social/posts/[id]/comments must remain launch-restricted (403) under 07b", async () => {
-    const res = await commentsRoute.POST(
+  it("JF-008a: GET and POST /api/social/posts/[id]/comments must remain launch-restricted (403) under 07b", async () => {
+    state.adminCalls = 0;
+    const getRes = await commentsRoute.GET(
+      req(`http://localhost/api/social/posts/${POST_2}/comments`),
+      { params: Promise.resolve({ id: POST_2 }) },
+    );
+    expect(getRes.status).toBe(403);
+    expect((await getRes.json()).error).toBe("launch_restricted");
+
+    const postRes = await commentsRoute.POST(
       req(`http://localhost/api/social/posts/${POST_2}/comments`, "POST", { body: "Free text comment at launch" }),
       { params: Promise.resolve({ id: POST_2 }) },
     );
-    expect(res.status).toBe(403);
+    expect(postRes.status).toBe(403);
+    expect((await postRes.json()).error).toBe("launch_restricted");
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-008b: POST /api/social/messages must remain launch-restricted (403) under 07b", async () => {
-    const res = await messagesRoute.POST(
+  it("JF-008b: GET and POST /api/social/messages must remain launch-restricted (403) under 07b", async () => {
+    state.adminCalls = 0;
+    const getRes = await messagesRoute.GET(req("http://localhost/api/social/messages"));
+    expect(getRes.status).toBe(403);
+    expect((await getRes.json()).error).toBe("launch_restricted");
+
+    const postRes = await messagesRoute.POST(
       req("http://localhost/api/social/messages", "POST", {
         recipientProfileId: PROF_2,
         body: "Unsolicited direct message at launch",
       }),
     );
-    expect(res.status).toBe(403);
+    expect(postRes.status).toBe(403);
+    expect((await postRes.json()).error).toBe("launch_restricted");
+    expect(state.adminCalls).toBe(0);
   });
 
   it.fails("JF-010b: GET /api/social/messages?conversationId= must not return messages from a deactivated peer (is_active=false)", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     state.db!.tables["social.profiles"][1].is_active = false;
     const res = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_12}`));
     expect(res.status).toBe(403);

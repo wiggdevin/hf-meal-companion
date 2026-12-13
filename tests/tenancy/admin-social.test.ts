@@ -567,6 +567,8 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
   });
 
   it("refuses under-18 users on every community route while letting GET /profile report adultVerified=false", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
     mocks.authMode = "minorC";
 
     const getRes = await profileRoute.GET(makeReq("http://localhost/api/social/profile"));
@@ -607,9 +609,14 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect((await res.json()).error).toBe("adult_required");
     }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("enforces mutual block isolation and leaks zero canary user_id/birthDate/private secrets", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
     mocks.db!.tables["social.comments"].push({
       id: crypto.randomUUID(),
       post_id: POST_B,
@@ -673,9 +680,14 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       makeReq("http://localhost/api/social/messages", "POST", { recipientProfileId: PROF_B, body: "hello again" }),
     );
     expect(dmSend.status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("rejects foreign mediaPath ownership, removes quarantined media on 503 moderation failure, and fails closed", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
     const foreignRes = await postsRoute.POST(
       makeReq("http://localhost/api/social/posts", "POST", {
         kind: "photo",
@@ -718,6 +730,9 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       makeReq("http://localhost/api/social/messages", "POST", { recipientProfileId: PROF_B, body: "Great workout!" }),
     );
     expect(failDm.status).toBe(503);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps Flex Chips strictly user-scoped and ignores HealthKit rows", async () => {

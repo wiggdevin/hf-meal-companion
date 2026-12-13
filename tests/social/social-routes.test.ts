@@ -1173,6 +1173,8 @@ describe("JADOS social end-to-end route behavior", () => {
   });
 
   it("returns newest 100 comments/messages chronologically with ?before cursor and fetches per-conversation DM previews (WARN #9, NIT #1)", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
     await setupAdultUsers();
     const profAId = String(ctx.db!.tables["social.profiles"][0].public_profile_id);
     const profBId = String(ctx.db!.tables["social.profiles"][1].public_profile_id);
@@ -1284,9 +1286,14 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(threadJson.messages).toHaveLength(100);
     expect(threadJson.messages[0].id).toBe("m-005");
     expect(threadJson.messages[99].id).toBe("m-104");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("moderates comments with parentTopic and supports DMs + circles", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
     await setupAdultUsers();
 
     const pRes = await postsRoute.POST(
@@ -1367,5 +1374,8 @@ describe("JADOS social end-to-end route behavior", () => {
       req("http://localhost/api/social/circles", "POST", { circleId: "under-8-meals", join: false }),
     );
     expect((await leaveRes.json()).circle.joined).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

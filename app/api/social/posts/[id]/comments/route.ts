@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { requireUser } from "@/lib/server/auth";
+import { HttpError, requireUser } from "@/lib/server/auth";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { assertSocialProfileReady, requireAdultSocialUser } from "@/lib/server/social-auth";
 import { parseOptionalIsoBefore, socialError, socialJson } from "@/lib/server/social-http";
 import { createPostComment, listPostComments } from "@/lib/server/social-store";
 import { parseUuid } from "@/lib/server/validate";
+import { socialFreeTextEnabled } from "@/lib/social/launch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,13 @@ const commentCreateSchema = z.object({
 export async function GET(req: Request, ctx: Context): Promise<Response> {
   try {
     const auth = await requireUser(req);
+    if (!socialFreeTextEnabled()) {
+      throw new HttpError(
+        403,
+        "launch_restricted",
+        "Free-text comments and direct messages are not enabled at launch.",
+      );
+    }
     await enforceRateLimit(`social:comments:read:${auth.userId}`, 60, 60);
 
     const postId = parseUuid((await ctx.params).id, "post id");
@@ -37,6 +45,13 @@ export async function GET(req: Request, ctx: Context): Promise<Response> {
 export async function POST(req: Request, ctx: Context): Promise<Response> {
   try {
     const auth = await requireUser(req);
+    if (!socialFreeTextEnabled()) {
+      throw new HttpError(
+        403,
+        "launch_restricted",
+        "Free-text comments and direct messages are not enabled at launch.",
+      );
+    }
     await enforceRateLimit(`social:comments:write:${auth.userId}`, 30, 60);
 
     const postId = parseUuid((await ctx.params).id, "post id");
