@@ -221,12 +221,12 @@ describe("JB-014: MacroRing viewBox bounds and RecipeLabel screen-reader exposur
   });
 });
 
-describe("JB-016: Settings removes prototype links, dead companion code, and duplicate editors", () => {
-  it("has no static prototype guide link, no dead CompanionSection reference, and groups appearance together", async () => {
+describe("JB-016: Settings removes prototype links and duplicate editors", () => {
+  it("has no static prototype guide link, keeps the old companion off, and groups appearance together", async () => {
     const settingsSource = readFileSync(join(ROOT, "app/settings/page.tsx"), "utf8");
     expect(settingsSource).not.toContain("/jados/guide/");
-    expect(settingsSource).not.toContain("CompanionSection");
-    expect(settingsSource).not.toContain("COMPANION_UI_ENABLED");
+    // Off the UI behind its one switch (lib/today/companion-ui.ts), which must still bring it back.
+    expect(settingsSource).toContain("{COMPANION_UI_ENABLED && <CompanionSection />}");
 
     settingsState.current = loadedSettings();
     const { default: SettingsPage } = await import("@/app/settings/page");
@@ -234,6 +234,7 @@ describe("JB-016: Settings removes prototype links, dead companion code, and dup
 
     expect(container.querySelector('a[href*="/jados/guide"]')).toBeNull();
     expect(screen.queryByText("Try Ask Dash")).toBeNull();
+    expect(screen.queryByText("Your companion")).toBeNull();
 
     const backgroundSection = container.querySelector<HTMLElement>('section[aria-label="Background"]')!;
     expect(backgroundSection).not.toBeNull();

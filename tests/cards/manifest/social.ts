@@ -31,4 +31,11 @@ export const SOCIAL_CARDS: CardManifestEntry[] = [
     states: ["loaded", "quality gate error"],
     renderTest: "tests/social/community-ui.test.tsx",
   },
+  {
+    path: "components/social/AdaptRecipeSheet.tsx",
+    card: "AdaptRecipeSheet",
+    states: ["opens Adapt for me from the meal post", "no safe replacement with save disabled",
+      "shows Unknown (never 0) for unknown nutrition"],
+    renderTest: "tests/social/adapt-recipe-ui.test.tsx",
+  },
 ];
