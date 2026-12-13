@@ -398,7 +398,7 @@ describe("Care accolades, private media isolation, and background lifecycle boun
     }
   });
 
-  it.fails("JF-010c: recomputeFlexChips must suppress weight_milestone when account has an eating_disorder rate hold", async () => {
+  it("JF-010c: recomputeFlexChips must suppress weight_milestone when account has an eating_disorder rate hold", async () => {
     state.db!.tables["public.constraint_profiles"].push({
       user_id: OTHER_USER,
       conditions: ["Eating disorder recovery"],
@@ -417,8 +417,18 @@ describe("Care accolades, private media isolation, and background lifecycle boun
       { user_id: OTHER_USER, local_date: "2026-06-01", value: 180, unit: "lb", source_kind: "manual" },
       { user_id: OTHER_USER, local_date: "2026-12-01", value: 165, unit: "lb", source_kind: "manual" },
     );
+    state.db!.tables["social.profile_badges"].push({
+      public_profile_id: MINOR_PROF,
+      metric: "weight_milestone",
+      label: "Weight milestone",
+      display_value: "Lost 15 lbs since June",
+      window_label: "Since June",
+      as_of: "2026-12-01",
+      consent_version: 1,
+    });
 
     const badges = await recomputeFlexChips(state.db!.client as never, OTHER_USER, MINOR_PROF, "2026-12-12");
     expect(badges.some((b) => b.metric === "weight_milestone")).toBe(false);
+    expect(state.db!.tables["social.profile_badges"].some((b) => b.metric === "weight_milestone")).toBe(false);
   });
 });
