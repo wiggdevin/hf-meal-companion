@@ -1,6 +1,6 @@
 # JADOS paired journey replay
 
-Drives journeys A1, A2, A3, A5 and A6 (plan "01 · Audit and repair") twice from the same starting state: once
+Drives journeys A1, A2, A3 and A5 to A8 (plan "01 · Audit and repair") twice from the same starting state: once
 as a person through the UI, once as an agent through the scoped MCP route. Then it compares the
 saved rows. It reports defects; it does not fix them.
 
@@ -42,8 +42,13 @@ runs are compared, and dates become offsets from the run's day (`D0`, `D+1`).
 
 ## Files
 
-`jados-journey.mjs` runner · `.cases.mjs` A1, A2, A6 · `.shopping.mjs` A3 · `.training.mjs` A5 · `.ui.mjs` what a person does · `.agent.mjs` the MCP
+`jados-journey.mjs` runner · `.cases.mjs` A1, A2, A6 · `.shopping.mjs` A3 · `.training.mjs` A5 · `.health.mjs` A7 · `.community.mjs` A8 · `.ui.mjs` what a person does · `.agent.mjs` the MCP
 client · `.stack.mjs` local stack, server and cleanup · `.lib.mjs` pure helpers.
 
 A5 leaves the page and comes back instead of locking a screen. A real lock, background time and Apple
 Health itself need the phone. The watch's record is a synthetic payload sent to the local import route.
+
+A7 cannot ask about fatigue or coffee: that needs a model, so the step is BLOCKED. A8 checks that joining is
+refused while the text check has no model, then writes its profiles, posts and foods straight into the
+local stack. The viewer's foods are their own: the local stack has no food catalogue and the food world
+stays closed, so the open world is not covered here.
