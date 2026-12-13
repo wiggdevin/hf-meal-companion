@@ -44,6 +44,8 @@ export type ShoppingSource = {
   ingredientSeq: number;
   batchId: string | null;
   requiredGrams: number | null;
+  /** Recipe ingredient name when it differs from the line's purchase name (JD-012). */
+  ingredientName?: string;
 };
 export type ShoppingLine = {
   id: string;

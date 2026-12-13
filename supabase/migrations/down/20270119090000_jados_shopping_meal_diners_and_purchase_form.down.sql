@@ -5,13 +5,27 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+-- C3: lock the table BEFORE checking for per-meal diners so no save can land between the check
+-- and the column drop, and query the column dynamically only when it exists so a second down
+-- run succeeds cleanly.
+lock table public.shopping_periods in access exclusive mode;
+
 do $guard$
+declare
+  has_meal_people boolean := false;
 begin
-  if exists (select 1 from information_schema.columns where table_schema = 'public'
-      and table_name = 'shopping_periods' and column_name = 'meal_people')
-    and exists (select 1 from public.shopping_periods where meal_people is not null)
-    and coalesce(current_setting('app.allow_down_data_loss', true), '') <> 'on' then
-    raise exception 'lists have per-meal diners; set app.allow_down_data_loss = on to drop shopping_periods.meal_people';
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'shopping_periods'
+      and column_name = 'meal_people'
+  ) then
+    execute 'select exists (select 1 from public.shopping_periods where meal_people is not null)'
+      into has_meal_people;
+    if has_meal_people
+      and coalesce(current_setting('app.allow_down_data_loss', true), '') <> 'on' then
+      raise exception 'lists have per-meal diners; set app.allow_down_data_loss = on to drop shopping_periods.meal_people';
+    end if;
   end if;
 end;
 $guard$;
@@ -59,8 +73,17 @@ declare
       from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
-    ), grouped as (',
-    '      from uses u join public.recipe_catalog_revisions r
+    ), grouped as (
+      select identity,min(name) as name,bool_or(required) as required,',
+    '      select coalesce(jsonb_agg(jsonb_build_object(
+        ''localDate'',u.row->>''localDate'',''slotId'',u.row->>''slotId'',
+        ''recipeId'',u.row->>''recipeId'',''recipeRevisionId'',u.row->>''recipeRevisionId'',
+        ''ingredientSeq'',i.seq,''batchId'',u.row->>''batchId'',
+        ''requiredGrams'',case when i.purchase_conversion_status=''unknown'' then null
+          else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end)
+        order by u.row->>''localDate'',u.row->>''slotId'',i.seq),''[]''::jsonb)
+        into v_sources
+      from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where jsonb_build_object(''foodRefId'',i.food_ref_id,''foodDbId'',i.food_db_id,
@@ -126,8 +149,23 @@ declare
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where not public._shopping_is_plain_tap_water(i.name)
-    ), grouped as (',
-    '      from uses u join public.recipe_catalog_revisions r
+    ), grouped as (
+      select identity,min(name collate "C") as name,bool_or(required) as required,',
+    '      -- JD-012 source-names (JADOS 04a): carry each differing recipe ingredient name on its
+      -- source so Avoid and text rules still match after purchase-name normalization or grouping.
+      select coalesce(jsonb_agg(jsonb_build_object(
+        ''localDate'',u.row->>''localDate'',''slotId'',u.row->>''slotId'',
+        ''recipeId'',u.row->>''recipeId'',''recipeRevisionId'',u.row->>''recipeRevisionId'',
+        ''ingredientSeq'',i.seq,''batchId'',u.row->>''batchId'',
+        ''requiredGrams'',case when i.purchase_grams is null or i.purchase_conversion_status=''unknown'' then null
+          else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end)
+        || case when regexp_replace(coalesce(i.name,''''),''^\s+|\s+$'','''',''g'') <> ''''
+            and regexp_replace(coalesce(i.name,''''),''^\s+|\s+$'','''',''g'') is distinct from v_expected_line->>''name''
+          then jsonb_build_object(''ingredientName'',regexp_replace(i.name,''^\s+|\s+$'','''',''g''))
+          else ''{}''::jsonb end
+        order by u.row->>''localDate'',u.row->>''slotId'',i.seq),''[]''::jsonb)
+        into v_sources
+      from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where not public._shopping_is_plain_tap_water(i.name)
@@ -154,6 +192,7 @@ revoke all on function public.recipe_accept_preview(uuid,uuid,boolean) from publ
 grant execute on function public.recipe_accept_preview(uuid,uuid,boolean) to authenticated;
 
 drop function if exists public._shopping_purchase_name(text, text);
+drop function if exists public._shopping_purchase_name(text, text, numeric, text);
 drop function if exists public._shopping_purchase_state(text, text, numeric, text);
 drop function if exists public._shopping_is_plain_tap_water(text);
 

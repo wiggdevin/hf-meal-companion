@@ -154,6 +154,7 @@ export function aggregateShopping(
       // JD-012: plain tap water used as a cooking liquid never becomes a purchase line.
       if (isPlainTapWater(ingredient.name)) continue;
       const identity = options.identityFor(ingredient);
+      const rawName = ingredient.name.trim();
       const lineName = purchaseLineName(ingredient);
       const key = identity ? identityKey(identity)
         : `unresolved:${recipe.revisionId}:${ingredient.seq}`;
@@ -168,9 +169,12 @@ export function aggregateShopping(
         recipeRevisionId: recipe.revisionId, ingredientSeq: ingredient.seq,
         batchId: use.batchId,
         requiredGrams: sourceMasses[index],
+        ...(rawName ? { ingredientName: rawName } : {}),
       }));
       const existing = rows.get(key);
       if (existing) {
+        // C2: match SQL `min(name collate "C")` so preview and accept choose the same grouped name.
+        if (lineName < existing.name) existing.name = lineName;
         existing.needGrams = existing.needGrams === null || need === null
           ? null : round(existing.needGrams + need);
         existing.sources.push(...sources);
@@ -218,6 +222,10 @@ export function aggregateShopping(
   const diff: ShoppingDiff[] = [];
   const lines = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   for (const line of lines) {
+    // Keep source ingredient names only when they differ from the final grouped purchase name.
+    for (const source of line.sources) {
+      if (source.ingredientName === line.name) delete source.ingredientName;
+    }
     const key = line.identity ? identityKey(line.identity) : null;
     const priorIdentity = key ? priorByIdentity.get(key) : undefined;
     if (priorIdentity) line.id = priorIdentity.id;

@@ -5,6 +5,8 @@ import ShoppingLineCard from "@/components/ShoppingLineCard";
 import ShoppingPreview from "@/components/ShoppingPreview";
 import ShoppingRow, { rowMeta } from "@/components/ShoppingRow";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
+import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
+import { baseFoodName } from "@/lib/foods/base-name";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { aggregateShopping, type RecipeUse } from "@/lib/shopping/aggregate";
 import { buildCandidates } from "@/lib/shopping/build-candidates";
@@ -13,7 +15,9 @@ import { pickSources } from "@/lib/shopping/pick-sources";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
 import { purchaseLineName } from "@/lib/shopping/purchase-form";
 import { listAsText, parseListText } from "@/lib/shopping/quick-add";
-import { shoppingRuleMark } from "@/lib/shopping/rule-marks";
+import {
+  evidenceKey, shoppingRuleMark, withShoppingRuleMarks, type ShoppingRuleContext,
+} from "@/lib/shopping/rule-marks";
 import {
   syntheticCandidate, syntheticIdentity, syntheticIngredient, syntheticLine, syntheticManualLine,
   syntheticPeriod, syntheticRecipe,
@@ -257,6 +261,212 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
     });
     const text = listAsText("Shopping list", [line]);
     expect(text).toContain("☐ broccoli — raw weight unknown");
-    expect(parseListText(text).items).toEqual([expect.objectContaining({ name: "broccoli", grams: null })]);
+    expect(parseListText(text).items).toEqual([
+      expect.objectContaining({ name: "broccoli — raw weight unknown", grams: null }),
+    ]);
+  });
+
+  it("B2: keeps a person's typed 'Rice — raw weight unknown' intact on share and paste", () => {
+    const typed = syntheticManualLine({ id: "m-typed", name: "Rice — raw weight unknown" });
+    const text = listAsText("Shopping list", [typed]);
+    expect(text).toContain("☐ Rice — raw weight unknown");
+    expect(parseListText(text).items).toEqual([
+      expect.objectContaining({ name: "Rice — raw weight unknown", grams: null }),
+    ]);
+  });
+});
+
+describe("C1 (JD-012 food safety): Avoid and text rules still match every source ingredient name", () => {
+  function avoidContext(
+    avoidList: readonly string[],
+    over: Partial<ShoppingRuleContext> = {},
+  ): ShoppingRuleContext {
+    return {
+      profile: EMPTY_PROFILE,
+      evidence: { status: "ready", preferenceFlags: [], facts: new Map() },
+      avoid: {
+        refIds: new Set(),
+        names: new Set(avoidList.map(baseFoodName).filter(Boolean)),
+        foodDbIds: new Set(avoidFoodDbIds(avoidList)),
+      },
+      ...over,
+    };
+  }
+
+  it("marks pilot hard-boiled eggs and cooked lean ground beef blocked when avoided by their ingredient names (preview, saved and offline)", () => {
+    const eggPlate = pilotRecipes().find((r) => r.recipeId === "easy-egg-spinach-breakfast-plates")!;
+    const beefStew = pilotRecipes().find((r) => r.recipeId === "beef-tomato-vegetable-stew")!;
+
+    // Preview before accept: aggregateShopping builds lines from the real pilot recipes.
+    const preview = aggregateShopping(syntheticPeriod(), [
+      { recipe: eggPlate, localDate: "2026-12-14", slotId: "meal-1", servingsConsumed: 2, batchId: "b-egg" },
+      { recipe: beefStew, localDate: "2026-12-14", slotId: "meal-3", servingsConsumed: 4, batchId: "b-beef" },
+    ], { identityFor: ingredientIdentity });
+
+    const eggLine = preview.lines.find((l) => l.identity?.foodDbId === "egg-hard-boiled")!;
+    const beefLine = preview.lines.find((l) => l.identity?.foodDbId === "ground-beef-90-10-cooked")!;
+
+    // Display name stays the purchase form, while sources carry the original ingredient name.
+    expect(eggLine.name).toBe("eggs");
+    expect(eggLine.sources[0]?.ingredientName).toBe("hard-boiled eggs");
+    expect(beefLine.name).toBe("lean ground beef");
+    expect(beefLine.sources[0]?.ingredientName).toBe("cooked lean ground beef");
+
+    // Online / saved list (with production avoidFoodDbIds + baseFoodName + evaluatePolicy).
+    const eggAvoidCtx = avoidContext(["hard-boiled eggs"]);
+    const beefAvoidCtx = avoidContext(["cooked lean ground beef"]);
+    const [markedEggs] = withShoppingRuleMarks([eggLine], eggAvoidCtx);
+    const [markedBeef] = withShoppingRuleMarks([beefLine], beefAvoidCtx);
+    expect(markedEggs.ruleMark).toEqual({ verdict: "blocked", reason: "eggs is on your Avoid list." });
+    expect(markedBeef.ruleMark).toEqual({ verdict: "blocked", reason: "lean ground beef is on your Avoid list." });
+
+    // Offline (evidence unavailable, and even with profile unread while Avoid is in hand).
+    expect(shoppingRuleMark(eggLine, avoidContext(["hard-boiled eggs"], {
+      evidence: { status: "unavailable" },
+    }))).toMatchObject({ verdict: "blocked", reason: "eggs is on your Avoid list." });
+    expect(shoppingRuleMark(beefLine, avoidContext(["cooked lean ground beef"], {
+      profile: null,
+      evidence: { status: "unavailable" },
+    }))).toMatchObject({ verdict: "blocked", reason: "lean ground beef is on your Avoid list." });
+
+    // Any text rule (e.g. custom ingredient rule matching the source ingredient's own name).
+    const customRuleCtx: ShoppingRuleContext = {
+      profile: {
+        ...EMPTY_PROFILE,
+        custom_rules: [{ id: "00000000-0000-4000-8000-0000000000c1", kind: "ingredient", text: "hard-boiled" }],
+      },
+      avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() },
+      evidence: { status: "ready", preferenceFlags: [], facts: new Map() },
+    };
+    expect(shoppingRuleMark(eggLine, customRuleCtx)).toMatchObject({ verdict: "blocked" });
+  });
+
+  it("marks a grouped line when Avoid or a custom rule matches any grouped source (cooked rice + rice), including ref-backed lines", () => {
+    const RICE_REF = "00000000-0000-4000-8000-0000000000r1";
+    const cookedDish = syntheticRecipe({
+      recipeId: "r-cooked",
+      revisionId: "r-cooked-v1",
+      ingredients: [syntheticIngredient({
+        seq: 1,
+        name: "cooked rice",
+        foodRefId: RICE_REF,
+        state: "cooked",
+        grams: 300,
+        purchaseGrams: 120,
+        purchaseConversionStatus: "known",
+      })],
+    });
+    const rawDish = syntheticRecipe({
+      recipeId: "r-raw",
+      revisionId: "r-raw-v1",
+      ingredients: [syntheticIngredient({
+        seq: 1,
+        name: "rice",
+        foodRefId: RICE_REF,
+        state: "raw",
+        grams: 100,
+        purchaseGrams: 100,
+        purchaseConversionStatus: "known",
+      })],
+    });
+
+    const grouped = aggregateShopping(syntheticPeriod(), [
+      { recipe: rawDish, localDate: "2026-12-14", slotId: "meal-1", servingsConsumed: 2, batchId: "b-raw" },
+      { recipe: cookedDish, localDate: "2026-12-14", slotId: "meal-3", servingsConsumed: 2, batchId: "b-cooked" },
+    ], { identityFor: ingredientIdentity });
+
+    expect(grouped.lines).toHaveLength(1);
+    const riceLine = grouped.lines[0];
+    expect(riceLine.name).toBe("rice");
+    expect(riceLine.sources.map((s) => s.ingredientName)).toEqual([undefined, "cooked rice"]);
+
+    // Saved list with ref-backed facts that would otherwise clear "Rice, raw": Avoid on "cooked rice" still blocks!
+    const refFacts = new Map([[evidenceKey(RICE_REF, 1), {
+      allergenTags: [], allergenEvidence: {}, checkedAllergens: [], ingredientsText: null,
+      foodName: "Rice, white, long-grain, raw", foodBrand: null, packaged: false,
+      policyCategories: [], facets: {}, noCook: null, onEatsList: false, onAvoidList: false, role: null,
+    }]]);
+    expect(shoppingRuleMark(riceLine, avoidContext(["cooked rice"], {
+      evidence: { status: "ready", preferenceFlags: [], facts: refFacts },
+    }))).toEqual({ verdict: "blocked", reason: "rice is on your Avoid list." });
+
+    // Custom rule matching the grouped source name also blocks a ref-backed line.
+    expect(shoppingRuleMark(riceLine, {
+      profile: {
+        ...EMPTY_PROFILE,
+        custom_rules: [{ id: "00000000-0000-4000-8000-0000000000c2", kind: "ingredient", text: "cooked rice" }],
+      },
+      avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() },
+      evidence: { status: "ready", preferenceFlags: [], facts: refFacts },
+    })).toMatchObject({ verdict: "blocked" });
+
+    // Offline (evidence unavailable) still blocks the ref-backed line via Avoid on the source name.
+    expect(shoppingRuleMark(riceLine, avoidContext(["cooked rice"], {
+      evidence: { status: "unavailable" },
+    }))).toEqual({ verdict: "blocked", reason: "rice is on your Avoid list." });
+
+    // Older row without source names is never cleared; it keeps being judged by its name and identity.
+    const olderRow = {
+      ...riceLine,
+      sources: riceLine.sources.map(({ ingredientName: _omitted, ...rest }) => rest),
+    };
+    expect(shoppingRuleMark(olderRow, avoidContext(["rice"], {
+      evidence: { status: "ready", preferenceFlags: [], facts: refFacts },
+    }))).toEqual({ verdict: "blocked", reason: "rice is on your Avoid list." });
+    expect(shoppingRuleMark(olderRow, avoidContext([], {
+      evidence: { status: "unavailable" },
+    }))).toMatchObject({ verdict: "unknown" });
+  });
+});
+
+describe("C2: deterministic grouped line name and whitespace parity", () => {
+  it("picks the same deterministic grouped name regardless of recipe order (matching SQL min(name collate C))", () => {
+    const cookedRice = syntheticRecipe({
+      recipeId: "r-cooked-rice",
+      revisionId: "r-cooked-rice-v1",
+      ingredients: [syntheticIngredient({
+        seq: 1,
+        name: "cooked rice",
+        foodRefId: null,
+        foodDbId: "white-rice-cooked",
+        state: "cooked",
+        purchaseGrams: null,
+        purchaseConversionStatus: "unknown",
+      })],
+    });
+    const rteRice = syntheticRecipe({
+      recipeId: "r-rte-rice",
+      revisionId: "r-rte-rice-v1",
+      ingredients: [syntheticIngredient({
+        seq: 1,
+        name: "ready-to-eat cooked rice",
+        foodRefId: null,
+        foodDbId: "white-rice-cooked",
+        state: "cooked",
+        purchaseGrams: null,
+        purchaseConversionStatus: "unknown",
+      })],
+    });
+
+    const cookedFirst = aggregateShopping(syntheticPeriod(), [
+      { recipe: cookedRice, localDate: "2026-12-14", slotId: "meal-1", servingsConsumed: 2, batchId: "b1" },
+      { recipe: rteRice, localDate: "2026-12-14", slotId: "meal-2", servingsConsumed: 2, batchId: "b2" },
+    ], { identityFor: ingredientIdentity });
+    const rteFirst = aggregateShopping(syntheticPeriod(), [
+      { recipe: rteRice, localDate: "2026-12-14", slotId: "meal-1", servingsConsumed: 2, batchId: "b1" },
+      { recipe: cookedRice, localDate: "2026-12-14", slotId: "meal-2", servingsConsumed: 2, batchId: "b2" },
+    ], { identityFor: ingredientIdentity });
+
+    expect(cookedFirst.lines).toHaveLength(1);
+    expect(rteFirst.lines).toHaveLength(1);
+    expect(cookedFirst.lines[0].name).toBe("ready-to-eat cooked rice");
+    expect(rteFirst.lines[0].name).toBe("ready-to-eat cooked rice");
+    // The grouped line still carries the differing source ingredient name ("cooked rice").
+    expect(cookedFirst.lines[0].sources.map((s) => s.ingredientName)).toContain("cooked rice");
+    expect(rteFirst.lines[0].sources.map((s) => s.ingredientName)).toContain("cooked rice");
+  });
+
+  it("strips tab whitespace in comma-separated cooked names ('Rice,\\tcooked' -> 'Rice')", () => {
+    expect(purchaseLineName({ name: "Rice,\tcooked", state: "cooked" })).toBe("Rice");
   });
 });

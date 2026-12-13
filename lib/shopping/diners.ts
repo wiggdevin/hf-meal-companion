@@ -37,11 +37,8 @@ export function normalizeMealPeople(raw: unknown): MealPeople | undefined {
   const out: MealPeople = {};
   let count = 0;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    const normalized = key.trim().toLowerCase();
-    if (!isMealPeopleKey(normalized)) continue;
-    const numeric = typeof value === "number" ? value : Number(value);
-    if (!isValidDinerCount(numeric)) continue;
-    out[normalized] = numeric;
+    if (!isMealPeopleKey(key) || !isValidDinerCount(value)) continue;
+    out[key] = value;
     count += 1;
   }
   return count > 0 ? out : undefined;

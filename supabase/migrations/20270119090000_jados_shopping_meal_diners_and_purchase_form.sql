@@ -5,13 +5,16 @@
 --      choice's `servingsConsumed` (absent falls back to `v_period.people`).
 --   2. JD-012: omit plain tap water from shopping purchase lines in `public.recipe_accept_preview`,
 --      convert cooked ingredients to their raw purchase form only when raw `purchase_grams` is
---      already known (`purchase_conversion_status <> 'unknown'`), and otherwise keep the line with
---      unknown weight and an honest label — matching `lib/shopping/purchase-form.ts`.
+--      already known (`purchase_conversion_status <> 'unknown'`), pick a deterministic grouped
+--      purchase name (`min(name collate "C")`), and carry any differing recipe ingredient name on
+--      `shopping_lines.sources[].ingredientName` so Avoid and text rules match every source.
 --
 -- Apply BEFORE the JD-009/JD-012 app code goes live (the app reads/writes `meal_people` and
--- expects `recipe_accept_preview` to agree on per-meal diners, tap water omission and cooked names).
+-- expects `recipe_accept_preview` to agree on per-meal diners, tap water omission, cooked names
+-- and source ingredient names).
 -- Five anchors in `recipe_accept_preview`, each exactly once; a re-run is a no-op (marker:
--- 'JD-009 (JADOS 04a)').
+-- 'JD-012 source-names (JADOS 04a)'), and earlier local drafts (marker 'JD-009 (JADOS 04a)')
+-- are detected and upgraded cleanly (or refused with a recovery instruction).
 -- Down: supabase/migrations/down/20270119090000_jados_shopping_meal_diners_and_purchase_form.down.sql.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
@@ -59,7 +62,7 @@ comment on column public.shopping_periods.meal_people is
 create or replace function public._shopping_is_plain_tap_water(p_name text) returns boolean
   language sql immutable parallel safe set search_path = '' as $fn$
     select coalesce(
-      regexp_replace(lower(btrim(p_name)), '\s+', ' ', 'g')
+      btrim(regexp_replace(lower(coalesce(p_name, '')), '\s+', ' ', 'g'))
         ~ '^(?:(?:(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature) )+water|water(?:(?:, | \()(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature)\)?)*)$',
       false
     )
@@ -75,7 +78,7 @@ create or replace function public._shopping_purchase_state(
       when p_state = 'cooked'
         and p_purchase_grams is not null
         and p_conversion is distinct from 'unknown'
-        and not (lower(btrim(coalesce(p_name, ''))) ~ '^ready[- ]to[- ]eat(?:\s|$)')
+        and not (lower(regexp_replace(coalesce(p_name, ''), '^\s+|\s+$', '', 'g')) ~ '^ready[- ]to[- ]eat(?:\s|$)')
       then 'raw'
       else p_state
     end
@@ -88,7 +91,7 @@ create or replace function public._shopping_purchase_name(
   p_name text, p_state text
 ) returns text language plpgsql immutable parallel safe set search_path = '' as $fn$
 declare
-  v_trimmed text := btrim(coalesce(p_name, ''));
+  v_trimmed text := regexp_replace(coalesce(p_name, ''), '^\s+|\s+$', '', 'g');
   v_segments text[];
   v_kept text[];
   v_seg text;
@@ -101,9 +104,9 @@ begin
     return v_trimmed;
   end if;
   v_segments := array(
-    select btrim(part)
+    select regexp_replace(part, '^\s+|\s+$', '', 'g')
     from unnest(string_to_array(v_trimmed, ',')) with ordinality as t(part, ord)
-    where btrim(part) <> ''
+    where regexp_replace(part, '^\s+|\s+$', '', 'g') <> ''
     order by ord
   );
   if coalesce(array_length(v_segments, 1), 0) > 0 then
@@ -118,12 +121,17 @@ begin
   else
     v_base := v_trimmed;
   end if;
-  v_stripped := btrim(regexp_replace(
-    v_base,
-    '^(?:(?:cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled)\s+)+',
+  v_stripped := regexp_replace(
+    regexp_replace(
+      v_base,
+      '^(?:(?:cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled)\s+)+',
+      '',
+      'i'
+    ),
+    '^\s+|\s+$',
     '',
-    'i'
-  ));
+    'g'
+  );
   if v_stripped <> '' then
     v_base := v_stripped;
   else
@@ -139,6 +147,25 @@ revoke all on function public._shopping_purchase_name(text, text) from public, a
 do $migration$
 declare
   definition text;
+  draft_four_arg text := 'public._shopping_purchase_name(i.name,i.state,i.purchase_grams,i.purchase_conversion_status)';
+  draft_v1_comment text := '-- raw purchase mass is already known, otherwise label honestly without inventing weights.';
+  draft_grouped text := 'select identity,min(name) as name,bool_or(required) as required,';
+  draft_sources text := '      select coalesce(jsonb_agg(jsonb_build_object(
+        ''localDate'',u.row->>''localDate'',''slotId'',u.row->>''slotId'',
+        ''recipeId'',u.row->>''recipeId'',''recipeRevisionId'',u.row->>''recipeRevisionId'',
+        ''ingredientSeq'',i.seq,''batchId'',u.row->>''batchId'',
+        ''requiredGrams'',case when i.purchase_conversion_status=''unknown'' then null
+          else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end)
+        order by u.row->>''localDate'',u.row->>''slotId'',i.seq),''[]''::jsonb)
+        into v_sources
+      from uses u join public.recipe_catalog_revisions r
+        on r.id=(u.row->>''recipeRevisionId'')::uuid
+      join public.recipe_catalog_items i on i.recipe_revision_id=r.id
+      where not public._shopping_is_plain_tap_water(i.name)
+        and jsonb_build_object(''foodRefId'',i.food_ref_id,''foodDbId'',i.food_db_id,
+        ''catalogFoodRevisionId'',i.food_revision_id,
+        ''purchaseState'',public._shopping_purchase_state(i.name,i.state,i.purchase_grams,i.purchase_conversion_status),
+        ''variantKey'',public._shopping_purchase_state(i.name,i.state,i.purchase_grams,i.purchase_conversion_status))=v_line->''identity'';';
   anchors text[] := array[
     '      insert into public.shopping_periods(user_id,start_date,end_date,timezone,people,
         meal_coverage,mode,effort,max_active_minutes,variety,budget_amount,currency,locale,lock_mode)
@@ -179,8 +206,17 @@ declare
       from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
-    ), grouped as (',
-    '      from uses u join public.recipe_catalog_revisions r
+    ), grouped as (
+      select identity,min(name) as name,bool_or(required) as required,',
+    '      select coalesce(jsonb_agg(jsonb_build_object(
+        ''localDate'',u.row->>''localDate'',''slotId'',u.row->>''slotId'',
+        ''recipeId'',u.row->>''recipeId'',''recipeRevisionId'',u.row->>''recipeRevisionId'',
+        ''ingredientSeq'',i.seq,''batchId'',u.row->>''batchId'',
+        ''requiredGrams'',case when i.purchase_conversion_status=''unknown'' then null
+          else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end)
+        order by u.row->>''localDate'',u.row->>''slotId'',i.seq),''[]''::jsonb)
+        into v_sources
+      from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where jsonb_build_object(''foodRefId'',i.food_ref_id,''foodDbId'',i.food_db_id,
@@ -246,8 +282,23 @@ declare
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where not public._shopping_is_plain_tap_water(i.name)
-    ), grouped as (',
-    '      from uses u join public.recipe_catalog_revisions r
+    ), grouped as (
+      select identity,min(name collate "C") as name,bool_or(required) as required,',
+    '      -- JD-012 source-names (JADOS 04a): carry each differing recipe ingredient name on its
+      -- source so Avoid and text rules still match after purchase-name normalization or grouping.
+      select coalesce(jsonb_agg(jsonb_build_object(
+        ''localDate'',u.row->>''localDate'',''slotId'',u.row->>''slotId'',
+        ''recipeId'',u.row->>''recipeId'',''recipeRevisionId'',u.row->>''recipeRevisionId'',
+        ''ingredientSeq'',i.seq,''batchId'',u.row->>''batchId'',
+        ''requiredGrams'',case when i.purchase_grams is null or i.purchase_conversion_status=''unknown'' then null
+          else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end)
+        || case when regexp_replace(coalesce(i.name,''''),''^\s+|\s+$'','''',''g'') <> ''''
+            and regexp_replace(coalesce(i.name,''''),''^\s+|\s+$'','''',''g'') is distinct from v_expected_line->>''name''
+          then jsonb_build_object(''ingredientName'',regexp_replace(i.name,''^\s+|\s+$'','''',''g''))
+          else ''{}''::jsonb end
+        order by u.row->>''localDate'',u.row->>''slotId'',i.seq),''[]''::jsonb)
+        into v_sources
+      from uses u join public.recipe_catalog_revisions r
         on r.id=(u.row->>''recipeRevisionId'')::uuid
       join public.recipe_catalog_items i on i.recipe_revision_id=r.id
       where not public._shopping_is_plain_tap_water(i.name)
@@ -259,7 +310,27 @@ declare
 begin
   select pg_get_functiondef('public.recipe_accept_preview(uuid,uuid,boolean)'::regprocedure)
     into definition;
+  if position('JD-012 source-names (JADOS 04a)' in definition) > 0 then
+    return;
+  end if;
   if position('JD-009 (JADOS 04a)' in definition) > 0 then
+    -- C4: upgrade earlier local drafts (4-arg naming helper or pre-source-names draft) cleanly;
+    -- refuse any unrecognized shape with a clear recovery instruction.
+    if position(draft_four_arg in definition) > 0 then
+      definition := replace(definition, draft_four_arg, 'public._shopping_purchase_name(i.name,i.state)');
+      definition := replace(definition, draft_v1_comment,
+        '-- raw purchase mass is already known, otherwise keep the line with no invented weight.');
+    end if;
+    if (length(definition) - length(replace(definition, draft_grouped, '')))
+       / length(draft_grouped) <> 1
+      or (length(definition) - length(replace(definition, draft_sources, '')))
+       / length(draft_sources) <> 1 then
+      raise exception 'jados_shopping_meal_diners_and_purchase_form: earlier local draft detected in recipe_accept_preview; run supabase/migrations/down/20270119090000_jados_shopping_meal_diners_and_purchase_form.down.sql then re-apply 20270119090000';
+    end if;
+    definition := replace(definition, draft_grouped,
+      'select identity,min(name collate "C") as name,bool_or(required) as required,');
+    definition := replace(definition, draft_sources, replacements[5]);
+    execute definition;
     return;
   end if;
   for i in 1 .. array_length(anchors, 1) loop
@@ -272,5 +343,6 @@ begin
   execute definition;
 end;
 $migration$;
+drop function if exists public._shopping_purchase_name(text, text, numeric, text);
 revoke all on function public.recipe_accept_preview(uuid,uuid,boolean) from public, anon;
 grant execute on function public.recipe_accept_preview(uuid,uuid,boolean) to authenticated;
