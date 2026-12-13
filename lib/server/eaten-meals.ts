@@ -12,6 +12,7 @@ import { EATEN_UNKNOWN_NAME, consumedSnapshot, slotHasOwnLog, storedEatenLines }
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import { loggedSlots } from "@/lib/server/expenditure-intake";
 import type { LoggedEntry } from "@/lib/server/day-context";
+import type { EntryDay } from "@/lib/server/log-recipe-coverage";
 import { planDayFields, planDayProjectionSchema } from "@/lib/sync/plan-days-schema";
 import { MACRO_KEYS, dayMacroIntake, type DayMacroIntake, type MacroKey } from "@/lib/trends/series";
 import type { LoggedFood, SlotId, StoredDay } from "@/lib/types";
@@ -50,11 +51,17 @@ export async function readPlannedDays(
   return { days, unreadable };
 }
 
+/** A plate with each figure rounded for reading. A total is summed from the raw figures instead. */
+const readable = (meal: EatenPlannedMeal): EatenPlannedMeal => ({ ...meal,
+  ...Object.fromEntries(MACRO_KEYS.map((key) => [key, meal[key] === null ? null : tidy(meal[key])])) });
+
+export const eatenPlannedMeals = (day: StoredDay): EatenPlannedMeal[] => rawPlannedMeals(day).map(readable);
+
 /**
  * The eaten planned meals of one day. `day.extras` must hold that day's log entries: a tick that
  * nothing describes is left out when a log under its slot is its record, so it counts once.
  */
-export function eatenPlannedMeals(day: StoredDay): EatenPlannedMeal[] {
+function rawPlannedMeals(day: StoredDay): EatenPlannedMeal[] {
   return Object.entries(day.eaten ?? {}).flatMap(([id, eatenAt]): EatenPlannedMeal[] => {
     const slot = id as SlotId;
     const lines = storedEatenLines(day, slot);
@@ -63,7 +70,7 @@ export function eatenPlannedMeals(day: StoredDay): EatenPlannedMeal[] {
       return logged ? [] : [{ slot, source: "planned", eatenAt, name: EATEN_UNKNOWN_NAME, items: [],
         ...UNKNOWN, caveat: "nutrition_unknown" }];
     }
-    const sum = (key: MacroKey) => tidy(lines.reduce((total, line) => total + line.macros[key], 0));
+    const sum = (key: MacroKey) => lines.reduce((total, line) => total + line.macros[key], 0);
     return [{ slot, source: "planned", eatenAt,
       name: consumedSnapshot(day, slot)?.title ?? day.itemOverrides?.[slot]?.title
         ?? SLOT_LABELS[slot],
@@ -115,30 +122,33 @@ export async function eatenDay(client: SupabaseClient, userId: string, date: str
 type LoggedFigure = { value: number | null; measured: number };
 
 /**
- * One window's eaten planned meals, as a function that adds them to a date's logged totals. A date
- * with none keeps its logged totals as they are. The log's slots are read only for dates that hold
- * an eaten meal.
+ * One window's eaten planned meals, as a function that adds them to a date's logged totals and names
+ * the same lower bounds as `dayMacroIntake` does for get_today. Each sum is rounded once. The log's
+ * slots are read only for dates that hold an eaten meal.
  */
 export async function plannedTotals(client: SupabaseClient, userId: string, from: string, to: string) {
   const { days, unreadable } = await readPlannedDays(client, userId, from, to);
   const eatenDates = [...days.values()].filter((day) => Object.keys(day.eaten ?? {}).length > 0)
     .map((day) => day.date);
   const filed = eatenDates.length > 0 ? await loggedSlots(client, userId, eatenDates) : new Map<string, Set<string>>();
-  return (date: string, hasLog: boolean, loggedItems: number, logged: Record<MacroKey, LoggedFigure>) => {
+  return (date: string, log: EntryDay | undefined, logged: Record<MacroKey, LoggedFigure>) => {
     const stored = days.get(date);
-    const meals = stored ? eatenPlannedMeals({ ...stored,
+    const meals = stored ? rawPlannedMeals({ ...stored,
       extras: [...filed.get(date) ?? []].map((slot) => ({ slot }) as LoggedFood) }) : [];
     const described = meals.filter((meal) => meal.kcal !== null);
-    const fromPlan = (key: MacroKey) => described.length === 0 ? null
-      : tidy(described.reduce((total, meal) => total + (meal[key] ?? 0), 0));
-    const total = (key: MacroKey) => {
-      const plan = fromPlan(key);
-      return plan === null ? logged[key].value : tidy((logged[key].value ?? 0) + plan);
+    const rounded = (parts: (number | null)[]) => {
+      const known = parts.filter((part) => part !== null);
+      return known.length === 0 ? null : tidy(known.reduce((sum, part) => sum + part, 0));
     };
+    const fromPlan = (key: MacroKey) => rounded(described.map((meal) => meal[key]));
+    const total = (key: MacroKey) => rounded([logged[key].value, ...described.map((meal) => meal[key])]);
     const totals: KnownMacros = { kcal: total("kcal"), protein: total("protein"), carbs: total("carbs"), fat: total("fat") };
-    // A sum is a floor when an eaten meal, or a logged item, has no figure for it.
-    const floor = (key: MacroKey) => meals.length > 0 && totals[key] !== null
-      && (described.length < meals.length || (hasLog && (loggedItems === 0 || logged[key].measured < loggedItems)));
+    // Something eaten that day is not fully known, so every sum is a floor; or one logged item has
+    // no figure for this macro, so that sum is. An unknown sum stays null and is no bound.
+    const incomplete = described.length < meals.length || unreadable.has(date)
+      || !!log && (log.partial > 0 || log.unmeasured);
+    const floor = (key: MacroKey) => totals[key] !== null
+      && (incomplete || logged[key].measured < (log?.items ?? 0));
     return { ...totals,
       ...(floor("kcal") ? { energy_is_lower_bound: true } : {}),
       ...(floor("protein") || floor("carbs") || floor("fat") ? { macros_are_lower_bound: true } : {}),

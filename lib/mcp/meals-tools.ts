@@ -74,7 +74,7 @@ export function registerMealsTools(server: McpServer, ctx: ToolContext) {
         };
         const entries = check.days.get(date);
         return { local_date: date, energyCoverage: day?.coverage ?? null, ...dayTotalsCaveats(entries),
-          ...planned(date, entries !== undefined, entries?.items ?? 0, {
+          ...planned(date, entries, {
             kcal: { value: day?.kcal ?? null, measured: day?.itemsWithValue ?? 0 },
             protein: macro("protein"), carbs: macro("carbohydrate"), fat: macro("fat_total"),
           }) };

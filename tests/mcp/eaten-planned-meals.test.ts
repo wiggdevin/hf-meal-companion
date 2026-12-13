@@ -2,7 +2,7 @@
  * JA-001: a connected agent reads what Today shows. An eaten planned meal lives in `plan_days`, not
  * in `log_entries`; the day's log and its planned meals are each counted by the phone's own rule
  * (lib/plan/eaten-estimate.ts). Synthetic rows over the real MCP registry and a fake PostgREST that
- * filters every read by the account in the query.
+ * applies the filters each query really sends.
  */
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
@@ -34,6 +34,19 @@ const log = (slot: string, snapshot: Row, date = DATE): Row => ({ user_id: A, lo
 const measured = (kcal: number) => ({ energy_kcal: { amount: kcal }, protein: { amount: 10 },
   carbohydrate: { amount: 5 }, fat_total: { amount: 2 } });
 
+/** The row filters a PostgREST query sends. A fixture that leaves a column out is not filtered by it. */
+function matches(row: Row, query: URLSearchParams): boolean {
+  return [...query].every(([column, filter]) => {
+    if (filter === "is.null") return (row[column] ?? null) === null;
+    const [, test, operand] = /^(eq|gte|lte|in)\.(.*)$/.exec(filter) ?? [];
+    if (!test || row[column] === undefined) return true;
+    const value = String(row[column]);
+    if (test === "in") return operand.slice(1, -1).split(",").includes(value);
+    return test === "eq" ? value === operand : test === "gte" ? value >= operand : value <= operand;
+  });
+}
+
+/** `failing`: a table whose read fails, or `table:select` for one read of it only. */
 function agent(rows: Record<string, Row[]>, { userId = A, failing = "" } = {}) {
   const handlers = new Map<string, Handler>();
   const unscoped: string[] = [];
@@ -41,13 +54,11 @@ function agent(rows: Record<string, Row[]>, { userId = A, failing = "" } = {}) {
   const db = createClient("https://example.test", "fixture", { global: { fetch: async (url, init) => {
     const { pathname, searchParams } = new URL(String(url));
     const table = pathname.split("/").at(-1)!;
-    if (pathname.includes("/rpc/")) return Response.json([]);
-    if (table === failing) return Response.json({ message: "secret database detail" }, { status: 400 });
+    if (pathname.includes("/rpc/")) return Response.json(all[table] ?? []);
+    if (failing === table || failing === `${table}:${searchParams.get("select")}`) return Response.json({ message: "secret database detail" }, { status: 400 });
     // `food_refs` names are read by id; every account table must carry the account's own filter.
     if (table !== "food_refs" && searchParams.get("user_id") !== `eq.${userId}`) unscoped.push(table);
-    const found = (all[table] ?? []).filter((row) => row.user_id === undefined || row.user_id === userId)
-      .filter((row) => { const day = searchParams.get("local_date");
-        return !day?.startsWith("eq.") || row.local_date === day.slice(3); });
+    const found = (all[table] ?? []).filter((row) => matches(row, searchParams));
     const single = new Headers(init?.headers).get("accept")?.includes("vnd.pgrst.object");
     return Response.json(single ? found[0] ?? null : found);
   } } });
@@ -64,6 +75,19 @@ const totals = async (rows: Record<string, Row[]>, opts = {}) => {
   const { text } = await agent(rows, opts)("get_nutrition_totals", { from: DATE, to: DATE });
   return JSON.parse(text)[0];
 };
+
+/** The rows `daily_energy` and `daily_totals` hold for these logs (count and sum per measured item). */
+function withViews(rows: { log_entries: Row[]; plan_days?: Row[] }): Record<string, Row[]> {
+  const snapshots = rows.log_entries.flatMap((entry) => (entry.log_items as Row[])
+    .map((item) => item.snapshot as Record<string, { amount: number | null }>));
+  const view = (code: string) => {
+    const amounts = snapshots.flatMap((snapshot) => snapshot[code]?.amount ?? []);
+    return { user_id: A, local_date: DATE, amount: amounts.length > 0 ? amounts.reduce((a, b) => a + b, 0) : null,
+      items_with_value: amounts.length, items_total: snapshots.length };
+  };
+  return { ...rows, daily_energy: snapshots.length > 0 ? [view("energy_kcal")] : [],
+    daily_totals: ["protein", "carbohydrate", "fat_total"].map((code) => ({ ...view(code), nutrient_code: code })) };
+}
 
 /** Today's own total for the same stored rows (lib/resolve.ts), the figure the agent must match. */
 function todayTotal(row: Row, extras: LoggedFood[] = []) {
@@ -181,6 +205,69 @@ describe("JA-001 get_nutrition_totals", () => {
       plan_days: [plan({ eaten_slots: { "meal-2": TICK } })] });
     expect(day.kcal).toBe(300);
     expect(day).not.toHaveProperty("planned_meals");
+    // Beside it, a described plate in another slot is added, and is the only planned meal.
+    const both = await totals({ daily_energy: energy, log_entries: [log("meal-2", measured(300))],
+      plan_days: [plan({ eaten_slots: { "meal-1": RECIPE, "meal-2": TICK } })] });
+    expect(both).toMatchObject({ kcal: 895, planned_meals: { count: 1, unknown: 0, kcal: 595 } });
+    expect(both).not.toHaveProperty("energy_is_lower_bound");
+  });
+
+  it("lets only a live log of the same date be a tick's record", async () => {
+    const tick = plan({ eaten_slots: { "meal-2": TICK } });
+    const deleted = { ...log("meal-2", measured(300)), deleted_at: AT };
+    expect(await totals({ log_entries: [deleted], plan_days: [tick] }))
+      .toMatchObject({ kcal: null, planned_meals: { count: 1, unknown: 1 } });
+    expect((await today({ log_entries: [deleted], plan_days: [tick] })).meals)
+      .toMatchObject([{ slot: "meal-2", source: "planned", caveat: "nutrition_unknown" }]);
+    expect(await totals({ log_entries: [{ ...deleted, log_items: [] }], plan_days: [plan({ eaten_slots: { "meal-2": RECIPE } })] }))
+      .not.toHaveProperty("energy_is_lower_bound");
+
+    const next = "2026-12-13";
+    const { text } = await agent({ log_entries: [log("meal-2", measured(300))], daily_energy: energy,
+      plan_days: [tick, plan({ eaten_slots: { "meal-2": TICK, "meal-3": RECIPE } }, next),
+        plan({ eaten_slots: { "meal-1": RECIPE } }, "2026-12-14")] })("get_nutrition_totals", { from: "2026-12-11", to: next });
+    const [before, first, second, ...rest] = JSON.parse(text);
+    expect(rest).toEqual([]);
+    expect(before).toMatchObject({ local_date: "2026-12-11", kcal: null });
+    expect(first).toMatchObject({ local_date: DATE, kcal: 300 });
+    expect(first).not.toHaveProperty("planned_meals");
+    expect(second).toMatchObject({ local_date: next, kcal: 595, energy_is_lower_bound: true,
+      planned_meals: { count: 2, unknown: 1, kcal: 595 } });
+  });
+
+  const eaten = [plan({ eaten_slots: { "meal-2": RECIPE } })];
+  const entry = (item: Row) => {
+    const row = log("meal-1", measured(300));
+    return { ...row, log_items: [{ ...(row.log_items as Row[])[0], ...item }] };
+  };
+  const noProtein = { energy_kcal: { amount: 100 }, carbohydrate: { amount: 5 }, fat_total: { amount: 2 } };
+  const all = ["kcal", "protein", "carbs", "fat"];
+  it.each<[string, { log_entries: Row[]; plan_days?: Row[] }, string[]]>([
+    ["a fully measured log", { log_entries: [entry({})], plan_days: eaten }, []],
+    ["a partly measured recipe", { log_entries: [entry({ nutrition_partial: true })], plan_days: eaten }, all],
+    ["a log of unknown mass", { log_entries: [entry({ grams: null })], plan_days: eaten }, all],
+    ["an empty log beside a measured one", { plan_days: eaten,
+      log_entries: [entry({}), { ...log("snack", {}), log_items: [] }] }, all],
+    ["two logs on a ticked slot, one without protein", { plan_days: [plan({ eaten_slots: { "meal-2": TICK } })],
+      log_entries: [log("meal-2", measured(300)), { ...log("meal-2", noProtein), id: "second" }] }, ["protein"]],
+    ["a log of unknown mass on a day with no planned meal", { log_entries: [entry({ grams: null })] }, all],
+    ["a plan row that does not parse", { log_entries: [entry({})],
+      plan_days: [plan({ eaten_slots: { "meal-2": { eaten_at: 7 } } })] }, all],
+  ])("names the same lower bounds as get_today: %s", async (_, rows, bounds) => {
+    const day = await today(withViews(rows));
+    const total = await totals(withViews(rows));
+    expect(all.filter((key) => day.intake[key].partial)).toEqual(bounds);
+    for (const key of all) expect(total[key]).toBe(day.intake[key].value);
+    expect({ energy: !!total.energy_is_lower_bound, macros: !!total.macros_are_lower_bound })
+      .toEqual({ energy: bounds.includes("kcal"), macros: bounds.some((key) => key !== "kcal") });
+  });
+
+  it("rounds a day's sum once, as get_today does", async () => {
+    const rows = { log_entries: [], plan_days: [plan({ item_overrides: {
+      "meal-1": { baseMealId: null, components: [food("Eggs", 100.246)] },
+      "meal-2": { baseMealId: null, components: [food("Rice", 100.246)] } }, eaten_slots: { "meal-1": TICK, "meal-2": TICK } })] };
+    expect((await today(rows)).intake.kcal.value).toBe(200.49);
+    expect(await totals(rows)).toMatchObject({ kcal: 200.49, planned_meals: { kcal: 200.49 } });
   });
 
   it("says a day is a lower bound when an eaten meal or the log has no known energy", async () => {
