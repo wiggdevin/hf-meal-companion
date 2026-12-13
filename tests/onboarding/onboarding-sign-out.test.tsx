@@ -170,4 +170,27 @@ describe("first-run onboarding sign-out (JA-011)", () => {
     });
     expect(signOutMocks.signOutHere).toHaveBeenCalledWith(signOutMocks.auth, "user-onboarding-1");
   });
+
+  it("runs once for a double tap", async () => {
+    let answer: (text: string | null) => void = () => undefined;
+    signOutMocks.signOutNotice.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<OnboardingFlow initial={0} initialSettings={profile()} />);
+    const signOut = screen.getByRole("button", { name: "Sign out" }) as HTMLButtonElement;
+    fireEvent.click(signOut);
+    fireEvent.click(signOut);
+    expect(signOut.disabled).toBe(true);
+    await waitFor(() => expect(signOutMocks.signOutNotice).toHaveBeenCalled());
+    await act(async () => { answer(null); });
+    expect(signOutMocks.signOutNotice).toHaveBeenCalledTimes(1);
+    expect(signOutMocks.signOutHere).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so and stays usable when the unsent-work check fails", async () => {
+    signOutMocks.signOutNotice.mockRejectedValueOnce(new Error("storage closed"));
+    render(<OnboardingFlow initial={0} initialSettings={profile()} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+    expect(await screen.findByText(/Sign out did not finish/)).toBeTruthy();
+    expect(signOutMocks.signOutHere).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "Sign out anyway" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

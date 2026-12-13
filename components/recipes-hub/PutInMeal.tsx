@@ -68,7 +68,8 @@ export function readMealSlots(date: string, live?: MealSlotLive): SlotChoice[] {
       eligibleFoodIds: live?.eligibleFoodIds,
       accepted: hasSelections ? { date, rows: live.selections! } : null,
       recipeAccessEnabled: hasSelections,
-      ruleReviewReady: live?.eligibleFoodIds !== undefined || store.settings.ruleReviewReady === true,
+      // Generation still waits for rule review: the stored gate decides, as on Today and the week.
+      ruleReviewReady: store.settings.ruleReviewReady === true,
     });
     return slotChoices(resolveDay(...args).slots);
   } catch { return []; }
@@ -149,7 +150,8 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
   }, [externalSlots, opening, loadSelections, range.start, range.end, rangeKey, reloadTick]);
   const slotStatus: SlotPlanStatus = externalSlots ? "ready"
     : !opening ? "unknown"
-    : loaded && loaded.key === rangeKey && loaded.tick === reloadTick ? loaded.status
+    // A background sync reads again behind what was checked: the choices never lock while it runs.
+    : loaded && loaded.key === rangeKey && (loaded.tick === reloadTick || loaded.status === "ready") ? loaded.status
     : "loading";
   const slots = useMemo(() => {
     if (readSlots) return readSlots(date);

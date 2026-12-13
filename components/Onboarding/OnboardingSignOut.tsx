@@ -4,6 +4,8 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull } from "@/lib/device/account";
 
+const SIGN_OUT_FAILED = "Sign out did not finish. Some changes may not be synced yet. They stay on this phone.";
+
 export type OnboardingSignOutState = {
   notice: string | null;
   busy: boolean;
@@ -25,17 +27,18 @@ export function useOnboardingSignOut(disabled = false): OnboardingSignOutState {
     if (busy || disabled) return;
     const h = currentAccountOrNull();
     if (h === null) return;
-    const { signOutHere, signOutNotice } = await import("@/lib/device/sign-out");
-    if (notice === null) {
-      const text = await signOutNotice(h.userId);
-      if (text !== null) { setNotice(text); return; }
-    }
-    const { browserClient } = await import("@/lib/supabase/client");
     setBusy(true);
     try {
+      const { signOutHere, signOutNotice } = await import("@/lib/device/sign-out");
+      if (notice === null) {
+        const text = await signOutNotice(h.userId);
+        if (text !== null) { setNotice(text); setBusy(false); return; }
+      }
+      const { browserClient } = await import("@/lib/supabase/client");
       const phase = await signOutHere(browserClient().auth, h.userId);
       if (phase !== "leaving") setBusy(false);
     } catch {
+      setNotice(SIGN_OUT_FAILED);
       setBusy(false);
     }
   };
