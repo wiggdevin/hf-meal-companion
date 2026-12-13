@@ -7,7 +7,7 @@
  * its `suggestion` are separate fields, and nothing copies one into the other.
  */
 import { z } from "zod";
-import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL } from "@/lib/health/contract";
+import { MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL } from "@/lib/training/shared";
 
 export const MAX_SETS = 300;
 /** Accepted operations one session keeps. Only the one that ends a live session still fits past it. */
@@ -15,8 +15,6 @@ export const MAX_HISTORY = 1000;
 export const MAX_OPS_PER_REQUEST = 1000;
 /** The body limit of the routes; the phone splits what it sends by it. */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
-export const MAX_LOAD = 2000;
-export const MAX_DISTANCE_M = 1_000_000;
 
 export const SESSION_KINDS = ["lift", "run"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
@@ -34,6 +32,10 @@ const iso = z.iso.datetime({ offset: true }).max(40)
 const text = z.string().refine((v) => !/[\0\p{Cs}]/u.test(v), "a character that cannot be stored");
 const id = z.uuid().transform((v) => v.toLowerCase());
 const rev = z.number().int().min(1);
+/** A zone this runtime can count in: the check of `ianaTimeZoneSchema` in lib/health/contract.ts. */
+const timeZone = z.string().min(1).max(64).refine((zone) => {
+  try { return new Intl.DateTimeFormat("en", { timeZone: zone }).format(0) !== ""; } catch { return false; }
+}, "expected an IANA time zone");
 
 const exercise = text.trim().min(1).max(120);
 /** Added weight, in `unit`. On a bodyweight set null means bodyweight alone; negative is assistance. */
@@ -70,7 +72,7 @@ const details = z.object({
   notes: text.trim().max(500).nullable(),
   rpe: z.number().int().min(1).max(10).nullable(),
   /** Only a figure the person gave. Null is never filled with an estimate. */
-  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable(),
+  activeKcal: z.number().min(0).max(MAX_SESSION_KCAL).nullable(),
   distanceM: z.number().min(0).max(MAX_DISTANCE_M).nullable(),
 });
 export type SessionDetails = z.infer<typeof details>;
@@ -112,7 +114,7 @@ export const trainingStartSchema = z.object({
   kind: z.enum(SESSION_KINDS),
   /** The client that started it. */
   origin: z.enum(["web", "ios"]),
-  tz: ianaTimeZoneSchema,
+  tz: timeZone,
   startedAt: iso,
   title: details.shape.title.optional(),
 });
@@ -139,7 +141,7 @@ export const trainingSessionSchema = z.object({
   id,
   kind: z.enum(SESSION_KINDS),
   origin: z.enum(["web", "ios"]),
-  tz: ianaTimeZoneSchema,
+  tz: timeZone,
   status: z.enum(SESSION_STATUSES),
   startedAt: iso,
   endedAt: iso.nullable(),

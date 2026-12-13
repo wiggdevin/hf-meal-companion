@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { clockText } from "@/lib/training/figures";
 import type { TrainingSession } from "@/lib/training/schema";
-import { restRemainingMs } from "@/lib/training/session";
-import type { TrainingStore } from "./store";
+import { restRemainingMs } from "@/lib/training/shared";
+import type { Refusal, TrainingStore } from "./store";
 import { useClock } from "./useClock";
 
 const EXTRA_SECONDS = 30;
@@ -19,9 +20,11 @@ const secondsLeft = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(r
 export default function RestTimer({ store, session }: { store: TrainingStore; session: TrainingSession }) {
   const left = useClock((now) => secondsLeft(session, now));
   const over = session.rest !== null && left === 0;
-  const add = () => store.change(session.id, (s, now) => [{ type: "rest_start",
-    seconds: Math.min(MAX_REST_SECONDS, secondsLeft(s, now) + EXTRA_SECONDS) }]);
-  const skip = () => store.change(session.id, (s) => (s.rest === null ? [] : [{ type: "rest_clear" }]));
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const add = async () => setRefusal(await store.change(session.id, (s, now) => [{ type: "rest_start",
+    seconds: Math.min(MAX_REST_SECONDS, secondsLeft(s, now) + EXTRA_SECONDS) }]));
+  const skip = async () => setRefusal(await store.change(session.id,
+    (s) => (s.rest === null ? [] : [{ type: "rest_clear" }])));
   return <>
     <p role="status" className="sr-only">{over ? "Rest is over." : ""}</p>
     {session.rest !== null && <CardFrame size="sm" tone="ink">
@@ -34,6 +37,7 @@ export default function RestTimer({ store, session }: { store: TrainingStore; se
           {`+${EXTRA_SECONDS} s`}</Button>
         <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button>
       </div>
+      {refusal && <p role="alert" className="m-0 text-caption">{refusal.message}</p>}
     </CardFrame>}
   </>;
 }

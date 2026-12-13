@@ -21,7 +21,6 @@
 import {
   accountFetch, accountJson, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
-import { HttpStatusError } from "@/lib/health/cached-read";
 import {
   changeEntries, changeEntry, emptyEntry, MALFORMED, readEntries, withLock, withoutRefused,
   type Entry, type TrainingConflict,
@@ -30,9 +29,11 @@ import {
   MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema,
   type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
 } from "@/lib/training/schema";
-import { applyOp, startSession } from "@/lib/training/session";
+import { applyOp, applyOps, startSession } from "@/lib/training/session";
+import { TrainingRefused } from "@/lib/training/shared";
 
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
+export { TrainingRefused };
 const ENDPOINT = "/api/training/sessions";
 /** The server has no such session, or not any more. `not_found` is a set that is missing. */
 const MISSING = "session_not_found";
@@ -47,17 +48,19 @@ export type LocalTrainingSession = {
   sync: "synced" | "pending" | "conflict";
   conflicts: TrainingConflict[];
   blocked: string | null;
+  /**
+   * What this phone recorded of it. It differs from `session` once nothing more goes through (`TERMINAL`):
+   * the changes refused with that code are in here, so the person can read them before they are removed.
+   */
+  recorded: TrainingSession;
 };
 
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 /** What a screen says happened; the id and the time are added here. */
 export type TrainingOpInput = Without<TrainingOp, "opId" | "at">;
+/** `at` is when the person did it; without it, the time it is stored. */
+export type TimedOpInput = TrainingOpInput & { at?: string };
 export type TrainingClientOptions = { fetchImpl?: typeof fetch; now?: () => Date };
-
-/** The change is not possible on this device's copy. Nothing was stored. */
-export class TrainingRefused extends Error {
-  constructor(readonly code: string, message: string) { super(message); this.name = "TrainingRefused"; }
-}
 
 const clock = (opts: TrainingClientOptions) => opts.now?.() ?? new Date();
 const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
@@ -74,13 +77,24 @@ function settled(e: Entry): boolean {
 function sessionOf(e: Entry, now: Date): TrainingSession {
   const first = e.base ?? startSession(e.start as TrainingStart, now);
   // A queued operation the newer base no longer allows is the server's to refuse; it is skipped here.
-  return e.queue.reduce((s, op) => applyOp(s, op, now).session ?? s, first);
+  return replay(first, e.queue, now);
+}
+
+const replay = (s: TrainingSession, ops: TrainingOp[], now: Date): TrainingSession =>
+  ops.reduce((on, op) => applyOp(on, op, now).session ?? on, s);
+
+/** A refused operation is kept as it was stored, so it is checked before it is replayed. */
+function recordedOf(e: Entry, session: TrainingSession, now: Date): TrainingSession {
+  if (!TERMINAL.includes(e.blocked ?? "")) return session;
+  return replay(session, e.conflicts.flatMap(({ op, code }) =>
+    (code === e.blocked ? trainingOpSchema.safeParse(op).data ?? [] : [])), now);
 }
 
 function viewOf(e: Entry, now: Date): LocalTrainingSession {
   const sync = e.conflicts.length > 0 || e.blocked !== null ? "conflict"
     : e.start !== null || e.queue.length > 0 ? "pending" : "synced";
-  return { session: sessionOf(e, now), sync, conflicts: e.conflicts, blocked: e.blocked };
+  const session = sessionOf(e, now);
+  return { session, sync, conflicts: e.conflicts, blocked: e.blocked, recorded: recordedOf(e, session, now) };
 }
 
 /** Every session this device holds: the live one, unsent ones, and those ended since the last start. */
@@ -91,36 +105,58 @@ export async function localTrainingSessions(h: AccountHandle, opts: TrainingClie
 }
 
 /**
+ * The entry with every operation of one action on top, or a refusal of them all: the caller stores the
+ * answer in one write, so half an action is never kept.
+ */
+function withOps(entry: Entry, build: (session: TrainingSession) => TimedOpInput[], now: Date): Entry {
+  const session = sessionOf(entry, now);
+  const ops = build(session).map((input) =>
+    trainingOpSchema.parse({ at: now.toISOString(), ...input, opId: crypto.randomUUID() }));
+  const { rejection } = applyOps(session, ops, now);
+  if (rejection) throw new TrainingRefused(rejection.code, rejection.message);
+  return { ...entry, queue: [...entry.queue, ...ops] };
+}
+
+/**
  * Starts a session on this device, signal or not. Refused (`active_session`) while this device
  * holds a live one. A live session only the server knows about shows up as `blocked` after the drain.
+ * `build` answers what is stored with the start, in the same write: the finish of a run that is over.
  */
 export async function startTrainingSession(h: AccountHandle,
-  input: Omit<TrainingStart, "id" | "startedAt"> & { startedAt?: string }, opts: TrainingClientOptions = {}):
-    Promise<LocalTrainingSession> {
+  input: Omit<TrainingStart, "id" | "startedAt"> & { startedAt?: string }, opts: TrainingClientOptions = {},
+  build: (session: TrainingSession) => TimedOpInput[] = () => []): Promise<LocalTrainingSession> {
   const now = clock(opts);
   const start = trainingStartSchema.parse({ startedAt: now.toISOString(), ...input, id: crypto.randomUUID() });
   return changeEntries(h, (entries) => {
     if (entries.some((e) => isLive(sessionOf(e, now)))) {
       throw new TrainingRefused("active_session", "Another session is in progress.");
     }
-    const entry = emptyEntry(start.id, start);
+    const entry = withOps(emptyEntry(start.id, start), build, now);
     return { entries: [...entries.filter((e) => !settled(e)), entry], result: viewOf(entry, now) };
   });
 }
 
-/** Records one change on this device. Call `drainTrainingSessions` after it to send it. */
-export async function recordTrainingOp(h: AccountHandle, sessionId: string,
-  input: TrainingOpInput & { at?: string }, opts: TrainingClientOptions = {}): Promise<LocalTrainingSession> {
-  const now = clock(opts);
-  const op = trainingOpSchema.parse({ at: now.toISOString(), ...input, opId: crypto.randomUUID() });
+/**
+ * Records one action on this device, however many operations it takes: all of them in one write, or none.
+ * `build` sees the newest copy and answers the operations, or none when there is nothing to do. Call
+ * `drainTrainingSessions` after it to send them.
+ */
+export async function recordTrainingOps(h: AccountHandle, sessionId: string,
+  build: (session: TrainingSession) => TimedOpInput[], opts: TrainingClientOptions = {}): Promise<LocalTrainingSession> {
   return changeEntries(h, (entries) => {
+    const now = clock(opts);
     const entry = entries.find((e) => e.id === sessionId);
     if (!entry) throw new TrainingRefused("not_found", "This session is not on this device.");
-    const { rejection } = applyOp(sessionOf(entry, now), op, now);
-    if (rejection) throw new TrainingRefused(rejection.code, rejection.message);
-    const next = { ...entry, queue: [...entry.queue, op] };
+    const next = withOps(entry, build, now);
     return { entries: entries.map((e) => (e === entry ? next : e)), result: viewOf(next, now) };
   });
+}
+
+/** Records one change on this device, at the time of the call. */
+export async function recordTrainingOp(h: AccountHandle, sessionId: string, input: TimedOpInput,
+  opts: TrainingClientOptions = {}): Promise<LocalTrainingSession> {
+  const at = clock(opts).toISOString();
+  return recordTrainingOps(h, sessionId, () => [{ at, ...input }], opts);
 }
 
 /** The person has seen a refused change. The server's value stands. */
@@ -135,7 +171,7 @@ export function dismissTrainingConflict(h: AccountHandle, sessionId: string, opI
  */
 export function dismissTrainingSession(h: AccountHandle, sessionId: string): Promise<void> {
   return changeEntries(h, (entries) => {
-    if (entries.some((e) => e.id === sessionId && ![...TERMINAL, MALFORMED].includes(e.blocked ?? ""))) {
+    if (entries.some((e) => e.id === sessionId && !isOver(e))) {
       throw new TrainingRefused("not_dismissible", "This session can still be changed. Finish or discard it.");
     }
     return { entries: entries.filter((e) => e.id !== sessionId), result: undefined };
@@ -151,8 +187,16 @@ async function call<T>(h: AccountHandle, url: string, body: unknown, opts: Train
     rethrowAccountChanged(e);
     return null;
   });
-  throw new HttpStatusError(res.status, typeof answer?.error === "string" ? answer.error : null);
+  throw new NotDone(res.status, typeof answer?.error === "string" ? answer.error : null);
 }
+
+/** The answer of a server that did not do it, with its reason. */
+class NotDone extends Error {
+  constructor(readonly status: number, readonly code: string | null) { super(`request failed with ${status} (${code})`); }
+}
+
+/** Only `dismissTrainingSession` helps. */
+const isOver = (e: Entry) => [...TERMINAL, MALFORMED].includes(e.blocked ?? "");
 
 /** The server's copy, unless this device already holds a newer one (answers can cross). */
 function rebased(e: Entry, session: TrainingSession): Entry {
@@ -171,7 +215,8 @@ export type LiveTraining = {
  * Reads the account's live session from the server and keeps it here, so this device can resume a
  * session another one started. Null when there is none. A session this device believed live, with
  * nothing left to send, ended elsewhere and is dropped, unless it changed here while the answer was
- * under way: that answer does not know it yet. Rejects when the server cannot be reached.
+ * under way: that answer does not know it yet. One held here that the server can't read any more is
+ * `blocked` (`unreadable`), also when nothing is left to send. Rejects when the server cannot be reached.
  */
 export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingClientOptions = {}):
     Promise<LiveTraining> {
@@ -180,7 +225,8 @@ export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingCl
     recent: TrainingSummary[] }>(h, ENDPOINT, undefined, opts);
   return changeEntries<LiveTraining>(h, (entries) => {
     const kept = entries.filter((e) => e.id === active?.id || e.id === unreadable || e.queue.length > 0
-      || e.conflicts.length > 0 || e.base === null || !isLive(e.base) || asked.get(e.id) !== JSON.stringify(e));
+      || e.conflicts.length > 0 || e.base === null || !isLive(e.base) || asked.get(e.id) !== JSON.stringify(e))
+      .map((e) => (e.id === unreadable && !isOver(e) ? { ...e, blocked: "unreadable" } : e));
     if (active === null) return { entries: kept, result: { live: null, unreadable, recent } };
     const known = kept.find((e) => e.id === active.id)
       ?? emptyEntry(active.id, null);
@@ -192,7 +238,8 @@ export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingCl
 
 /**
  * Discards the live session the server cannot read, so a new one can start. It needs a connection,
- * and what this device still held of that session goes with it.
+ * and what this device still held of that session goes with it, a copy that was finished here too: show
+ * that first.
  */
 export async function discardUnreadableSession(h: AccountHandle, sessionId: string, opts: TrainingClientOptions = {}):
     Promise<void> {
@@ -214,8 +261,8 @@ export async function openTrainingSession(h: AccountHandle, sessionId: string, o
 }
 
 /** A refusal the server will repeat for ever. Anything else (no signal, 401, 429, 5xx) is retried. */
-function isFinal(e: unknown): e is HttpStatusError {
-  return e instanceof HttpStatusError && e.code !== null && [404, 409, 422].includes(e.status);
+function isFinal(e: unknown): e is NotDone {
+  return e instanceof NotDone && e.code !== null && [404, 409, 422].includes(e.status);
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;

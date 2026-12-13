@@ -4,13 +4,12 @@
  * the person takes it.
  */
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
-import { HttpStatusError } from "@/lib/health/cached-read";
 import type { PriorPerformance } from "@/lib/training/schema";
 
 export async function readPriorPerformance(h: AccountHandle, exercise: string, exceptSession: string):
     Promise<PriorPerformance | null> {
   const query = new URLSearchParams({ exercise, except: exceptSession });
   const res = await accountFetch(h, `/api/training/prior?${query}`, { cache: "no-store" }, { budget: "search" });
-  if (!res.ok) throw new HttpStatusError(res.status, null);
+  if (!res.ok) throw new Error(`request failed with ${res.status}`);
   return (await accountJson<{ prior: PriorPerformance | null }>(h, res)).prior;
 }

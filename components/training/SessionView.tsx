@@ -12,9 +12,9 @@ export default function SessionView({ store, held, onFinished, onDiscarded, onCl
   store: TrainingStore; held: LocalTrainingSession; onFinished: () => void; onDiscarded: () => void; onClose: () => void;
 }) {
   const { session, blocked } = held;
-  // Nothing more goes through: the figures stay readable until the person removes the session.
+  // Nothing more goes through: the figures, the refused ones too, stay readable until the person removes the session.
   const closed = blocked !== null && blockedMessage(blocked).way === "remove";
-  if (!isLive(session) || closed) return <SessionReview store={store} session={session} readOnly={closed}
+  if (!isLive(session) || closed) return <SessionReview store={store} session={held.recorded} readOnly={closed}
     onClose={isLive(session) ? undefined : onClose} />;
   const Live = session.kind === "lift" ? LiveLift : LiveRun;
   return <Live store={store} session={session} onFinished={onFinished} onDiscarded={onDiscarded} />;

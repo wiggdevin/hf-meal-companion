@@ -13,6 +13,7 @@ import { POST as postOps } from "@/app/api/training/sessions/[id]/ops/route";
 import { GET as getList, POST as postStart } from "@/app/api/training/sessions/route";
 import type { AccountHandle } from "@/lib/device/account";
 import { closeAllAccountDbs } from "@/lib/sync/idb";
+import type { TrainingOp } from "@/lib/training/schema";
 import {
   drainTrainingSessions, localTrainingSessions, recordTrainingOp, startTrainingSession,
 } from "@/lib/training/sessions-client";
@@ -77,6 +78,14 @@ export const begin = () => startTrainingSession(h, { kind: "lift", origin: "web"
 export const record = (id: string, input: Parameters<typeof recordTrainingOp>[2]) => recordTrainingOp(h, id, input, opts());
 export const sync = () => drainTrainingSessions(h, opts());
 export const held = () => localTrainingSessions(h, opts());
+
+/** Another device changes the session on the server, while this one stays in hand with its screen open. */
+export async function elsewhere(id: string, ...ops: TrainingOp[]): Promise<void> {
+  const res = await postOps(new Request(`http://app.test/api/training/sessions/${id}/ops`, { method: "POST",
+    headers: { "content-type": "application/json", "x-smc-account": ctx.userId }, body: JSON.stringify({ ops }) }),
+  { params: Promise.resolve({ id }) });
+  if (!res.ok) throw new Error(`the server refused the other device: ${res.status}`);
+}
 
 export function setUpDevices(): void {
   beforeEach(async () => {

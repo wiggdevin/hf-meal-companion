@@ -8,7 +8,7 @@ import Tag from "@/components/ui/Tag";
 import type { SetDraft } from "@/lib/training/device-prefs";
 import { loadText, repsText, setText, sideText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { setNumber } from "@/lib/training/session";
+import { setNumber } from "@/lib/training/shared";
 import { checkDraft, draftOf } from "./set-draft";
 import { SetFigures, SetKind } from "./SetFields";
 import type { Refusal, TrainingStore } from "./store";
