@@ -4,10 +4,8 @@
  * Covers TabBar/dock, Today, AskDash, Widgets, CartProgress, DayRings, FirstRun,
  * plus executable `it.fails` defect reproductions (JB-007, JB-010, JB-011, JB-012).
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
@@ -19,6 +17,7 @@ import FirstRun from "@/components/jados/FirstRun";
 import { MacroRing } from "@/components/jados/Nutrition";
 import Today from "@/components/jados/Today";
 import Widgets from "@/components/jados/Widgets";
+import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import LogNowButton from "@/components/today/LogNowButton";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { SocialPostView } from "@/lib/social/types";
@@ -284,12 +283,58 @@ describe("JADOS reproduced a11y & control defects", () => {
     expect(captionBtn.textContent).toContain("Chef B");
   });
 
-  it.fails("JB-012: CommunityWorkspace feed filter tablist owns role='tab' children rather than aria-pressed chips", () => {
-    const src = readFileSync(join(process.cwd(), "components/social/CommunityWorkspace.tsx"), "utf8");
-    const tablistStart = src.indexOf('role="tablist" aria-label="Feed filter"');
-    expect(tablistStart).toBeGreaterThan(-1);
-    const snippet = src.slice(tablistStart, tablistStart + 650);
-    expect(snippet).toContain('role="tab"');
-    expect(snippet).toContain("aria-selected");
+  it("JB-012: CommunityWorkspace feed filter uses role='group' over aria-pressed toggle chips", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/social/profile")) {
+        return Response.json({
+          adultVerified: true,
+          hasProfile: true,
+          tribe: "sweet",
+          socialOptedIn: true,
+          avatarUrl: null,
+          profile: {
+            publicProfileId: "prof-1",
+            handle: "me_jados",
+            displayName: "Sam",
+            bio: "",
+            tribe: "sweet",
+            city: "Los Angeles",
+            followerCount: 1,
+            followingCount: 1,
+            badges: [],
+          },
+          consents: { weight_milestone: false, avg_meal_cost: false, active_streak: false },
+          badges: [],
+        });
+      }
+      if (url.startsWith("/api/social/circles")) {
+        return Response.json({ circles: [] });
+      }
+      return Response.json({ items: [], nextCursor: null });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const { container } = render(<CommunityWorkspace />);
+      const group = await screen.findByRole("group", { name: "Feed filter" });
+      const filtersRoot = container.querySelector("#feed-filters")!;
+      expect(filtersRoot.querySelector('[role="tablist"]')).toBeNull();
+
+      const buttons = within(group).getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        "For You",
+        "Sweet (Sugar)",
+        "Salty (Salt)",
+        "Following",
+      ]);
+      expect(within(group).getByRole("button", { name: "For You" }).getAttribute("aria-pressed")).toBe("true");
+      expect(within(group).getByRole("button", { name: "Salty (Salt)" }).getAttribute("aria-pressed")).toBe("false");
+
+      fireEvent.click(within(group).getByRole("button", { name: "Salty (Salt)" }));
+      expect(within(group).getByRole("button", { name: "Salty (Salt)" }).getAttribute("aria-pressed")).toBe("true");
+      expect(within(group).getByRole("button", { name: "For You" }).getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

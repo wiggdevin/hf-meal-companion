@@ -587,7 +587,11 @@ export default function CommunityWorkspace() {
                   {me.profile && <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
                     {me.profile.tribe === "sweet" ? "Sugar" : "Salt"}
                   </Tag>}
-                  <div role="tablist" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
+                  <div
+                    role="group"
+                    aria-label="Feed filter"
+                    className="pill-in flex gap-1 overflow-x-auto rounded-full p-1 [&>button]:flex-none"
+                  >
                     {([
                       { id: "for_you", label: "For You" },
                       { id: "sweet", label: "Sweet (Sugar)" },
