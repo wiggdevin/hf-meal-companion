@@ -69,6 +69,22 @@ describe("the health connections sheet (UI audit 2026-10-18)", () => {
     expect(health.disconnect).toHaveBeenCalledOnce();
   });
 
+  it("JE-020: says that removing a connection keeps its history, only where one can be removed", () => {
+    const words = /What it already sent stays in your history/;
+    const oura = { id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false };
+    sheet([SHORTCUT], true);
+    expect(screen.getByText(words)).toBeTruthy();
+    cleanup();
+    sheet([oura]);
+    expect(screen.getByText(words)).toBeTruthy();
+    cleanup();
+    sheet([{ ...SHORTCUT, revoked: true }]);
+    expect(screen.queryByText(words)).toBeNull();
+    cleanup();
+    sheet([oura], true);
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
   it("says when Connect Oura fails", async () => {
     health.connect.mockRejectedValue(new Error("down"));
     sheet();

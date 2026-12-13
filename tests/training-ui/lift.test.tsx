@@ -146,7 +146,7 @@ describe("rest and time come from stored instants", () => {
     await tap("Complete set 1");
     await restLeft();
     await wait(1);
-    await tap("Add 30 seconds of rest");
+    await tap("+30 s, add 30 seconds of rest");
     await waitFor(async () => expect(await restLeft()).toBe("1:00"));
     await tap("Skip rest");
     await gone("Rest left");

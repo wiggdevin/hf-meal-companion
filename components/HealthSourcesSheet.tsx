@@ -351,6 +351,11 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
           </Button>
         ))}
 
+        {sources.some((s) => !s.revoked && (s.kind !== "oura" || !appleOnly)) && (
+          <p className="m-0 text-tiny text-muted">
+            Removing a connection stops new data. What it already sent stays in your history.</p>
+        )}
+
         {error && <Notice tone="error" title={error} />}
       </div>
     </Sheet>

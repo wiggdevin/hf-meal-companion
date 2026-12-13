@@ -33,7 +33,7 @@ export default function RestTimer({ store, session }: { store: TrainingStore; se
           <span className="text-caption text-muted">{over ? "Rest is over" : "Rest left"}</span>
           <p role="timer" aria-label="Rest left" className="numeral m-0 text-numeral-md">{clockText(left)}</p>
         </div>
-        <Button variant="secondary" aria-label={`Add ${EXTRA_SECONDS} seconds of rest`} onClick={() => { void add(); }}>
+        <Button variant="secondary" aria-label={`+${EXTRA_SECONDS} s, add ${EXTRA_SECONDS} seconds of rest`} onClick={() => { void add(); }}>
           {`+${EXTRA_SECONDS} s`}</Button>
         <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button>
       </div>

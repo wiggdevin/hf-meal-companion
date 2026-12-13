@@ -34,7 +34,7 @@ describe("the clock of the phone is set back", () => {
     await tap("Complete set 1");
     await restLeft();
     await wait(5);
-    await tap("Add 30 seconds of rest");
+    await tap("+30 s, add 30 seconds of rest");
     await waitFor(async () => expect(await restLeft()).toBe("2:00"));
     expect((await held())[0].session.rest).toMatchObject({ seconds: 120 });
   });

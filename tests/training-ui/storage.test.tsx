@@ -178,7 +178,7 @@ describe("a write that fails", () => {
     expect(screen.queryByText("Resumed.")).toBeNull();
   });
 
-  it.each([["Skip rest", "rest_clear"], ["Add 30 seconds of rest", "rest_start"]])("%s says that it did not work", async (name, op) => {
+  it.each([["Skip rest", "rest_clear"], ["+30 s, add 30 seconds of rest", "rest_start"]])("%s says that it did not work", async (name, op) => {
     await lift();
     await tap("Complete set 1");
     await restLeft();
