@@ -11,7 +11,7 @@ Cross-lane defect register and gate scorecard for [the master plan](../../plans/
 | Lane | Model | Scope | Evidence folder | Status | Commit |
 | --- | --- | --- | --- | --- | --- |
 | A | Claude Opus 5.5, high | Paired human/agent replay A1, A2, A6 | `docs/audit/jados-replay/`, `scripts/readiness/`, `tests/readiness/` | running | — |
-| B | Gemini 4 Neon, high | Route/state matrix, UI accessibility | `docs/audit/jados-ui/`, `tests/ui/jados-*` | running | — |
+| B | Gemini 4 Neon (ran `gemini-4-neon-high`) | Route/state matrix, UI accessibility | `docs/audit/jados-ui/`, `tests/ui/jados-*` | merged; lead reran 15 pass + 9 `it.fails`, each fails on its intended assertion | `bf93fae` |
 | C | Claude Opus 5.5, high | Ranking and admission regressions | `docs/audit/jados-ranking/`, `tests/meals/jados-*` | running | — |
 | D | Gemini 4 Neon (ran `gemini-4-neon-high`) | Baskets and prices | `docs/audit/jados-shopping/`, `tests/shopping/jados-*` | merged `fed8301`; lead verified; Opus review of the 3 lib fixes running | `6ad574d` `0acfc1e` `00de0b1` `b6fe37e` `9d24dcb` |
 | E | Claude Opus 5.5, high | Session continuity, energy, time zones | `docs/audit/jados-health/`, `tests/health/jados-*` | running | — |
@@ -39,6 +39,7 @@ Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> �
 | JD-009 | Lane D | A3 scale 2→4 | S3 | Dinner scales without scaling breakfast | Diners are period-wide only | `it.fails` | 04a | open; contract change |
 | JD-010 | Lane D | Legacy price path | S2 | Flag-off path rejects stale and $0 quotes | Accepted (path frozen by Phase 20 D1) | `it.fails` | 04a | open |
 | JD-011 | Lane D | 04a export | S3 | Export keeps store groups, units, checked amounts | Flat text | `it.fails` | 04a | open |
+| JB-001…018 | Lane B | Gate 02 shell | S2 (lane said S1; lead re-rated: layout and navigation, no safety or data risk) | Four destinations, one primary action, Dash persistent, dock never covers content | Legacy Today/Body/Foods/Settings dock; Community hides the global dock and Dash; Today shows ~14 controls above the fold and stacks the Round 3 surface over the legacy day card; 44 px targets reset to 0 in two places; Dash opens `/coach` instead of an in-context sheet | `docs/audit/jados-ui/baseline-review.md`, `route-state-matrix.md` (123 rows, 24/24 routes) | 02 | open; 9 executable `it.fails` |
 
 Local backend note: the stack started from an existing local volume (no backup taken; local data only). The lead applied the 12 pending branch migrations to it with `supabase migration up --local` and started the stack with `--ignore-health-check`; all nine containers then reported healthy. L-001 is also a deploy-order hazard: `config.toml` exposes `social` before the migration that creates it exists in a target database.
 
