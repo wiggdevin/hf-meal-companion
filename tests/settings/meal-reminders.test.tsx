@@ -154,7 +154,12 @@ describe("Settings › iPhone reminders", () => {
     press("Turn on");
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(screen.getByRole("alert").textContent).toContain("did not answer");
+    expect(row()!.textContent).not.toContain("Off.");
     expect(screen.queryByRole("button", { name: "Turn off" })).toBeNull();
+    press("Turn on");
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => { vi.advanceTimersByTime(60_000); });
     answer(set, on());
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "Turn off" })).toBeTruthy();

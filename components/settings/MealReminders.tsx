@@ -8,7 +8,7 @@ import { resolveSlotTimes } from "@/lib/plan";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
 import type { Settings } from "@/lib/types";
 import { CAPTION, ROW_TITLE, ROW_VALUE } from "./settings-styles";
-import { useMealReminders } from "./use-meal-reminders";
+import { useHasMealReminders, useMealReminders } from "./use-meal-reminders";
 
 type Plan = Pick<Settings, "shiftMinutes" | "slotTimes" | "mealsPerDay" | "activeTargetProfile">;
 
@@ -17,13 +17,17 @@ type Plan = Pick<Settings, "shiftMinutes" | "slotTimes" | "mealsPerDay" | "activ
  * the calendar file's (`lib/ics.ts`); "On", the times and the zone shown are what iOS answered.
  */
 export default function MealReminders({ plan }: { plan: Plan }) {
+  return useHasMealReminders() ? <ReminderRow plan={plan} /> : null;
+}
+
+function ReminderRow({ plan }: { plan: Plan }) {
   const meals = resolveSlotTimes("rest", plan).map(({ time }, index) => ({ number: index + 1, time }));
-  const { supported, answer, on, tapped, silent, turnOn, turnOff } = useMealReminders(meals);
-  if (!supported) return null;
+  const { answer, on, tapped, silent, turnOn, turnOff } = useMealReminders(meals);
 
   const denied = answer?.permission === "denied";
   const failed = answer !== null && !answer.ok && !denied && tapped === null ? answer.action : null;
-  const status = tapped !== null || answer === null ? "Waiting for your iPhone…"
+  const status = silent ? "Not known."
+    : tapped !== null || answer === null ? "Waiting for your iPhone…"
     : denied ? "Off. Your iPhone does not let this app show reminders."
     : failed === "get" ? "Not known."
     : on ? `On, every day. Time zone: ${answer.zone}.`
@@ -59,7 +63,7 @@ export default function MealReminders({ plan }: { plan: Plan }) {
           )}
           {silent ? (
             <Notice tone="error" title="Your iPhone did not answer">
-              Nothing is confirmed. Close the app, open it and look here again.
+              Nothing is confirmed. Try again, or close the app and look here again.
             </Notice>
           ) : failed === "get" ? (
             <Notice tone="error" title="Couldn’t check your reminders">Close the app, open it and look here again.</Notice>

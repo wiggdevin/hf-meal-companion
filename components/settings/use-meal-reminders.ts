@@ -46,8 +46,12 @@ const hasReminders = () => {
 const key = (meals: ReminderMeal[]) => meals.map((meal) => `${meal.number}@${meal.time}`).join(",");
 const isOn = (answer: ReminderAnswer | null) => answer?.permission === "allowed" && answer.meals.length > 0;
 
+/** True only inside an iPhone app build that has the reminder messages. */
+export function useHasMealReminders(): boolean {
+  return useSyncExternalStore(noSubscription, hasReminders, () => false);
+}
+
 export function useMealReminders(meals: ReminderMeal[]) {
-  const supported = useSyncExternalStore(noSubscription, hasReminders, () => false);
   const [answer, setAnswer] = useState<(ReminderAnswer & { action: Action }) | null>(null);
   const [tapped, setTapped] = useState<"set" | "clear" | null>(null);
   const [silent, setSilent] = useState(false);
@@ -65,7 +69,12 @@ export function useMealReminders(meals: ReminderMeal[]) {
     const message = { ...extra, request, account: currentAccountOrNull()?.userId ?? "" };
     last.current = { request, action, open: true };
     clearTimeout(timer.current);
-    if (action !== "get") timer.current = setTimeout(() => setSilent(true), ANSWER_MS);
+    if (action !== "get") timer.current = setTimeout(() => {
+      // Nothing waits any more, so a tap or a fresh look works. A late answer still counts.
+      last.current.open = false;
+      setTapped(null);
+      setSilent(true);
+    }, ANSWER_MS);
     const bridge = window.jadasNative;
     if (action === "get") bridge?.getMealReminders?.(message);
     else if (action === "set") bridge?.setMealReminders?.(message);
@@ -73,7 +82,6 @@ export function useMealReminders(meals: ReminderMeal[]) {
   }, []);
 
   useEffect(() => {
-    if (!supported) return;
     const onAnswer = (event: Event) => {
       const next = (event as CustomEvent<ReminderAnswer>).detail;
       const { request, action } = last.current;
@@ -106,7 +114,7 @@ export function useMealReminders(meals: ReminderMeal[]) {
       window.removeEventListener(ANSWER_EVENT, onAnswer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [supported, send]);
+  }, [send]);
 
   // The plan's times changed while reminders are on (or being set): set the new ones.
   const wanted = key(meals);
@@ -117,7 +125,6 @@ export function useMealReminders(meals: ReminderMeal[]) {
   }, [answer, wanted, meals, send]);
 
   return {
-    supported,
     answer,
     on: isOn(answer),
     tapped,
