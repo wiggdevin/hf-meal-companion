@@ -18,7 +18,7 @@ import { isRoleDelta } from "./role-delta";
 import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow } from "./row-queue";
 import { projectMirroredPlanDay } from "./plan-days";
 import { clearPulledUserSettings, mutateSettingsRow, USER_SETTINGS_KEY, settleUserSettings, selectAndFreezeSettings } from "./settings";
-import type { OpResult, OpsResponse, SyncOp } from "./types";
+import { OP_ENTITIES, type OpResult, type OpsResponse, type SyncOp } from "./types";
 import { withSettingsProvenance } from "./user-settings";
 import { backoffMs } from "./backoff";
 import {
@@ -53,6 +53,11 @@ export type DrainResult = {
 /** `entity_id` IS the `entity_key` of contracts §4. A create or update carries the key columns in
  *  its payload, so the two must agree; a delete or restore may send an empty payload. */
 function assertKeyMatchesPayload(op: SyncOp): void {
+  // Every kind, delete and restore included, must name a synced entity: online-only records
+  // (checkout, orders, mandates, redemptions) never enter the offline outbox.
+  if (!(OP_ENTITIES as readonly string[]).includes(op.entity)) {
+    throw new TypeError(`${String(op.entity)}: not a synced entity; it cannot be queued offline`);
+  }
   // A role delta is keyed by entity_id alone (lib/sync/role-delta.ts).
   if (op.kind === "delete" || op.kind === "restore" || isRoleDelta(op)) return;
   const fromPayload = encodeKey(op.entity, op.payload);

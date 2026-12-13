@@ -80,7 +80,7 @@ describe("JADOS shopping: online-only boundary (offline outbox & reconnect)", ()
     expect(await allOps(account)).toEqual([]);
   });
 
-  it.fails("JD-004 rejects checkout, order, mandate and redemption delete/restore ops in enqueue()", async () => {
+  it("JD-004 rejects checkout, order, mandate and redemption delete/restore ops in enqueue()", async () => {
     // lib/sync/outbox.ts assertKeyMatchesPayload returns early when op.kind is "delete" or "restore"
     // without verifying op.entity is in OP_ENTITIES, and appendOp writes directly into OUTBOX_STORE.
     // As a result, a delete/restore op for "checkout", "order", "mandate" or "redemption" enters the
