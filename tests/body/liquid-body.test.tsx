@@ -6,11 +6,12 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import LiquidDynamicCard, { formatDelta, macroRows, type LiquidDynamicCardProps }
   from "@/components/body/LiquidDynamicCard";
+import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { useLiquidBody } from "@/components/body/useLiquidBody";
 import ExerciseSection, { parseKcal, type ExerciseSectionProps } from "@/components/body/ExerciseSection";
 import SleepRecoveryCard, { hoursText, type SleepRecoveryCardProps } from "@/components/body/SleepRecoveryCard";
@@ -216,5 +217,44 @@ describe("useLiquidBody refresh failures", () => {
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     await waitFor(() => expect(result.current.dynamicStatus).toBe("error"));
     expect(result.current.dynamic).toBeNull();
+  });
+
+  it("NativeAppleHealthCard hidden on web renders nothing without the iOS bridge", () => {
+    const { container } = render(<NativeAppleHealthCard />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("NativeAppleHealthCard ready state connects and syncs through the iOS bridge", () => {
+    const authorizeHealth = vi.fn();
+    const syncHealth = vi.fn();
+    const getHealthStatus = vi.fn();
+    window.jadasNative = { isNativeIOS: true, authorizeHealth, syncHealth, getHealthStatus };
+    try {
+      render(<NativeAppleHealthCard />);
+      expect(screen.getByText("Apple Health")).toBeTruthy();
+      expect(getHealthStatus).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Connect Apple Health" }));
+      expect(authorizeHealth).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+      expect(syncHealth).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.jadasNative;
+    }
+  });
+
+  it("NativeAppleHealthCard connected and syncing states reflect native HealthKit events", async () => {
+    window.jadasNative = { isNativeIOS: true, getHealthStatus: vi.fn() };
+    try {
+      render(<NativeAppleHealthCard />);
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent("jadas:health-status", {
+          detail: { authorized: true, syncing: true, status: "Syncing…" },
+        }));
+      });
+      expect(screen.getByText("Connected")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Syncing…" })).toBeTruthy();
+    } finally {
+      delete window.jadasNative;
+    }
   });
 });

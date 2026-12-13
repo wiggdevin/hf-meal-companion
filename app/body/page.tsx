@@ -17,6 +17,7 @@ import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
 import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashboard";
+import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { useBodyDashboard } from "@/lib/health/body-page";
@@ -56,6 +57,8 @@ export default function BodyPage() {
       <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
         style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
         <PageTitle title="Body" />
+
+        <NativeAppleHealthCard onSynced={() => { void reload(); }} />
 
         <CommunityEntryLink compact />
 

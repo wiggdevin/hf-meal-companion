@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, CardFrame } from "@/components/ui";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 
 type NativeHealthDetail = {
   available?: boolean;
@@ -41,6 +42,7 @@ export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => v
       const next = custom.detail ?? {};
       setDetail(next);
       if (next.syncing === false && next.lastSync) {
+        window.dispatchEvent(new Event(SYNCED_EVENT));
         onSynced?.();
       }
     };

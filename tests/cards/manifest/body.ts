@@ -30,4 +30,7 @@ export const BODY_CARDS: CardManifestEntry[] = [
   { path: "components/body/SleepRecoveryCard.tsx", card: "SleepRecoveryCard",
     states: ["loading", "empty", "populated", "offline"],
     renderTest: "tests/body/liquid-body.test.tsx" },
+  { path: "components/body/NativeAppleHealthCard.tsx", card: "NativeAppleHealthCard",
+    states: ["hidden on web", "ready", "connected", "syncing"],
+    renderTest: "tests/body/liquid-body.test.tsx" },
 ];

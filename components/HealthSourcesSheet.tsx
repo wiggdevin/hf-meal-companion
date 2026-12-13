@@ -17,6 +17,7 @@ import type { DailyHealthResponse } from "@/lib/health/contract";
 import { APP_NAME } from "@/lib/brand";
 import Notice from "@/components/ui/Notice";
 import Button, { buttonClasses } from "@/components/ui/Button";
+import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { lastSeen } from "@/lib/health/last-seen";
 import { useOnline } from "@/lib/use-online";
 
@@ -305,6 +306,8 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
       onClose={onClose}>
       <div className="flex flex-col gap-4">
         {!online && <Notice tone="attention" title="These need a connection." />}
+
+        <NativeAppleHealthCard onSynced={onChanged} />
 
         <HealthSourceRecipes shortcutUrl={shortcutUrl} busy={busy} online={online} issued={issued}
           onIssue={(kind) => { void run(async () => {

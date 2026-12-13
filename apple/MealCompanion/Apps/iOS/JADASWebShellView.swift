@@ -502,6 +502,7 @@ extension JADASWebViewRepresentable {
                     guard let self else { return }
                     self.isSyncingHealth = true
                     await self.pushHealthStatusToWeb()
+                    await self.ensureHealthTokenReady()
                     await self.model.requestHealthAccess()
                     _ = await self.model.syncHealth()
                     self.isSyncingHealth = false
@@ -512,6 +513,7 @@ extension JADASWebViewRepresentable {
                     guard let self else { return }
                     self.isSyncingHealth = true
                     await self.pushHealthStatusToWeb()
+                    await self.ensureHealthTokenReady()
                     _ = await self.model.syncHealth()
                     self.isSyncingHealth = false
                     await self.pushHealthStatusToWeb()
@@ -524,6 +526,16 @@ extension JADASWebViewRepresentable {
                 onOpenNativeTools()
             default:
                 break
+            }
+        }
+
+        /// Guarantees the active WebView session cookie is in Keychain and an `apple_healthkit`
+        /// ingest token has been minted before attempting to upload HealthKit samples/workouts.
+        private func ensureHealthTokenReady() async {
+            lastSyncedCookieFingerprint = nil
+            await syncCookiesFromWebViewToKeychain()
+            if !model.hasSecret(.healthIngest) {
+                await model.provisionTokens(force: true)
             }
         }
 
@@ -673,6 +685,9 @@ private struct NativeDeviceToolsSheet: View {
                         Button(busyHealth ? "Syncing…" : "Connect Apple Health") {
                             Task {
                                 busyHealth = true
+                                if !model.hasSecret(.healthIngest) {
+                                    await model.provisionTokens(force: true)
+                                }
                                 await model.requestHealthAccess()
                                 _ = await model.syncHealth()
                                 busyHealth = false
@@ -683,6 +698,9 @@ private struct NativeDeviceToolsSheet: View {
                         Button("Sync Apple Health now") {
                             Task {
                                 busyHealth = true
+                                if !model.hasSecret(.healthIngest) {
+                                    await model.provisionTokens(force: true)
+                                }
                                 _ = await model.syncHealth()
                                 busyHealth = false
                             }

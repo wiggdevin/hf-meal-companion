@@ -6,7 +6,6 @@
  */
 import ExerciseSection from "@/components/body/ExerciseSection";
 import LiquidDynamicCard from "@/components/body/LiquidDynamicCard";
-import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import SleepRecoveryCard from "@/components/body/SleepRecoveryCard";
 import { useLiquidBody } from "@/components/body/useLiquidBody";
 
@@ -15,7 +14,6 @@ export default function LiquidBody() {
   const result = data.dynamic?.value ?? null;
   return (
     <>
-      <NativeAppleHealthCard onSynced={data.retry} />
       <LiquidDynamicCard result={result} status={data.dynamicStatus}
         offline={data.dynamic?.offline ?? false} fetchedAt={data.dynamic?.fetchedAt ?? null}
         preferences={data.preferences} saving={data.savingPreferences}
