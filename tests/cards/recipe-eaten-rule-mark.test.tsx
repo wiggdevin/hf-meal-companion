@@ -6,7 +6,7 @@
  * place and then reads Done; every way out then reports the log. With none, it closes as before.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
@@ -25,8 +25,11 @@ const selection = { id: "accepted", localDate: "2026-10-05", slotId: "meal-2",
   recipeId: "recipe", recipeRevisionId: "recipe-v1", recipeName: "Satay bowl", servingFraction: 1,
   nutritionSnapshot: Object.fromEntries(Object.entries({ kcal: 500, protein: 30, carbs: 50, fat: 18 })
     .map(([key, value]) => [key, { value, status: "estimated", sourceRevisionId: null }])),
-  ingredientSnapshot: [], exactFitAvailable: true, approximateFitAvailable: true,
-  evidenceIssues: [], planRevision: 1 } as AcceptedRecipeSelection;
+  ingredientSnapshot: [{ seq: 1, name: "Beans", foodRefId: "beans", foodDbId: null, foodRevisionId: 1 }], exactFitAvailable: true, approximateFitAvailable: true,
+  evidenceIssues: [], planRevision: 1 } as unknown as AcceptedRecipeSelection;
+/** The published recipe as its own GET answers it. */
+const published = (ruleMark: RuleMark | null, revisionId = "recipe-v1") => ({ revisionId, ruleMark, ruleMarkRulesKey: phoneRulesKey(),
+  ingredients: [{ seq: 1, name: "Beans", foodRefId: "beans", foodDbId: null, catalogFoodRevisionId: 1 }] });
 const BLOCKED: RuleMark = { verdict: "blocked", reason: "Peanut sauce has peanut, which your rules exclude." };
 const UNCHECKED: RuleMark = { verdict: "unknown",
   reason: "This recipe could not be checked against your current food rules." };
@@ -134,7 +137,7 @@ describe("RecipeEatenConfirm rule marks", () => {
         noteRulesToken({ rulesVersion: 900 + says.length, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111");
         return { day: {}, ruleMark: null };
       });
-      mocks.recipe.mockImplementation(async () => ({ revisionId: "recipe-v1", ruleMark, ruleMarkRulesKey: phoneRulesKey() }));
+      mocks.recipe.mockImplementation(async () => published(ruleMark));
       const { onLogged } = sheet(null);
       fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
       await screen.findByRole("button", { name: "Done" });
@@ -152,12 +155,29 @@ describe("RecipeEatenConfirm rule marks", () => {
       noteRulesToken({ rulesVersion: 2000, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111");
       return { day: {}, ruleMark: null };
     });
-    mocks.recipe.mockImplementation(async () => ({ revisionId: "recipe-v2", ruleMark: null, ruleMarkRulesKey: phoneRulesKey() }));
+    mocks.recipe.mockImplementation(async () => published(null, "recipe-v2"));
     sheet(null);
     fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
     await screen.findByRole("button", { name: "Done" });
     await waitFor(() => expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(`Check: ${RECIPE_UNCHECKED}`));
   });
+
+  for (const [name, ruleMark, says] of [
+    ["clear", null, `Check: ${RECIPE_UNCHECKED}`], ["blocked", BLOCKED, `Off your rules: ${BLOCKED.reason}`]] as const) {
+    it(`a ${name} recipe does not clear a substitute that was eaten`, async () => {
+      const held = { ...selection, ingredientSnapshot: [{ seq: 1, name: "Peanuts", foodRefId: "peanuts", foodDbId: null,
+        foodRevisionId: 2 }] } as unknown as AcceptedRecipeSelection;
+      mocks.read.mockResolvedValue([held]);
+      mocks.saveEaten.mockResolvedValue({ day: {}, ruleMark: UNCHECKED });
+      mocks.recipe.mockImplementation(async () => published(ruleMark));
+      render(<RecipeEatenConfirm selection={held} date={held.localDate} slotId="meal-2" onClose={vi.fn()} onLogged={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+      await screen.findByRole("button", { name: "Done" });
+      act(() => noteRulesToken({ rulesVersion: ruleMark ? 3002 : 3001, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111"));
+      await waitFor(() => expect(mocks.recipe).toHaveBeenCalled());
+      await waitFor(() => expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(says));
+    });
+  }
 
   it("never passes a clear answer over an Avoid made on this phone (B4b)", async () => {
     localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ "11111111-1111-4111-8111-111111111111": {

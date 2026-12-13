@@ -487,13 +487,12 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
 async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food>, snapshot: MealSnapshotV3,
   startedAt: number, inputsAtStart: number, generation: number):
   Promise<{ set: StampedEligibleSet; state: "stored" | "stale" | "skipped" }> {
-  if (snapshot.accountId !== account.userId || !snapshotV3Usable(snapshot, account.userId)) {
-    throw new Error("Couldn’t check your food rules. Try again.");
-  }
-  if (typeof snapshot.eligible.rulesRevision === "number") noteRulesRevision(snapshot.eligible.rulesRevision, account.userId);
-  // The answer's own token is news too: the read below may fail, and a recipe verdict older than it
-  // must not stand until some later one succeeds.
+  if (snapshot.accountId !== account.userId) throw new Error("Couldn’t check your food rules. Try again.");
+  // The answer's own token is news even when the answer is of no use here (another app version's
+  // ranking, a failed read below): a recipe verdict older than it must not stand until a later read.
   noteRulesToken(snapshotToken(snapshot), account.userId);
+  if (!snapshotV3Usable(snapshot, account.userId)) throw new Error("Couldn’t check your food rules. Try again.");
+  if (typeof snapshot.eligible.rulesRevision === "number") noteRulesRevision(snapshot.eligible.rulesRevision, account.userId);
   // It names no diet flags (the server could not read the rules): nothing is generated from it.
   if (!Array.isArray(snapshot.eligible.preferenceFlags)) throw new Error("Couldn’t check your food rules. Try again.");
   const current = await readRulesState(account);

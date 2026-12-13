@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/recipes/plan") ? read()
     : Promise.resolve(new Response("", { status: 404 })))));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); localStorage.clear(); });
 
 describe("Today's planned recipes and the server's rules token", () => {
   it("drops the old clear at once, while the new answer is still on its way", async () => {
@@ -103,6 +103,30 @@ describe("a planned recipe and an Avoid made on this phone (B4a)", () => {
     expect(mark(result.current.accepted, { x: salmon })).toMatchObject({ verdict: "blocked",
       reason: "Sockeye fillet is on your Avoid list." });
   });
+
+  it("a mark put from an open recipe holds the planned meal at once, before any sync", async () => {
+    read.mockImplementation(async () => judged(null));
+    const { result } = renderHook(() => {
+      const { accepted } = useAcceptedRecipes(DAY, true);
+      return accepted ? mark(accepted) : "loading";
+    });
+    await settle();
+    expect(result.current).toBeNull();
+    localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ [ACCOUNT]: {
+      "membership:rice": { status: "avoid", note: null, rev: 1 } } }));
+    act(() => { window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: "Rice" })); });
+    await settle();
+    expect(result.current).toMatchObject({ verdict: "blocked" });
+  });
+
+  it("a stored line with no readable name does not break the page", async () => {
+    read.mockImplementation(async () => Response.json({ ruleFlags: [],
+      selections: [{ ...row(BLOCKED), ingredientSnapshot: [{ name: 8 }] }] }));
+    const { result } = renderHook(() => useAcceptedRecipes(DAY, true));
+    await settle();
+    const beans = { id: "x", name: "Beans", status: "avoid" } as Food;
+    expect(mark(result.current.accepted, { x: beans })).toMatchObject({ verdict: "unknown" });
+  });
 });
 
 describe("which answers are asked for again (W2)", () => {
@@ -145,11 +169,26 @@ describe("which answers are asked for again (W2)", () => {
       for (let minute = 0; minute < 120; minute += 1) await pass(60_000);
       expect(read).toHaveBeenCalledTimes(7);
       expect(vi.getTimerCount()).toBe(0);
-      read.mockImplementation(async () => judged(null));
+      // A sync pass does not buy more reads; a phone back online starts over.
       act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
       await pass(0);
+      expect(read).toHaveBeenCalledTimes(7);
+      read.mockImplementation(async () => judged(null));
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await pass(0);
+      expect(read).toHaveBeenCalledTimes(8);
+      expect(result.current.accepted).not.toBeNull();
       expect(mark(result.current.accepted)).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+  });
+
+  it("never more than the bounded number, however many syncs pass over an answer that stays unjudged", async () => {
+    read.mockImplementation(async () => Response.json({ selections: [row(null)], ruleFlags: ["vegan"] }));
+    renderHook(() => useAcceptedRecipes(DAY, true));
+    await settle();
+    for (let pass = 0; pass < 10; pass += 1) await synced();
+    // The last one still waits on its timer.
+    expect(read).toHaveBeenCalledTimes(6);
   });
 });

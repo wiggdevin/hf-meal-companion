@@ -45,6 +45,7 @@ import { resetFlightsForTests } from "@/components/single-flight";
 import { RECIPE_SELECTIONS_EVENT, noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { phoneRulesKey, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS } from "@/lib/recipes/recipe-freshness";
 import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 
 const ACCOUNT = "11111111-1111-4111-8111-111111111111";
 const BLOCKED: RuleMark = { verdict: "blocked", reason: "Peanut sauce has peanut, which your rules exclude." };
@@ -204,13 +205,21 @@ describe("B4b: an Avoid made on this phone holds before it has synced", () => {
     expect(marks(carousel())).toEqual(["blocked"]);
     expect(carousel().textContent).toContain("Noodles is on your Avoid list.");
   });
+
+  it("a mark with no Foods row holds every database food its name means to the server", () => {
+    localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ [ACCOUNT]: {
+      "membership:salmon": { status: "avoid", note: null, rev: 1 } } }));
+    const line = { name: "Pink fillet", foodDbId: "canned-salmon-pink" };
+    expect(avoidedLine([line], localAvoids({}))).toBe("Pink fillet");
+  });
 });
 
+const previewed = () => ({ previewId: "p", recipe: recipe("Satay", null), servingFraction: 1,
+  ingredientSnapshot: [], nutritionSnapshot: { kcal: known(350), protein: known(12), carbs: known(70), fat: known(3) },
+  gap: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, mealTarget: null, exactFitAvailable: true,
+  approximateFitAvailable: true, evidenceIssues: [], authority: {}, ruleMark: null, ruleFlags: [] });
+
 describe("W3: a saved or placed meal comes back from Checking with a read, never a second write", () => {
-  const previewed = () => ({ previewId: "p", recipe: recipe("Satay", null), servingFraction: 1,
-    ingredientSnapshot: [], nutritionSnapshot: { kcal: known(350), protein: known(12), carbs: known(70), fat: known(3) },
-    gap: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, mealTarget: null, exactFitAvailable: true,
-    approximateFitAvailable: true, evidenceIssues: [], authority: {}, ruleMark: null, ruleFlags: [] });
 
   async function savePlan() {
     render(<RecipePlanFlow recipe={recipe("Satay", null)} onClose={vi.fn()} />);
@@ -261,6 +270,24 @@ describe("W5: changing the amount while a preview loads", () => {
     fireEvent.click(button);
     await tick();
     expect(plan.preview).toHaveBeenCalledTimes(2);
+  });
+  it("does not unlock a plan that is being written: one write, and the amount stays", async () => {
+    plan.preview.mockImplementation(async () => previewed());
+    plan.accept.mockImplementation(() => new Promise(() => {}));
+    render(<RecipePlanFlow recipe={recipe("Satay", null)} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview portion" }));
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Add to plan" }));
+    await tick();
+    expect(screen.getByRole("spinbutton")).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2" } });
+    for (const button of screen.getAllByRole("button", { name: /Preview portion|Add to plan|Saving/ })) {
+      expect(button).toHaveProperty("disabled", true);
+      fireEvent.click(button);
+    }
+    await tick();
+    expect(plan.accept).toHaveBeenCalledOnce();
+    expect(plan.preview).toHaveBeenCalledOnce();
   });
 });
 

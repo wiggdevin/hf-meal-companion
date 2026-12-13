@@ -31,7 +31,8 @@ import { F } from "@/tests/helpers/meal-foods";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 
 vi.mock("server-only", () => ({}));
-const { hasUnjudgedLine, recipeFlagsFrom, ruleMarkFromEligibility } = await import("@/lib/server/recipe-candidates");
+const { recipeFlagsFrom, ruleMarkFromEligibility } = await import("@/lib/server/recipe-candidates");
+const { hasUnjudgedLine } = await import("@/lib/recipes/unjudged-line");
 
 const DAY = "2026-10-06";
 const ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

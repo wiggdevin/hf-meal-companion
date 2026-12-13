@@ -19,7 +19,7 @@ import { baseFoodName } from "@/lib/foods/base-name";
 import { loadEligibleLocalFoodIds, recheckHeldOpenSet, resetEligibleCache, StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { MEAL_SNAPSHOT_KEY, readMealSnapshot, saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
 import { currentEligibleView, openWorldOf } from "@/lib/foods/rule-marks";
-import { resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
+import { noteRulesToken, recipeVerdictEpoch, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { ownPlateEvidence } from "@/lib/foods/world/plate-evidence";
 import { planDay, type DaySlot } from "@/lib/meals/day";
 import { livePool } from "@/lib/meals/open-world";
@@ -321,6 +321,16 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
     server.asked = [];
     await loadEligibleLocalFoodIds(bindAccount(A), {});
     expect(server.asked).toEqual(["/api/foods/rules-version", "/api/foods/eligible?v=3"]);
+  });
+});
+
+describe("an answer another app version ranked", () => {
+  it("is not used, and its newer rules token still revokes the recipe verdicts held before it", async () => {
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, A);
+    const before = recipeVerdictEpoch();
+    server.body = { ...body(8, 3), rankingVersion: "another-build" };
+    await expect(pool()).rejects.toThrow(/check your food rules/);
+    expect(recipeVerdictEpoch()).toBe(before + 1);
   });
 });
 

@@ -94,6 +94,8 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
   /** The preview's 422: the rules could not be read, so nothing could be sized or stored. */
   const [unchecked, setUnchecked] = useState<RuleMarkValue | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The plan is being written: the day, meal and amount stay as they are until it answers. */
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** A changed date, meal or amount: the shown preview is gone, one still loading is dropped with its
    *  wait, and nothing re-runs it. */
@@ -118,7 +120,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
   async function accept() {
     if (!preview) return;
     const id = requestId ?? crypto.randomUUID();
-    setRequestId(id); setBusy(true); setError(null);
+    setRequestId(id); setSaving(true); setError(null);
     const inputs = recipeRuleInputs();
     try {
       const selection = await acceptRecipePlan(recipe.recipeId, preview.previewId, id, !preview.exactFitAvailable);
@@ -128,7 +130,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
       window.dispatchEvent(new Event("recipe-plan-accepted"));
       onPlanned?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add the recipe."); }
-    finally { setBusy(false); }
+    finally { setSaving(false); }
   }
   return <section className="shell" aria-label={`Plan ${recipe.name}`}><div className="surface flex flex-col gap-3 p-4">
     <div className="flex items-center justify-between gap-2"><h3 className="m-0 min-w-0 text-body font-semibold">Adjust portion · {recipe.name}</h3>
@@ -139,21 +141,21 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
       <RuleMark mark={savedMark} />
     </> : <>
       <div className="grid grid-cols-2 gap-2">
-        <label className="text-body-sm">Date<DateField label="Date" className="mt-1 min-h-11 w-full px-2" value={date}
+        <label className="text-body-sm">Date<DateField label="Date" className="mt-1 min-h-11 w-full px-2" value={date} disabled={saving}
           onChange={(next) => {
             const day = next ?? "";
             setDate(day); dropPreview();
             const nextSlots = mealSlotsOn(day);
             if (!nextSlots.some((slot) => slot.slotId === slotId && !slot.eaten)) setSlotId(firstSlot(nextSlots, day));
           }} /></label>
-        <div className="min-w-0 text-body-sm"><span>Meal</span><GlassSelect aria-label="Meal" className="mt-1" value={slotId}
+        <div className="min-w-0 text-body-sm"><span>Meal</span><GlassSelect aria-label="Meal" className="mt-1" value={slotId} disabled={saving}
           onChange={(next) => { setSlotId(next); dropPreview(); }}
           options={mealOptions} /></div>
       </div>
       <label className="text-body-sm">Servings (leave blank to size it to this meal)<input type="number" className="well mt-1 min-h-11 w-full px-2"
-        min={recipe.minServingFraction} max={recipe.maxServingFraction} step="0.1" value={fraction ?? ""}
+        min={recipe.minServingFraction} max={recipe.maxServingFraction} step="0.1" value={fraction ?? ""} disabled={saving}
         onChange={(event) => { setFraction(event.target.value ? Number(event.target.value) : undefined); dropPreview(); }} /></label>
-      <Button variant="primary" disabled={busy || !date || (fraction !== undefined && (!Number.isFinite(fraction)
+      <Button variant="primary" disabled={busy || saving || !date || (fraction !== undefined && (!Number.isFinite(fraction)
         || fraction < recipe.minServingFraction || fraction > recipe.maxServingFraction))}
         onClick={() => void prepare()}>{busy ? <Thinking size="compact" label="Working…" /> : "Preview portion"}</Button>
       {unchecked && <Notice tone="attention" title={ruleMarkReason(unchecked)} />}
@@ -181,8 +183,8 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
             <ul className="m-0 list-disc pl-5">{distinctEvidenceIssues(preview.evidenceIssues).map((issue, index) =>
               <li key={`${issue.code}:${issue.ingredientSeq ?? index}`}>{issue.message}</li>)}</ul>
           </Disclosure></div>}
-        <Button variant="primary" disabled={busy || !preview.approximateFitAvailable}
-          onClick={() => void accept()}>{busy ? "Saving…" : preview.exactFitAvailable
+        <Button variant="primary" disabled={busy || saving || !preview.approximateFitAvailable}
+          onClick={() => void accept()}>{saving ? "Saving…" : preview.exactFitAvailable
             ? "Add to plan" : "Accept approximate portion and add"}</Button>
       </div>}
     </>}

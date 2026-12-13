@@ -9,13 +9,14 @@
  *
  * A read that failed, or a verdict judged under no known or other diet flags than the phone's, leaves
  * the recipes on "Checking…". Such a read is asked again after 30 s, then every 2 min, a bounded
- * number of times (`RecipeReader`'s steps), and on each later sync pass. An eaten row carries no
- * verdict by design and is never a reason to ask.
+ * number of times (`RecipeReader`'s steps); a sync pass uses the next of them at once. Back online or
+ * back on the page, the count starts over. An eaten row carries no verdict by design and is never a
+ * reason to ask.
  */
 import { useCallback, useEffect, useState } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { RECIPE_SELECTIONS_EVENT, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
-import { phoneRulesKey, recipeRetryDelay } from "@/lib/recipes/recipe-freshness";
+import { phoneRulesKey, RECIPE_AVOID_CHANGED, recipeRetryDelay } from "@/lib/recipes/recipe-freshness";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { shiftCalendarDate } from "@/lib/dates/range";
@@ -63,16 +64,22 @@ export function useAcceptedRecipes(viewedDate: string, enabled: boolean): {
     const read = () => { step = 0; load(); };
     // A fresh object, so every cache keyed on it (the calendar strip) is computed again too.
     const revoked = () => { setAccepted((held) => held && { ...held }); read(); };
-    const synced = () => { if (unanswered) read(); };
+    const synced = () => { if (unanswered && recipeRetryDelay(step) !== null) load(); };
+    const online = () => { if (unanswered) read(); };
     read();
     window.addEventListener(RECIPE_SELECTIONS_EVENT, revoked);
+    // An Avoid put from an open recipe holds its planned meal before any sync.
+    window.addEventListener(RECIPE_AVOID_CHANGED, revoked);
     window.addEventListener(SYNCED_EVENT, synced);
+    window.addEventListener("online", online);
     document.addEventListener("visibilitychange", read);
     return () => {
       live = false;
       clearTimeout(timer);
       window.removeEventListener(RECIPE_SELECTIONS_EVENT, revoked);
+      window.removeEventListener(RECIPE_AVOID_CHANGED, revoked);
       window.removeEventListener(SYNCED_EVENT, synced);
+      window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", read);
     };
   }, [viewedDate, enabled]);

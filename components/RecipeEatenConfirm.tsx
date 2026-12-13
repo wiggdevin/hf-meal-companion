@@ -15,6 +15,7 @@ import { saveRecipeEatenSlot } from "@/lib/plan-day-client";
 import { eatenRecipeSnapshot } from "@/lib/recipes/eaten-snapshot";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { localAvoidMark, recipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
+import { hasUnjudgedLine } from "@/lib/recipes/unjudged-line";
 import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
 import { getCatalogRecipe, goneRecipe } from "@/lib/recipe-catalog-client";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
@@ -116,10 +117,12 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
       if (!localAvoidMark(selection.ingredientSnapshot)
         && !verdictNow(saved?.ruleMark, inputs, recipeRuleInputs())) { onLogged(); return; }
       loggedRef.current = true;
-      // Only the version eaten can vouch for this log.
+      // Only the version eaten can vouch for this log, and only for the lines it has: a clear recipe
+      // says nothing about a substitute that was eaten.
       setLogged({ id: selection.id, date, ruleMark: saved?.ruleMark ?? null, inputs, reread: async (signal) => {
         const recipe = await getCatalogRecipe(selection.recipeId, signal).catch(goneRecipe);
-        return recipe?.revisionId === selection.recipeRevisionId ? recipe : undefined;
+        return recipe?.revisionId !== selection.recipeRevisionId
+          || (recipe.ruleMark === null && hasUnjudgedLine(recipe, selection.ingredientSnapshot)) ? undefined : recipe;
       } });
       setConfirming(true);
       confirmHaptic();

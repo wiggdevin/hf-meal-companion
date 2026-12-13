@@ -7,7 +7,7 @@
  * A line matches by name family (its name, its catalog name, its database food's name), by the food
  * ref an avoided food resolved to, or by the database foods an avoided name means to the server
  * ("Salmon" holds "Canned salmon, pink"). The marks are the Avoid rows of the Foods list plus the
- * marks put from an open recipe, which have no row there until they sync: those hold their family.
+ * marks put from an open recipe, which have no row there until they sync.
  */
 import { currentAccountOrNull } from "@/lib/device/account";
 import { dbFood } from "@/lib/food-db";
@@ -35,7 +35,7 @@ export function localAvoids(foods: Readonly<Record<string, Food>> | undefined): 
   const refIds = rows.flatMap((food) => [stored[food.id]?.userRefId, stored[food.id]?.catalogRefId])
     .filter((id) => typeof id === "string").sort();
   const key = JSON.stringify([names, marked, refIds]);
-  if (last?.key !== key) last = { key, ids: new Set([...refIds, ...avoidFoodDbIds(names)]),
+  if (last?.key !== key) last = { key, ids: new Set([...refIds, ...avoidFoodDbIds([...names, ...marked])]),
     families: new Set([...names, ...marked].map(baseFoodName).filter(Boolean)) };
   return last;
 }
@@ -45,5 +45,5 @@ export function avoidedLine(lines: readonly AvoidLine[] | undefined, { ids, fami
   if (!Array.isArray(lines) || (!families.size && !ids.size)) return undefined;
   return (lines as readonly (AvoidLine | null)[]).find((line) => line && (ids.has(line.foodRefId) || ids.has(line.foodDbId)
     || [line.name, line.catalogFoodName, line.foodDbId && dbFood(line.foodDbId)?.name]
-      .some((name) => name && families.has(baseFoodName(name)))))?.name;
+      .some((name) => typeof name === "string" && families.has(baseFoodName(name)))))?.name;
 }
