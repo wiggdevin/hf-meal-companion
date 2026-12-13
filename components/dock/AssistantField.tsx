@@ -23,7 +23,7 @@ import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { Round, SendGlyph } from "@/components/coach/round-button";
 import {
-  BUBBLE, FADE, GROW, INSTANT, MORPH, PRESS, SPLIT, TRAY_OPEN, lensVar, rubber, sheen, sheenOff,
+  BUBBLE, FADE, GROW, INSTANT, MORPH, PRESS, TRAY_OPEN, lensVar, rubber, sheen, sheenOff,
 } from "@/components/dock/dock-motion";
 import { loadStore } from "@/lib/store";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/settings-events";
@@ -79,9 +79,9 @@ const FLICK_SPEED = 350;
  * the field is empty and sends once it holds words. Tapping + or flicking a thumb up on the field
  * grows it upward into the attach tray; flicking down puts the tray away.
  */
-export default function AssistantField({ open, width, onCoach, reduce, onOpen, onClose, dock,
+export default function AssistantField({ open, width, split, onCoach, reduce, onOpen, onClose, dock,
   chatOpen = false, onOpenChat, onCloseChat, onDraft }: {
-  open: boolean; width: number; onCoach: boolean; reduce: boolean;
+  open: boolean; width: number; split: number; onCoach: boolean; reduce: boolean;
   onOpen: () => void; onClose: () => void; dock: RefObject<HTMLElement | null>;
   /** The chat overlay is up over this page (U22): the field is its composer. */
   chatOpen?: boolean; /** `own`: the question brings its own subject, so the draft in the box does not set the scope. */
@@ -456,7 +456,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
         one line, and rises from the dock on the smooth spring. */}
     <AnimatePresence>
       {weighVisible && <motion.div key="weigh" className="absolute bottom-full right-0 z-10 mb-2"
-        style={{ left: -(BUBBLE + SPLIT), transformOrigin: "50% 100%" }}
+        style={{ left: -(BUBBLE + split), transformOrigin: "50% 100%" }}
         initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, y: 12, scale: 0.98 }}

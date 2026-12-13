@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar, { COMPACT_BELOW_PX, tabBarLayout } from "@/components/TabBar";
 import { TABS, tabSlots } from "@/components/dock/TabCapsule";
-import { BUBBLE, DOCK_BOTTOM_OFFSET, PAD, SPLIT, TAB_GAP } from "@/components/dock/dock-motion";
+import { BUBBLE, COMPACT_SPLIT, COMPACT_TAB_GAP, DOCK_BOTTOM_OFFSET, PAD, SPLIT, TAB_GAP } from "@/components/dock/dock-motion";
 import AskDash from "@/components/jados/AskDash";
 import CommunityTop from "@/components/jados/CommunityTop";
 import { clearCoachDockText } from "@/components/coach/use-dock-submit";
@@ -84,9 +84,9 @@ describe("dock layout and clearance at 320 px and 390 px", () => {
 
       // TabBar uses inset-x-4 (16 px gutters each side), then splits capsule and 64 px bubble.
       const rowWidth = viewportWidth - 32;
-      const capsuleWidth = rowWidth - SPLIT - BUBBLE;
-      const gap = layout.compact ? TAB_GAP / 2 : TAB_GAP;
-      const slots = tabSlots(capsuleWidth, TABS.length, gap);
+      const capsuleWidth = rowWidth - (layout.compact ? COMPACT_SPLIT : SPLIT) - BUBBLE;
+      const gap = layout.compact ? COMPACT_TAB_GAP : TAB_GAP;
+      const slots = tabSlots(capsuleWidth, TABS.map((tab) => tab.room), gap);
 
       expect(slots).toHaveLength(4);
       for (let i = 0; i < slots.length; i += 1) {

@@ -13,7 +13,7 @@ import { useChatFocusReturn } from "@/components/dock/chat-focus";
 import { useDraftScope } from "@/components/dock/draft-scope";
 import { localIsoDate, scopeForLocation, type ChatScope } from "@/components/dock/chat-scope";
 import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
-import { BUBBLE, COACH_HREF, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
+import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { useUnreadTracking } from "@/components/coach/unread-threads";
 import styles from "./TabBar.module.css";
@@ -147,8 +147,9 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   useStepAsideWhileTyping(dock);
   useDockHeight(dock);
 
-  const capsuleWidth = rowWidth > 0 ? rowWidth - SPLIT - BUBBLE : 0;
   const compact = rowWidth > 0 && tabBarLayout(rowWidth + 32, TABS.length).compact;
+  const split = compact ? COMPACT_SPLIT : SPLIT;
+  const capsuleWidth = rowWidth > 0 ? rowWidth - split - BUBBLE : 0;
 
   const closeChatNow = useCallback(() => { setChat(null); setOpen(false); }, [setOpen]);
   const dismissChat = useChatHistory(chatOpen, closeChatNow);
@@ -202,10 +203,10 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
       style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>
       {lensing && <LiquidLensFilters pillWidth={capsuleWidth} height={BUBBLE} />}
       {/* Bottom-aligned so the ask field can grow upward into its attach tray. */}
-      <div ref={row} className="flex min-h-16 items-end justify-between" style={{ gap: SPLIT }}>
+      <div ref={row} className="flex min-h-16 items-end justify-between" style={{ gap: split }}>
         <TabCapsule activeIndex={activeIndex} folded={fieldOpen} width={capsuleWidth} compact={compact}
           reduce={reduce} onUnfold={closeField} />
-        <AssistantField open={fieldOpen} width={capsuleWidth} onCoach={onCoach} reduce={reduce}
+        <AssistantField open={fieldOpen} width={capsuleWidth} split={split} onCoach={onCoach} reduce={reduce}
           onOpen={openField} onClose={() => setOpen(false)} dock={dock}
           chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} onDraft={onDraft} />
       </div>
