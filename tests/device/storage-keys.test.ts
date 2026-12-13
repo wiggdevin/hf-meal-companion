@@ -65,6 +65,7 @@ const STORAGE_FILES: Record<string, string> = {
   "lib/barcode/scan-cache.ts": "account: smc:u:<id>:pending_scans",
   "lib/capture/drafts.ts": "account: smc:u:<id>:draft:<id>",
   "lib/coach/apply-client.ts": "account: smc:u:<id>:coach-action:*",
+  "lib/coach/apply-shopping.ts": "account: smc:u:<id>:coach-shopping-retry:<action id> (a count per item)",
   "lib/coach/undo-client.ts": "account: smc:u:<id>:coach-undo:*",
   "lib/device/account-storage.ts": "account: the smc:u:<id>: helpers",
   "lib/device/boot.ts": "IndexedDB presence check before legacy adoption; no key",
