@@ -83,17 +83,39 @@ export function quoteGramsPerUnit(input: {
   return density === null ? null : quantity * mlFactor * density;
 }
 
-const ONE_ITEM = /^1 (medium|large|small|whole|piece|fillet)(?:\s*\(.*\))?$/i;
+const ONE_ITEM = /^1 (medium|large|small|whole|piece|fillet|fruit)(?:\s*\(.*\))?$/i;
+
+/**
+ * Single-item gram weights for loose produce whose USDA FoodData Central SR Legacy entries in
+ * `lib/food-db.json` carry named-item or fruit labels rather than `1 medium` (JD-008):
+ * - avocado: 201 g — USDA FoodData Central SR Legacy FDC ID 171705
+ *   ("Avocados, raw, all commercial varieties", "1 avocado, NS as to Florida or California")
+ * - cucumber: 301 g — USDA FoodData Central SR Legacy FDC ID 168409
+ *   ("Cucumber, with peel, raw", "1 cucumber (8-1/4\")")
+ * - lemon: 58 g — USDA FoodData Central SR Legacy FDC ID 167746
+ *   ("Lemons, raw, without peel", "1 fruit (2-1/8\" dia)")
+ * - lime: 67 g — USDA FoodData Central SR Legacy FDC ID 168155
+ *   ("Limes, raw", "1 fruit (2\" dia)")
+ */
+const LOOSE_PRODUCE_ITEM_GRAMS: Readonly<Record<string, number>> = {
+  avocado: 201,
+  cucumber: 301,
+  lemon: 58,
+  lime: 67,
+};
+
 /**
  * Grams of one item from a portion whose label counts exactly one item. "1 medium" wins, then the
- * listed order. The `isDefault` flag is never used. Null when the food has none.
+ * listed order, then the documented USDA loose-produce single-item table. The `isDefault` flag is
+ * never used. Null when the food has none.
  */
 export function foodItemGrams(foodDbId: string | null | undefined): number | null {
   const food = foodDbId ? dbFood(foodDbId) : undefined;
   if (!food) return null;
   const items = food.portions.filter((p) => p.grams > 0 && ONE_ITEM.test(p.label.trim()));
   const pick = items.find((p) => /^1 medium\b/i.test(p.label.trim())) ?? items[0];
-  return pick ? pick.grams : null;
+  if (pick) return pick.grams;
+  return LOOSE_PRODUCE_ITEM_GRAMS[food.id] ?? null;
 }
 
 /** The key a quote for this line is stored under (D4). */

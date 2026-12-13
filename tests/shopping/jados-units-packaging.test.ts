@@ -123,10 +123,9 @@ describe("JADOS shopping: loose produce pricing", () => {
     expect(summary.estimatedCheckoutAmount).toBe(1.05);
   });
 
-  it.fails("JD-008 resolves single-item weights for loose produce labeled as fruit/named item in FOOD_DB", () => {
+  it("JD-008 resolves single-item weights for loose produce labeled as fruit/named item in FOOD_DB", () => {
     // FOOD_DB holds '1 avocado, NS as to Florida or California' (201 g), '1 cucumber (8-1/4")' (301 g),
-    // '1 fruit (2-1/8" dia)' for lemon (58 g) and '1 fruit (2" dia)' for lime (67 g),
-    // but foodItemGrams ONE_ITEM regex misses all four so per-item pricing fails closed.
+    // '1 fruit (2-1/8" dia)' for lemon (58 g) and '1 fruit (2" dia)' for lime (67 g).
     expect(foodItemGrams("avocado")).toBe(201);
     expect(foodItemGrams("cucumber")).toBe(301);
     expect(foodItemGrams("lemon")).toBe(58);
