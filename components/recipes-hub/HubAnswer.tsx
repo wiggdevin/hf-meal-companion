@@ -32,6 +32,7 @@ import type { useHubAsk } from "@/components/recipes-hub/useHubAsk";
 import type { HubDay } from "@/components/recipes-hub/useHubDay";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction } from "@/lib/coach/apply-client";
+import { USED_BEFORE, usedBefore } from "@/lib/coach/apply-shared";
 import { AccountChanged, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { portionQuestion, portionToLog } from "@/lib/recipes-hub/hub";
@@ -62,7 +63,8 @@ export function applyAs(h: AccountHandle, action: CoachAction, rules: RulesStamp
     try {
       assertCurrent(h);
       const result = await applyCoachAction(action, { owner: h.userId, rules, tz });
-      text = !isCurrent(h) ? ACCOUNT_CHANGED : result.status === "applied" ? "Done." : result.reason || NOT_SAVED;
+      text = !isCurrent(h) ? ACCOUNT_CHANGED : usedBefore(result) ? USED_BEFORE
+        : result.status === "applied" ? "Done." : result.reason || NOT_SAVED;
     } catch (caught) {
       text = caught instanceof AccountChanged || !isCurrent(h) ? ACCOUNT_CHANGED : NOT_SAVED;
     }
@@ -96,7 +98,8 @@ export default function HubAnswer({ ask, day, sourceEpoch, onPlanned, hubAlive }
   const [applied, setApplied] = useState<string | null>(null);
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const { response, catalog, asked, photo } = ask;
-  const reply = response?.messages.findLast((message) => message.role === "assistant")?.content;
+  const answer = response?.messages.findLast((message) => message.role === "assistant");
+  const reply = answer?.content;
   const composed = (response?.composed ?? []).filter((meal) => meal.items.length > 0);
   const portion = response && asked && composed.length === 0 && portionQuestion(asked.text)
     ? portionToLog(response.suggestions) : null;
@@ -158,9 +161,9 @@ export default function HubAnswer({ ask, day, sourceEpoch, onPlanned, hubAlive }
       <h3 className="m-0 text-caption font-medium text-graphite">Meals built to fit</h3>
       {composed.map((meal, index) => <div key={`${meal.wish}-${index}`} className="flex flex-col gap-1">
         <p className="m-0 text-body-md font-medium text-charcoal">{meal.wish}</p>
-        <CoachComposedCard meal={meal} tz={tz} onAction={apply} provenance={ask.madeBy} />
+        <CoachComposedCard messageId={answer?.id} cardIndex={response?.composed?.indexOf(meal)} meal={meal} tz={tz} onAction={apply} provenance={ask.madeBy} />
       </div>)}
-      {shown && <Notice tone={shown === "Done." ? "success" : shown === "Saving…" ? "info" : "error"}
+      {shown && <Notice tone={shown === "Done." ? "success" : shown === "Saving…" || shown === USED_BEFORE ? "info" : "error"}
         title={shown} />}
     </section>}
   </div>;

@@ -344,7 +344,7 @@ describe("applyAddToShoppingList: the same card applied again (JG-004)", () => {
     client.list.mockResolvedValue({ period: null, lines: [checked] });
     expect(await applyAddToShoppingList(action, ctx)).toEqual({ status: "applied",
       notices: ["oat milk is no longer on your list, so it was left off.",
-        "This was already done, so nothing was saved again."] });
+        "This card was used before, and it was saved then. Nothing was changed now."] });
   });
 
   it("claims nothing, and deletes nothing, when the list cannot be read back", async () => {

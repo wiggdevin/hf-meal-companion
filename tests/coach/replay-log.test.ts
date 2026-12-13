@@ -129,7 +129,7 @@ function evictToken(): void {
   }
 }
 /** Already done, with no Undo: what is stored is not what this card wrote (JG-004). */
-const DONE = { status: "applied", notices: ["This was already done, so nothing was saved again."] };
+const DONE = { status: "applied", notices: ["This card was used before, and it was saved then. Nothing was changed now."] };
 const only = (): Row => [...server.entries.values()][0];
 
 beforeEach(async () => {

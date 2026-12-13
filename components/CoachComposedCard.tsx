@@ -11,10 +11,12 @@
 
 import Button from "@/components/ui/Button";
 import ReasonChips from "@/components/meals/ReasonChips";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { readReceipt } from "@/lib/coach/action-receipt";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { clockNow, localDate } from "@/lib/coach/chat-state";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { currentAccountOrNull } from "@/lib/device/account";
 import { MAX_TERMS } from "@/lib/coach/compose-terms";
 import { mealProvenance } from "@/lib/coach/message-view";
 import type { SlotId } from "@/lib/types";
@@ -43,15 +45,21 @@ function groundedItems(meal: ComposedMeal): GroundedActionItem[] {
 }
 
 /**
- * The three actions the buttons emit, MINTED AT TAP.
- *
- * The date, the clock time and the actionId used to be computed when the card rendered, so a card
- * left open across midnight logged at yesterday's date under an id that had already been recalled
- * as applied (Grok pass 1, MEDIUM 21). `now` is read when the button is tapped.
+ * JG-012: the id of one button on one card of one saved message. It is the same on every screen and
+ * after a reload, so `applyCoachAction` knows a second tap. Never made from the meal alone: the same
+ * meal in another message is another action.
+ */
+export const cardActionId = (messageId: string, card: number | string, button: string): string =>
+  `${messageId}:${card}:${button}`;
+
+/**
+ * The three actions the buttons emit, built AT THE TAP: `clock` is read then, so a card left open
+ * across midnight never logs at yesterday's date (Grok pass 1, MEDIUM 21). `newId` names the action
+ * of one button: "log", "recipe" or "slot:<slot>".
  */
 export function composedActions(
   meal: ComposedMeal, slot: string | null,
-  clock: { date: string; at: string }, newId: () => string,
+  clock: { date: string; at: string }, newId: (button: string) => string,
 ): { log: CoachAction; slot: CoachAction | null; recipe: CoachAction } {
   const items = groundedItems(meal);
   const flagged = meal.flagged;
@@ -60,16 +68,19 @@ export function composedActions(
     // eating this NOW, which is an extra, not a plan slot. Putting the card's slot on it instead
     // logged a meal against a slot they had not eaten (Grok pass 2, HIGH 1). Only "Put it in
     // <slot>" below is about the plan.
-    log: { kind: "log_meal", actionId: newId(), flagged, date: clock.date,
+    log: { kind: "log_meal", actionId: newId("log"), flagged, date: clock.date,
       slot: "snack", at: clock.at, items },
     slot: slot
-      ? { kind: "set_slot_meal", actionId: newId(), flagged, date: clock.date,
+      ? { kind: "set_slot_meal", actionId: newId(`slot:${slot}`), flagged, date: clock.date,
           slot: slot as SlotId, items }
       : null,
-    recipe: { kind: "save_recipe", actionId: newId(), flagged,
+    recipe: { kind: "save_recipe", actionId: newId("recipe"), flagged,
       name: meal.wish.slice(0, 80), items },
   };
 }
+
+const itemsOf = (action: CoachAction) => JSON.stringify("items" in action ? action.items : null);
+const dateOf = (action: CoachAction) => "date" in action ? action.date : null;
 
 /** Where "Put it in …" points: the slot the wish named, else the next meal still pending. */
 export function defaultSlot(meal: ComposedMeal): string | null {
@@ -118,14 +129,18 @@ export function isIncompleteDraft(meal: Pick<ComposedMeal, "incomplete" | "items
 }
 
 export default function CoachComposedCard({
-  meal, onAction, tz, newId = () => crypto.randomUUID(), now = () => new Date(), provenance,
+  meal, onAction, tz, messageId, cardIndex = 0, newId = () => crypto.randomUUID(), now = () => new Date(), provenance,
   slate, slateId, rankingVersion = SUGGESTION_CARD_RANKING_VERSION,
 }: {
   meal: ComposedMeal; tz: string;
   /** The turn's provenance, for a compose_meal card that carries none of its own (PR #373). */
   provenance?: Provenance;
   onAction: (action: CoachAction) => void;
-  newId?: () => string;
+  /** The saved message this card came in, and the card's place in it: they name its actions. */
+  messageId?: string | null;
+  cardIndex?: number | string;
+  /** Names an action while the card has no saved message. */
+  newId?: (button: string) => string;
   now?: () => Date;
   /**
    * Every meal shown alongside this one in the same reply (Phase 18 W6), and one id shared by
@@ -139,15 +154,45 @@ export default function CoachComposedCard({
   const offered = meal.pendingSlots ?? [];
   const leftOut = leftOutLine(meal);
   const [slot, setSlot] = useState<string | null>(defaultSlot(meal));
+  /** Each button's first tap while this card is on screen, with the saved card it was made for. */
+  const tapped = useRef(new Map<string, { action: CoachAction; card: string | null }>());
   if (meal.items.length === 0) return null;
   const incomplete = isIncompleteDraft(meal);
   const swapped = meal.items.filter((item) => item.insteadOf);
   const madeBy = mealProvenance(meal, provenance);
+  /**
+   * A button tapped again asks for the action of its first tap, so a failed one can be retried and an
+   * applied one is not written twice. That holds when the message is saved in between, not when
+   * another message or other foods took this place. On another day only the id is kept: the receipt
+   * then refuses it, and nothing is written to the day of the first tap. A meal that is known not to
+   * have been put in its slot starts anew for the new day.
+   */
+  const sameTap = (fresh: CoachAction): CoachAction => {
+    const card = messageId ? cardActionId(messageId, cardIndex, "") : null;
+    const button = fresh.kind === "set_slot_meal" ? fresh.slot : fresh.kind;
+    const first = tapped.current.get(button);
+    const same = first && (!first.card || !card || first.card === card) && itemsOf(first.action) === itemsOf(fresh);
+    const keep = (action: CoachAction) => {
+      tapped.current.set(button, { action, card: card ?? (same ? first.card : null) });
+      return action;
+    };
+    if (!same) return keep(fresh);
+    const day = dateOf(fresh);
+    if (dateOf(first.action) === day) return keep(first.action);
+    // Not for "Log it": a log that failed may still have reached the server.
+    const account = currentAccountOrNull();
+    if (fresh.kind === "set_slot_meal" && day && account && readReceipt(account, first.action) === "failed") {
+      return keep(card ? { ...fresh, actionId: `${fresh.actionId}:${day.slice(5).replace("-", "")}` } : fresh);
+    }
+    return { ...fresh, actionId: keep(first.action).actionId };
+  };
   const emit = (pick: (a: ReturnType<typeof composedActions>) => CoachAction | null) => {
     const at = now();
     const date = localDate(tz, at);
-    const action = pick(composedActions(meal, slot, { date, at: clockNow(tz, at) }, newId));
-    if (!action) return;
+    const fresh = pick(composedActions(meal, slot, { date, at: clockNow(tz, at) },
+      messageId ? (button) => cardActionId(messageId, cardIndex, button) : newId));
+    if (!fresh) return;
+    const action = sameTap(fresh);
     onAction(action);
     // "Picked": the tap committed this meal (logged it, or put it in a slot) rather than merely
     // bookmarking it ("Save as recipe" is not a pick). Fire-and-forget, after the action is already

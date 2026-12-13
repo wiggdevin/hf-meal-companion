@@ -42,8 +42,13 @@ export type ApplyResult =
  * from what is stored now: it would take back what the person changed since.
  */
 export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
+/** JG-012: said when a card's write was there before this tap, with no claim about what is there now. */
+export const USED_BEFORE = "This card was used before, and it was saved then. Nothing was changed now.";
 export const alreadyDone = (notices: readonly string[] = []): AlreadyDone =>
-  ({ status: "applied", notices: [...notices, "This was already done, so nothing was saved again."] });
+  ({ status: "applied", notices: [...notices, USED_BEFORE] });
+/** An applied result that is no new success: nothing was written by this tap. */
+export const usedBefore = (result: ApplyResult | AlreadyDone): boolean =>
+  result.status === "applied" && !!result.notices?.includes(USED_BEFORE);
 
 /**
  * What an Undo can report besides "done" (t23 #8). `nutritionUnchecked`: only an Undo that commits
