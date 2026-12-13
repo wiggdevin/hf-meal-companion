@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "e548ff68",
+  "commit": "1b414b75",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (15 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "4 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "35ec113712c86a31",
+  "digest": "b47989f8bd9400ea",
   "summary": {
     "A1/human": {
       "PASS": 8,
@@ -1785,7 +1785,7 @@
       "title": "See the next meal",
       "status": "PASS",
       "expected": "The finished session names the next meal, the one Today shows",
-      "actual": "Train: Next meal, 7:45 am Quick sirloin and quinoa lunch bowls Open Today; Today: Quick sirloin and quinoa lunch bowls",
+      "actual": "Train: Next meal, 1:45 pm Banana yogurt overnight oats Open Today; Today: Banana yogurt overnight oats",
       "persisted": null,
       "afterReload": null
     },

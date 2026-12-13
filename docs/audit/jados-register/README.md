@@ -244,20 +244,49 @@ Each case gets a recorded result for every available step, or a named owner and 
 | A8 creator adapt, club, block, retract | Lane F boundary matrix; Lane C creator claims; paired replay written 2026-12-13 | F, C, Lead | 7 of 9 steps pass alone; adapt and agent tools are gaps |
 | A9 household, automation, checkout, refund | GAP expected (no household or checkout capability); Lane D records it | D | held until 04c/08 |
 
-## Last check: random exploration with Bombadil (not started)
+## Avoid by name in recipes (review W14-R1, 2026-12-13)
 
-Requested by the owner on 2026-12-13, relayed by another T3 thread. [Bombadil](https://github.com/antithesishq/bombadil) explores a running web UI by itself and checks properties that must always hold. It adds to the journey replays and replaces none of them.
+GPT-6.3 Astra reviewed `6b438814`, which stopped a food marked Avoid by name only from being planned. It blocked.
+Every finding is older than that commit. The lead's fixes are in `f7273ba5`. Each has a test that fails on the old
+code. They had no second review.
 
-**Starts when** every worker slice is merged into `feat/meal-companion-upgrade` and tests, lint and build pass on the combined branch.
+| Finding | State |
+| --- | --- |
+| A preview made before the mark could still be accepted | fixed: the accept checks the rules again and answers `stale_preview`; proven on a local database (`tests/shopping/preview-local-db.test.ts`) |
+| The same food under another recipe wording was missed (11 of 38 names) | fixed, 0 missed (`tests/server/paged-safety-reads.test.ts`) |
+| A mark could be skipped while the list was read in pages | fixed: both Avoid reads page by key |
+| `GET /api/foods/taste` still counts foods avoided by name only | open; it orders foods and never admits one |
 
-1. The lead adds `@antithesishq/bombadil` 0.7.10 as a pinned dev dependency, a small runner and specs for the main signed-in surfaces. The model to copy, read-only, is `docs/engineering/ui-testing.md`, `apps/web/scripts/ui-explore.ts` and `apps/web/tests/ui/*.spec.ts` in the `high-frequency-platform` checkout.
-2. Keep the browser defaults: no uncaught exception, unhandled rejection, error log or HTTP 4xx/5xx. Add a few JADOS properties from the master plan's gates. Candidates: an Avoid food never appears in a plan, an unknown figure never reads as 0, and nothing of one account shows after a switch to another.
-3. Run the final combined build at 390 px and 1280 px, 60 s for each spec.
-4. Keep the output of each violation and reproduce it. A bug this branch caused is fixed with a deterministic regression test. An older bug is listed separately.
+Limits that stay:
 
-**Safety.** It clicks and types at random. Run it only against a local app, the local Supabase stack and seeded test accounts, and confirm before the start that the app's environment points at local (see L-002 and L-004: the agent shell exports production and paid-provider keys). Live AI, stores, checkout, push, email and other outside providers stay off or stubbed, and exploration stays on the local origin.
+- A mark that lands between the last check and the database write is not caught. The check must move into the SQL accept, which needs a migration and an owner decision.
+- A broad word such as "fish" does not match a bundled recipe line with no catalog food behind it.
+- The phone's own check learns some recipe wordings only after the mark has synced. The server knows them at once.
 
-**Done when** the command exits 0 at both widths with explored states recorded, or every remaining violation is listed with its replay path. The final report gives the command, surfaces and widths, time per run, violations found and fixed, and what was not explored.
+## Last check: random exploration with Bombadil (done 2026-12-13)
+
+Requested by the owner, relayed by another T3 thread. [Bombadil](https://github.com/antithesishq/bombadil) 0.7.10 taps and
+types at random in the signed-in app and checks rules after every step. It replaces none of the journey replays.
+Command: `pnpm test:explore`. Guide: `docs/engineering/ui-explore.md`. Rules: `tests/explore/jados.spec.ts`.
+
+**Result on `1b414b75`:** 18 of 18 runs passed. Today, Shop, Train, Community, Week, Foods, Recipes, Coach and Settings,
+at 390 and 1280 px, 60 s each, 692 to 857 states per run. The traces hold 0 violations, 0 uncaught exceptions, 0 console
+errors and no page status other than 200.
+
+Earlier runs, and what they led to:
+
+| Run | Result |
+| --- | --- |
+| First full run | 17 of 18 passed, but the rules saw page loads only, not the app's own requests. `coach-phone` did not start: every test phone shared one address and hit a request limit. Both fixed in the runner (`f35334f2`) |
+| Second full run | stopped: Today and Shop failed at 1280 px on `503` from "Connect Oura". Local runs have no Oura client id, so the refusal is right. The runner now names that answer (`1b414b75`) |
+| A refused save and a forced 500 | both failed the run, as they must |
+
+**No app fault was found by the exploration itself.** What it does not show:
+
+- Server errors (5xx) from the app's own requests fail a run, except two named answers: the coach with no model, and "Connect Oura". Refusals (4xx) are listed and not failed. Most were request limits (429), which random taps reach.
+- `400 GET /api/recipes` (2) and `400 PUT /api/constraints` (1) look like right refusals of long random text. The trace does not record requests, so the exact steps are not known.
+- Not explored: sign out, account deletion, taps on the avoided food, and anything that needs a model or an outside provider.
+- "Connect Oura" is offered even when the server has no Oura client id. Older; not fixed.
 
 ## Gate 01 scorecard
 
@@ -271,6 +300,13 @@ Frozen values do not exist yet. Per the plan, QA and the ranking owner freeze a 
 | 04a | A3 with price modes, A4 with denied access | A3 replayed, store comparison missing; A4 not started |
 | 05a | A5 lift and manual/import | lift, run and one shared session built and reviewed; explicit import link built and reviewed (migration not applied to production); paired replay of A5 on 2026-12-13: 9 of 10 steps pass, 1 gap (an agent has no training-session tools) |
 | 06 | A7 charts, full-day replay A1–A7 | not started |
+
+### Final checks on `1b414b75` (2026-12-13)
+
+20,589 tests passed, 0 failed, 15 expected failures, 1,868 skipped. Lint, type check, production build and bundle budget pass
+(`/` 971.2 of 980 KB). Two replay runs agree: 58 PASS, 16 GAP, 1 BLOCKED, 0 FAIL (`docs/audit/jados-replay/`). The
+whole database suite was not rerun after `f7273ba5`; its recipe accept specs were. No gate is declared complete: the
+scorecard is not frozen, and A4 and A9 have no paired replay.
 
 ### Replay and small-phone check on `612f728` (2026-12-13)
 
