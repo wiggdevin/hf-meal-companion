@@ -19,7 +19,9 @@ vi.mock("@/lib/recipe-access-client", () => ({ useRecipeAccess: () => h.access }
 vi.mock("@/components/EatsView", () => ({ default: () => <div data-testid="eats" /> }));
 vi.mock("@/components/AvoidsView", () => ({ default: () => <div data-testid="avoids" /> }));
 const router = { replace: h.replace };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => router, useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 vi.mock("@/components/ui/PageTitle", () => ({ default: () => null }));
 
 const fire = (a: unknown) => h.readies.forEach((f) => f(a));

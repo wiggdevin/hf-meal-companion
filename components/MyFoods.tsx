@@ -1,6 +1,7 @@
 "use client";
 
 import PreferredList from "@/components/foods/PreferredList";
+import FoodSearchWatcher from "@/components/foods/FoodSearchWatcher";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
@@ -444,7 +445,8 @@ function ListSkeleton() {
 export default function EatsFoods({ shopping = false }: { shopping?: boolean }) {
   const [foods, setFoods] = useFoodsStore();
   const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** The add sheet: closed (null), or open with the words its search starts from. */
+  const [adding, setAdding] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const membership = useMembershipChange(setFoods, setSaveError);
@@ -458,7 +460,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
   };
 
   useEffect(() => onAccountGone(() => {
-    setOpen(null); setAdding(false); setSaveError(null); setEditing(false);
+    setOpen(null); setAdding(null); setSaveError(null); setEditing(false);
   }), []);
 
   if (!foods) {
@@ -473,6 +475,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
 
   return (
     <MotionConfig reducedMotion="user">
+      <FoodSearchWatcher take onSearch={(words) => { setOpen(null); setAdding(words); }} />
       <div className="flex flex-col gap-3">
         <SaveError message={saveError} />
         <SaveError message={favorites.error} />
@@ -481,7 +484,7 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
           className="px-1.5" />}
 
         <PreferredList foods={eats} pilot={shopping} isStarred={favorites.isStarred}
-          onAdd={() => setAdding(true)}
+          onAdd={() => setAdding("")}
           aside={eats.length > 0 ? <EditToggle title="favorites" editing={editing}
             onToggle={() => setEditing((current) => !current)} /> : undefined}
           renderRow={(f, { last }) => (
@@ -523,10 +526,11 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
             onClose={() => setOpen(null)}
           />
         )}
-        {adding && (
+        {adding !== null && (
           <AddFoodSheet
             key="add"
             existing={foods}
+            initialQuery={adding}
             onAdd={(placed) => {
               const h = accountHandle();
               setFoods(upsertFood(placed).foods);
@@ -537,9 +541,9 @@ export default function EatsFoods({ shopping = false }: { shopping?: boolean }) 
                 const notice = foodMembershipNotice(result.membership);
                 if (notice) setSaveError(notice);
               }).catch((error: unknown) => { if (isCurrent(h)) setSaveError(foodMembershipError(error)); });
-              setAdding(false);
+              setAdding(null);
             }}
-            onClose={() => setAdding(false)}
+            onClose={() => setAdding(null)}
           />
         )}
       </AnimatePresence>

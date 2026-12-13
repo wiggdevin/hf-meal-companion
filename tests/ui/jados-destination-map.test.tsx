@@ -20,6 +20,7 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
   usePathname: () => "/foods",
   useRouter: () => router,
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 const router = { replace: nav.replace, push: vi.fn() };
 vi.mock("@/components/EatsView", () => ({ default: () => null }));

@@ -99,6 +99,7 @@ export default function AddFoodSheet({
   onAdd,
   onClose,
   startCustom = false,
+  initialQuery = "",
   initialRole = "protein",
   targetStatus = "eats",
 }: {
@@ -111,10 +112,12 @@ export default function AddFoodSheet({
   onClose: () => void;
   /** Open straight on the "type it from the label" form. */
   startCustom?: boolean;
+  /** Open with this already searched (a link that names a food). */
+  initialQuery?: string;
   initialRole?: FoodRole;
   targetStatus?: "eats" | "avoid";
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [custom, setCustom] = useState(startCustom);
   const customAdded = useRef(false);
   const [name, setName] = useState("");
@@ -131,7 +134,7 @@ export default function AddFoodSheet({
   const [results, setResults] = useState<CatalogRow[]>([]);
   // F-064: the same favorites-first order as CatalogSearch (this sheet renders its own rows).
   const rows = useFavoritesFirst(existing)(results);
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState(Boolean(initialQuery.trim()));
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);

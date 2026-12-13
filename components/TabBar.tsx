@@ -193,7 +193,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   return <>
     <AnimatePresence>
       {chatOpen && chat && <ChatOverlay key="chat" scope={chat.scope} dock={dock}
-        onClose={dismissChat} onOpenFull={openFullChat} />}
+        onClose={dismissChat} onLeaveForPage={closeChatNow} onOpenFull={openFullChat} />}
     </AnimatePresence>
     <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
       data-composing={fieldOpen || undefined}

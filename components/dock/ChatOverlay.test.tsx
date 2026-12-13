@@ -29,6 +29,8 @@ vi.mock("@/components/coach/CoachConversation", () => ({
   default: ({ scope, renderHeader }: { scope: unknown; renderHeader: (c: object) => React.ReactNode }) =>
     <div data-testid="conversation" data-scope={JSON.stringify(scope)}>
       {renderHeader({ thinking: false, count: 0, openConversations: () => {} })}
+      <a href="/foods?search=rice">Search all foods</a>
+      <a href="/shop">Shop link</a>
     </div>,
 }));
 
@@ -80,6 +82,29 @@ describe("the chat overlay", () => {
     openChat();
     expect(JSON.parse(screen.getByTestId("conversation").getAttribute("data-scope")!))
       .toEqual({ kind: "page", page: "today", date: "2026-10-02" });
+  });
+
+  // Review 2026-12-13, item 10: "Search all foods" from the chat over Foods changes only the query.
+  it("leaves when a link in it opens this same page, so what the link opened can be used", async () => {
+    openChat();
+    const back = vi.spyOn(window.history, "back");
+    const link = screen.getByRole("link", { name: "Search all foods" });
+    link.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(link);
+    await closed();
+    expect(screen.getByTestId("page").closest("[inert]")).toBeNull();
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+  });
+
+  it("stays for a link to another page (the route change closes it) and for a new-tab click", () => {
+    openChat();
+    for (const [name, init] of [["Shop link", {}], ["Search all foods", { metaKey: true }]] as const) {
+      const link = screen.getByRole("link", { name });
+      link.addEventListener("click", (event) => event.preventDefault());
+      fireEvent.click(link, init);
+      expect(screen.getByRole("dialog", { name: "Chat with JADOS" })).toBeTruthy();
+    }
   });
 
   it("closes on Escape and gives the page back", async () => {
