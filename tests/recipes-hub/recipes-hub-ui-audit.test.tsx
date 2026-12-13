@@ -4,7 +4,7 @@
  * labels, its Shopping link switches the Foods tab, the carousel can try a failed read again, and
  * the saved list and editor carry no version jargon.
  */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
@@ -126,8 +126,12 @@ describe("the recipe carousel", () => {
     search.mockResolvedValueOnce({ count: 1, limitations: [], recipes: [recipe("Satay")] });
     render(<RecipeCarousel remaining={null} date="2026-10-18" />);
     await screen.findByRole("button", { name: "Try again" });
-    await act(async () => { window.dispatchEvent(new Event("online")); });
-    expect(await screen.findByRole("region", { name: "Recipe catalog" })).toBeTruthy();
+    // The button can paint a moment before its effect adds the listener, so the event is repeated.
+    await waitFor(() => {
+      window.dispatchEvent(new Event("online"));
+      expect(screen.getByRole("region", { name: "Recipe catalog" })).toBeTruthy();
+    });
+    expect(search).toHaveBeenCalledTimes(2);
   });
 });
 
