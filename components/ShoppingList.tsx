@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import dynamic from "next/dynamic";
 import { Scale, Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
+import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import CartProgress from "@/components/jados/CartProgress";
 import ShoppingRow from "@/components/ShoppingRow";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
@@ -19,8 +19,9 @@ import StoreGroups from "@/components/shopping/StoreGroups";
 import Segmented, { tabId } from "@/components/Segmented";
 import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 
-const StoreCompareSheet = dynamic(() => import("@/components/shopping/StoreCompareSheet"), { ssr: false });
-const SharePreviewSheet = dynamic(() => import("@/components/shopping/SharePreviewSheet"), { ssr: false });
+const StoreCompareSheet = lazySheet(() => import("@/components/shopping/StoreCompareSheet"), "Compare stores");
+const SharePreviewSheet = lazySheet(() => import("@/components/shopping/SharePreviewSheet"), "Share list");
+const LAZY_SHEETS = [StoreCompareSheet, SharePreviewSheet];
 
 /** What Shop mode and Compare stores need beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
@@ -79,6 +80,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   const [shopping, setShopping] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  useIdlePreload(LAZY_SHEETS);
   /** S8: the list by aisle (default) or by saved store; only offered while a store is saved. */
   const [view, setView] = useState<"aisle" | "store">("aisle");
   const stores = shop?.stores ?? [];

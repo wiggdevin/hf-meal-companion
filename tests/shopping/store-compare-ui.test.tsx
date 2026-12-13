@@ -163,6 +163,8 @@ describe("ShoppingList + StoreCompareSheet", () => {
     expect(screen.getByText("Current store")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Use Harbor Market" })).toBeNull();
     expect(screen.getByRole("button", { name: "Use Cedar Grocer" })).toBeTruthy();
+    // The tap would change a store the person chose, so the sheet says so first.
+    expect(screen.getAllByText("Also moves 1 item you set to another store.")).toHaveLength(1);
   });
 
   it("handles no saved stores, one store, no prices, stale prices, mixed currency, off and failed read", () => {

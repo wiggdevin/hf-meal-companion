@@ -5,13 +5,15 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { missingIntents, requestIdFor } from "./jados-journey.agent.mjs";
-import { sqlJson } from "./jados-journey.stack.mjs";
+import { sql, sqlJson } from "./jados-journey.stack.mjs";
 import { openSettings, planRecipe, tap, todayFacts } from "./jados-journey.ui.mjs";
 
 const MANUAL = "paper towels";
 const PACKAGE_GRAMS = 907;
 const PACKAGE_PRICE = 3;
 const STOCK_GRAMS = 500;
+const DEARER = "North Market";
+const CHEAPER = "South Market";
 const step = (id, path, title, input, expected) => ({ case: "A3", path, id, title, input, expected });
 
 /** Live shopping rows for one account, in name order and with no ids. */
@@ -29,6 +31,21 @@ function shopping(h, userId) {
     'prices', (select coalesce(json_agg(json_build_object('name', name, 'basis', basis, 'amount', amount, 'grams', grams_per_unit,
       'currency', currency) order by name), '[]') from user_price_quotes where user_id = ${u} and deleted_at is null))`);
 }
+
+/** Two saved stores and one price in each. Saving a store in the app needs a live place search, so these come from here. */
+function seedStores(h, userId) {
+  if (!/^[0-9a-f-]{36}$/.test(userId)) throw new Error("not a uuid");
+  for (const [place, name, amount] of [["replay-north", DEARER, 6], ["replay-south", CHEAPER, 4.5]]) {
+    sql(h.stack, `insert into user_stores (user_id, place_id, name) values ('${userId}', '${place}', '${name}');
+      insert into user_price_quotes (user_id, request_id, request_fingerprint, food_key, name, store_id, store_name, basis, amount, quantity, unit, currency, observed_at)
+      values ('${userId}', gen_random_uuid(), 'replay', 'name:${MANUAL}', '${MANUAL}', '${place}', '${name}', 'each', ${amount}, 1, 'each', 'USD', now())`);
+  }
+}
+
+/** How many live lines are set to each saved store, by store name. */
+const assigned = (h, userId) => sqlJson(h.stack, `select coalesce(json_object_agg(name, n), '{}') from (
+  select s.name, count(*) n from shopping_lines l join user_stores s on s.user_id = l.user_id and s.place_id = l.store_place_id
+  where l.user_id = '${userId}' and l.deleted_at is null group by s.name) t`) ?? {};
 
 const tab = async (page, name) => { await page.getByRole("tab", { name, exact: true }).click(); await sleep(1_200); };
 const planLines = (s) => s.lines.filter((l) => l.origin === "plan");
@@ -135,29 +152,50 @@ export async function humanA3(h) {
       pass: packs > 1 && said === `Known so far ${total} · 1 of ${now.lines.length} priced`,
       persisted: { prices: now.prices, line: row }, before, after: await h.shot(page, "a3-h4-after") };
   });
-  await h.step(step("A3-H5", "human", "Compare stores", "Look for a store comparison on List, Plan, Pantry and Budget",
-    "Two stores can be compared, with unknown prices left out of the saving"), async () => {
-    let found = 0;
-    for (const name of ["List", "Plan", "Pantry", "Budget"]) {
-      await tab(page, name);
-      found += await page.getByText(/compare (stores|prices)|cheapest store|store comparison/i).count();
-    }
-    if (!found) h.gapNote("No screen compares stores: the comparison code (JD-007) has no caller");
-    return found ? { actual: `${found} comparison control(s) exist; this replay does not drive them yet`, blocked: true }
-      : { actual: "no store comparison on any Shop tab", gap: true };
+  await h.step(step("A3-H5", "human", "Compare stores", `Two saved stores price ${MANUAL} at $6.00 and $4.50; List → Compare stores → Use ${CHEAPER}`,
+    "Each store shows a lower bound and how many lines it prices, no store is named cheapest for the whole list, and only the tap assigns a store"), async () => {
+    seedStores(h, h.accounts.H.id);
+    await openShop(page, h.origin);
+    await tab(page, "List");
+    await tap(page, "Compare stores", { settle: 1_500 });
+    const sheet = page.getByRole("dialog", { name: "Compare stores" });
+    await sheet.getByRole("list", { name: "Saved store comparisons" }).waitFor({ timeout: 15_000 });
+    const text = (await sheet.innerText()).replace(/\s+/g, " ");
+    const before = await h.shot(page, "a3-h5-before");
+    const open = read().lines.filter((l) => !l.checked).length;
+    const held = assigned(h, h.accounts.H.id);
+    await sheet.getByRole("button", { name: `Use ${CHEAPER}`, exact: true }).click();
+    await sheet.waitFor({ state: "hidden", timeout: 30_000 });
+    await sleep(2_000);
+    const after = assigned(h, h.accounts.H.id);
+    const bounds = ["At least $6.00", "At least $4.50"].filter((t) => text.includes(t)).length;
+    const winner = /is cheapest for all|Cheapest/.test(text);
+    return { actual: `${bounds} of 2 lower bounds shown; "No whole-list winner": ${text.includes("No whole-list winner")}; a store named cheapest: ${winner}; lines with a store before the tap ${JSON.stringify(held)}, after ${JSON.stringify(after)}, open lines ${open}`,
+      pass: bounds === 2 && text.includes("No whole-list winner") && !winner && Object.keys(held).length === 0
+        && Object.keys(after).length === 1 && after[CHEAPER] === open,
+      persisted: after, before, after: await h.shot(page, "a3-h5-after") };
   });
-  await h.step(step("A3-H6", "human", "Take the list out of the app", "List → Share or copy this list",
-    "The shared text names every line once, the hand-added item included"), async () => {
+  await h.step(step("A3-H6", "human", "Take the list out of the app", "List → Share or copy this list → read the exact text → Share",
+    "Nothing leaves before the second tap; the shared text is the text shown and names every line once, the hand-added item included"), async () => {
+    await openShop(page, h.origin);
     await tab(page, "List");
     await page.evaluate(() => { window.__sharedText = null; });
     await tap(page, "Share or copy this list", { settle: 1_500 });
+    const sheet = page.getByRole("dialog", { name: "Share list" });
+    const shown = await sheet.getByLabel("Shared list preview").innerText();
+    const early = await page.evaluate(() => window.__sharedText);
+    const before = await h.shot(page, "a3-h6-before");
+    await sheet.getByRole("button", { name: "Share", exact: true }).click();
+    await sleep(1_000);
     const text = (await page.evaluate(() => window.__sharedText)) ?? "";
     const rows = text.split("\n").filter((r) => /^\s*[☐☑✓✔]/u.test(r));
     const lines = read().lines;
-    const missing = lines.filter((l) => rows.filter((r) => r.includes(l.name)).length !== 1).map((l) => l.name);
+    const named = (r, name) => r.replace(/^\s*[☐☑✓✔]\s*/u, "").split(" — ")[0] === name;
+    const missing = lines.filter((l) => rows.filter((r) => named(r, l.name)).length !== 1).map((l) => l.name);
     h.gapNote("The shopping list leaves the app as text only; there is no file export");
-    return { actual: `${rows.length} row(s) for ${lines.length} line(s); missing or repeated: ${missing.join(", ") || "none"}`,
-      pass: lines.length > 0 && rows.length === lines.length && missing.length === 0, after: await h.shot(page, "a3-h6-after") };
+    return { actual: `shared before the second tap: ${early !== null}; shared text is the shown text: ${text.trim() === shown.trim()}; ${rows.length} row(s) for ${lines.length} line(s); missing or repeated: ${missing.join(", ") || "none"}`,
+      pass: early === null && text.trim() === shown.trim() && lines.length > 0 && rows.length === lines.length && missing.length === 0,
+      before, after: await h.shot(page, "a3-h6-after") };
   });
 }
 

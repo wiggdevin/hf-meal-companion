@@ -253,6 +253,9 @@ export default function StoreCompareSheet({
                   (line) => line.storePlaceId === entry.store.placeId,
                 ).length;
                 const allAssigned = openLines.length > 0 && assignedCount === openLines.length;
+                const setElsewhere = openLines.filter(
+                  (line) => line.storePlaceId && line.storePlaceId !== entry.store.placeId,
+                ).length;
                 const isCheapest =
                   comparison.winner?.kind === "cheapest" &&
                   comparison.winner.storeId === entry.store.placeId;
@@ -318,6 +321,11 @@ export default function StoreCompareSheet({
                           >
                             Use {entry.store.name}
                           </Button>
+                          {setElsewhere > 0 && (
+                            <p className="m-0 pt-1 text-tiny text-muted">
+                              Also moves {setElsewhere} {setElsewhere === 1 ? "item" : "items"} you set to another store.
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>

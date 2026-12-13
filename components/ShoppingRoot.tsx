@@ -544,7 +544,7 @@ export default function ShoppingRoot() {
         }));
       }
       try { await update(); }
-      catch { if (currentAccountOrNull()?.epoch === account.epoch)
+      catch { if (savedById.size && currentAccountOrNull()?.epoch === account.epoch)
         setError("Store saved. The latest shopping list could not refresh yet."); }
       return failed;
     },
