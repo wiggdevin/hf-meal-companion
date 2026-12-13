@@ -61,6 +61,15 @@ function assertValidRange(from: string, to: string): void {
   }
 }
 
+/**
+ * The zone for a log that names none. A failed read fails the call (safe to retry): saving under UTC
+ * would file an evening on the next day and report success. UTC is only for an account with no stored zone.
+ */
+async function storedZone(ctx: { userId: string; admin: SupabaseClient }, purpose: string): Promise<string> {
+  const zone = await readAccountZoneStrict(ctx.admin, ctx.userId);
+  return resolveAccountDay({ purpose, storedZone: zone }).zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
+}
+
 export function registerHealthTools(server: McpServerLike,
     ctx: { userId: string; admin: SupabaseClient }): void {
   server.registerTool(
@@ -168,10 +177,7 @@ export function registerHealthTools(server: McpServerLike,
       }),
     },
     safeTool(async (args) => {
-      // A failed zone read fails the call (safe to retry): saving under UTC would file an evening
-      // session on the next day and report success. UTC is only for an account with no stored zone.
-      const tz = args.tz ?? resolveAccountDay({ purpose: "mcp log_workout",
-        storedZone: await readAccountZoneStrict(ctx.admin, ctx.userId) }).zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
+      const tz = args.tz ?? await storedZone(ctx, "mcp log_workout");
       const parsed = workoutCreateSchema.safeParse({ ...args, tz });
       if (!parsed.success) {
         throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid workout.");
@@ -186,19 +192,20 @@ export function registerHealthTools(server: McpServerLike,
     {
       title: "Log a sleep night",
       description:
-        "Record a manual sleep night idempotently using requestId, ISO start/end timestamps, IANA " +
-        "time zone, and optional 1-5 quality rating and notes.",
+        "Record a manual sleep night idempotently using requestId, ISO start/end timestamps, optional " +
+        "IANA time zone (default: the account's own), and optional 1-5 quality rating and notes.",
       inputSchema: z.object({
         requestId: z.string().min(1).max(100),
         start: z.iso.datetime({ offset: true }),
         end: z.iso.datetime({ offset: true }),
-        tz: ianaTimeZoneSchema.default("UTC"),
+        tz: ianaTimeZoneSchema.optional(),
         quality: z.number().int().min(1).max(5).nullable().optional(),
         notes: z.string().trim().max(500).nullable().optional(),
       }),
     },
     safeTool(async (args) => {
-      const parsed = sleepCreateSchema.safeParse({ ...args, tz: args.tz ?? "UTC" });
+      const tz = args.tz ?? await storedZone(ctx, "mcp log_sleep");
+      const parsed = sleepCreateSchema.safeParse({ ...args, tz });
       if (!parsed.success) {
         throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid sleep entry.");
       }

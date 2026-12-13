@@ -257,3 +257,25 @@ describe("the MCP log_workout zone (JE-006)", () => {
     }
   });
 });
+
+describe("the MCP log_sleep zone (JE-012)", () => {
+  // 23:00 EST on 2027-03-10 to 07:00 EST; the agent omits tz. In UTC the night starts on 2027-03-11.
+  const args = { requestId: "sleep-1", start: "2027-03-11T04:00:00.000Z", end: "2027-03-11T12:00:00.000Z" };
+  const log = async (settings: { data: unknown; error: unknown }, extra = {}) => {
+    const db = fakeClient((table) => table === "user_settings" ? settings
+      : { data: { id: "s-1", start_time: args.start, end_time: args.end }, error: null });
+    const out = await callMcpTool(db.client, "log_sleep", { ...args, ...extra });
+    const insert = db.calls.find((c) => c.op === "insert")?.args[0] as { local_date: string } | undefined;
+    return { failed: out.isError === true, savedOn: insert?.local_date };
+  };
+
+  it("JE-012 a log_sleep with no tz is filed on the account's own day; a named zone still wins", async () => {
+    const account = { data: { time_zone: NY }, error: null };
+    expect(await log(account)).toEqual({ failed: false, savedOn: "2027-03-10" });
+    expect(await log(account, { tz: "Asia/Tokyo" })).toEqual({ failed: false, savedOn: "2027-03-11" });
+  });
+
+  it("JE-012 a failed zone read saves no night and reports an error", async () => {
+    expect(await log({ data: null, error: { message: "timeout" } })).toEqual({ failed: true, savedOn: undefined });
+  });
+});
