@@ -13,6 +13,9 @@ import SproutGuide, { type OnboardingPose } from "@/components/Onboarding/Sprout
 import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
 import { APP_NAME } from "@/lib/brand";
 import HfLogo from "@/components/brand/HfLogo";
+import {
+  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
+} from "@/components/Onboarding/OnboardingSignOut";
 import OnboardingDock, { type OnboardingDockMode } from "@/components/Onboarding/dock/OnboardingDock";
 import { useDockDictation } from "@/components/Onboarding/dock/useDockDictation";
 import WeekBeat from "@/components/Onboarding/beats/WeekBeat";
@@ -433,6 +436,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
    *  Shown instead of moving on; never a silent skip. Cleared on every beat change. */
   const [planNotice, setPlanNotice] = useState<PlanNotice | null>(null);
   const [saving, setSavingState] = useState<SavingState | null>(null);
+  const signOut = useOnboardingSignOut(saving !== null);
   const [typed, setTyped] = useState("");
   const [composerNote, setComposerNote] = useState<string | null>(null);
   /** Foods the falling game has already shown, held here so a remount of the game (a rules
@@ -1392,7 +1396,10 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         <span className={styles.fill}
           style={{ transform: `scaleX(${0.06 + 0.94 * beatProgress(beat)})` }} />
       </span>
+      <OnboardingSignOutButton state={signOut} disabled={saving !== null} />
     </header>
+    <OnboardingSignOutNotice notice={signOut.notice}
+      className="relative z-[2] mx-auto w-full max-w-[390px] px-4 pb-1 text-center" />
     {/* ui-ux-buddy NIT: `.guide`'s `layout="position"` projects inside this scrolling ancestor —
         `layoutScroll` keeps that projection correct if the account has scrolled mid-transition,
         instead of animating from a stale offset. */}

@@ -73,7 +73,7 @@ describe("sign in never creates an account", () => {
 
   // GPT-6 Sol review, slice 8: a send still in flight when the mode changes must not land in the
   // new mode. A sign-in for an unknown address answers like a sent one (the server masks it); had
-  // it landed in create mode it would claim "We sent a link and a code" when nothing was sent.
+  // it landed in create mode it would claim "We sent a link" when nothing was sent.
   it("drops a send that resolves after the mode has changed", async () => {
     let resolveSend: (value: { error: { code: string } | null }) => void = () => {};
     signInWithOtp.mockImplementationOnce(() => new Promise((resolve) => { resolveSend = resolve; }));
@@ -90,12 +90,36 @@ describe("sign in never creates an account", () => {
 describe("create an account", () => {
   beforeEach(reset);
 
-  it("shows create-account copy on the heading and the button", () => {
+  it("shows create-account copy on the heading and the button without promising a code (JA-010)", () => {
     render(<SignInPage />);
     openCreateMode();
     expect(screen.getByRole("heading", { name: "Create your account." })).toBeTruthy();
+    expect(screen.getByText("Enter your email. We send a link to finish setting up.")).toBeTruthy();
+    expect(screen.queryByText(/link and a code/i)).toBeNull();
     expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Use a password instead" })).toBeNull();
+  });
+
+  it("matches the link-only sign-up email on the sent screen while keeping code entry available (JA-010)", async () => {
+    render(<SignInPage />);
+    openCreateMode();
+    await submit("new-person@example.com");
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("We sent a link to new-person@example.com. Check your inbox to finish.");
+    expect(status.textContent).not.toMatch(/code/i);
+  });
+
+  it("keeps code entry working on the existing sign-in flow", async () => {
+    render(<SignInPage />);
+    await submit("has-account@example.com");
+    fireEvent.click(await screen.findByRole("button", { name: "Use the code instead" }));
+    const code = screen.getByLabelText("Code from the email");
+    fireEvent.change(code, { target: { value: "12345678" } });
+    fireEvent.submit(code.closest("form")!);
+    await waitFor(() => expect(verifyOtp).toHaveBeenCalledTimes(1));
+    expect(verifyOtp.mock.calls[0][0]).toEqual({
+      email: "has-account@example.com", token: "12345678", type: "email",
+    });
   });
 
   it("asks the server to create the account, with the trimmed address and the next path", async () => {

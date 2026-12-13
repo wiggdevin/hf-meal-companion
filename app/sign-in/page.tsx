@@ -214,7 +214,7 @@ function SignInHeading({ creating }: { creating: boolean }) {
       </h1>
       <p className="ground-muted text-caption font-normal">
         {creating
-          ? "Enter your email. We send a link and a code to finish setting up."
+          ? "Enter your email. We send a link to finish setting up."
           : "Sign in once and stay signed in. Use the link in the email, or your password."}
       </p>
     </div>
@@ -235,7 +235,7 @@ function SentMessage({ creating, email }: { creating: boolean; email: string }) 
   return (
     <p ref={ref} role="status" tabIndex={-1} className="text-body-sm font-normal text-graphite outline-none">
       {creating
-        ? <>We sent a link and a code to {address}. Check your inbox to finish.</>
+        ? <>We sent a link to {address}. Check your inbox to finish.</>
         : <>If {address} has an account, we sent a sign-in link. Check your inbox.</>}
     </p>
   );

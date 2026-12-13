@@ -8,12 +8,16 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
+import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoices, slotState,
   type SlotChoice } from "@/lib/recipes-hub/put-in-meal";
+import { defaultStore, saveStore } from "@/lib/store";
 
 const previewRecipePlan = vi.hoisted(() => vi.fn());
 const acceptRecipePlan = vi.hoisted(() => vi.fn());
+const loadAcceptedRecipeSelections = vi.hoisted(() => vi.fn<() => Promise<AcceptedRecipeSelection[]>>());
 vi.mock("@/lib/recipe-plan-client", () => ({ previewRecipePlan, acceptRecipePlan }));
+vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections }));
 
 import PutInMeal, { PutInMealPicker } from "@/components/recipes-hub/PutInMeal";
 import { resetFlightsForTests } from "@/components/single-flight";
@@ -52,8 +56,10 @@ beforeEach(() => {
   resetFlightsForTests();
   unbindAccount();
   bindAccount("user-a");
+  saveStore(defaultStore());
   previewRecipePlan.mockReset().mockResolvedValue(preview());
   acceptRecipePlan.mockReset().mockResolvedValue({ id: "s1" });
+  loadAcceptedRecipeSelections.mockReset().mockResolvedValue([]);
   readSlots.mockClear();
 });
 afterEach(cleanup);
@@ -339,9 +345,131 @@ describe("the put-in-a-meal lock outlives the picker (audit r4)", () => {
     acceptRecipePlan.mockReturnValueOnce(pending.promise);
     render(<PutInMeal recipe={RECIPE} initialDate={today} initialSlotId="meal-3" />);
     fireEvent.click(screen.getByRole("button", { name: "Put it in a meal" }));
-    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Put in Meal 3, today" })); });
+    const confirm = await screen.findByRole("button", { name: "Put in Meal 3, today" });
+    await act(async () => { fireEvent.click(confirm); });
     fireEvent.click(screen.getByRole("button", { name: "Close meal picker" }));
     expect(screen.getByRole("region", { name: "Put Bean stew in a meal" })).toBeTruthy();
     await act(async () => { pending.resolve({ id: "s1" }); });
+  });
+});
+
+function acceptedSelection(localDateValue: string, slotId: string, recipeName: string): AcceptedRecipeSelection {
+  return {
+    id: `sel-${localDateValue}-${slotId}`,
+    localDate: localDateValue,
+    slotId,
+    recipeId: `rec-${slotId}`,
+    recipeRevisionId: `rev-${slotId}`,
+    recipeName,
+    servingFraction: 1,
+    ingredientSnapshot: [],
+    nutritionSnapshot: {
+      kcal: known(420),
+      protein: known(28),
+      carbs: known(52),
+      fat: known(10),
+    },
+    exactFitAvailable: true,
+    approximateFitAvailable: true,
+    evidenceIssues: [],
+    planRevision: 1,
+    ruleMark: null,
+  };
+}
+
+describe("planned dishes from resolveDay and accepted selections (JA-003)", () => {
+  it("names an accepted server recipe for that date and slot, warns before replacing it, and keeps eaten meals disabled", async () => {
+    const store = defaultStore();
+    store.days[today] = {
+      date: today,
+      eaten: { "meal-2": `${today}T12:30:00Z` },
+      consumedSlots: {
+        "meal-2": {
+          baseMealId: "recipe:rev-meal-2",
+          title: "Black bean and pepper rice bowls",
+          components: [{
+            name: "Black bean and pepper rice bowls",
+            qty: 1,
+            unit: "whole",
+            role: "free",
+            macros: { kcal: 595, protein: 24, carbs: 85, fat: 14 },
+          }],
+        },
+      },
+    };
+    saveStore(store);
+    loadAcceptedRecipeSelections.mockResolvedValueOnce([
+      acceptedSelection(today, "meal-3", "Banana yogurt overnight oats"),
+    ]);
+
+    render(<PutInMealPicker recipe={RECIPE} initialDate={today} />);
+    const mealGroup = screen.getByRole("group", { name: "Meal" });
+    const meal3 = await within(mealGroup).findByRole("button", { name: /Meal 3.*Replaces Banana yogurt overnight oats/ });
+    expect(meal3.textContent).not.toContain("Empty");
+
+    const meal2 = within(mealGroup).getByRole("button", { name: /Meal 2/ }) as HTMLButtonElement;
+    expect(meal2.textContent).toContain("Eaten");
+    expect(meal2.textContent).not.toContain("Replaces");
+    expect(meal2.disabled).toBe(true);
+
+    const meal1 = within(mealGroup).getByRole("button", { name: /Meal 1/ });
+    expect(meal1.textContent).toContain("Empty");
+    expect(meal1.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(meal3);
+    expect(screen.getByText("This replaces Banana yogurt overnight oats in Meal 3.")).toBeTruthy();
+  });
+
+  it("never shows Empty while accepted selections are still loading", async () => {
+    const pending = deferred<AcceptedRecipeSelection[]>();
+    loadAcceptedRecipeSelections.mockReturnValueOnce(pending.promise);
+
+    render(<PutInMealPicker recipe={RECIPE} initialDate={today} />);
+    const mealGroup = screen.getByRole("group", { name: "Meal" });
+    expect(mealGroup.textContent).not.toContain("Empty");
+    expect(mealGroup.textContent).toContain("Checking…");
+    expect((screen.getByRole("button", { name: "Checking meals…" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      pending.resolve([acceptedSelection(today, "meal-3", "Banana yogurt overnight oats")]);
+    });
+    expect(screen.getByRole("button", { name: /Meal 3.*Replaces Banana yogurt overnight oats/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Meal 1.*Empty/ })).toBeTruthy();
+  });
+
+  it("never shows Empty when accepted selections fail to load, and recovers on retry", async () => {
+    loadAcceptedRecipeSelections
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([acceptedSelection(today, "meal-3", "Banana yogurt overnight oats")]);
+
+    render(<PutInMealPicker recipe={RECIPE} initialDate={today} />);
+    expect(await screen.findByText(/Couldn’t check what’s planned/)).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Meal" }).textContent).not.toContain("Empty");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(await screen.findByRole("button", { name: /Meal 3.*Replaces Banana yogurt overnight oats/ })).toBeTruthy();
+  });
+
+  it("does not select or offer to replace a meal already marked eaten even when asked for as initialSlotId", async () => {
+    const store = defaultStore();
+    store.days[today] = {
+      date: today,
+      eaten: { "meal-2": `${today}T12:30:00Z` },
+    };
+    saveStore(store);
+    loadAcceptedRecipeSelections.mockResolvedValueOnce([
+      acceptedSelection(today, "meal-2", "Black bean and pepper rice bowls"),
+      acceptedSelection(today, "meal-1", "Oats"),
+      acceptedSelection(today, "meal-3", "Bean chili"),
+    ]);
+
+    render(<PutInMealPicker recipe={RECIPE} initialDate={today} initialSlotId="meal-2" />);
+    const meal2 = await screen.findByRole("button", { name: /Meal 2.*Eaten/ }) as HTMLButtonElement;
+    expect(meal2.disabled).toBe(true);
+    expect(meal2.getAttribute("aria-pressed")).toBe("false");
+    expect(meal2.textContent).not.toContain("Replaces");
+    expect((screen.getByRole("button", { name: "Choose a meal" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
