@@ -24,18 +24,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountPerUnit, omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
-import { FOOD_PREF_REFS_KEY, MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs } from "@/lib/foods/pref-ref-store";
+import {
+  FOOD_PREF_REFS_KEY, forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs, writeStoredPrefRefs,
+} from "@/lib/foods/pref-ref-store";
 import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import {
   accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent,
-  rethrowAccountChanged, type AccountHandle,
+  onAccountGone, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { browserClient } from "@/lib/supabase/client";
 import {
-  META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, forgetMealSnapshot, getRow, openAccountDb, outboxRow, putRow,
+  allOps, META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, forgetMealSnapshot, getRow, openAccountDb, outboxRow, putRow,
 } from "@/lib/sync/idb";
 import { announceQueued, enqueue } from "@/lib/sync/outbox";
 import type { Entity, OpResult, SyncOp } from "@/lib/sync/types";
@@ -192,6 +194,7 @@ export function raiseFoodMembershipIntent(
 
 /** Test-only: browser navigation keeps this clock; a fresh test/device does not. */
 export function __resetFoodMembershipState(): void {
+  forgetUnsavedPrefRefs();
   membershipRevisions.clear();
   membershipIntents.clear();
   activeMembershipCalls.clear();
@@ -265,6 +268,9 @@ export function readPrefRefCache(userId: string): FoodPrefRefCache {
     .filter(([key]) => !key.startsWith(MEMBERSHIP_CACHE_PREFIX))) as FoodPrefRefCache;
 }
 
+// An account that leaves takes its unsaved marks along; its outbox brings them back on return.
+onAccountGone(forgetUnsavedPrefRefs);
+
 /** The latest logical mark queued for one normalized name on this device. */
 export function readFoodMembership(
   userId: string, name: string,
@@ -286,25 +292,49 @@ export function readFoodMembership(
 function rememberMembership(
   userId: string, nameNorm: string, membership: FoodMembershipCacheEntry, force = false,
 ): void {
-  try {
-    const stored = readStoredCache();
-    const account = { ...(stored[userId] ?? {}) } as Record<string, unknown>;
-    const current = account[`${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`] as
-      Partial<FoodMembershipCacheEntry> | undefined;
-    if (!force && typeof current?.rev === "number" && current.rev > membership.rev) return;
-    account[`${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`] = membership;
-    for (const [key, value] of Object.entries(account)) {
-      if (key.startsWith(MEMBERSHIP_CACHE_PREFIX)
-        || typeof value !== "object" || value === null) continue;
-      const refs = value as FoodPrefRefs;
-      if (refs.nameNorm === nameNorm) account[key] = {
-        ...refs, status: membership.status, note: membership.note, syncedAt: new Date().toISOString(),
-      };
-    }
-    localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ ...stored, [userId]: account }));
-  } catch {
-    // The outbox is authoritative for delivery; a disabled cache only loses the local no-op fast path.
+  const key = `${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`;
+  const account = (readStoredCache()[userId] ?? {}) as Record<string, unknown>;
+  const current = account[key] as Partial<FoodMembershipCacheEntry> | undefined;
+  if (!force && typeof current?.rev === "number" && current.rev > membership.rev) return;
+  const entries: Record<string, unknown> = { [key]: membership };
+  for (const [id, value] of Object.entries(account)) {
+    if (id.startsWith(MEMBERSHIP_CACHE_PREFIX) || typeof value !== "object" || value === null) continue;
+    const refs = value as FoodPrefRefs;
+    if (refs.nameNorm === nameNorm) entries[id] = {
+      ...refs, status: membership.status, note: membership.note, syncedAt: new Date().toISOString(),
+    };
   }
+  writeStoredPrefRefs(userId, entries);
+}
+
+/** The latest mark still waiting in the outbox for each name: what the server will end at. */
+async function queuedMemberships(h: AccountHandle): Promise<Map<string, FoodMembershipCacheEntry>> {
+  const queued = new Map<string, FoodMembershipCacheEntry>();
+  for (const { entity, payload } of await allOps(h)) {
+    if (entity !== "food_membership" || typeof payload.name_norm !== "string") continue;
+    const { status, note, rev } = payload;
+    if (status !== "eats" && status !== "avoid" && status !== null) continue;
+    queued.set(payload.name_norm, { status, note: typeof note === "string" ? note : null,
+      rev: typeof rev === "number" ? rev : 0 });
+  }
+  return queued;
+}
+
+/**
+ * On start: a queued mark this phone's caches do not hold (localStorage was full when it was made, and
+ * the reload dropped the copy in memory) holds again, with no network. It queues nothing, and answers
+ * how many marks it put back.
+ */
+export async function restoreQueuedMemberships(h: AccountHandle): Promise<number> {
+  const queued = await queuedMemberships(h);
+  if (!isCurrent(h)) return 0;
+  let restored = 0;
+  for (const [nameNorm, mark] of queued) {
+    if ((readFoodMembership(h.userId, nameNorm)?.rev ?? -1) >= mark.rev) continue;
+    rememberMembership(h.userId, nameNorm, mark);
+    restored += 1;
+  }
+  return restored;
 }
 
 export type SetFoodMembershipOptions = SyncFoodPrefOptions & {
@@ -356,7 +386,7 @@ export async function setFoodMembership(
 
 async function commitFoodMembership(
   nameNorm: string, status: Exclude<FoodStatus, "neutral"> | null,
-  opts: SetFoodMembershipOptions, h: AccountHandle, at: number, rev: number,
+  opts: SetFoodMembershipOptions, h: AccountHandle, at: number, reservedRev: number,
   intentKey: string, intent: number, olderActive: boolean,
 ): Promise<FoodMembershipAcknowledgement | null> {
   const userId = h.userId;
@@ -382,9 +412,16 @@ async function commitFoodMembership(
   assertCurrent(h);
   if (!latest()) return null;
   if (opts.food && (!refs || !refs.complete)) throw new FoodMembershipSaveError();
+  // The outbox, not the cache, says where the server will end: after a cache write that failed the
+  // cache can still hold the older mark, and this tap must then undo the queued one.
+  const queued = (await queuedMemberships(h)).get(nameNorm);
+  assertCurrent(h);
+  if (!latest()) return null;
+  const rev = Math.max(reservedRev, (queued?.rev ?? 0) + 1);
   const previous = readFoodMembership(userId, nameNorm);
   // A later identical tap may need to undo an earlier op that is still being queued.
-  const unchanged = !olderActive && previous?.status === status && previous.note === note;
+  const unchanged = !olderActive && previous?.status === status && previous.note === note
+    && (!queued || (queued.status === status && queued.note === note));
   if (unchanged) {
     if (opts.food && refs) rememberRefs(userId, opts.food.id, {
       userRefId: refs.userRefId,
@@ -420,7 +457,9 @@ async function commitFoodMembership(
     ...(refs.catalogRefId ? { catalogRefId: refs.catalogRefId } : {}),
     syncedAt: new Date(at).toISOString(), status, note, nameNorm,
   });
-  if (!opts.acknowledge) return null;
+  // An older mark of this name still waiting in the outbox would reach the server after this one and
+  // win: then this mark goes in queue order too.
+  if (!opts.acknowledge || queued) return null;
 
   let response: { data: unknown; error: unknown };
   try {
@@ -677,18 +716,8 @@ export function adoptServerMemberships(
   return adopted;
 }
 
-/** Read-modify-write of one entry. Never throws: a full or disabled store only costs a retry. */
 function rememberRefs(userId: string, foodId: string, refs: FoodPrefRefs): void {
-  try {
-    const stored = readStoredCache();
-    const account = stored[userId] ?? {};
-    localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({
-      ...stored, [userId]: { ...account, [foodId]: refs },
-    }));
-  } catch {
-    // No localStorage (private browsing, or a headless run). The op is queued either way; the
-    // only cost is that the next run repeats the two RPCs.
-  }
+  writeStoredPrefRefs(userId, { [foodId]: refs });
 }
 
 type UserFoodRow = { id: string; catalog_food_id: number | null; rev: number };

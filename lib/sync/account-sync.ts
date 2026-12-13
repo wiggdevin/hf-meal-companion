@@ -18,6 +18,7 @@
  * gone: `mountAccountSync` starts one `startAccountSync` per ready event and stops it on gone.
  */
 import { flushPendingUndos } from "@/lib/coach/undo-client";
+import { restoreQueuedMemberships } from "@/lib/foods/prefs-client";
 import { isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { loadStore, setOnSave, setOnScheduleEdit } from "@/lib/store";
 import { pingWarm } from "@/lib/warm-client";
@@ -80,6 +81,11 @@ export function startAccountSync(h: AccountHandle, deps: AccountSyncDeps = {}): 
   void restoreCachedPlanDays(h).then((count) => {
     if (count && !stopped) win.dispatchEvent(new Event(SYNCED_EVENT));
   }).catch(() => {}); // A blocked cache does not prevent the normal network sync.
+
+  // A queued Avoid that localStorage refused holds again after a reload, before any network pass.
+  void restoreQueuedMemberships(h).then((count) => {
+    if (count && !stopped) win.dispatchEvent(new Event(SYNCED_EVENT));
+  }).catch(() => {}); // An outbox that cannot be read is read again by the sync pass.
 
   // t24b: a revision dated for a new local day becomes current without a write or a network pass.
   const roll = deps.rollTargetDay ?? targetDayRoll(h);

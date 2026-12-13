@@ -1,7 +1,10 @@
 /**
- * The stored food-mark cache, read only: the ref ids a food resolved to and this phone's latest
- * Favored/Avoid mark per food name. `lib/foods/prefs-client.ts` owns every write; this half is apart so
- * a light reader (`lib/recipes/local-avoid.ts`) does not load the whole sync client.
+ * The stored food-mark cache: the ref ids a food resolved to and this phone's latest Favored/Avoid
+ * mark per food name. `lib/foods/prefs-client.ts` makes every write; this half is apart so a light
+ * reader (`lib/recipes/local-avoid.ts`) does not load the whole sync client.
+ *
+ * An entry localStorage refuses (it is full or off) is held in memory, so a mark still holds here at
+ * once. A reload loses that copy: the queued op brings it back (`restoreQueuedMemberships`).
  */
 export const FOOD_PREF_REFS_KEY = "meal-companion:food-pref-refs";
 export const MEMBERSHIP_CACHE_PREFIX = "membership:";
@@ -10,16 +13,49 @@ export const MEMBERSHIP_CACHE_PREFIX = "membership:";
 export type StoredPrefRefs<T = unknown> = Record<string, Record<string, T>>;
 
 let last: { raw: string | null; parsed: StoredPrefRefs } = { raw: null, parsed: {} };
+/** The entries localStorage refused, read over the stored blob until a write succeeds. */
+let unsaved: StoredPrefRefs = {};
 
-/** The stored blob, parsed once per change. Never mutate it: a writer spreads it. */
+const revOf = (entry: unknown) => Number((entry as { rev?: unknown } | undefined)?.rev ?? -1);
+
+/** The stored blob with the unsaved entries over it; another tab's later mark (its `rev`) stands. */
+function withUnsaved(stored: StoredPrefRefs): StoredPrefRefs {
+  const merged = { ...stored };
+  for (const [userId, entries] of Object.entries(unsaved)) {
+    merged[userId] = { ...stored[userId], ...Object.fromEntries(Object.entries(entries)
+      .filter(([key, entry]) => revOf(stored[userId]?.[key]) <= revOf(entry))) };
+  }
+  return merged;
+}
+
+/** The stored blob, parsed once per change. Never mutate it: every write goes through the one below. */
 export function readStoredPrefRefs(): StoredPrefRefs {
   try {
     const raw = localStorage.getItem(FOOD_PREF_REFS_KEY);
     if (raw === last.raw) return last.parsed;
     const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    last = { raw, parsed: typeof parsed === "object" && parsed !== null ? parsed as StoredPrefRefs : {} };
+    last = { raw, parsed: withUnsaved(typeof parsed === "object" && parsed !== null ? parsed as StoredPrefRefs : {}) };
     return last.parsed;
   } catch {
-    return {};
+    return unsaved;
   }
+}
+
+/** Write these entries of one account's map. Never throws: what cannot be stored is held in memory. */
+export function writeStoredPrefRefs(userId: string, entries: Readonly<Record<string, unknown>>): void {
+  const stored = readStoredPrefRefs();
+  try {
+    localStorage.setItem(FOOD_PREF_REFS_KEY,
+      JSON.stringify({ ...stored, [userId]: { ...stored[userId], ...entries } }));
+    unsaved = {};
+  } catch {
+    unsaved = { ...unsaved, [userId]: { ...unsaved[userId], ...entries } };
+    last = { raw: last.raw, parsed: withUnsaved(last.parsed) };
+  }
+}
+
+/** What a new page does: the stored blob stays, the copy in memory is gone. */
+export function forgetUnsavedPrefRefs(): void {
+  unsaved = {};
+  last = { raw: null, parsed: {} };
 }
