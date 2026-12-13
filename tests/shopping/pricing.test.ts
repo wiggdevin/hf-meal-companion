@@ -49,6 +49,22 @@ describe("pickQuote", () => {
     expect(pickQuote([a, b], opts({ storeId: "s3" })).quote?.id).toBe("b");
     expect(pickQuote([a, b], opts()).quote?.id).toBe("b");
   });
+  it("in strictStore mode uses only the requested store's quotes and never falls back", () => {
+    const freshOther = quote({ id: "other", storeId: "s2", observedAt: "2026-12-09" });
+    const staleOther = quote({ id: "stale-other", storeId: "s2", observedAt: "2026-10-01" });
+    const staleSame = quote({ id: "stale-same", storeId: "s1", observedAt: "2026-10-01" });
+    const incompatOther = quote({ id: "inc-other", storeId: "s2", basis: "each", gramsPerUnit: null });
+    expect(pickQuote([freshOther], opts({ storeId: "s1", strictStore: true })))
+      .toEqual({ quote: null, staleOnly: false, incompatible: false });
+    expect(pickQuote([staleOther], opts({ storeId: "s1", strictStore: true })))
+      .toEqual({ quote: null, staleOnly: false, incompatible: false });
+    expect(pickQuote([incompatOther], opts({ storeId: "s1", strictStore: true })))
+      .toEqual({ quote: null, staleOnly: false, incompatible: false });
+    expect(pickQuote([freshOther, staleSame], opts({ storeId: "s1", strictStore: true })))
+      .toEqual({ quote: null, staleOnly: true, incompatible: false });
+    expect(pickQuote([freshOther], opts({ storeId: null, strictStore: true })))
+      .toEqual({ quote: null, staleOnly: false, incompatible: false });
+  });
   it("uses day 30 and calls day 31 stale", () => {
     expect(pickQuote([quote({ observedAt: "2026-11-11" })], opts()).quote).not.toBeNull();
     const stale = pickQuote([quote({ observedAt: "2026-11-10" })], opts());
@@ -236,6 +252,42 @@ describe("priceList", () => {
   it("rounds money to cents", () => {
     const third = quote({ basis: "per_weight", amount: 1, gramsPerUnit: 300 });
     expect(price([line({ needGrams: 100 })], [third]).knownSubtotal).toBe(0.33);
+  });
+  it("in strictStore mode leaves missing lines unpriced, keeps total null, and ignores other-store line assignments", () => {
+    const l1 = line({ id: "l1", needGrams: 500, storePlaceId: "s2" });
+    const l2 = line({ id: "l2", name: "rice", identity: identity("rice"), needGrams: 500, storePlaceId: "s2" });
+    const quotes = [
+      quote({ id: "q1-s1", storeId: "s1", amount: 4 }),
+      quote({ id: "q1-s2", storeId: "s2", amount: 3 }),
+      quote({ id: "q2-s2", key: identityKey(identity("rice")), storeId: "s2", amount: 2 }),
+    ];
+    const strict = priceList({
+      period: { currency: "USD", budgetAmount: 3 },
+      lines: [l1, l2],
+      windows: [],
+      quotes,
+      storeId: "s1",
+      strictStore: true,
+      asOf: ASOF,
+      readComplete: true,
+    });
+    expect(strict).toMatchObject({
+      pricedLines: 1, unpricedLines: 1, knownSubtotal: 4,
+      estimatedCheckoutAmount: null, budgetMet: null, overBudgetAtLeast: 1,
+    });
+    expect(strict.lineCost.l2).toEqual({ amount: null, knownAmount: 0, quoteId: null, stale: false });
+    // Strict mode with no storeId fails closed rather than mixing line.storePlaceId quotes.
+    const noStore = priceList({
+      period: { currency: "USD", budgetAmount: null },
+      lines: [l1],
+      windows: [],
+      quotes,
+      storeId: null,
+      strictStore: true,
+      asOf: ASOF,
+      readComplete: true,
+    });
+    expect(noStore).toMatchObject({ pricedLines: 0, unpricedLines: 1, estimatedCheckoutAmount: null });
   });
 });
 

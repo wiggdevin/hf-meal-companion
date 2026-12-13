@@ -90,11 +90,11 @@ describe("JADOS shopping: explicit store choice persistence", () => {
     expect(STORE_CEDAR.aisleOrder).toEqual(["frozen", "pantry", "produce"]);
   });
 
-  it.fails("JD-007 keeps single-store comparison strict without leaking quotes from other stores", () => {
+  it("JD-007 keeps single-store comparison strict without leaking quotes from other stores", () => {
     // Cedar Grocer only has quotes for 2 of 3 items (missing olive oil), while Harbor Market and
-    // Valley Foods have quotes for all 3. For a like-for-like store comparison, Cedar must stay
-    // incomplete (2 of 3 priced, estimatedCheckoutAmount: null) so a partial basket is never called
-    // cheapest. Today pickQuote falls back to any store when the requested store has no quote.
+    // Valley Foods have quotes for all 3. In strictStore mode, Cedar stays incomplete (2 of 3
+    // priced, knownSubtotal lower bound $7.00, estimatedCheckoutAmount: null) so a partial basket
+    // is never called cheapest.
     const { lines, quotes } = controlledMultiStoreFixture();
     const cedarSummary = priceList({
       period: { currency: "USD", budgetAmount: null },
@@ -102,11 +102,13 @@ describe("JADOS shopping: explicit store choice persistence", () => {
       windows: [],
       quotes,
       storeId: STORE_CEDAR.placeId,
+      strictStore: true,
       asOf: SYNTHETIC_AS_OF,
       readComplete: true,
     });
     expect(cedarSummary.pricedLines).toBe(2);
     expect(cedarSummary.unpricedLines).toBe(1);
+    expect(cedarSummary.knownSubtotal).toBe(7);
     expect(cedarSummary.estimatedCheckoutAmount).toBeNull();
     // Valley Foods (complete basket) has a complete comparable total of $13.25.
     const valleySummary = priceList({
@@ -115,9 +117,39 @@ describe("JADOS shopping: explicit store choice persistence", () => {
       windows: [],
       quotes,
       storeId: STORE_VALLEY.placeId,
+      strictStore: true,
       asOf: SYNTHETIC_AS_OF,
       readComplete: true,
     });
     expect(valleySummary.estimatedCheckoutAmount).toBe(13.25);
+  });
+
+  it("JD-007 preserves default cross-store fallback when strictStore is omitted or false", () => {
+    const { lines, quotes } = controlledMultiStoreFixture();
+    const fallbackDefault = priceList({
+      period: { currency: "USD", budgetAmount: null },
+      lines,
+      windows: [],
+      quotes,
+      storeId: STORE_CEDAR.placeId,
+      asOf: SYNTHETIC_AS_OF,
+      readComplete: true,
+    });
+    const fallbackExplicitFalse = priceList({
+      period: { currency: "USD", budgetAmount: null },
+      lines,
+      windows: [],
+      quotes,
+      storeId: STORE_CEDAR.placeId,
+      strictStore: false,
+      asOf: SYNTHETIC_AS_OF,
+      readComplete: true,
+    });
+    // Cedar lacks olive oil, so default mode falls back to the newest other-store quote (Harbor $7.00).
+    expect(fallbackDefault.pricedLines).toBe(3);
+    expect(fallbackDefault.unpricedLines).toBe(0);
+    expect(fallbackDefault.estimatedCheckoutAmount).toBe(14);
+    expect(fallbackDefault.lineCost["l-oil"].quoteId).toBe("q-harbor-oil");
+    expect(fallbackExplicitFalse).toEqual(fallbackDefault);
   });
 });
