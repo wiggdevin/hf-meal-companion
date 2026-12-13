@@ -187,6 +187,7 @@ export default function SettingsPage() {
       <HowItWorksCard />
 
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes}
+        timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile}
         onMealsPerDayChange={setMealsPerDay}
         onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />

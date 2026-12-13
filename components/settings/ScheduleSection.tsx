@@ -21,14 +21,33 @@ function shiftLabel(minutes: number): string {
   return `${Math.abs(minutes)} minutes ${minutes < 0 ? "earlier" : "later"}`;
 }
 
+/** The account's saved zone by name. Never the phone's own zone in its place: that would be a guess. */
+function zoneLabel(timeZone: string | null | undefined): string {
+  if (timeZone === undefined) return "Not loaded yet";
+  return timeZone?.trim() || "No time zone saved yet";
+}
+
+function TimeZoneRow({ timeZone }: { timeZone?: string | null }) {
+  return (
+    <div className="flex flex-col gap-1 border-t border-hairline pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h3 className={`m-0 ${ROW_TITLE}`}>Time zone</h3>
+        <span className="min-w-0 break-words text-caption text-charcoal">{zoneLabel(timeZone)}</span>
+      </div>
+      <p className={`m-0 ${CAPTION}`}>Saved to your account. Reminders in your calendar follow your phone&rsquo;s own clock.</p>
+    </div>
+  );
+}
+
 /**
  * The meal-times card: the whole-day shift, each meal's own time, and the calendar export as its
  * last row (U17, 2026-10-04: "Calendar reminders" was a card of its own; the owner asked for fewer,
  * fuller cards, none longer than Body profile & units).
  */
-function ShiftControls({ shiftMinutes, slotTimes, layout, onShiftChange, onSlotTimeChange }: {
+function ShiftControls({ shiftMinutes, slotTimes, timeZone, layout, onShiftChange, onSlotTimeChange }: {
   shiftMinutes: number;
   slotTimes: Partial<Record<SlotId, string>>;
+  timeZone?: string | null;
   layout: Layout;
   onShiftChange: (minutes: number) => void;
   onSlotTimeChange: (slot: SlotId, time: string | null) => void;
@@ -88,6 +107,7 @@ function ShiftControls({ shiftMinutes, slotTimes, layout, onShiftChange, onSlotT
             );
           })}
         </ul>
+        <TimeZoneRow timeZone={timeZone} />
         <CalendarRow shiftMinutes={shiftMinutes} slotTimes={slotTimes} layout={layout} />
       </div>
     </section>
@@ -150,6 +170,7 @@ function CalendarRow({ shiftMinutes, slotTimes, layout }: {
 export default function ScheduleSection({
   shiftMinutes,
   slotTimes,
+  timeZone,
   mealsPerDay,
   activeTargetProfile,
   onMealsPerDayChange,
@@ -158,6 +179,8 @@ export default function ScheduleSection({
 }: {
   shiftMinutes: number;
   slotTimes: Partial<Record<SlotId, string>>;
+  /** The account's saved zone: null = none saved, undefined = not read on this phone yet. */
+  timeZone?: string | null;
   mealsPerDay?: number | null;
   activeTargetProfile?: Settings["activeTargetProfile"];
   onMealsPerDayChange?: (count: number) => void;
@@ -181,7 +204,7 @@ export default function ScheduleSection({
           </div>
         </div>
       </section>
-      <ShiftControls shiftMinutes={shiftMinutes} slotTimes={slotTimes} layout={layout}
+      <ShiftControls shiftMinutes={shiftMinutes} slotTimes={slotTimes} timeZone={timeZone} layout={layout}
         onShiftChange={onShiftChange} onSlotTimeChange={onSlotTimeChange} />
     </SettingsSection>
   );
