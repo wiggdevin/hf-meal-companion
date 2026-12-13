@@ -56,6 +56,9 @@ import { keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import HfLogo from "@/components/brand/HfLogo";
+import {
+  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
+} from "@/components/Onboarding/OnboardingSignOut";
 import TribeSelector from "@/components/Onboarding/TribeSelector";
 import {
   persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice,
@@ -213,6 +216,7 @@ export default function OnboardingFlow({
   const [classifying, setClassifying] = useState(false);
   const feedback = useActionFeedback();
   const saving = feedback.phase === "pending";
+  const signOut = useOnboardingSignOut(saving);
   const [completed, setCompleted] = useState(false);
   const [tribe, setTribe] = useState<TribeChoice | null>(null);
   /** The deferred `onboarded_at` stamp of the plan write (W062), run after the foods are written. */
@@ -618,7 +622,7 @@ export default function OnboardingFlow({
       transition={leaving ? { ...SPRINGS.smooth, visualDuration: 0.32 } : SPRINGS.smooth}
       onAnimationComplete={() => { if (leaving) settleLeave(); }}>
     {deviceShown && activeDeviceCapability
-      ? <DeviceStep capability={activeDeviceCapability} returnTo={returnTo} onFinish={finish} />
+      ? <DeviceStep capability={activeDeviceCapability} returnTo={returnTo} onFinish={finish} showSignOut={!embedded} />
       : <main ref={mainRef} className="fixed inset-0 z-50 overflow-y-auto bg-paper px-4 text-charcoal"
       style={{ paddingTop: "calc(var(--safe-top) + 16px)",
         paddingBottom: "calc(var(--safe-bottom) + 16px)" }}>
@@ -628,7 +632,11 @@ export default function OnboardingFlow({
         <div className="surface flex flex-1 flex-col gap-5 p-4"
           style={{ background: "var(--color-surface)" }}>
           <header className="flex flex-col gap-3">
-            <HfLogo variant="horizontal" tone="light" height={24} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <HfLogo variant="horizontal" tone="light" height={24} />
+              {!embedded && <OnboardingSignOutButton state={signOut} disabled={saving} />}
+            </div>
+            {!embedded && <OnboardingSignOutNotice notice={signOut.notice} />}
             <div className="-mr-1 -mt-1 flex items-center justify-between gap-3">
               <p className="m-0 uppercase text-overline text-text-faint">
                 Step {cuisine.position} of {cuisine.total(STEPS.length)}
