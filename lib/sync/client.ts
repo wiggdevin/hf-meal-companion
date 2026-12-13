@@ -15,6 +15,7 @@ import {
   setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp,
 } from "./idb";
 import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
+import type { Food } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { loadAccountFoodSnapshot } from "./food-refs";
 import { applyPulledPlanDay, applyReplayedPlanDay } from "./plan-days";
@@ -234,6 +235,21 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
   return 1;
 }
 
+/** What changed on this phone since `before` goes over `foods`, field by field: the person's own last word. */
+function keepLateChanges(foods: Record<string, Food>, before: Record<string, Food>, now: Record<string, Food>): void {
+  for (const id of new Set([...Object.keys(before), ...Object.keys(now)])) {
+    if (JSON.stringify(before[id]) === JSON.stringify(now[id])) continue;
+    if (!now[id]) delete foods[id];
+    else if (!foods[id] || !before[id]) foods[id] = now[id];
+    else {
+      const [was, is] = [before[id], now[id]] as unknown as Record<string, unknown>[];
+      const changed = [...new Set([...Object.keys(was), ...Object.keys(is)])]
+        .filter((key) => JSON.stringify(was[key]) !== JSON.stringify(is[key]));
+      foods[id] = { ...foods[id], ...Object.fromEntries(changed.map((key) => [key, is[key]])) };
+    }
+  }
+}
+
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
   // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
@@ -241,30 +257,29 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
     await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
+  const before = loadStore().foods;
   const snapshot = await loadAccountFoodSnapshot(h);
-  const pending = await allOps(h);
-  const store = loadStore();
   // A row with no nutrition never replaces the local food it was written for, when that food has
   // some (E2E-1): matched by the row ids the phone derives from the food's own id, never by name.
   const rowIds = new Map<string, string>();
-  for (const food of Object.values(store.foods)) {
+  for (const food of Object.values(before)) {
     if (food.nutritionUnknown) continue;
     rowIds.set(await accountFoodRowId(food, h), food.id);
     rowIds.set(await legacyFoodRowId(h.userId, food.id), food.id);
   }
+  // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
+  // tap here compares with what the server holds; a queued name holds its newest queued mark.
+  const queuedNames = new Set(newestQueuedMarks(await allOps(h)).keys());
+  const adopted = (snapshot.memberships
+    ? adoptServerMemberships(h, snapshot.memberships, queuedNames, writeMark) : 0)
+    + await restoreQueuedMemberships(h);
+  // The last wait. The store is read after it and saved with no wait in between, so a food or a
+  // setting changed while this ran is never written over with an older copy (JA-015).
+  const pending = await allOps(h);
+  const store = loadStore();
   const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
     store.foods, rowIds);
   const membership = newestQueuedMarks(pending);
-  // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
-  // tap here compares with what the server holds; a queued name holds its newest queued mark.
-  const adopted = (snapshot.memberships
-    ? adoptServerMemberships(h, snapshot.memberships, new Set(membership.keys()), writeMark) : 0)
-    + await restoreQueuedMemberships(h);
-  for (const [id, food] of Object.entries(foods)) {
-    const pendingStatus = membership.get(normalizeFoodName(food.name));
-    if (pendingStatus) foods[id] = { ...food, status: pendingStatus.status ?? "neutral",
-      note: pendingStatus.note ?? food.note };
-  }
   for (const [id, food] of Object.entries(store.foods)) {
     const name = normalizeFoodName(food.name);
     if (!membership.has(name) || Object.values(foods).some((item) =>
@@ -285,6 +300,12 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
       : op.entity === "user_food_prefs" ? foodIdByRef.get(op.entity_id) : undefined;
     if (id && op.kind !== "delete" && store.foods[id]) foods[id] = store.foods[id];
   }
+  // After the rows: a queued role or edit shows the stored food, whose status can be older than the mark.
+  for (const [id, food] of Object.entries(foods)) {
+    const mark = membership.get(normalizeFoodName(food.name));
+    if (mark) foods[id] = { ...food, status: mark.status ?? "neutral", note: mark.note ?? food.note };
+  }
+  keepLateChanges(foods, before, store.foods);
   saveStoreFor(h, { ...store, foods }, { silent: true });
   return adopted + (JSON.stringify(foods) === JSON.stringify(store.foods) ? 0 : 1);
 }
