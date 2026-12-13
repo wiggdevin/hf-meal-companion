@@ -114,10 +114,11 @@ function plannedStore(store: Store, date: string, slot: SlotId): Store {
   return { ...store, days: { ...store.days, [date]: { ...day, itemOverrides } } };
 }
 
-export function slotContext(date: string, slot: SlotId): SlotContext | null {
+/** `eligible`: the account's verified foods. Without them a meal the plan makes has no lines here. */
+export function slotContext(date: string, slot: SlotId, eligible?: ReadonlySet<string>): SlotContext | null {
   const store = loadStore();
-  const currentSlot = resolveDay(store, date).slots.find((row) => row.slot === slot);
-  const plannedSlot = resolveDay(plannedStore(store, date, slot), date).slots
+  const currentSlot = resolveDay(store, date, 0, eligible).slots.find((row) => row.slot === slot);
+  const plannedSlot = resolveDay(plannedStore(store, date, slot), date, 0, eligible).slots
     .find((row) => row.slot === slot);
   if (!currentSlot || !plannedSlot) return null;
   const previous = cloneOverride(store.days[date]?.itemOverrides?.[slot]);

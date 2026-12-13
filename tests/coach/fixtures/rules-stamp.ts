@@ -17,3 +17,6 @@ export const allVerified = {
 };
 export const everyLineClear = async (original: () => Promise<typeof import("@/lib/foods/rule-marks")>) =>
   ({ ...(await original()), componentRuleMark: () => null, recipeRuleMark: () => null });
+
+/** For `vi.mock("@/lib/recipes/accepted-client", …)`: the person planned no recipe for any meal. */
+export const noPlannedRecipe = { loadAcceptedRecipeSelections: async () => [] };

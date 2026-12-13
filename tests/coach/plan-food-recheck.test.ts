@@ -25,6 +25,9 @@ vi.mock("@/lib/foods/prefs-client", async (importOriginal) => ({
   readFoodMembership: mocks.readFoodMembership,
 }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({ readRulesState: mocks.readRulesState }));
+vi.mock("@/lib/recipes/accepted-client", async () => (await import("./fixtures/rules-stamp")).noPlannedRecipe);
+vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
+  ...(await import("./fixtures/rules-stamp")).allVerified }));
 vi.mock("@/lib/plan-day-client", () => ({ saveMealEdit: mocks.saveMealEdit }));
 /** No recipe of this card's on the server yet. */
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: () => ({ select: () => ({ eq: () => ({

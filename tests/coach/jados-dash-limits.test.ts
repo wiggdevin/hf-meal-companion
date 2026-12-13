@@ -13,18 +13,22 @@ import { storedRecipe } from "./fixtures/skip-undo-meals";
 import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
 import { resetApplyState } from "@/lib/coach/apply-client";
 import type { UndoToken } from "@/lib/coach/apply-shared";
-import type { AccountHandle } from "@/lib/device/account";
+import { AccountChanged, bindAccount, type AccountHandle } from "@/lib/device/account";
+import { saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
+import { parseMealSnapshot } from "@/lib/meals/snapshot";
 import { shiftTime } from "@/lib/plan";
 import { resolveDay } from "@/lib/resolve";
-import { loadStore } from "@/lib/store";
+import { loadStore, saveStore } from "@/lib/store";
+import { allOps } from "@/lib/sync/idb";
 import { nextMealSlot, restoreAddedMeal } from "@/lib/today/meal-actions";
 import { targetDayType } from "@/lib/targets";
 import type { SlotId, SlotOverride } from "@/lib/types";
+import { TEST_USER } from "@/tests/helpers/account";
 
 const BAR = "Peanut bar";
 const berries = { ...chicken, name: "Blueberries, raw", foodRefId: "22222222-2222-4222-8222-222222222222" };
@@ -39,8 +43,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("the rule that came after the foods were read", () => {
   const ruleAfterFoods = () => { server.onEligible = () => { server.onEligible = null; barBlocked(); }; };
-  // The eligible foods are read before the rules revision, and the newer revision does not void them.
-  it.fails("JG-017: a restored meal has no food that was blocked just after the foods were read", async () => {
+  // The foods count only when the rules were the same before and after they were read.
+  it("JG-017: a restored meal has no food that was blocked just after the foods were read", async () => {
     bars();
     await saveItemOverride(DATE, SLOT, { baseMealId: null, components: [line(BAR)], removed: true });
     ruleAfterFoods();
@@ -48,7 +52,7 @@ describe("the rule that came after the foods were read", () => {
     expect(shown()).toEqual([]);
   });
   // The same read order on an Undo.
-  it.fails("JG-017: an Undo brings back no food that was blocked just after the foods were read", async () => {
+  it("JG-017: an Undo brings back no food that was blocked just after the foods were read", async () => {
     bars();
     await meal(DATE, line(BAR));
     const action = swap(DATE);
@@ -57,8 +61,8 @@ describe("the rule that came after the foods were read", () => {
     await undoSays(action, token);
     expect(shown()).toEqual([`${CHICKEN} 150`]);
   });
-  // One read serves the whole series (evidenceOnce), however long a date waits.
-  it.fails("JG-017: a date that waited in the queue is checked against the rules of its own turn", async () => {
+  // Each date asks for the rules in its own turn, and reads the foods again when they moved.
+  it("JG-017: a date that waited in the queue is checked against the rules of its own turn", async () => {
     bars();
     for (const date of [DATE, NEXT]) await meal(date, line(BAR));
     const action = swap(DATE, NEXT);
@@ -73,6 +77,48 @@ describe("the rule that came after the foods were read", () => {
   });
 });
 
+describe("a rules check that cannot be made holds", () => {
+  const held = "I can’t check your food rules right now, so Undo left Meal 1 alone. Connect and try again.";
+  const swapped = async () => {
+    bars();
+    await meal(DATE, line(BAR));
+    const action = swap(DATE);
+    return [action, await applied(action, STAMP)] as const;
+  };
+  it("rules that move on every read bring nothing back", async () => {
+    const [action, token] = await swapped();
+    server.onRules = () => { server.rulesVersion += 1; };
+    expect(await undoSays(action, token)).toBe(held);
+    expect(shown()).toEqual([`${CHICKEN} 150`]);
+  });
+  it("a rule that moved once is read again, and an allowed food comes back", async () => {
+    const [action, token] = await swapped();
+    server.onEligible = () => { server.onEligible = null; server.rulesVersion = 5; };
+    expect(await undoSays(action, token)).toBe("undone");
+    expect(shown()).toEqual([`${BAR} 50`]);
+  });
+  it("the stored answer of an earlier day does not stand in for the foods of now", async () => {
+    const [action, token] = await swapped();
+    const eligible = { eligibleRefIds: [`ref-${BAR}`], eligibleCatalogFoodIds: [], eligibleFoodIds: [], rulesRevision: 1,
+      preferenceFlags: [], excluded: [] };
+    const snapshot = { schemaVersion: 2, rankingVersion: "o2.1", accountId: TEST_USER, computedAt: new Date().toISOString(),
+      inputsHash: "h", foods: {} };
+    expect(parseMealSnapshot({ ...snapshot, eligible })).not.toBeNull();
+    await saveMealSnapshot(h, parseMealSnapshot({ ...snapshot, eligible })!, eligible as never, await snapshotEpoch(h));
+    server.onEligible = () => { throw new TypeError("offline"); };
+    expect([...await loadEligibleLocalFoodIds(h, loadStore().foods)]).toEqual([`own-${BAR}`]);
+    expect(await undoSays(action, token)).toBe(held);
+    expect(shown()).toEqual([`${CHICKEN} 150`]);
+  });
+  it("another account signed in meanwhile gets no write", async () => {
+    const [action, token] = await swapped();
+    const before = (await allOps(h)).length;
+    server.onEligible = () => { bindAccount("99999999-9999-4999-8999-999999999999"); };
+    await expect(undo(action, token)).rejects.toBeInstanceOf(AccountChanged);
+    expect(await allOps(bindAccount(TEST_USER))).toHaveLength(before); // no Undo
+  });
+});
+
 describe("what the rules check lets back", () => {
   const recipe = (over: object) => ({ ...storedRecipe, ...over }) as SlotOverride;
   // A blocked mark of an older rules epoch counts as unknown, and other unknown food passes under the same rules.
@@ -83,8 +129,8 @@ describe("what the rules check lets back", () => {
     await undoSays(skip, await applied(skip, STAMP));
     expect(shown()).toEqual([]);
   });
-  // The Avoid check reads the recipe's title; its ingredients are looked up in the Foods map only.
-  it.fails("JG-018: an Undo brings back no recipe with an ingredient on Avoid that the Foods list lacks", async () => {
+  // A recipe's one line is its title; its ingredients are checked against every mark this phone holds.
+  it("JG-018: an Undo brings back no recipe with an ingredient on Avoid that the Foods list lacks", async () => {
     await saveItemOverride(DATE, SLOT, recipe({ ruleIngredients: ["Peanuts, raw"], ruleMarkEpoch: foodRulesEpoch(),
       ruleMarkRulesKey: foodRulesKey(loadStore().settings), ruleMark: null }));
     const skip = act("skip_slot");
@@ -118,8 +164,8 @@ describe("what the rules check lets back", () => {
     expect(await undoSays(skip, token)).toContain("I can’t check Shrimp, breaded");
     expect(shown()).toEqual([]);
   });
-  // A cleared food speaks for every food of its name family.
-  it.fails("JG-018: a cleared \"Shrimp, cooked\" does not clear \"Shrimp, breaded\"", async () => {
+  // A cleared food speaks for its own name, not for its name family.
+  it("JG-018: a cleared \"Shrimp, cooked\" does not clear \"Shrimp, breaded\"", async () => {
     own({ "Shrimp, cooked": "allowed" });
     await meal(DATE, line("Shrimp, breaded"));
     const skip = act("skip_slot");
@@ -163,8 +209,8 @@ describe("one card, one write", () => {
 });
 
 describe("the meals Dash can change", () => {
-  // Dash resolves the day without the eligible foods, so a generated meal has no lines to keep.
-  it.fails("JG-022: a food added to a generated meal keeps its other lines (closed food world)", async () => {
+  // Dash resolves the meal with the eligible foods, as Today does.
+  it("JG-022: a food added to a generated meal keeps its other lines (closed food world)", async () => {
     stockedKitchen();
     const before = await onToday(h);
     expect(before.length).toBeGreaterThan(0);
@@ -172,19 +218,77 @@ describe("the meals Dash can change", () => {
     expect(await onToday(h)).toEqual([...before, "Blueberries, raw"]);
   });
   // The same in an open food world.
-  it.fails("JG-022: a food added to a generated meal keeps its other lines (open food world)", async () => {
+  it("JG-022: a food added to a generated meal keeps its other lines (open food world)", async () => {
     openWorld();
     const before = await onToday(h);
     expect(before.length).toBeGreaterThan(0);
     await applied(act("add_slot_item", { item: berries }), STAMP);
     expect(await onToday(h)).toEqual([...before, "Blueberries, raw"]);
   });
-  // An accepted recipe is laid over the day on Today only, so Dash does not see it.
+  // Dash sees the recipe and leaves the meal alone. To add to it, Undo must also bring the recipe back:
+  // the write an Undo makes is newer than the recipe's, and a newer write hides it (accepted-overlay.ts).
   it.fails("JG-022: a food added to an accepted recipe keeps the recipe", async () => {
     const recipe = acceptedRecipe("Green bowl", "Spinach, raw");
     expect(await onToday(h, [recipe])).toEqual(["Green bowl"]);
     await applied(act("add_slot_item", { item: berries }), STAMP);
     expect(await onToday(h, [recipe])).toEqual(["Green bowl", "Blueberries, raw"]);
+  });
+  it("a recipe accepted for the meal is left alone, also when nobody can say if there is one", async () => {
+    stockedKitchen();
+    server.recipes = [acceptedRecipe("Green bowl", "Spinach, raw")];
+    const add = act("add_slot_item", { item: berries });
+    expect(await apply(add, STAMP)).toMatchObject({ status: "failed", reason: expect.stringContaining("a recipe you planned") });
+    server.recipes = "down";
+    expect(await apply(add, STAMP)).toMatchObject({ status: "failed", reason: expect.stringContaining("nothing was saved") });
+    expect(held()).toBeUndefined();
+    server.recipes = [];
+    await applied(add, STAMP); // a later tap
+  });
+  it("a line is removed from a meal of the person's own while offline", async () => {
+    await meal(DATE, line("Oats, dry"), line(BAR));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    await applied(act("remove_slot_item", { name: BAR }), null);
+    expect(shown()).toEqual(["Oats, dry 50"]);
+  });
+  it("an add to a generated meal writes nothing offline", async () => {
+    stockedKitchen();
+    server.onEligible = () => { throw new TypeError("offline"); };
+    expect(await apply(act("add_slot_item", { item: berries }), STAMP)).toMatchObject({ status: "failed" });
+    expect(held()).toBeUndefined();
+  });
+  it("a generated meal's line can be removed or resized, and each Undo brings the plan's meal back", async () => {
+    stockedKitchen();
+    const before = await onToday(h);
+    for (const action of [act("remove_slot_item", { name: before[0] }), act("add_slot_item", { item: berries }),
+      act("set_slot_item", { name: before[0], grams: 40, foodRefId: "r", verdict: "allowed" })]) {
+      const token = await applied(action, STAMP);
+      expect(held()).toMatchObject({ components: expect.arrayContaining([expect.anything()]) });
+      expect(held()?.followPlan).toBeUndefined();
+      expect(await undoSays(action, token)).toBe("undone");
+      expect(await onToday(h)).toEqual(before);
+      expect(held()).toMatchObject({ followPlan: true });
+    }
+  });
+  it("two adds to a generated meal are undone in any order", async () => {
+    stockedKitchen();
+    const before = await onToday(h);
+    const [first, second] = [act("add_slot_item", { item: berries }), act("add_slot_item", { item: chicken })];
+    const [a, b] = [await applied(first, STAMP), await applied(second, STAMP)];
+    expect(await undoSays(first, a)).toBe("undone");
+    expect(await onToday(h)).toEqual([...before, CHICKEN]);
+    expect(await undoSays(second, b)).toBe("undone");
+    expect(await onToday(h)).toEqual(before);
+  });
+  it("a meal of the person's own, saved while the foods are read, is what the food is added to", async () => {
+    stockedKitchen();
+    server.onEligible = () => {
+      server.onEligible = null;
+      const store = loadStore();
+      saveStore({ ...store, days: { ...store.days, [DATE]: { date: DATE, itemOverrides: {
+        [SLOT]: { baseMealId: null, components: [line("My own soup")] } } } } });
+    };
+    await applied(act("add_slot_item", { item: berries }), STAMP);
+    expect(shown()).toEqual(["My own soup 50", "Blueberries, raw 150"]);
   });
   // slotContext finds planned slots only, so the meal \"was not found\".
   it("JG-023: a meal the person added can be skipped", async () => {

@@ -12,7 +12,7 @@ import {
   type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
   type UndoWriteContext,
 } from "@/lib/coach/apply-shared";
-import { evidenceOnce, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
+import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
 import { AccountChanged, accountHandle, assertCurrent } from "@/lib/device/account";
 
@@ -87,8 +87,8 @@ export function applySlot(action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: Omit<SlotUndoState, "mutationId" | "title"> & { edit: SlotItemEdit };
-    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
-      evidence: evidenceOnce(account, null), edit: (now) => {
+    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, lines: true,
+      evidence: evidenceFor(account, null), edit: (now) => {
         const { components, edit, judged } = changedLines(action, now.components);
         token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
           applied: components, edit };
@@ -124,7 +124,7 @@ export async function applySetSlotMeal(
     for (const date of dates) {
       let token!: SlotUndoState;
       const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
-        evidence: evidenceOnce(account, null), edit: (now) => {
+        evidence: evidenceFor(account, null), edit: (now) => {
           token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
             applied: components };
           return { shows: components, judged: components, write: (opts) => saveMealEdit(date, slot, now.baseMealId,
@@ -151,7 +151,7 @@ export function applyMove(action: Extract<CoachAction, { kind: "move_slot" }>, c
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: SlotUndoState;
-    await writeSlot({ account, date, slot, mode: "save", evidence: evidenceOnce(account, null), edit: (now) => {
+    await writeSlot({ account, date, slot, mode: "save", evidence: evidenceFor(account, null), edit: (now) => {
       token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous };
       return { shows: "same", write: (opts) => saveMealEdit(date, slot, now.baseMealId,
         { planned: now.planned, time: action.time }, opts) };
@@ -196,11 +196,11 @@ export async function undoSlot(
 /** One Undo write of one slot, worked out from what the slot holds when its turn comes. */
 function undoWrite(
   token: Pick<SlotUndoState, "date" | "slot">, ctx: UndoWriteContext, edit: (now: SlotContext) => PlanEdit,
-  evidence?: ReturnType<typeof evidenceOnce>,
+  evidence?: ReturnType<typeof evidenceFor>,
 ): Promise<StoredDay> {
   const account = ctx.account ?? accountHandle();
   return writeSlot({ account, date: token.date, slot: token.slot, mode: "undo",
-    evidence: evidence ?? evidenceOnce(account, ctx.rules ?? null), edit });
+    evidence: evidence ?? evidenceFor(account, ctx.rules ?? null), edit });
 }
 
 /** The slot holds the very write the token describes. */
@@ -281,7 +281,7 @@ async function restoreDates(
   tokens: SlotUndoState[], ctx: UndoWriteContext, holds: typeof unchanged,
 ): Promise<Failure[]> {
   const account = ctx.account ?? accountHandle();
-  const evidence = evidenceOnce(account, ctx.rules ?? null);
+  const evidence = evidenceFor(account, ctx.rules ?? null);
   const failures: Failure[] = [];
   for (const token of [...tokens].reverse()) {
     assertCurrent(account); // outside the try: an account change stops the loop, it is not a failure
