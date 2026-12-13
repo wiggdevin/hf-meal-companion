@@ -253,6 +253,22 @@ describe("shopping UI", () => {
     expect((screen.getByRole("button", { name: "Accept plan and list" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("JD-006 accepts a bought mark that comes off because pantry stock went away, and says why", () => {
+    const bought = line({ checked: true, needGrams: 500, confirmedStockGrams: 200, buyGrams: null });
+    const render1 = (next: ShoppingLine) => render(<ShoppingPreview current={[bought]}
+      preview={{ period, lines: [next], issues: [], blockingIssues: [], unmetPins: [], accept: vi.fn() }}
+      onAccepted={vi.fn()} onCancel={vi.fn()} />);
+    const accept = () => screen.getByRole("button", { name: "Accept plan and list" }) as HTMLButtonElement;
+    render1({ ...bought, checked: false, confirmedStockGrams: 0 });
+    expect(screen.getByText(/Beans: the bought mark comes off.* 200 g more to buy\./)).toBeTruthy();
+    expect(accept().disabled).toBe(false);
+    cleanup();
+    // A mark lost with nothing more to buy is still a defect, and still blocks.
+    render1({ ...bought, checked: false });
+    expect(screen.getByText(/a bought mark would reset without increased need/)).toBeTruthy();
+    expect(accept().disabled).toBe(true);
+  });
+
   it("deduplicates repeated evidence and distinguishes known need from unknown package buy amount", () => {
     render(<ShoppingPreview current={[]} preview={{ period,
       lines: [line({ id: "tofu", name: "Tofu", needGrams: 220.4537, buyGrams: null }),

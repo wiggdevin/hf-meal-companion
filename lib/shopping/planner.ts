@@ -8,6 +8,7 @@ import {
   aggregateShopping, identityKey, isPantryStockFresh, packageBuyGrams, pantryAsOfDate,
   type AggregateOptions, type RecipeUse, type ShoppingAggregation,
 } from "@/lib/shopping/aggregate";
+import { PANTRY_BOX_DAYS } from "@/lib/shopping/focus";
 
 /** `targetProtein` (grams) adds the protein-shortfall term to the fit (audit S3); null skips it. */
 export type PlanSlot = { localDate: string; slotId: string; targetKcal: number | null;
@@ -99,6 +100,9 @@ function ingredientsOf(candidate: RecipeCandidate, identityFor: AggregateOptions
   return candidate.ingredients.map(identityFor);
 }
 
+const confirmStockReason = (names: readonly string[]) =>
+  `Confirm you still have ${[...new Set(names)].join(", ")}: last confirmed over ${PANTRY_BOX_DAYS} days ago.`;
+
 function hardReason(input: PlannerInput, candidate: RecipeCandidate,
   identities: readonly (IngredientIdentity | null)[]): string | null {
   if (candidate.eligibility.status !== "eligible") {
@@ -119,14 +123,18 @@ function hardReason(input: PlannerInput, candidate: RecipeCandidate,
   if (input.period.lockMode !== "none") {
     const asOf = pantryAsOfDate(input.period, input.aggregate.asOf);
     const allowed = new Set(input.basket.map(identityKey));
+    const stale = new Set<string>();
     for (const stock of input.aggregate.pantry ?? []) {
-      if (stock.userId === input.period.userId && stock.confirmedGrams !== null
-        && stock.confirmedGrams > 0
-        && isPantryStockFresh(stock, asOf, input.period.timezone)) {
-        allowed.add(identityKey(stock.identity));
-      }
+      if (stock.userId !== input.period.userId || stock.confirmedGrams === null || stock.confirmedGrams <= 0) continue;
+      (isPantryStockFresh(stock, asOf, input.period.timezone) ? allowed : stale).add(identityKey(stock.identity));
     }
-    if (identities.some((identity) => !identity || !allowed.has(identityKey(identity)))) {
+    const missing = identities.flatMap((identity, index) =>
+      identity && allowed.has(identityKey(identity)) ? [] : [{ identity, name: candidate.ingredients[index].name }]);
+    if (missing.length > 0) {
+      // Old stock is the only thing missing: ask about it, never call it outside the pantry.
+      if (missing.every(({ identity }) => identity && stale.has(identityKey(identity)))) {
+        return confirmStockReason(missing.map(({ name }) => name));
+      }
       return "A required ingredient, including seasoning, is outside the locked basket and pantry.";
     }
   }
@@ -258,9 +266,11 @@ export function planShoppingPeriod(input: PlannerInput): PlanPreview {
         batchId: null };
       const preview = aggregateShopping(input.period, [...chosen, use], input.aggregate);
       if (input.period.lockMode === "available_quantities") {
-        if (preview.lines.some((line) => line.origin === "plan"
-          && (line.buyGrams === null || line.buyGrams > 0))) {
-          slotReasons.add("Confirmed pantry quantity is insufficient or unknown.");
+        const short = preview.lines.filter((line) => line.origin === "plan"
+          && (line.buyGrams === null || line.buyGrams > 0));
+        if (short.length > 0) {
+          slotReasons.add(short.every((line) => line.pantryCheck) ? confirmStockReason(short.map((line) => line.name))
+            : "Confirmed pantry quantity is insufficient or unknown.");
           continue;
         }
       }

@@ -792,6 +792,66 @@ describe.skipIf(!LOCAL)("recipe proof RPCs on an approved local test stack", () 
     expect(evidence.error).toBeNull();
   });
 
+  it("JD-005, JD-006 the SQL agrees with the preview on 14 and 15 day old stock and reopens a bought line", async () => {
+    await seedPilotCatalog(admin);
+    const timezone = "America/Denver";
+    const draft = { startDate: "2099-07-01", endDate: "2099-07-03", timezone, people: 1,
+      mealCoverage: ["meal-1"], mode: "balanced" as const, effort: "standard" as const,
+      maxActiveMinutes: null, variety: "repeat_friendly" as const, budgetAmount: null,
+      currency: "USD", locale: "US-CO", lockMode: "none" as const };
+    const bare = await previewShopping(aClient, a.id, { draft, basket: [] });
+    const used = new Set((await admin.from("shopping_pantry").select("identity").eq("user_id", a.id)
+      .is("deleted_at", null)).data!.map((row) => identityKey(row.identity)));
+    const target = bare.lines.find((line) => line.identity && (line.needGrams ?? 0) > 1
+      && !used.has(identityKey(line.identity)))!;
+    expect(target).toBeDefined();
+    const stockGrams = Math.floor(target.needGrams! / 2) || 1;
+    const stock = await admin.from("shopping_pantry").insert({ user_id: a.id, name: "ageing stock",
+      identity: target.identity, confirmed_grams: stockGrams }).select("id").single();
+    expect(stock.error).toBeNull();
+    // Noon in the period's zone, so the age in local days never depends on when the suite runs.
+    const age = async (days: number) => {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+      const at = new Date(Date.parse(`${today}T19:00:00Z`) - days * 86_400_000).toISOString();
+      expect((await admin.from("shopping_pantry").update({ confirmed_at: at })
+        .eq("id", stock.data!.id)).error).toBeNull();
+    };
+    let period: { id: string; revision: number } | null = null;
+    // acceptPreview throws when the SQL's own stock figure differs from the preview's.
+    const replan = async () => {
+      const preview = await previewShopping(aClient, a.id, { draft, basket: [],
+        ...(period ? { periodId: period.id, expectedRevision: period.revision } : {}) });
+      const planned = preview.lines.find((line) => line.identity
+        && identityKey(line.identity) === identityKey(target.identity!))!;
+      const accepted = await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
+      period = accepted.period!;
+      const saved = accepted.lines.find((line) => line.identity
+        && identityKey(line.identity) === identityKey(target.identity!))!;
+      expect(saved).toMatchObject({ confirmedStockGrams: planned.confirmedStockGrams, checked: planned.checked });
+      return saved;
+    };
+    const buy = async (row: { id: string; revision: number }) => {
+      await patchLine(aClient, a.id, period!.id, row.id, row.revision, crypto.randomUUID(), { checked: true });
+      period = (await getPeriod(aClient, a.id, period!.id)).period;
+    };
+
+    await age(14);
+    const fresh = await replan();
+    expect(fresh.confirmedStockGrams).toBe(stockGrams);
+    await buy(fresh);
+    expect(await replan()).toMatchObject({ confirmedStockGrams: stockGrams, checked: true });
+    await age(15);
+    const aged = await replan();
+    expect(aged).toMatchObject({ confirmedStockGrams: 0, checked: false });
+    await age(0);
+    const again = await replan();
+    expect(again.confirmedStockGrams).toBe(stockGrams);
+    await buy(again);
+    expect((await admin.from("shopping_pantry").update({ deleted_at: new Date().toISOString() })
+      .eq("id", stock.data!.id)).error).toBeNull();
+    expect(await replan()).toMatchObject({ confirmedStockGrams: 0, checked: false });
+  }, 20_000);
+
   it.skipIf(!LOCAL_DB)("blocks a withdrawn recipe inside the accept transaction", async () => {
     await seedPilotCatalog(admin);
     const root = await admin.from("recipe_catalog")

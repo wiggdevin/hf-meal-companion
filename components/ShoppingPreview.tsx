@@ -39,6 +39,15 @@ function amount(line: ShoppingLine): string {
   if (line.needGrams !== null) return `${displayAmount(line.needGrams)} g needed · package amount to buy unknown`;
   return "purchase amount unknown";
 }
+/** Grams still to buy: the pack-rounded amount, else need less confirmed stock (as aggregateShopping). */
+function netBuy(line: ShoppingLine): number | null {
+  return line.buyGrams ?? (line.needGrams === null ? null : Math.max(0, line.needGrams - (line.confirmedStockGrams ?? 0)));
+}
+/** JD-006: the same need with less pantry stock leaves more to buy, so a bought mark comes off. */
+function reopened(old: ShoppingLine, next: ShoppingLine): boolean {
+  const [before, after] = [netBuy(old), netBuy(next)];
+  return before !== null && after !== null && after > before;
+}
 function lineKey(line: ShoppingLine): string {
   return line.origin === "plan" && line.identity ? `plan:${identityKey(line.identity)}` : `row:${line.id}`;
 }
@@ -64,7 +73,7 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
     if (!next && (line.origin === "manual" || line.checked || line.note))
       return [`${line.name}: a manual item, bought mark or note would be lost.`];
     if (next && next.note !== line.note) return [`${line.name}: a note would change.`];
-    if (next && line.checked && !next.checked && (next.needGrams ?? 0) <= (line.needGrams ?? 0))
+    if (next && line.checked && !next.checked && (next.needGrams ?? 0) <= (line.needGrams ?? 0) && !reopened(line, next))
       return [`${line.name}: a bought mark would reset without increased need.`];
     return [];
   });
@@ -74,7 +83,12 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
     .filter((line) => line.origin === "plan" && line.identity && !allowed.has(identityKey(line.identity)))
     .map((line) => `${line.name}: outside the selected basket and confirmed pantry.`);
   const blockingIssues = [...new Set([...(preview.blockingIssues ?? []), ...preservationIssues, ...lockIssues])];
-  const notes = [...new Set(preview.issues)].filter((issue) => !preview.compromise?.includes(issue));
+  const reopenedNotes = current.flatMap((line) => {
+    const next = nextById.get(lineKey(line));
+    if (!next || !line.checked || next.checked || !reopened(line, next)) return [];
+    return [`${line.name}: the bought mark comes off. Less of it is confirmed in the pantry, so there is ${displayAmount(netBuy(next)! - netBuy(line)!)} g more to buy.`];
+  });
+  const notes = [...new Set([...reopenedNotes, ...preview.issues])].filter((issue) => !preview.compromise?.includes(issue));
   async function accept() {
     setBusy(true); setError(null);
     try { await preview.accept(); onAccepted(); }
