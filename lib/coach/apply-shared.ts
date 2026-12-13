@@ -12,11 +12,13 @@ import type { AccountHandle } from "@/lib/device/account";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
 import { componentsForSlot } from "@/lib/plan/slot-override";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
+import { sameComponent } from "@/lib/coach/line-diff";
 import { resolveDay } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
 
 export type SlotActionKind = "add_slot_item" | "remove_slot_item" | "set_slot_item";
+export { sameComponent };
 export type { PrefBefore } from "@/lib/coach/actions/food-lists";
 export type { SlotItemEdit, SlotUndoState } from "@/lib/coach/actions/slot-items";
 
@@ -64,10 +66,19 @@ export type ApplyContext = {
   source?: { messageId: string; cardIndex: number };
   /** Set by the dispatcher (JG-003): the account every write of this apply is for. */
   account?: AccountHandle;
-  /** Set by the dispatcher (JG-002): the whole food check again, for an apply of several writes. */
+  /** Set by the dispatcher (JG-002): the whole food check again, inside the write's own turn. */
   recheck?: () => Promise<void>;
+  /** The stamp of the answer the action came from (see ApplyActionContext). */
+  rules?: RulesStamp | null;
   /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
   confirmed?: boolean;
+};
+
+/** What the dispatcher gives an Undo of this phone's token. */
+export type UndoWriteContext = {
+  account?: AccountHandle;
+  /** The stamp the action was applied under; null when this phone no longer knows it. */
+  rules?: RulesStamp | null;
 };
 
 /**
@@ -187,13 +198,6 @@ export function sum(items: FoodComponent[]): FoodComponent["macros"] {
     carbs: round1(total.carbs + item.macros.carbs),
     fat: round1(total.fat + item.macros.fat),
   }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
-}
-
-/** Two lines are the same line when every stored field matches; FoodComponent has no id. */
-export function sameComponent(a: FoodComponent, b: FoodComponent): boolean {
-  return a.name === b.name && a.qty === b.qty && a.unit === b.unit && a.role === b.role
-    && a.macros.kcal === b.macros.kcal && a.macros.protein === b.macros.protein
-    && a.macros.carbs === b.macros.carbs && a.macros.fat === b.macros.fat;
 }
 
 export function sameComponents(a: FoodComponent[], b: FoodComponent[]): boolean {

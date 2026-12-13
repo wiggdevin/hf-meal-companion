@@ -1,6 +1,6 @@
 /**
  * JG-002: a server Undo never brings back a food that is on Avoid now. The phone asks the same
- * before it calls (lib/coach/slot-guard.ts); this covers the phone that has no token, or has not
+ * before it calls (lib/coach/plan-write.ts); this covers the phone that has no token, or has not
  * seen the mark yet. Only a meal's previous lines can come back this way: a skip, a restore, or a
  * whole-meal swap. A plan-following meal is the plan's own and is drawn without avoided foods.
  *

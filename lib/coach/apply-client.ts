@@ -22,9 +22,10 @@ import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
 import { alreadyDone, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
-  type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
+  type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
-import { undoRefusal } from "@/lib/coach/slot-guard";
+import { undoRefusal } from "@/lib/coach/plan-write";
+import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import {
   isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer,
@@ -79,14 +80,15 @@ function markKey(h: AccountHandle | null, name: string): string | null {
   return h === null ? null : accountKey(h, `${APPLIED_ACTION_PREFIX}${name}`);
 }
 
-function recalled(h: AccountHandle | null, actionId: string): ApplyResult | null {
+/** The applied result, and the rules stamp it was applied under (for its Undo, lib/coach/plan-write.ts). */
+function recalled(h: AccountHandle | null, actionId: string): { result: ApplyResult; rules: RulesStamp | null } | null {
   const key = markKey(h, actionId);
   if (key === null) return null;
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const result = JSON.parse(raw) as ApplyResult;
-    return result.status === "applied" ? result : null;
+    const { rules, ...result } = JSON.parse(raw) as ApplyResult & { rules?: unknown };
+    return result.status === "applied" ? { result, rules: parseRulesStamp(rules) } : null;
   } catch { return null; }
 }
 
@@ -98,12 +100,12 @@ function recallIds(h: AccountHandle): string[] {
 }
 
 /** Only for the account that applied it, and only while it is still the one bound. */
-function remember(h: AccountHandle | null, actionId: string, result: ApplyResult | AlreadyDone): void {
+function remember(h: AccountHandle | null, actionId: string, result: ApplyResult | AlreadyDone, rules: RulesStamp | null): void {
   if (result.status !== "applied" || !result.token || h === null || !isCurrent(h)) return;
   // `nutritionUnchecked` is said once, for this apply; a recalled result never repeats it.
   const { nutritionUnchecked: _said, ...stored } = result;
   try {
-    localStorage.setItem(accountKey(h, `${APPLIED_ACTION_PREFIX}${actionId}`), JSON.stringify(stored));
+    localStorage.setItem(accountKey(h, `${APPLIED_ACTION_PREFIX}${actionId}`), JSON.stringify({ ...stored, rules }));
     const ids = [...recallIds(h).filter((id) => id !== actionId), actionId];
     const kept = ids.slice(-APPLIED_ACTION_LIMIT);
     for (const evicted of ids.slice(0, -APPLIED_ACTION_LIMIT)) {
@@ -144,7 +146,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
   const receipt = readReceipt(h, action);
   if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
   const prior = recalled(h, action.actionId);
-  if (prior) return prior;
+  if (prior) return prior.result;
   const pending = applying.get(action.actionId);
   if (pending) return { status: "failed", reason: ACTION_PENDING_REASON };
   if (receipt === "applied") return alreadyDone();
@@ -172,7 +174,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       writeReceipt(h, action, "pending");
       const result = await runApply(action, { ...ctx, account: h, recheck });
       writeReceipt(h, action, result.status);
-      remember(h, action.actionId, result);
+      remember(h, action.actionId, result, ctx.rules);
       if (result.status === "applied" && result.token && isCurrent(h)) {
         void startRecording(h, action, result.token,
           { threadId: ctx.threadId, source: ctx.source, fetchImpl: ctx.fetchImpl });
@@ -211,8 +213,8 @@ export function isCoachActionApplying(actionId: string): boolean {
   return applying.has(actionId);
 }
 
-async function performUndo(token: UndoToken): Promise<UndoOutcome> {
-  return applyBindingFor(token.kind)?.undo(token);
+async function performUndo(token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutcome> {
+  return applyBindingFor(token.kind)?.undo(token, ctx);
 }
 
 /**
@@ -240,7 +242,7 @@ async function undoWork(
   // Another tab of this phone may have undone it while the server was asked.
   if (isUndoneHere(h, actionId)) return { already: true };
   assertCurrent(h);
-  const outcome = await performUndo(token);
+  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null });
   // Inside the lock: the record is undone (or created undone) before another Undo can start.
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
