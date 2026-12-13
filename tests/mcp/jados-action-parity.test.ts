@@ -167,6 +167,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
     sleepRows,
     waterOps,
     schemas,
+    handlers,
     async call(name: string, rawArgs: Row = {}): Promise<ToolResult> {
       const schema = schemas.get(name);
       const parsed = schema ? (schema.parse(rawArgs) as Row) : rawArgs;
@@ -212,7 +213,7 @@ describe("JG-005 (S2) — MCP log_workout allows omitting requestId and duplicat
     expect(h.workouts).toHaveLength(1);
   });
 
-  it.fails("JG-005: log_workout requires requestId (or prevents duplicate inserts on retry without requestId)", async () => {
+  it("JG-005: log_workout requires requestId and rejects calls without one without inserting rows", async () => {
     const h = createMcpHarness();
     const argsWithoutRequestId = {
       modality: "endurance",
@@ -221,10 +222,12 @@ describe("JG-005 (S2) — MCP log_workout allows omitting requestId and duplicat
     };
 
     // Parity with log_sleep, log_water, add_shopping_item, set_shopping_checked:
-    // calling log_workout twice without requestId must not insert duplicate rows.
-    await h.call("log_workout", argsWithoutRequestId);
-    await h.call("log_workout", argsWithoutRequestId);
-    expect(h.workouts).toHaveLength(1);
+    // omitting requestId must be refused by both the input schema and the handler.
+    await expect(h.call("log_workout", argsWithoutRequestId)).rejects.toThrow();
+    const direct = await h.handlers.get("log_workout")!(argsWithoutRequestId);
+    expect(direct.isError).toBe(true);
+    expect(JSON.parse(direct.content[0].text)).toMatchObject({ error: "invalid_arguments" });
+    expect(h.workouts).toHaveLength(0);
   });
 });
 

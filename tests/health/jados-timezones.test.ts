@@ -213,7 +213,12 @@ describe("travel and a delayed import (JE-005, needs owner ruling)", () => {
 
 describe("the MCP log_workout zone (JE-006)", () => {
   // 20:00 EST on 2027-03-10 for an account whose stored zone is New York; the agent omits tz.
-  const args = { modality: "strength", start: "2027-03-11T01:00:00.000Z", end: "2027-03-11T01:45:00.000Z" };
+  const args = {
+    requestId: "workout-1",
+    modality: "strength",
+    start: "2027-03-11T01:00:00.000Z",
+    end: "2027-03-11T01:45:00.000Z",
+  };
 
   function accountClient() {
     return fakeClient((table, mine) => {
