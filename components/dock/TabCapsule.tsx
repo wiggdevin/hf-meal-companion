@@ -7,12 +7,13 @@ import {
 } from "motion/react";
 import { Dumbbell, House, ShoppingBasket, Users, type LucideIcon } from "lucide-react";
 import {
-  BUBBLE, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MOVE, TRAIL_EDGE,
-  lensVar, sheen, sheenOff,
+  BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN, TAB_MOVE,
+  TRAIL_EDGE, lensVar, sheen, sheenOff,
 } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
 
-type Tab = { href: string; label: string; icon: LucideIcon };
+/** `room`: the width a label longer than its equal share needs, with space for the lens's round ends. */
+type Tab = { href: string; label: string; icon: LucideIcon; room?: number };
 
 /** The capsule's four destinations (JQ1). The assistant lives in its own bubble beside it on every
  *  screen; Profile (`/settings`) is the avatar in each page's header, so it has no tab. */
@@ -20,7 +21,7 @@ export const TABS: Tab[] = [
   { href: "/", label: "Today", icon: House },
   { href: "/shop", label: "Shop", icon: ShoppingBasket },
   { href: "/train", label: "Train", icon: Dumbbell },
-  { href: "/community", label: "Community", icon: Users },
+  { href: "/community", label: "Community", icon: Users, room: 80 },
 ];
 
 /** Pages that belong to a tab without being its address: the old `/body` is Train, and the week,
@@ -36,10 +37,26 @@ export function tabIndexFor(pathname: string): number {
 
 type Slot = { x: number; w: number };
 
-export function tabSlots(width: number, count: number, gap: number = TAB_GAP): Slot[] {
-  const unit = (width - PAD * 2 - gap * (count - 1)) / count;
-  return Array.from({ length: count }, (_, i) => ({ x: PAD + i * (unit + gap), w: unit }));
+/**
+ * The tabs share the capsule equally, except that a tab whose label needs more than an equal share
+ * (`room`) gets it first, as long as every other tab keeps a full touch target.
+ */
+export function tabSlots(width: number, rooms: readonly (number | undefined)[], gap: number = TAB_GAP): Slot[] {
+  const space = width - PAD * 2 - gap * (rooms.length - 1);
+  const equal = space / rooms.length;
+  const wide = rooms.filter((room) => (room ?? 0) > equal).length;
+  const widest = wide ? (space - TAB_MIN * (rooms.length - wide)) / wide : 0;
+  const widths = rooms.map((room) => (room ?? 0) > equal ? Math.max(equal, Math.min(room!, widest)) : 0);
+  const share = (space - widths.reduce((sum, w) => sum + w, 0)) / (rooms.length - wide || 1);
+  let x = PAD;
+  return widths.map((own) => {
+    const slot = { x, w: own || share };
+    x += slot.w + gap;
+    return slot;
+  });
 }
+
+const TAB_ROOMS = TABS.map((tab) => tab.room);
 
 /** The last capsule tab visited: the folded capsule shows it while the assistant has the dock. */
 let lastTabIndex = 0;
@@ -98,7 +115,7 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
   onUnfold: () => void;
 }) {
   const measured = width > 0;
-  const slots = measured ? tabSlots(width, TABS.length, compact ? TAB_GAP / 2 : TAB_GAP) : null;
+  const slots = measured ? tabSlots(width, TAB_ROOMS, compact ? COMPACT_TAB_GAP : TAB_GAP) : null;
   // The first measured layout lands in place; only later changes travel.
   const [live, setLive] = useState(false);
   useEffect(() => {
@@ -120,13 +137,13 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
   const tabs = (face: "base" | "ink") => TABS.map((tab, index) => {
     const active = index === activeIndex;
     const slot = slots?.[index];
-    const common = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${compact ? "px-0" : "px-1"}`;
+    const common = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${compact ? "px-0" : "px-1 max-[359px]:px-0"}`;
     const position = slot
       ? { initial: false as const, animate: { x: slot.x, width: slot.w }, transition: reduce || !live ? INSTANT : TAB_MOVE }
       : {};
     const style = slot
       ? { position: "absolute" as const, left: 0, top: PAD }
-      : { flexGrow: 1, flexBasis: 0 };
+      : { flexGrow: tab.room ? 0 : 1, flexBasis: tab.room ?? 0 };
     if (face === "ink") return <motion.span key={measured ? `${tab.href}:placed` : tab.href} aria-hidden="true" className={common}
       style={style} {...position}>
       <TabFace tab={tab} active={active} />
@@ -150,7 +167,7 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
     transition={reduce ? INSTANT : MORPH}
     whileTap={reduce || folded ? undefined : { scale: 0.985 }}
     onPointerMove={sheen} onPointerLeave={sheenOff}>
-    <motion.div inert={folded} className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5"}`}
+    <motion.div inert={folded} className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5 max-[359px]:gap-0"}`}
       style={measured ? { width } : undefined}
       initial={false}
       animate={folded ? { opacity: 0, scale: 0.9, filter: "blur(8px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}

@@ -16,7 +16,7 @@
  * Motion (DESIGN.md §Motion, fluid rules): the card rises on the smooth spring from the dock's edge
  * and its content fades in once it has room; closing runs the other way, content first.
  */
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Maximize2 } from "lucide-react";
 import CoachConversation from "@/components/coach/CoachConversation";
@@ -33,11 +33,22 @@ import styles from "./ChatOverlay.module.css";
 
 export const CHAT_OVERLAY_LABEL = `Chat with ${ASSISTANT_NAME}`;
 
-export default function ChatOverlay({ scope, dock, onClose, onOpenFull }: {
+/** A plain tap on a link to the page the chat is already over (the food search, on Foods): nothing
+ *  navigates away, so the chat has to leave for the person to see what the link opened. */
+function opensThisPage(event: MouseEvent<HTMLElement>): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+  if (!link || (link.target && link.target !== "_self")) return false;
+  return link.origin === window.location.origin && link.pathname === window.location.pathname;
+}
+
+export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOpenFull }: {
   scope: ChatScope;
   /** The dock: it stays live (it is the composer) while everything else is inert. */
   dock: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** Close without stepping back in history: a link in the chat is opening this same page. */
+  onLeaveForPage: () => void;
   onOpenFull: () => void;
 }) {
   const reduce = useReducedMotion() === true;
@@ -71,6 +82,7 @@ export default function ChatOverlay({ scope, dock, onClose, onOpenFull }: {
 
   const frame = reduce ? INSTANT : SPRINGS.smooth;
   return <div ref={root} className={styles.root} role="dialog" aria-label={CHAT_OVERLAY_LABEL}
+    onClick={(event) => { if (opensThisPage(event)) onLeaveForPage(); }}
     data-chat-overlay={present ? "true" : "leaving"} inert={!present} aria-hidden={present ? undefined : true}>
     <motion.button type="button" tabIndex={-1} aria-label="Close chat" className={styles.scrim}
       onClick={onClose}

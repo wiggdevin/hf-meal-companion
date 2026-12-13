@@ -41,6 +41,8 @@
 .jados .kit .todayPrimary :is(a,button) { display:flex;width:100%;height:auto;min-height:50px;padding:0 18px;border:0;border-radius:30px;background:var(--hot);color:#080808;font-size:15px;font-weight:700 }
 .jados .kit .todayPrimary button>span { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .jados .kit .todayPrimary p { color:#c1c1c1;font-size:13px;text-align:center;padding-top:8px }
+.jados .kit .todayPrimary .mealMark { padding:8px 5px 0 }
+.jados .kit .todayPrimary .mealMark [data-rule-mark]>:last-child { color:#c1c1c1 }
 .jados .kit .balance { width:max-content }
 .jados .kit .passArea { margin-top:max(0px,calc(var(--safe) - 47px)) }
 .jados .kit .pass .stamp { height:auto }

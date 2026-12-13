@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { withFragment } from "@/lib/return-fragment";
 import { safePath } from "@/lib/supabase/client";
 import { LIMITED_CODES, UNAVAILABLE_CODES, googleSignInUrl, signInAuth, type SignInError } from "@/lib/sign-in-client";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
@@ -35,8 +36,10 @@ function sendErrorMessage(error: SignInError | null): string | null {
   return UNAVAILABLE_CODES.has(error.code) ? UNAVAILABLE : SEND_FAILED;
 }
 
+/** The page to return to. Its `#section` arrives on this page's own address, not in `next`. */
 function currentNext(): string {
-  return safePath(new URLSearchParams(window.location.search).get("next"));
+  const next = new URLSearchParams(window.location.search).get("next");
+  return safePath(next && withFragment(next, window.location.hash));
 }
 
 /**

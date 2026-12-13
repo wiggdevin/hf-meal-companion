@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { usePathname, useRouter } from "next/navigation";
 import { holdLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent } from "@/lib/log/log-intent";
+import { withFragment } from "@/lib/return-fragment";
 import { browserClient } from "@/lib/supabase/client";
 import { captureTimeZone } from "@/lib/sync/settings";
 import { currentAccountOrNull, onAccountReady, SESSION_CHECK_EVENT } from "@/lib/device/account";
@@ -67,12 +68,12 @@ export function isAuthExempt(pathname: string | null): boolean {
  * `next` rule middleware.ts applies to every server-side redirect (production smoke 2026-09-13,
  * feature "body": a session that expires on a deep page like /body must not drop you on Today
  * after you sign back in). The query comes along too, as middleware keeps it: a `/?log=voice` link
- * opened while signed out still opens the capture after sign-in.
+ * opened while signed out still opens the capture after sign-in. So does the `#section`.
  */
-export function signedOutHref(pathname: string | null, search = ""): string {
+export function signedOutHref(pathname: string | null, search = "", fragment = ""): string {
   if (!pathname) return "/sign-in";
   const query = search && search !== "?" ? (search.startsWith("?") ? search : `?${search}`) : "";
-  const target = `${pathname}${query}`;
+  const target = withFragment(`${pathname}${query}`, fragment);
   if (target === "/") return "/sign-in";
   return `/sign-in?next=${encodeURIComponent(target)}`;
 }
@@ -390,7 +391,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const view = gateView(gate, pathname, blocked, boot === "ready", boot === "failed");
   if (view === "children") return <ActivityPromptProvider>{children}</ActivityPromptProvider>;
   if (view === "signed-out") {
-    return <SignedOutCard href={signedOutHref(pathname, typeof window === "undefined" ? "" : window.location.search)} />;
+    const here = typeof window === "undefined" ? { search: "", hash: "" } : window.location;
+    return <SignedOutCard href={signedOutHref(pathname, here.search, here.hash)} />;
   }
   if (view === "blocked" || view === "adoption-failed") {
     const retry = (): void => {

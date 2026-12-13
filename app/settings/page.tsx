@@ -34,6 +34,7 @@ import ProcessorsSection from "@/components/settings/ProcessorsSection";
 import WaterSection from "@/components/settings/WaterSection";
 import HowItWorksCard from "@/components/tour/HowItWorksCard";
 import { useSettingsController } from "@/components/settings/use-settings-controller";
+import { useHashSection } from "@/components/settings/use-hash-section";
 import { isExistingAccount } from "@/lib/profile/onboarding-state";
 import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
@@ -43,6 +44,7 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export default function SettingsPage() {
   const state = useSettingsController();
+  useHashSection(state !== null);
   const { look } = useAppearance();
   const [confirmReset, setConfirmReset] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);

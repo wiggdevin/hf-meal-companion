@@ -71,6 +71,12 @@ describe("auth callback", () => {
     for (const code of seen) expect(Object.keys(CALLBACK_ERRORS)).toContain(code);
   });
 
+  it("keeps the query and the section of the next path, on this origin only", async () => {
+    const next = async (to: string) => (await land(`?code=abc&next=${encodeURIComponent(to)}`)).location;
+    expect(await next("/foods?from=plan#shopping")).toBe("https://app.example.com/foods?from=plan#shopping");
+    expect(await next("//evil.example#shopping")).toBe("https://app.example.com/");
+  });
+
   it("lands a good link on the next path", async () => {
     const res = await land("?code=abc&next=/foods");
     expect(res.location).toBe("https://app.example.com/foods");

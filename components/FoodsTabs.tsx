@@ -8,7 +8,9 @@ import EatsView from "@/components/EatsView";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import Segmented, { tabId } from "@/components/Segmented";
 import PageTitle from "@/components/ui/PageTitle";
+import FoodSearchWatcher from "@/components/foods/FoodSearchWatcher";
 import { backfillFoodPrefs } from "@/lib/foods/prefs-client";
+import { foodSearchIn } from "@/lib/foods/search-link";
 import { loadStore } from "@/lib/store";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 
@@ -69,7 +71,8 @@ export default function FoodsTabs() {
   useEffect(() => {
     const follow = () => {
       if (window.location.hash === "#shopping") { router.replace(`/shop${window.location.search}`); return; }
-      const next = tabForHash(window.location.hash);
+      // A food search opens over Favorites (EatsFoods), whatever section the address also names.
+      const next = foodSearchIn(window.location.search) ? "eats" : tabForHash(window.location.hash);
       if (next) setTab(next);
     };
     const onHashChange = () => { follow(); setHashSerial((n) => n + 1); };
@@ -88,6 +91,7 @@ export default function FoodsTabs() {
 
   return (
     <>
+      <FoodSearchWatcher onSearch={() => setTab("eats")} />
       <PageTitle title="Foods" trailing={<HeaderAvatar />} />
       <div className="flex">
         <Segmented label="Foods" options={TABS} value={tab} onChange={choose} panel={PANEL_ID} />
