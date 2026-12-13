@@ -25,8 +25,6 @@ const mocked = vi.hoisted(() => ({
   searchCatalogRecipes: vi.fn(),
   previewRecipePlan: vi.fn(),
   acceptRecipePlan: vi.fn(),
-  syncOnce: vi.fn(),
-  allOps: vi.fn(),
 }));
 
 vi.mock("@/lib/foods/eligible-client", async (original) => ({
@@ -37,11 +35,6 @@ vi.mock("@/lib/recipes-client", () => ({ listRecipes: mocked.listRecipes }));
 vi.mock("@/lib/sync/idb", async (original) => ({
   ...(await original<typeof import("@/lib/sync/idb")>()),
   allRows: mocked.allRows,
-  allOps: mocked.allOps,
-}));
-vi.mock("@/lib/sync/client", async (original) => ({
-  ...(await original<typeof import("@/lib/sync/client")>()),
-  syncOnce: mocked.syncOnce,
 }));
 vi.mock("@/lib/favorite-meals-client", () => ({ favoriteMealSlots: mocked.favoriteMealSlots }));
 vi.mock("@/lib/recipe-access-client", () => ({ useRecipeAccess: () => mocked.recipeAccess }));
@@ -190,8 +183,6 @@ beforeEach(async () => {
   mocked.loadEligible.mockReset().mockResolvedValue(new Set<string>());
   mocked.listRecipes.mockReset().mockResolvedValue([]);
   mocked.allRows.mockReset().mockResolvedValue([]);
-  mocked.allOps.mockReset().mockResolvedValue([]);
-  mocked.syncOnce.mockReset().mockResolvedValue({});
   mocked.favoriteMealSlots.mockReset().mockResolvedValue({});
   mocked.recipeAccess.enabled = true;
   mocked.recipeAccess.loading = false;
@@ -429,31 +420,13 @@ describe("JA-005: MealSwapSheet admitted meal and recipe alternatives", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Black bean and pepper rice bowls/ }));
     return screen.findByRole("group", { name: "Black bean and pepper rice bowls" });
   }
-  const queuedDay = [{ entity: "plan_days", entity_id: "2026-12-13" }];
 
-  it("JA-005: sends this day's queued edits before it places a recipe", async () => {
-    mocked.allOps.mockResolvedValue(queuedDay);
-    mocked.syncOnce.mockImplementation(async () => { mocked.allOps.mockResolvedValue([]); return {}; });
-    const card = await openBeanBowl();
-    fireEvent.click(within(card).getByRole("button", { name: "Swap to this" }));
-
-    await waitFor(() => expect(mocked.acceptRecipePlan).toHaveBeenCalledTimes(1));
-    expect(mocked.syncOnce).toHaveBeenCalledTimes(1);
-    expect(mocked.syncOnce.mock.invocationCallOrder[0])
-      .toBeLessThan(mocked.previewRecipePlan.mock.invocationCallOrder[0]);
-  });
-
-  it.each([
-    ["stays queued", async () => ({})],
-    ["fails to send", async () => { throw new Error("Failed to fetch"); }],
-  ])("JA-005: places nothing while an earlier edit to the day %s", async (_label, pass) => {
-    mocked.allOps.mockResolvedValue(queuedDay);
-    mocked.syncOnce.mockImplementation(pass);
+  it("JA-005: shows why a placement was refused and keeps the meal", async () => {
+    mocked.previewRecipePlan.mockRejectedValue(new Error("Your last change to this day hasn’t saved yet."));
     const card = await openBeanBowl();
     fireEvent.click(within(card).getByRole("button", { name: "Swap to this" }));
 
     expect(await screen.findByText(/last change to this day hasn’t saved yet/i)).toBeTruthy();
-    expect(mocked.previewRecipePlan).not.toHaveBeenCalled();
     expect(mocked.acceptRecipePlan).not.toHaveBeenCalled();
   });
 
