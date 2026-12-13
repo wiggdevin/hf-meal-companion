@@ -415,9 +415,10 @@ describe("JC-009: a held open answer ends when a hard rule starts or ends on its
   });
 
   // JA-015: a log entry lands during both permitted reads, so the second answer's history is dropped.
-  it.each([["after the check named it", DAWN], ["and the check names the next one", LATER]])(
+  it.each([["after the check named it", DAWN, DAWN], ["and the check names the next one", LATER, DAWN],
+    ["on the server, this phone's clock still behind", LATER, NOW]])(
     "a boundary crossed in the second of two overtaken reads (%s): the set is over, and it is not read a third time",
-    async (_name, checked) => {
+    async (_name, checked, clock) => {
       const routes = fetch;
       let full = 0;
       vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -426,7 +427,7 @@ describe("JC-009: a held open answer ends when a hard rule starts or ends on its
         full += 1;
         await putRow(bindAccount(A), "log_entries", `entry-${full}`, { id: `entry-${full}` });
         if (full === 2) {
-          vi.setSystemTime(new Date(DAWN));
+          vi.setSystemTime(new Date(clock));
           server.boundary = checked;
         }
         return answer;

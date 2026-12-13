@@ -544,10 +544,10 @@ async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food
   // The world closed (release list, hold) after this answer was built: never used either.
   if (current.world !== "open" || crossed || !currentToken(account, current.token, snapshotToken(snapshot))) {
     // Admitted under an older token or before a boundary: never used. An empty set clears nothing and generates
-    // nothing. It ends at the earlier boundary, so one just crossed is asked about again (JA-015).
-    const known = [was, boundary].filter((at) => typeof at === "number");
+    // nothing. One whose boundary the server says has passed is over now, whatever this phone's clock
+    // reads, so it is asked for again (JA-015).
     return { set: new StampedEligibleSet([], new Map(), set.rulesKey, set.epoch, null, set.verifiedAt,
-      account.userId, undefined, undefined, known.length > 0 ? Math.min(...known) : undefined), state: "stale" };
+      account.userId, undefined, undefined, crossed ? Date.now() : until), state: "stale" };
   }
   const state = snapshotInputWrites(account.userId) !== inputsAtStart ? "stale" as const
     : await saveMealSnapshot(account, snapshot, snapshot.eligible as EligibleFoods, generation, until)

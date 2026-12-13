@@ -60,12 +60,13 @@ export function headOfLine(all: readonly OutboxOp[], due: readonly OutboxOp[]): 
     if (seen === undefined || op.seq < seen) oldest.set(key, op.seq);
   }
   const dueSeqs = new Set(due.map((op) => op.seq));
-  const dueMarks = new Set(due.filter((op) => op.entity === "food_membership" || op.after !== undefined).map(rowKey));
+  const replaceable = (op: OutboxOp) => op.entity === "food_membership" || op.after !== undefined;
+  const dueLines = new Set(due.filter(replaceable).map(rowKey));
   const marked = new Set(all.filter((op) => op.entity === "food_membership").map((op) => op.payload.name_norm));
   return all.filter((op) => {
     if (op.entity === SETTINGS) return dueSeqs.has(op.seq);
     if (op.after !== undefined && marked.has(op.after)) return false;
-    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || dueMarks.has(rowKey(op)));
+    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || (replaceable(op) && dueLines.has(rowKey(op))));
   });
 }
 

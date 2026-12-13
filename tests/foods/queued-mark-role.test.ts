@@ -10,7 +10,8 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { saveFoodEdits, setFoodMembership } from "@/lib/foods/prefs-client";
 import { allOps, type OwnedOp } from "@/lib/sync/idb";
-import { drainOutbox, retryParked, type PushFn } from "@/lib/sync/outbox";
+import { drainOutbox, enqueue, retryParked, type PushFn } from "@/lib/sync/outbox";
+import { headOfLine } from "@/lib/sync/row-queue";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 type Row = Record<string, unknown>;
@@ -232,6 +233,21 @@ describe("a role chosen while an older one is still queued", () => {
     }
     expect(server.pref).toMatchObject({ role: "protein" });
     expect(await allOps(h)).toEqual([]);
+  });
+
+  it("never takes another queued change of the food with it, nor sends one before it is due", async () => {
+    await carbQueued();
+    const other = { op_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", entity: "user_food_prefs" as const,
+      entity_id: REF_ID, kind: "update" as const, base_rev: 1, payload: { food_ref_id: REF_ID, no_cook: true },
+      client_ts: new Date().toISOString() };
+    await enqueue(h, other);
+    await save("protein");
+    await sync();
+    expect(sent.map((change) => change.op_id)).toContain(other.op_id);
+    expect(server.pref).toMatchObject({ role: "protein" });
+
+    const [head, behind] = [{ ...other, seq: 1 }, { ...other, op_id: "behind", seq: 2, after: "barley" }] as never[];
+    expect(headOfLine([head, behind], [behind])).toEqual([]);
   });
 });
 
