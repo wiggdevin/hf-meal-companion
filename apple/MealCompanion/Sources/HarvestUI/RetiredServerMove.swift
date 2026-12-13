@@ -22,25 +22,43 @@ enum RetiredServerMove {
             return moved
         }
         do {
-            for kind in SecretKind.allCases {
-                guard let value = try secrets.read(kind, baseURL: old, account: account), !value.isEmpty else { continue }
+            // Every read comes first. A locked Keychain (a background launch before the first unlock)
+            // stops here, before anything changed.
+            let values = try SecretKind.allCases.compactMap { kind in
+                try secrets.read(kind, baseURL: old, account: account).map { (kind, $0) }
+            }
+            try copyFolder(from: LocalStore(account: account, serverURL: old, root: root).folder,
+                           to: LocalStore(account: account, serverURL: new, root: root).folder)
+            for (kind, value) in values where !value.isEmpty {
                 try secrets.write(value, kind: kind, baseURL: new, account: account)
             }
+            try SettingsFile.save(moved, root: root)
         } catch {
-            // A locked Keychain (a background launch before the first unlock): stay, try at the next launch.
+            // The old address still has all its own data, so the app goes on there and the next launch
+            // starts this over.
             return settings
         }
 
-        // A rename, so it happens in full or not at all. A folder already at the new address stays.
-        let from = LocalStore(account: account, serverURL: old, root: root).folder
-        let to = LocalStore(account: account, serverURL: new, root: root).folder
-        if !FileManager.default.fileExists(atPath: to.path) {
-            try? FileManager.default.moveItem(at: from, to: to)
-        }
-
-        // The old credentials go only after the new address is saved, so a failed save can run again.
-        guard (try? SettingsFile.save(moved, root: root)) != nil else { return moved }
+        // Only now is the new address the saved one. What is left at the old one is not used again.
         for kind in SecretKind.allCases { try? secrets.delete(kind, baseURL: old, account: account) }
+        try? FileManager.default.removeItem(at: LocalStore(account: account, serverURL: old, root: root).folder)
         return moved
+    }
+
+    /// Copies the folder in use and puts it in place with one rename. A folder already at the new
+    /// address is set aside the first time, never merged: a Health token and its anchors belong
+    /// together. On a later try that folder is the copy of an earlier try, and is replaced.
+    private static func copyFolder(from: URL, to: URL) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: from.path) else { return }
+        let staged = to.deletingLastPathComponent().appending(path: to.lastPathComponent + ".moving")
+        let aside = to.deletingLastPathComponent().appending(path: to.lastPathComponent + ".before-move")
+        if files.fileExists(atPath: staged.path) { try files.removeItem(at: staged) }
+        try files.copyItem(at: from, to: staged)
+        if files.fileExists(atPath: to.path) {
+            if files.fileExists(atPath: aside.path) { try files.removeItem(at: to) }
+            else { try files.moveItem(at: to, to: aside) }
+        }
+        try files.moveItem(at: staged, to: to)
     }
 }
