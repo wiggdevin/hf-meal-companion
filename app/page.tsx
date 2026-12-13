@@ -275,14 +275,17 @@ export default function Today() {
     const account = currentAccountOrNull();
     if (!account) return;
     let live = true;
+    // Only the latest read's answer is kept: an overtaken one carries revoked verdicts.
+    let latest = 0;
     const read = () => {
       if (document.visibilityState === "hidden") return;
+      const mine = ++latest;
       void loadAcceptedRecipeSelections(shiftIsoDate(viewedDate, -3),
         shiftIsoDate(viewedDate, 3)).then((rows) => {
-        if (!live || currentAccountOrNull()?.epoch !== account.epoch) return;
+        if (!live || mine !== latest || currentAccountOrNull()?.epoch !== account.epoch) return;
         setAccepted({ date: viewedDate, rows }); setAcceptedError(null);
       }).catch((cause) => {
-        if (live && currentAccountOrNull()?.epoch === account.epoch) {
+        if (live && mine === latest && currentAccountOrNull()?.epoch === account.epoch) {
           setAcceptedError(cause instanceof Error ? cause.message : "Accepted recipes could not load.");
         }
       });

@@ -15,7 +15,7 @@ function baselineMutationId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 /** Projection-only fields: never part of the captured slot, so a re-projection still matches. */
-const PROJECTION_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkRulesKey", "ruleIngredients"] as const;
+const PROJECTION_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkVerdictEpoch", "ruleMarkRulesKey", "ruleIngredients"] as const;
 function withoutProjection<T extends object>(value: T): T {
   const copy = { ...value } as Record<string, unknown>;
   for (const key of PROJECTION_KEYS) delete copy[key];
@@ -78,6 +78,8 @@ export function withAcceptedRecipeSelections(store: Store,
         components, followPlan: false, cleared: false, removed: false,
         ...(selection.ruleMark !== undefined ? { ruleMark: selection.ruleMark } : {}),
         ...(selection.ruleMarkEpoch !== undefined ? { ruleMarkEpoch: selection.ruleMarkEpoch } : {}),
+        ...(selection.ruleMarkVerdictEpoch !== undefined
+          ? { ruleMarkVerdictEpoch: selection.ruleMarkVerdictEpoch } : {}),
         ...(selection.ruleMarkRulesKey !== undefined
           ? { ruleMarkRulesKey: selection.ruleMarkRulesKey } : {}),
         ...(ruleIngredients ? { ruleIngredients } : {}) },

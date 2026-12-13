@@ -80,6 +80,8 @@ export type AcceptedRecipeSelection = {
   ruleMark?: import("@/lib/types").RuleMark | null;
   /** Phone only: the rules epoch its read started in (lib/recipes/accepted-client.ts). */
   ruleMarkEpoch?: number;
+  /** Phone only: `recipeVerdictEpoch()` when its read started (lib/recipes/accepted-client.ts). */
+  ruleMarkVerdictEpoch?: number;
   /** Phone only: `foodRulesKey` of the diet flags the GET judged under (absent = never a pass). */
   ruleMarkRulesKey?: string;
   /**

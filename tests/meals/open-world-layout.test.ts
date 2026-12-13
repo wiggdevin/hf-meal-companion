@@ -27,6 +27,7 @@ import { planDay } from "@/lib/meals/day";
 import { mealFamily, partsOf } from "@/lib/meals/parts";
 import { rankPlates } from "@/lib/meals/plate";
 import { livePool, openWorldInputs, REASON_CHIP_COPY, type OpenWorldInputs } from "@/lib/meals/open-world";
+import { admitUniverse, avoidFamilies } from "@/lib/foods/world/admission";
 import { quantizeZ, tasteMultiplier } from "@/lib/meals/preference";
 import { sizePlateStats } from "@/lib/meals/size";
 import { onZGrid, parseMealSnapshotV3, type PlateRuleKey } from "@/lib/meals/snapshot-v3";
@@ -158,6 +159,36 @@ describe("acceptance 3: an avoided family never appears", () => {
       for (const { meal } of plan.meals) {
         expect([date, meal.components.some((part) => baseFoodName(part.name) === family)]).toEqual([date, false]);
       }
+    }
+  });
+});
+
+describe("an Avoid mark made on this phone names the same universe foods as the server's", () => {
+  const mark = (name: string): Record<string, Food> => ({ avoid: { id: "avoid", name, role: "protein", unit: "g",
+    perUnit: { protein: 0.2, carbs: 0, fat: 0.1 }, status: "avoid", updatedAt: "2026-10-06" } });
+
+  it("Salmon keeps canned salmon out before the mark syncs", () => {
+    const snapshot = overTheWire(openSnapshot());
+    const before = openWorldInputs(snapshot, {}, {});
+    expect(before.foods["universe:canned-salmon-pink"]?.name).toBe("Canned salmon, pink");
+    expect(Object.keys(livePool(before, mark("Salmon")))).not.toContain("universe:canned-salmon-pink");
+    expect(Object.keys(openWorldInputs(snapshot, mark("Salmon"), {}).foods)).not.toContain("universe:canned-salmon-pink");
+  });
+
+  it("for every universe food's own family and its noun, the phone's pool is the server's admission", () => {
+    const snapshot = overTheWire(openSnapshot());
+    const before = openWorldInputs(snapshot, {}, {});
+    const names = new Set(ITEMS.flatMap((item) => {
+      const base = baseFoodName(item.row.name);
+      return [base, base.split(" ").slice(1).join(" ")].filter(Boolean);
+    }));
+    expect(names.size).toBeGreaterThan(100);
+    const rules = { profile: EMPTY_PROFILE, preferenceFlags: [] };
+    for (const name of names) {
+      const server = new Set(admitUniverse(ITEMS, { ...rules, avoidFamilies: avoidFamilies([name]) }).admitted
+        .map((id) => `universe:${id}`));
+      const phone = Object.keys(livePool(before, mark(name)));
+      expect([name, phone.filter((id) => !server.has(id))]).toEqual([name, []]);
     }
   });
 });

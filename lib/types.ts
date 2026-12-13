@@ -265,6 +265,8 @@ export type SlotOverride = {
   ruleMark?: RuleMark | null;
   /** Projection only: the phone's rules epoch when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
   ruleMarkEpoch?: number;
+  /** Projection only: `recipeVerdictEpoch()` when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
+  ruleMarkVerdictEpoch?: number;
   /** Projection only: `foodRulesKey` of the diet flags the server judged `ruleMark` under. */
   ruleMarkRulesKey?: string;
   /** Projection only: the accepted recipe's ingredient names, judged against live Food status. */

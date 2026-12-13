@@ -19,13 +19,19 @@ import { baseFoodName } from "@/lib/foods/base-name";
 import { loadEligibleLocalFoodIds, recheckHeldOpenSet, resetEligibleCache, StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { MEAL_SNAPSHOT_KEY, readMealSnapshot, saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
 import { currentEligibleView, openWorldOf } from "@/lib/foods/rule-marks";
+import { resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { ownPlateEvidence } from "@/lib/foods/world/plate-evidence";
 import { planDay, type DaySlot } from "@/lib/meals/day";
 import { livePool } from "@/lib/meals/open-world";
-import { SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
+import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION, SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
 import type { MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { EligibleFoods } from "@/lib/server/eligible-foods";
 import { putMeta } from "@/lib/sync/idb";
+import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
+import { resolveDay } from "@/lib/resolve";
+import { defaultSettings } from "@/lib/store";
+import type { Store } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { openSnapshot } from "@/tests/helpers/open-snapshot";
 import type { RulesToken } from "@/lib/foods/world/freshness";
@@ -314,5 +320,76 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
     server.asked = [];
     await loadEligibleLocalFoodIds(bindAccount(A), {});
     expect(server.asked).toEqual(["/api/foods/rules-version", "/api/foods/eligible?v=3"]);
+  });
+});
+
+describe("an answer that names no diet flags", () => {
+  it("is asked for again instead of being held for 7 days under an unchanged token", async () => {
+    const { preferenceFlags: _flags, ...unjudged } = body(7, 3).eligible as EligibleFoods;
+    void _flags;
+    const account = bindAccount(A);
+    const old = { ...body(7, 3), eligible: unjudged } as MealSnapshotV3;
+    expect(await saveMealSnapshot(account, old, unjudged as EligibleFoods, await snapshotEpoch(account))).toBe("stored");
+    const { set } = await pool();
+    expect(server.asked).toContain("/api/foods/eligible?v=3");
+    expect(currentEligibleView({}, defaultSettings(), set)).toBeDefined();
+  });
+});
+
+describe("a planned recipe while another device changes the rules (JA-014)", () => {
+  const DATE = "2026-10-06";
+  const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
+  const planned = { id: "selection", localDate: DATE, slotId: "meal-2", recipeId: "bowl", recipeRevisionId: "bowl-v1",
+    recipeName: "Chicken bowl", servingFraction: 1, ingredientSnapshot: [{ seq: 1, name: "Rice", foodRefId: null,
+      foodDbId: null, foodRevisionId: null, quantity: 1, unit: "cup", grams: 150, purchaseGrams: 150, state: "raw" }],
+    nutritionSnapshot: { kcal: known(500), protein: known(40), carbs: known(45), fat: known(15) },
+    exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1, ruleMark: null };
+  const closed = { schemaVersion: SNAPSHOT_SCHEMA_VERSION, rankingVersion: RANKING_VERSION, accountId: A,
+    computedAt: new Date().toISOString(), inputsHash: "h", foods: {}, eligible: { eligibleRefIds: [],
+      eligibleFoodIds: [], eligibleCatalogFoodIds: [], excluded: [], rulesRevision: 1, preferenceFlags: [] } };
+  let flags: string[];
+
+  beforeEach(() => {
+    resetFoodRulesMemoryForTests();
+    flags = [];
+    const routes = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/recipes/plan")
+      ? Response.json({ selections: [planned], ruleFlags: flags }) : routes(url))));
+  });
+
+  const recipes = () => loadAcceptedRecipeSelections(DATE, DATE);
+  const eligible = () => loadEligibleLocalFoodIds(bindAccount(A), {});
+  const mark = (rows: Awaited<ReturnType<typeof recipes>>, set: StampedEligibleSet) => {
+    const store: Store = { version: 1, firstOpenedAt: "2026-08-01T12:00:00.000Z", settings: defaultSettings(), days: {}, foods: {} };
+    return resolveDay(withAcceptedRecipeSelections(store, rows), DATE, 0, set).slots
+      .find((entry) => entry.slot === "meal-2")?.ruleMark;
+  };
+
+  describe.each([["closed", () => closed], ["open", () => body(7, 3)]] as const)("%s account, nothing on Favored", (world, answer) => {
+    beforeEach(() => { server.world = world; server.body = answer(); });
+
+    it("reads as fitting, and stops reading so once the token moves and nothing else does", async () => {
+      const set = await eligible();
+      const rows = await recipes();
+      expect(mark(rows, set)).toBeNull();
+      // Another device's write: the token moves; the constraint revision and the flags do not.
+      server.token = { rulesVersion: 8, evidenceVersion: 3 };
+      if (world === "open") server.body = body(8, 3);
+      const next = await eligible();
+      expect(mark(rows, next)).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
+      expect(mark(await recipes(), next)).toBeNull();
+    });
+
+    it("a first load costs one answer, and is not left stale by the first token it sees", async () => {
+      const set = await eligible();
+      expect(set.revoked).toBe(false);
+      expect(server.asked.filter((url) => url.startsWith("/api/foods/eligible"))).toHaveLength(1);
+      expect(await readMealSnapshot(bindAccount(A))).not.toBeNull();
+    });
+
+    it("never reads as fitting when the recipe answer was judged under other diet flags", async () => {
+      flags = ["vegan"];
+      expect(mark(await recipes(), await eligible())?.verdict).toBe("unknown");
+    });
   });
 });

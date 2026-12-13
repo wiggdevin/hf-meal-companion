@@ -9,7 +9,7 @@ import { defaultSettings } from "@/lib/store";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { StampedEligibleSet } from "@/lib/foods/eligible-client";
 import {
-  foodRulesEpoch, noteFoodRulesChanged, noteRulesRevision, noteRulesSignature,
+  foodRulesEpoch, noteFoodRulesChanged, noteRulesRevision, noteRulesSignature, noteRulesToken, recipeVerdictEpoch,
   resetFoodRulesMemoryForTests, SYNCED_EVENT as EPOCH_SYNCED_EVENT,
 } from "@/lib/foods/rules-epoch";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -133,7 +133,8 @@ describe("accepted recipe selections against current rules (F2)", () => {
     ingredientSnapshot: [riceLine], nutritionSnapshot: { kcal: known(500), protein: known(40),
       carbs: known(45), fat: known(15) },
     exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1,
-    ruleMarkEpoch: foodRulesEpoch(), ruleMarkRulesKey: foodRulesKey(defaultSettings()),
+    ruleMarkEpoch: foodRulesEpoch(), ruleMarkVerdictEpoch: recipeVerdictEpoch(),
+    ruleMarkRulesKey: foodRulesKey(defaultSettings()),
     ...(ruleMark === undefined ? {} : { ruleMark }),
   });
 
@@ -233,6 +234,43 @@ describe("accepted recipe selections against current rules (F2)", () => {
     // The next selection read is stamped under the new rules and counts again.
     const after = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
     expect(slot(after, stamped([]))?.ruleMark).toBeNull();
+  });
+
+  it.each([
+    ["the account's rules", { rulesVersion: 8, evidenceVersion: 3 }],
+    ["the shared food evidence", { rulesVersion: 7, evidenceVersion: 4 }],
+    ["an older answer that lands late", { rulesVersion: 6, evidenceVersion: 3 }],
+  ])("a moved server token revokes a held pass: %s", (_name, moved) => {
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
+    const dispatch = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatch);
+    const held = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
+    const set = stamped([]);
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
+    expect(slot(held, set)?.ruleMark).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+    noteRulesToken(moved, ACCOUNT);
+    expect(slot(held, set)?.ruleMark).toEqual({ verdict: "unknown",
+      reason: "Checking against your updated food rules." });
+    // Only the recipe verdicts are read again: the eligible set has its own token check, and the
+    // stored offline answer is kept.
+    expect(set.revoked).toBe(false);
+    expect(dispatch.mock.calls.map(([event]) => (event as Event).type)).toEqual(["recipe-plan-accepted"]);
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]), set)?.ruleMark).toBeNull();
+  });
+
+  it("a verdict read before this page saw any token, or under another account's, is never a pass", () => {
+    vi.stubGlobal("dispatchEvent", vi.fn());
+    const early = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
+    expect(slot(early, stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    const held = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    expect(slot(held, stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    // A row with no stamp at all (a hand-built or older projection) is not a pass either.
+    const { ruleMarkVerdictEpoch: _none, ...bare } = selection(null);
+    void _none;
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [bare]), stamped([]))?.ruleMark?.verdict).toBe("unknown");
   });
 
   it("leaves a still-fitting accepted recipe unmarked and fails closed without a verdict", () => {
@@ -390,7 +428,7 @@ describe("review round 3", () => {
     ingredientSnapshot, nutritionSnapshot: { kcal: known(500), protein: known(40),
       carbs: known(45), fat: known(15) },
     exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1,
-    ruleMark: null, ruleMarkEpoch: foodRulesEpoch(),
+    ruleMark: null, ruleMarkEpoch: foodRulesEpoch(), ruleMarkVerdictEpoch: recipeVerdictEpoch(),
     ruleMarkRulesKey: foodRulesKey({ dietPrefs: { flags } }),
   });
   const vegan = { ...defaultSettings(), dietPrefs: { flags: ["vegan"] } };

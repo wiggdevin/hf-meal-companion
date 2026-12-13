@@ -2,7 +2,7 @@
 
 import { accountFetch, accountHandle, accountJson } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import { foodRulesEpoch } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 
 /** Load the server selection overlay before resolving a visible day or week. */
@@ -11,6 +11,7 @@ export async function loadAcceptedRecipeSelections(start: string,
   const h = accountHandle();
   // Stamped before the request: a rule change while it is in flight leaves its marks stale (F2).
   const ruleMarkEpoch = foodRulesEpoch();
+  const ruleMarkVerdictEpoch = recipeVerdictEpoch();
   const params = new URLSearchParams({ start, end });
   const response = await accountFetch(h, `/api/recipes/plan?${params}`,
     { cache: "no-store" }, { budget: "prefs" });
@@ -20,10 +21,10 @@ export async function loadAcceptedRecipeSelections(start: string,
   const flags = Array.isArray(body.ruleFlags)
     ? body.ruleFlags.filter((flag): flag is string => typeof flag === "string") : null;
   const ruleMarkRulesKey = flags ? foodRulesKey({ dietPrefs: { flags } }) : undefined;
-  // Both stamps are the phone's own: whatever the wire carries under those names is dropped.
+  // Every stamp is the phone's own: whatever the wire carries under those names is dropped.
   return body.selections.map(({ ruleMarkRulesKey: _wire, ...selection }) => {
     void _wire;
-    return { ...selection, ruleMarkEpoch,
+    return { ...selection, ruleMarkEpoch, ruleMarkVerdictEpoch,
       ...(ruleMarkRulesKey !== undefined ? { ruleMarkRulesKey } : {}) };
   });
 }

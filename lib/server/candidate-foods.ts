@@ -140,7 +140,9 @@ export async function candidateFoods(client: SupabaseClient, userId: string,
     unavailable(error);
   }
   // A failed Eats evidence read comes back as "unchecked" exclusions, not a throw: it admits nothing.
-  if (read.eligible.excluded.some((ref) => ref.reason === EVIDENCE_UNAVAILABLE)) {
+  // With nothing on Favored there is no exclusion to say so, only an answer that names no flags.
+  if (read.eligible.preferenceFlags === undefined
+    || read.eligible.excluded.some((ref) => ref.reason === EVIDENCE_UNAVAILABLE)) {
     unavailable(new Error("eats evidence unavailable"));
   }
   const families = avoidFamilies(read.avoidNames);

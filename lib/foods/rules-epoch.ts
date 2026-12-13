@@ -54,6 +54,36 @@ function bump(): void {
   globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
 }
 
+/*
+ * JA-014: the server's `{ rulesVersion, evidenceVersion }` as this page last read it. It is the only
+ * sign of a rule or evidence change that moves neither the constraint revision nor the diet flags
+ * (another device's custom rule, a corrected label). The eligible set is checked against the token
+ * on its own reads; an accepted recipe's verdict is held on the phone with no token, so it carries
+ * this watermark instead. It is not the epoch above: moving that one also deletes the stored
+ * offline answer, and the first token of every page load would then delete it.
+ */
+let verdictEpoch = Date.now();
+let lastToken: string | null = null;
+
+/** The watermark an accepted recipe's verdict is stamped with before its read starts. */
+export function recipeVerdictEpoch(): number {
+  return verdictEpoch;
+}
+
+/**
+ * A token the server just reported. Any other one than the last seen here revokes every recipe
+ * verdict and asks for them again: the first one (a verdict read before it may predate the change
+ * it carries), an older one that lands late, and another account's.
+ */
+export function noteRulesToken(token: Readonly<{ rulesVersion: number; evidenceVersion: number }>,
+  account: string): void {
+  const seen = `${account}\u0000${token.rulesVersion}\u0000${token.evidenceVersion}`;
+  if (seen === lastToken) return;
+  lastToken = seen;
+  verdictEpoch += 1;
+  globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
+}
+
 /** Another account's rules are other rules: the first sighting of a new account moves the epoch. */
 function noteAccount(account: string | undefined): void {
   if (account === undefined) return;
@@ -140,4 +170,5 @@ export function resetFoodRulesMemoryForTests(): void {
   knownRevisions.clear();
   knownSignatures.clear();
   lastAccount = null;
+  lastToken = null;
 }

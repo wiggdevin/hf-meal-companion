@@ -14,6 +14,7 @@ import type { FocusRanking } from "@/lib/meals/plate";
 import type { Food } from "@/lib/foods";
 import { sameBaseName } from "@/lib/foods/base-name";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
+import { recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import type { FoodComponent, RuleMark, Settings, SlotOverride } from "@/lib/types";
 
@@ -196,11 +197,11 @@ function liveIngredientMark(name: string, foods: Record<string, Food>,
  *    outbox write that moves no rules epoch) blocks the recipe at once, exactly as it blocks a
  *    saved food line.
  * 2. Otherwise the server's verdict, counted only when it was fetched in the same rules epoch as
- *    the current verified view. No verdict, no ingredient list, no view, an unstamped view or
+ *    the current verified view and no other server token was seen since (JA-014). No verdict, no ingredient list, no view, an unstamped view or
  *    another epoch is unknown: never a pass.
  */
 export function recipeRuleMark(override: Pick<SlotOverride, "ruleMark" | "ruleMarkEpoch"
-  | "ruleMarkRulesKey" | "ruleIngredients">, foods: Record<string, Food>,
+  | "ruleMarkVerdictEpoch" | "ruleMarkRulesKey" | "ruleIngredients">, foods: Record<string, Food>,
 view: EligibleView | undefined): RuleMark | null {
   // An empty list names nothing to check: the same as no list (round 3 NOTE 7).
   const ingredients = Array.isArray(override.ruleIngredients) && override.ruleIngredients.length > 0
@@ -215,6 +216,7 @@ view: EligibleView | undefined): RuleMark | null {
   // verified with (which currentEligibleView already matched to the phone's own): a clear
   // fetched before a diet change is never a pass (round 3 BLOCK).
   if (!view || view.epoch === undefined || override.ruleMarkEpoch !== view.epoch
+    || override.ruleMarkVerdictEpoch !== recipeVerdictEpoch()
     || view.rulesKey === undefined || override.ruleMarkRulesKey !== view.rulesKey) {
     return { verdict: "unknown", reason: RECIPE_RECHECK };
   }

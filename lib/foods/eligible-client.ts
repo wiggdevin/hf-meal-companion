@@ -280,6 +280,9 @@ async function heldOpenSet(account: AccountHandle, foods: Record<string, Food>,
   if (current.world !== "open" || !sameRulesToken(current.token, snapshotToken(stored.snapshot))) {
     return { set: null, held: true, state: current };
   }
+  // A body kept from a server that named no diet flags vouches for nothing (`unjudged-diet-flags`):
+  // read again now, not when its token moves or 7 days pass (JA-014).
+  if (!Array.isArray(stored.snapshot.eligible.preferenceFlags)) return { set: null, held: true, state: current };
   return { set: openStamped(foods, readPrefRefCache(account.userId), stored.snapshot, startedAt, account.userId),
     held: true };
 }
