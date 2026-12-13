@@ -456,11 +456,13 @@ async function commitFoodMembership(
     payload: { id, name_norm: nameNorm, status, note, rev },
     client_ts: new Date(at).toISOString(),
   });
-  // Read again now this op has its place: another tab can have queued a mark meanwhile.
-  const line = (await allOps(h)).filter((op) => op.entity === "food_membership" && op.entity_id === id);
+  // Read again now this op has its place: another tab can have queued a mark meanwhile. The op is
+  // safe already, so a read that fails here fails nothing: the phone holds the mark, the queue sends it.
+  const line = await allOps(h).then((ops) =>
+    ops.filter((op) => op.entity === "food_membership" && op.entity_id === id), () => null);
   assertCurrent(h);
   if (!latest()) return null;
-  if ((line.at(-1)?.op_id ?? opId) === opId) holdQueuedMark(userId, nameNorm, { status, note, rev });
+  if ((line?.at(-1)?.op_id ?? opId) === opId) holdQueuedMark(userId, nameNorm, { status, note, rev });
   // A new Eats mark is the only thing a packaged/prepared food's facets have ever been missing
   // for — warm it off the hot path, debounced, so marking several foods in a burst still costs
   // one request (lib/server/eats-facet-warm.ts, app/api/foods/facets/warm/route.ts). Nothing here
@@ -472,8 +474,8 @@ async function commitFoodMembership(
     syncedAt: new Date(at).toISOString(), status, note, nameNorm,
   });
   // An older mark of this name still waiting in the outbox would reach the server after this one and
-  // win: then this mark goes in queue order too.
-  if (!opts.acknowledge || (line[0]?.op_id ?? opId) !== opId) return null;
+  // win: then, or when the outbox cannot say, this mark goes in queue order too.
+  if (!opts.acknowledge || !line || (line[0]?.op_id ?? opId) !== opId) return null;
 
   let response: { data: unknown; error: unknown };
   try {
@@ -495,8 +497,10 @@ async function commitFoodMembership(
     || result.updated < 0 || typeof result.truncated !== "boolean") return null;
   noteMarkAnswered(opId);
   // Another tab's newer mark was queued while this answer travelled: the phone holds that one.
-  const newest = newestQueuedMarks(await allOps(h)).get(nameNorm);
-  if (!latest() || (newest && newest.opId !== opId)) return null;
+  const after = await allOps(h).catch(() => null);
+  assertCurrent(h);
+  const newest = after && newestQueuedMarks(after).get(nameNorm);
+  if (!latest() || !after || (newest && newest.opId !== opId)) return null;
   acknowledgeFoodMembership(h, nameNorm, status, rev, result.rev);
   return { updated: result.updated, truncated: result.truncated };
 }

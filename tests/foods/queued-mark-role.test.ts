@@ -10,7 +10,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { saveFoodEdits, setFoodMembership } from "@/lib/foods/prefs-client";
 import { allOps, type OwnedOp } from "@/lib/sync/idb";
-import { drainOutbox, type PushFn } from "@/lib/sync/outbox";
+import { drainOutbox, retryParked, type PushFn } from "@/lib/sync/outbox";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 type Row = Record<string, unknown>;
@@ -124,6 +124,22 @@ describe("a food added while its mark is only queued", () => {
     expect(await allOps(h)).toEqual([]);
     // Device bookkeeping stays on the device.
     expect(sent.some((change) => "after" in change)).toBe(false);
+  });
+
+  it("a role behind a mark the server refuses for good waits with it, and lands once the mark does", async () => {
+    await add();
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await drainOutbox(h, async (batch) => ({ results: batch.map((change) =>
+        ({ op_id: change.op_id, status: "error", message: "bad row" })) }) as never, () => clock);
+    }
+    expect(await queued()).toEqual([["food_membership", "eats"], ["user_food_prefs", "carb"]]);
+    expect(server.pref).toBeNull();
+    // "Sync now", or a new build of the server, releases a parked mark.
+    await retryParked(h, () => clock);
+    await sync();
+    expect(server.pref).toMatchObject({ status: "eats", role: "carb" });
+    expect(await allOps(h)).toEqual([]);
   });
 
   it("the role chosen now wins over the one the server held before", async () => {

@@ -234,6 +234,45 @@ describe("marks for one food reach the server in queue order", () => {
   });
 });
 
+describe("an outbox that cannot be read once the mark is in it", () => {
+  let broken = false;
+  beforeEach(() => {
+    broken = false;
+    const getAll = IDBIndex.prototype.getAll;
+    vi.spyOn(IDBIndex.prototype, "getAll").mockImplementation(function (this: IDBIndex, ...args) {
+      if (broken) throw new DOMException("gone", "UnknownError");
+      return getAll.apply(this, args);
+    });
+  });
+
+  it("keeps the Avoid on the phone and in the queue, and sends nothing past the queue", async () => {
+    const rpc = vi.fn(async () => ({ data: { rev: 20, status: "avoid", updated: 1, truncated: false }, error: null }));
+    // The id is worked out after the first read of the queue and before the mark goes into it.
+    const digest = webcrypto.subtle.digest.bind(webcrypto.subtle);
+    vi.spyOn(webcrypto.subtle, "digest").mockImplementation((algorithm, data) => {
+      broken = true;
+      return digest(algorithm, data);
+    });
+    await expect(mark("avoid", { supabase: { rpc } as never, acknowledge: true })).resolves.toBeNull();
+    broken = false;
+    expect(rpc).not.toHaveBeenCalled();
+    expect(phone()).toBe("avoid");
+    expect(await queued()).toEqual(["avoid"]);
+  });
+
+  it("is no failure after the server's direct answer either", async () => {
+    const rpc = vi.fn(async () => {
+      broken = true;
+      return { data: { rev: 20, status: "avoid", updated: 1, truncated: false }, error: null };
+    });
+    await expect(mark("avoid", { supabase: { rpc } as never, acknowledge: true })).resolves.toBeNull();
+    broken = false;
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(phone()).toBe("avoid");
+    expect(await queued()).toEqual(["avoid"]);
+  });
+});
+
 describe("the phone holds the newest mark still queued", () => {
   it("after a restart, over a server revision cached for the older mark", async () => {
     await mark("eats");
