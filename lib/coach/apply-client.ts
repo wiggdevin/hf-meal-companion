@@ -23,7 +23,7 @@ import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { acrossTabs } from "@/lib/coach/action-lock";
 import { findReceipt, keepReceipt } from "@/lib/coach/action-receipt";
-import { alreadyDone, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
+import { alreadyDone, isPartlySaved, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
   type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { undoRefusal } from "@/lib/coach/plan-write";
@@ -199,7 +199,8 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       }
       return result;
     } catch (error) {
-      await keepReceipt(h, action, "failed");
+      // Part of it is saved, so the receipt stays `pending`: the card may not run again.
+      if (!isPartlySaved(error)) await keepReceipt(h, action, "failed");
       return { status: "failed",
         reason: error instanceof Error ? error.message : "That did not save." };
     }

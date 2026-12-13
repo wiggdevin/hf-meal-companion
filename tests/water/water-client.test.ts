@@ -96,6 +96,54 @@ describe("water client", () => {
     expect(await releasePullHolds(h, 12)).toBe(8); // the echo is read again
   });
 
+  /** The day was set to 5 here, then a card added 2 that the server already had in an earlier count. */
+  const setThenReplay = async () => {
+    await putRow(h, "water_log", day, { local_date: day, cups: 4, rev: 1 });
+    await setCups(day, 5);
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f4");
+    const [set, add] = await allOps(h);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7, rev: 3 });
+    return { set, add };
+  };
+  const day = "2026-09-19";
+  const row = (seq: number, cups: number, rev: number) => ({ seq, entity: "water_log", entity_key: day, op: "update",
+    rev, current: { local_date: day, cups, rev } }) as unknown as ChangeRow;
+
+  it("JG-013: the held echo of an earlier water edit does not stand for the replayed add", async () => {
+    const { set, add } = await setThenReplay();
+    expect(await putPulledRow(h, row(9, 5, 2))).toBe("held"); // the set landed, and its answer was lost
+    await applyResult(h, { op_id: set.op_id, status: "duplicate" }, set);
+    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
+    expect(await allOps(h)).toEqual([]);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 2 });
+    expect(await releasePullHolds(h, 12)).toBe(8);
+    expect(await putPulledRow(h, row(9, 5, 2))).toBe("written");
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 2 });
+  });
+
+  it("JG-013: the add's own echo, held after the earlier edit's, keeps the count", async () => {
+    const { set, add } = await setThenReplay();
+    await putPulledRow(h, row(9, 5, 2));
+    await putPulledRow(h, row(10, 7, 3));
+    await applyResult(h, { op_id: set.op_id, status: "duplicate" }, set);
+    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7, rev: 3 });
+    expect(await releasePullHolds(h, 12)).toBe(8); // both are read again, from the first
+  });
+
+  it("JG-013: a revision held for an earlier add says nothing about a later one", async () => {
+    const first = await setThenReplay();
+    await putPulledRow(h, row(9, 5, 2));
+    await putPulledRow(h, row(10, 7, 3));
+    for (const op of [first.set, first.add]) await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+    await releasePullHolds(h, 12);
+    await putRow(h, "water_log", day, { local_date: day, cups: 1, rev: 1 }); // the day was started anew
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f5");
+    const [add] = await allOps(h);
+    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 1, rev: 1 });
+  });
+
   it("JG-013: a change made here since the replay is kept", async () => {
     const day = "2026-09-19";
     await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });

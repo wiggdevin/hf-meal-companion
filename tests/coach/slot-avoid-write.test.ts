@@ -18,11 +18,17 @@ import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
 const rules = vi.hoisted(() => ({ read: null as null | (() => Promise<unknown>), reads: 0 }));
 const NOW_RULES = { token: { rulesVersion: 4, evidenceVersion: 9 }, world: "open", ruleBoundaryAt: null };
 vi.mock("@/lib/foods/world/rules-version-client", () => ({
-  readRulesState: async () => { rules.reads += 1; return rules.read ? rules.read() : NOW_RULES; },
+  readRulesState: async (h: AccountHandle) => {
+    rules.reads += 1;
+    const now = (rules.read ? await rules.read() : NOW_RULES) as typeof NOW_RULES | null;
+    if (now) noteRulesToken(now.token, h.userId); // as the real one does
+    return now;
+  },
 }));
 
 import { applyCoachAction, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
 import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { saveItemOverride, savePlanDay } from "@/lib/plan-day-client";
 import { serializePlanDay } from "@/lib/sync/plan-day-queue";
 import { defaultStore, loadStore, saveStore, __resetStoreCache } from "@/lib/store";
@@ -81,6 +87,7 @@ const swap = (dates?: string[]) => slotAction("set_slot_meal", { items: [chicken
 beforeEach(async () => {
   h = await resetTestAccount();
   resetApplyState();
+  resetFoodRulesMemoryForTests();
   globalThis.indexedDB = new IDBFactory();
   localStorage.clear();
   __resetStoreCache();

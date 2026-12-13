@@ -9,12 +9,13 @@ import { addComponent, removeComponent, replaceComponent }
 import { saveMealEdit } from "@/lib/plan-day-client";
 import {
   amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, sameComponent, sameComponents,
-  type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
+  markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
   type UndoWriteContext,
 } from "@/lib/coach/apply-shared";
+import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
 import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
-import { AccountChanged, accountHandle, assertCurrent } from "@/lib/device/account";
+import { AccountChanged, accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 
 type SlotItemAction = Extract<CoachAction,
   { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" }>;
@@ -87,7 +88,7 @@ export function applySlot(action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: Omit<SlotUndoState, "mutationId" | "title"> & { edit: SlotItemEdit };
-    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, lines: true,
+    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules, lines: true,
       evidence: evidenceFor(account, null), edit: (now) => {
         const { components, edit, judged } = changedLines(action, now.components);
         token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
@@ -95,7 +96,9 @@ export function applySlot(action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
         return { shows: components, judged, write: (opts) => saveMealEdit(date, slot, now.baseMealId,
           { planned: now.planned, components }, opts) };
       } });
-    return { status: "applied", token: { kind: action.kind, ...token, ...written(saved, slot) } };
+    const write = written(saved, slot);
+    noteLineWrite(account, token, { from: token.previous?.mutationId, to: write.mutationId });
+    return { status: "applied", token: { kind: action.kind, ...token, ...write } };
   })());
 }
 
@@ -123,7 +126,7 @@ export async function applySetSlotMeal(
   try {
     for (const date of dates) {
       let token!: SlotUndoState;
-      const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
+      const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules,
         evidence: evidenceFor(account, null), edit: (now) => {
           token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
             applied: components };
@@ -136,11 +139,11 @@ export async function applySetSlotMeal(
     if (error instanceof AccountChanged) throw error; // no rollback under another account
     // A date goes back only while it still holds this very write and its earlier foods still pass.
     const failures = await restoreDates(done, { account, rules: ctx.rules }, holdsWrite);
-    if (failures.length > 0 && error instanceof Error) {
-      error.message = `${error.message.replace(", so nothing was saved", "")} These dates were not put back: ${failures.map(({ date }) => date).join(", ")}.`;
-      Object.defineProperty(error, "cause", { value: causeOf(failures), configurable: true });
-    }
-    throw error;
+    if (failures.length === 0) throw error;
+    const said = error instanceof Error ? error : new Error("That did not save.");
+    said.message = `${said.message.replace(", so nothing was saved", "")} These dates were not put back: ${failures.map(({ date }) => date).join(", ")}.`;
+    Object.defineProperty(said, "cause", { value: causeOf(failures), configurable: true });
+    throw markPartlySaved(said);
   }
   return { status: "applied", token: { kind: "set_slot_meal", dates: done } };
 }
@@ -179,7 +182,13 @@ export async function undoSlot(
     | "set_slot_meal" }>, ctx: UndoWriteContext = {},
 ): Promise<void> {
   if (token.kind !== "set_slot_meal") {
-    await undoWrite(token, ctx, (now) => undoneLine(token, now));
+    const account = ctx.account ?? accountHandle();
+    let from: string | undefined;
+    const saved = await undoWrite(token, { ...ctx, account }, (now) => {
+      from = now.previous?.mutationId;
+      return undoneLine(token, now, account);
+    });
+    noteLineWrite(account, token, { from, to: written(saved, token.slot).mutationId, undone: token.mutationId });
     return;
   }
   if (!("dates" in token)) {
@@ -219,14 +228,16 @@ const unchanged = (token: SlotUndoState, now: SlotContext): boolean => token.app
     && (token.title === undefined || token.title === (now.previous?.title ?? null)));
 
 /**
- * A removed line goes back only into the meal it left (JG-024): the slot still has its own lines, one
- * of those the removal left is among them, and nobody has put the removed line back already.
+ * A removed line goes back only into the meal it left (JG-024): the slot still has its own lines,
+ * nobody has put the removed line back already, and one of those the removal left is among them or
+ * only Dash's line edits changed the meal since (two removals can empty it).
  */
-function mealIsAnother(token: SlotUndoState, line: FoodComponent, now: SlotContext): boolean {
+function mealIsAnother(token: SlotUndoState, line: FoodComponent, now: SlotContext, h: AccountHandle): boolean {
   const left = token.applied ?? [];
   const count = (lines: FoodComponent[]) => lines.filter((row) => row.name === line.name).length;
   return !now.previous || now.previous.followPlan === true || count(now.components) > count(left)
-    || !now.components.some((row) => left.some(({ name }) => name === row.name));
+    || (!now.components.some((row) => left.some(({ name }) => name === row.name))
+      && !onlyLinesSince(h, token, token.mutationId, now.previous.mutationId));
 }
 
 /**
@@ -236,9 +247,13 @@ function mealIsAnother(token: SlotUndoState, line: FoodComponent, now: SlotConte
  */
 function undoneLine(
   token: Extract<UndoToken, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" }>, now: SlotContext,
+  h: AccountHandle,
 ): PlanEdit {
-  if (!token.edit || unchanged(token, now)) return snapshot(token, false);
-  const components = token.edit.op === "remove" && mealIsAnother(token, token.edit.component, now) ? null
+  // Two emptied meals look the same, so there the lines alone do not say it is this one.
+  const blank = token.applied?.length === 0 && token.mutationId !== undefined
+    && now.previous?.mutationId !== token.mutationId && !onlyLinesSince(h, token, token.mutationId, now.previous?.mutationId);
+  if (!token.edit || (unchanged(token, now) && !blank)) return snapshot(token, false);
+  const components = token.edit.op === "remove" && mealIsAnother(token, token.edit.component, now, h) ? null
     : invertEdit(now.components, token.edit);
   if (!components) {
     const name = token.edit.op === "set" ? token.edit.after.name : token.edit.component.name;

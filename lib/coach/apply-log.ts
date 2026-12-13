@@ -11,6 +11,7 @@ import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { resolveDay } from "@/lib/resolve";
 import { addExtra, loadStore, removeExtra } from "@/lib/store";
 import { isCompleteEntryRow } from "@/lib/log/entry-row";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { allOps, getRow } from "@/lib/sync/idb";
 import { priorEntry, replayedEntry, replayId, showStoredEntry, type Row } from "@/lib/coach/replay";
 import { enqueue } from "@/lib/sync/outbox";
@@ -145,14 +146,16 @@ async function madeRev(h: AccountHandle, entryId: string, known: number | null):
 
 export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): Promise<void> {
   const h = accountHandle();
-  const clientTs = new Date().toISOString();
-  const baseRev = await madeRev(h, token.entryId, token.baseRev);
-  await enqueue(h, {
-    op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId,
-    kind: "delete", base_rev: baseRev, payload: {}, client_ts: clientTs,
-    // JG-020: refused at that revision, it is dropped and the meal comes back, never aimed at a later one.
-    exact_rev: true,
+  await inEntryTurn(h, token.entryId, async () => {
+    const clientTs = new Date().toISOString();
+    const baseRev = await madeRev(h, token.entryId, token.baseRev);
+    await enqueue(h, {
+      op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId,
+      kind: "delete", base_rev: baseRev, payload: {}, client_ts: clientTs,
+      // JG-020: refused at that revision, it is dropped and the meal comes back, never aimed at a later one.
+      exact_rev: true,
+    });
+    assertCurrent(h);
+    removeExtra(token.date, token.entryId);
   });
-  assertCurrent(h);
-  removeExtra(token.date, token.entryId);
 }

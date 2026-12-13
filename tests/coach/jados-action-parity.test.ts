@@ -162,7 +162,7 @@ beforeEach(async () => {
   await resetTestAccount(USER_A);
 
   mocks.getFoods.mockReturnValue({});
-  mocks.loadStore.mockReturnValue({ days: { [DATE]: { date: DATE, extras: [] } } } as unknown as Store);
+  mocks.loadStore.mockReturnValue({ settings: {}, days: { [DATE]: { date: DATE, extras: [] } } } as unknown as Store);
   mocks.resolveDay.mockReturnValue(fakeDay());
   mocks.saveMealEdit.mockResolvedValue(undefined);
   mocks.currentPrefStatus.mockResolvedValue(null);

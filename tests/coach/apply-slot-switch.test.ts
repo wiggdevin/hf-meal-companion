@@ -15,6 +15,8 @@ vi.mock("@/lib/coach/apply-shared", async (orig) => ({
 
 import { applySetSlotMeal, undoSlot } from "@/lib/coach/apply-slot";
 import type { CoachAction } from "@/lib/coach/actions";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
+import { STAMP } from "./fixtures/rules-stamp";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -27,6 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   unbindAccount();
   bindAccount(A);
+  noteRulesToken(STAMP, A);
 });
 
 describe("meal series across a switch", () => {
@@ -36,7 +39,7 @@ describe("meal series across a switch", () => {
     await expect(applySetSlotMeal({
       actionId: "a-series", kind: "set_slot_meal", from: DATES[0], dates: DATES,
       slot: "meal-1", title: "Chicken", items: [item], flagged: [],
-    } as unknown as Extract<CoachAction, { kind: "set_slot_meal" }>))
+    } as unknown as Extract<CoachAction, { kind: "set_slot_meal" }>, { rules: STAMP }))
       .rejects.toBeInstanceOf(AccountChanged);
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
