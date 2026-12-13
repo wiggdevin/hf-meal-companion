@@ -10,6 +10,7 @@ import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
 import { componentsForSlot } from "@/lib/plan/slot-override";
+import type { RulesToken } from "@/lib/foods/world/freshness";
 import { resolveDay } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
@@ -52,6 +53,11 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
+  /**
+   * The rules token the action's turn was asked under (lib/coach/turn-rules.ts). Null: the chat has
+   * none for it, and a plan or recipe write is refused. Absent: the caller has no turn (JG-002).
+   */
+  rules?: RulesToken | null;
   /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
   confirmed?: boolean;
 };

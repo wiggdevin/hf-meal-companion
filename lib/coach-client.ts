@@ -11,6 +11,7 @@
  */
 
 import type { DraftItem, ProposeResponse } from "@/lib/capture/types";
+import type { RulesToken } from "@/lib/foods/world/freshness";
 import { DEADLINES, isDeadline } from "@/lib/fetch-with-deadline";
 import { COACH_STREAM_TYPE, parseStreamEvent } from "@/lib/coach/stream-events";
 import { mark, markMs, measure, newRunId } from "@/lib/timing";
@@ -47,6 +48,8 @@ export type CachedAction = {
    * the tapped action (its id is minted at the tap, so no saved message carries it).
    */
   source?: { messageId: string; cardIndex: number };
+  /** The rules token its turn was asked under (lib/coach/turn-rules.ts); absent when not known. */
+  rules?: RulesToken;
   /**
    * Another device applied it and the server can undo it (components/coach/server-undo.ts): Undo
    * shows without a token. Set on the transcript's view only, never cached.

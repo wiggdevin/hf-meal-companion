@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/store", () => ({
   addExtra: mocks.addExtra,
+  getFoods: () => ({}),
   loadStore: mocks.loadStore,
   removeExtra: mocks.removeExtra,
 }));

@@ -18,6 +18,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyBindingFor } from "@/lib/coach/actions/apply";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import type { ApplyActionContext, ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
@@ -148,6 +149,8 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
   let timedOut = false;
   const work = (async (): Promise<ApplyResult> => {
     try {
+      const refusal = await foodRefusal(h, action, ctx.rules); // JG-002
+      if (refusal) return { status: "failed", reason: refusal };
       const result = await runApply(action, ctx);
       remember(h, action.actionId, result);
       if (result.status === "applied" && h !== null && isCurrent(h)) {

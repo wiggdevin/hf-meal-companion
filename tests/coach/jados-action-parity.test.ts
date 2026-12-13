@@ -251,7 +251,7 @@ describe("JG-002 (S1) — Stale rule/Avoid freshness at execution for Dash set_s
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("JG-002: set_slot_meal refuses to write a food marked Avoid after the Dash turn grounded it", async () => {
+  it("JG-002: set_slot_meal refuses to write a food marked Avoid after the Dash turn grounded it", async () => {
     // Food was grounded as verdict: "allowed" during the turn, then marked Avoid before apply.
     mocks.readFoodMembership.mockImplementation((_uid: string, name: string) =>
       name.toLowerCase() === "salmon" ? { status: "avoid" } : undefined,

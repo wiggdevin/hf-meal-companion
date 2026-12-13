@@ -17,6 +17,7 @@ vi.mock("@/lib/coach-client", async (importOriginal) => ({
   fetchOlder: vi.fn(), getThread: vi.fn(), postTurn: mocks.postTurn,
   readCache: () => ({ messages: [], actions: [] }), writeCache: vi.fn(),
 }));
+vi.mock("@/lib/foods/world/rules-version-client", () => ({ readRulesState: async () => null }));
 vi.mock("@/lib/foods/prefs-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/foods/prefs-client")>(),
   currentPrefStatus: vi.fn(async () => ({ status: "avoid", note: null })),
