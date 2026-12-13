@@ -5,8 +5,8 @@
  * previous lines can come back this way: a skip, a restore, or a whole-meal swap. A plan-following
  * meal is the plan's own and is drawn from admitted foods.
  *
- * A stored line carries no food id, so each is judged by its name: every own food and every catalog
- * food of exactly that name, else the catalog's first answer (JG-019). All of them must pass, on their
+ * A stored line carries no food id, so each is judged by its name: every own food and every active
+ * catalog food of exactly that name, else the food search's first answer (JG-019). All of them must pass, on their
  * evidence and on the line's own words; a food nobody can clear stays away. A recipe is judged by its
  * ingredients, and stays away from an account with an Avoid list when nothing says what is in it. An
  * account with no hard rule needs the Avoid list only.
@@ -18,6 +18,7 @@ import { newLines } from "@/lib/coach/line-diff";
 import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidNames } from "@/lib/server/avoid-list";
+import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { hasActiveRules, shoppingRuleMark, type MarkableItem } from "@/lib/shopping/rule-marks";
 import type { FoodComponent } from "@/lib/types";
@@ -43,29 +44,28 @@ const left = "so Undo left that meal alone.";
 const unread = (cause: unknown) => new HttpError(500, "undo_store_failed",
   "Could not check your food rules. Try again.", { cause });
 
-const SEARCHED = 25; // the most one search answers
-
-/** The refs of the foods a line's name can stand for. Any failed read throws. The caller's own client.
+/** The refs of the foods a line's name can stand for: every page of each read (JG-019), and any failed
+ *  page throws, so it never reads as "no such food". The caller's own client.
  *  A catalog food that was on a meal has a ref, so one without a ref is not the food this line was. */
 async function refsNamed(client: SupabaseClient, userId: string, name: string): Promise<string[]> {
   const exact = name.trim().replace(/[\\%_]/g, "\\$&");
-  const own = await client.from("user_foods").select("id")
-    .eq("user_id", userId).is("deleted_at", null).ilike("name", exact);
-  if (own.error) throw own.error;
-  const ids = (own.data as { id: string }[]).map((row) => row.id);
-  const { hits } = await (await import("@/lib/server/catalog")).searchFoods(client, { q: name, limit: SEARCHED });
-  const words = name.trim().toLowerCase();
-  const named = hits.filter((hit) => hit.description.trim().toLowerCase() === words);
-  const catalog = (named.length > 0 || ids.length > 0 ? named : hits.slice(0, 1)).map((hit) => hit.catalogFoodId);
-  const found = await Promise.all([
-    ids.length > 0 ? client.from("food_refs").select("id").eq("kind", "user").in("user_food_id", ids) : null,
-    catalog.length > 0
-      ? client.from("food_refs").select("id").eq("kind", "catalog").in("catalog_food_id", catalog) : null,
+  const [own, named] = await Promise.all([
+    fetchAllRows<{ id: string }>((from, to) => client.from("user_foods").select("id")
+      .eq("user_id", userId).is("deleted_at", null).ilike("name", exact).order("id").range(from, to)),
+    // Served by catalog_food_revisions_trgm on `description`.
+    fetchAllRows<{ catalog_food_id: number }>((from, to) => client.from("catalog_food_revisions")
+      .select("id,catalog_food_id").eq("is_active", true).ilike("description", exact).order("id").range(from, to)),
   ]);
-  return found.flatMap((read) => {
-    if (read?.error) throw read.error;
-    return ((read?.data ?? []) as { id: string }[]).map((row) => row.id);
-  });
+  let catalog = named.map((row) => row.catalog_food_id);
+  if (catalog.length === 0 && own.length === 0) {
+    const { hits } = await (await import("@/lib/server/catalog")).searchFoods(client, { q: name, limit: 25 });
+    catalog = hits.slice(0, 1).map((hit) => hit.catalogFoodId);
+  }
+  const refs = (kind: "user" | "catalog", column: string, ids: (string | number)[]) =>
+    fetchAllChunked<string | number, { id: string }>(ids, (batch, from, to) => client.from("food_refs").select("id")
+      .eq("kind", kind).in(column, batch).order("id").range(from, to));
+  return (await Promise.all([refs("user", "user_food_id", own.map((row) => row.id)),
+    refs("catalog", "catalog_food_id", [...new Set(catalog)])])).flat().map((row) => row.id);
 }
 
 /** Why the hard rules and allergies of now keep one of these foods away, or null. */

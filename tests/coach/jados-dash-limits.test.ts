@@ -10,6 +10,7 @@ import { acceptedRecipe, act, ahead, applied, apply, chicken, CHICKEN, DATE, fre
   openWorld, own, plateToday, server, shown, SLOT, stockedKitchen, undo, undoSays } from "./fixtures/jados-phone";
 import { STAMP } from "./fixtures/rules-stamp";
 import { storedRecipe } from "./fixtures/skip-undo-meals";
+import type { CoachAction } from "@/lib/coach/actions";
 import { findReceipt, readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
 import { MAYBE_DONE_REASON, NO_RECEIPT_REASON, resetApplyState } from "@/lib/coach/apply-client";
 import type { UndoToken } from "@/lib/coach/apply-shared";
@@ -133,8 +134,9 @@ describe("the verified foods stop counting on the way", () => {
     let asked = 0;
     server.onEligible = () => { asked += 1; if (asked === 1) noteFoodRulesChanged(); };
     await applied(act("add_slot_item", { item: berries }), STAMP);
-    expect(asked).toBeGreaterThan(1);
+    const reads = asked;
     expect(await onToday(h)).toEqual([...before, "Blueberries, raw"]);
+    expect(reads).toBeGreaterThan(1);
   });
   it("JG-022: foods that are revoked on every read change nothing", async () => {
     stockedKitchen();
@@ -304,6 +306,36 @@ describe("one card, one write", () => {
       real.call(this, key, value);
     });
   };
+  // The rules move at the series' second date, then nothing can be put back.
+  const halfWay = async (action: CoachAction) => {
+    server.onRules = () => { if (shown(DATE)[0]?.startsWith(CHICKEN)) { server.onRules = null; server.rulesVersion = 5; server.verdicts = { [BAR]: "unknown" }; } };
+    const result = await apply(action, STAMP);
+    server.verdicts = { [BAR]: "allowed" };
+    return result;
+  };
+  it("JG-021: a series that left a date written does not run again over the person's edit", async () => {
+    bars();
+    for (const date of [DATE, NEXT]) await meal(date, line(BAR));
+    const action = swap(DATE, NEXT);
+    expect(await halfWay(action)).toMatchObject({ status: "failed",
+      reason: expect.stringContaining(`These dates were not put back: ${DATE}.`) });
+    expect([shown(DATE), shown(NEXT)]).toEqual([[`${CHICKEN} 150`], [`${BAR} 50`]]);
+    await meal(DATE, line("My own soup"));
+    expect(await apply(action, { ...STAMP, rulesVersion: 5 })).toEqual({ status: "failed", reason: MAYBE_DONE_REASON });
+    expect([shown(DATE), shown(NEXT)]).toEqual([["My own soup 50"], [`${BAR} 50`]]);
+  });
+  it("control: a series whose dates all went back can run again", async () => {
+    bars();
+    server.verdicts = { ...server.verdicts, "Oats, dry": "allowed" };
+    own({ "Oats, dry": "allowed" });
+    for (const date of [DATE, NEXT]) await meal(date, line("Oats, dry"));
+    const action = swap(DATE, NEXT);
+    server.onRules = () => { if (shown(DATE)[0]?.startsWith(CHICKEN)) { server.onRules = null; server.rulesVersion = 5; } };
+    expect(await apply(action, STAMP)).toMatchObject({ status: "failed" });
+    expect([shown(DATE), shown(NEXT)]).toEqual([["Oats, dry 50"], ["Oats, dry 50"]]);
+    await applied(action, { ...STAMP, rulesVersion: 5 });
+    expect([shown(DATE), shown(NEXT)]).toEqual([[`${CHICKEN} 150`], [`${CHICKEN} 150`]]);
+  });
   it("a card that was undone does not come back when the phone cannot store its notes", async () => {
     await meal(DATE, line("Oats, dry"));
     storageFull();
@@ -623,5 +655,43 @@ describe("an edit made after the action survives its Undo", () => {
       await undoSays(remove, token);
       expect(shown()).toEqual(next ? ["Salmon, cooked 50"] : [`${BAR} 50`]);
     }
+  });
+  describe("two lines of one meal, both removed", () => {
+    const OATS = "Oats, dry";
+    const both = async () => {
+      own({ [OATS]: "allowed", [BAR]: "allowed" });
+      await meal(DATE, line(OATS), line(BAR));
+      const cards = [act("remove_slot_item", { name: OATS }), act("remove_slot_item", { name: BAR })];
+      const tokens = [await applied(cards[0], STAMP), await applied(cards[1], STAMP)];
+      expect(shown()).toEqual([]);
+      return (i: number) => undoSays(cards[i], tokens[i]);
+    };
+    it.each([[0, 1], [1, 0]])("JG-024: each comes back, card %i first", async (first, second) => {
+      const undoCard = await both();
+      expect(await undoCard(first)).toBe("undone");
+      expect(shown()).toEqual([[`${OATS} 50`, `${BAR} 50`][first]]);
+      expect(await undoCard(second)).toBe("undone");
+      expect(shown().sort()).toEqual([`${OATS} 50`, `${BAR} 50`]);
+    });
+    it("JG-024: neither comes back into a meal that replaced theirs, also once that one is empty", async () => {
+      const undoCard = await both();
+      await meal(DATE, line("Salmon, cooked"));
+      for (const i of [0, 1]) expect(await undoCard(i)).toMatch(/has changed since/);
+      expect(shown()).toEqual(["Salmon, cooked 50"]);
+      await applied(act("remove_slot_item", { name: "Salmon, cooked" }), STAMP);
+      for (const i of [0, 1]) expect(await undoCard(i)).toMatch(/has changed since/);
+      expect(shown()).toEqual([]);
+    });
+    it("without room on the phone for the note of it, an emptied meal is left alone", async () => {
+      const real = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+        if (key.includes("coach-line")) throw new DOMException("full", "QuotaExceededError");
+        real.call(this, key, value);
+      });
+      const undoCard = await both();
+      expect(await undoCard(0)).toMatch(/has changed since/);
+      expect(await undoCard(1)).toBe("undone");
+      expect(shown()).toEqual([`${BAR} 50`]);
+    });
   });
 });

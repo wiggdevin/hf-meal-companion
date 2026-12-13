@@ -95,6 +95,9 @@ export type ApplyActionContext = ApplyContext & { owner: string | null; rules: R
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;
 
+/** An apply that failed and left some of its writes in place: a second run would write over them (JG-021). */
+export class PartlySaved extends Error {}
+
 export type SlotContext = {
   baseMealId: string | null;
   components: FoodComponent[];
