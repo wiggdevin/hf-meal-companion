@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * JG-002: the last check before a Dash plan or recipe write. The food's verdict was made during the
+ * JG-002: the last check before a Dash plan, recipe or Favored write. The food's verdict was made during the
  * turn; the person may have put it on Avoid, or changed a rule, since then.
  *
  * 1. This phone's Avoid marks, by ref and by name family. No network, so they always count offline.
@@ -83,6 +83,9 @@ export async function stampRefusal(h: AccountHandle, rules: unknown): Promise<st
 export async function foodRefusal(
   h: AccountHandle, action: CoachAction, rules: unknown,
 ): Promise<string | null> {
+  // A Favored mark: Confirm lifts the person's own Avoid mark (lib/coach/apply-prefs.ts), never a
+  // rule. The verdict the card shows stands for the hard rules and allergies, so it must be of now.
+  if (action.kind === "add_to_eats") return stampRefusal(h, rules);
   const foods = foodsWritten(action);
   if (foods === null) return null;
   // Asked again after the rules read: a mark made on this phone meanwhile counts.
