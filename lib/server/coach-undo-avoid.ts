@@ -16,7 +16,6 @@ import { newLines } from "@/lib/coach/line-diff";
 import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidNames } from "@/lib/server/avoid-list";
-import { searchFoods } from "@/lib/server/catalog";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { hasActiveRules, shoppingRuleMark, type MarkableItem } from "@/lib/shopping/rule-marks";
 import type { FoodComponent } from "@/lib/types";
@@ -49,7 +48,8 @@ async function refsNamed(client: SupabaseClient, userId: string, name: string): 
     .eq("user_id", userId).is("deleted_at", null).ilike("name", exact);
   if (own.error) throw own.error;
   const ids = (own.data as { id: string }[]).map((row) => row.id);
-  const hit = ids.length > 0 ? null : (await searchFoods(client, { q: name, limit: 1 })).hits[0];
+  const hit = ids.length > 0 ? null : (await (await import("@/lib/server/catalog"))
+    .searchFoods(client, { q: name, limit: 1 })).hits[0];
   if (ids.length === 0 && !hit) return [];
   const refs = client.from("food_refs").select("id");
   const found = await (hit ? refs.eq("kind", "catalog").eq("catalog_food_id", hit.catalogFoodId)
