@@ -12,7 +12,7 @@
 import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight }
   from "@/lib/coach/apply-body";
 import {
-  applyDeleteEntry, applyMoveEntry, applySaveRecipe, undoDeleteEntry, undoMoveEntry, undoSaveRecipe,
+  applyDeleteEntry, applyMoveEntry, undoDeleteEntry, undoMoveEntry,
 } from "@/lib/coach/apply-entries";
 import { applyLogGut, undoLogGut } from "@/lib/coach/apply-gut";
 import { applyLog, undoLog } from "@/lib/coach/apply-log";
@@ -20,10 +20,9 @@ import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction }
   from "@/lib/coach/apply-profile";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
-import { applyAddToShoppingList, undoAddToShoppingList } from "@/lib/coach/apply-shopping";
-import { applySetShoppingFocus, undoSetShoppingFocus } from "@/lib/coach/apply-shopping-focus";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
 
@@ -31,6 +30,20 @@ type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
 
 const foodList = { apply: applyFoodListMark, undo: undoFoodListMark };
 const slotItem = { apply: applySlot, undo: undoSlot };
+
+type Online = typeof import("@/lib/coach/apply-online");
+
+/** A list add, a list focus and a recipe save always need the network, so they stay out of the home
+ *  page's first load. One runs for the account at the tap (the apply's own, when it has one): one
+ *  that took over while the module loaded gets nothing. */
+async function online<T>(
+  run: (m: Online, account: AccountHandle) => Promise<T>, account = accountHandle(),
+): Promise<T> {
+  const ready = await import("@/lib/coach/apply-online").catch(() => null);
+  assertCurrent(account);
+  if (!ready) throw new Error("That part of Dash did not load. Connect and try again.");
+  return run(ready, account);
+}
 
 /** Each apply receives `(action, ctx)`; the ones that need no context ignore the second argument. */
 const BINDINGS: Bindings = {
@@ -44,7 +57,10 @@ const BINDINGS: Bindings = {
   set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot },
   delete_entry: { apply: applyDeleteEntry, undo: undoDeleteEntry },
   move_entry: { apply: applyMoveEntry, undo: undoMoveEntry },
-  save_recipe: { apply: applySaveRecipe, undo: undoSaveRecipe },
+  save_recipe: {
+    apply: (action, ctx) => online((m, account) => m.applySaveRecipe(action, { ...ctx, account }), ctx.account),
+    undo: (token) => online((m, account) => m.undoSaveRecipe(token, account)),
+  },
   shift_schedule: { apply: applyShiftSchedule, undo: undoShiftSchedule },
   log_water: { apply: applyLogWater, undo: undoLogWater },
   log_weight: { apply: applyLogWeight, undo: (token) => undoLogWeight(token) },
@@ -52,10 +68,16 @@ const BINDINGS: Bindings = {
   set_targets: { apply: applySetTargets, undo: (token) => undoSettingsAction(token) },
   add_to_eats: foodList,
   remove_from_eats: foodList,
-  add_to_shopping_list: { apply: applyAddToShoppingList, undo: undoAddToShoppingList },
+  add_to_shopping_list: {
+    apply: (action, ctx) => online((m, account) => m.applyAddToShoppingList(action, { ...ctx, account }), ctx.account),
+    undo: (token) => online((m, account) => m.undoAddToShoppingList(token, account)),
+  },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
-  set_shopping_focus: { apply: applySetShoppingFocus, undo: undoSetShoppingFocus },
+  set_shopping_focus: {
+    apply: (action, ctx) => online((m, account) => m.applySetShoppingFocus(action, { account }), ctx.account),
+    undo: (token) => online((m, account) => m.undoSetShoppingFocus(token, account)),
+  },
   log_gut: { apply: applyLogGut, undo: undoLogGut },
 };
 

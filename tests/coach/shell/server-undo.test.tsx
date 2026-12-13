@@ -384,6 +384,7 @@ describe("a composed card's tap", () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(mocks.applyCoachAction).toHaveBeenCalledTimes(1));
-    expect(mocks.applyCoachAction.mock.calls[0][1]).toMatchObject({ source, threadId: THREAD });
+    // JG-003: a stored entry names no owner; it takes the account whose cache it was read from.
+    expect(mocks.applyCoachAction.mock.calls[0][1]).toMatchObject({ source, threadId: THREAD, owner: "user-1" });
   });
 });

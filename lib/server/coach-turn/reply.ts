@@ -40,6 +40,7 @@ import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { CoachSuggestion } from "@/lib/coach/types";
 
@@ -294,6 +295,10 @@ export async function modelReply(
   const memory = nextMemory({ stored: intent.history.summary,
     emitted: step.kind === "final" && !groundingLate ? step.memory : undefined,
     accountFoodNames: foods.names, complete: foods.complete });
+  // A turn that ended without a final step can still show the cards its tools built.
+  const rules = state.rules !== undefined || composed.length === 0 ? state.rules
+    : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
+      now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;
   const { modelId, fallbackReason, toolCalls, toolsUsed } = state;
   const { intentMs } = intent;
   return {
@@ -307,6 +312,7 @@ export async function modelReply(
       ...(claimWithoutAction ? [{ verdict: "blocked", reason: "claim_without_action" }] : [])],
     body: {
       suggestions, actions, draft, composed, deflected: false, toolsUsed,
+      ...(rules === undefined ? {} : { rules }),
       // Owner request 2026-10-02: reports which provider actually answered, not always "gemini".
       model: { provider: isOpenRouterModelId(modelId) ? "openrouter" : "gemini", modelId,
         ...(fallbackReason ? { fellBackBecause: fallbackReason } : {}) },

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { allOps, getLastError, getRow, putRow } from "@/lib/sync/idb";
 import { addCups, addCupsWithRev, getWater, readWaterSettings, setCups, setGoal, setWaterPrefs, undoAddedCups }
   from "@/lib/water-client";
+import { applyResult } from "@/lib/sync/outbox";
 import { lbToKg } from "@/lib/health/units";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
@@ -17,9 +18,9 @@ const flags = vi.hoisted(() => ({ failWrite: false }));
 vi.mock("@/lib/sync/idb", async (orig) => {
   const actual = await orig<typeof import("@/lib/sync/idb")>();
   return { ...actual,
-    putRow: vi.fn(async (...args: Parameters<typeof actual.putRow>) => {
+    appendOpWithRow: vi.fn(async (...args: Parameters<typeof actual.appendOpWithRow>) => {
       if (flags.failWrite) throw new Error("QuotaExceededError");
-      return actual.putRow(...args);
+      return actual.appendOpWithRow(...args);
     }) };
 });
 
@@ -63,6 +64,19 @@ describe("water client", () => {
     flags.failWrite = true;
     await expect(addCups("2026-09-19", 1)).rejects.toThrow();
     expect(await getLastError(h)).not.toBeNull();
+    expect(await getRow(h, "water_log", "2026-09-19")).toBeUndefined();
+  });
+
+  /** Open (JG-013): a replayed coach card is one op on the server, so it answers `duplicate` and the
+   *  day there stays 2. The outbox drops the op without reading the row back, so this phone shows 4
+   *  until the next pull of that day. One card on one phone adds once (tests/coach/replay-log.test.ts). */
+  it.fails("JG-013: a second device that replays an add shows the server's count once it answers duplicate", async () => {
+    await putRow(h, "water_log", "2026-09-19", { local_date: "2026-09-19", cups: 2, rev: 1 });
+    await addCupsWithRev("2026-09-19", 2, h, "aaaaaaaa-0000-4000-8000-0000000000f1");
+    const [op] = await allOps(h);
+    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+    expect(await allOps(h)).toEqual([]);
+    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 2 });
   });
 
   it("sets an absolute count: two quick sets land on the last, never on their sum", async () => {

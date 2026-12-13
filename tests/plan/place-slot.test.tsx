@@ -42,13 +42,13 @@ describe("usePlaceSlot", () => {
     applyCoachAction.mockReturnValue(pending.promise);
     const { result, onPlaced } = mount();
     await act(async () => {
-      void result.current.place(ACTION, "Eggs");
-      void result.current.place(ACTION, "Eggs");
+      void result.current.place(ACTION, "Eggs", null);
+      void result.current.place(ACTION, "Eggs", null);
     });
     expect(applyCoachAction).toHaveBeenCalledTimes(1);
     await act(async () => { pending.resolve({ status: "applied" } as ApplyResult); });
     expect(onPlaced).toHaveBeenCalledTimes(1);
-    await act(async () => { await result.current.place(ACTION, "Eggs"); });
+    await act(async () => { await result.current.place(ACTION, "Eggs", null); });
     expect(applyCoachAction).toHaveBeenCalledTimes(1);
   });
 
@@ -56,9 +56,9 @@ describe("usePlaceSlot", () => {
     applyCoachAction.mockResolvedValueOnce({ status: "failed", reason: "Nope" })
       .mockResolvedValueOnce({ status: "applied" });
     const { result, onError, onPlaced } = mount();
-    await act(async () => { await result.current.place(ACTION, "Eggs"); });
+    await act(async () => { await result.current.place(ACTION, "Eggs", null); });
     expect(onError).toHaveBeenLastCalledWith("Nope");
-    await act(async () => { await result.current.place(ACTION, "Eggs"); });
+    await act(async () => { await result.current.place(ACTION, "Eggs", null); });
     expect(applyCoachAction).toHaveBeenCalledTimes(2);
     expect(onPlaced).toHaveBeenCalledTimes(1);
   });
@@ -69,7 +69,7 @@ describe("usePlaceSlot", () => {
     const { result } = renderHook(() => usePlaceSlot({ tz: "UTC", account: () => opened, onPlaced: vi.fn(),
       onClose, onError: vi.fn() }));
     bindAccount("user-b");
-    await act(async () => { await result.current.place(ACTION, "Eggs"); });
+    await act(async () => { await result.current.place(ACTION, "Eggs", null); });
     expect(applyCoachAction).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
   });

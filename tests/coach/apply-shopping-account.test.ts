@@ -37,8 +37,9 @@ function stubRoutes(switchOn: (call: Call, index: number) => boolean,
       if (url.split("?")[0] === "/api/shopping/periods") return json({ periods: [PERIOD] });
       if (url.endsWith("/lines") && call.method === "POST") {
         const sent = JSON.parse(String(init.body)) as { requestId: string; line: { name: string } };
+        const created = !live.has(sent.requestId);
         live.set(sent.requestId, sent.line.name);
-        return json({ line: { id: sent.requestId, periodId: PERIOD.id, name: sent.line.name, revision: 1 } }, 201);
+        return json({ created, line: { id: sent.requestId, periodId: PERIOD.id, name: sent.line.name, revision: 1 } }, 201);
       }
       live.delete(decodeURIComponent(url.split("/").pop() ?? ""));
       return json({ deleted: true, name });

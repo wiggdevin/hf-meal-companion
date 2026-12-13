@@ -8,8 +8,10 @@
 
 import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
+import type { AccountHandle } from "@/lib/device/account";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
 import { componentsForSlot } from "@/lib/plan/slot-override";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { resolveDay } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
@@ -32,6 +34,14 @@ export type ApplyResult =
   | { status: "failed"; reason: string; askConfirm?: true };
 
 /**
+ * JG-004: the card's write is there already and this phone no longer has its Undo. None is made
+ * from what is stored now: it would take back what the person changed since.
+ */
+export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
+export const alreadyDone = (notices: readonly string[] = []): AlreadyDone =>
+  ({ status: "applied", notices: [...notices, "This was already done, so nothing was saved again."] });
+
+/**
  * What an Undo can report besides "done" (t23 #8). `nutritionUnchecked`: only an Undo that commits
  * a log entry again (delete_entry puts the entry back) can say this, with the same meaning as on
  * ApplyResult. `already`: this tap found the action already undone — by an earlier tap (this phone
@@ -44,7 +54,7 @@ export type ApplyContext = {
   tz: string; now?: Date; fetchImpl?: typeof fetch;
   /** The action came from the deterministic no-Gemini path, for outcome telemetry only. */
   fastPath?: boolean;
-  onSettled?: (result: ApplyResult) => void;
+  onSettled?: (result: ApplyResult | AlreadyDone) => void;
   /** The coach thread the action came from; narrows the server's undo record lookup. */
   threadId?: string | null;
   /**
@@ -52,9 +62,23 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
+  /** Set by the dispatcher (JG-003): the account every write of this apply is for. */
+  account?: AccountHandle;
+  /** Set by the dispatcher (JG-002): the whole food check again, for an apply of several writes. */
+  recheck?: () => Promise<void>;
   /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
   confirmed?: boolean;
 };
+
+/**
+ * What the dispatcher needs on top (JG-003). `owner` is the user id of the account the action was
+ * proposed to, captured when it was received — never read again at the tap. Null: not known, and
+ * such an action is refused.
+ *
+ * `rules` is the stamp the server put on the answer the action came from (JG-002,
+ * lib/foods/world/rules-stamp.ts). Null: the answer has none, and a plan or recipe write is refused.
+ */
+export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;
 

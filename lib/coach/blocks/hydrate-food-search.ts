@@ -37,6 +37,7 @@ export function hydrateFoodSearch(
       ...(hit.kcalPer100g === null ? {} : { kcalPer100g: hit.kcalPer100g }),
       status,
       blocked,
+      ...(hit.favor ? { favor: hit.favor } : {}),
     }];
   }).slice(0, limit);
   if (results.length === 0) return null;

@@ -39,7 +39,7 @@ export async function finish(turn: OpenTurn, outcome: TurnOutcome): Promise<Coac
     ...base, id, role: "assistant", content: outcome.content, seq: seq + 1,
     // The cards ride with the actions so an idempotent replay returns the same turn (HIGH 7), and
     // so does who produced them: the fast path's Jev-or-app answer is in no other column.
-    tool_calls: stampProvenance(outcome.toolCalls, provenance),
+    tool_calls: stampProvenance(outcome.toolCalls, provenance, outcome.body.rules),
     policy_checks: outcome.kind === "model" ? outcome.policyChecks : [],
     deflected: outcome.kind === "deflected",
     model_id: outcome.kind === "model" ? outcome.modelId

@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { SuggestInput } from "@/lib/coach/executors";
 import { MEAL_SLOT_IDS, type MealSlotId } from "@/lib/coach/types";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { QUICK_MINUTES } from "@/lib/plan/prep-minutes";
 import type { QuickPick } from "@/lib/plan/quick-picks";
 import type { Provenance } from "@/lib/types";
@@ -102,6 +103,8 @@ export type PlanIdeasResponse = {
   serverMs: number;
   /** "Ready in 15 min": `engine` when cards were cut by derived prep minutes. */
   minutesSource?: "engine";
+  /** What the cards were judged under (JG-002); without it the phone places none of them. */
+  rules?: RulesStamp | null;
 };
 
 /** The `suggestOptions` shape one chip asks for. */

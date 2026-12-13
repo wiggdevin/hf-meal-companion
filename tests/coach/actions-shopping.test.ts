@@ -10,6 +10,7 @@ import {
   coachActionSchema, coachActionWireSchemaFor, groundActions,
 } from "@/lib/coach/actions";
 import { actionLine } from "@/lib/coach/history";
+import { setShoppingFocus } from "@/lib/coach/actions/set-shopping-focus";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
@@ -98,7 +99,7 @@ describe("add_to_shopping_list: offered only when Shopping is set up for the acc
     expect(prompt).toContain("add eggs and oat milk to my shopping list");
   });
 
-  it("adds exactly this kind's own prompt block and worked example, nothing else", () => {
+  it("adds exactly the two Shopping kinds' own prompt blocks and worked examples, nothing else", () => {
     const off = buildSystemPrompt(CTX);
     const on = buildSystemPrompt({ ...CTX, shoppingEnabled: true });
     const ADDED = [
@@ -108,6 +109,7 @@ describe("add_to_shopping_list: offered only when Shopping is set up for the acc
       '  User: "add eggs and oat milk to my shopping list"',
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", '
         + '"actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
+      ...setShoppingFocus.prompt!.lines, ...setShoppingFocus.example!.lines({ today: CTX.today }),
     ];
     const withoutAdded = on.split("\n").filter((line) => !ADDED.includes(line)).join("\n");
     expect(withoutAdded).toBe(off);

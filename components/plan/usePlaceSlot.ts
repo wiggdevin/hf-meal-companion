@@ -9,8 +9,9 @@
 import { useRef, useState } from "react";
 import { ACTION_TIMEOUT_REASON, applyCoachAction } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
-import type { ApplyResult } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyResult } from "@/lib/coach/apply-shared";
 import { AccountChanged, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 
 export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
   tz: string; account: () => AccountHandle | null;
@@ -21,7 +22,8 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
   const placed = useRef(false);
   const inFlight = useRef(false);
 
-  async function place(action: CoachAction | null, title: string): Promise<void> {
+  /** `rules`: the stamp on the answer this meal came from (JG-002); null refuses the write. */
+  async function place(action: CoachAction | null, title: string, rules: RulesStamp | null): Promise<void> {
     if (inFlight.current || placed.current || !action || action.kind !== "set_slot_meal") return;
     const h = account();
     if (!h) return;
@@ -29,7 +31,7 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
     setPlacing(true);
     onError(null);
     let settled = false;
-    const finish = (result: ApplyResult) => {
+    const finish = (result: ApplyResult | AlreadyDone) => {
       settled = true;
       inFlight.current = false;
       try { assertCurrent(h); }
@@ -47,7 +49,7 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
     };
     try {
       assertCurrent(h);
-      const result = await applyCoachAction({ ...action, title: title.slice(0, 80) }, { tz, onSettled: finish });
+      const result = await applyCoachAction({ ...action, title: title.slice(0, 80) }, { owner: h.userId, rules, tz, onSettled: finish });
       if (result.status === "failed" && result.reason === ACTION_TIMEOUT_REASON) {
         if (!settled) setSavePending(true);
       } else if (!settled) finish(result);

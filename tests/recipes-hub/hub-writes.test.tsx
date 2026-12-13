@@ -285,7 +285,7 @@ describe("a composed-meal apply that settles after the hub itself has closed (au
     applyCoachAction.mockReturnValue(pending.promise);
     let hubOpen = true;
     const action = { actionId: "a1" } as Parameters<typeof applyAs>[1];
-    const flight = applyAs(h, action, "UTC", () => hubOpen);
+    const flight = applyAs(h, action, null, "UTC", () => hubOpen);
     // The hub closes (RecipesSection force-closing it on an account change, say) while the apply
     // above is still on the wire: its own unmount cleanup forgets the prefix right away.
     hubOpen = false;

@@ -171,3 +171,20 @@ describe("leftOutLine (OD26)", () => {
       .toBe("Left out yogurt: I use up to 4 foods per meal. Left out zzz: no match you can eat.");
   });
 });
+
+/**
+ * Open (JG-012): every tap mints an action id, so the same button tapped again after the card was
+ * shown anew (a reopened thread, the Hub) is a second meal. One id per card and button needs the
+ * saved message's id down to the card, and a new id once the person undid it.
+ */
+it.fails("JG-012: the same button of the same card asks for the same action after the card is shown again", () => {
+  const onAction = vi.fn();
+  for (let showing = 0; showing < 2; showing += 1) {
+    render(<CoachComposedCard meal={meal("Oatmeal")} tz="UTC" onAction={onAction}
+      now={() => new Date("2026-10-06T23:00:00Z")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Log it" }));
+    cleanup();
+  }
+  const [first, second] = onAction.mock.calls.map(([action]) => (action as { actionId: string }).actionId);
+  expect(second).toBe(first);
+});

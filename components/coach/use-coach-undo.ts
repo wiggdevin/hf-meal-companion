@@ -38,14 +38,14 @@ export function useCoachUndo({ account, threadId, ready, reloadKey, alive, dispa
     };
     report({ status: "undoing" });
     try {
-      const outcome = await undoCoachAction(actionId, null, { onSettled: (result) => report(result.status === "undone"
+      const outcome = await undoCoachAction(actionId, null, { owner: account?.userId ?? null, onSettled: (result) => report(result.status === "undone"
         ? { status: "undone", ...(result.already ? { already: true } : {}) } : { status: "failed", reason: result.reason }) });
       report({ status: "undone", ...(outcome?.already ? { already: true } : {}) });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Undo did not save.";
       report(reason === UNDO_TIMEOUT_REASON ? { status: "undoing", reason } : { status: "failed", reason });
     }
-  }, [alive]);
+  }, [alive, account]);
 
   /**
    * A confirmed taste-chip record (record_mode `taste_v1`): the Undo list routes its Undo through
@@ -89,7 +89,7 @@ export function useCoachUndo({ account, threadId, ready, reloadKey, alive, dispa
     const actionId = entry.action.actionId;
     dispatch({ type: "action_undo_started", actionId });
     try {
-      const outcome = await undoCoachAction(actionId, entry.token, { fastPath: entry.fastPath, onSettled: (result) => {
+      const outcome = await undoCoachAction(actionId, entry.token, { owner: account?.userId ?? null, fastPath: entry.fastPath, onSettled: (result) => {
         if (!alive.current) return;
         dispatch(result.status === "undone"
           ? { type: "action_undone", actionId, ...(result.already ? { already: true } : {}) }
@@ -103,7 +103,7 @@ export function useCoachUndo({ account, threadId, ready, reloadKey, alive, dispa
           : { type: "action_failed", actionId, reason });
       }
     }
-  }, [alive, dispatch]);
+  }, [alive, dispatch, account]);
 
   const undo = useCallback(async (entry: ChatAction) => {
     const actionId = entry.action.actionId;

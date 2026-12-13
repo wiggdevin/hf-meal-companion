@@ -6,6 +6,7 @@
 
 import { recordFoodHits } from "@/lib/server/coach-turn/food-evidence";
 import type { EvidenceByName } from "@/lib/coach/policy";
+import { withFavorClearance } from "@/lib/coach/eats-clearance";
 import { makeExecutors } from "@/lib/coach/executors";
 import { TURN_LIMITS } from "@/lib/coach/turn";
 import { defaultPorts } from "@/lib/server/coach-ports";
@@ -14,12 +15,12 @@ import { liveLogEntryExists } from "@/lib/server/coach-unlogged-meal";
 import { pinPlanSlot, planSlotOf } from "@/lib/server/coach-turn/plan-slot";
 import type { ReplyCheckPorts } from "@/lib/server/reply-check";
 import { replyCheckPorts } from "@/lib/server/reply-check-ports";
-import type { PolicyProfileRead } from "@/lib/server/coach-turn/setup";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import type { RulesReading } from "@/lib/server/rules-stamp";
 
 export type TurnKit = ReturnType<typeof armTurn>;
 
-export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
+export function armTurn(turn: OpenTurn, gate: RulesReading) {
   const { client, admin, deps, now, newId, clock } = turn;
   const { profile, instances: profileInstances } = gate;
   // Aborted once the turn stops waiting for its lookups, so they write nothing late (review r2).
@@ -40,7 +41,10 @@ export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
     return hits;
   };
   // A Plan-sheet turn always plans one known meal slot, on the fast path and the model path alike.
-  const executors = pinPlanSlot(makeExecutors(turnPorts), planSlotOf(turn.req));
+  const executors = pinPlanSlot(makeExecutors({
+    clearFavors: (userId, hits, rules) => withFavorClearance(userId, hits, rules as typeof profile | null),
+    ...turnPorts,
+  }), planSlotOf(turn.req));
   // Passive safety lookups never supply the active tool/grounding identity ledger.
   const passiveSearch = deps.ports?.searchFoods ?? defaultPorts(client, admin, newId, clock,
     { signal: turnAbort.signal, profile }).searchFoods;
@@ -65,7 +69,7 @@ export function armTurn(turn: OpenTurn, gate: PolicyProfileRead) {
   })();
   const startedAt = now();
   const wallClockBudgetMs = deps.wallClockMs ?? TURN_LIMITS.wallClockMs;
-  return { profile, profileInstances, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
+  return { profile, profileInstances, rulesReading: gate, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
     logEntryExists: deps.logEntryExists ?? liveLogEntryExists, startedAt,
     wallClockBudgetMs, blocks: { signal: blockSignal, today: realToday } };
 }

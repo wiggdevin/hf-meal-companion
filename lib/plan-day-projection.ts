@@ -32,6 +32,16 @@ export type PlanDayPatch = {
   dayCompleteAt?: string | null;
 };
 
+/** What a caller that judged a write before it waited (the coach) repeats at the write itself. */
+export type PlanWriteOpts = {
+  /** The account the edit was made for. Default: the one bound at the call. */
+  account?: AccountHandle;
+  /** Awaited once this date's earlier writes have settled; a throw writes nothing. */
+  ready?: () => Promise<void>;
+  /** Sees the day and the final patch, and again inside the write's transaction; a throw writes nothing. */
+  guard?: (day: StoredDay | undefined, patch: PlanDayPatch) => void;
+};
+
 /**
  * The patch the legacy store gets. Written field by field on purpose: the local write
  * spreads whatever it is handed, so passing a key the patch never named would

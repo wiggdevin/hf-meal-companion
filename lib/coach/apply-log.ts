@@ -12,14 +12,20 @@ import { resolveDay } from "@/lib/resolve";
 import { addExtra, loadStore, removeExtra } from "@/lib/store";
 import { isCompleteEntryRow } from "@/lib/log/entry-row";
 import { allOps, getRow } from "@/lib/sync/idb";
+import { priorEntry, replayedEntry, replayId, showStoredEntry, type Row } from "@/lib/coach/replay";
 import { enqueue } from "@/lib/sync/outbox";
 import type { FoodComponent, LoggedFood } from "@/lib/types";
 import {
-  componentsFor, dateInZone, instantAt, revisionRef, round1, sum,
-  type ApplyContext, type ApplyResult, type UndoToken,
+  alreadyDone, componentsFor, dateInZone, instantAt, revisionRef, round1, sum,
+  type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken,
 } from "@/lib/coach/apply-shared";
 
 type LogAction = Extract<CoachAction, { kind: "log_meal" }>;
+
+const REMOVED: ApplyResult = { status: "failed",
+  reason: "You removed this meal after it was logged. Ask for it again to log it." };
+const UNREAD: ApplyResult = { status: "failed",
+  reason: "Could not check if this meal is still in your log. Try again." };
 
 function localExtra(action: LogAction, entryId: string,
   itemIds: string[], eatenAt: Date, title: string, components: FoodComponent[]): LoggedFood {
@@ -58,8 +64,8 @@ function eatenAtFor(action: LogAction, ctx: ApplyContext): Date | null {
   return action.slot === "snack" ? instantAt(action.date, "12:00", ctx.tz) : null;
 }
 
-export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<ApplyResult> {
-  const h = accountHandle();
+export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
+  const h = ctx.account ?? accountHandle();
   const title = action.title ? sanitizeMealTitle(action.title) : deriveMealTitle(action.items);
   if (!title) return { status: "failed", reason: "That meal needs a dish name." };
   const eatenAt = eatenAtFor(action, ctx);
@@ -68,8 +74,19 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
   const lines = componentsFor(action.items);
   if (!lines.ok) return { status: "failed", reason: lines.reason };
 
-  const entryId = crypto.randomUUID();
-  const itemIds = action.items.map(() => crypto.randomUUID());
+  const entryId = await replayId(h, action);
+  const itemIds = await Promise.all(action.items.map((_, index) => replayId(h, action, `item:${index}`)));
+  const card = localExtra(action, entryId, itemIds, eatenAt, title, lines.components);
+  /** The entry exists already: show it as it is stored, and write nothing. Only one still as the
+   *  card logged it (a new entry is revision 1) gets its Undo back. */
+  const already = (row: Row): ApplyResult | AlreadyDone => {
+    showStoredEntry(h, action.date, card, row);
+    return row.rev !== 1 ? alreadyDone() : { status: "applied", token: { kind: "log_meal", entryId,
+      date: action.date, baseRev: 1, eatenAt: eatenAt.toISOString() } };
+  };
+  const prior = await priorEntry(h, entryId);
+  if (prior) return prior === "removed" ? REMOVED : already(prior);
+
   const request = { ...buildCommitRequest({
     entryId, eatenAt, tz: ctx.tz, slot: action.slot, note: action.note,
     title, method: "text",
@@ -80,6 +97,11 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
     })),
   }), local_date: action.date };
   const result = await commitLogEntry(request, { fetchImpl: ctx.fetchImpl, account: h });
+  if (["discarded", "deleted", "gone"].includes(result.status)) return REMOVED;
+  if (result.status === "ok" && result.replayed) {
+    const stored = await replayedEntry(h, entryId);
+    return stored === "removed" ? REMOVED : stored ? already(stored) : UNREAD;
+  }
   if (result.status !== "ok" && result.status !== "queued") {
     return { status: "failed", reason: `The meal did not save (${result.status.replace(/_/g, " ")}).` };
   }
@@ -87,7 +109,7 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
   // entry's server card on the day: that card is newer than ours, and one entry is never two cards.
   assertCurrent(h);
   const shown = loadStore().days?.[action.date]?.extras?.some((extra) => extra.id === entryId);
-  if (!shown) addExtra(action.date, localExtra(action, entryId, itemIds, eatenAt, title, lines.components));
+  if (!shown) addExtra(action.date, card);
   const baseRev = result.status === "ok" ? result.rev : null;
   return { status: "applied",
     token: { kind: "log_meal", date: action.date, entryId, baseRev, eatenAt: eatenAt.toISOString() },
@@ -111,6 +133,11 @@ export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): 
   const h = accountHandle();
   const clientTs = new Date().toISOString();
   const baseRev = await logDeleteBaseRev(h, token.entryId, token.baseRev);
+  // JG-004: an entry the person changed since is theirs.
+  const row = await getRow(h, "log_entries", token.entryId) as Row | undefined;
+  if (typeof row?.rev === "number" && row.rev > baseRev) {
+    throw new Error("You changed this meal since, so Undo left it alone.");
+  }
   await enqueue(h, {
     op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId,
     kind: "delete", base_rev: baseRev, payload: {}, client_ts: clientTs,

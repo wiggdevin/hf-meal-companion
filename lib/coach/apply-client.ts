@@ -18,9 +18,13 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyBindingFor } from "@/lib/coach/actions/apply";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
-import type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-import { accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
+import { alreadyDone, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
+  type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
+import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { undoRefusal } from "@/lib/coach/slot-guard";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import {
   isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer,
@@ -32,13 +36,15 @@ export type UndoSettlement =
   | { status: "undone"; nutritionUnchecked?: true; already?: true } | { status: "failed"; reason: string };
 export type UndoContext = {
   fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch;
+  /** The account the action was applied for; an Undo for another one is refused (JG-003). */
+  owner?: string | null;
 };
 
 /** The account's own marks (Phase 9 §0.4): `smc:u:<userId>:coach-action:<id>` and `…:index`. */
 const APPLIED_ACTION_PREFIX = "coach-action:";
 const APPLIED_ACTION_INDEX = `${APPLIED_ACTION_PREFIX}index`;
 const APPLIED_ACTION_LIMIT = 50;
-const applying = new Map<string, Promise<ApplyResult>>();
+const applying = new Map<string, Promise<ApplyResult | AlreadyDone>>();
 const undoing = new Map<string, Promise<UndoOutcome>>();
 
 /** Phase 9 §0.3: forget the last account's in-flight applies and undos. */
@@ -53,6 +59,12 @@ export const ACTION_PENDING_REASON = ACTION_TIMEOUT_REASON;
 export const UNDO_TIMEOUT_REASON = "Undo is still saving…";
 export const UNDO_PENDING_REASON = UNDO_TIMEOUT_REASON;
 export const CONFIRM_FIRST_REASON = "Confirm this change first.";
+export const UNDONE_REASON = "You undid this, so it was not saved again. Ask for it again to save it.";
+export const OTHER_CONTENT_REASON = "This card changed after it was used, so nothing was saved. Ask for it again.";
+export const MAYBE_DONE_REASON = "This may be saved already. Check it on Today before you ask for it again.";
+/** Kinds whose write adds to what is stored, so a second run is never the same write. */
+const ADDS_UP: ReadonlySet<CoachAction["kind"]> = new Set(["log_water", "shift_schedule"]);
+export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 
 function withTimeout<T>(promise: Promise<T>, reason: string): Promise<T> {
   let timer!: ReturnType<typeof setTimeout>;
@@ -86,8 +98,8 @@ function recallIds(h: AccountHandle): string[] {
 }
 
 /** Only for the account that applied it, and only while it is still the one bound. */
-function remember(h: AccountHandle | null, actionId: string, result: ApplyResult): void {
-  if (result.status !== "applied" || h === null || !isCurrent(h)) return;
+function remember(h: AccountHandle | null, actionId: string, result: ApplyResult | AlreadyDone): void {
+  if (result.status !== "applied" || !result.token || h === null || !isCurrent(h)) return;
   // `nutritionUnchecked` is said once, for this apply; a recalled result never repeats it.
   const { nutritionUnchecked: _said, ...stored } = result;
   try {
@@ -112,23 +124,31 @@ function forget(h: AccountHandle | null, actionId: string): void {
 }
 
 /** Design §8.5: a kind this build has no binding for fails honestly instead of writing anything. */
-function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> {
+function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
   const binding = applyBindingFor(action.kind);
   if (!binding) return Promise.resolve({ status: "failed", reason: "That did not save." });
   return binding.apply(action, ctx);
 }
 
-export async function applyCoachAction(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> {
+export async function applyCoachAction(action: CoachAction, ctx: ApplyActionContext): Promise<ApplyResult | AlreadyDone> {
+  // JG-003: only the account the action was proposed to may apply it, or hear that it was applied.
+  const h = currentAccountOrNull();
+  if (h === null || ctx.owner !== h.userId) return { status: "failed", reason: OTHER_ACCOUNT_REASON };
   // Owner decision 2026-12-08 (F-119): a gated action writes only after the user's Confirm tap,
   // whatever path reached here.
   if (needsConfirmation(action) && ctx.confirmed !== true) {
     return { status: "failed", reason: CONFIRM_FIRST_REASON, askConfirm: true };
   }
-  const h = currentAccountOrNull();
+  // JG-004: an undone card never comes back, and one id is one content, before anything is recalled.
+  if (isUndoneHere(h, action.actionId)) return { status: "failed", reason: UNDONE_REASON };
+  const receipt = readReceipt(h, action);
+  if (receipt === "other") return { status: "failed", reason: OTHER_CONTENT_REASON };
   const prior = recalled(h, action.actionId);
   if (prior) return prior;
   const pending = applying.get(action.actionId);
   if (pending) return { status: "failed", reason: ACTION_PENDING_REASON };
+  if (receipt === "applied") return alreadyDone();
+  if (receipt === "pending" && ADDS_UP.has(action.kind)) return { status: "failed", reason: MAYBE_DONE_REASON };
   // T0 §1: one run per action card — the budget in spec §6 is "action card applied ≤ 5 s". Its own
   // handle, like every other path's: two cards applied together are two taps, and a failed one
   // must take its own run with it rather than whichever is latest (Grok pass 25, LOW 4).
@@ -141,16 +161,25 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyContext): 
     measure("coach-action", run);
   };
   let timedOut = false;
-  const work = (async (): Promise<ApplyResult> => {
+  const work = (async (): Promise<ApplyResult | AlreadyDone> => {
     try {
-      const result = await runApply(action, ctx);
+      const recheck = async () => { // JG-002
+        const refusal = await foodRefusal(h, action, ctx.rules);
+        if (refusal) throw new Error(refusal);
+      };
+      await recheck();
+      assertCurrent(h);
+      writeReceipt(h, action, "pending");
+      const result = await runApply(action, { ...ctx, account: h, recheck });
+      writeReceipt(h, action, result.status);
       remember(h, action.actionId, result);
-      if (result.status === "applied" && h !== null && isCurrent(h)) {
+      if (result.status === "applied" && result.token && isCurrent(h)) {
         void startRecording(h, action, result.token,
           { threadId: ctx.threadId, source: ctx.source, fetchImpl: ctx.fetchImpl });
       }
       return result;
     } catch (error) {
+      writeReceipt(h, action, "failed");
       return { status: "failed",
         reason: error instanceof Error ? error.message : "That did not save." };
     }
@@ -197,9 +226,12 @@ async function undoWork(
     if (!token) throw new Error("Undo is not available here.");
     return performUndo(token);
   }
+  // JG-002: neither the server nor this phone brings back a food that is on Avoid now.
+  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
+  if (held) throw new Error(held);
   const plan = await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
   if (plan.via === "server") {
-    projectServerUndo(h, plan.record, token);
+    await projectServerUndo(h, plan.record, token);
     // `already` (t23 #8): this tap did not freshly undo it — see lib/coach/undo-client.ts.
     return plan.already ? { already: true } : undefined;
   }
@@ -207,6 +239,7 @@ async function undoWork(
   if (!token) return;
   // Another tab of this phone may have undone it while the server was asked.
   if (isUndoneHere(h, actionId)) return { already: true };
+  assertCurrent(h);
   const outcome = await performUndo(token);
   // Inside the lock: the record is undone (or created undone) before another Undo can start.
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
@@ -220,11 +253,12 @@ async function undoWork(
 export async function undoCoachAction(
   actionId: string, token: UndoToken | null | undefined, ctx: UndoContext = {},
 ): Promise<UndoOutcome> {
+  const h = currentAccountOrNull();
+  if (ctx.owner !== undefined && ctx.owner !== h?.userId) throw new Error(OTHER_ACCOUNT_REASON);
   if (undoing.has(actionId)) throw new Error(UNDO_PENDING_REASON);
   const timingRun = ctx.fastPath ? beginRun("coach-action") : null;
   if (timingRun) mark("coach-action", "action-undone", timingRun);
   let timedOut = false;
-  const h = currentAccountOrNull();
   const work = undoWork(h, actionId, token ?? null, ctx).then((outcome) => {
     forget(h, actionId);
     return outcome;

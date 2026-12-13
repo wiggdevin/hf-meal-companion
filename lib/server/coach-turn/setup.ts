@@ -16,17 +16,16 @@ import { reserveTurn } from "@/lib/server/coach";
 import { assertChatCapacity, nextSeq, persist, resolveThread, storedTurn, threadHistory,
   type MessageRow } from "@/lib/server/coach-threads";
 import { accountClock } from "@/lib/server/day-context";
-import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { readRulesUnder, type RulesReading } from "@/lib/server/rules-stamp";
 import { beforeDeadline, LATE, settle, TIMEOUT_MESSAGE, unwrap, type Settled }
   from "@/lib/server/coach-turn/deadline";
 import type { OpenTurn, SaveArgs, StageDeps, Turn } from "@/lib/server/coach-turn/types";
 
 export type ThreadHistory = Awaited<ReturnType<typeof threadHistory>>;
-export type PolicyProfileRead = Awaited<ReturnType<typeof readPolicyProfile>>;
 
 /** Reads started with the setup round that only the later stages wait for. */
 export type Started = {
-  profile: Promise<Settled<PolicyProfileRead>>;
+  profile: Promise<Settled<RulesReading>>;
   history: Promise<ThreadHistory>;
 };
 
@@ -70,7 +69,7 @@ export async function openTurn(turn: Turn): Promise<
   // The profile and the history start now too, but only the model path waits for them: a replay
   // or a deflection answers without (Sol r4).
   // Phase 13 slice 4: the constraint row and the confirmed profile rules, in the same one round.
-  const profileStarted = settle(readPolicyProfile(client, userId, new Date(now())));
+  const profileStarted = settle(readRulesUnder(client, userId, new Date(now())));
   const historyStarted = threadHistory(client, req.threadId).catch(() => (
     { summary: null, messages: [] as ThreadHistory["messages"], pendingDraft: null }));
   const setup = await beforeDeadline(() => Promise.all([
@@ -111,7 +110,7 @@ export async function openTurn(turn: Turn): Promise<
  * The retention / health-context gate: with a stored condition or note and no recorded retention
  * terms, the turn refuses before the Jev fast path too.
  */
-export async function passHealthGate(turn: OpenTurn, started: Started): Promise<PolicyProfileRead> {
+export async function passHealthGate(turn: OpenTurn, started: Started): Promise<RulesReading> {
   const profileRead = await beforeDeadline(() => started.profile, turn.replyDeadlineAt);
   if (profileRead === LATE) throw new HttpError(503, "timeout", TIMEOUT_MESSAGE);
   // `instances`: the same read's full profile set, shared with the reply check and the proposal.

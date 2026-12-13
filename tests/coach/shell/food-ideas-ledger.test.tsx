@@ -69,6 +69,17 @@ afterEach(() => {
 });
 
 describe("food ideas through the coach action ledger", () => {
+  it("applies a tap for the account the screen opened with, not the one bound at the tap (JG-003)", async () => {
+    mocks.applyCoachAction.mockResolvedValue({ status: "failed", reason: "no" });
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    const logIt = await screen.findByRole("button", { name: "Log it" });
+    bindAccount("user-2");
+    fireEvent.click(logIt);
+    await waitFor(() => expect(mocks.applyCoachAction).toHaveBeenCalledOnce());
+    expect(mocks.applyCoachAction.mock.calls[0][1]).toMatchObject({ owner: "user-1" });
+  });
+
   it("applies a double-tapped idea once and offers Undo on its action card", async () => {
     const token = { kind: "log_meal" } as never;
     mocks.applyCoachAction.mockResolvedValue({ status: "applied", token });
