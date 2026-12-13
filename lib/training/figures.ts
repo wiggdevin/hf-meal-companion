@@ -18,7 +18,7 @@ export type Typed = { value: number | null; valid: boolean };
 export function parseFigure(text: string, { min, max, step }: { min: number; max: number; step?: number }): Typed {
   const clean = text.trim();
   if (clean === "") return { value: null, valid: true };
-  if (!/^\d+([.,]\d+)?$/.test(clean) || /,\d{3}$/.test(clean)) return { value: null, valid: false };
+  if (!/^\d+([.,]\d*)?$/.test(clean) || /,\d{3}$/.test(clean)) return { value: null, valid: false };
   const value = Number(clean.replace(",", "."));
   const valid = value >= min && value <= max && (step === undefined || Number.isInteger(value / step));
   return { value: valid ? value : null, valid };

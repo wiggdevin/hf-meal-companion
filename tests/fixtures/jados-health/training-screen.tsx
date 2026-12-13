@@ -75,3 +75,16 @@ export const chooseExercise = async (name: string) => {
   fireEvent.change(await screen.findByLabelText("Exercise"), { target: { value: name } });
   await tap("Use this exercise");
 };
+/** Starts a lift with one exercise, ready for its first set. */
+export async function lift(exercise = "Squat"): Promise<void> {
+  await openTrain();
+  await tap("Start lift");
+  await chooseExercise(exercise);
+}
+export async function figures(weight: string, reps: string): Promise<void> {
+  type("Weight", weight);
+  type("Reps", reps);
+}
+/** The big clocks: what they read right now. */
+export const restLeft = async () => (await screen.findByRole("timer", { name: "Rest left" })).textContent;
+export const elapsed = () => screen.getAllByRole("timer").find((t) => !t.getAttribute("aria-label"))?.textContent;

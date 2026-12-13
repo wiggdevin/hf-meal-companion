@@ -1,7 +1,7 @@
 /**
  * The training week a person keeps on this phone (JADOS): which dates of four weeks are training
  * days, under one name. It is only a calendar. The calendar card (components/jados/Training.tsx)
- * writes it; the start area of Train (components/training/StartArea.tsx) reads it, so a planned day
+ * writes it; the start area of Train (components/training/TrainingArea.tsx) reads it, so a planned day
  * starts with one tap.
  */
 import { currentAccountOrNull, isAccountClosing, onAccountGone, onAccountReady } from "@/lib/device/account";
