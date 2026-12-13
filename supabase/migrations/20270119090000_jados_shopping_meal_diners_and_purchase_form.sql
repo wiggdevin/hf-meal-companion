@@ -12,7 +12,7 @@
 -- expects `recipe_accept_preview` to agree on per-meal diners, tap water omission and cooked names).
 -- Five anchors in `recipe_accept_preview`, each exactly once; a re-run is a no-op (marker:
 -- 'JD-009 (JADOS 04a)').
--- Down: supabase/migrations/down/20270118090000_jados_shopping_meal_diners_and_purchase_form.down.sql.
+-- Down: supabase/migrations/down/20270119090000_jados_shopping_meal_diners_and_purchase_form.down.sql.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 

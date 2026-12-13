@@ -1,4 +1,4 @@
--- Reverse of 20270118090000_jados_shopping_meal_diners_and_purchase_form.sql: restores the
+-- Reverse of 20270119090000_jados_shopping_meal_diners_and_purchase_form.sql: restores the
 -- previous `recipe_accept_preview` body byte for byte, drops the helper functions, and drops
 -- `shopping_periods.meal_people` (refusing while any list stores per-meal diners unless
 -- `app.allow_down_data_loss = 'on'`).

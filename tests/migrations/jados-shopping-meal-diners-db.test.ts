@@ -1,5 +1,5 @@
 // Static replay and optional live-Postgres checks on
-// `20270118090000_jados_shopping_meal_diners_and_purchase_form.sql` and its down file.
+// `20270119090000_jados_shopping_meal_diners_and_purchase_form.sql` and its down file.
 // Replays every migration that defines or patches `public.recipe_accept_preview(uuid,uuid,boolean)`
 // in timestamp order, verifies anchors, security/grants and down byte-for-byte restoration, and
 // runs live SQL checks against Postgres when SUPABASE_TEST_DB_URL is available.
@@ -15,8 +15,8 @@ const KEEPS = read("supabase/migrations/20261209090300_recipe_accept_keeps_selec
 const UNKNOWN_STOCK = read("supabase/migrations/20261231100000_recipe_accept_unknown_need_stock.sql");
 const GLOBAL_CLOCK = read("supabase/migrations/20270105110100_recipe_catalog_global_clock.sql");
 const PANTRY = read("supabase/migrations/20270115090000_jados_pantry_freshness.sql");
-const UP = read("supabase/migrations/20270118090000_jados_shopping_meal_diners_and_purchase_form.sql");
-const DOWN = read("supabase/migrations/down/20270118090000_jados_shopping_meal_diners_and_purchase_form.down.sql");
+const UP = read("supabase/migrations/20270119090000_jados_shopping_meal_diners_and_purchase_form.sql");
+const DOWN = read("supabase/migrations/down/20270119090000_jados_shopping_meal_diners_and_purchase_form.down.sql");
 
 function literals(sql: string, name: string): string[] {
   const start = sql.indexOf(`${name} text[] := array[`);
@@ -46,7 +46,7 @@ function patchSingle(body: string, sql: string): string {
   return body.replace(anchor!, patched!);
 }
 
-/** The body Postgres holds right before `20270118090000_jados_shopping_meal_diners_and_purchase_form.sql`. */
+/** The body Postgres holds right before `20270119090000_jados_shopping_meal_diners_and_purchase_form.sql`. */
 function priorBody(): string {
   const start = ORIGINAL.indexOf("create function public.recipe_accept_preview(");
   const open = ORIGINAL.indexOf("$$", start) + 2;
@@ -58,7 +58,7 @@ function priorBody(): string {
   return body;
 }
 
-describe("20270118090000_jados_shopping_meal_diners_and_purchase_form.sql (static replay)", () => {
+describe("20270119090000_jados_shopping_meal_diners_and_purchase_form.sql (static replay)", () => {
   const anchors = literals(UP, "anchors");
   const replacements = literals(UP, "replacements");
 
@@ -111,7 +111,7 @@ describe("20270118090000_jados_shopping_meal_diners_and_purchase_form.sql (stati
 
 const A = "a0000000-0000-4000-8000-0000000009d9";
 
-describe.skipIf(!HAS_DB)("20270118090000_jados_shopping_meal_diners_and_purchase_form.sql (Postgres, rolled back)", () => {
+describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase_form.sql (Postgres, rolled back)", () => {
   const already = () => runSql(`select count(*) from information_schema.columns
     where table_schema = 'public' and table_name = 'shopping_periods' and column_name = 'meal_people';`) !== "0";
 

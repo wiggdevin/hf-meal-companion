@@ -8,7 +8,7 @@
  *    labeled honestly — never inventing a weight or conversion factor.
  *
  * Pure; no I/O. Mirrored in SQL by `_shopping_is_plain_tap_water`, `_shopping_purchase_state`, and
- * `_shopping_purchase_name` in `20270118090000_jados_shopping_meal_diners_and_purchase_form.sql`.
+ * `_shopping_purchase_name` in `20270119090000_jados_shopping_meal_diners_and_purchase_form.sql`.
  */
 import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
 import type { IngredientIdentity, ShoppingLine } from "@/lib/shopping/types";
