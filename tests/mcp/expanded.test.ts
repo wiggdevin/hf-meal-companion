@@ -31,6 +31,7 @@ function harness(userId = A) {
     daily_totals: [{ local_date: date, nutrient_code: "protein", amount: 17, items_with_value: 1 },
       { local_date: date, nutrient_code: "energy_kcal", amount: 50, items_with_value: 1 }],
     water_log: [{ local_date: date, rev: 2, cups: 4 }],
+    change_log: [],
     log_entries: [{ local_date: date, id: "meal", slot: "meal-1", eaten_at: date, log_items: [] }],
     target_profiles: [{ id: "active", rev: 2, effective_from: date, training_macros: macros,
       rest_macros: macros, target_source: "derived", input_weight_source: "manual",
@@ -62,10 +63,17 @@ function harness(userId = A) {
         ]);
         if (table === "apply_sync_op") {
           const op = body.p_op;
-          if (op.entity !== "water_log" || op.base_rev !== 2 || op.payload.cups !== 6) return Response.error();
-          const status = requests.has(op.op_id) ? "duplicate" : "applied";
+          if (op.entity !== "water_log" || op.base_rev !== 2) return Response.error();
+          if (requests.has(op.op_id)) return Response.json({ status: "duplicate" });
           requests.add(op.op_id);
-          return Response.json({ status });
+          tables.change_log.push({
+            user_id: body.p_user_id,
+            op_id: op.op_id,
+            entity: "water_log",
+            entity_key: op.entity_id,
+            current: { local_date: op.entity_id, cups: op.payload.cups, rev: 3 },
+          });
+          return Response.json({ status: "applied" });
         }
         return Response.error();
       }
@@ -128,6 +136,7 @@ it("uses sync receipts and a stable per-owner water operation id", async () => {
   const args = { date, cups: 6, requestId };
   expect(await call("log_water", args)).toMatchObject({ status: "applied" });
   expect(await call("log_water", args)).toMatchObject({ status: "duplicate" });
+  expect(await call("log_water", { ...args, cups: 9 })).toMatchObject({ error: "idempotency_conflict" });
   expect(requests.size).toBe(1);
   expect(requests.has(requestId)).toBe(false);
 });
@@ -177,6 +186,7 @@ it.each<[string, Row]>([
   ["get_nutrition_totals", { from: "2026-01-01", to: "2026-02-01" }],
   ["list_shopping_lists", { userId: B }], ["get_shopping_list", { periodId: "bad" }],
   ["add_shopping_item", { ...add, name: " " }], ["set_shopping_checked", { ...check, checked: "yes" }],
+  ["set_constraints", { baseRev: 0, userId: B }],
 ])("rejects bad input to %s before a database read", async (name, args) => {
   const { call, calls } = harness();
   expect(await call(name, args)).toHaveProperty("error");

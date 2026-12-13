@@ -98,24 +98,41 @@ describe("GET /api/today & POST /api/today/water", () => {
 
   it("logs water idempotently via apply_sync_op and maps conflict to 409", async () => {
     const seen = new Set<string>();
+    const changeLog: Row[] = [];
     const client = makeClient({
       water_log: [{ user_id: USER_ID, local_date: "2026-10-10", cups: 3, rev: 1 }],
+      change_log: changeLog,
     }, async (name, args) => {
       expect(name).toBe("apply_sync_op");
       expect(args.p_user_id).toBe(USER_ID);
-      const op = args.p_op as { op_id: string; entity: string; kind: string; base_rev: number; payload: { cups: number } };
+      const op = args.p_op as {
+        op_id: string;
+        entity: string;
+        entity_id: string;
+        kind: string;
+        base_rev: number;
+        payload: { cups: number };
+      };
       if (op.payload.cups === 9) return { data: { status: "conflict" }, error: null };
-      const status = seen.has(op.op_id) ? "duplicate" : "applied";
+      if (seen.has(op.op_id)) return { data: { status: "duplicate" }, error: null };
       seen.add(op.op_id);
-      return { data: { status, rev: 2 }, error: null };
+      changeLog.push({
+        user_id: USER_ID,
+        op_id: op.op_id,
+        entity: op.entity,
+        entity_key: op.entity_id,
+        current: { local_date: op.entity_id, cups: op.payload.cups, rev: 2 },
+      });
+      return { data: { status: "applied", rev: 2 }, error: null };
     });
     mockClient = client;
 
-    const req = (cups: number) => new Request("https://app.test/api/today/water", {
-      method: "POST",
-      headers: headers(),
-      body: JSON.stringify({ date: "2026-10-10", cups, requestId: REQUEST_ID }),
-    });
+    const req = (cups: number, requestId = REQUEST_ID, date = "2026-10-10") =>
+      new Request("https://app.test/api/today/water", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ date, cups, requestId }),
+      });
     const first = await postWater(req(6));
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ status: "applied", requestId: REQUEST_ID, cups: 6, date: "2026-10-10" });
@@ -124,10 +141,70 @@ describe("GET /api/today & POST /api/today/water", () => {
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ status: "duplicate", requestId: REQUEST_ID, cups: 6, date: "2026-10-10" });
 
-    const conflict = await postWater(req(9));
+    const conflict = await postWater(req(9, "22222222-2222-4222-8222-222222222222"));
     expect(conflict.status).toBe(409);
 
     const overMax = await postWater(req(MAX_CUPS + 1));
     expect(overMax.status).toBe(400);
+  });
+
+  it("JG-007: returns 409 idempotency_conflict when reusing a requestId with different cups or date", async () => {
+    const seen = new Set<string>();
+    const changeLog: Row[] = [];
+    const waterLog: Row[] = [{ user_id: USER_ID, local_date: "2026-10-10", cups: 3, rev: 1 }];
+    mockClient = makeClient({
+      water_log: waterLog,
+      change_log: changeLog,
+    }, async (name, args) => {
+      expect(name).toBe("apply_sync_op");
+      const op = args.p_op as {
+        op_id: string;
+        entity: string;
+        entity_id: string;
+        payload: { cups: number };
+      };
+      if (seen.has(op.op_id)) return { data: { status: "duplicate" }, error: null };
+      seen.add(op.op_id);
+      waterLog[0] = { user_id: USER_ID, local_date: op.entity_id, cups: op.payload.cups, rev: Number(waterLog[0].rev) + 1 };
+      changeLog.push({
+        user_id: USER_ID,
+        op_id: op.op_id,
+        entity: op.entity,
+        entity_key: op.entity_id,
+        current: { local_date: op.entity_id, cups: op.payload.cups, rev: waterLog[0].rev },
+      });
+      return { data: { status: "applied", rev: waterLog[0].rev }, error: null };
+    });
+
+    const send = (body: { date: string; cups: number; requestId: string }) =>
+      postWater(new Request("https://app.test/api/today/water", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify(body),
+      }));
+
+    expect((await send({ date: "2026-10-10", cups: 6, requestId: REQUEST_ID })).status).toBe(200);
+
+    // Different cups with the same requestId -> 409 idempotency_conflict (never 200 echoing unsaved cups).
+    const diffCups = await send({ date: "2026-10-10", cups: 8, requestId: REQUEST_ID });
+    expect(diffCups.status).toBe(409);
+    expect(await diffCups.json()).toMatchObject({ error: "idempotency_conflict" });
+
+    // Different date with the same requestId -> 409 idempotency_conflict.
+    const diffDate = await send({ date: "2026-10-11", cups: 6, requestId: REQUEST_ID });
+    expect(diffDate.status).toBe(409);
+    expect(await diffDate.json()).toMatchObject({ error: "idempotency_conflict" });
+
+    // A later request updates cups to 10; retrying the original requestId with its original date/cups still succeeds.
+    expect((await send({ date: "2026-10-10", cups: 10, requestId: "33333333-3333-4333-8333-333333333333" })).status).toBe(200);
+    const sameAgain = await send({ date: "2026-10-10", cups: 6, requestId: REQUEST_ID });
+    expect(sameAgain.status).toBe(200);
+    expect(await sameAgain.json()).toEqual({ status: "duplicate", requestId: REQUEST_ID, cups: 6, date: "2026-10-10" });
+
+    // If the recorded change_log row is missing/pruned, fail closed with 409 idempotency_conflict.
+    changeLog.length = 0;
+    const pruned = await send({ date: "2026-10-10", cups: 6, requestId: REQUEST_ID });
+    expect(pruned.status).toBe(409);
+    expect(await pruned.json()).toMatchObject({ error: "idempotency_conflict" });
   });
 });

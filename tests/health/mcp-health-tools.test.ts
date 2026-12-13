@@ -5,7 +5,7 @@ import { HEALTH_TOOL_SCOPES, registerHealthTools,
 
 vi.mock("@/lib/server/health-daily", () => ({ mergedDays: vi.fn() }));
 
-type Tool = { name: string; config: { inputSchema: { parse: (v: unknown) => unknown } };
+type Tool = { name: string; config: { description: string; inputSchema: { parse: (v: unknown) => unknown } };
   run: (args: Record<string, unknown>) => Promise<{ isError?: boolean; content: { text: string }[] }> };
 
 function fakeServer(): { server: McpServerLike; tools: Tool[] } {
@@ -98,6 +98,7 @@ describe("registerHealthTools", () => {
 
     const logWorkoutTool = tools.find((t) => t.name === "log_workout")!;
     const badWorkout = await logWorkoutTool.run({
+      requestId: "req-1",
       modality: "strength",
       start: "2026-09-15T17:00:00Z",
       end: "2026-09-15T17:45:00Z",
@@ -115,5 +116,24 @@ describe("registerHealthTools", () => {
     });
     expect(badSleep.isError).toBe(true);
     expect(JSON.parse(badSleep.content[0].text).error).toBe("invalid_arguments");
+  });
+
+  it("JG-005: log_workout requires requestId in schema, handler, and description", async () => {
+    const { server, tools } = fakeServer();
+    registerHealthTools(server, { userId: "user-1", admin: {} as never });
+    const logWorkoutTool = tools.find((t) => t.name === "log_workout")!;
+
+    expect(logWorkoutTool.config.description).toMatch(/required requestId/i);
+    expect(logWorkoutTool.config.description).not.toMatch(/requestId is optional/i);
+
+    const missingReqId = {
+      modality: "strength",
+      start: "2026-09-15T17:00:00Z",
+      end: "2026-09-15T17:45:00Z",
+    };
+    expect(() => logWorkoutTool.config.inputSchema.parse(missingReqId)).toThrow();
+    const direct = await logWorkoutTool.run(missingReqId);
+    expect(direct.isError).toBe(true);
+    expect(JSON.parse(direct.content[0].text).error).toBe("invalid_arguments");
   });
 });
