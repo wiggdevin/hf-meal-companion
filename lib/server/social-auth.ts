@@ -96,26 +96,25 @@ export async function readSocialAccount(
 }
 
 /**
- * Resolves the verified 18+ birth date from `social_accounts` first, falling back to `user_settings`
- * DOB if present. Fails closed with 403 `adult_required` when absent or under 18 on `today`.
+ * Resolves the verified 18+ birth date from `social_accounts`.
+ * Requires explicit 18+ affirmation (`adult_verified === true`) and a valid exact birth date
+ * establishing adulthood on `today`. Fails closed with 403 `adult_required` when absent,
+ * unverified, or under 18 on `today`.
  */
 export async function resolveVerifiedAdultBirthDate(
   client: SupabaseClient,
   userId: string,
   today: string,
   existingAccount?: SocialAccountRow | null,
-): Promise<{ account: SocialAccountRow | null; birthDate: string }> {
+): Promise<{ account: SocialAccountRow; birthDate: string }> {
   const account = existingAccount === undefined
     ? await readSocialAccount(client, userId)
     : existingAccount;
-  const birthDate = typeof account?.adult_birth_date === "string"
-    ? account.adult_birth_date
-    : await readFallbackBirthDate(client, userId);
-
-  if (!birthDate || !isVerifiedAdult(birthDate, today)) {
+  if (!account || account.adult_verified !== true) {
     throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
   }
-  if (account && account.adult_verified === false && !account.adult_birth_date) {
+  const birthDate = typeof account.adult_birth_date === "string" ? account.adult_birth_date : null;
+  if (!birthDate || !isVerifiedAdult(birthDate, today)) {
     throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
   }
   return { account, birthDate };
