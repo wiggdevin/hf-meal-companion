@@ -153,6 +153,16 @@ describe("menu and restaurant dishes", () => {
     expect(picks[0].check).not.toBeNull();
   });
 
+  it("JC-008 unspecified tuna keeps a question for a pregnancy profile with no other rule", async () => {
+    const pregnant: MenuProfile = { ...profile(), conditions: ["pregnant"] };
+    expect(menuVerdict(pregnant, dish("Tuna bowl", ["tuna", "rice"])))
+      .toEqual({ blocked: false, check: "Ask about the kind of tuna" });
+    expect(menuVerdict({ ...pregnant, avoid_allergens: ["sesame"] }, dish("Tuna bowl", ["tuna", "rice"])))
+      .toEqual({ blocked: false, check: "Ask about sesame, the kind of tuna" });
+    expect(menuVerdict(pregnant, dish("Rice bowl", ["rice", "beans"]))).toEqual({ blocked: false, check: null });
+    expect(menuVerdict(profile(), dish("Tuna bowl", ["tuna", "rice"]))).toEqual({ blocked: false, check: null });
+  });
+
   it("claim dishes use none of the Avoid lookups the other dishes need", async () => {
     const claims = Array.from({ length: 12 }, (_, i) =>
       dish(`Gluten-free bowl ${i}`, [`greens ${i}`, `grain ${i}`, `sauce ${i}`, `topping ${i}`]));

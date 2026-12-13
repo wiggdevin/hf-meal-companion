@@ -144,7 +144,10 @@ function judgeMenuDish(profile: MenuProfile, dish: MenuCandidate, onAvoidList = 
   });
   if (policy.verdict === "blocked") return { policy, verdict: { blocked: true, check: null } };
   const allergens = [...new Set(profile.avoid_allergens.map((a) => a.trim()).filter(Boolean))];
-  if (allergens.length > 0) return { policy, verdict: { blocked: false, check: askAbout(allergens.slice(0, 3)) } };
+  // JC-008: unspecified tuna in pregnancy is on no allergen or rule list, so it is asked by name.
+  const asks = [...allergens.slice(0, 3),
+    ...(policy.allergens?.some((finding) => finding.allergen === "tuna_mercury") ? ["the kind of tuna"] : [])];
+  if (asks.length > 0) return { policy, verdict: { blocked: false, check: askAbout(asks) } };
   const rules = (profile.custom_rules?.length ?? 0) > 0 || profile.banned_categories.length > 0
     || flags === null || (flags?.length ?? 0) > 0
     || activeProfileRules(profile);
