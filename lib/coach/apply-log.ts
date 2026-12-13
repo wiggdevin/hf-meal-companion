@@ -116,28 +116,28 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
     ...(commitNutritionUnchecked(result) ? { nutritionUnchecked: true as const } : {}) };
 }
 
-export async function logDeleteBaseRev(h: AccountHandle, entryId: string, known: number | null): Promise<number> {
-  if (known !== null) return known;
-  const pending = (await allOps(h)).filter((op) =>
-    op.entity === "log_entries" && op.entity_id === entryId
-      && (op.kind === "create" || op.kind === "update"))
-    .sort((a, b) => b.seq - a.seq)[0];
-  if (pending) return (pending.base_rev ?? 0) + 1;
-  const row = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
+/**
+ * The revision an Undo deletes: the one this action made, never a later one (JG-004). An edit the
+ * person made since, still waiting to send or already mirrored, makes the meal theirs.
+ */
+async function madeRev(h: AccountHandle, entryId: string, known: number | null): Promise<number> {
+  const made = known ?? 1; // a queued entry is created at revision 1
+  const ops = (await allOps(h)).filter((op) => op.entity === "log_entries" && op.entity_id === entryId);
+  const row = await getRow(h, "log_entries", entryId) as Row | undefined;
+  if (ops.some((op) => op.kind === "update") || (typeof row?.rev === "number" && row.rev > made)) {
+    throw new Error("You changed this meal since, so Undo left it alone.");
+  }
   // The same bar the note path uses: a revision beside items that name no food is not a base.
-  if (isCompleteEntryRow(row)) return row!.rev as number;
-  throw new Error("That meal is not ready to undo yet.");
+  if (known === null && !ops.some((op) => op.kind === "create") && !isCompleteEntryRow(row)) {
+    throw new Error("That meal is not ready to undo yet.");
+  }
+  return made;
 }
 
 export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): Promise<void> {
   const h = accountHandle();
   const clientTs = new Date().toISOString();
-  const baseRev = await logDeleteBaseRev(h, token.entryId, token.baseRev);
-  // JG-004: an entry the person changed since is theirs.
-  const row = await getRow(h, "log_entries", token.entryId) as Row | undefined;
-  if (typeof row?.rev === "number" && row.rev > baseRev) {
-    throw new Error("You changed this meal since, so Undo left it alone.");
-  }
+  const baseRev = await madeRev(h, token.entryId, token.baseRev);
   await enqueue(h, {
     op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId,
     kind: "delete", base_rev: baseRev, payload: {}, client_ts: clientTs,
