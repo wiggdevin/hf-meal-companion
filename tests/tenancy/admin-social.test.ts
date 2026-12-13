@@ -424,6 +424,7 @@ import * as handleRoute from "@/app/api/social/profiles/[handle]/route";
 import * as feedRoute from "@/app/api/social/feed/route";
 import * as postsRoute from "@/app/api/social/posts/route";
 import * as uploadRoute from "@/app/api/social/media/upload-url/route";
+import * as postRoute from "@/app/api/social/posts/[id]/route";
 import * as interactRoute from "@/app/api/social/posts/[id]/interact/route";
 import * as commentsRoute from "@/app/api/social/posts/[id]/comments/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
@@ -539,6 +540,7 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       () => feedRoute.GET(makeReq("http://localhost/api/social/feed")),
       () => postsRoute.GET(makeReq("http://localhost/api/social/posts")),
       () => postsRoute.POST(makeReq("http://localhost/api/social/posts", "POST", { kind: "tip", caption: "hi", tribe: "sweet" })),
+      () => postRoute.DELETE(makeReq(`http://localhost/api/social/posts/${POST_B}`, "DELETE"), { params: Promise.resolve({ id: POST_B }) }),
       () => uploadRoute.POST(makeReq("http://localhost/api/social/media/upload-url", "POST", { mimeType: "image/jpeg", byteLength: 1000 })),
       () => interactRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/interact`, "POST", { action: "like" }), { params: Promise.resolve({ id: POST_B }) }),
       () => commentsRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/comments`), { params: Promise.resolve({ id: POST_B }) }),
@@ -564,6 +566,16 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       expect(res.headers.get("cache-control")).toBe("no-store");
     }
     expect(mocks.adminCalls).toBe(0);
+  });
+
+  it("never lets A withdraw B's canary post", async () => {
+    const del = () => postRoute.DELETE(makeReq(`http://localhost/api/social/posts/${POST_B}`, "DELETE"), { params: Promise.resolve({ id: POST_B }) });
+    const post = () => mocks.db!.tables["social.posts"].find((p) => p.id === POST_B);
+    const before = structuredClone(post());
+    const res = await del();
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain(USER_B);
+    expect(post()).toEqual(before);
   });
 
   it("refuses under-18 users on every community route while letting GET /profile report adultVerified=false", async () => {

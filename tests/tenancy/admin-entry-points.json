@@ -474,6 +474,9 @@
     "test": "tests/tenancy/admin-social-moderation.test.ts",
     "via": "@/lib/social/moderation"
   },
+  "app/api/social/posts/[id]/route.ts": {
+    "test": "tests/tenancy/admin-social.test.ts"
+  },
   "app/api/social/profile/route.ts": {
     "test": "tests/tenancy/admin-social.test.ts"
   },

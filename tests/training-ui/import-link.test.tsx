@@ -56,7 +56,7 @@ describe("linking a watch workout from session review", () => {
     expect(screen.queryByText(/Cardio/)).toBeNull();
     expect(screen.queryByText(/Mobility/)).toBeNull();
 
-    await tap("Link");
+    await tap("Link Intervals, 50 min, 1:00 PM");
     await sees("Linked watch workout");
     await button("Unlink");
 
@@ -90,7 +90,7 @@ describe("linking a watch workout from session review", () => {
     await signal("offline");
     await tap("Link a watch workout");
     await sees(/needs a connection/i);
-    expect(screen.queryByRole("button", { name: "Link" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Link (?!a watch)/ })).toBeNull();
     // Nothing queued on the device.
     await waitFor(async () => expect((await held())[0].sync).toBe("synced"));
   });

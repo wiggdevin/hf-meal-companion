@@ -62,11 +62,11 @@ describe.skipIf(!HAS_DB)("training_import_links migration (rolled back)", () => 
       UP,
       "select 'up:' || (to_regclass('public.training_import_links') is not null)::text"
         + " || (to_regclass('public.training_import_link_requests') is not null)::text"
-        + " || (to_regproc('public.set_training_import_link(uuid,uuid,text,text)') is not null)::text;",
+        + " || (to_regprocedure('public.set_training_import_link(uuid,uuid,text,text)') is not null)::text;",
       DOWN,
       "select 'down:' || (to_regclass('public.training_import_links') is null)::text"
         + " || (to_regclass('public.training_import_link_requests') is null)::text"
-        + " || (to_regproc('public.set_training_import_link(uuid,uuid,text,text)') is null)::text"
+        + " || (to_regprocedure('public.set_training_import_link(uuid,uuid,text,text)') is null)::text"
         + " || (to_regclass('public.training_sessions') is not null)::text"
         + " || (to_regclass('public.health_workouts') is not null)::text;",
       "rollback;",
@@ -122,6 +122,19 @@ describe.skipIf(!HAS_BRANCH)("training import links on a real database", () => {
     await unlinkSessionImport(a.client, a.userId, s1.id, w1, randomUUID());
     expect(await getSessionImportLink(a.client, a.userId, s1.id)).toMatchObject({ linked: null });
     expect(summarizeWorkouts(await listWorkouts(a.client, a.userId, "2027-03-10", "2027-03-10")).sessions).toBe(4);
+  });
+
+  it("a linked import that was deleted no longer holds the session", async () => {
+    const s1 = start();
+    await createSession(a.client, a.userId, s1, [op("finish", 60)], NOW);
+    const gone = await seedImport(a.userId);
+    const next = await seedImport(a.userId, { fromMin: 5, toMin: 55 });
+    await linkSessionImport(a.client, a.userId, s1.id, gone, randomUUID());
+    const del = await adminClient().from("health_workouts").update({ deleted_at: at(90) }).eq("id", gone);
+    if (del.error) throw del.error;
+    expect(await getSessionImportLink(a.client, a.userId, s1.id)).toMatchObject({ linked: null, candidates: [{ id: next }] });
+    expect(await linkSessionImport(a.client, a.userId, s1.id, next, randomUUID()))
+      .toMatchObject({ status: "applied", linked: { id: next } });
   });
 
   it("another account cannot link or unlink a session or import through the function", async () => {

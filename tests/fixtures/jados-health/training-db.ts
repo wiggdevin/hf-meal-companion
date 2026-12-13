@@ -194,6 +194,10 @@ export class TrainingDb {
         && l.status === "linked" && l.session_id !== p_session_id)) {
         return no("import_already_linked");
       }
+      for (const l of links) {
+        if (l.user_id === userId && l.session_id === p_session_id && l.status === "linked" && l.workout_id !== p_workout_id
+          && this.tables.health_workouts.some((w) => w.id === l.workout_id && w.deleted_at !== null)) l.status = "unlinked";
+      }
       if (links.some((l) => l.user_id === userId && l.session_id === p_session_id
         && l.status === "linked" && l.workout_id !== p_workout_id)) {
         return no("session_already_linked");

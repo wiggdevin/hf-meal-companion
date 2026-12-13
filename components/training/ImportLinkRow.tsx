@@ -167,7 +167,8 @@ export default function ImportLinkRow({ h, session, synced }: {
                 </p>
                 <p className="m-0 text-caption text-muted">{importWhen(item, session)}</p>
               </div>
-              <Button variant="secondary" disabled={busy !== null} onClick={() => { void runAction("link", item); }}>
+              <Button variant="secondary" disabled={busy !== null} onClick={() => { void runAction("link", item); }}
+                aria-label={`Link ${importModalityLabel(item.modality)}, ${item.minutes} min, ${importWhen(item, session)}`}>
                 Link
               </Button>
             </li>

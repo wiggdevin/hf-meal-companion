@@ -149,6 +149,13 @@ begin
     ) then
       raise exception 'import_already_linked' using errcode = 'P0001';
     end if;
+    -- A linked import that was later deleted shows no Unlink, so it must not hold the session.
+    update public.training_import_links l
+       set status = 'unlinked', updated_at = now()
+     where l.user_id = v_uid and l.session_id = p_session_id
+       and l.status = 'linked' and l.workout_id <> p_workout_id
+       and exists (select 1 from public.health_workouts w
+                    where w.id = l.workout_id and w.user_id = v_uid and w.deleted_at is not null);
     if exists (
       select 1 from public.training_import_links l
        where l.user_id = v_uid and l.session_id = p_session_id
