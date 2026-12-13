@@ -95,8 +95,10 @@ export type ApplyActionContext = ApplyContext & { owner: string | null; rules: R
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;
 
-/** An apply that failed and left some of its writes in place: a second run would write over them (JG-021). */
-export class PartlySaved extends Error {}
+/** Errors of an apply that left some of its writes in place: a second run would write over them (JG-021). */
+const partlySaved = new WeakSet<object>();
+export const markPartlySaved = (error: Error): Error => { partlySaved.add(error); return error; };
+export const isPartlySaved = (error: unknown): boolean => error instanceof Error && partlySaved.has(error);
 
 export type SlotContext = {
   baseMealId: string | null;

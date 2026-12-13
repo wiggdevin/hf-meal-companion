@@ -15,6 +15,7 @@ import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
@@ -226,16 +227,21 @@ function moveBaseOf(row: Record<string, unknown>, fields: readonly string[]): Re
   return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
 }
 
+/** Read in the entry's own turn: an Undo may have removed it while this write waited. */
+function entryHere(date: string, entryId: string): LoggedFood {
+  const entry = getDay(date)?.extras?.find((extra) => extra.id === entryId);
+  if (!entry) throw new Error("That entry is not on this phone.");
+  return entry;
+}
+
 export async function retime(
   h: AccountHandle,
   entryId: string, date: string, at: string, tz: string,
 ): Promise<void> {
-  const entry = getDay(date)?.extras?.find((extra) => extra.id === entryId);
-  if (!entry) throw new Error("That entry is not on this phone.");
   const eatenAt = instantAt(date, at, tz);
   if (!eatenAt) throw new Error(`${at} is not a time on ${date}.`);
-  await retryStaleRead(async () => {
-    const { row, unchanged } = await completeRow(h, entryId, entry);
+  await inEntryTurn(h, entryId, () => retryStaleRead(async () => {
+    const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId));
     if (!row) return;
     if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number;
@@ -246,7 +252,7 @@ export async function retime(
       kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(),
       note_base: noteBaseOf(row), base_fields: moveBaseOf(row, ["eaten_at", "local_date", "tz"]),
     }, Date.now(), unchanged);
-  });
+  }));
   assertCurrent(h);
   updateExtra(date, entryId, { at: eatenAt.toISOString() });
 }
@@ -267,11 +273,9 @@ export async function undoMoveEntry(
   token: Extract<UndoToken, { kind: "move_entry" }>,
 ): Promise<void> {
   const h = accountHandle();
-  const entry = getDay(token.date)?.extras?.find((extra) => extra.id === token.entryId);
-  if (!entry) throw new Error("That entry is not on this phone.");
   const clock = new Date(token.previousAt);
-  await retryStaleRead(async () => {
-    const { row, unchanged } = await completeRow(h, token.entryId, entry);
+  await inEntryTurn(h, token.entryId, () => retryStaleRead(async () => {
+    const { row, unchanged } = await completeRow(h, token.entryId, entryHere(token.date, token.entryId));
     if (!row) return;
     if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number;
@@ -281,7 +285,7 @@ export async function undoMoveEntry(
       kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(),
       note_base: noteBaseOf(row), base_fields: moveBaseOf(row, ["eaten_at", "local_date", "tz"]),
     }, Date.now(), unchanged);
-  });
+  }));
   assertCurrent(h);
   updateExtra(token.date, token.entryId, { at: clock.toISOString() });
 }

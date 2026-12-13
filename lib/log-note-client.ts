@@ -3,27 +3,24 @@ import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/a
 import { withAccount } from "@/lib/device/account-supabase";
 import { getDay, updateExtra } from "@/lib/store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { canonicalNote } from "@/lib/log/note-text";
 import { allOps, getRow } from "@/lib/sync/idb";
 import { latestQueued, retryStaleRead, unchangedSince } from "@/lib/sync/row-queue";
 import { enqueueWithRow } from "@/lib/sync/outbox";
 import { browserClient } from "@/lib/supabase/client";
 
-const saves = new Map<string, Promise<void>>();
+const entryOf = (date: string, id: string) => getDay(date)?.extras?.find((extra) => extra.id === id);
 
-/** Phase 9 §0.3: drop the chains of the account that left. Its saves stop at their next check. */
-export function resetNoteSaves(): void {
-  saves.clear();
-}
-
-/** Serialize blur/close saves so each queued edit uses the preceding revision. */
+/** Serialize blur/close saves so each queued edit uses the preceding revision. An entry an Undo
+ *  removed while the save waited took the note with it, so the save says so. */
 export function saveExtraNote(date: string, id: string, text: string): Promise<void> {
   const h = accountHandle();
-  const previous = saves.get(id) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(() => save(h, date, id, canonicalNote(text)));
-  saves.set(id, next);
-  void next.finally(() => { if (saves.get(id) === next) saves.delete(id); }).catch(() => {});
-  return next;
+  const wasThere = entryOf(date, id) !== undefined;
+  return inEntryTurn(h, id, () => {
+    if (wasThere && !entryOf(date, id)) throw new Error("This entry has been removed.");
+    return save(h, date, id, canonicalNote(text));
+  });
 }
 
 /** Reads, then queues; a read the drain changed before the write lands is read again. */
@@ -32,7 +29,7 @@ function save(h: AccountHandle, date: string, id: string, note: string): Promise
 }
 
 async function saveOnce(h: AccountHandle, date: string, id: string, note: string): Promise<void> {
-  const entry = getDay(date)?.extras?.find((extra) => extra.id === id);
+  const entry = entryOf(date, id);
   if (!entry || (entry.note ?? "") === note) return;
   const pending = latestQueued(await allOps(h), "log_entries", id);
   const mirrored = await getRow(h, "log_entries", id) as Record<string, unknown> | undefined;

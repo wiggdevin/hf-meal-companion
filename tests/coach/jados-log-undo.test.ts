@@ -6,7 +6,7 @@
  */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
 import { undoLog } from "@/lib/coach/apply-log";
@@ -15,6 +15,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { saveExtraNote } from "@/lib/log-note-client";
+import { saveExtraTime } from "@/lib/log-time-client";
 import { loadStore, saveStore } from "@/lib/store";
 import { allOps } from "@/lib/sync/idb";
 import { applyResult } from "@/lib/sync/outbox";
@@ -22,7 +23,8 @@ import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 type Row = Record<string, unknown>;
 /** The one logged meal as the server holds it, and the server's Undo record of its card. */
-const server = vi.hoisted(() => ({ entry: null as Row | null, undo: null as Row | null }));
+const server = vi.hoisted(() => ({ entry: null as Row | null, undo: null as Row | null,
+  asked: null as null | ((step: "read" | "perform") => void), refuses: false }));
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({
   auth: { getClaims: async () => ({ data: { claims: { sub: "user" } } }), getSession: async () => ({ data: { session: null } }) },
@@ -37,7 +39,10 @@ const action: CoachAction = { kind: "log_meal", actionId: "card-1", date: DATE, 
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (server.undo && url.startsWith("/api/coach/undo")) {
-    if (url !== `/api/coach/undo/${String(server.undo.id)}`) {
+    const performs = url === `/api/coach/undo/${String(server.undo.id)}`;
+    server.asked?.(performs ? "perform" : "read");
+    if (performs && server.refuses) return Response.json({ error: "undo_conflict" }, { status: 409 });
+    if (!performs) {
       return Response.json(init?.method === "POST" ? { undo: server.undo } : { next: null, undos: [server.undo] });
     }
     server.undo = { ...server.undo, undoneAt: "2026-10-12T13:00:00.000Z" };
@@ -55,7 +60,7 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 let h: AccountHandle;
 beforeEach(async () => {
-  server.entry = null; server.undo = null;
+  Object.assign(server, { entry: null, undo: null, asked: null, refuses: false });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h = await resetTestAccount(TEST_USER);
   (globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
@@ -97,6 +102,74 @@ it("JG-020: the server's Undo leaves a meal alone while a note on it waits to be
   await undoCoachAction("card-1", token, { owner: TEST_USER, fetchImpl }).catch(() => {});
   expect({ cards: cards(), undoneOnServer: server.undo?.undoneAt }).toEqual({
     cards: [{ name: "Chicken", note: "Felt good after this" }], undoneOnServer: null });
+});
+
+describe("JG-020: the server's Undo and an edit that still waits on this phone", () => {
+  const NOTE = "Felt good after this";
+  const undoCard = (token: Parameters<typeof undoCoachAction>[1]) =>
+    undoCoachAction("card-1", token, { owner: TEST_USER, fetchImpl }).then(() => "undone", (error: unknown) => (error as Error).message);
+  const kept = { cards: [{ name: "Chicken", note: NOTE }], undoneOnServer: null };
+  const now = () => ({ cards: cards(), undoneOnServer: server.undo?.undoneAt });
+  /** `then` runs once, when the phone asks for (`"read"`) or performs (`"perform"`) the record's Undo. */
+  const during = (step: "read" | "perform", then: () => void) => {
+    const real = server.asked;
+    server.asked = (at) => { if (at === step) { server.asked = real; then(); } };
+  };
+  it("a phone without the token leaves the meal alone too", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    await saveExtraNote(DATE, token.entryId, NOTE);
+    expect(await undoCard(null)).not.toBe("undone");
+    expect(now()).toEqual(kept);
+  });
+  it.each([["with", true], ["without", false]])("a note saved while the record is looked up counts, %s the token", async (_with, has) => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    let saved: Promise<void> | undefined;
+    during("read", () => { saved = saveExtraNote(DATE, token.entryId, NOTE); });
+    expect(await undoCard(has ? token : null)).not.toBe("undone");
+    await saved;
+    expect(now()).toEqual(kept);
+  });
+  it("a time set by hand while the record is looked up counts", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    let saved: Promise<void> | undefined;
+    during("read", () => { saved = saveExtraTime(DATE, token.entryId, "13:15"); });
+    expect(await undoCard(token)).not.toBe("undone");
+    await saved;
+    expect(now()).toEqual({ cards: [{ name: "Chicken", note: undefined }], undoneOnServer: null });
+    expect((await queued()).map((op) => op.kind)).toEqual(["update"]);
+  });
+  it("a note saved while the server takes the meal back is refused aloud, and nothing is queued", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    let saved: Promise<string> | undefined;
+    during("perform", () => { saved = saveExtraNote(DATE, token.entryId, NOTE).then(() => "saved", (error: unknown) => (error as Error).message); });
+    expect(await undoCard(token)).toBe("undone");
+    expect(await saved).toBe("This entry has been removed.");
+    expect(cards()).toEqual([]);
+    expect(await queued()).toEqual([]);
+  });
+  it("a time set while the server takes the meal back is refused aloud, and nothing is queued", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    let saved: Promise<string> | undefined;
+    during("perform", () => { saved = saveExtraTime(DATE, token.entryId, "13:15").then(() => "saved", (error: unknown) => (error as Error).message); });
+    expect(await undoCard(token)).toBe("undone");
+    expect(await saved).toBe("That entry is not on this phone.");
+    expect(cards()).toEqual([]);
+    expect(await queued()).toEqual([]);
+  });
+  it("a note can be saved after the server refused the Undo", async () => {
+    const token = await logged();
+    serverCanUndo(token.entryId);
+    let saved: Promise<void> | undefined;
+    during("perform", () => { server.refuses = true; saved = saveExtraNote(DATE, token.entryId, NOTE); });
+    expect(await undoCard(token)).not.toBe("undone");
+    await saved;
+    expect(now()).toEqual(kept);
+  });
 });
 
 // The delete is for the revision Dash made (exact_rev), so a refused one is dropped, not aimed again.

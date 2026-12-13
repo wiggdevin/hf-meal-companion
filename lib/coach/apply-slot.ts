@@ -9,7 +9,7 @@ import { addComponent, removeComponent, replaceComponent }
 import { saveMealEdit } from "@/lib/plan-day-client";
 import {
   amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, sameComponent, sameComponents,
-  PartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
+  markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
   type UndoWriteContext,
 } from "@/lib/coach/apply-shared";
 import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
@@ -140,9 +140,10 @@ export async function applySetSlotMeal(
     // A date goes back only while it still holds this very write and its earlier foods still pass.
     const failures = await restoreDates(done, { account, rules: ctx.rules }, holdsWrite);
     if (failures.length === 0) throw error;
-    const why = error instanceof Error ? error.message : "That did not save.";
-    throw new PartlySaved(`${why.replace(", so nothing was saved", "")} These dates were not put back: ${failures.map(({ date }) => date).join(", ")}.`,
-      { cause: causeOf(failures) });
+    const said = error instanceof Error ? error : new Error("That did not save.");
+    said.message = `${said.message.replace(", so nothing was saved", "")} These dates were not put back: ${failures.map(({ date }) => date).join(", ")}.`;
+    Object.defineProperty(said, "cause", { value: causeOf(failures), configurable: true });
+    throw markPartlySaved(said);
   }
   return { status: "applied", token: { kind: "set_slot_meal", dates: done } };
 }
