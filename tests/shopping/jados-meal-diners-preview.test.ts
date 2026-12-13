@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { baseFoodName } from "@/lib/foods/base-name";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
+import { normalizeMealPeople } from "@/lib/shopping/diners";
+import { withShoppingRuleMarks } from "@/lib/shopping/rule-marks";
 import { ingredient, recipe } from "../recipes/fixture";
 
 const FIXED_ID = "22222222-2222-4222-8222-222222222222";
@@ -180,5 +185,59 @@ describe("previewShopping: JD-009 per-meal diners & JD-012 purchase rules", () =
     });
     expect(cleared.period.mealPeople).toBeUndefined();
     expect(cleared.choices.filter((c) => c.slotId === "meal-3").map((c) => c.servingsConsumed)).toEqual([2, 2]);
+  });
+
+  it("C5: normalizeMealPeople rejects coerced strings, booleans, arrays and non-canonical keys", () => {
+    expect(normalizeMealPeople({ breakfast: "3", lunch: true, dinner: [2] })).toBeUndefined();
+    expect(normalizeMealPeople({
+      breakfast: "3",
+      lunch: true,
+      dinner: [2],
+      " Dinner ": 4,
+      BREAKFAST: 2,
+      snack: 2.5,
+      "meal-1": 4,
+    })).toEqual({ "meal-1": 4 });
+  });
+
+  it("C1: previewShopping carries differing source ingredient names so preview marks Avoid before accept", async () => {
+    const eggBreakfast = eligible({
+      recipeId: "egg-plate",
+      revisionId: "egg-plate-v1",
+      name: "Egg plate",
+      dishTags: ["egg", "breakfast"],
+      ingredients: [ingredient({
+        seq: 1,
+        name: "hard-boiled eggs",
+        foodRefId: null,
+        foodDbId: "egg-hard-boiled",
+        catalogFoodRevisionId: null,
+        state: "cooked",
+        purchaseGrams: null,
+        purchaseConversionStatus: "unknown",
+      })],
+    });
+    mocks.candidates = [eggBreakfast];
+
+    const preview = await previewShopping(fakeClient(tables), "user-1", {
+      draft: { ...baseDraft, endDate: baseDraft.startDate, mealCoverage: ["breakfast"] },
+      basket: [],
+    });
+
+    const eggLine = preview.lines.find((l) => l.identity?.foodDbId === "egg-hard-boiled")!;
+    expect(eggLine.name).toBe("eggs");
+    expect(eggLine.sources[0]?.ingredientName).toBe("hard-boiled eggs");
+
+    const avoidList = ["hard-boiled eggs"];
+    const [marked] = withShoppingRuleMarks([eggLine], {
+      profile: EMPTY_PROFILE,
+      evidence: { status: "ready", preferenceFlags: [], facts: new Map() },
+      avoid: {
+        refIds: new Set(),
+        names: new Set(avoidList.map(baseFoodName).filter(Boolean)),
+        foodDbIds: new Set(avoidFoodDbIds(avoidList)),
+      },
+    });
+    expect(marked.ruleMark).toEqual({ verdict: "blocked", reason: "eggs is on your Avoid list." });
   });
 });

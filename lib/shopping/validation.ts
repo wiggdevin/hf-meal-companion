@@ -15,7 +15,8 @@ export const identity = z.object({ foodRefId: z.uuid().nullable(), foodDbId: z.s
   variantKey: z.string().max(120) });
 export const source = z.object({ localDate: date, slotId: z.string().max(80),
   recipeId: z.uuid(), recipeRevisionId: z.uuid(), ingredientSeq: z.number().int().positive(),
-  batchId: z.string().max(100).nullable(), requiredGrams: z.number().nonnegative().nullable() });
+  batchId: z.string().max(100).nullable(), requiredGrams: z.number().nonnegative().nullable(),
+  ingredientName: z.string().min(1).max(160).optional() });
 const periodFields = z.object({
   startDate: date, endDate: date, timezone: z.string().min(1).max(80),
   people: z.number().positive().max(30), mealPeople: mealPeople.optional(),
