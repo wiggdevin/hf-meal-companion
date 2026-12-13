@@ -230,11 +230,11 @@ Catalogued here and in `action-inventory.json#readOnlyMcpTools` so every entry i
 | `get_targets` | `expenditure:read` | `lib/mcp/expenditure-tools.ts:59` | automatic display | `tests/mcp/expanded.test.ts` |
 | `get_constraints` | `coach:read` | `lib/mcp/coach-tools.ts:27` | automatic display | `tests/mcp/set-constraints-hold.test.ts` |
 | `list_coach_messages` | `coach:read` | `lib/mcp/coach-tools.ts:34` | automatic display | `tests/mcp/route-hardening.test.ts` |
-| `get_today` | `meals:read` | `lib/mcp/meals-tools.ts:41` | automatic display | `tests/mcp/today-iso.test.ts` |
-| `preview_day` | `read` | `lib/mcp/meals-tools.ts:48` | automatic display | `tests/mcp/preview-day.test.ts` |
-| `get_nutrition_totals` | `meals:read` | `lib/mcp/meals-tools.ts:52` | automatic display | `tests/mcp/expanded.test.ts` |
-| `get_target_history` | `meals:read` | `lib/mcp/meals-tools.ts:96` | automatic display | `tests/mcp/expanded.test.ts` |
-| `get_pending_proposals` | `meals:read` | `lib/mcp/meals-tools.ts:104` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_today` | `meals:read` | `lib/mcp/meals-tools.ts:46` | automatic display | `tests/mcp/today-iso.test.ts` |
+| `preview_day` | `read` | `lib/mcp/meals-tools.ts:55` | automatic display | `tests/mcp/preview-day.test.ts` |
+| `get_nutrition_totals` | `meals:read` | `lib/mcp/meals-tools.ts:59` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_target_history` | `meals:read` | `lib/mcp/meals-tools.ts:103` | automatic display | `tests/mcp/expanded.test.ts` |
+| `get_pending_proposals` | `meals:read` | `lib/mcp/meals-tools.ts:111` | automatic display | `tests/mcp/expanded.test.ts` |
 | `list_foods` | `foods:read` | `lib/mcp/foods-tools.ts:19` | automatic display | `tests/mcp/expanded.test.ts` |
 | `list_shopping_lists` | `shopping:read` | `lib/mcp/shopping-tools.ts:23` | automatic display | `tests/mcp/expanded.test.ts` |
 | `get_shopping_list` | `shopping:read` | `lib/mcp/shopping-tools.ts:29` | automatic display | `tests/mcp/expanded.test.ts` |

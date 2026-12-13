@@ -4,7 +4,7 @@
  * filled by a guess. Synthetic rows over a fake PostgREST that filters by the query's own account.
  */
 import { createClient } from "@supabase/supabase-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerTools, TOOL_SCOPES } from "@/lib/mcp/registry";
 
 const access = vi.hoisted(() => ({ recipes: false, marks: vi.fn() }));
@@ -75,6 +75,7 @@ function agent(rows: Record<string, Row[]>, { userId = A, failing = "" } = {}) {
 }
 
 beforeEach(() => { access.recipes = false; access.marks.mockReset(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("preview_day", () => {
   it("needs only the read scope", () => {
@@ -165,6 +166,17 @@ describe("preview_day", () => {
     const { at } = await agent({ recipe_plan_selections: [selection({ ingredient_snapshot: [{ name: "Chicken breast" }] })],
       user_food_prefs: [{ ...FOODS.user_food_prefs[0], status: "avoid" }] })();
     expect(at("meal-2")).toMatchObject({ name: "Chicken bowl", ruleMark: { verdict: "blocked" } });
+  });
+
+  it("without a date means the account's own day, and fails when only its zone cannot be read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T03:00:00Z") });
+    const day = (time_zone: string | null, failing = "") =>
+      agent({ user_settings: [{ ...SETTINGS, time_zone }] }, { failing })({});
+    expect((await day("America/Los_Angeles")).body.date).toBe(DATE);
+    expect((await day(null)).body.date).toBe("2026-12-13");
+    expect((await day("Mars/Base")).body.date).toBe("2026-12-13");
+    const { isError, body } = await day("America/Los_Angeles", "user_settings:time_zone");
+    expect({ isError, body }).toEqual({ isError: true, body: { error: "unavailable" } });
   });
 
   it.each(["user_settings", "plan_days", "recipe_plan_selections", "user_foods", "target_profiles", "log_entries",

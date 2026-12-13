@@ -5,7 +5,7 @@
  * applies the filters each query really sends.
  */
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerTools } from "@/lib/mcp/registry";
 import { SLOT_LABELS } from "@/lib/meals";
 import { resolveDay } from "@/lib/resolve";
@@ -175,6 +175,14 @@ describe("JA-001 get_today", () => {
       .toMatchObject({ meals: [], planned_meals_unreadable: true });
   });
 
+  it("reports a nutrient no item measured as null, and keeps a measured zero", async () => {
+    const row = (nutrient_code: string, items_with_value: number) =>
+      ({ nutrient_code, amount: items_with_value ? 0 : null, items_with_value, items_total: 1, coverage: items_with_value });
+    const day = await today({ get_daily_totals: [row("iron", 0), row("sodium", 1)], log_entries: [log("meal-1", measured(300))] });
+    expect(day.totals.nutrients).toEqual([expect.objectContaining({ code: "iron", amount: null, itemsWithValue: 0 }),
+      expect.objectContaining({ code: "sodium", amount: 0, itemsWithValue: 1 })]);
+  });
+
   it("never shows another account's meals", async () => {
     const rows = { plan_days: [plan({ eaten_slots: { "meal-2": RECIPE } })], log_entries: [log("meal-1", measured(300))] };
     const day = await today(rows, { userId: B });
@@ -284,5 +292,27 @@ describe("JA-001 get_nutrition_totals", () => {
   it("fails as unavailable when the plan cannot be read", async () => {
     const answer = await agent({}, { failing: "plan_days" })("get_nutrition_totals", { from: DATE, to: DATE });
     expect(answer).toMatchObject({ isError: true, error: "unavailable" });
+  });
+});
+
+describe("the day get_today means without a date", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const at = (rows: Record<string, Row[]>, opts = {}) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T03:00:00Z") });
+    return agent(rows, opts)("get_today", {});
+  };
+
+  it("is the account's own day, and an error when its zone cannot be read", async () => {
+    const zone = { user_settings: [{ user_id: A, time_zone: "America/Los_Angeles" }] };
+    expect(await at(zone)).toMatchObject({ isError: false, date: DATE, zone: "America/Los_Angeles" });
+    const failed = await at(zone, { failing: "user_settings:time_zone" });
+    expect(failed).toMatchObject({ isError: true, error: "unavailable" });
+    expect(failed.text).not.toContain("secret");
+  });
+
+  it("keeps the UTC fallback for an account with no zone or an invalid one", async () => {
+    for (const user_settings of [[], [{ user_id: A, time_zone: null }], [{ user_id: A, time_zone: "Mars/Base" }]]) {
+      expect(await at({ user_settings })).toMatchObject({ isError: false, date: "2026-12-13", zone: "UTC" });
+    }
   });
 });

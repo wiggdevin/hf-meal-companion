@@ -30,6 +30,12 @@ the right to change meals, which nobody agreed to.
   planned row carries `same_slot_log: true`.
 - **Unknown is null.** Today shows an estimate for an old tick that saved no food. The tools report
   null with `caveat: "nutrition_unknown"`, not the estimate.
+- **Same lower bounds.** Both tools call a sum a lower bound in the same cases: a partly measured
+  recipe, an item of unknown mass, a log entry with no items, an eaten meal nothing describes, a plan
+  row that does not parse, or a logged item without that figure. `get_today` says so per macro
+  (`partial`); `get_nutrition_totals` has one flag for energy and one for the three macros together.
+- **No date means the account's own day.** A failed time-zone read is an error. Only an account with
+  no valid zone is dated by UTC. `preview_day` does the same.
 
 ## `preview_day`: what the server knows
 
