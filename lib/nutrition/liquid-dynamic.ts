@@ -232,6 +232,7 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, recovery: 
   const added = sessions.reduce((a, s) => a + s.added, 0);
   const workoutKcal = sessions.reduce((a, s) => a + s.kcal, 0);
   const activeMeasured = input.todayActiveEnergy.kcal !== null;
+  const loadKnown = activeMeasured || sessions.length > 0;
   const load = (input.todayActiveEnergy.kcal ?? 0) + added;
   const progress = clamp(input.dayProgressFraction, 0, 1);
   const expected = input.baselineActivityKcal === null ? null : input.baselineActivityKcal * progress;
@@ -292,7 +293,7 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, recovery: 
   return { adjustment: { dynamic, delta, band: { low: bandLow, high: bandHigh } },
     drivers, dominant, summary: summaryOf(delta),
     exercise: { sessions: sessions.length, minutes: Math.round(sessions.reduce((a, s) => a + s.minutes, 0)),
-      addedKcal: Math.round(added), loadKcal: Math.round(load),
+      addedKcal: Math.round(added), loadKcal: loadKnown ? Math.round(load) : null,
       expectedKcal: expected === null ? null : Math.round(expected) } };
 }
 
@@ -307,7 +308,7 @@ export function computeLiquidDynamicNutrition(input: LiquidDynamicInput): Liquid
     version: LIQUID_DYNAMIC_VERSION, date: input.date, status: "needs_profile", mode: input.preferences.mode,
     baseline: input.baseline?.macros ?? null, dynamic: null, delta: null, band: null, preview: null,
     recoveryState: recovery, dominantModality: null,
-    exercise: { sessions: 0, minutes: 0, addedKcal: 0, loadKcal: 0, expectedKcal: null },
+    exercise: { sessions: 0, minutes: 0, addedKcal: 0, loadKcal: null, expectedKcal: null },
     week: { days: week.days, rollKcal: 0, loggedDays: week.logged }, drivers: [], summary: COPY.needsProfile,
   };
   if (!input.baseline) return shell;

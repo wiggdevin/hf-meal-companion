@@ -100,7 +100,7 @@ export type LiquidDynamicResult = {
   preview: LiquidAdjustment | null;
   recoveryState: RecoveryState;
   dominantModality: WorkoutModality | null;
-  exercise: { sessions: number; minutes: number; addedKcal: number; loadKcal: number;
+  exercise: { sessions: number; minutes: number; addedKcal: number; loadKcal: number | null;
     expectedKcal: number | null };
   week: { days: LiquidWeekDay[]; rollKcal: number; loggedDays: number };
   drivers: LiquidDriver[];

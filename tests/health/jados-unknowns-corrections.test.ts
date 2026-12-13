@@ -102,16 +102,18 @@ describe("unknown totals in summaries (JE-009, JE-010)", () => {
     expect(summarizeWorkouts([workout({ activeKcal: 0 })]).kcal).toBe(0);
   });
 
-  it("pins today's value: Liquid reports loadKcal 0 when active energy is unknown and nothing was logged", () => {
-    const out = computeLiquidDynamicNutrition(liquidInput({
+  it("JE-010 Liquid reports an unknown active-energy load as unknown, not 0", () => {
+    const unknown = computeLiquidDynamicNutrition(liquidInput({
       todayActiveEnergy: { kcal: null, coverage: "intervals", windows: [] } }));
-    expect(out.exercise.loadKcal).toBe(0);
-  });
-
-  it.fails("JE-010 Liquid reports an unknown active-energy load as unknown, not 0", () => {
-    const out = computeLiquidDynamicNutrition(liquidInput({
+    expect(unknown.exercise.loadKcal).toBeNull();
+    const measuredZero = computeLiquidDynamicNutrition(liquidInput({
+      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] } }));
+    expect(measuredZero.exercise.loadKcal).toBe(0);
+    const loggedOnly = computeLiquidDynamicNutrition(liquidInput({
+      todayWorkouts: [{ modality: "strength", start: `${DATE}T18:00:00.000Z`, end: `${DATE}T19:00:00.000Z`,
+        activeKcal: 340, rpe: 7, source: "manual" }],
       todayActiveEnergy: { kcal: null, coverage: "intervals", windows: [] } }));
-    expect(out.exercise.loadKcal).toBeNull();
+    expect(loggedOnly.exercise.loadKcal).toBe(340);
   });
 });
 
