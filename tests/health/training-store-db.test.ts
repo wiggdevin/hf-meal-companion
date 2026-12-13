@@ -128,19 +128,6 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     }
   });
 
-  it("different corrections at the same moment all reach the session and the workout", async () => {
-    const s = start();
-    await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
-    const link = (n: number) => op("link_import", 60, { source: "apple_healthkit", externalId: `fixture-${n}`,
-      modality: "hiit", startedAt: at(0), endedAt: at(20 + n), tz: "America/New_York" });
-    await Promise.all([applySessionOps(a.client, a.userId, s.id, [link(1)], NOW),
-      applySessionOps(a.client, a.userId, s.id, [link(2)], NOW),
-      applySessionOps(a.client, a.userId, s.id, [op("details", 60, { baseRev: 1, patch: { rpe: 7 } })], NOW)]);
-    expect((await getSession(a.client, a.userId, s.id)).imports).toHaveLength(2);
-    const [row] = await workouts();
-    expect([row.rpe, row.modality, Date.parse(row.end_time)]).toEqual([7, "hiit", Date.parse(at(22))]);
-  });
-
   it("a workout that cannot be written takes the finish back with it", async () => {
     const s = start();
     await createSession(a.client, a.userId, s, [], NOW);
@@ -162,14 +149,34 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     await expect(getSession(a.client, a.userId, offline.id)).rejects.toMatchObject({ status: 404 });
   });
 
-  it("a linked import gives the landed workout its window, kind and zone", async () => {
+  it("time corrections in one batch are checked one after the other against the workout as it is", async () => {
     const s = start();
-    await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
-    await applySessionOps(a.client, a.userId, s.id, [op("link_import", 60, { source: "apple_healthkit",
-      externalId: "fixture-watch", modality: "hiit", startedAt: at(2), endedAt: at(29), tz: "America/Chicago" })], NOW);
+    await createSession(a.client, a.userId, s, [op("finish", 60)], NOW);
+    const { error } = await a.client.from("health_workouts").update({ start_time: at(50), rev: 2 })
+      .eq("user_id", a.userId).eq("request_id", `training:${s.id}`);
+    expect(error).toBeNull();
+    const end = (minute: number, baseRev: number) => op("details", 70, { baseRev, patch: { endedAt: at(minute) } });
+    // The last end alone would fit. The one before it leaves the workout no length.
+    await expect(applySessionOps(a.client, a.userId, s.id, [end(40, 1), end(60, 2)], NOW))
+      .rejects.toMatchObject({ status: 422, code: "workout_window" });
+    expect(await workouts()).toMatchObject([{ rev: 2 }]);
+    expect(await applySessionOps(a.client, a.userId, s.id, [end(55, 1), end(58, 2)], NOW)).toMatchObject({ applied: 2 });
     const [row] = await workouts();
-    expect([row.modality, Date.parse(row.start_time), Date.parse(row.end_time), row.tz, row.rev])
-      .toEqual(["hiit", Date.parse(at(2)), Date.parse(at(29)), "America/Chicago", 2]);
+    expect([Date.parse(row.start_time), Date.parse(row.end_time), row.rev]).toEqual([Date.parse(at(50)), Date.parse(at(58)), 4]);
+  });
+
+  it("a workout stored under the session's own request id refuses the finish and is left alone", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [], NOW);
+    const { error } = await a.client.from("health_workouts").insert({ user_id: a.userId, request_id: `training:${s.id}`,
+      modality: "hiit", start_time: at(-200), end_time: at(-100), tz: "UTC" });
+    expect(error).toBeNull();
+    const ops = [op("set_add", 1, { setId: randomUUID(), exercise: "Row" }), op("finish", 30)];
+    expect(await applySessionOps(a.client, a.userId, s.id, ops, NOW)).toMatchObject({ applied: 1 });
+    await expect(applySessionOps(a.client, a.userId, s.id, ops.slice(1), NOW))
+      .rejects.toMatchObject({ status: 409, code: "workout_taken" });
+    expect(await getSession(a.client, a.userId, s.id)).toMatchObject({ status: "active", rev: 2, sets: [{ exercise: "Row" }] });
+    expect(await workouts()).toMatchObject([{ modality: "hiit", rev: 1 }]);
   });
 
   it("a live session with unreadable detail is named, can be discarded and frees the live slot", async () => {
@@ -216,16 +223,20 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
   it("another account cannot write a session or a workout through the function", async () => {
     const s = start();
     await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
+    const { data: stored, error } = await a.client.from("training_sessions").select("*").eq("user_id", a.userId).eq("id", s.id).single();
+    expect(error).toBeNull();
     const before = [await getSession(a.client, a.userId, s.id), await workouts()];
-    const session = { user_id: a.userId, id: s.id, kind: "lift", origin: "web", tz: "America/New_York", status: "finished",
-      started_at: at(0), ended_at: at(30), details_rev: 2, pauses: [], sets: [], imports: [], history: [],
-      exercise_keys: [], rev: 2, updated_at: at(60) };
-    const call = (args: Record<string, unknown>) => b.client.rpc("store_training_session", args);
-    expect(await call({ p_session: session, p_base_rev: 1, p_correction: { rpe: 1 } })).toMatchObject({ data: false, error: null });
-    expect(await call({ p_session: { ...session, user_id: b.userId }, p_base_rev: 1, p_correction: { rpe: 1 } }))
+    // The change the owner could make now: it names the revision that is stored.
+    const change = { p_session: { ...stored, rpe: 1, rev: stored.rev + 1 }, p_base_rev: stored.rev, p_correction: { rpe: 1 } };
+    const workout = { modality: "strength", start_time: at(0), end_time: at(30), tz: "UTC" };
+    const call = (who: SupabaseClient, args: Record<string, unknown>) => who.rpc("store_training_session", args);
+    expect(await call(b.client, change)).toMatchObject({ data: false, error: null });
+    expect(await call(b.client, { ...change, p_session: { ...change.p_session, user_id: b.userId } }))
       .toMatchObject({ data: false, error: null });
-    expect((await call({ p_session: { ...session, id: randomUUID() } })).error?.code).toBe("42501");
+    expect((await call(b.client, { p_session: { ...stored, id: randomUUID() }, p_workout: workout })).error?.code).toBe("42501");
     expect([await getSession(a.client, a.userId, s.id), await workouts()]).toEqual(before);
     expect(await workouts(b)).toEqual([]);
+    expect(await call(a.client, change)).toMatchObject({ data: true, error: null });
+    expect(await workouts()).toMatchObject([{ rpe: 1, rev: 2 }]);
   });
 });

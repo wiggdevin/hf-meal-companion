@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 export const DEFAULT_PORT = 3000;
 export const DEFAULT_SEED = "jados-a-seed-1";
 export const STATUSES = ["PASS", "FAIL", "GAP", "BLOCKED"];
-export const CASES = ["A1", "A2", "A6"];
+export const CASES = ["A1", "A2", "A3", "A6"];
 export const PATHS = ["human", "agent"];
 
 /** Every variable that could point the app or a model call at something real. */

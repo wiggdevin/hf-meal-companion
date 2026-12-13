@@ -1,0 +1,214 @@
+/**
+ * Journey A3 (plan "01 · Audit and repair"): scale dinner from two people to four, remove a pantry
+ * item, price a package, compare stores and take the list out of the app. The person drives the
+ * Shop screens; the agent works on a list its account built through the same screens.
+ */
+import { setTimeout as sleep } from "node:timers/promises";
+import { missingIntents, requestIdFor } from "./jados-journey.agent.mjs";
+import { sqlJson } from "./jados-journey.stack.mjs";
+import { tap } from "./jados-journey.ui.mjs";
+
+const MANUAL = "paper towels";
+const PACKAGE_GRAMS = 907;
+const PACKAGE_PRICE = 3;
+const STOCK_GRAMS = 500;
+const step = (id, path, title, input, expected) => ({ case: "A3", path, id, title, input, expected });
+
+/** Live shopping rows for one account, in name order and with no ids. */
+function shopping(h, userId) {
+  if (!/^[0-9a-f-]{36}$/.test(userId)) throw new Error("not a uuid");
+  const u = `'${userId}'`;
+  return sqlJson(h.stack, `select json_build_object(
+    'periods', (select coalesce(json_agg(json_build_object('start_date', start_date, 'end_date', end_date, 'people', people,
+      'currency', currency) order by start_date), '[]') from shopping_periods where user_id = ${u} and deleted_at is null),
+    'lines', (select coalesce(json_agg(json_build_object('name', name, 'origin', origin, 'need', need_grams,
+      'stock', confirmed_stock_grams, 'buy', buy_grams, 'checked', checked) order by name), '[]')
+      from shopping_lines where user_id = ${u} and deleted_at is null),
+    'pantry', (select coalesce(json_agg(json_build_object('name', name, 'grams', confirmed_grams) order by name), '[]')
+      from shopping_pantry where user_id = ${u} and deleted_at is null),
+    'prices', (select coalesce(json_agg(json_build_object('name', name, 'basis', basis, 'amount', amount, 'grams', grams_per_unit,
+      'currency', currency) order by name), '[]') from user_price_quotes where user_id = ${u} and deleted_at is null))`);
+}
+
+const tab = async (page, name) => { await page.getByRole("tab", { name, exact: true }).click(); await sleep(1_200); };
+const planLines = (s) => s.lines.filter((l) => l.origin === "plan");
+const manualKept = (s) => s.lines.filter((l) => l.origin === "manual" && l.name === MANUAL).length === 1;
+
+async function openShop(page, origin) {
+  await page.goto(`${origin}/shop`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("tab", { name: "Plan", exact: true }).waitFor({ timeout: 60_000 });
+  await sleep(4_000);
+}
+
+/** Plan tab: sets the number of people, previews, and accepts. Returns what the preview promised. */
+async function planFor(page, people) {
+  await tab(page, "Plan");
+  await page.getByLabel("People", { exact: true }).fill(String(people));
+  await tap(page, "Preview changes", { settle: 500 });
+  const preview = page.getByRole("region", { name: "Plan and shopping preview" });
+  const accept = page.getByRole("button", { name: "Accept plan and list", exact: true });
+  await accept.waitFor({ timeout: 60_000 });
+  const text = (await preview.innerText()).replace(/\s+/g, " ");
+  await accept.click();
+  await sleep(6_000);
+  return (/Add \d+\s*Change \d+\s*Remove \d+/.exec(text) ?? ["no counts"])[0];
+}
+
+export async function humanA3(h) {
+  const { page } = h.phones.human;
+  const read = () => shopping(h, h.accounts.H.id);
+  let two = null;
+  let line = null;
+  await h.step(step("A3-H1", "human", "Plan dinner for two", `Shop → Add something else → ${MANUAL} → Add; Plan → People 2 → Preview changes → Accept plan and list`,
+    "Nothing is saved before Accept; the list then holds the planned ingredients and the hand-added item"), async () => {
+    await openShop(page, h.origin);
+    const before = await h.shot(page, "a3-h1-before");
+    await page.getByLabel("Add something else").fill(MANUAL);
+    await tap(page, "Add", { settle: 3_000 });
+    const held = read();
+    const counts = await planFor(page, 2);
+    two = read();
+    line = planLines(two).find((l) => l.need > PACKAGE_GRAMS) ?? null;
+    return { actual: `before Accept ${planLines(held).length} planned line(s); preview ${counts}; saved ${planLines(two).length} planned line(s); ${MANUAL} kept: ${manualKept(two)}; people ${two.periods.map((p) => p.people).join(",")}`,
+      pass: planLines(held).length === 0 && planLines(two).length > 0 && manualKept(two) && two.periods.length === 1 && two.periods[0].people === 2,
+      persisted: two, before, after: await h.shot(page, "a3-h1-after") };
+  });
+  await h.step(step("A3-H2", "human", "Scale dinner from two to four", "Plan → People 4 → Preview changes → Accept plan and list",
+    "Every known amount doubles, no line is added or lost, the hand-added item stays, still one list"), async () => {
+    if (!two || !planLines(two).length) return { actual: "blocked: no list for two people", blocked: true };
+    const before = await h.shot(page, "a3-h2-before");
+    const counts = await planFor(page, 4);
+    const four = read();
+    const was = new Map(planLines(two).map((l) => [l.name, l.need]));
+    const wrong = planLines(four).filter((l) => (l.need === null ? was.get(l.name) !== null : Math.abs(l.need - 2 * (was.get(l.name) ?? NaN)) > 0.01 || !was.has(l.name)));
+    return { actual: `preview ${counts}; ${planLines(four).length} planned line(s), not doubled: ${wrong.map((l) => l.name).join(", ") || "none"}; ${MANUAL} kept: ${manualKept(four)}`,
+      pass: wrong.length === 0 && planLines(four).length === planLines(two).length && manualKept(four) && four.periods.length === 1 && four.periods[0].people === 4,
+      persisted: four, before, after: await h.shot(page, "a3-h2-after") };
+  });
+  await h.step(step("A3-H3", "human", "Remove a pantry item", `List → Details → Have already ${STOCK_GRAMS} g → Confirm stock; Pantry → Remove`,
+    "The item is in Pantry after confirming and gone after removing, also after a reload"), async () => {
+    if (!line) return { actual: "blocked: no planned line above one package", blocked: true };
+    await tab(page, "List");
+    const details = page.getByRole("button", { name: `Details for ${line.name}`, exact: true });
+    if (await details.getAttribute("aria-expanded") !== "true") { await details.click(); await sleep(800); }
+    await page.getByLabel("Have already (grams)").first().fill(String(STOCK_GRAMS));
+    await tap(page, "Confirm stock", { settle: 3_500 });
+    const held = read();
+    await tab(page, "Pantry");
+    const before = await h.shot(page, "a3-h3-before");
+    await tap(page, `Remove ${line.name} from Have already`, { settle: 3_000 });
+    await openShop(page, h.origin);
+    await tab(page, "Pantry");
+    const shown = (await page.getByRole("tabpanel").innerText()).includes(line.name);
+    const now = read();
+    return { actual: `${line.name}: pantry after confirm ${JSON.stringify(held.pantry)}, after remove ${JSON.stringify(now.pantry)}; still shown after reload: ${shown}`,
+      pass: held.pantry.length === 1 && held.pantry[0].grams === STOCK_GRAMS && now.pantry.length === 0 && !shown && manualKept(now),
+      persisted: { pantry: now.pantry }, before, after: await h.shot(page, "a3-h3-after") };
+  });
+  await h.step(step("A3-H4", "human", "Price one package", `Shop mode → tick the line → Currency USD → $${PACKAGE_PRICE}.00 for ${PACKAGE_GRAMS} g → Save → Exit → Budget`,
+    "The total buys whole packages and counts only the priced line; unknown prices are named, not guessed"), async () => {
+    if (!line) return { actual: "blocked: no planned line above one package", blocked: true };
+    await tab(page, "List");
+    await tap(page, "Shop", { settle: 2_000 });
+    const mode = page.getByRole("dialog", { name: "Shop mode" });
+    await mode.getByRole("checkbox", { name: `${line.name}, to buy`, exact: true }).click();
+    const price = mode.getByRole("group", { name: `Price for ${line.name}`, exact: true });
+    await price.getByRole("textbox", { name: "Currency for this list" }).fill("USD");
+    await price.getByRole("button", { name: "Save currency", exact: true }).click();
+    await price.getByRole("textbox", { name: "Price (USD)" }).fill(PACKAGE_PRICE.toFixed(2));
+    await price.getByRole("textbox", { name: "For", exact: true }).fill(String(PACKAGE_GRAMS));
+    await price.getByRole("button", { name: "Save", exact: true }).click();
+    await sleep(2_500);
+    const before = await h.shot(page, "a3-h4-before");
+    await mode.getByRole("button", { name: "Exit", exact: true }).click();
+    await openShop(page, h.origin);
+    await tab(page, "Budget");
+    await sleep(1_500);
+    const text = (await page.getByRole("tabpanel").innerText()).replace(/\s+/g, " ");
+    const now = read();
+    const row = now.lines.find((l) => l.name === line.name);
+    const grams = row.buy ?? row.need - (row.stock ?? 0);
+    const packs = Math.ceil(grams / PACKAGE_GRAMS);
+    const total = `$${(packs * PACKAGE_PRICE).toFixed(2)}`;
+    const said = (/Known so far .*?priced/.exec(text) ?? ["no total"])[0];
+    return { actual: `${line.name} ${grams} g needs ${packs} package(s) = ${total}; Budget says "${said}"`,
+      pass: packs > 1 && said === `Known so far ${total} · 1 of ${now.lines.length} priced`,
+      persisted: { prices: now.prices, line: row }, before, after: await h.shot(page, "a3-h4-after") };
+  });
+  await h.step(step("A3-H5", "human", "Compare stores", "Look for a store comparison on List, Plan, Pantry and Budget",
+    "Two stores can be compared, with unknown prices left out of the saving"), async () => {
+    let found = 0;
+    for (const name of ["List", "Plan", "Pantry", "Budget"]) {
+      await tab(page, name);
+      found += await page.getByText(/compare (stores|prices)|cheapest store|store comparison/i).count();
+    }
+    if (!found) h.gapNote("No screen compares stores: the comparison code (JD-007) has no caller");
+    return found ? { actual: `${found} comparison control(s) exist; this replay does not drive them yet`, blocked: true }
+      : { actual: "no store comparison on any Shop tab", gap: true };
+  });
+  await h.step(step("A3-H6", "human", "Take the list out of the app", "List → Share or copy this list",
+    "The shared text names every line once, the hand-added item included"), async () => {
+    await tab(page, "List");
+    await page.evaluate(() => { window.__sharedText = null; });
+    await tap(page, "Share or copy this list", { settle: 1_500 });
+    const text = (await page.evaluate(() => window.__sharedText)) ?? "";
+    const rows = text.split("\n").filter((r) => /^\s*[☐☑✓✔]/u.test(r));
+    const lines = read().lines;
+    const missing = lines.filter((l) => rows.filter((r) => r.includes(l.name)).length !== 1).map((l) => l.name);
+    h.gapNote("The shopping list leaves the app as text only; there is no file export");
+    return { actual: `${rows.length} row(s) for ${lines.length} line(s); missing or repeated: ${missing.join(", ") || "none"}`,
+      pass: lines.length > 0 && rows.length === lines.length && missing.length === 0, after: await h.shot(page, "a3-h6-after") };
+  });
+}
+
+export async function agentA3(h) {
+  const mcp = h.mcp;
+  const G = h.accounts.G;
+  const read = () => shopping(h, G.id);
+  let period = null;
+  await h.step(step("A3-G1", "agent", "Read the list", "The account accepts a plan for two in the app; then list_shopping_lists → get_shopping_list",
+    "The agent reads the same lines and amounts the app saved"), async () => {
+    const { page } = h.phones.agent;
+    await openShop(page, h.origin);
+    await planFor(page, 2);
+    const saved = read();
+    const lists = await mcp.call("list_shopping_lists");
+    period = lists.payload?.periods?.[0]?.id ?? null;
+    const got = await mcp.call("get_shopping_list", { periodId: period });
+    const key = (name, need) => `${name}=${need ?? "unknown"}`;
+    const theirs = (got.payload?.lines ?? []).map((l) => key(l.name, l.needGrams)).sort();
+    const ours = saved.lines.map((l) => key(l.name, l.need)).sort();
+    return { actual: `list_shopping_lists ${lists.status} (${lists.payload?.periods?.length ?? 0}); get_shopping_list ${got.status}, ${theirs.length} line(s), saved ${ours.length}`,
+      pass: ours.length > 0 && JSON.stringify(theirs) === JSON.stringify(ours), persisted: saved };
+  });
+  await h.step(step("A3-G2", "agent", "Add a manual item, then retry", `add_shopping_item {name: ${MANUAL}, requestId R} twice`,
+    "One line, the planned lines unchanged"), async () => {
+    const before = planLines(read());
+    const args = { periodId: period, name: MANUAL, requestId: requestIdFor(`${h.seed}:${h.run}`, "a3-add") };
+    const one = await mcp.call("add_shopping_item", args);
+    const two = await mcp.call("add_shopping_item", args);
+    const now = read();
+    return { actual: `first ${one.status}, retry ${two.status}, same line: ${Boolean(one.payload?.line?.id) && one.payload.line.id === two.payload?.line?.id}; ${MANUAL} once: ${manualKept(now)}`,
+      pass: Boolean(one.payload?.line?.id) && one.payload.line.id === two.payload?.line?.id && manualKept(now) && JSON.stringify(planLines(now)) === JSON.stringify(before),
+      persisted: now };
+  });
+  await h.step(step("A3-G3", "agent", "Check the item off with an old revision", "set_shopping_checked with the current revision, then again with the old one and a new requestId",
+    "The first is saved; the second is refused and changes nothing"), async () => {
+    const got = await mcp.call("get_shopping_list", { periodId: period });
+    const item = got.payload?.lines?.find((l) => l.name === MANUAL);
+    const base = { periodId: period, lineId: item?.id, expectedRevision: item?.rev ?? item?.revision };
+    const first = await mcp.call("set_shopping_checked", { ...base, checked: true, requestId: requestIdFor(`${h.seed}:${h.run}`, "a3-check") });
+    const stale = await mcp.call("set_shopping_checked", { ...base, checked: false, requestId: requestIdFor(`${h.seed}:${h.run}`, "a3-stale") });
+    const checked = read().lines.find((l) => l.name === MANUAL)?.checked;
+    const refusal = stale.payload?.error?.code ?? stale.payload?.error ?? stale.payload?.text ?? null;
+    return { actual: `first checked: ${first.payload?.line?.checked}; old revision → ${JSON.stringify(refusal)?.slice(0, 160)}; saved checked: ${checked}`,
+      pass: first.payload?.line?.checked === true && !stale.payload?.line && checked === true, persisted: { checked } };
+  });
+  for (const [id, title, intent] of [["A3-G4", "Scale dinner from two to four", "build or scale a shopping list"],
+    ["A3-G5", "Remove a pantry item", "remove a pantry item"], ["A3-G6", "Compare stores", "compare stores"]]) {
+    await h.step(step(id, "agent", title, "(no call: no tool)", "Agent can do what the person did"), async () => (
+      missingIntents(h.toolNames).includes(intent)
+        ? { actual: `tools/list has no tool to ${intent}`, gap: true }
+        : { actual: `a tool for "${intent}" exists; this replay does not call it yet`, blocked: true }));
+  }
+}

@@ -14,9 +14,10 @@ export async function newPhone(browser, issues) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: ZONE,
     reducedMotion: "reduce", acceptDownloads: true, locale: "en-US" });
   // A headless browser freezes on the native share sheet, so a recorder stands in for it: it
-  // accepts the share and keeps the file the app handed over.
+  // accepts the share and keeps the file or the text the app handed over.
   await ctx.addInitScript(() => {
-    const record = async (data) => { window.__sharedFile = data?.files?.[0] ? await data.files[0].text() : null; };
+    const record = async (data) => { window.__sharedText = data?.text ?? null;
+      window.__sharedFile = data?.files?.[0] ? await data.files[0].text() : null; };
     Object.defineProperty(navigator, "share", { configurable: true, value: record });
     Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
   });

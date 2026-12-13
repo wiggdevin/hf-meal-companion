@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "3cd67a9",
+  "commit": "9af9660",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
-  "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
+  "agentPath": "scoped MCP /api/mcp with a member-minted token (15 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "47cdd3055c0aab59",
+  "digest": "6862f28c2e35cac6",
   "summary": {
     "A1/human": {
       "PASS": 8,
@@ -34,6 +34,18 @@
       "GAP": 5,
       "BLOCKED": 0
     },
+    "A3/human": {
+      "PASS": 5,
+      "FAIL": 0,
+      "GAP": 1,
+      "BLOCKED": 0
+    },
+    "A3/agent": {
+      "PASS": 3,
+      "FAIL": 0,
+      "GAP": 3,
+      "BLOCKED": 0
+    },
     "A6/human": {
       "PASS": 4,
       "FAIL": 0,
@@ -49,18 +61,23 @@
   },
   "gaps": [
     "MCP has no profile switch: each token is bound to one account, so an agent switches by holding another token",
+    "MCP has no tool to build or scale a shopping list",
     "MCP has no tool to change a setting",
     "MCP has no tool to change meals per day",
+    "MCP has no tool to compare stores",
     "MCP has no tool to connect or skip a health permission",
     "MCP has no tool to log a meal",
     "MCP has no tool to plan a meal",
     "MCP has no tool to preview affected dates",
+    "MCP has no tool to remove a pantry item",
     "MCP has no tool to revoke a permission",
     "MCP has no tool to schedule a reminder",
     "MCP has no tool to swap a dish",
     "MCP has no tool to switch profile",
     "MCP has no tool to undo a log",
-    "No server-side reminder exists: Calendar reminders is a one-way .ics export, with no stored schedule to confirm or cancel"
+    "No screen compares stores: the comparison code (JD-007) has no caller",
+    "No server-side reminder exists: Calendar reminders is a one-way .ics export, with no stored schedule to confirm or cancel",
+    "The shopping list leaves the app as text only; there is no file export"
   ],
   "tools": [
     "add_shopping_item",
@@ -637,6 +654,492 @@
       "afterReload": null
     },
     {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H1",
+      "title": "Plan dinner for two",
+      "status": "PASS",
+      "expected": "Nothing is saved before Accept; the list then holds the planned ingredients and the hand-added item",
+      "actual": "before Accept 0 planned line(s); preview no counts; saved 8 planned line(s); paper towels kept: true; people 2",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 918.876,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "lemon",
+            "need": 31.145,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 48.03,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 84.348,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H2",
+      "title": "Scale dinner from two to four",
+      "status": "PASS",
+      "expected": "Every known amount doubles, no line is added or lost, the hand-added item stays, still one list",
+      "actual": "preview no counts; 8 planned line(s), not doubled: none; paper towels kept: true",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1837.752,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "lemon",
+            "need": 62.29,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 96.06,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 168.696,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 4,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H3",
+      "title": "Remove a pantry item",
+      "status": "PASS",
+      "expected": "The item is in Pantry after confirming and gone after removing, also after a reload",
+      "actual": "carrots: pantry after confirm [{\"name\":\"carrots\",\"grams\":500}], after remove []; still shown after reload: false",
+      "persisted": {
+        "pantry": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H4",
+      "title": "Price one package",
+      "status": "PASS",
+      "expected": "The total buys whole packages and counts only the priced line; unknown prices are named, not guessed",
+      "actual": "carrots 1837.752 g needs 3 package(s) = $9.00; Budget says \"Known so far $9.00 · 1 of 9 priced\"",
+      "persisted": {
+        "line": {
+          "buy": null,
+          "checked": true,
+          "name": "carrots",
+          "need": 1837.752,
+          "origin": "plan",
+          "stock": 0
+        },
+        "prices": [
+          {
+            "amount": 3,
+            "basis": "package",
+            "currency": "USD",
+            "grams": 907,
+            "name": "carrots"
+          }
+        ]
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H5",
+      "title": "Compare stores",
+      "status": "GAP",
+      "expected": "Two stores can be compared, with unknown prices left out of the saving",
+      "actual": "no store comparison on any Shop tab",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "human",
+      "id": "A3-H6",
+      "title": "Take the list out of the app",
+      "status": "PASS",
+      "expected": "The shared text names every line once, the hand-added item included",
+      "actual": "9 row(s) for 9 line(s); missing or repeated: none",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G1",
+      "title": "Read the list",
+      "status": "PASS",
+      "expected": "The agent reads the same lines and amounts the app saved",
+      "actual": "list_shopping_lists 200 (1); get_shopping_list 200, 8 line(s), saved 8",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1579.236,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 86.333,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "tomatoes",
+            "need": 440.22,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 213.95,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G2",
+      "title": "Add a manual item, then retry",
+      "status": "PASS",
+      "expected": "One line, the planned lines unchanged",
+      "actual": "first 200, retry 200, same line: true; paper towels once: true",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": false,
+            "name": "carrots",
+            "need": 1579.236,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 86.333,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "tomatoes",
+            "need": 440.22,
+            "origin": "plan",
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 213.95,
+            "origin": "plan",
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": null,
+            "end_date": "D+6",
+            "people": 2,
+            "start_date": "D0"
+          }
+        ],
+        "prices": []
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G3",
+      "title": "Check the item off with an old revision",
+      "status": "PASS",
+      "expected": "The first is saved; the second is refused and changes nothing",
+      "actual": "first checked: true; old revision → \"stale_revision\"; saved checked: true",
+      "persisted": {
+        "checked": true
+      },
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G4",
+      "title": "Scale dinner from two to four",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to build or scale a shopping list",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G5",
+      "title": "Remove a pantry item",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to remove a pantry item",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A3",
+      "path": "agent",
+      "id": "A3-G6",
+      "title": "Compare stores",
+      "status": "GAP",
+      "expected": "Agent can do what the person did",
+      "actual": "tools/list has no tool to compare stores",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
       "case": "A6",
       "path": "human",
       "id": "A6-H1",
@@ -858,7 +1361,22 @@
         "consumed[1]",
         "consumed_requests",
         "plan_days[0].marked[1]",
-        "selections[1]",
+        "selections[1].recipe_name",
+        "selections[2].local_date",
+        "selections[2].slot_id",
+        "selections[3].local_date",
+        "selections[3].slot_id",
+        "selections[4].local_date",
+        "selections[4].recipe_name",
+        "selections[4].slot_id",
+        "selections[5].local_date",
+        "selections[5].slot_id",
+        "selections[6].local_date",
+        "selections[6].slot_id",
+        "selections[7].local_date",
+        "selections[7].recipe_name",
+        "selections[7].slot_id",
+        "selections[8]",
         "settings.meals_per_day",
         "settings.shift_minutes",
         "undo_requests",

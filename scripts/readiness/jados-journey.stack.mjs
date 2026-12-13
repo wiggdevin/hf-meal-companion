@@ -162,7 +162,7 @@ export async function magicLink(email, since, timeout = 20_000) {
 /** Starts `next dev` on localhost with the allowlisted environment; resolves when it answers. */
 export async function startServer({ cwd, port, stack, log }) {
   const extra = { COACH_ENABLED: "1", HEALTH_INGEST_ENABLED: "1", OPEN_WORLD_ENABLED: "1",
-    NEXT_PUBLIC_CATALOG_SEARCH: "1", CRON_SECRET: randomHex(24), HEALTH_TOKEN_KEY: randomHex(32) };
+    PRICE_BOOK_ENABLED: "1", NEXT_PUBLIC_CATALOG_SEARCH: "1", CRON_SECRET: randomHex(24), HEALTH_TOKEN_KEY: randomHex(32) };
   const env = serverEnv(process.env, stack, extra);
   await assertPortFree(port);
   const child = spawn("mise", ["exec", "node@22.18.0", "--", "pnpm", "exec", "next", "dev", "-p", String(port)],

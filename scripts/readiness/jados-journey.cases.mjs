@@ -115,7 +115,8 @@ export async function humanA1(h) {
 
 export async function agentA1(h) {
   const G = h.accounts.G;
-  h.tokens.G = await mintToken(h.phones.agent.page, h.origin, G.id, "a-lane-agent", ["read", "log:write"]);
+  h.tokens.G = await mintToken(h.phones.agent.page, h.origin, G.id, "a-lane-agent",
+    ["read", "log:write", "shopping:read", "shopping:write"]);
   const mcp = new McpClient(h.origin, h.tokens.G.raw);
   h.mcp = mcp;
   await h.step(A("A1-G1", "agent", "Start fresh (read)", "POST /api/connectors/tokens (member session) → MCP tools/list → get_today",

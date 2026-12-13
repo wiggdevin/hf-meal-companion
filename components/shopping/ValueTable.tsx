@@ -22,8 +22,8 @@ export default function ValueTable({ lines, quotes, currency, asOf, weekChecked 
     <table className="w-full text-sm">
       <thead><tr className="text-left text-muted">
         <th scope="col" className="py-1 font-medium">Item</th>
-        <th scope="col" className="py-1 text-right font-medium">Per 100 g</th>
-        <th scope="col" className="py-1 text-right font-medium">Per 30 g protein</th>
+        <th scope="col" className="py-1 pl-3 text-right font-medium">Per 100 g</th>
+        <th scope="col" className="py-1 pl-3 text-right font-medium">Per 30 g protein</th>
       </tr></thead>
       <tbody>{open.map((line) => {
         const value = lineValue({ line, quotes, currency, asOf });

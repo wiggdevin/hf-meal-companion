@@ -59,7 +59,9 @@ const rpe = z.number().int().min(1).max(10).nullable();
 const notes = z.string().trim().max(500).nullable();
 
 export const workoutCreateSchema = z.object({
-  requestId: z.string().min(1).max(100).optional(),
+  /** `training:` is the key of the workout a finished training session lands (lib/server/training-sessions.ts). */
+  requestId: z.string().min(1).max(100)
+    .refine((v) => !v.startsWith("training:"), "requestId cannot start with training:").optional(),
   modality: z.enum(WORKOUT_MODALITIES),
   title: z.string().trim().min(1).max(120).nullable().optional(),
   start: iso,
@@ -119,22 +121,29 @@ function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start"
   return shared > 0 && shared >= Math.min(aEnd - aStart, bEnd - bStart) / 2;
 }
 
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & { source?: string };
+
 /**
- * Drops a hand-logged copy of a synced session of the same modality (JE-002). The synced record's
- * figures win; the hand log's energy is kept only where the synced record has none.
+ * Drops a hand-logged copy of a synced session of the same modality (JE-002), for the week summary and
+ * for Liquid. The synced record's figures win; the copy's energy and effort are kept only where the
+ * synced record has none. A copy that spans several synced sessions shares its energy over their length.
  */
-function deduplicateForSummary(workouts: Workout[]): Workout[] {
-  const copyOf = (manual: Workout, synced: Workout) => manual.source === "manual"
+export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
+  const copyOf = (manual: T, synced: T) => manual.source === "manual" && synced.source !== undefined
     && synced.source !== "manual" && manual.modality === synced.modality && sameSession(manual, synced);
+  const length = (w: T) => Date.parse(w.end) - Date.parse(w.start);
   return workouts.filter((w) => !workouts.some((other) => copyOf(w, other))).map((w) => {
-    if (w.source === "manual" || w.activeKcal !== null) return w;
-    const known = workouts.find((other) => copyOf(other, w) && other.activeKcal !== null);
-    return known ? { ...w, activeKcal: known.activeKcal } : w;
+    const copies = workouts.filter((other) => copyOf(other, w));
+    if (copies.length === 0) return w;
+    const known = copies.find((c) => c.activeKcal !== null);
+    const whole = workouts.reduce((sum, other) => sum + (known && copyOf(known, other) ? length(other) : 0), 0);
+    return { ...w, rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
+      activeKcal: w.activeKcal ?? (known ? (known.activeKcal as number) * (length(w) / whole) : null) };
   });
 }
 
 export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
-  const unique = deduplicateForSummary(workouts);
+  const unique = withoutManualCopies(workouts);
   const modalities = WORKOUT_MODALITIES.map((modality) => {
     const of = unique.filter((w) => w.modality === modality);
     return { modality, sessions: of.length, minutes: of.reduce((a, w) => a + workoutMinutes(w), 0) };

@@ -1,6 +1,6 @@
 # JADOS paired journey replay
 
-Drives journeys A1, A2 and A6 (plan "01 · Audit and repair") twice from the same starting state: once
+Drives journeys A1, A2, A3 and A6 (plan "01 · Audit and repair") twice from the same starting state: once
 as a person through the UI, once as an agent through the scoped MCP route. Then it compares the
 saved rows. It reports defects; it does not fix them.
 

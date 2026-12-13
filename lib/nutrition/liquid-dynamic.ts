@@ -7,7 +7,8 @@
  *
  * Order (each step only narrows the next):
  *   1. status: needs_profile → held → off (off still computes a preview) → active;
- *   2. exercise load, deduplicated: a workout adds only the part of its window that no active-
+ *   2. exercise load, deduplicated: a hand log of a synced session is that session (the week summary's
+ *      rule, lib/health/workouts.ts), and a workout adds only the part of its window that no active-
  *      energy sample already covers (a whole-day source covers every window);
  *   3. intra-day: the load against the usual activity scaled to the elapsed day (the baseline is
  *      multiplied by the day's progress; actuals are never divided by it), dampened by the mode;
@@ -21,6 +22,7 @@
  * With no floors on the revision or a calorie pin for the day type, nothing is ever cut.
  */
 import type { WorkoutModality } from "@/lib/health/contract";
+import { withoutManualCopies } from "@/lib/health/workouts";
 import type { Macros } from "@/lib/types";
 import type {
   LiquidActiveEnergy, LiquidAdjustment, LiquidBaseline, LiquidDriver, LiquidDynamicInput, LiquidDynamicResult,
@@ -94,7 +96,7 @@ function sessionsOf(workouts: LiquidWorkout[], energy: LiquidActiveEnergy, asOf:
   const countedWindows: LiquidActiveEnergy["windows"] = [...energy.windows];
   // Process synced device sessions before manual ones, then earlier / larger sessions first so
   // overlapping duplicates never double-count the same time window.
-  const ordered = [...workouts].sort((a, b) => {
+  const ordered = withoutManualCopies(workouts).sort((a, b) => {
     const aDevice = a.source !== undefined && a.source !== "manual" ? 0 : 1;
     const bDevice = b.source !== undefined && b.source !== "manual" ? 0 : 1;
     if (aDevice !== bDevice) return aDevice - bDevice;

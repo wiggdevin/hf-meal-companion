@@ -1,8 +1,8 @@
 -- JADOS 05a: the shared training session record (GAP-01, GAP-02).
 --
 --   * training_sessions: one row per lift or run, live or finished. Phone and web read and write the
---     same row. `pauses`, `sets`, `rest`, `imports` and `history` are JSON documents the app
---     validates on every read and write (lib/training/schema.ts). They sit in the row on purpose:
+--     same row. `pauses`, `sets`, `rest` and `history` are JSON documents the app validates
+--     on every read and write (lib/training/schema.ts). They sit in the row on purpose:
 --     one conditional update on `rev` then stores a change, its edit history and its operation
 --     receipt together, so a lost answer can be retried without a second effect.
 --   * One live session per account: the partial unique index refuses a second active or paused row,
@@ -39,7 +39,6 @@ create table if not exists public.training_sessions (
   pauses jsonb not null default '[]'::jsonb check (jsonb_typeof(pauses) = 'array'),
   sets jsonb not null default '[]'::jsonb check (jsonb_typeof(sets) = 'array'),
   rest jsonb check (rest is null or jsonb_typeof(rest) = 'object'),
-  imports jsonb not null default '[]'::jsonb check (jsonb_typeof(imports) = 'array'),
   history jsonb not null default '[]'::jsonb check (jsonb_typeof(history) = 'array'),
   exercise_keys text[] not null default '{}',
   rev integer not null default 1 check (rev >= 1),
@@ -52,6 +51,9 @@ create table if not exists public.training_sessions (
 );
 comment on table public.training_sessions is
   'JADOS 05a: one training session per row, live or finished, with pauses, sets and edit history. Owner select/insert/update.';
+
+-- An earlier copy of this file, never applied outside a local database, had this column.
+alter table public.training_sessions drop column if exists imports;
 
 -- 'infinity' is a valid timestamptz that no client can convert to a date.
 alter table public.training_sessions drop constraint if exists training_sessions_finite;
@@ -83,8 +85,12 @@ grant select, insert, update on table public.training_sessions to authenticated;
 --   p_workout     the whole workout of a session that finishes with this write, or is added finished.
 --   p_correction  of a session that had already finished: only the workout columns this write changes.
 -- False when the session is no longer at p_base_rev, or is not the caller's: nothing was written.
--- A workout the person removed stays removed. Raises 'workout_window' when a corrected end does not
--- come after the start the workout has now (that row can be edited on its own).
+-- A workout the person removed stays removed. Raises, and writes nothing:
+--   workout_window  a corrected time leaves the workout as it is now (that row can be edited on its
+--                   own) with no length, or one over 1,440 minutes (MAX_WORKOUT_MINUTES).
+--   workout_taken   the account already has a workout under this session's request_id. This write is
+--                   the first that may make one, so that row is not the session's.
+--   22023           a finished session added without its workout, or a rev that does not move on.
 create or replace function public.store_training_session(
   p_session jsonb, p_base_rev integer default null, p_workout jsonb default null, p_correction jsonb default null
 ) returns boolean language plpgsql security invoker set search_path = '' as $$
@@ -92,17 +98,24 @@ declare
   s public.training_sessions := jsonb_populate_record(null::public.training_sessions, p_session);
   w public.health_workouts;
 begin
+  if s.rev is null or s.rev <= coalesce(p_base_rev, 0) then
+    raise exception 'the new rev must come after the base rev' using errcode = '22023';
+  end if;
+  if p_base_rev is null and s.status = 'finished' and p_workout is null then
+    raise exception 'a finished session needs its workout' using errcode = '22023';
+  end if;
+
   if p_base_rev is null then
     insert into public.training_sessions (user_id, id, kind, origin, tz, status, started_at, ended_at, title,
-      notes, rpe, active_kcal, distance_m, details_rev, pauses, sets, rest, imports, history, exercise_keys,
+      notes, rpe, active_kcal, distance_m, details_rev, pauses, sets, rest, history, exercise_keys,
       rev, updated_at)
     values (s.user_id, s.id, s.kind, s.origin, s.tz, s.status, s.started_at, s.ended_at, s.title,
-      s.notes, s.rpe, s.active_kcal, s.distance_m, s.details_rev, s.pauses, s.sets, s.rest, s.imports, s.history,
+      s.notes, s.rpe, s.active_kcal, s.distance_m, s.details_rev, s.pauses, s.sets, s.rest, s.history,
       s.exercise_keys, s.rev, s.updated_at);
   else
     update public.training_sessions t set status = s.status, started_at = s.started_at, ended_at = s.ended_at,
       title = s.title, notes = s.notes, rpe = s.rpe, active_kcal = s.active_kcal, distance_m = s.distance_m,
-      details_rev = s.details_rev, pauses = s.pauses, sets = s.sets, rest = s.rest, imports = s.imports,
+      details_rev = s.details_rev, pauses = s.pauses, sets = s.sets, rest = s.rest,
       history = s.history, exercise_keys = s.exercise_keys, rev = s.rev, updated_at = s.updated_at
     where t.user_id = s.user_id and t.id = s.id and t.rev = p_base_rev;
     if not found then return false; end if;
@@ -115,13 +128,17 @@ begin
     values (s.user_id, 'training:' || s.id, w.modality, w.title, w.start_time, w.end_time, w.tz,
       w.active_kcal, w.distance_m, w.rpe, w.notes)
     on conflict (user_id, request_id) where request_id is not null do nothing;
+    if not found then
+      raise exception 'workout_taken' using errcode = 'P0001';
+    end if;
   elsif p_correction is not null then
     select * into w from public.health_workouts h
       where h.user_id = s.user_id and h.request_id = 'training:' || s.id and h.deleted_at is null for update;
     if found then
       -- Over the row as it is: a column the correction does not name keeps its value.
       w := jsonb_populate_record(w, p_correction);
-      if w.end_time <= w.start_time then
+      if p_correction ?| array['start_time', 'end_time']
+        and (w.end_time <= w.start_time or w.end_time - w.start_time > interval '1440 minutes') then
         raise exception 'workout_window' using errcode = 'P0001';
       end if;
       update public.health_workouts h set modality = w.modality, title = w.title, start_time = w.start_time,

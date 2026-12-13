@@ -20,15 +20,18 @@
 import type { WorkoutModality } from "@/lib/health/contract";
 import { MAX_WORKOUT_MINUTES } from "@/lib/health/workouts";
 import {
-  MAX_HISTORY, MAX_IMPORTS, MAX_SETS,
+  MAX_HISTORY, MAX_SETS,
   type PriorPerformance, type SessionDetails, type SessionKind, type TrainingOp, type TrainingSession,
   type TrainingSet, type TrainingStart,
 } from "@/lib/training/schema";
 
 export type RejectionCode = "stale" | "session_closed" | "already_finished" | "not_found" | "invalid"
   | "no_active_time" | "too_long" | "session_full"
-  /** Only the server finds this one: the workout was edited on its own, and the end does not fit it. */
-  | "workout_window";
+  /**
+   * Only the server finds these two. The workout was edited on its own, and the corrected time does not
+   * fit it; or a workout that is not of this session sits where its own has to land.
+   */
+  | "workout_window" | "workout_taken";
 export type Rejection = { code: RejectionCode; message: string };
 export type ApplyResult = { session: TrainingSession; rejection: null } | { session: null; rejection: Rejection };
 
@@ -56,7 +59,7 @@ export function startSession(input: TrainingStart, now: Date): TrainingSession {
     id: input.id, kind: input.kind, origin: input.origin, tz: input.tz, status: "active",
     startedAt: isoOf(Math.min(ms(input.startedAt), now.getTime())), endedAt: null, pauses: [],
     details: { ...NO_DETAILS, title: input.title ?? null }, detailsRev: 1,
-    sets: [], rest: null, imports: [], history: [], rev: 1,
+    sets: [], rest: null, history: [], rev: 1,
   };
 }
 
@@ -157,7 +160,10 @@ function finish(s: TrainingSession, op: Extract<TrainingOp, { type: "finish" }>,
   const given = defined(op.details ?? {});
   const agrees = Object.entries(given).every(([k, v]) => s.details[k as keyof SessionDetails] === v);
   if (s.status === "finished") {
-    return agrees ? same(s) : reject("already_finished", "This session is already finished. Correct it instead.");
+    // Details that agree are refused too: they used up a `detailsRev` on their own device and none here,
+    // so a change queued after them would name the revision of another device's change.
+    return Object.keys(given).length === 0 ? same(s)
+      : reject("already_finished", "This session is already finished. Correct it instead.");
   }
   const end = isoOf(clamp(ms(op.at), lastTransition(s), now.getTime()));
   const refused = !agrees && op.baseRev !== s.detailsRev ? "stale" as const : undefined;
@@ -194,8 +200,9 @@ function correct(s: TrainingSession, op: Extract<TrainingOp, { type: "details" }
 function complete(s: TrainingSession, op: Extract<TrainingOp, { type: "set_complete" }>, at: string): Change {
   const actual = defined(op.actual ?? {});
   const set = s.sets.find((x) => x.id === op.setId);
-  // Both devices tapped the same set: one completion, nothing to argue about.
-  if (set && set.removedAt === null && set.done
+  // A second tap on one copy of the set changes nothing. The same tap on an older copy is stale even when
+  // the figures agree: the edit queued after it would name the revision of the other device's change.
+  if (set && set.removedAt === null && set.done && set.rev === op.baseRev
     && Object.entries(actual).every(([k, v]) => set[k as keyof TrainingSet] === v)) return same(s);
   const { next, before } = changeSet(s, op.setId, op.baseRev, { ...actual, done: true, doneAt: at });
   if (op.restSeconds === undefined || s.status === "finished") return { next, before };
@@ -254,14 +261,6 @@ function changeOf(s: TrainingSession, op: TrainingOp, now: Date): Change {
       return { next: { ...s, rest: null }, before: null };
     case "details":
       return correct(s, op, now);
-    case "link_import": {
-      if (s.imports.some((i) => i.source === op.source && i.externalId === op.externalId)) return same(s);
-      if (s.imports.length >= MAX_IMPORTS) reject("session_full", "This session has too many linked imports.");
-      const { source, externalId, modality, startedAt, endedAt, tz } = op;
-      const length = ms(endedAt) - ms(startedAt);
-      if (length <= 0 || length > MAX_WORKOUT_MINUTES * 60_000) reject("invalid", "The linked workout has no possible length.");
-      return { next: { ...s, imports: [...s.imports, { source, externalId, modality, startedAt, endedAt, tz }] }, before: null };
-    }
   }
 }
 
@@ -299,45 +298,32 @@ export type LandedWorkout = {
   active_kcal: number | null; distance_m: number | null; rpe: number | null; notes: string | null;
 };
 
-const importMs = (i: TrainingSession["imports"][number]) => ms(i.endedAt) - ms(i.startedAt);
-/** The linked import the workout goes by: the longest one, the first of two as long. */
-function countedImport(s: TrainingSession): TrainingSession["imports"][number] | undefined {
-  return [...s.imports].sort((a, b) => importMs(b) - importMs(a))[0];
-}
-
 /**
  * The `health_workouts` row of a finished session. That table has no pause field and the energy rule
  * prices an unknown burn per minute of the window (lib/nutrition/liquid-dynamic.ts), so the window
  * is the real start plus the ACTIVE time: two hours paused must not add two hours of energy. The
  * real end and the pauses stay on the session. Kcal stays null unless the person gave a figure.
  *
- * With a linked import the row takes that record's kind, window and time zone instead. It is then a
- * hand copy of the synced workout, which the week summary and the energy rule count once. They count by
- * local day, and a row's day is its start in its own zone: two zones could put one activity on two days.
+ * A watch's record of the same training is matched by the overlap rule of lib/health/workouts.ts alone,
+ * like any other workout logged by hand. Where that rule misses: JE-013, JE-014, JE-015.
  */
 export function landedWorkout(s: TrainingSession): LandedWorkout {
   if (s.status !== "finished" || s.endedAt === null) throw new Error("only a finished session lands");
   const active = activeMs(s, new Date(ms(s.endedAt)));
-  const linked = countedImport(s);
-  const window = linked
-    ? { modality: linked.modality, start_time: isoOf(ms(linked.startedAt)), end_time: isoOf(ms(linked.endedAt)), tz: linked.tz }
-    : { modality: MODALITY[s.kind], start_time: s.startedAt, end_time: isoOf(ms(s.startedAt) + active), tz: s.tz };
-  return { ...window, title: s.details.title, active_kcal: s.details.activeKcal,
+  return { modality: MODALITY[s.kind], title: s.details.title, start_time: s.startedAt,
+    end_time: isoOf(ms(s.startedAt) + active), tz: s.tz, active_kcal: s.details.activeKcal,
     distance_m: s.details.distanceM, rpe: s.details.rpe, notes: s.details.notes };
 }
 
+const COLUMNS: Record<string, (keyof LandedWorkout)[]> = { title: ["title"], notes: ["notes"], rpe: ["rpe"],
+  activeKcal: ["active_kcal"], distanceM: ["distance_m"], startedAt: ["start_time", "end_time"], endedAt: ["end_time"] };
+
 /**
  * What the operations `after` has on top of `before` (both finished) change in the workout: the columns
- * they name, and no other, because the workout can also be edited on its own. The session's own times
- * say nothing about the workout once it goes by an import.
+ * they name, and no other, because the workout can also be edited on its own.
  */
 export function landedCorrection(before: TrainingSession, after: TrainingSession): Partial<LandedWorkout> {
-  const linked = countedImport(after) !== undefined;
-  const column: Record<string, (keyof LandedWorkout)[]> = { title: ["title"], notes: ["notes"], rpe: ["rpe"],
-    activeKcal: ["active_kcal"], distanceM: ["distance_m"],
-    startedAt: linked ? [] : ["start_time", "end_time"], endedAt: linked ? [] : ["end_time"] };
   const columns = after.history.slice(before.history.length)
-    .flatMap(({ op }) => (op.type === "details" ? Object.keys(defined(op.patch)).flatMap((k) => column[k]) : []));
-  if (countedImport(before) !== countedImport(after)) columns.push("modality", "start_time", "end_time", "tz");
+    .flatMap(({ op }) => (op.type === "details" ? Object.keys(defined(op.patch)).flatMap((k) => COLUMNS[k]) : []));
   return pick(landedWorkout(after), columns) as Partial<LandedWorkout>;
 }
