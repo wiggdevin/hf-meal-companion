@@ -12,6 +12,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Today from "@/app/page";
+import { StampedEligibleSet } from "@/lib/foods/eligible-client";
+import { foodRulesEpoch } from "@/lib/foods/rules-epoch";
 import type { ResolvedDay, Store } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 
@@ -166,5 +168,26 @@ describe("the eligible-set effect re-reads on a date change", () => {
     // NEW answer -- "beans", not the stale "tofu" a suppressed replace would have kept serving.
     await waitFor(() => expect(resolvedWith.values.at(-1)?.has("beans")).toBe(true));
     expect(resolvedWith.values.at(-1)?.has("tofu")).toBe(false);
+  });
+});
+
+describe("JC-009: a hard rule starts or ends on its own while Today stays open", () => {
+  it("asks for the new answer at the next clock tick, and not again once it has one", async () => {
+    const until = (boundary: number | null) => new StampedEligibleSet(["tofu"], new Map(), "k", foodRulesEpoch(),
+      undefined, Date.now(), undefined, new Map(), undefined, boundary);
+    const held = until(Date.now() + 400);
+    eligible.mockResolvedValueOnce(held).mockResolvedValue(until(null));
+    await renderToday();
+    await waitFor(() => expect(resolvedWith.values.at(-1)).toBe(held));
+    // The page clock ticks every minute and when the window is focused again.
+    const tick = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); await wait(20); }); };
+    await tick();
+    expect(eligible).toHaveBeenCalledTimes(1);
+    await act(() => wait(450));
+    await tick();
+    expect(eligible).toHaveBeenCalledTimes(2);
+    expect(resolvedWith.values.at(-1)).not.toBe(held);
+    await tick();
+    expect(eligible).toHaveBeenCalledTimes(2);
   });
 });

@@ -14,7 +14,8 @@
  * only the newest response applied. Rule signals (an Avoid put from an open recipe, a sync pass that
  * moved the rules epoch, the diet flags or the Avoid list) are coalesced over 600 ms into one re-read,
  * which waits for a read in flight and runs once after it. A stale-judged or failed re-read retries
- * after 30 s, then every 2 min; a response judged under the phone's rules stops it.
+ * after 30 s, then every 2 min, at most `MAX_RECIPE_RETRIES` times; a response judged under the
+ * phone's rules stops it. Back online, a reader whose last read got no such answer starts over.
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { foodRulesEpoch, RECIPE_SELECTIONS_EVENT, recipeVerdictEpoch, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
@@ -162,6 +163,8 @@ export class RecipeReader<T> {
   private pending = false;
   private load: Load<T> | null = null;
   private step = 0;
+  /** The last read failed or was not judged under the phone's rules, and no read has answered since. */
+  private unanswered = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private inputs = recipeRuleInputs();
@@ -190,6 +193,7 @@ export class RecipeReader<T> {
     this.stopTimers();
     this.step = 0;
     this.pending = false;
+    this.unanswered = false;
     return this.start(load, "ask");
   }
 
@@ -204,12 +208,22 @@ export class RecipeReader<T> {
       RULE_SIGNAL_DEBOUNCE_MS);
   }
 
+  /** Back online: the retries start over, at once (or after the read in flight), when the last answer
+   *  was none. A rule signal already waiting does the same. */
+  online(): void {
+    if (!this.unanswered || this.debounceTimer) return;
+    this.stopTimers();
+    this.step = 0;
+    this.reread();
+  }
+
   /** Forget the source and drop whatever is in flight (an account change, an unmount). */
   clear(): void {
     this.stopTimers();
     this.controller?.abort();
     this.gen += 1;
     this.controller = null; this.inFlight = false; this.pending = false; this.load = null; this.step = 0;
+    this.unanswered = false;
     this.markStale(false);
   }
 
@@ -234,6 +248,7 @@ export class RecipeReader<T> {
   }
 
   private retry(): void {
+    this.unanswered = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     // Bounded: after the cap the cards stay "Checking…" until a rule signal or a new ask.
     const delay = recipeRetryDelay(this.step, this.hooks.random);
@@ -262,6 +277,7 @@ export class RecipeReader<T> {
         if (!this.pending && !this.debounceTimer) this.signal();
       } else if (this.hooks.judged(value)) {
         this.step = 0;
+        this.unanswered = false;
         if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
         this.markStale(false);
       } else this.retry();
@@ -305,11 +321,14 @@ export function useRecipeReader<T>({ apply, judged, retryAsks = false }: {
   useEffect(() => {
     const onSynced = () => instance.syncPass();
     const onAvoid = () => instance.signal();
+    const onOnline = () => instance.online();
     window.addEventListener(SYNCED_EVENT, onSynced);
     // A moved rules token fires this one (noteRulesToken); a saved plan does too and changes no input.
     window.addEventListener(RECIPE_SELECTIONS_EVENT, onSynced);
     window.addEventListener(RECIPE_AVOID_CHANGED, onAvoid);
+    window.addEventListener("online", onOnline);
     return () => {
+      window.removeEventListener("online", onOnline);
       window.removeEventListener(SYNCED_EVENT, onSynced);
       window.removeEventListener(RECIPE_SELECTIONS_EVENT, onSynced);
       window.removeEventListener(RECIPE_AVOID_CHANGED, onAvoid);

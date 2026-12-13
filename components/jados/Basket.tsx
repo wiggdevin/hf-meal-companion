@@ -79,9 +79,10 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   const [refused, setRefused] = useState(false);
   const { reader } = useRecipeReader<RecipeCandidate | null>({
     apply: (next, inputs) => {
-      if (!staged(draft) || !judgedNow(next)) return; // unjudged: the reader asks again
+      // Unjudged, or read under rules that moved since: it says nothing, and the reader asks again.
+      if (!staged(draft) || !judgedNow(next) || inputs !== recipeRuleInputs()) return;
       if (!next || next.ruleMark || !plannable(next) || next.revisionId !== recipe.revisionId) setRefused(true);
-      else stage({ ...draft, recipe: next, rules: inputs });
+      else { setRefused(false); stage({ ...draft, recipe: next, rules: inputs }); }
     },
     judged: judgedNow, retryAsks: true,
   });

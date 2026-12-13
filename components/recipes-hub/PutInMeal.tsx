@@ -36,7 +36,7 @@ import { acceptRecipePlan, previewRecipePlan } from "@/lib/recipe-plan-client";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
-import { recipeRuleInputs } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, recipeRuleInputs } from "@/lib/recipes/recipe-freshness";
 import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
 import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoices, slotStateFor,
   type SlotChoice, type SlotPlanStatus } from "@/lib/recipes-hub/put-in-meal";
@@ -210,7 +210,8 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
         throw new Error("This recipe changed. Refresh the results before planning it.");
       if (!preview.approximateFitAvailable)
         throw new Error("Some nutrition is missing, so a portion can’t be sized here. Try Adjust portion.");
-      if (avoidedNow.current) throw new Error(AVOIDED);
+      // The event, or a mark this phone holds now that the event did not name (a food's other names).
+      if (avoidedNow.current || localAvoidMark(recipe.ingredients)) throw new Error(AVOIDED);
       // One request id for this attempt; the flight keeps a second attempt off the wire until it lands.
       const selection = await acceptRecipePlan(recipe.recipeId, preview.previewId, crypto.randomUUID(),
         !preview.exactFitAvailable);

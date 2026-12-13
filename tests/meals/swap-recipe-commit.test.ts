@@ -12,7 +12,7 @@ import { phoneRulesKey } from "@/lib/recipes/recipe-freshness";
 
 const ACCOUNT = "11111111-1111-4111-8111-111111111111";
 const CHANGED = "Your food rules changed. Reopen swaps to see safe choices.";
-const sized = { previewId: "p", recipe: { revisionId: "v1" }, approximateFitAvailable: true, exactFitAvailable: true, ruleMark: null };
+const sized = { previewId: "p", recipe: { revisionId: "v1" }, approximateFitAvailable: true, exactFitAvailable: true, ruleMark: null, ruleFlags: [] };
 const avoid = () => localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ [ACCOUNT]: {
   "membership:noodles": { status: "avoid", note: null, rev: 1 } } }));
 const commit = () => commitSwapRecipe({ account: bindAccount(ACCOUNT), slot: "meal-2", stale: false,
@@ -31,6 +31,8 @@ it("places a recipe nothing moved under", async () => {
 it.each<[string, () => unknown]>([
   ["a newer rules token", () => { noteRulesToken({ rulesVersion: 8, evidenceVersion: 3 }, ACCOUNT); return sized; }],
   ["an Avoid on this phone", () => { avoid(); return sized; }],
+  ["a preview that names no diet flags", () => ({ ...sized, ruleFlags: undefined })],
+  ["a preview judged under other diet flags", () => ({ ...sized, ruleFlags: ["vegan"] })],
   ["a preview the server no longer judged clear", () => ({ ...sized, ruleMark: { verdict: "blocked", reason: "x" } })],
 ])("places nothing after %s", async (_, preview) => {
   plan.preview.mockImplementation(async () => preview());

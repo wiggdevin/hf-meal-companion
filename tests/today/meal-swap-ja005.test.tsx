@@ -197,6 +197,7 @@ beforeEach(async () => {
     recipe: { recipeId: BEAN_BOWL.recipeId, revisionId: BEAN_BOWL.revisionId, name: BEAN_BOWL.name },
     servingFraction: 1.08, exactFitAvailable: true, approximateFitAvailable: true,
     ingredientSnapshot: [], nutritionSnapshot: {}, mealTarget: target, gap: {}, evidenceIssues: [],
+    ruleMark: null, ruleFlags: [],
   });
   mocked.acceptRecipePlan.mockReset().mockResolvedValue({
     id: "sel-1", localDate: "2026-12-13", slotId: "meal-3",

@@ -52,3 +52,13 @@ describe("every answer that carries a rules token reports it", () => {
     expect(recipeVerdictEpoch()).toBe(before + 1);
   });
 });
+
+it("a document's matched meal that names no rule boundary still reports its token, and cannot be placed", async () => {
+  const before = recipeVerdictEpoch();
+  answer({ kind: "meal_plan", title: null, days: [], match: { day: 0, meal: 0, title: "Lunch", items: [],
+    left: [], totals: { kcal: 1, protein: 1, carbs: 1, fat: 1 }, rules: { rulesVersion: 8, evidenceVersion: 3 } } });
+  const read = await readPlanDocument(accountHandle(), new File(["Lunch: rice"], "plan.txt", { type: "text/plain" }),
+    { localDate: "2026-10-05", slot: "meal-2", slotTime: "12:00" });
+  expect(recipeVerdictEpoch()).toBe(before + 1);
+  expect(read.kind === "meal_plan" && read.match?.rules).toBeFalsy();
+});

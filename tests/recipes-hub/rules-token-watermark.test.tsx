@@ -42,8 +42,8 @@ import RecipePlanFlow from "@/components/RecipePlanFlow";
 import { PutInMealPicker } from "@/components/recipes-hub/PutInMeal";
 import Basket, { BasketLink } from "@/components/jados/Basket";
 import { resetFlightsForTests } from "@/components/single-flight";
-import { RECIPE_SELECTIONS_EVENT, noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
-import { phoneRulesKey, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS } from "@/lib/recipes/recipe-freshness";
+import { RECIPE_SELECTIONS_EVENT, noteRulesToken, resetFoodRulesMemoryForTests, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
+import { MAX_RECIPE_RETRIES, phoneRulesKey, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS } from "@/lib/recipes/recipe-freshness";
 import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 
@@ -171,6 +171,32 @@ describe("a staged basket while its list is saved or its recipe cannot be read",
     expect(add).toHaveBeenCalledTimes(1);
   });
 
+  it("a late block judged under an older token never stops a basket the newest answer clears", async () => {
+    await staged(vi.fn(async () => {}));
+    let land!: () => void;
+    detail.mockImplementationOnce(() => new Promise((resolve) => { land = () => resolve(recipe("Satay", BLOCKED)); }))
+      .mockImplementation(async () => recipe("Satay", null));
+    token(8);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    token(9);
+    land();
+    await tick(RULE_SIGNAL_DEBOUNCE_MS); await tick();
+    expect(detail).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Add 1 to list" })).toBeTruthy();
+  });
+
+  it("a block goes when the rules move again and the newest answer is clear", async () => {
+    await staged(vi.fn(async () => {}));
+    detail.mockImplementation(async () => recipe("Satay", BLOCKED));
+    token(8);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(screen.getByRole("alert").textContent).toContain("Your rules changed");
+    detail.mockImplementation(async () => recipe("Satay", null));
+    token(9);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS); await tick();
+    expect(screen.getByRole("button", { name: "Add 1 to list" })).toBeTruthy();
+  });
+
   it("says it is checking while the read fails, and comes back when one answers", async () => {
     await staged(vi.fn(async () => {}));
     detail.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
@@ -254,6 +280,96 @@ describe("W3: a saved or placed meal comes back from Checking with a read, never
     await tick(RECIPE_RETRY_MS[1]); await tick();
     expect(marks()).toEqual([]);
     expect(plan.accept).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an Avoid made from another recipe while Put in Meal sizes the portion", () => {
+  const store = (name: string) => localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ [ACCOUNT]: {
+    [`membership:${name}`]: { status: "avoid", note: null, rev: 1 } } }));
+  const announce = (name: string) => act(() => { window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name })); });
+
+  it.each<[string, () => void]>([
+    ["a near name of a line", () => { store("noodles"); announce("Noodles, cooked"); }],
+    ["a near name whose mark could not be stored", () => announce("Noodles, cooked")],
+    ["a mark this picker was not told about", () => store("noodles")],
+  ])("%s stops the placing", async (_, mark) => {
+    let finish!: () => void;
+    plan.preview.mockImplementation(() => new Promise((resolve) => { finish = () => resolve(previewed()); }));
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<PutInMealPicker recipe={recipe("Satay", null)} readSlots={() => SLOTS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Put in Meal 3, today" }));
+    await tick();
+    mark();
+    finish();
+    await tick();
+    expect(plan.accept).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Your Avoid list changed.");
+  });
+
+  it("an Avoid on another food does not", async () => {
+    plan.preview.mockImplementation(async () => previewed());
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<PutInMealPicker recipe={recipe("Satay", null)} readSlots={() => SLOTS} />);
+    store("noodle soup"); announce("Noodle soup");
+    fireEvent.click(screen.getByRole("button", { name: "Put in Meal 3, today" }));
+    await tick();
+    expect(plan.accept).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a saved plan whose offline retries are used up", () => {
+  const offline = async () => { throw new TypeError("Failed to fetch"); };
+  const back = () => act(() => { window.dispatchEvent(new Event("online")); });
+  const synced = () => act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+  beforeEach(async () => {
+    token(7);
+    plan.preview.mockImplementation(async () => previewed());
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<RecipePlanFlow recipe={recipe("Satay", null)} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview portion" }));
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Add to plan" }));
+    await tick();
+    planRead.mockClear();
+    planRead.mockImplementation(offline);
+    token(8);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    for (let i = 0; i < 10; i += 1) await tick(RECIPE_RETRY_MS[1]);
+    expect(planRead).toHaveBeenCalledTimes(1 + MAX_RECIPE_RETRIES);
+  });
+
+  it("stays on Checking and reads no more on a sync pass, then comes back once online", async () => {
+    synced(); synced();
+    await tick(RECIPE_RETRY_MS[1]);
+    expect(planRead).toHaveBeenCalledTimes(1 + MAX_RECIPE_RETRIES);
+    expect(marks()).toEqual(["unknown"]);
+    planRead.mockImplementation(async () => saved({ ruleMark: null }));
+    back();
+    await tick();
+    expect(marks()).toEqual([]);
+    // Answered: the next reconnect asks nothing, and the plan was written once.
+    back();
+    await tick(RECIPE_RETRY_MS[1]);
+    expect(planRead).toHaveBeenCalledTimes(2 + MAX_RECIPE_RETRIES);
+    expect(plan.accept).toHaveBeenCalledOnce();
+  });
+
+  it("a reconnect whose reads still fail is bounded again", async () => {
+    back();
+    for (let i = 0; i < 10; i += 1) await tick(RECIPE_RETRY_MS[1]);
+    expect(planRead).toHaveBeenCalledTimes(2 * (1 + MAX_RECIPE_RETRIES));
+  });
+
+  it("a reconnect while a retry is on the wire is not lost when that retry fails", async () => {
+    let fail!: () => void;
+    planRead.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new TypeError("Failed to fetch")); }));
+    back();
+    await tick();
+    back();
+    planRead.mockImplementation(async () => saved({ ruleMark: null }));
+    fail();
+    await tick(); await tick();
+    expect(marks()).toEqual([]);
   });
 });
 

@@ -31,6 +31,8 @@ export const RECIPE_SELECTIONS_EVENT = "recipe-plan-accepted";
 let epoch = Date.now();
 /** Per account: the last constraint revision and rule-set signatures this tab has seen. */
 const knownRevisions = new Map<string, number>();
+/** Per account: the known revision a late older answer already moved the epoch under. */
+const lateUnder = new Map<string, number>();
 const knownSignatures = new Map<string, string>();
 let lastAccount: string | null = null;
 
@@ -124,15 +126,22 @@ export function noteFoodRulesChanged(revision?: number, account?: string): void 
 /**
  * A constraint revision the server reported. A newer one than last seen is a rules change. An
  * older one is a late answer computed before a newer revision: the known revision is not rewound,
- * and the epoch still moves so anything stamped alongside that answer is revoked (fail closed).
+ * and the epoch still moves so anything stamped alongside that answer is revoked (fail closed), once
+ * per known revision: a server that keeps answering behind must not make every re-read ask for the
+ * next one. Answers whether `revision` is the newest seen: what came with an older one is never used.
  */
-export function noteRulesRevision(revision: number, account?: string): void {
-  if (!Number.isFinite(revision)) return;
+export function noteRulesRevision(revision: number, account?: string): boolean {
+  if (!Number.isFinite(revision)) return false;
   noteAccount(account);
   const key = account ?? "";
   const known = knownRevisions.get(key);
   if (known === undefined || revision > known) knownRevisions.set(key, revision);
-  if (known !== undefined && revision !== known) bump();
+  if (known === undefined || revision === known) return true;
+  const late = revision < known;
+  if (late && lateUnder.get(key) === known) return false;
+  if (late) lateUnder.set(key, known);
+  bump();
+  return !late;
 }
 
 /**
@@ -190,6 +199,7 @@ export function noteFoodStatuses(before: StatusRows, after: StatusRows): void {
 /** Tests only: forget every remembered revision, signature and account. */
 export function resetFoodRulesMemoryForTests(): void {
   knownRevisions.clear();
+  lateUnder.clear();
   knownSignatures.clear();
   lastAccount = null;
   newestTokens.clear();

@@ -70,9 +70,10 @@ export async function readPlanDocument(h: AccountHandle, file: File, ctx: Docume
     const message = (json as { message?: unknown } | null)?.message;
     throw new InspireError(typeof message === "string" ? message : "Couldn’t read that file. Try again.");
   }
+  // Noted from the raw answer: the schema drops a match's rules when they name no boundary, and their
+  // token is news all the same.
+  noteRulesAnswer((json as { match?: { rules?: unknown } } | null)?.match?.rules, h.userId);
   const parsed = documentResultSchema.safeParse(json);
   if (!parsed.success) throw new InspireError("Couldn’t read that file. Try again.");
-  const result = parsed.data as DocumentResult;
-  if (result.kind === "meal_plan") noteRulesAnswer(result.match?.rules, h.userId);
-  return result;
+  return parsed.data as DocumentResult;
 }
