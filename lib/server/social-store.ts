@@ -817,6 +817,7 @@ async function hydratePosts(
 
   const views: SocialPostView[] = [];
   for (const row of rows) {
+    if (row.status !== "published") continue;
     const author = profiles.get(row.author_profile_id);
     if (!author) continue;
     views.push(await toPostView(admin, row, author, {
@@ -1651,6 +1652,84 @@ export async function createPublishedPost(
   }, true);
 }
 
+const WITHDRAWABLE_POST_STATUSES: readonly SocialPostDbRow["status"][] = [
+  "published",
+  "pending_review",
+];
+
+/**
+ * Marks the authenticated caller's own post `'removed'` in one conditional write scoped by
+ * `(id, author_profile_id, status in ('published', 'pending_review'))`.
+ *
+ * - Another member's post and an unknown post both return 404 and change nothing.
+ * - A repeat call on an already `'removed'` post (owner-withdrawn or moderator-removed) updates
+ *   zero rows and returns success without mutating `updated_at` or moderation history.
+ * - A moderator-`'rejected'` post updates zero rows and returns 409 so the rejection record is
+ *   never relabelled as `'removed'`.
+ */
+export async function withdrawOwnPost(
+  admin: SupabaseClient,
+  userId: string,
+  postId: string,
+): Promise<{ ok: true; id: string; status: "removed" }> {
+  const { data: profileData, error: profileErr } = await admin
+    .schema("social")
+    .from("profiles")
+    .select("public_profile_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (profileErr) {
+    throw new HttpError(503, "social_unavailable", "Could not verify post ownership.");
+  }
+  const authorProfileId =
+    (profileData as { public_profile_id?: string } | null)?.public_profile_id ?? null;
+  if (!authorProfileId) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: updatedRows, error: updateErr } = await admin
+    .schema("social")
+    .from("posts")
+    .update({ status: "removed", updated_at: nowIso })
+    .eq("id", postId)
+    .eq("author_profile_id", authorProfileId)
+    .in("status", [...WITHDRAWABLE_POST_STATUSES])
+    .select("id, status");
+  if (updateErr) {
+    throw new HttpError(503, "social_unavailable", "Could not withdraw post.");
+  }
+  if ((updatedRows ?? []).length > 0) {
+    return { ok: true, id: postId, status: "removed" };
+  }
+
+  const { data: existingData, error: existingErr } = await admin
+    .schema("social")
+    .from("posts")
+    .select("id, status")
+    .eq("id", postId)
+    .eq("author_profile_id", authorProfileId)
+    .maybeSingle();
+  if (existingErr) {
+    throw new HttpError(503, "social_unavailable", "Could not verify post state.");
+  }
+  const existing = (existingData ?? null) as { id: string; status: SocialPostDbRow["status"] } | null;
+  if (!existing) {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
+  if (existing.status === "removed") {
+    return { ok: true, id: postId, status: "removed" };
+  }
+  if (existing.status === "rejected") {
+    throw new HttpError(
+      409,
+      "post_moderated",
+      "This post was already removed by moderation and cannot be withdrawn.",
+    );
+  }
+  throw new HttpError(404, "post_not_found", "Post not found.");
+}
+
 async function readPublishedPostRow(
   admin: SupabaseClient,
   postId: string,
@@ -1767,6 +1846,9 @@ export async function cloneRecipeToUserDraft(
   client: SupabaseClient = admin,
   options?: { authorVerifiedVisible?: boolean },
 ): Promise<{ recipeId: string; revisionId: string; name: string; ingredientCount: number }> {
+  if (post.status !== "published") {
+    throw new HttpError(404, "post_not_found", "Post not found.");
+  }
   if (!options?.authorVerifiedVisible) {
     const visible = await loadVisibleProfileIds(admin, [post.author_profile_id]);
     if (!visible.has(post.author_profile_id)) {
@@ -2480,6 +2562,57 @@ type MessageDbRow = {
   created_at: string;
 };
 
+/**
+ * Returns the subset of `sharedPostIds` that still point to a `'published'` post by a visible,
+ * non-blocked author. Fails closed to an empty set on read error so withdrawn or hidden posts
+ * are never leaked through existing message records.
+ */
+async function visibleSharedPostIds(
+  admin: SupabaseClient,
+  sharedPostIds: readonly (string | null | undefined)[],
+  blockedIds: ReadonlySet<string>,
+  cache?: OptInLookupCache,
+): Promise<Set<string>> {
+  const uniqueIds = [
+    ...new Set(sharedPostIds.filter((id): id is string => typeof id === "string" && id.length > 0)),
+  ];
+  if (uniqueIds.length === 0) return new Set();
+
+  const batches = await Promise.all(
+    chunk(uniqueIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("posts")
+        .select("id, author_profile_id, status")
+        .in("id", batch),
+    ),
+  );
+  for (const res of batches) {
+    if (res.error) {
+      console.error("social shared post visibility read failed; hiding shared post references", {
+        error: res.error.message,
+      });
+      return new Set();
+    }
+  }
+
+  const publishedRows = batches
+    .flatMap((res) => (res.data ?? []) as { id: string; author_profile_id: string; status: string }[])
+    .filter((row) => row.status === "published" && !blockedIds.has(row.author_profile_id));
+  if (publishedRows.length === 0) return new Set();
+
+  const visibleAuthors = await loadVisibleProfileIds(
+    admin,
+    publishedRows.map((row) => row.author_profile_id),
+    cache,
+  );
+  return new Set(
+    publishedRows
+      .filter((row) => visibleAuthors.has(row.author_profile_id))
+      .map((row) => row.id),
+  );
+}
+
 export async function listConversations(
   admin: SupabaseClient,
   viewerProfileId: string,
@@ -2555,7 +2688,13 @@ export async function listConversations(
   if (candidateConvs.length === 0) return [];
 
   const allPeerIds = [...new Set(candidateConvs.map((c) => peerByConv.get(c.id)!))];
-  const profiles = await hydrateProfiles(admin, [viewerProfileId, ...allPeerIds], viewerProfileId);
+  const optInCache = createOptInCache();
+  const profiles = await hydrateProfiles(
+    admin,
+    [viewerProfileId, ...allPeerIds],
+    viewerProfileId,
+    optInCache,
+  );
 
   const visibleConvs = candidateConvs
     .filter((conv) => {
@@ -2585,6 +2724,13 @@ export async function listConversations(
     )
   ).filter((row): row is MessageDbRow => row !== null);
 
+  const liveSharedPostIds = await visibleSharedPostIds(
+    admin,
+    latestMsgRows.map((row) => row.shared_post_id),
+    blockedIds,
+    optInCache,
+  );
+
   const lastMsgByConv = new Map<string, SocialMessageView>();
   for (const row of latestMsgRows) {
     const sender = profiles.get(row.sender_profile_id);
@@ -2596,7 +2742,7 @@ export async function listConversations(
       senderHandle: sender.handle,
       senderDisplayName: sender.displayName,
       body: row.body,
-      sharedPostId: row.shared_post_id,
+      sharedPostId: row.shared_post_id && liveSharedPostIds.has(row.shared_post_id) ? row.shared_post_id : null,
       spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
       createdAt: row.created_at,
     });
@@ -2710,6 +2856,12 @@ export async function listConversationMessages(
     viewerProfileId,
     optInCache,
   );
+  const liveSharedPostIds = await visibleSharedPostIds(
+    admin,
+    rows.map((r) => r.shared_post_id),
+    blockedIds,
+    optInCache,
+  );
 
   const out: SocialMessageView[] = [];
   for (const row of rows) {
@@ -2722,7 +2874,7 @@ export async function listConversationMessages(
       senderHandle: sender.handle,
       senderDisplayName: sender.displayName,
       body: row.body,
-      sharedPostId: row.shared_post_id,
+      sharedPostId: row.shared_post_id && liveSharedPostIds.has(row.shared_post_id) ? row.shared_post_id : null,
       spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
       createdAt: row.created_at,
     });

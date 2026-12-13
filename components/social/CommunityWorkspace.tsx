@@ -30,6 +30,7 @@ import {
   isSocialRevocationError,
   onSocialRevocation,
   saveSocialProfile,
+  withdrawSocialPost,
   type FeedTab,
   type SocialApiError,
   type SocialMeResponse,
@@ -541,6 +542,29 @@ export default function CommunityWorkspace() {
     }
   }
 
+  async function handleWithdraw(post: SocialPostView) {
+    const epoch = feedEpochRef.current;
+    const removedIndex = posts.findIndex((p) => p.id === post.id);
+    setActionError(null);
+    setPosts((prev) => prev.filter((p) => p.id !== post.id));
+    if (commentPost?.id === post.id) setCommentPost(null);
+    if (dmPost?.id === post.id) setDmPost(null);
+    try {
+      await withdrawSocialPost(post.id);
+      if (feedEpochRef.current !== epoch) return;
+    } catch (cause) {
+      if (feedEpochRef.current !== epoch) return;
+      setPosts((prev) => {
+        if (prev.some((p) => p.id === post.id)) return prev;
+        const next = [...prev];
+        const insertAt = removedIndex >= 0 ? Math.min(removedIndex, next.length) : 0;
+        next.splice(insertAt, 0, post);
+        return next;
+      });
+      setActionError(cause instanceof Error && cause.message ? cause.message : "Could not withdraw post.");
+    }
+  }
+
   const circleChips = circles.length > 0
     ? circles.map((c) => ({ slug: c.slug, label: c.name }))
     : QUICK_CIRCLES;
@@ -811,6 +835,7 @@ export default function CommunityWorkspace() {
               onToggleFollow={(post) => { void handleFollow(post); }}
               onBlock={(post) => { void handleBlock(post); }}
               onReport={(post) => { void handleReport(post); }}
+              onWithdraw={(post) => { void handleWithdraw(post); }}
               onTagClick={(clickedTag) => {
                 resetFeedState();
                 setSearchQuery(clickedTag);

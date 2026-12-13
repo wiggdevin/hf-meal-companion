@@ -119,6 +119,12 @@ export type LeaveSocialResponse = {
   consents: Record<FlexMetric, boolean>;
 };
 
+export type WithdrawPostResponse = {
+  ok: boolean;
+  id: string;
+  status: "removed";
+};
+
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 
 export type SocialFeedParams = {
@@ -328,6 +334,17 @@ export async function createSocialPost(input: CreateSocialPostInput): Promise<{ 
     { budget: "upload" },
   );
   return parseSocialResponse<{ post: SocialPostView }>(h, res);
+}
+
+export async function withdrawSocialPost(postId: string): Promise<WithdrawPostResponse> {
+  const h = accountHandle();
+  const res = await accountFetch(
+    h,
+    `/api/social/posts/${encodeURIComponent(postId)}`,
+    { method: "DELETE" },
+    { budget: "prefs" },
+  );
+  return parseSocialResponse<WithdrawPostResponse>(h, res);
 }
 
 export async function interactPost(
