@@ -458,6 +458,9 @@ export async function previewAdaptRecipe(
     .map((item) => item.plate);
 
   const swapFactById = new Map(admission.swapFacts.map((f) => [f.refId, f]));
+  // A food the recipe already holds is no replacement: it would only list that food twice.
+  const inRecipe = new Set(evaluated.map((item) => baseFoodName(item.name)));
+  const newFoods = admission.swapFacts.filter((f) => !f.name || !inRecipe.has(baseFoodName(f.name)));
 
   const previewIngredients: AdaptIngredientPreview[] = evaluated.map((item) => {
     if (item.status === "pass") {
@@ -485,7 +488,7 @@ export async function previewAdaptRecipe(
         lineRefId: item.foodRefId,
         lineFood: { identity: item.identity, graphKey: item.graphKey, plate: item.plate },
         others: passingPlates,
-        facts: admission.swapFacts,
+        facts: newFoods,
         refFoods: admission.swapRefFoods,
         flags: admission.flags,
         token: admission.token,

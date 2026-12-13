@@ -299,7 +299,7 @@ export default function AdaptRecipeSheet({
                                     <Chip
                                       key={rep.foodRefId}
                                       selected={selected}
-                                      className="flex-none"
+                                      className={`flex-none ${selected ? "" : "chip-idle"}`}
                                       disabled={Boolean(saved) || saving}
                                       onClick={() => selectReplacement(ing.seq, rep.foodRefId)}
                                     >
@@ -318,7 +318,7 @@ export default function AdaptRecipeSheet({
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
                               size="md"
-                              variant={isOmitted ? "secondary" : "tertiary"}
+                              variant="secondary"
                               aria-pressed={isOmitted}
                               disabled={Boolean(saved) || saving || (!isOmitted && !omitAllowed)}
                               onClick={() => toggleOmit(ing.seq)}
@@ -358,7 +358,10 @@ export default function AdaptRecipeSheet({
 
             {preview.steps.length > 0 && (
               <section className="flex flex-col gap-1.5" aria-label="Instructions">
-                <h3 className="m-0 text-caption font-semibold text-charcoal">Instructions</h3>
+                <h3 className="m-0 text-caption font-semibold text-charcoal">Original instructions</h3>
+                <p className="m-0 text-tiny text-muted">
+                  Written for the original ingredients. Your saved copy keeps the ingredients only.
+                </p>
                 <ol className="m-0 flex flex-col gap-1 pl-4 text-tiny text-graphite">
                   {preview.steps.map((step, index) => (
                     <li key={`${index}-${step}`}>{step}</li>

@@ -782,6 +782,21 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     ]);
   });
 
+  it("never offers a food the recipe already holds as a replacement", async () => {
+    const adaptRoute = await loadAdaptRoute();
+    const res = await adaptRoute.GET(
+      req(`http://localhost/api/social/posts/${POST_THREE_WITH_BLOCKED}/adapt`),
+      { params: Promise.resolve({ id: POST_THREE_WITH_BLOCKED }) },
+    );
+    expect(res.status).toBe(200);
+    const preview = await res.json();
+    expect(preview.ingredients.map((i: { name: string }) => i.name)).toContain("Chicken, breast, raw");
+    const blocked = preview.ingredients.find((i: { status: string }) => i.status === "blocked");
+    const offered = blocked.replacements.map((r: { foodRefId: string }) => r.foodRefId);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered).not.toContain(REF_CHICKEN);
+  });
+
   it("blocks an allergy ingredient with no safe replacement and refuses leaving it out when fewer than 2 ingredients would remain", async () => {
     const adaptRoute = await loadAdaptRoute();
     // Viewer has only protein + carb admitted foods (no fat-dominant replacement for Peanut Butter).
