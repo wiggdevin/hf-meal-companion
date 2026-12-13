@@ -159,7 +159,8 @@ describe("what an older version stored", () => {
     const [entry] = await stored();
     const link = { opId: randomUUID(), at: at(0).toISOString(), type: "link_import",
       import: { vendorWorkoutId: "FIXTURE-WK-05A", start: at(0).toISOString(), end: at(60).toISOString() } };
-    await store([{ ...entry, queue: [link, ...entry.queue] }]);
+    // The session as that version kept it, with the list this one has no more.
+    await store([{ ...entry, base: { ...entry.base as object, imports: [] }, queue: [link, ...entry.queue] }]);
     await sync();
     expect((await held())[0]).toMatchObject({ sync: "conflict", blocked: null, session: { status: "paused" },
       conflicts: [{ code: "unsupported", op: { opId: link.opId, stored: link } }] });
