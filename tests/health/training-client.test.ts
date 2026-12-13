@@ -14,12 +14,12 @@ import { GET as getList, POST as postStart } from "@/app/api/training/sessions/r
 import type { AccountHandle } from "@/lib/device/account";
 import { summarizeWorkouts } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
-import { listWorkouts } from "@/lib/server/workouts";
+import { listWorkouts, updateWorkout } from "@/lib/server/workouts";
 import { closeAllAccountDbs, getMeta, putMeta } from "@/lib/sync/idb";
 import { trainingOpSchema } from "@/lib/training/schema";
 import {
-  discardUnreadableSession, dismissTrainingConflict, drainTrainingSessions, localTrainingSessions, openLiveTrainingSession,
-  openTrainingSession, recordTrainingOp, startTrainingSession, TRAINING_SESSIONS_KEY,
+  discardUnreadableSession, dismissTrainingConflict, dismissTrainingSession, drainTrainingSessions, localTrainingSessions,
+  openLiveTrainingSession, openTrainingSession, recordTrainingOp, startTrainingSession, TRAINING_SESSIONS_KEY,
 } from "@/lib/training/sessions-client";
 import { USER_ID, liquidInput } from "@/tests/fixtures/jados-health";
 import { TrainingDb } from "@/tests/fixtures/jados-health/training-db";
@@ -222,6 +222,16 @@ describe("one device", () => {
     expect((db.sessions(USER_ID)[0].history as unknown[])).toHaveLength(700);
   }, 30_000);
 
+  it("a timestamp too long to send is refused when it is recorded", async () => {
+    const { session } = await begin();
+    clock(60);
+    const startedAt = `2027-03-10T18:00:00.${"0".repeat(1024 * 1024)}Z`;
+    await expect(record(session.id, { type: "details", baseRev: 1, patch: { startedAt } })).rejects.toThrow();
+    await record(session.id, { type: "details", baseRev: 1, patch: { startedAt: "2027-03-10T13:00:00.123456789-05:00" } });
+    await sync();
+    expect((await held())[0].sync).toBe("synced");
+  });
+
   it("refuses a second start, a change that is not possible, and stores neither", async () => {
     const { session } = await begin();
     await expect(begin()).rejects.toMatchObject({ code: "active_session" });
@@ -309,6 +319,74 @@ describe("two devices", () => {
     expect((await held())[0].sync).toBe("synced");
   });
 
+  it("a finish whose details were written on a refused edit ends the session without them", async () => {
+    const { session } = await begin();
+    await sync();
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    signal = "offline";
+    clock(48);
+    await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 6 } });
+    clock(49);
+    await record(session.id, { type: "finish", baseRev: 2, details: { rpe: 7 } });
+    signal = "online";
+    await use("phone");
+    clock(50);
+    await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 9 } });
+    await sync();
+
+    await use("tablet");
+    clock(55);
+    await sync();
+    const [entry] = await held();
+    expect(entry.session).toMatchObject({ status: "finished", endedAt: at(49).toISOString(), details: { rpe: 9 } });
+    expect(entry.conflicts.map((c) => [c.op.type, c.code])).toEqual([["details", "stale"], ["finish", "stale"]]);
+    expect(entry.conflicts[1].op).toMatchObject({ details: { rpe: 7 } });
+    expect([db.sessions(USER_ID)[0].rpe, db.workouts(USER_ID).map((w) => w.rpe)]).toEqual([9, [9]]);
+    for (const c of entry.conflicts) await dismissTrainingConflict(h, session.id, c.op.opId);
+    expect((await held())[0].sync).toBe("synced");
+  });
+
+  it("a finish that is refused takes the details written on top of its own with it", async () => {
+    const { session } = await begin();
+    await sync();
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    signal = "offline";
+    clock(40);
+    await record(session.id, { type: "finish", baseRev: 1, details: { rpe: 7 } });
+    await record(session.id, { type: "details", baseRev: 2, patch: { title: "Legs" } });
+    signal = "online";
+    await use("phone");
+    await record(session.id, { type: "finish", baseRev: 1, details: { rpe: 9 } });
+    await sync();
+    await use("tablet");
+    await sync();
+    const [entry] = await held();
+    expect(entry.conflicts.map((c) => [c.op.type, c.code]))
+      .toEqual([["finish", "already_finished"], ["details", "already_finished"]]);
+    expect(entry.session.details).toMatchObject({ rpe: 9, title: null });
+    expect(db.workouts(USER_ID)).toMatchObject([{ rpe: 9, title: null }]);
+  });
+
+  it("an end the workout cannot take becomes a conflict, and the phone stops sending it", async () => {
+    const { session } = await begin();
+    clock(60);
+    await record(session.id, { type: "finish" });
+    await sync();
+    const client = db.client(USER_ID);
+    const [w] = await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10");
+    await updateWorkout(client, USER_ID, w.id, { rev: w.rev, start: at(50).toISOString() });
+    await record(session.id, { type: "details", baseRev: 1, patch: { endedAt: at(40).toISOString() } });
+    await sync();
+    const [entry] = await held();
+    expect(entry.conflicts.map((c) => [c.op.type, c.code])).toEqual([["details", "workout_window"]]);
+    expect(entry.session.endedAt).toBe(at(60).toISOString());
+    const sent = requests.length;
+    await sync();
+    expect(requests).toHaveLength(sent);
+  });
+
   it("a start that finished offline with details another device replaced reports them too", async () => {
     const { session } = await begin();
     signal = "lost";
@@ -386,6 +464,36 @@ describe("two devices", () => {
       expect((await held()).map((e) => [e.session.id, e.sync])).toEqual([[session.id, "synced"]]);
       expect(db.sessions(USER_ID).map((r) => r.status)).toEqual(["discarded", "active"]);
     });
+  });
+
+  it("a session that ended and cannot be read keeps what was queued as conflicts and can be dismissed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { session } = await begin();
+    await sync();
+    clock(20);
+    await record(session.id, { type: "pause" });
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    clock(40);
+    await record(session.id, { type: "finish" });
+    await sync();
+    db.sessions(USER_ID)[0].sets = [{ from: "another version" }];
+
+    await use("phone");
+    await sync();
+    expect((await held())[0]).toMatchObject({ sync: "conflict", blocked: "unreadable_ended",
+      conflicts: [{ op: { type: "pause" }, code: "unreadable_ended" }] });
+    const sent = requests.length;
+    await sync();
+    expect(requests).toHaveLength(sent);
+    await dismissTrainingSession(h, session.id);
+    await dismissTrainingSession(h, session.id);
+    expect(await held()).toEqual([]);
+    const next = await begin();
+    await sync();
+    expect((await held()).map((e) => [e.session.id, e.sync])).toEqual([[next.session.id, "synced"]]);
+    expect(db.sessions(USER_ID).map((r) => r.status)).toEqual(["finished", "active"]);
+    await expect(dismissTrainingSession(h, next.session.id)).rejects.toMatchObject({ code: "not_dismissible" });
   });
 
   it("a start whose answer was lost, ended by the other device meanwhile, never wedges this device", async () => {
