@@ -98,8 +98,9 @@ export async function commitSwapRecipe(input: {
     throw new Error("Some nutrition is missing, so this recipe can’t be sized for this meal.");
   }
   // Only a clear card is offered: a rule or an Avoid that moved while it was sized stops it, and so
-  // does a preview that the server no longer judged clear.
-  if (inputs !== recipeRuleInputs() || preview.ruleMark) throw new Error(RULES_CHANGED);
+  // does a preview that the server no longer judged clear, or judged under no known or other diet flags.
+  if (inputs !== recipeRuleInputs() || preview.ruleMark || judgedRulesKey(preview) !== phoneRulesKey())
+    throw new Error(RULES_CHANGED);
   await acceptRecipePlan(input.admitted.recipe.recipeId, preview.previewId, crypto.randomUUID(),
     !preview.exactFitAvailable);
   assertCurrent(input.account);
