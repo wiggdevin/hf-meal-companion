@@ -44,7 +44,9 @@ const CHICKEN = "universe:chicken-breast-roasted";
 /** The server double: what each route answers now, and every URL asked. */
 type Server = { token: RulesToken | null; body: MealSnapshotV3 | Record<string, unknown> | null; asked: string[];
   /** The effective world `GET /api/foods/rules-version` reports (Sol r2 BLOCK). */
-  world?: "open" | "closed" };
+  world?: "open" | "closed";
+  /** When a hard rule next changes on its own (JC-009); left out, the server says none will; null, it does not say. */
+  boundary?: string | null };
 let server: Server;
 
 function serve(): void {
@@ -52,7 +54,8 @@ function serve(): void {
     server.asked.push(url);
     if (url === "/api/foods/rules-version") {
       if (!server.token) throw new TypeError("Failed to fetch");
-      return Response.json({ ...server.token, world: server.world ?? "open" });
+      return Response.json({ ...server.token, world: server.world ?? "open",
+        ...(server.boundary === null ? {} : { ruleBoundaryAt: server.boundary ?? null }) });
     }
     if (url === "/api/foods/eligible?v=3") {
       if (!server.body) throw new TypeError("Failed to fetch");
@@ -311,6 +314,7 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
 
   it("a closed account (v2 answer) reads the token only for its cache, and an older server's caches nothing", async () => {
     server.world = "closed";
+    server.boundary = null;
     server.body = { schemaVersion: 2, rankingVersion: "o2.1", accountId: A, computedAt: new Date().toISOString(),
       inputsHash: "h", foods: {}, eligible: { eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [],
         excluded: [], rulesRevision: 1, preferenceFlags: [] } };
@@ -321,6 +325,86 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
     server.asked = [];
     await loadEligibleLocalFoodIds(bindAccount(A), {});
     expect(server.asked).toEqual(["/api/foods/rules-version", "/api/foods/eligible?v=3"]);
+  });
+});
+
+describe("JC-009: a held open answer ends when a hard rule starts or ends on its own", () => {
+  const NOW = "2026-10-17T03:00:00.000Z";
+  const DAWN = "2026-10-17T03:05:00.000Z";
+  const LATER = "2026-10-17T09:00:00.000Z";
+  const FULL = "/api/foods/eligible?v=3";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+    server.boundary = DAWN;
+    server.body = body(7, 3);
+  });
+  /** The same token throughout: such a change moves no counter. */
+  const next = async () => { server.asked = []; return pool(); };
+
+  it("before the boundary it serves the run without a refetch; from the boundary on it is read again", async () => {
+    await pool();
+    expect((await next()).ids).toContain(CHICKEN);
+    expect(server.asked).toEqual(["/api/foods/rules-version"]);
+    vi.setSystemTime(new Date(DAWN));
+    server.boundary = LATER;
+    server.body = body(7, 3, { withhold: ["chicken-breast-roasted"] });
+    expect((await next()).ids).not.toContain(CHICKEN);
+    expect(server.asked).toContain(FULL);
+    // The new answer is held in its turn.
+    await next();
+    expect(server.asked).toEqual(["/api/foods/rules-version"]);
+  });
+
+  it.each([["to a later one", LATER], ["to none", undefined]])(
+    "the server's boundary passed while this phone's clock is behind (it moved %s): read again", async (_name, moved) => {
+      await pool();
+      server.boundary = moved;
+      await next();
+      expect(server.asked).toContain(FULL);
+    });
+
+  it("a server that does not say when its rules change: the answer is used once and never held", async () => {
+    server.boundary = null;
+    expect((await pool()).ids).toContain(CHICKEN);
+    expect((await next()).ids).toContain(CHICKEN);
+    expect(server.asked).toContain(FULL);
+  });
+
+  it("a boundary crossed between the token and the check after the body: the answer is not used", async () => {
+    const routes = fetch;
+    // Every try: the read before the body says DAWN, the one after it LATER.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const answer = await routes(url);
+      server.boundary = url === FULL ? LATER : DAWN;
+      return answer;
+    }));
+    const { set, open } = await pool();
+    expect(open).toBeUndefined();
+    expect(set.size).toBe(0);
+  });
+
+  it("a set already on screen stops at the boundary, and a recheck after it withdraws the set", async () => {
+    const set = (await pool()).set as StampedEligibleSet;
+    expect(openWorldOf(set)).toBeDefined();
+    vi.setSystemTime(new Date(DAWN));
+    expect(openWorldOf(set)).toBeUndefined();
+    expect(set.has(CHICKEN)).toBe(false);
+    expect(await recheckHeldOpenSet(bindAccount(A), set)).toBe("withdrawn");
+  });
+
+  it("a recheck that finds the server's boundary moved withdraws the set", async () => {
+    const set = (await pool()).set as StampedEligibleSet;
+    server.boundary = LATER;
+    expect(await recheckHeldOpenSet(bindAccount(A), set)).toBe("withdrawn");
+  });
+
+  it("a phone clock that runs ahead still gets a usable answer, read fresh each time", async () => {
+    vi.setSystemTime(new Date(LATER));
+    server.body = body(7, 3);
+    expect((await pool()).ids).toContain(CHICKEN);
+    expect((await next()).ids).toContain(CHICKEN);
+    expect(server.asked).toContain(FULL);
   });
 });
 
