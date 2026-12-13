@@ -234,7 +234,7 @@ describe("the MCP log_workout zone (JE-006)", () => {
 
   it("JE-006 a failed zone read saves nothing and reports an error instead of filing under UTC", async () => {
     const db = fakeClient((table) => table === "user_settings"
-      ? { data: null, error: { message: "timeout" } } : { data: workoutRow({ id: "w-mcp" }), error: null });
+      ? { data: null, error: { message: "timeout" } } : { data: null, error: null });
     const out = await callMcpTool(db.client, "log_workout", args);
     expect(out.isError).toBe(true);
     expect(db.calls.some((c) => c.op === "insert")).toBe(false);
