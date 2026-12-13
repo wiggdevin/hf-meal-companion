@@ -205,7 +205,8 @@ describe("acceptance 8: kosher meat with dairy", () => {
   };
 
   it("no plate over 365 dates holds a meat food beside a dairy food, and none holds an unproven food", () => {
-    const favored = [CHICKEN, YOGURT];
+    // Butter and rice give every dinner a meat-with-dairy plate to refuse (the control below).
+    const favored = [CHICKEN, YOGURT, BUTTER, RICE];
     const open = inputsFor(overTheWire(certifiedKosher(favored)), favored);
     expect(open.ranking.plateOk).toBeDefined();
     const local = device(favored).foods;

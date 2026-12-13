@@ -96,14 +96,15 @@ const FACET_CLAIMS: Readonly<Record<string, RegExp>> = {
 };
 
 /**
- * True when the dish is policy-unverified and its own text makes a dietary claim matching an
- * unresolved rule of this account (JC-002, plan §03/§04). An ordinary restaurant dish with no
+ * True when the dish is policy-unverified and its own name makes a dietary claim matching an
+ * unresolved rule of this account (JC-002, plan §03/§04). Only the name is read: "kosher salt" or
+ * "vegan mayo" among the ingredients describes that ingredient and claims nothing for the dish. An ordinary restaurant dish with no
  * matching claim still keeps its "Ask about …" / "Check it …" pick; a claim-only dish is kept
  * out of eligible picks rather than promoted on its own unverified wording.
  */
 function unverifiedRuleClaim(profile: MenuProfile, dish: MenuCandidate, policy: PolicyVerdict): boolean {
   if (policy.verdict !== "unverified") return false;
-  const text = [dish.name, ...dish.ingredients].join(", ");
+  const text = dish.name;
   for (const finding of policy.allergens ?? []) {
     if (finding.outcome !== "unknown") continue;
     const key = allergenKey(finding.allergen);
@@ -232,15 +233,14 @@ export async function screenMenu(userId: string, candidates: readonly MenuCandid
     const batch = order.slice(at, at + MAX_MENU_PICKS - passed);
     at += batch.length;
     const judged = await Promise.all(batch.map(async (dish) => {
+      // JC-002: drop dishes whose only support for an account's rule is their own unverified claim,
+      // before they use any of the lookups the remaining dishes need.
+      const own = judgeMenuDish(profile, dish);
+      if (own.verdict.blocked || unverifiedRuleClaim(profile, dish, own.policy)) return { blocked: true, check: null };
       const looks = [dish.name, ...dish.ingredients].map(avoided);
       // Not every name could be looked up: drop the dish rather than show it unchecked.
       if (looks.some((look) => look === null)) return { blocked: true, check: null };
-      const { policy, verdict } = judgeMenuDish(profile, dish, (await Promise.all(looks)).some(Boolean));
-      // JC-002: drop dishes whose only support for an account's rule is their own unverified claim.
-      if (!verdict.blocked && unverifiedRuleClaim(profile, dish, policy)) {
-        return { blocked: true, check: null };
-      }
-      return verdict;
+      return menuVerdict(profile, dish, (await Promise.all(looks)).some(Boolean));
     }));
     batch.forEach((dish, i) => verdicts.set(dish, judged[i]));
     passed += judged.filter((verdict) => !verdict.blocked).length;

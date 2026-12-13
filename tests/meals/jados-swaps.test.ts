@@ -5,7 +5,8 @@
  *     oracle forbids, and never a food of a family the account marked Avoid on this device.
  *   - A saved-meal or recipe row is offered only when every ingredient is on current Eats.
  *   - "A calorie change never moves the protein portion" (AGENTS.md; plan §06): the day-level
- *     scale keeps protein lines; the saved-meal swap row does not (JC-003).
+ *     scale and the saved-meal swap row both keep protein lines (JC-003). A saved meal short of the
+ *     slot's protein is ranked after every row that fits.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Food } from "@/lib/foods";
@@ -15,7 +16,7 @@ import { livePool, type OpenWorldInputs } from "@/lib/meals/open-world";
 import { isUntimed, occasionAt } from "@/lib/meals/occasion";
 import { rankPinnedPlates } from "@/lib/meals/plate";
 import { scaleComponents } from "@/lib/scaling";
-import { swapAlternatives } from "@/lib/today/swap-alternatives";
+import { recentSwapAlternatives, swapAlternatives } from "@/lib/today/swap-alternatives";
 import type { FoodComponent } from "@/lib/types";
 import { closedEligible, FIXED_COMPUTED_AT, openInputsFor, slotsFor } from "@/scripts/ranking/jados-core";
 import { COHORTS, PANTRY, pantryFood } from "@/tests/fixtures/jados-ranking/cohorts";
@@ -127,6 +128,26 @@ describe("saved-meal swap rows", () => {
   it("JC-003 a saved-meal swap keeps the protein portion when only the calories move", () => {
     expect(savedRow(700).qty).toBe(savedRow(500).qty);
     expect(savedRow(700).macros.protein).toBe(savedRow(500).macros.protein);
+  });
+
+  it("ranks a saved or recent meal short of the slot's protein after every meal that fits it", () => {
+    const foods = PANTRY.filter((food) => ["chicken", "rice", "broccoli"].includes(food.id));
+    const target = { kcal: 500, protein: 45, carbs: 50, fat: 12 };
+    const shared = { target, foods: Object.fromEntries(foods.map((food) => [food.id, food])), refs: refs(foods) };
+    const light = { id: "light", name: "Light chicken rice", items: [{ food_ref_id: "ref-chicken", grams: 60 },
+      { food_ref_id: "ref-rice", grams: 300 }] };
+    const bowl = { id: "bowl", name: "Chicken rice bowl", items };
+    const rows = swapAlternatives({ ...shared, slot: SLOT.id, savedMeals: [light, bowl], savedSlots: { light: SLOT.id },
+      evidence: undefined });
+    const short = rows.findIndex((row) => row.id === "saved:light");
+    expect(rows[short].macros.protein).toBeLessThan(target.protein * 0.9);
+    expect(rows[0].id).toBe("saved:bowl");
+    expect(rows.some((row) => row.source === "Your foods")).toBe(true);
+    expect(short).toBe(rows.length - 1);
+    expect(recentSwapAlternatives({ ...shared, recent: [light, bowl] }).map((row) => row.id))
+      .toEqual(["logged:bowl", "logged:light"]);
+    expect(recentSwapAlternatives({ ...shared, recent: [light, bowl], limit: 1 }).map((row) => row.id))
+      .toEqual(["logged:bowl"]);
   });
 
   it("omits a saved meal instead of moving protein when calories cannot be met within the carb/fat band", () => {

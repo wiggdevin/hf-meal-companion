@@ -75,7 +75,9 @@ export function openSnapshot(options: OpenOptions = {}): MealSnapshotV3 {
           allergenTags: null,
           foodName: own.food.name,
           policyCategories: null,
-          facets: {},
+          // A Favored food the account keeps is a known food. Without this the verdict reads "not
+          // confirmed as a food yet" and the food drops out of the pool with no rule set at all.
+          facets: { human_food: { p: 0.99, rubricVersion: 1, judgedAt: "2026-10-01" } },
           noCook: own.food.noCook ?? null,
           onEatsList: own.food.status === "eats",
           onAvoidList: own.food.status === "avoid",

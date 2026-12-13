@@ -135,9 +135,32 @@ describe("menu and restaurant dishes", () => {
     ["halal", ACCOUNTS[2].profile, "Halal chicken shawarma"],
     ["nuts", ACCOUNTS[3].profile, "Nut-free brownie"],
   ] as const)("%s: %s is never offered as an eligible pick on its own claim", async (_, rules, claimDish) => {
-    const picks = await screenMenu("synthetic-user", MENU, 600, rules, noHits);
-    expect(picks.map((pick) => pick.name)).not.toContain(claimDish);
-    expect(picks.length).toBeGreaterThan(0);
+    // Two dishes only, so a claim dish cannot be missing just because three others came first.
+    const claim = MENU.find((item) => item.name === claimDish)!;
+    const picks = await screenMenu("synthetic-user", [claim, dish("House rice bowl", ["rice", "beans"])], 600, rules, noHits);
+    expect(picks.map((pick) => pick.name)).toEqual(["House rice bowl"]);
+  });
+
+  it.each([
+    ["kosher", { ...profile(), preferenceFlags: ["kosher"] }, ["salmon", "kosher salt", "lemon"]],
+    ["kosher", { ...profile(), preferenceFlags: ["kosher"] }, ["rice", "kosher dill pickle"]],
+    ["no shellfish", { ...profile(["shellfish"]), preferenceFlags: [] }, ["rice", "kosher salt"]],
+    ["vegan", { ...profile(), preferenceFlags: ["vegan"] }, ["rice", "beans", "vegan mayo"]],
+    ["gluten", ACCOUNTS[0].profile, ["salmon", "rice", "gluten-free soy sauce"]],
+  ] as [string, MenuProfile, string[]][])("%s: a claim word on one ingredient (%o) keeps the dish, with its question", async (_, rules, ingredients) => {
+    const picks = await screenMenu("synthetic-user", [dish("House plate", ingredients)], 600, rules, noHits);
+    expect(picks.map((pick) => pick.name)).toEqual(["House plate"]);
+    expect(picks[0].check).not.toBeNull();
+  });
+
+  it("claim dishes use none of the Avoid lookups the other dishes need", async () => {
+    const claims = Array.from({ length: 12 }, (_, i) =>
+      dish(`Gluten-free bowl ${i}`, [`greens ${i}`, `grain ${i}`, `sauce ${i}`, `topping ${i}`]));
+    const searched: string[] = [];
+    const picks = await screenMenu("synthetic-user", [...claims, dish("Grilled salmon plate", ["salmon", "rice"])], 600,
+      ACCOUNTS[0].profile, async (_, query) => { searched.push(query); return []; });
+    expect(picks.map((pick) => pick.name)).toEqual(["Grilled salmon plate"]);
+    expect(searched).toEqual(["Grilled salmon plate", "salmon", "rice"]);
   });
 });
 
