@@ -11,7 +11,7 @@ import RecipeResultCard from "@/components/RecipeResultCard";
 import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap";
 import { resetFlightsForTests } from "@/components/single-flight";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { noteRulesToken } from "@/lib/foods/rules-epoch";
+import { noteRulesToken, recipeVerdictEpoch, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types";
 import { currentSwapCandidates, currentSwapOffer, parseSwapAnswer, recheckSwaps } from "@/lib/recipes/swap-client";
 import { swappedServing } from "@/lib/recipes/swap-contract";
@@ -51,7 +51,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const candidate = (food: typeof LENTILS, token = TOKEN) => ({ ...food, token });
 
 beforeEach(() => {
-  resetFlightsForTests();
+  resetFlightsForTests(); resetFoodRulesMemoryForTests();
   unbindAccount(); bindAccount(USER);
   server = { token: TOKEN, boundary: null, answers: () => ({ token: TOKEN, candidates: [candidate(LENTILS), candidate(TOFU)] }), swapCalls: 0 };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -420,5 +420,45 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     expect(screen.getByText("260 calories per serving")).toBeTruthy();
     await useLentils();
     await waitFor(() => expect(screen.queryByText(/calories per serving/)).toBeNull());
+  });
+});
+
+describe("the newest token seen decides, at the moment a swap is applied (JA-014, second review)", () => {
+  const MOVED = { rulesVersion: 4, evidenceVersion: 5 };
+
+  it("B2: a pick whose last answer is overtaken by a newer token is refused", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    const use = await screen.findByRole("button", { name: "Use Lentils" });
+    // The pick's last token read is held back, still saying v3.
+    let release!: () => void;
+    let held = false;
+    const real = globalThis.fetch as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/foods/rules-version") && ++reads === 2) {
+        const late = real(input, init);
+        held = true;
+        return new Promise<Response>((resolve) => { release = () => resolve(late); });
+      }
+      return real(input, init);
+    }));
+    fireEvent.click(use);
+    await waitFor(() => expect(held).toBe(true));
+    act(() => { noteRulesToken(MOVED, USER); });
+    await act(async () => { release(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset swaps" })).toBeNull();
+  });
+
+  it("B3: a newer token in the swap answer is noted even when the next read fails", async () => {
+    const account = bindAccount(USER);
+    noteRulesToken(TOKEN, USER);
+    const before = recipeVerdictEpoch();
+    server.answers = () => ({ token: MOVED, candidates: [candidate(LENTILS, MOVED)] });
+    server.afterSwap = () => { server.token = null; };
+    expect(await currentSwapOffer(account, recipe(), 1, [])).toBeNull();
+    // Every recipe verdict read under v3 is revoked.
+    expect(recipeVerdictEpoch()).toBe(before + 1);
   });
 });

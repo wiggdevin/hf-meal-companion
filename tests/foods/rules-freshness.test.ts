@@ -117,6 +117,16 @@ describe("the closed-world eligible cache (W047 d)", () => {
   };
   const warm = async () => { await read(); await read(); };
 
+  it("W4: an answer that names no diet flags gives no usable ids", async () => {
+    const { preferenceFlags: _none, ...eligible } = body().eligible;
+    void _none;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/foods/rules-version"
+      ? Response.json({ ...t(7, 3), world: "closed", ruleBoundaryAt: null }) : Response.json({ ...body(), eligible }))));
+    const set = await loadEligibleLocalFoodIds(bindAccount(A), FOODS);
+    expect(set.size).toBe(0);
+    for (const id of Object.keys(FOODS)) expect(set.has(id)).toBe(false);
+  });
+
   it("an unchanged key costs one token read and returns the same set", async () => {
     await warm();
     const first = await read();

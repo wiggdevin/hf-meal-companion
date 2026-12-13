@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { StampedEligibleSet } from "@/lib/foods/eligible-client";
+import type { Food } from "@/lib/foods";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 import { foodRulesEpoch, noteRulesToken, resetFoodRulesMemoryForTests, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { resolveDay } from "@/lib/resolve";
+import { RECIPE_RETRY_MS } from "@/lib/recipes/recipe-freshness";
 import { defaultSettings, defaultStore } from "@/lib/store";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 
@@ -29,9 +31,9 @@ const judged = (mark: unknown) => Response.json({ selections: [row(mark)], ruleF
 const read = vi.fn<() => Promise<Response>>();
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
 /** What Today's card reads: the resolved slot under the accepted rows the hook holds now. */
-const mark = (accepted: ReturnType<typeof useAcceptedRecipes>["accepted"]) => {
+const mark = (accepted: ReturnType<typeof useAcceptedRecipes>["accepted"], foods: Record<string, Food> = {}) => {
   const set = new StampedEligibleSet([], new Map(), foodRulesKey(defaultSettings()), foodRulesEpoch(), null, undefined, ACCOUNT);
-  const inputs = todayResolveInputs(defaultStore(), DAY, { eligibleFoodIds: set, accepted, recipeAccessEnabled: true,
+  const inputs = todayResolveInputs({ ...defaultStore(), foods }, DAY, { eligibleFoodIds: set, accepted, recipeAccessEnabled: true,
     ruleReviewReady: true });
   return resolveDay(...inputs.args).slots.find((slot) => slot.slot === "meal-2")?.ruleMark;
 };
@@ -85,5 +87,69 @@ describe("Today's planned recipes and the server's rules token", () => {
     act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     await settle();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a planned recipe and an Avoid made on this phone (B4a)", () => {
+  it("a mark on one kind of a food holds the recipe made with another kind, as the server's does", async () => {
+    read.mockImplementation(async () => Response.json({ ruleFlags: [], selections: [{ ...row(null), ingredientSnapshot: [
+      { seq: 1, name: "Sockeye fillet", foodRefId: null, foodDbId: "salmon-wild-sockeye-cooked", foodRevisionId: null,
+        quantity: 1, unit: "piece", grams: 150, purchaseGrams: 150, state: "raw" }] }] }));
+    const { result } = renderHook(() => useAcceptedRecipes(DAY, true));
+    await settle();
+    expect(mark(result.current.accepted)).toBeNull();
+    const salmon = { id: "x", name: "Salmon, Atlantic farmed, cooked", role: "protein", unit: "g",
+      perUnit: { protein: 0.2, carbs: 0, fat: 0.1 }, status: "avoid", updatedAt: "2026-10-05T00:00:00Z" } as Food;
+    expect(mark(result.current.accepted, { x: salmon })).toMatchObject({ verdict: "blocked",
+      reason: "Sockeye fillet is on your Avoid list." });
+  });
+});
+
+describe("which answers are asked for again (W2)", () => {
+  const synced = () => act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT));
+    await new Promise((done) => setTimeout(done, 0)); });
+  // An eaten row is history: the server sends it with no verdict, and then names no diet flags.
+  const eaten = () => { const { ruleMark: _none, ...rest } = row(null); void _none; return rest; };
+
+  it("never for a range with nothing to judge, however often the phone syncs", async () => {
+    read.mockImplementation(async () => Response.json({ selections: [eaten()] }));
+    renderHook(() => useAcceptedRecipes(DAY, true));
+    await settle();
+    await synced(); await synced(); await synced();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("for a row judged under other diet flags than the phone's, on a sync", async () => {
+    read.mockImplementation(async () => Response.json({ selections: [row(null)], ruleFlags: ["vegan"] }));
+    const { result } = renderHook(() => useAcceptedRecipes(DAY, true));
+    await settle();
+    expect(mark(result.current.accepted)).toMatchObject({ verdict: "unknown" });
+    read.mockImplementation(async () => judged(null));
+    await synced();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(mark(result.current.accepted)).toBeNull();
+    await synced();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("on a quiet open page too, a bounded number of times", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    try {
+      const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      read.mockImplementation(async () => new Response("", { status: 503 }));
+      const { result } = renderHook(() => useAcceptedRecipes(DAY, true));
+      await pass(0);
+      await pass(RECIPE_RETRY_MS[0]);
+      expect(read).toHaveBeenCalledTimes(2);
+      for (let minute = 0; minute < 120; minute += 1) await pass(60_000);
+      expect(read).toHaveBeenCalledTimes(7);
+      expect(vi.getTimerCount()).toBe(0);
+      read.mockImplementation(async () => judged(null));
+      act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+      await pass(0);
+      expect(mark(result.current.accepted)).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
   });
 });

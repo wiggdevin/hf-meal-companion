@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import { noteRulesToken } from "@/lib/foods/rules-epoch";
+import { noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import type { RuleMark } from "@/lib/types";
 
@@ -99,6 +99,20 @@ describe("RecipeEatenConfirm rule marks", () => {
     noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, account);
     mocks.saveEaten.mockImplementation(async () => {
       noteRulesToken({ rulesVersion: 8, evidenceVersion: 3 }, account);
+      return { day: {}, ruleMark: null };
+    });
+    const { onLogged } = sheet(null);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+    await screen.findByRole("button", { name: "Done" });
+    expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(`Check: ${RECIPE_RECHECK}`);
+    expect(onLogged).not.toHaveBeenCalled();
+    expect(mocks.saveEaten).toHaveBeenCalledOnce();
+  });
+
+  it("never passes a clear answer when the first token this page sees lands during the save (B1)", async () => {
+    resetFoodRulesMemoryForTests();
+    mocks.saveEaten.mockImplementation(async () => {
+      noteRulesToken({ rulesVersion: 8, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111");
       return { day: {}, ruleMark: null };
     });
     const { onLogged } = sheet(null);
