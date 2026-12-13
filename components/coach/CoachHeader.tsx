@@ -24,7 +24,9 @@ export default function CoachHeader({ variant, scope, thinking, trailing }: {
       <Title className={`${styles.title} ${page ? "ground m-0 font-display text-heading-sm font-extrabold leading-none tracking-display-md"
         : "m-0 font-display text-title font-extrabold leading-none tracking-display-md"}`}>{ASSISTANT_NAME}</Title>
       <span className={styles.scope} data-scope={scope.kind}>
-        {expression === "idle" ? <span className={styles.scopeDot} aria-hidden="true" />
+        {/* The transcript already announces thinking. Keep the scope visible in the header. */}
+        {expression === "idle" || expression === "think"
+          ? <span className={styles.scopeDot} data-thinking={expression === "think" || undefined} aria-hidden="true" />
           : <StateName state={expression} />}
         <span className={styles.scopeLabel}>{label}</span>
       </span>

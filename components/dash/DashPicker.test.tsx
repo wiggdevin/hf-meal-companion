@@ -86,6 +86,7 @@ describe("Chat companions", () => {
     act(() => { expect(saveAppearance(owner, "ghost", "b")).toBe(true); });
     expect(first.container.querySelector('[data-look="b"] [data-skin="ghost"]')).toBeTruthy();
     first.unmount();
+    expect(document.documentElement.dataset.look).toBe("c");
     const second = render(<DashTheme><CompanionPicker /></DashTheme>);
     expect(second.container.textContent).toContain("Ghost · Alloy");
     act(() => {
@@ -131,9 +132,17 @@ describe("Chat companions", () => {
     const message = { id: "m", role: "assistant" as const, content: "Review this", seq: 1 };
     expect(coachExpression(state, [])).toBe("idle");
     expect(coachExpression({ ...state, typing: true }, [])).toBe("think");
-    expect(coachExpression({ ...state, messages: [message] }, [])).toBe("done");
+    const answered = { ...state, messages: [message] };
+    expect(coachExpression(answered, [])).toBe("idle");
+    expect(coachExpression(answered, [], true)).toBe("done");
+    expect(coachExpression(answered, [{ messageId: "m", status: "pending" }], true)).toBe("act");
     expect(coachExpression({ ...state, error: "Try again" }, [])).toBe("error");
-    for (const [status, result] of [["proposed", "unsure"], ["pending", "act"], ["failed", "error"], ["applied", "done"]] as const) {
+    for (const [status, result] of [["failed", "error"], ["proposed", "unsure"]] as const) {
+      expect(coachExpression(answered, [
+        { messageId: "m", status }, { messageId: "m", status: "applied" },
+      ], true)).toBe(result);
+    }
+    for (const [status, result] of [["proposed", "unsure"], ["pending", "act"], ["failed", "error"], ["applied", "idle"]] as const) {
       expect(coachExpression({ ...state, messages: [message] }, [{ messageId: "m", status }])).toBe(result);
     }
   });

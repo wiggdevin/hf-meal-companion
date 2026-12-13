@@ -130,6 +130,10 @@ describe("the JADOS bubble on /coach", () => {
   it("lets Record come back after a dictated transcript lands, so more speech can be appended", () => {
     render(<TabBar />);
     fireEvent.click(screen.getByRole("button", { name: "Record message" }));
+    const listening = document.querySelector('[data-dock-assistant] [data-expression="listen"]');
+    expect(listening).toBeTruthy();
+    expect(listening?.closest("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
     act(() => speech.handlers[0].onSegment({ text: "add avocado", final: true }));
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
     act(() => speech.handlers[0].onEnd());

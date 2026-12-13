@@ -272,7 +272,8 @@ export default function CoachShell({
   // removed page composer did. Scan keeps its own narrower gate: it stays reachable offline.
   useBroadcastDockComposerState({ disabled: composerOff, scanDisabled: controls.scanDisabled,
     offline: state.composerDisabled, thinking: state.typing,
-    expression: restoreError ? "error" : restoring ? "look" : coachExpression(state, shownActions),
+    expression: restoreError ? "error" : restoring ? "idle"
+      : coachExpression(state, shownActions, sendFeedback.phase === "success"),
     sendFeedbackState: sendFeedback.controlProps["data-feedback-state"],
     sendFeedbackClassName: sendFeedback.controlProps.className });
   const transcriptFooter = <>

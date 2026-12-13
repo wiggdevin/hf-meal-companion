@@ -13,6 +13,7 @@ describe("HfLogo", () => {
     const img = screen.getByRole("img", { name: "JADOS" });
     expect(img.getAttribute("src")).toContain("hf-monogram-on-dark.svg");
     expect(img.getAttribute("height")).toBe("32");
+    expect(img.getAttribute("width")).toBe("40");
   });
 
   it("is decorative beside a visible name", () => {

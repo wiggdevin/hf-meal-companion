@@ -391,11 +391,14 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
             animate={{ opacity: 1, rotate: 0, scale: 1 }}
             exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, rotate: 90, scale: 0.6, transition: { duration: 0.12 } }}
             transition={reduce ? INSTANT : PRESS}>
-            {leading === "chat" || listening ? <CompanionFace size={36} state={listening ? "listen" : dockState.expression} />
+            {leading === "chat" ? <CompanionFace size={36} state={dockState.expression} />
               : <Leading size={22} strokeWidth={1.6} aria-hidden="true" />}
           </motion.span>
         </AnimatePresence>
       </button>
+      {open && listening && <span className="flex h-11 shrink-0 items-center">
+        <CompanionFace size={30} state="listen" />
+      </span>}
       <motion.div className="relative flex min-w-0 flex-1 items-end" initial={false}
         animate={open ? { opacity: 1, x: 0 } : { opacity: 0, x: -8 }}
         transition={reduce ? INSTANT : open ? { ...FADE, delay: 0.12 } : { duration: 0.1 }}>

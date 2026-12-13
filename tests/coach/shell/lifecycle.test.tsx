@@ -95,9 +95,11 @@ describe("coach shell lifecycle", () => {
     mocks.postTurn.mockReturnValue(replied.promise);
     vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
 
+    const dock = dockStates();
     const view = render(<CoachShell userId="user-1" threadId="thread-1"
       onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
     expect(mocks.getThread).toHaveBeenCalledWith("thread-1", { limit: HISTORY_PAGE_SIZE });
+    expect(dock.seen.at(-1)?.expression).toBe("idle");
     const scroller = view.getByLabelText("Conversation");
     expect(scroller.scrollTop).toBe(600);
 
@@ -109,8 +111,10 @@ describe("coach shell lifecycle", () => {
     }));
     expect(scroller.scrollTop).toBe(600);
 
+    expect(dock.seen.at(-1)?.expression).toBe("idle");
     scroller.scrollTop = 250;
     sendViaDock("Hello");
+    expect(dock.seen.at(-1)?.expression).toBe("think");
     expect(view.getByText("Thinking…")).not.toBeNull();
     expect(scroller.scrollTop).toBe(600);
 
@@ -126,6 +130,9 @@ describe("coach shell lifecycle", () => {
       model: { provider: "gemini", modelId: "test" },
     }));
     expect(view.getByText("Hi")).not.toBeNull();
+    expect(dock.seen.at(-1)?.expression).toBe("done");
+    await waitFor(() => expect(dock.seen.at(-1)?.expression).toBe("idle"), SLOW);
+    dock.stop();
     expect(scroller.scrollTop).toBe(600);
   });
 

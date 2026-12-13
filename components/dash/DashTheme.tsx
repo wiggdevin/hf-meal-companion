@@ -8,7 +8,7 @@ export default function DashTheme({ children }: { children: ReactNode }) {
   const { look } = appearance;
   useEffect(() => {
     document.documentElement.dataset.look = look;
-    return () => { delete document.documentElement.dataset.look; };
+    return () => { document.documentElement.dataset.look = "c"; };
   }, [look]);
   return <AppearanceContext value={appearance}>{children}</AppearanceContext>;
 }

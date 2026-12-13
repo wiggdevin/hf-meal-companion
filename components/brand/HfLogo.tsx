@@ -7,7 +7,7 @@ export type HfLogoVariant = "horizontal" | "monogram";
 export type HfLogoTone = "light" | "dark" | "auto";
 
 /** viewBox width / height of each artwork (public/brand/*.svg). */
-const RATIO: Record<HfLogoVariant, number> = { horizontal: 426 / 90, monogram: 1 };
+const RATIO: Record<HfLogoVariant, number> = { horizontal: 426 / 90, monogram: 94 / 75 };
 
 export function hfLogoSrc(variant: HfLogoVariant, tone: Exclude<HfLogoTone, "auto">): string {
   return `/brand/hf-${variant}-on-${tone}.svg`;
