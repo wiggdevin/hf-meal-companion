@@ -201,7 +201,7 @@ function liveIngredientMark(name: string, foods: Record<string, Food>,
  *    another epoch is unknown: never a pass.
  */
 export function recipeRuleMark(override: Pick<SlotOverride, "ruleMark" | "ruleMarkEpoch"
-  | "ruleMarkVerdictEpoch" | "ruleMarkRulesKey" | "ruleIngredients">, foods: Record<string, Food>,
+  | "ruleMarkVerdictEpoch" | "ruleMarkRulesKey" | "ruleIngredients" | "ruleAvoided">, foods: Record<string, Food>,
 view: EligibleView | undefined): RuleMark | null {
   // An empty list names nothing to check: the same as no list (round 3 NOTE 7).
   const ingredients = Array.isArray(override.ruleIngredients) && override.ruleIngredients.length > 0
@@ -209,6 +209,9 @@ view: EligibleView | undefined): RuleMark | null {
   const live = (ingredients ?? []).map((name) => liveIngredientMark(name, foods, view));
   const blocked = live.find((mark) => mark?.verdict === "blocked");
   if (blocked) return blocked;
+  if (override.ruleAvoided !== undefined) {
+    return { verdict: "blocked", reason: `${override.ruleAvoided} is on your Avoid list.` };
+  }
   if (override.ruleMark === undefined || ingredients === null) {
     return { verdict: "unknown", reason: RECIPE_UNCHECKED };
   }

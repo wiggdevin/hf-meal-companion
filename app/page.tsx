@@ -99,7 +99,7 @@ import SameAsYesterday from "@/components/today/SameAsYesterday";
 import { COUNT_LOG_FAILURE } from "@/lib/today/count-log-once";
 import { countLogged as countLoggedOnce } from "@/components/today/count-logged";
 import { addedMealTime, clearMeal, nextMealSlot, removeMeal, restoreAddedMeal } from "@/lib/today/meal-actions";
-import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import SlotCook from "@/components/today/SlotCook";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
@@ -132,11 +132,6 @@ function toIsoDate(d: Date): string {
 function parseIsoDate(iso: string): Date {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
-}
-function shiftIsoDate(iso: string, days: number): string {
-  const value = parseIsoDate(iso);
-  value.setDate(value.getDate() + days);
-  return toIsoDate(value);
 }
 
 /** "yesterday", or the weekday — the day label for a meal that is still saving. */
@@ -272,39 +267,8 @@ export default function Today() {
   /** The latest run's `readEligible`, so the debounced-date effect below can call the current
    *  closure without re-running the starter-gate preamble above it on every date change. */
   const readEligibleRef = useRef<() => Promise<void>>(async () => {});
-  const [accepted, setAccepted] = useState<{ date: string; rows: AcceptedRecipeSelection[] } | null>(null);
-  const [acceptedError, setAcceptedError] = useState<string | null>(null);
+  const { accepted, acceptedError, clearAccepted } = useAcceptedRecipes(viewedDate, recipeAccess.enabled);
   const [recipeEating, setRecipeEating] = useState<AcceptedRecipeSelection | null>(null);
-
-  useEffect(() => {
-    if (!recipeAccess.enabled) return;
-    if (!viewedDate) return;
-    const account = currentAccountOrNull();
-    if (!account) return;
-    let live = true;
-    // Only the latest read's answer is kept: an overtaken one carries revoked verdicts.
-    let latest = 0;
-    const read = () => {
-      if (document.visibilityState === "hidden") return;
-      const mine = ++latest;
-      void loadAcceptedRecipeSelections(shiftIsoDate(viewedDate, -3),
-        shiftIsoDate(viewedDate, 3)).then((rows) => {
-        if (!live || mine !== latest || currentAccountOrNull()?.epoch !== account.epoch) return;
-        setAccepted({ date: viewedDate, rows }); setAcceptedError(null);
-      }).catch((cause) => {
-        if (live && mine === latest && currentAccountOrNull()?.epoch === account.epoch) {
-          setAcceptedError(cause instanceof Error ? cause.message : "Accepted recipes could not load.");
-        }
-      });
-    };
-    read();
-    window.addEventListener("recipe-plan-accepted", read);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      live = false; window.removeEventListener("recipe-plan-accepted", read);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, [viewedDate, recipeAccess.enabled]);
 
   useEffect(() => {
     const account = currentAccountOrNull();
@@ -413,10 +377,9 @@ export default function Today() {
 
   useEffect(() => onAccountGone(() => {
     dismissToday();
-    setAccepted(null);
-    setAcceptedError(null);
+    clearAccepted();
     setRecipeEating(null);
-  }), [dismissToday]);
+  }), [dismissToday, clearAccepted]);
 
   // The catch-up can redraw a recovered card on the date its request files it under, which after
   // midnight is not the day on screen. A silent write onto a hidden day cannot be seen

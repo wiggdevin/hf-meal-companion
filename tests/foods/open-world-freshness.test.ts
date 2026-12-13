@@ -26,7 +26,7 @@ import { livePool } from "@/lib/meals/open-world";
 import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION, SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
 import type { MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { EligibleFoods } from "@/lib/server/eligible-foods";
-import { putMeta } from "@/lib/sync/idb";
+import { deleteMeta, putMeta } from "@/lib/sync/idb";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { resolveDay } from "@/lib/resolve";
@@ -387,9 +387,43 @@ describe("a planned recipe while another device changes the rules (JA-014)", () 
       expect(await readMealSnapshot(bindAccount(A))).not.toBeNull();
     });
 
+    it("an answer that names no diet flags never replaces the judged one, and is asked for again", async () => {
+      await eligible();
+      const good = await readMealSnapshot(bindAccount(A));
+      server.token = { rulesVersion: 8, evidenceVersion: 3 };
+      const judged = world === "open" ? body(8, 3) : closed;
+      const { preferenceFlags: _flags, ...unjudged } = judged.eligible;
+      void _flags;
+      server.body = { ...judged, eligible: unjudged };
+      const during = await eligible().catch(() => undefined);
+      expect(currentEligibleView({}, defaultSettings(), during)).toBeUndefined();
+      expect(openWorldOf(during)).toBeUndefined();
+      expect(await readMealSnapshot(bindAccount(A))).toEqual(good);
+      server.body = judged;
+      expect(currentEligibleView({}, defaultSettings(), await eligible())).toBeDefined();
+    });
+
     it("never reads as fitting when the recipe answer was judged under other diet flags", async () => {
       flags = ["vegan"];
       expect(mark(await recipes(), await eligible())?.verdict).toBe("unknown");
     });
+  });
+
+  it("stops reading as fitting when the open answer carries a newer token and the check after it fails", async () => {
+    server.world = "open"; server.body = body(7, 3);
+    const set = await eligible();
+    const rows = await recipes();
+    expect(mark(rows, set)).toBeNull();
+    // The server moves between the token read and the answer, and the phone loses signal after it.
+    await deleteMeta(bindAccount(A), MEAL_SNAPSHOT_KEY);
+    server.body = body(8, 3);
+    const routes = fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/foods/rules-version" && (reads += 1) > 1) throw new TypeError("Failed to fetch");
+      return routes(url);
+    }));
+    await expect(eligible()).rejects.toThrow(SUGGESTIONS_NEED_CONNECTION);
+    expect(mark(rows, set)).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
   });
 });

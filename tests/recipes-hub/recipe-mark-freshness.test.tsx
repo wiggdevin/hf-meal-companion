@@ -39,7 +39,7 @@ import RecipePlanFlow from "@/components/RecipePlanFlow";
 import { PutInMealPicker } from "@/components/recipes-hub/PutInMeal";
 import RecipeResultsBlock from "@/components/coach/blocks/recipe_results";
 import { resetFlightsForTests } from "@/components/single-flight";
-import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { noteFoodRulesChanged, noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { MAX_RECIPE_RETRIES, phoneRulesKey, RECIPE_AVOID_CHANGED, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS,
   useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
@@ -303,6 +303,69 @@ describe("preview, plan and placement verdicts", () => {
     expect(marks()).toEqual(["unknown"]);
     await tick(10 * RECIPE_RETRY_MS[1]);
     expect(plan.preview).toHaveBeenCalledTimes(1);
+    expect(plan.accept).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a server rules token that moves and nothing else does (JA-014)", () => {
+  const ACCOUNT = "11111111-1111-4111-8111-111111111111";
+  const token = (rulesVersion: number) => act(() => { noteRulesToken({ rulesVersion, evidenceVersion: 3 }, ACCOUNT); });
+  const preview = (ruleMark: RuleMark | null) => ({ previewId: "p", recipe: recipe("Satay", null), servingFraction: 1,
+    ingredientSnapshot: [], nutritionSnapshot: { kcal: known(350), protein: known(12), carbs: known(70), fat: known(3) },
+    gap: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, mealTarget: null, exactFitAvailable: true,
+    approximateFitAvailable: true, evidenceIssues: [], authority: {}, ruleMark, ruleFlags: [] });
+  beforeEach(() => { resetFoodRulesMemoryForTests(); });
+
+  it("the recipe list goes to Checking and reads once; the first token and a repeated one read nothing", async () => {
+    search.mockResolvedValue(list(recipe("Satay", null)));
+    render(<RecipeCarousel remaining={null} date="2026-10-05" />);
+    await settle();
+    token(7); token(7);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(marks(carousel())).toEqual([]);
+    expect(search).toHaveBeenCalledTimes(1);
+    search.mockResolvedValue(list(recipe("Satay", BLOCKED)));
+    token(8);
+    expect(marks(carousel())).toEqual(["unknown"]);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(marks(carousel())).toEqual(["blocked"]);
+  });
+
+  it("a portion preview reads again, and a saved plan goes to Checking", async () => {
+    token(7);
+    plan.preview.mockResolvedValue(preview(null));
+    render(<RecipePlanFlow recipe={recipe("Satay", null)} onClose={vi.fn()} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Preview portion" }));
+      await vi.advanceTimersByTimeAsync(0); });
+    const portion = () => screen.getByLabelText("Portion preview");
+    expect(marks(portion())).toEqual([]);
+    token(8);
+    expect(marks(portion())).toEqual(["unknown"]);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(plan.preview).toHaveBeenCalledTimes(2);
+    expect(marks(portion())).toEqual([]);
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to plan" }));
+      await vi.advanceTimersByTimeAsync(0); });
+    expect(marks()).toEqual([]);
+    token(9);
+    expect(marks()).toEqual(["unknown"]);
+  });
+
+  it("a placed meal goes to Checking and is not placed again", async () => {
+    token(7);
+    plan.preview.mockResolvedValue({ previewId: "p", recipe: recipe("Satay", null), servingFraction: 1,
+      exactFitAvailable: true, approximateFitAvailable: true });
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<PutInMealPicker recipe={recipe("Satay", null)}
+      readSlots={() => [{ slotId: "meal-3", label: "Meal 3", time: "18:00", planned: null, eaten: false }]} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Put in Meal 3, today" }));
+      await vi.advanceTimersByTimeAsync(0); });
+    expect(marks()).toEqual([]);
+    token(8);
+    expect(marks()).toEqual(["unknown"]);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
     expect(plan.accept).toHaveBeenCalledTimes(1);
   });
 });

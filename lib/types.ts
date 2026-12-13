@@ -263,14 +263,12 @@ export type SlotOverride = {
    * trusts it only on a `recipe:` override and treats its absence there as unknown.
    */
   ruleMark?: RuleMark | null;
-  /** Projection only: the phone's rules epoch when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
-  ruleMarkEpoch?: number;
-  /** Projection only: `recipeVerdictEpoch()` when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
-  ruleMarkVerdictEpoch?: number;
+  /** Projection only: the rules epoch and `recipeVerdictEpoch()` when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
+  ruleMarkEpoch?: number; ruleMarkVerdictEpoch?: number;
   /** Projection only: `foodRulesKey` of the diet flags the server judged `ruleMark` under. */
   ruleMarkRulesKey?: string;
-  /** Projection only: the accepted recipe's ingredient names, judged against live Food status. */
-  ruleIngredients?: string[];
+  /** Projection only: the accepted recipe's ingredient names, judged against live Food status; and one that an Avoid names by its database food. */
+  ruleIngredients?: string[]; ruleAvoided?: string;
 };
 
 /** A recorded recipe portion, independent of the meal still planned for that slot. */

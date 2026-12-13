@@ -11,6 +11,7 @@ import RecipeResultCard from "@/components/RecipeResultCard";
 import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap";
 import { resetFlightsForTests } from "@/components/single-flight";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
 import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types";
 import { currentSwapCandidates, currentSwapOffer, parseSwapAnswer, recheckSwaps } from "@/lib/recipes/swap-client";
 import { swappedServing } from "@/lib/recipes/swap-contract";
@@ -149,6 +150,24 @@ describe("a pick is kept only when the re-check passes", () => {
     fireEvent.click(use);
     expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Ingredients" })).queryByText("Lentils")).toBeNull();
+  });
+
+  it("a kept swap goes when the token moves elsewhere, and an ask that sees the move itself still answers", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Lentils" }));
+    const list = screen.getByRole("region", { name: "Ingredients" });
+    expect(await within(list).findByText("Swapped for Black beans")).toBeTruthy();
+    const moved = { rulesVersion: 6, evidenceVersion: 5 };
+    act(() => { noteRulesToken(moved, USER); });
+    expect(screen.getByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(within(list).queryByText("Lentils")).toBeNull();
+
+    const later = { rulesVersion: 7, evidenceVersion: 5 };
+    server.token = later;
+    server.answers = () => ({ token: later, candidates: [candidate(TOFU, later)] });
+    fireEvent.click(screen.getByRole("button", { name: "Swap Black beans" }));
+    expect(await screen.findByRole("button", { name: "Use Tofu" })).toBeTruthy();
   });
 
   it("the re-check sends the whole set and needs every food back under one token", async () => {

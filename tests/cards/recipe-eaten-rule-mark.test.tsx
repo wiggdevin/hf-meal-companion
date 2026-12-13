@@ -10,6 +10,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
+import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import type { RuleMark } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({ saveEaten: vi.fn(), read: vi.fn() }));
@@ -90,6 +92,21 @@ describe("RecipeEatenConfirm rule marks", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(onLogged).toHaveBeenCalledOnce());
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("never passes a clear answer computed before a rule change this phone has seen since", async () => {
+    const account = "11111111-1111-4111-8111-111111111111";
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, account);
+    mocks.saveEaten.mockImplementation(async () => {
+      noteRulesToken({ rulesVersion: 8, evidenceVersion: 3 }, account);
+      return { day: {}, ruleMark: null };
+    });
+    const { onLogged } = sheet(null);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+    await screen.findByRole("button", { name: "Done" });
+    expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(`Check: ${RECIPE_RECHECK}`);
+    expect(onLogged).not.toHaveBeenCalled();
+    expect(mocks.saveEaten).toHaveBeenCalledOnce();
   });
 
   it("closes at once when the answer carries no mark", async () => {

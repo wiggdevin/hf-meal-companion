@@ -64,10 +64,21 @@ function bump(): void {
  */
 let verdictEpoch = Date.now();
 let lastToken: string | null = null;
+let tokenMoves = 0;
 
 /** The watermark an accepted recipe's verdict is stamped with before its read starts. */
 export function recipeVerdictEpoch(): number {
   return verdictEpoch;
+}
+
+/**
+ * How often this page has seen the token move from one value to another. The recipe list, portion
+ * preview and confirm sheets compare this (lib/recipes/recipe-freshness.ts): unlike the watermark
+ * above it ignores the first token, because those surfaces clear a staged basket on a change, and a
+ * first sighting says nothing changed.
+ */
+export function rulesTokenMoves(): number {
+  return tokenMoves;
 }
 
 /**
@@ -79,6 +90,7 @@ export function noteRulesToken(token: Readonly<{ rulesVersion: number; evidenceV
   account: string): void {
   const seen = `${account}\u0000${token.rulesVersion}\u0000${token.evidenceVersion}`;
   if (seen === lastToken) return;
+  if (lastToken !== null) tokenMoves += 1;
   lastToken = seen;
   verdictEpoch += 1;
   globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));

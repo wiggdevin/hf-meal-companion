@@ -8,7 +8,7 @@ import {
 } from "@/lib/meals/snapshot";
 import { readPrefRefCache, type FoodPrefRefCache } from "@/lib/foods/prefs-client";
 import { foodRulesKey, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch, noteRulesRevision } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, noteRulesRevision, noteRulesToken } from "@/lib/foods/rules-epoch";
 import type { EligibleFoods, ExcludedFoodRef } from "@/lib/server/eligible-foods";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
@@ -387,6 +387,9 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
   if (!snapshot || !snapshotUsable(snapshot, account.userId)) {
     return { set: stamped(foods, refs, body, startedAt), state: "skipped" };
   }
+  // It names no diet flags (the server could not read the rules): it never replaces the last judged
+  // answer, offline or in memory, so the next read asks again.
+  if (!Array.isArray(body.preferenceFlags)) return { set: stamped(foods, refs, body, startedAt), state: "skipped" };
   // A snapshot input written in this page (or announced by another tab) while the request was in
   // flight makes the answer stale even before the persisted watermark catches up.
   const state = snapshotInputWrites(account.userId) !== inputsAtStart ? "stale" as const
@@ -482,6 +485,11 @@ async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food
     throw new Error("Couldn’t check your food rules. Try again.");
   }
   if (typeof snapshot.eligible.rulesRevision === "number") noteRulesRevision(snapshot.eligible.rulesRevision, account.userId);
+  // The answer's own token is news too: the read below may fail, and a recipe verdict older than it
+  // must not stand until some later one succeeds.
+  noteRulesToken(snapshotToken(snapshot), account.userId);
+  // It names no diet flags (the server could not read the rules): nothing is generated from it.
+  if (!Array.isArray(snapshot.eligible.preferenceFlags)) throw new Error("Couldn’t check your food rules. Try again.");
   const current = await readRulesState(account);
   if (current === null) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   const refs = readPrefRefCache(account.userId);

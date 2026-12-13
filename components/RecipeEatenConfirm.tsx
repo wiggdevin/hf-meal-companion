@@ -14,6 +14,7 @@ import { accountHandle, assertCurrent } from "@/lib/device/account";
 import { saveRecipeEatenSlot } from "@/lib/plan-day-client";
 import { eatenRecipeSnapshot } from "@/lib/recipes/eaten-snapshot";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { recipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { RuleMark as RuleMarkValue, SlotId } from "@/lib/types";
 import Notice from "@/components/ui/Notice";
@@ -104,11 +105,14 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
         onClose(); return;
       }
       eatenRecipeSnapshot(selection, actual); // Honest early evidence error; server computes the stored snapshot.
+      const inputs = recipeRuleInputs();
       const saved = await saveRecipeEatenSlot(date, slotId, selection, actual, requestId.current);
       assertCurrent(account);
-      if (!saved?.ruleMark) { onLogged(); return; }
+      // A verdict computed before a rule change this phone has seen since is not a clear one.
+      const mark = verdictNow(saved?.ruleMark, inputs, recipeRuleInputs());
+      if (!mark) { onLogged(); return; }
       loggedRef.current = true;
-      setLogged(saved.ruleMark);
+      setLogged(mark);
       setConfirming(true);
       confirmHaptic();
     } catch (cause) {

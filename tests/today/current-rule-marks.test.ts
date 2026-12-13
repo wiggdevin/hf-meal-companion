@@ -200,6 +200,20 @@ describe("accepted recipe selections against current rules (F2)", () => {
     expect(slot(eats, stamped([], [["ck", pbMark]]))?.ruleMark?.verdict).toBe("blocked");
   });
 
+  it("blocks by database food too: an Avoid on salmon holds canned salmon before it syncs (JA-014)", () => {
+    const withSalmon = { ...selection(null), ingredientSnapshot: [{ seq: 1, name: "Canned salmon, pink",
+      foodRefId: null, foodDbId: "canned-salmon-pink", foodRevisionId: null, quantity: 1, unit: "can", grams: 150,
+      purchaseGrams: 150, state: "cooked" as const }] };
+    const view = (foods: Food[]) => slot(withAcceptedRecipeSelections(storeWith({}, foods), [withSalmon]),
+      stamped(foods.filter((item) => item.status === "eats").map((item) => item.id)))?.ruleMark;
+    expect(view([food("sa", "Salmon")])).toBeNull();
+    expect(view([food("sa", "Salmon", "avoid")])).toEqual({ verdict: "blocked",
+      reason: "Canned salmon, pink is on your Avoid list." });
+    // Back on Eats: the mark goes with it.
+    expect(view([food("sa", "Salmon")])).toBeNull();
+    expect(view([food("co", "Cod", "avoid")])).toBeNull();
+  });
+
   it("never judges a recipe override by its title (round 2, finding 2)", () => {
     const oats = food("oats", "Oats");
     const store = storeWith({ itemOverrides: { "meal-2": { baseMealId: "recipe:oats-v1", title: "Oats",

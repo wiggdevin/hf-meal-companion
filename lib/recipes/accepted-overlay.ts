@@ -1,3 +1,4 @@
+import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { FoodComponent, Macros, SlotId, Store, StoredDay } from "@/lib/types";
 
@@ -15,7 +16,8 @@ function baselineMutationId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 /** Projection-only fields: never part of the captured slot, so a re-projection still matches. */
-const PROJECTION_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkVerdictEpoch", "ruleMarkRulesKey", "ruleIngredients"] as const;
+const PROJECTION_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkVerdictEpoch", "ruleMarkRulesKey", "ruleIngredients",
+  "ruleAvoided"] as const;
 function withoutProjection<T extends object>(value: T): T {
   const copy = { ...value } as Record<string, unknown>;
   for (const key of PROJECTION_KEYS) delete copy[key];
@@ -28,10 +30,24 @@ function foodOverride(value: unknown): unknown {
   return food;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+let lastAvoided: { key: string; ids: ReadonlySet<string> } = { key: "", ids: NONE };
+
+/** The database foods this account's Avoid marks name, as the server resolves them. Kept for the
+ *  last list: the overlay runs on every resolve and the match reads the whole food database. */
+function avoidedDbIds(store: Store): ReadonlySet<string> {
+  const names = Object.values(store.foods ?? {}).filter((food) => food.status === "avoid")
+    .map((food) => food.name).sort();
+  const key = names.join("\u0000");
+  if (key !== lastAvoided.key) lastAvoided = { key, ids: new Set(avoidFoodDbIds(names)) };
+  return lastAvoided.ids;
+}
+
 /** Read-only phone projection. The separate server selection survives old full-row sync writes. */
 export function withAcceptedRecipeSelections(store: Store,
   selections: readonly AcceptedRecipeSelection[]): Store {
   const days = { ...store.days };
+  const avoided = selections.length > 0 ? avoidedDbIds(store) : NONE;
   for (const selection of selections) {
     const slot = selection.slotId as SlotId;
     if (!/^meal-[1-6]$/.test(slot)) continue;
@@ -72,6 +88,10 @@ export function withAcceptedRecipeSelections(store: Store,
     const ruleIngredients = Array.isArray(selection.ingredientSnapshot)
       ? selection.ingredientSnapshot.map((line) => line?.name)
         .filter((name): name is string => typeof name === "string") : undefined;
+    // The server also matches an Avoid by database food ("Salmon" holds "Canned salmon, pink"), so a
+    // mark made on this phone does too, before it syncs (Astra review of b550c1b).
+    const ruleAvoided = Array.isArray(selection.ingredientSnapshot)
+      ? selection.ingredientSnapshot.find((line) => line?.foodDbId && avoided.has(line.foodDbId))?.name : undefined;
     days[selection.localDate] = { ...original, itemOverrides: {
       ...original.itemOverrides, [slot]: { ...base,
         baseMealId: `recipe:${selection.recipeRevisionId}`, title: selection.recipeName,
@@ -82,7 +102,8 @@ export function withAcceptedRecipeSelections(store: Store,
           ? { ruleMarkVerdictEpoch: selection.ruleMarkVerdictEpoch } : {}),
         ...(selection.ruleMarkRulesKey !== undefined
           ? { ruleMarkRulesKey: selection.ruleMarkRulesKey } : {}),
-        ...(ruleIngredients ? { ruleIngredients } : {}) },
+        ...(ruleIngredients ? { ruleIngredients } : {}),
+        ...(ruleAvoided !== undefined ? { ruleAvoided } : {}) },
     } };
   }
   return { ...store, days };

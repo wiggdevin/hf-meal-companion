@@ -17,7 +17,7 @@
  * after 30 s, then every 2 min; a response judged under the phone's rules stops it.
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { foodRulesEpoch, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, RECIPE_SELECTIONS_EVENT, rulesTokenMoves, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import { loadStore } from "@/lib/store";
 import { equalJitter, type RandomSource } from "@/lib/jitter";
@@ -56,23 +56,30 @@ if (typeof window !== "undefined") {
   window.addEventListener(RECIPE_AVOID_CHANGED, () => { avoidEdits += 1; });
 }
 
-/**
- * Every rule input a recipe mark depends on, as the phone sees it: the rules epoch, the diet flags,
- * the Avoid list and the Avoids put from an open recipe. A verdict read under one key is not
- * current under another.
- */
-export function recipeRuleInputs(): string {
+/** The rule inputs set on the phone: the rules epoch, the diet flags, the Avoid list and the Avoids
+ *  put from an open recipe. */
+function phoneRuleInputs(): string {
   const store: Store = loadStore();
   const avoid = Object.values(store?.foods ?? {}).filter((food) => food.status === "avoid")
     .map((food) => food.name.trim().toLowerCase()).sort();
   return JSON.stringify([foodRulesEpoch(), phoneRulesKey(), avoid, avoidEdits]);
 }
 
+/**
+ * Every rule input a recipe mark depends on, as the phone sees it: its own inputs and the moves of
+ * the server's rules token. A verdict read under one key is not current under another.
+ */
+export function recipeRuleInputs(): string {
+  return `${rulesTokenMoves()}|${phoneRuleInputs()}`;
+}
+
 function subscribeRuleInputs(onChange: () => void): () => void {
   window.addEventListener(SYNCED_EVENT, onChange);
+  window.addEventListener(RECIPE_SELECTIONS_EVENT, onChange);
   window.addEventListener(RECIPE_AVOID_CHANGED, onChange);
   return () => {
     window.removeEventListener(SYNCED_EVENT, onChange);
+    window.removeEventListener(RECIPE_SELECTIONS_EVENT, onChange);
     window.removeEventListener(RECIPE_AVOID_CHANGED, onChange);
   };
 }
@@ -80,6 +87,15 @@ function subscribeRuleInputs(onChange: () => void): () => void {
 /** The rule-input key now; re-renders when a sync pass or an Avoid could have moved it. */
 export function useRecipeRuleInputs(): string {
   return useSyncExternalStore(subscribeRuleInputs, recipeRuleInputs, () => "");
+}
+
+/** The same two parts apart, for a surface that reads the token inside its own action (a swap):
+ *  a move it saw itself must not cancel the action that checks it. */
+export function usePhoneRuleInputs(): string {
+  return useSyncExternalStore(subscribeRuleInputs, phoneRuleInputs, () => "");
+}
+export function useRulesTokenMoves(): number {
+  return useSyncExternalStore(subscribeRuleInputs, rulesTokenMoves, () => 0);
 }
 
 /** A verdict stamped with the rule inputs it was read under: current only while they hold. */
@@ -275,9 +291,12 @@ export function useRecipeReader<T>({ apply, judged, retryAsks = false }: {
     const onSynced = () => instance.syncPass();
     const onAvoid = () => instance.signal();
     window.addEventListener(SYNCED_EVENT, onSynced);
+    // A moved rules token fires this one (noteRulesToken); a saved plan does too and changes no input.
+    window.addEventListener(RECIPE_SELECTIONS_EVENT, onSynced);
     window.addEventListener(RECIPE_AVOID_CHANGED, onAvoid);
     return () => {
       window.removeEventListener(SYNCED_EVENT, onSynced);
+      window.removeEventListener(RECIPE_SELECTIONS_EVENT, onSynced);
       window.removeEventListener(RECIPE_AVOID_CHANGED, onAvoid);
       instance.clear();
     };

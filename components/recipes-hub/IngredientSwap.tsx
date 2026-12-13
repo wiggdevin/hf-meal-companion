@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull, onAccountGone } from "@/lib/device/account";
 import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
-import { useRecipeRuleInputs } from "@/lib/recipes/recipe-freshness";
+import { usePhoneRuleInputs, useRulesTokenMoves } from "@/lib/recipes/recipe-freshness";
 import { currentSwapOffer, recheckSwaps, type SwapClientDeps, type SwapRecipe } from "@/lib/recipes/swap-client";
 import type { AppliedSwap, SwapCandidate } from "@/lib/recipes/swap-contract";
 
@@ -42,13 +42,25 @@ export function useRecipeSwaps(recipe: SwapRecipe, deps: SwapClientDeps = {}) {
   const heldRef = useRef(held);
   useLayoutEffect(() => { heldRef.current = held; }, [held]);
   const now = deps.now ?? Date.now;
-  const inputs = useRecipeRuleInputs();
+  const inputs = usePhoneRuleInputs();
+  const moves = useRulesTokenMoves();
   const key = `${recipe.recipeId}|${recipe.revisionId}|${inputs}`;
   const [seen, setSeen] = useState(key);
   if (seen !== key) {
     setSeen(key);
     if (held.swaps.length > 0) setNotice(SWAPS_CLEARED);
     setHeld({ swaps: [], validUntil: null, version: held.version + 1 }); setOffer(null); setPicking(null);
+  }
+  // A moved server token ends what is kept or offered. An ask or a pick under way goes on: it reads
+  // the token itself, before and after, and ends with its own answer or the notice.
+  const [seenMoves, setSeenMoves] = useState(moves);
+  if (seenMoves !== moves) {
+    setSeenMoves(moves);
+    if (held.swaps.length > 0) {
+      setNotice(SWAPS_CLEARED);
+      setHeld({ swaps: [], validUntil: null, version: held.version + 1 });
+    }
+    if (offer?.candidates && picking === null) setOffer(null);
   }
   useEffect(() => { generation.current += 1; }, [key]);
 
