@@ -148,6 +148,41 @@ describe("B1: the first token a page sees revokes what was read before it", () =
   });
 });
 
+describe("a staged basket while its list is saved or its recipe cannot be read", () => {
+  async function staged(add: () => Promise<void>) {
+    token(7);
+    render(<><BasketLink recipe={recipe("Satay", null)} /><Basket lines={[]} pantry={[]} add={add} /></>);
+    fireEvent.click(screen.getByRole("link", { name: "Review basket" }));
+    await tick();
+  }
+
+  it("closes once the save lands, though the rules moved meanwhile: a second tap cannot add it twice", async () => {
+    let land = () => {};
+    const add = vi.fn(() => new Promise<void>((done) => { land = done; }));
+    await staged(add);
+    detail.mockImplementation(async () => recipe("Satay", null));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 to list" }));
+    token(8);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    await act(async () => { land(); });
+    expect(screen.queryByRole("button", { name: /to list/ })).toBeNull();
+    expect(screen.queryByText("1 serving")).toBeNull();
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it is checking while the read fails, and comes back when one answers", async () => {
+    await staged(vi.fn(async () => {}));
+    detail.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
+    token(8);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(screen.getByText(RECIPE_RECHECK)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /to list/ })).toBeNull();
+    detail.mockImplementation(async () => recipe("Satay", null));
+    await tick(RECIPE_RETRY_MS[0]);
+    expect(screen.getByRole("button", { name: "Add 1 to list" })).toBeTruthy();
+  });
+});
+
 describe("B4b: an Avoid made on this phone holds before it has synced", () => {
   it.each([
     ["in the Foods list", () => { seeded.foods = avoid("Noodles"); }],

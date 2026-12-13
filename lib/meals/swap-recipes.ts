@@ -4,15 +4,12 @@
  * every admitted recipe must be published, server-cleared under the phone's current rules key,
  * carry complete usable nutrition, clear live local Avoid marks, and differ from the current meal.
  *
- * Pure. No I/O.
+ * No network: its one read is the phone's own Avoid marks (lib/recipes/local-avoid.ts).
  */
-import { dbFood } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
-import { baseFoodName } from "@/lib/foods/base-name";
-import type { FoodPrefRefCache } from "@/lib/foods/prefs-client";
 import { occasionAt } from "@/lib/meals/occasion";
-import { localAvoidFamilies } from "@/lib/meals/open-world";
 import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient, type RecipeSearch } from "@/lib/recipe-catalog/types";
+import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 import type { Macros, SlotId } from "@/lib/types";
 
 const MEAL_SLOT = /^meal-[1-6]$/;
@@ -46,31 +43,12 @@ export function estimatedRecipeNutrition(recipe: RecipeCandidate): boolean {
     .some((nutrition) => Object.values(nutrition).some((value) => value.status === "estimated"));
 }
 
-/** Whether any ingredient matches a live Avoid mark held on this device (name family or ref id). */
+/** Whether any ingredient matches a live Avoid mark held on this device (lib/recipes/local-avoid.ts). */
 export function recipeAvoidedLocally(
   recipe: Pick<RecipeCandidate, "ingredients">,
   foods: Readonly<Record<string, Food>>,
-  refs?: FoodPrefRefCache,
 ): boolean {
-  const families = localAvoidFamilies(foods);
-  const avoidRefs = new Set<string>();
-  if (refs) {
-    for (const food of Object.values(foods)) {
-      if (food.status !== "avoid") continue;
-      const mapped = refs[food.id];
-      if (mapped?.userRefId) avoidRefs.add(mapped.userRefId);
-      if (mapped?.catalogRefId) avoidRefs.add(mapped.catalogRefId);
-    }
-  }
-  if (!families.size && !avoidRefs.size) return false;
-  return recipe.ingredients.some((item) => {
-    if (item.foodRefId && avoidRefs.has(item.foodRefId)) return true;
-    const names = [item.name, item.catalogFoodName, item.foodDbId ? dbFood(item.foodDbId)?.name : undefined];
-    return names.some((name) => {
-      const key = baseFoodName(name ?? "");
-      return key.length > 0 && families.has(key);
-    });
-  });
+  return avoidedLine(recipe.ingredients, localAvoids(foods)) !== undefined;
 }
 
 const normalizeName = (value: string | undefined) => (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -152,7 +130,6 @@ export function admittedSwapRecipes(input: {
   phoneRulesKey: string;
   stale: boolean;
   foods: Readonly<Record<string, Food>>;
-  refs?: FoodPrefRefCache;
   target: Macros;
   currentMealId?: string;
   currentMealName?: string;
@@ -178,7 +155,7 @@ export function admittedSwapRecipes(input: {
       || recipe.ingredients.length === 0
       || recipe.steps.length === 0
       || !hasUsableRecipeNutrition(recipe)
-      || recipeAvoidedLocally(recipe, input.foods, input.refs)) {
+      || recipeAvoidedLocally(recipe, input.foods)) {
       excludedCount += 1;
       continue;
     }

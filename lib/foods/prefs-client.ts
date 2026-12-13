@@ -24,6 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountPerUnit, omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import { FOOD_PREF_REFS_KEY, MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import {
@@ -61,7 +62,7 @@ export async function currentPrefStatus(
 }
 
 /** The ref ids a food resolved to, so a repeat mark costs no network at all. */
-export const FOOD_PREF_REFS_KEY = "meal-companion:food-pref-refs";
+export { FOOD_PREF_REFS_KEY };
 
 /** One run's share of the backlog. 53 foods take three runs; the rest wait rather than stampede. */
 export const BACKFILL_PER_RUN = 20;
@@ -82,9 +83,6 @@ export type FoodPrefRefs = {
 };
 
 export type FoodPrefRefCache = Record<string, FoodPrefRefs>;
-
-/** The stored blob: one map per account, so a second sign-in on the same browser starts empty. */
-type StoredCache = Record<string, FoodPrefRefCache>;
 
 export type FoodMembershipCacheEntry = {
   status: Exclude<FoodStatus, "neutral"> | null;
@@ -107,7 +105,6 @@ export class FoodMembershipSaveError extends Error {
   }
 }
 
-const MEMBERSHIP_CACHE_PREFIX = "membership:";
 const membershipRevisions = new Map<string, number>();
 const membershipIntents = new Map<string, number>();
 const activeMembershipCalls = new Map<string, number>();
@@ -257,15 +254,8 @@ export type SyncFoodPrefOptions = {
   userFoodId?: string;
 };
 
-function readStoredCache(): StoredCache {
-  try {
-    const raw = localStorage.getItem(FOOD_PREF_REFS_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return typeof parsed === "object" && parsed !== null ? (parsed as StoredCache) : {};
-  } catch {
-    return {};
-  }
-}
+/** The stored blob: one map per account, so a second sign-in on the same browser starts empty. */
+const readStoredCache = () => readStoredPrefRefs() as Record<string, FoodPrefRefCache>;
 
 /** One account's ref ids. A ref id is scoped to the account that minted it, so the cache is too. */
 export function readPrefRefCache(userId: string): FoodPrefRefCache {

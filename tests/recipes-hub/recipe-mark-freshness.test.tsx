@@ -316,19 +316,22 @@ describe("a server rules token that moves and nothing else does (JA-014)", () =>
     approximateFitAvailable: true, evidenceIssues: [], authority: {}, ruleMark, ruleFlags: [] });
   beforeEach(() => { resetFoodRulesMemoryForTests(); });
 
-  it("the recipe list goes to Checking and reads once; the first token and a repeated one read nothing", async () => {
+  it("the recipe list reads once for the first token and once for a newer one; a repeated one reads nothing", async () => {
     search.mockResolvedValue(list(recipe("Satay", null)));
     render(<RecipeCarousel remaining={null} date="2026-10-05" />);
     await settle();
     token(7); token(7);
     await tick(RULE_SIGNAL_DEBOUNCE_MS);
     expect(marks(carousel())).toEqual([]);
-    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(2);
+    token(7);
+    await tick(RULE_SIGNAL_DEBOUNCE_MS);
+    expect(search).toHaveBeenCalledTimes(2);
     search.mockResolvedValue(list(recipe("Satay", BLOCKED)));
     token(8);
     expect(marks(carousel())).toEqual(["unknown"]);
     await tick(RULE_SIGNAL_DEBOUNCE_MS);
-    expect(search).toHaveBeenCalledTimes(2);
+    expect(search).toHaveBeenCalledTimes(3);
     expect(marks(carousel())).toEqual(["blocked"]);
   });
 

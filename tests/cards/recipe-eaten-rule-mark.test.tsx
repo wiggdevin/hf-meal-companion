@@ -123,6 +123,21 @@ describe("RecipeEatenConfirm rule marks", () => {
     expect(mocks.saveEaten).toHaveBeenCalledOnce();
   });
 
+  it("never passes a clear answer over an Avoid made on this phone (B4b)", async () => {
+    localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ "11111111-1111-4111-8111-111111111111": {
+      "membership:noodles": { status: "avoid", note: null, rev: 1 } } }));
+    mocks.saveEaten.mockResolvedValue({ day: {}, ruleMark: null });
+    const held = { ...selection, ingredientSnapshot: [{ seq: 1, name: "Noodles" }] } as AcceptedRecipeSelection;
+    mocks.read.mockResolvedValue([held]);
+    render(<RecipeEatenConfirm selection={held} date={held.localDate} slotId="meal-2" ruleMark={null}
+      onClose={vi.fn()} onLogged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+    await screen.findByRole("button", { name: "Done" });
+    expect(document.querySelector("[data-recipe-rule-status]")?.textContent)
+      .toBe("Off your rules: Noodles is on your Avoid list.");
+    localStorage.clear();
+  });
+
   it("closes at once when the answer carries no mark", async () => {
     mocks.saveEaten.mockResolvedValue({ day: {}, ruleMark: null });
     const { onLogged } = sheet(null);

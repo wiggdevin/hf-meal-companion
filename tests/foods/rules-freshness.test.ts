@@ -8,7 +8,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount } from "@/lib/device/account";
 import { CLOSED_CACHE_MAX_MS, loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
-import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { noteFoodRulesChanged, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION } from "@/lib/meals/snapshot";
 import { putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -95,6 +95,7 @@ describe("the closed-world eligible cache (W047 d)", () => {
     await resetTestAccount(A);
     globalThis.indexedDB = new IDBFactory();
     resetEligibleCache();
+    resetFoodRulesMemoryForTests();
     server = { token: t(7, 3), world: "closed", boundary: null, ids: Object.keys(FOODS), asked: [] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       server.asked.push(url);

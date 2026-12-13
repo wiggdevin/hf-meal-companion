@@ -1,9 +1,11 @@
 /**
  * JA-005: pure admission and empty-state guidance tests for lib/meals/swap-recipes.ts.
  */
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
-import type { FoodPrefRefCache } from "@/lib/foods/prefs-client";
+import { FOOD_PREF_REFS_KEY, type FoodPrefRefCache } from "@/lib/foods/prefs-client";
 import {
   admittedSwapRecipes, emptySwapGuidance, hasUsableRecipeNutrition, recipeAvoidedLocally,
   scaledRecipeIngredients, sizedRecipeMacros, swapRecipeQuery,
@@ -124,7 +126,12 @@ describe("JA-005: lib/meals/swap-recipes", () => {
     const refs: FoodPrefRefCache = {
       a2: { userRefId: "ref-chicken", syncedAt: "2026-12-13", status: "avoid", note: null },
     };
-    expect(recipeAvoidedLocally(item, avoidByRef, refs)).toBe(true);
+    expect(recipeAvoidedLocally(item, avoidByRef)).toBe(false);
+    const account = bindAccount("11111111-1111-4111-8111-111111111111");
+    try {
+      localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ [account.userId]: refs }));
+      expect(recipeAvoidedLocally(item, avoidByRef)).toBe(true);
+    } finally { localStorage.clear(); unbindAccount(); }
   });
 
   it("scales display macros and ingredient lines to the slot's serving fraction", () => {

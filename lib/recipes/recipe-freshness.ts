@@ -17,8 +17,9 @@
  * after 30 s, then every 2 min; a response judged under the phone's rules stops it.
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { foodRulesEpoch, RECIPE_SELECTIONS_EVENT, rulesTokenMoves, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
-import { foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { foodRulesEpoch, RECIPE_SELECTIONS_EVENT, recipeVerdictEpoch, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
+import { avoidMark, foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { avoidedLine, localAvoids, type AvoidLine, type LocalAvoids } from "@/lib/recipes/local-avoid";
 import { loadStore } from "@/lib/store";
 import { equalJitter, type RandomSource } from "@/lib/jitter";
 import type { RuleMark, Settings } from "@/lib/types";
@@ -29,6 +30,13 @@ export const RULE_SIGNAL_DEBOUNCE_MS = 600;
 export const RECIPE_RETRY_MS = [30_000, 120_000] as const;
 /** At most this many retries in a row (about 12 minutes); a rule signal or a new ask starts over. */
 export const MAX_RECIPE_RETRIES = 6;
+/** The wait before retry number `step` (from 0), or null after the last. Jittered (scale S1): every phone
+ *  whose read failed in the same outage would otherwise come back on the same second; the delay lands
+ *  between half the step and the step itself. */
+export function recipeRetryDelay(step: number, random?: RandomSource): number | null {
+  return step < MAX_RECIPE_RETRIES
+    ? equalJitter(RECIPE_RETRY_MS[Math.min(step, RECIPE_RETRY_MS.length - 1)], random) : null;
+}
 /** The key of an answer that did not say which rules it judged under: never current. */
 export const UNJUDGED_RECIPE_RULES = "unjudged-recipe-rules";
 export const RECIPE_RECHECK_MARK: RuleMark = { verdict: "unknown", reason: RECIPE_RECHECK };
@@ -49,6 +57,19 @@ export function phoneRulesKey(): string {
   return foodRulesKey((store?.settings ?? {}) as Pick<Settings, "dietPrefs">);
 }
 
+/** The Avoid marks this phone holds now, for every recipe surface (lib/recipes/local-avoid.ts). */
+export function phoneAvoids(): LocalAvoids {
+  const store: Store = loadStore();
+  return localAvoids(store?.foods);
+}
+
+/** The hold a local Avoid puts on these lines, over any server answer; null when none does. It never
+ *  clears: the verdict of the rules still decides then. */
+export function localAvoidMark(lines: readonly AvoidLine[] | undefined): RuleMark | null {
+  const name = avoidedLine(lines, phoneAvoids());
+  return name === undefined ? null : avoidMark(name);
+}
+
 /** Avoids put from an open recipe this page: their outbox write may not have reached the store yet. */
 let avoidEdits = 0;
 if (typeof window !== "undefined") {
@@ -56,21 +77,19 @@ if (typeof window !== "undefined") {
   window.addEventListener(RECIPE_AVOID_CHANGED, () => { avoidEdits += 1; });
 }
 
-/** The rule inputs set on the phone: the rules epoch, the diet flags, the Avoid list and the Avoids
+/** The rule inputs set on the phone: the rules epoch, the diet flags, the Avoid marks and the Avoids
  *  put from an open recipe. */
 function phoneRuleInputs(): string {
-  const store: Store = loadStore();
-  const avoid = Object.values(store?.foods ?? {}).filter((food) => food.status === "avoid")
-    .map((food) => food.name.trim().toLowerCase()).sort();
-  return JSON.stringify([foodRulesEpoch(), phoneRulesKey(), avoid, avoidEdits]);
+  return JSON.stringify([foodRulesEpoch(), phoneRulesKey(), phoneAvoids().key, avoidEdits]);
 }
 
 /**
- * Every rule input a recipe mark depends on, as the phone sees it: its own inputs and the moves of
- * the server's rules token. A verdict read under one key is not current under another.
+ * Every rule input a recipe mark depends on, as the phone sees it: its own inputs and the newest
+ * rules token it knows of (`recipeVerdictEpoch`, the first one included). A verdict read under one
+ * key is not current under another.
  */
 export function recipeRuleInputs(): string {
-  return `${rulesTokenMoves()}|${phoneRuleInputs()}`;
+  return `${recipeVerdictEpoch()}|${phoneRuleInputs()}`;
 }
 
 function subscribeRuleInputs(onChange: () => void): () => void {
@@ -89,13 +108,10 @@ export function useRecipeRuleInputs(): string {
   return useSyncExternalStore(subscribeRuleInputs, recipeRuleInputs, () => "");
 }
 
-/** The same two parts apart, for a surface that reads the token inside its own action (a swap):
- *  a move it saw itself must not cancel the action that checks it. */
+/** The phone's own half, for a surface that reads the token inside its own action (a swap): news it
+ *  saw itself must not cancel the action that checks it. */
 export function usePhoneRuleInputs(): string {
   return useSyncExternalStore(subscribeRuleInputs, phoneRuleInputs, () => "");
-}
-export function useRulesTokenMoves(): number {
-  return useSyncExternalStore(subscribeRuleInputs, rulesTokenMoves, () => 0);
 }
 
 /** A verdict stamped with the rule inputs it was read under: current only while they hold. */
@@ -105,10 +121,12 @@ export function verdictNow(mark: RuleMark | null | undefined, inputs: string | u
   return mark;
 }
 
-type Judged = { ruleMark?: RuleMark | null; ruleMarkRulesKey?: string };
+type Judged = { ruleMark?: RuleMark | null; ruleMarkRulesKey?: string; ingredients?: readonly AvoidLine[] };
 
-/** The mark to show. A recipe no planning route judged (no key) shows its own mark. */
+/** The mark to show: a local Avoid first. A recipe no planning route judged (no key) shows its own. */
 export function shownRecipeRuleMark(recipe: Judged, stale: boolean, phoneKey: string): RuleMark | null | undefined {
+  const held = localAvoidMark(recipe.ingredients);
+  if (held) return held;
   if (recipe.ruleMarkRulesKey === undefined) return recipe.ruleMark;
   if (stale || recipe.ruleMarkRulesKey !== phoneKey) return RECIPE_RECHECK_MARK;
   return recipe.ruleMark;
@@ -218,11 +236,8 @@ export class RecipeReader<T> {
   private retry(): void {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     // Bounded: after the cap the cards stay "Checking…" until a rule signal or a new ask.
-    if (this.step >= MAX_RECIPE_RETRIES) { this.retryTimer = null; return; }
-    // Jittered (scale S1): every phone whose re-read failed in the same outage would otherwise
-    // come back on the same second; the delay lands between half the step and the step itself.
-    const planned = RECIPE_RETRY_MS[Math.min(this.step, RECIPE_RETRY_MS.length - 1)];
-    const delay = equalJitter(planned, this.hooks.random);
+    const delay = recipeRetryDelay(this.step, this.hooks.random);
+    if (delay === null) { this.retryTimer = null; return; }
     this.step += 1;
     this.retryTimer = setTimeout(() => { this.retryTimer = null; this.reread(); }, delay);
   }

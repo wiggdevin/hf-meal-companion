@@ -78,6 +78,7 @@ beforeEach(async () => {
   await resetTestAccount(A);
   globalThis.indexedDB = new IDBFactory();
   resetEligibleCache();
+  resetFoodRulesMemoryForTests();
   server = { token: { rulesVersion: 7, evidenceVersion: 3 }, body: body(7, 3), asked: [] };
   serve();
 });

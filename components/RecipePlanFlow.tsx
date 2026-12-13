@@ -13,8 +13,9 @@ import { rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
 import RuleMark from "@/components/ui/RuleMark";
 import { ruleMarkReason } from "@/lib/rule-mark";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
-import { judgedRulesKey, phoneRulesKey, RECIPE_RECHECK_MARK, recipeRuleInputs, useRecipeReader,
-  useRecipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
+import { judgedRulesKey, localAvoidMark, phoneRulesKey, RECIPE_RECHECK_MARK, recipeRuleInputs,
+  useRecipeReader } from "@/lib/recipes/recipe-freshness";
+import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
 import type { RecipePreviewResult } from "@/lib/shopping/preview-contract";
 import { displayAmount, distinctEvidenceIssues, evidenceSummary } from "@/lib/recipes/preview-display";
 import Disclosure from "@/components/ui/Disclosure";
@@ -80,28 +81,23 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
   const slotLabel = slots.find((slot) => slot.slotId === slotId)?.label ?? `Meal ${slotId.slice(5)}`;
   const [fraction, setFraction] = useState<number | undefined>(undefined);
   const [preview, setPreview] = useState<RecipePreviewResult | null>(null);
-  /** The rule inputs the shown preview, and the saved plan, were read under. */
-  const [previewInputs, setPreviewInputs] = useState<string | undefined>(undefined);
-  const [savedInputs, setSavedInputs] = useState<string | undefined>(undefined);
-  const inputsNow = useRecipeRuleInputs();
   // The preview's reader (lib/recipes/recipe-freshness.ts): one generation, the one before aborted,
   // and while the panel is open a rule change runs the same preview again ("Checking…" meanwhile).
   const { reader, stale: previewStale } = useRecipeReader<RecipePreviewResult>({
-    apply: (result, inputs) => {
-      setFraction(result.servingFraction); setPreview(result); setPreviewInputs(inputs); setRequestId(null);
-    },
+    apply: (result) => { setFraction(result.servingFraction); setPreview(result); setRequestId(null); },
     judged: (result) => judgedRulesKey(result) === phoneRulesKey(),
   });
   const [requestId, setRequestId] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  /** The plan's verdict under the current rules, as the accept answered it; never blocks the add. */
-  const [savedMark, setSavedMark] = useState<RuleMarkValue | null>(null);
+  /** The saved plan and its verdict as the accept answered it; never blocks the add. */
+  const [saved, setSaved] = useState<SavedPlan | null>(null);
+  const savedMark = useSavedPlanMark(saved, recipe.ingredients);
   /** The preview's 422: the rules could not be read, so nothing could be sized or stored. */
   const [unchecked, setUnchecked] = useState<RuleMarkValue | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** A changed date, meal or amount: the shown preview is gone, and nothing re-runs it. */
-  const dropPreview = () => { reader.clear(); setPreview(null); };
+  /** A changed date, meal or amount: the shown preview is gone, one still loading is dropped with its
+   *  wait, and nothing re-runs it. */
+  const dropPreview = () => { reader.clear(); setPreview(null); setBusy(false); };
   async function prepare() {
     setBusy(true); setError(null); setUnchecked(null); setPreview(null); setRequestId(null);
     const outcome = await reader.read(async (signal) => {
@@ -126,11 +122,9 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
     const inputs = recipeRuleInputs();
     try {
       const selection = await acceptRecipePlan(recipe.recipeId, preview.previewId, id, !preview.exactFitAvailable);
-      // Written: a later rule change marks it Checking, and nothing redoes the write.
+      // Written: a later rule change reads the saved plan again, and nothing redoes the write.
       reader.clear();
-      setSavedMark(selection?.ruleMark ?? null);
-      setSavedInputs(inputs);
-      setSaved(true);
+      setSaved({ id: selection?.id, date, ruleMark: selection?.ruleMark ?? null, inputs });
       window.dispatchEvent(new Event("recipe-plan-accepted"));
       onPlanned?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add the recipe."); }
@@ -142,7 +136,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
     {saved ? <>
       <Notice tone="success" title="Added to the plan.">
         <Link href="/shop" className="tap underline">Plan groceries in Shop</Link></Notice>
-      <RuleMark mark={verdictNow(savedMark, savedInputs, inputsNow)} />
+      <RuleMark mark={savedMark} />
     </> : <>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-body-sm">Date<DateField label="Date" className="mt-1 min-h-11 w-full px-2" value={date}
@@ -165,8 +159,8 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
       {unchecked && <Notice tone="attention" title={ruleMarkReason(unchecked)} />}
       {preview && <div className="flex flex-col gap-2" aria-label="Portion preview">
         {/* This recipe and its adapted lines under the current rules; it never blocks the add. */}
-        <RuleMark mark={previewStale || judgedRulesKey(preview) !== phoneRulesKey() ? RECIPE_RECHECK_MARK
-          : verdictNow(preview.ruleMark, previewInputs, inputsNow)} />
+        <RuleMark mark={localAvoidMark(recipe.ingredients) ?? (previewStale || judgedRulesKey(preview) !== phoneRulesKey()
+          ? RECIPE_RECHECK_MARK : preview.ruleMark)} />
         <p className="m-0 text-body-sm">{preview.exactFitAvailable ? "Exact portion" :
           "Approximate portion, from estimated nutrition"}. Suggested amount: {displayAmount(preview.servingFraction, 2)} serving{preview.servingFraction === 1 ? "" : "s"}. All ingredients keep the same ratio.</p>
         <p className="m-0 text-body-sm">Target for {slotLabel}, {when}: {preview.mealTarget

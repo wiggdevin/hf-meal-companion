@@ -55,45 +55,47 @@ function bump(): void {
 }
 
 /*
- * JA-014: the server's `{ rulesVersion, evidenceVersion }` as this page last read it. It is the only
- * sign of a rule or evidence change that moves neither the constraint revision nor the diet flags
- * (another device's custom rule, a corrected label). The eligible set is checked against the token
- * on its own reads; an accepted recipe's verdict is held on the phone with no token, so it carries
- * this watermark instead. It is not the epoch above: moving that one also deletes the stored
- * offline answer, and the first token of every page load would then delete it.
+ * JA-014: the newest `{ rulesVersion, evidenceVersion }` the server reported, per account: the highest
+ * of each counter, for both only go up. It is the only sign of a rule or evidence change that moves
+ * neither the constraint revision nor the diet flags (another device's custom rule, a corrected
+ * label). One rule for every reader:
+ *
+ * - a token that raises a counter, and the first one of an account, is news: every recipe verdict is
+ *   revoked (`recipeVerdictEpoch`) and one re-read signal fires. Anything else, a repeated or a late
+ *   older token, is not news and fires nothing;
+ * - whatever was judged under a token is used only while `isNewestRulesToken` holds, asked again at
+ *   the moment it is applied;
+ * - every answer that carries a token reports it before its reader awaits anything else.
+ *
+ * It is not the epoch above: moving that one also deletes the stored offline answer, and the first
+ * token of every page load would then delete it.
  */
+type Token = Readonly<{ rulesVersion: number; evidenceVersion: number }>;
 let verdictEpoch = Date.now();
-let lastToken: string | null = null;
-let tokenMoves = 0;
+const newestTokens = new Map<string, Token>();
 
-/** The watermark an accepted recipe's verdict is stamped with before its read starts. */
+/** The watermark a recipe verdict is stamped with before its read starts. */
 export function recipeVerdictEpoch(): number {
   return verdictEpoch;
 }
 
-/**
- * How often this page has seen the token move from one value to another. The recipe list, portion
- * preview and confirm sheets compare this (lib/recipes/recipe-freshness.ts): unlike the watermark
- * above it ignores the first token, because those surfaces clear a staged basket on a change, and a
- * first sighting says nothing changed.
- */
-export function rulesTokenMoves(): number {
-  return tokenMoves;
-}
-
-/**
- * A token the server just reported. Any other one than the last seen here revokes every recipe
- * verdict and asks for them again: the first one (a verdict read before it may predate the change
- * it carries), an older one that lands late, and another account's.
- */
-export function noteRulesToken(token: Readonly<{ rulesVersion: number; evidenceVersion: number }>,
-  account: string): void {
-  const seen = `${account}\u0000${token.rulesVersion}\u0000${token.evidenceVersion}`;
-  if (seen === lastToken) return;
-  if (lastToken !== null) tokenMoves += 1;
-  lastToken = seen;
+/** A token the server just reported for `account`. */
+export function noteRulesToken(token: Token, account: string): void {
+  const known = newestTokens.get(account);
+  if (known && token.rulesVersion <= known.rulesVersion && token.evidenceVersion <= known.evidenceVersion) return;
+  newestTokens.set(account, {
+    rulesVersion: Math.max(token.rulesVersion, known?.rulesVersion ?? 0),
+    evidenceVersion: Math.max(token.evidenceVersion, known?.evidenceVersion ?? 0),
+  });
   verdictEpoch += 1;
   globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
+}
+
+/** Whether `token` is still the newest seen for `account`: ask when a judged answer is applied. */
+export function isNewestRulesToken(token: Token, account: string): boolean {
+  const known = newestTokens.get(account);
+  return known !== undefined && token.rulesVersion === known.rulesVersion
+    && token.evidenceVersion === known.evidenceVersion;
 }
 
 /** Another account's rules are other rules: the first sighting of a new account moves the epoch. */
@@ -182,5 +184,5 @@ export function resetFoodRulesMemoryForTests(): void {
   knownRevisions.clear();
   knownSignatures.clear();
   lastAccount = null;
-  lastToken = null;
+  newestTokens.clear();
 }

@@ -14,7 +14,7 @@ import { accountHandle, assertCurrent } from "@/lib/device/account";
 import { saveRecipeEatenSlot } from "@/lib/plan-day-client";
 import { eatenRecipeSnapshot } from "@/lib/recipes/eaten-snapshot";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
-import { recipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, recipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { RuleMark as RuleMarkValue, SlotId } from "@/lib/types";
 import Notice from "@/components/ui/Notice";
@@ -108,8 +108,10 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
       const inputs = recipeRuleInputs();
       const saved = await saveRecipeEatenSlot(date, slotId, selection, actual, requestId.current);
       assertCurrent(account);
-      // A verdict computed before a rule change this phone has seen since is not a clear one.
-      const mark = verdictNow(saved?.ruleMark, inputs, recipeRuleInputs());
+      // A verdict computed before a rule change this phone has seen since is not a clear one, and an
+      // Avoid made here holds whatever the server answered.
+      const mark = localAvoidMark(selection.ingredientSnapshot)
+        ?? verdictNow(saved?.ruleMark, inputs, recipeRuleInputs());
       if (!mark) { onLogged(); return; }
       loggedRef.current = true;
       setLogged(mark);
