@@ -130,15 +130,30 @@ function median(xs: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+const MINUTE_MS = 60_000;
+
+/** The earliest instant whose local calendar date in `zone` is `date` (handles 23 h / 25 h and midnight DST). */
+function localDayStartMs(date: string, zone: string): number {
+  const utcMidnight = Date.parse(`${date}T00:00:00Z`);
+  let lo = utcMidnight - 15 * 60 * MINUTE_MS;
+  let hi = utcMidnight + 15 * 60 * MINUTE_MS;
+  while (hi - lo > MINUTE_MS) {
+    const mid = lo + Math.floor((hi - lo) / (2 * MINUTE_MS)) * MINUTE_MS;
+    if (localDateOf(new Date(mid).toISOString(), zone) < date) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
 /** How much of `date` has passed at `now` in `zone`: 1 for a past date, 0 for a future one. */
 export function dayProgress(date: string, zone: string, now: Date): number {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric",
-    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(now).map((p) => [p.type, p.value]));
-  const today = `${parts.year}-${parts.month}-${parts.day}`;
+  const today = localDateOf(now.toISOString(), zone);
   if (date < today) return 1;
   if (date > today) return 0;
-  return (Number(parts.hour) * 60 + Number(parts.minute)) / 1440;
+  const start = localDayStartMs(date, zone);
+  const end = localDayStartMs(addIsoDays(date, 1), zone);
+  if (!(end > start)) return 0;
+  return Math.min(1, Math.max(0, (now.getTime() - start) / (end - start)));
 }
 
 export async function dynamicNutritionFor(client: SupabaseClient, userId: string,

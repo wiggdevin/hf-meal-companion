@@ -106,20 +106,41 @@ export function workoutMinutes(w: Pick<Workout, "start" | "end">): number {
 export type WorkoutWeek = {
   sessions: number;
   minutes: number;
-  /** Only the sessions that carry a number; a session without one adds nothing. */
-  kcal: number;
+  /** Sum of sessions that carry an energy figure, or null when none do (unknown, never 0). */
+  kcal: number | null;
   modalities: { modality: WorkoutModality; sessions: number; minutes: number }[];
 };
 
+function workoutsOverlap(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
+  const aStart = Date.parse(a.start);
+  const aEnd = Date.parse(a.end);
+  const bStart = Date.parse(b.start);
+  const bEnd = Date.parse(b.end);
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/**
+ * Drops a hand-logged copy when a synced session of the same modality overlaps its time window,
+ * preferring the synced record's figures (JE-002).
+ */
+function deduplicateForSummary(workouts: Workout[]): Workout[] {
+  const synced = workouts.filter((w) => w.source !== "manual");
+  if (synced.length === 0) return workouts;
+  return workouts.filter((w) => w.source !== "manual"
+    || !synced.some((s) => s.modality === w.modality && workoutsOverlap(w, s)));
+}
+
 export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
+  const unique = deduplicateForSummary(workouts);
   const modalities = WORKOUT_MODALITIES.map((modality) => {
-    const of = workouts.filter((w) => w.modality === modality);
+    const of = unique.filter((w) => w.modality === modality);
     return { modality, sessions: of.length, minutes: of.reduce((a, w) => a + workoutMinutes(w), 0) };
   }).filter((m) => m.sessions > 0).sort((a, b) => b.minutes - a.minutes);
+  const knownKcal = unique.filter((w) => w.activeKcal !== null).map((w) => w.activeKcal as number);
   return {
-    sessions: workouts.length,
-    minutes: workouts.reduce((a, w) => a + workoutMinutes(w), 0),
-    kcal: Math.round(workouts.reduce((a, w) => a + (w.activeKcal ?? 0), 0)),
+    sessions: unique.length,
+    minutes: unique.reduce((a, w) => a + workoutMinutes(w), 0),
+    kcal: knownKcal.length > 0 ? Math.round(knownKcal.reduce((a, v) => a + v, 0)) : null,
     modalities,
   };
 }
@@ -128,11 +149,24 @@ export const MODALITY_LABELS: Record<WorkoutModality, string> = {
   strength: "Strength", endurance: "Cardio", hiit: "Intervals", recovery: "Mobility", other: "Other",
 };
 
-/** A quick log: a session of `minutes` that ended at `now`. */
+function freshRequestId(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `workout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** A quick log: a session of `minutes` that ended at `now`, carrying a fresh requestId per tap. */
 export function presetWorkout(modality: WorkoutModality, minutes: number, now: Date, tz: string,
-  extra: { activeKcal?: number | null; rpe?: number | null } = {}): WorkoutCreate {
-  return { modality, start: new Date(now.getTime() - minutes * 60_000).toISOString(),
-    end: now.toISOString(), tz, activeKcal: extra.activeKcal ?? null, rpe: extra.rpe ?? null };
+  extra: { activeKcal?: number | null; rpe?: number | null; requestId?: string } = {}): WorkoutCreate {
+  return {
+    requestId: extra.requestId ?? freshRequestId(),
+    modality,
+    start: new Date(now.getTime() - minutes * 60_000).toISOString(),
+    end: now.toISOString(),
+    tz,
+    activeKcal: extra.activeKcal ?? null,
+    rpe: extra.rpe ?? null,
+  };
 }
 
 function localWallParts(instant: Date, tz: string): {

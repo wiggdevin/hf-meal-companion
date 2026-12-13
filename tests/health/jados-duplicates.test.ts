@@ -61,12 +61,18 @@ describe("duplicate active energy (JE-001)", () => {
     expect(dedupeKey(again)).toBe(dedupeKey(first));
   });
 
-  it("pins today's value: HealthKit plus a Health Auto Export daily total of the same energy is 1200", () => {
-    expect(rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE).active_kcal).toBe(1200);
+  it("JE-001 HealthKit + Health Auto Export of the same Apple Health energy counts it once", () => {
+    const day = rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE);
+    expect(day.active_kcal).toBeLessThanOrEqual(600);
+    expect(day.active_kcal).toBe(600);
+    expect(day.provenance.active_energy?.kind).toBe("apple_healthkit");
   });
 
-  it.fails("JE-001 HealthKit + Health Auto Export of the same Apple Health energy counts it once", () => {
-    expect(rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE).active_kcal).toBeLessThanOrEqual(600);
+  it("JE-001 keeps the more complete provider total when HealthKit and Health Auto Export differ, never summing", () => {
+    const partialHk = healthKitDay().slice(0, 1); // partial day (< 600)
+    const day = rollUpDay([...partialHk, ...healthAutoExportDay()], ZONE);
+    expect(day.active_kcal).toBe(600);
+    expect(day.provenance.active_energy?.kind).toBe("health_auto_export");
   });
 });
 
@@ -90,13 +96,21 @@ describe("one workout from HealthKit and a hand log (JE-002)", () => {
     expect(out.exercise.addedKcal).toBe(340);
   });
 
-  it("pins today's value: the weekly summary counts 2 sessions, 116 min and 690 kcal", () => {
+  it("JE-002 the weekly summary counts the HealthKit session and its hand-logged copy as one session", () => {
     const week = summarizeWorkouts([asWorkout("w-hk", healthKit), asWorkout("w-manual", manual)]);
-    expect(week).toMatchObject({ sessions: 2, minutes: 116, kcal: 690 });
+    expect(week).toMatchObject({ sessions: 1, minutes: 60, kcal: 350 });
+    expect(summarizeWorkouts([asWorkout("w-manual", manual), asWorkout("w-hk", healthKit)]))
+      .toMatchObject({ sessions: 1, minutes: 60, kcal: 350 });
   });
 
-  it.fails("JE-002 the weekly summary counts the HealthKit session and its hand-logged copy as one session", () => {
-    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), asWorkout("w-manual", manual)]).sessions).toBe(1);
+  it("JE-002 keeps distinct sessions (different modality or non-overlapping time) in the weekly summary", () => {
+    const later = asWorkout("w-manual-later", { ...manual,
+      start: "2027-03-10T19:00:00.000Z", end: "2027-03-10T19:30:00.000Z", activeKcal: 150 });
+    const otherModality = asWorkout("w-manual-run", { ...manual, modality: "endurance", activeKcal: 200 });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), later]))
+      .toMatchObject({ sessions: 2, minutes: 90, kcal: 500 });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), otherModality]))
+      .toMatchObject({ sessions: 2, minutes: 116, kcal: 550 });
   });
 
   it("pins today's value: Liquid reports 2 sessions and 116 minutes for the one session", () => {
@@ -150,32 +164,30 @@ describe("a retried manual log (JE-003, JE-004)", () => {
     expect(b.id).toBe(a.id);
   });
 
-  it("pins today's value: the quick-log body has no requestId, so a retry inserts a second row", async () => {
-    const body = presetWorkout("strength", 45, NOW, ZONE);
-    expect(body).not.toHaveProperty("requestId");
-    const db = insertingClient();
-    await createWorkout(db.client, USER_ID, body);
-    await createWorkout(db.client, USER_ID, body);
-    expect(db.inserts()).toBe(2);
+  it("JE-003 the phone's quick log (presetWorkout) carries a fresh requestId per tap so a retried POST lands once", async () => {
+    const first = presetWorkout("strength", 45, NOW, ZONE);
+    const second = presetWorkout("strength", 45, NOW, ZONE);
+    expect(first.requestId).toEqual(expect.any(String));
+    expect(second.requestId).toEqual(expect.any(String));
+    expect(second.requestId).not.toBe(first.requestId);
+    let inserted = false;
+    const { client } = fakeClient((_table, mine) => {
+      if (mine.some((c) => c.op === "insert")) {
+        if (inserted) return { data: null, error: { code: "23505", message: "duplicate" } };
+        inserted = true;
+      }
+      return { data: workoutRow({ id: "w-1", start_time: first.start, end_time: first.end }), error: null };
+    });
+    const a = await createWorkout(client, USER_ID, first);
+    const b = await createWorkout(client, USER_ID, first);
+    expect(b.id).toBe(a.id);
   });
 
-  it.fails("JE-003 the phone's quick log (presetWorkout) carries a requestId so a retried POST lands once", () => {
-    expect(presetWorkout("strength", 45, NOW, ZONE).requestId).toEqual(expect.any(String));
-  });
-
-  it("pins today's value: the MCP log_workout schema strips a requestId, so the insert has none", async () => {
+  it("JE-004 the MCP log_workout tool passes a requestId through to the insert", async () => {
     const db = insertingClient();
     const out = await callMcpTool(db.client, "log_workout", { requestId: "fixture-request-2", modality: "strength",
       start: "2027-03-10T18:15:00.000Z", end: "2027-03-10T19:00:00.000Z", tz: ZONE });
     expect(out.isError).toBeUndefined();
-    const insert = db.calls.find((c) => c.op === "insert")!.args[0] as Record<string, unknown>;
-    expect(insert).not.toHaveProperty("request_id");
-  });
-
-  it.fails("JE-004 the MCP log_workout tool passes a requestId through to the insert", async () => {
-    const db = insertingClient();
-    await callMcpTool(db.client, "log_workout", { requestId: "fixture-request-2", modality: "strength",
-      start: "2027-03-10T18:15:00.000Z", end: "2027-03-10T19:00:00.000Z", tz: ZONE });
     expect(db.calls.find((c) => c.op === "insert")!.args[0]).toHaveProperty("request_id", "fixture-request-2");
   });
 });

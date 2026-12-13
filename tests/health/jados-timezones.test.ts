@@ -4,7 +4,7 @@
  * (derived from Intl, not hard-coded), the MCP log's default zone and the day-progress fraction.
  * The "right day" for a past record is the local date where it happened (stated assumption).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import { normalizeHealthKit, normalizeWorkouts } from "@/lib/health/normalize";
 import { workoutMinutes } from "@/lib/health/workouts";
@@ -97,21 +97,18 @@ describe("dayProgress on a DST day (JE-007)", () => {
   const springNow = new Date(spring.at);
   const fallNow = new Date(fall.at + 30 * 60_000);
 
-  it("pins today's values: wall-clock minutes over 1440 (0.125 and 0.0625)", () => {
-    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(180 / 1440, 6);
-    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(90 / 1440, 6);
+  it("JE-007 dayProgress is elapsed real time over the day's real length on spring forward (2/23)", () => {
+    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(120 / 1380, 6);
   });
 
-  it.fails("JE-007 dayProgress is elapsed real time over the day's real length on spring forward (2/23)", () => {
-    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(120 / 1380, 3);
+  it("JE-007 dayProgress is elapsed real time over the day's real length on fall back (2.5/25)", () => {
+    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(150 / 1500, 6);
   });
 
-  it.fails("JE-007 dayProgress is elapsed real time over the day's real length on fall back (2.5/25)", () => {
-    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(150 / 1500, 3);
-  });
-
-  it("an ordinary day is unaffected", () => {
+  it("an ordinary day is unaffected, and past/future dates return 1 and 0", () => {
     expect(dayProgress("2027-03-10", NY, new Date("2027-03-10T17:00:00.000Z"))).toBeCloseTo(720 / 1440, 6);
+    expect(dayProgress("2027-03-09", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(1);
+    expect(dayProgress("2027-03-11", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(0);
   });
 });
 
@@ -227,17 +224,28 @@ describe("the MCP log_workout zone (JE-006)", () => {
     });
   }
 
-  it("pins today's value: the row is stamped UTC and files on 2027-03-11", async () => {
+  it("JE-006 a log_workout with no tz takes the account's stored zone, not UTC", async () => {
     const db = accountClient();
     await callMcpTool(db.client, "log_workout", args);
     const insert = db.calls.find((c) => c.op === "insert")!.args[0] as { tz: string; start_time: string };
-    expect(insert.tz).toBe("UTC");
-    expect(localDateOf(insert.start_time, insert.tz)).toBe("2027-03-11");
+    expect(insert.tz).toBe(NY);
+    expect(localDateOf(insert.start_time, insert.tz)).toBe("2027-03-10");
   });
 
-  it.fails("JE-006 a log_workout with no tz takes the account's stored zone, not UTC", async () => {
-    const db = accountClient();
-    await callMcpTool(db.client, "log_workout", args);
-    expect((db.calls.find((c) => c.op === "insert")!.args[0] as { tz: string }).tz).toBe(NY);
+  it("JE-006 falls back to UTC with a warning only when the account has no stored zone", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const db = fakeClient((table, mine) => {
+        if (table === "user_settings") return { data: { time_zone: null }, error: null };
+        const insert = mine.find((c) => c.op === "insert")?.args[0] as Record<string, string> | undefined;
+        return { data: insert ? workoutRow({ id: "w-mcp", start_time: insert.start_time,
+          end_time: insert.end_time, tz: insert.tz }) : null, error: null };
+      });
+      await callMcpTool(db.client, "log_workout", args);
+      expect((db.calls.find((c) => c.op === "insert")!.args[0] as { tz: string }).tz).toBe("UTC");
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/mcp log_workout.*UTC/));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

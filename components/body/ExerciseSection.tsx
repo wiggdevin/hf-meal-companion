@@ -44,7 +44,9 @@ function WeekSummary({ workouts }: { workouts: Workout[] }) {
       <p className="m-0 text-caption text-charcoal">
         <span className="numeral">{week.sessions}</span> {week.sessions === 1 ? "session" : "sessions"} ·{" "}
         <span className="numeral">{week.minutes}</span> min
-        {week.kcal > 0 && <> · <span className="numeral">{week.kcal.toLocaleString("en-US")}</span> kcal</>}
+        {week.kcal !== null
+          ? <> · <span className="numeral">{week.kcal.toLocaleString("en-US")}</span> kcal</>
+          : <> · <span className="numeral">—</span> kcal</>}
       </p>
       {week.modalities.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

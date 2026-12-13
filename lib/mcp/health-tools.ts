@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
 import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
-import { accountDay } from "@/lib/server/account-day";
+import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
@@ -151,20 +151,23 @@ export function registerHealthTools(server: McpServerLike,
       title: "Log a workout",
       description:
         "Record a manual workout session (strength, endurance, hiit, recovery, or other) with ISO " +
-        "start/end timestamps and optional active kcal, RPE (1-10) and notes.",
+        "start/end timestamps and optional requestId, active kcal, RPE (1-10) and notes.",
       inputSchema: z.object({
+        requestId: z.string().min(1).max(100).optional(),
         modality: z.enum(WORKOUT_MODALITIES),
         title: z.string().trim().min(1).max(120).nullable().optional(),
         start: z.iso.datetime({ offset: true }),
         end: z.iso.datetime({ offset: true }),
-        tz: ianaTimeZoneSchema.default("UTC"),
+        tz: ianaTimeZoneSchema.optional(),
         activeKcal: z.number().min(0).max(10000).nullable().optional(),
         rpe: z.number().int().min(1).max(10).nullable().optional(),
         notes: z.string().trim().max(500).nullable().optional(),
       }),
     },
     safeTool(async (args) => {
-      const parsed = workoutCreateSchema.safeParse({ ...args, tz: args.tz ?? "UTC" });
+      const tz = args.tz ?? (await accountDay(ctx.admin, ctx.userId, { purpose: "mcp log_workout" })).zone
+        ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
+      const parsed = workoutCreateSchema.safeParse({ ...args, tz });
       if (!parsed.success) {
         throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid workout.");
       }
