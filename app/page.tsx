@@ -34,7 +34,7 @@ import AddFoodSheet from "@/components/AddFoodSheet";
 import NutrientBreakdown from "@/components/NutrientBreakdown";
 import Sheet from "@/components/Sheet";
 import type { Food } from "@/lib/foods";
-import type { FoodComponent, LoggedFood, ResolvedDay, ResolvedSlot, RuleMark, SlotId, SlotOverride } from "@/lib/types";
+import type { FoodComponent, LoggedFood, ResolvedDay, ResolvedSlot, SlotId, SlotOverride } from "@/lib/types";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import TodayDayStrip from "@/components/TodayDayStrip";
 import DayCard from "@/components/today/DayCard";
@@ -65,7 +65,7 @@ import { latestWins } from "@/lib/today/latest-wins";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { useWaterLine } from "@/lib/today/water-and-weight";
 import { useRebalancePanel } from "@/lib/rebalance/panel-client";
-import { plannedRuleMark } from "@/lib/rule-mark";
+import { plannedRuleMark, RULES_TO_REVIEW, RULES_UNCHECKED } from "@/lib/rule-mark";
 import { todayResolveInputs, type TodayLive } from "@/lib/today/resolve-inputs";
 import { openSlotCard } from "@/lib/today/open-slot-card";
 import { hasUnseenMark, sameMeal } from "@/lib/today/same-meal";
@@ -108,10 +108,6 @@ const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edi
 const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
 const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
 const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet];
-
-/** Why the next meal is reviewed in its card before it is logged: no check of the food rules stands behind it. */
-const RULES_UNCHECKED: RuleMark = { verdict: "unknown", reason: "Your food rules could not be checked just now." };
-const RULES_TO_REVIEW: RuleMark = { verdict: "unknown", reason: "Your food rules need a review first." };
 
 // ------------------------------------------------------------- date glue
 //

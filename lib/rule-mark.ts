@@ -7,6 +7,11 @@ export const RULE_MARK_LABEL: Record<RuleMark["verdict"], string> = {
   unknown: "Check",
 };
 
+/** Why a planned meal with no mark of its own is reviewed before it is logged: no check of the food rules
+ *  stands behind it. */
+export const RULES_UNCHECKED: RuleMark = { verdict: "unknown", reason: "Your food rules could not be checked just now." };
+export const RULES_TO_REVIEW: RuleMark = { verdict: "unknown", reason: "Your food rules need a review first." };
+
 /** Same verdict and same reason; missing and null are both "no mark". */
 export function sameRuleMark(a: RuleMark | null | undefined, b: RuleMark | null | undefined): boolean {
   if (!a || !b) return !a && !b;

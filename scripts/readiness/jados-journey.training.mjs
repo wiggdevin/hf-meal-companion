@@ -7,10 +7,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { McpClient, mintToken, missingIntents, requestIdFor } from "./jados-journey.agent.mjs";
 import { sqlJson } from "./jados-journey.stack.mjs";
-import { tap, todayFacts, visible, ZONE } from "./jados-journey.ui.mjs";
+import { planRecipe, tap, todayFacts, visible, ZONE } from "./jados-journey.ui.mjs";
 
 const EXERCISE = "Bench press";
 const KCAL = 320;
+const NEXT_MEAL = "Black bean and pepper rice bowls";
 const step = (id, path, title, input, expected) => ({ case: "A5", path, id, title, input, expected });
 
 /** What each A5 action would need as an agent tool. Names are guesses, as in INTENT_TOOLS. */
@@ -173,13 +174,19 @@ export async function humanA5(h) {
       pass: answers.every((a) => a === 200) && saved.workouts.length === 2 && week?.sessions === 1 && week?.kcal === KCAL,
       persisted: plain(saved), after: await h.shot(page, "a5-h6-after") };
   });
-  await h.step(step("A5-H7", "human", "See the next meal", "Read Train after the finish, then Today", "The next meal is shown after training"), async () => {
+  await h.step(step("A5-H7", "human", "See the next meal", `Plan ${NEXT_MEAL} for Meal 3; Train → open the finished lift; then Today`,
+    "The finished session names the next meal, the one Today shows"), async () => {
+    await todayFacts(page, h.origin);
+    await planRecipe(page, NEXT_MEAL, "Meal 3");
     await openTrain(page, h.origin);
-    const onTrain = /\bMeal \d\b|next meal/i.test(await main(page));
-    const facts = await todayFacts(page, h.origin);
-    if (!onTrain) h.gapNote("Train shows no next meal after a finished session; the person goes to Today for it");
-    return { actual: `next meal on Train: ${onTrain}; Today shows ${facts.slots.length} meals`, pass: onTrain, gap: !onTrain,
-      after: await h.shot(page, "a5-h7-after") };
+    await page.getByRole("region", { name: "Training sessions" }).getByRole("button", { name: /^Lift/ }).first().click();
+    const row = page.getByRole("region", { name: "Next meal" });
+    await row.getByRole("link", { name: "Open Today" }).waitFor({ timeout: 30_000 }).catch(() => {});
+    const onTrain = await row.count() ? (await row.innerText()).replace(/\s+/g, " ") : null;
+    const after = await h.shot(page, "a5-h7-after");
+    await todayFacts(page, h.origin);
+    const onToday = await page.locator(".nextMeal b").first().innerText().catch(() => null);
+    return { actual: `Train: ${onTrain ?? "no next meal"}; Today: ${onToday}`, pass: onToday === NEXT_MEAL && !!onTrain?.includes(onToday), after };
   });
 }
 

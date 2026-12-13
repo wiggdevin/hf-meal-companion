@@ -10,6 +10,7 @@ import { timeText, titleText } from "@/lib/training/figures";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { useOnline } from "@/lib/use-online";
+import NextMealRow from "./NextMealRow";
 import RecentSessions from "./RecentSessions";
 import RunForm from "./RunForm";
 import SessionMessages from "./SessionMessages";
@@ -77,6 +78,7 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
       action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
       This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
 
+    {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
     {shown !== null && <SessionView key={shown.session.id} store={store} held={shown}
       onFinished={() => setChosen(shown.session.id)} onDiscarded={() => setChosen(null)} onClose={() => setChosen(null)} />}
     {shown !== null && <SendState store={store} held={shown} reached={view.reached} />}
