@@ -24,13 +24,15 @@ The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane 
 | Lane | Model | Scope | Status |
 | --- | --- | --- | --- |
 | W3-D1 | Gemini 4 Neon, high | 04a: strict store comparison (JD-007), pantry question on the list (JD-005 UI) | done `a8344f4`, `be53737`, merged `cd2a98b` |
-| W3-E1 | Claude Opus 5.5, high | 05a: shared session record and lifting data layer, no screen (GAP-01, GAP-02); migration `20270116090000` | done `75a2195`, merged `cd57116`; GPT-6.3 Astra review running |
+| W3-E1 | Claude Opus 5.5, high | 05a: shared session record and lifting data layer, no screen (GAP-01, GAP-02); migration `20270116090000` | done `75a2195`, merged `cd57116`; GPT-6.3 Astra review: BLOCK (a retried correction and a late finish each overwrite a newer value, plus 6 WARN); back with its builder. **No screen uses it yet; do not build one before the fix lands** |
 | W3-G1 | Gemini 4 Neon, high | 03: action inventory and parity checks | done `daa68cc`, merged; found JG-001…009 |
 | W4-F13 | Gemini 4 Neon, high | 07a: leave and return to the community (JF-013) | running |
 | W5-G1 | Claude Opus 5.5, high | 03: Dash actions at the moment they are applied (JG-001/002/003/004/009) | running |
 | W5-G2 | Gemini 4 Neon, high | 03: MCP and AG-UI writes (JG-005/007/008/010) | running |
 
 Combined check at `2a8aa5d` (2026-12-13, Node 22, no database): `pnpm test` 18,921 passed, 17 expected failures, 1,796 skipped; `pnpm lint` and `pnpm build` clean; bundle budget passes with 4 KB left on `/` (975.9 of 980 KB), so the navigation rebuild must not add to it.
+
+Combined check at `97f35ca` (2026-12-13, Node 22, no database): `pnpm test` 19,000 passed, 25 expected failures, 1,819 skipped; lint, types, build and bundle budget clean. CI on `332542d`: all 10 checks green.
 
 Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> …")` tests, so CI stays green and the defect cannot be forgotten. A fix turns the `it.fails` into a normal test.
 
