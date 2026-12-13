@@ -242,7 +242,7 @@ describe("JG-006 (S2) — MCP log_sleep defaults tz to UTC instead of account ti
     expect(h.workouts[0]?.tz).toBe("America/Los_Angeles");
   });
 
-  it.fails("JG-006: log_sleep omitting tz resolves account time_zone America/Los_Angeles instead of UTC", async () => {
+  it("JG-006: log_sleep omitting tz resolves account time_zone America/Los_Angeles instead of UTC", async () => {
     const h = createMcpHarness({ timeZone: "America/Los_Angeles" });
     await h.call("log_sleep", {
       start: "2026-10-10T22:30:00-07:00",
