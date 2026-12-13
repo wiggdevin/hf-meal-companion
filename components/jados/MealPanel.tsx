@@ -19,7 +19,7 @@ export function MealPanel({ node, compact = false, expanded = false, schedule, f
   schedule?: ReactNode; favorite?: ReactNode; titleClass?: string; heading?: "h3" | "h4";
 }) {
   const reduce = useReducedMotion();
-  const photo = illustrativeMealImage(node.name, (node.items ?? []).map(name => ({ name })));
+  const photo = node.partialItems ? null : illustrativeMealImage(node.name, (node.items ?? []).map(name => ({ name })));
   const Heading = heading;
   const transition = reduce ? { duration: 0 } : SPRINGS.gentle;
   return <div className="meal-print" data-long={node.name.length > 24 || undefined} data-print={compact ? "small" : "cover"} data-meal-header="true" data-after-dark-hero="true">
@@ -58,10 +58,12 @@ function PrepList({ items, startOpen, partial }: { items: string[]; startOpen: b
   </details>;
 }
 
-export default function GeneratedMeal({ node }: { node: UiMealNode }) {
+export default function GeneratedMeal({ node, heading = "h4" }: { node: UiMealNode; heading?: "h3" | "h4" }) {
   return <section className="generated-meal" data-ui-meal="true">
-    <MealPanel node={node} heading="h4" />
-    {!!node.items?.length && <PrepList key={JSON.stringify([node.name, node.items, node.view])}
+    <MealPanel node={node} heading={heading} />
+    {/* History predates the server prep check. Keep old lists read-only. */}
+    {!node.view && !!node.items?.length && <p className="m-0 p-3 text-caption">{node.items.join(" · ")}</p>}
+    {node.view && !!node.items?.length && <PrepList key={JSON.stringify([node.name, node.items, node.view])}
       items={node.items} partial={node.partialItems} startOpen={node.view === "prep"} />}
   </section>;
 }

@@ -6,7 +6,7 @@ import DayRings from "@/components/jados/DayRings";
 import type { UiMealNode } from "@/lib/coach/ui-blocks";
 
 afterEach(cleanup);
-const meal: UiMealNode = { type: "meal", name: "Salmon rice bowl", items: ["150 g Salmon", "1 cup rice"],
+const meal: UiMealNode = { type: "meal", view: "plate", name: "Salmon rice bowl", items: ["150 g Salmon", "1 cup rice"],
   kcal: 541, protein: 52, carbs: 56, fat: 13 };
 
 describe("MealPanel", () => {
@@ -16,6 +16,12 @@ describe("MealPanel", () => {
     expect(screen.getByRole("heading").textContent).toBe(meal.name);
     rerender(<GeneratedMeal node={{ ...meal, items: [] }} />);
     expect(container.querySelector("details")).toBeNull();
+  });
+
+  it("keeps historical ingredient lists readable without adding prep controls", () => {
+    render(<GeneratedMeal node={{ ...meal, view: undefined }} />);
+    expect(screen.getByText(/150 g Salmon/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { hidden: true })).toBeNull();
   });
 
   it("opens prep, checks off individual portions and clears them on a changed meal", () => {
@@ -34,13 +40,12 @@ describe("DayRings", () => {
     render(<DayRings type="progress" items={[
       { nutrient: "protein", value: 55, target: 100 }, { nutrient: "carbs", value: 125, target: 100 },
     ]} />);
-    expect(screen.getByText("55%")).toBeTruthy();
+    expect(document.querySelector(".gen-dial strong")?.textContent).toBe("55%");
     const select = screen.getByRole("button", { name: /Carbs/ });
     fireEvent.click(select);
     expect(select.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("125%")).toBeTruthy();
-    const value = screen.getByRole("progressbar", { name: "Carbs" });
-    expect(value.getAttribute("aria-valuenow")).toBe("100");
-    expect(value.getAttribute("aria-valuetext")).toBe("125 of 100 grams");
+    expect(document.querySelector(".gen-dial strong")?.textContent).toBe("125%");
+    expect(screen.getByRole("button", { name: "Carbs 125 / 100 g 125%" })).toBe(select);
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });

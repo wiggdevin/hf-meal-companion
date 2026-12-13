@@ -14,6 +14,19 @@ function day(consumed: ResolvedDay["consumed"]): ResolvedDay {
 }
 
 describe("the coach's remainder", () => {
+  it("enables meal prep only for a resolved slot with clear rule marks", () => {
+    const input = day({ kcal: 0, protein: 0, carbs: 0, fat: 0 });
+    const blocked = { verdict: "blocked" as const, reason: "Food rule" };
+    const macros = { kcal: 541, protein: 52, carbs: 56, fat: 13 };
+    const base: ResolvedDay["slots"][number] = {
+      slot: "meal-1", time: "12:00", label: "Lunch", components: [], macros, eaten: false,
+      meal: { id: "lunch", name: "Lunch", slot: "meal-1", components: [], macros, prepMinutes: 10, tags: [] },
+    };
+    input.slots = [base, { ...base, ruleMark: null }, { ...base, ruleMark: blocked },
+      { ...base, ruleMark: null, componentRuleMarks: [blocked] }];
+    expect(toDayContext(input, "UTC", []).slots.map(slot => slot.prepAllowed)).toEqual([false, true, false, false]);
+  });
+
   it("fits protein, fat and carbs inside the kcal that are left", () => {
     // Eggs & rice plus scallops: 1669 kcal, 122 P, 136 C, 71 F (16 g over the day's fat).
     const context = toDayContext(day({ kcal: 1669, protein: 122, carbs: 136, fat: 71 }),

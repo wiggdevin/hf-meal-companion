@@ -106,10 +106,10 @@ html[data-look] [data-print=small] .meal-energy .kcal { font-size:6.5cqi;color:v
 .gen-dial { position:relative;display:grid;place-items:center }
 .gen-dial svg { width:100%;height:auto }
 .gen-dial strong { position:absolute;font:400 6cqi/1 Anton,sans-serif }
-[data-nutrient=kcal] { --arc:var(--dash-hot) }
-[data-nutrient=protein] { --arc:#609bff }
-[data-nutrient=carbs] { --arc:#ffb633 }
-[data-nutrient=fat] { --arc:#bb91ff }
+.gen-progress [data-nutrient=kcal] { --arc:var(--dash-hot) }
+.gen-progress [data-nutrient=protein] { --arc:#609bff }
+.gen-progress [data-nutrient=carbs] { --arc:#ffb633 }
+.gen-progress [data-nutrient=fat] { --arc:#bb91ff }
 .gen-dial g { color:var(--arc) }
 .gen-goals button {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
@@ -125,6 +125,9 @@ html[data-look] [data-print=small] .meal-energy .kcal { font-size:6.5cqi;color:v
 .gen-list small { display:block }
 .gen-list strong { color:var(--dash-hot) }
 .gen-note { border-inline-start:3px solid var(--dash-hot);padding-inline-start:12px }
+.dash-answer :is(button,input,summary),.gen-replies button,[data-card-tray] button {
+  scroll-margin-bottom:calc(110px + var(--safe-bottom));
+}
 .gen-replies { display:flex;gap:8px;flex-wrap:wrap }
 .gen-replies button {
   background:var(--jados-panel);color:white;min-height:44px;padding:8px 16px;

@@ -155,6 +155,7 @@
   transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy);
 }
 .zoneButton:active { opacity: .75; }
+.strip .zoneButton[aria-disabled="true"] { opacity: .62;cursor:progress; }
 .zoneButton:focus-visible, .heart:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -4px;

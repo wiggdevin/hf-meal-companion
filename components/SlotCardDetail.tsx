@@ -291,7 +291,7 @@ export function MealDetail({ id, label, components, macros, dayTotals, prepMinut
         {nutrients.length > 0 && <Disclosure variant="row" size="sm" divider bodyClassName="" spring="gentle" title="Daily share"
           titleClassName={CARD_SECTION}
           aside={kcalShare != null ? <><span className="kcal font-semibold">{kcalShare}%</span> of calories</> : undefined}>
-          <div className="meal-share"><DayRings type="progress" items={nutrients} share /></div>
+          <div className="meal-share"><DayRings type="progress" items={nutrients} /></div>
         </Disclosure>}
       </div>
     </div>

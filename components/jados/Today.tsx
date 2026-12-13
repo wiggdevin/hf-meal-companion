@@ -131,9 +131,10 @@ export default function Today(props: Props) {
         {section === "Meal details" && <>
           {next && planned ? <>
             <SlotRuleMarkLine mark={planned.ruleMark ?? null} />
-            <GeneratedMeal node={{
-              type: "meal", name: next.name, eyebrow: day.date + " · " + next.time, ...planned.macros,
-              items: planned.ruleMark ? undefined : planned.components.map(item => `${formatCount(item.qty)} ${item.unit} ${item.name}`),
+            <GeneratedMeal heading="h3" node={{
+              type: "meal", view: "plate", name: next.name, eyebrow: day.date + " · " + next.time, ...planned.macros,
+              items: planned.ruleMark === null && !planned.componentRuleMarks?.some(Boolean)
+                ? planned.components.map(item => `${formatCount(item.qty)} ${item.unit} ${item.name}`) : undefined,
             }} />
           </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}
           <button className="primary" type="button" onClick={openPlan}>Open {next ? "meal" : "plan"}</button>

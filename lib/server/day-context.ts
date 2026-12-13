@@ -38,6 +38,8 @@ import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, Stored
 export type ContextSlot = {
   slot: SlotId; label: string; title: string; time: string; state: "empty" | "eaten" | "pending";
   items: string[]; macros: string; note?: string;
+  /** Only the resolved day may enable an interactive prep list. */
+  prepAllowed?: boolean;
   /** The same numbers, unrendered, for `compose_meal`'s target. Never put in the block. */
   totals: Macros;
 };
@@ -398,6 +400,7 @@ export function toDayContext(
       foodLine(`${component.qty} ${component.unit} ${component.name}`, component.macros)),
     macros: macroLine(slot.macros),
     totals: round(slot.macros),
+    prepAllowed: slot.ruleMark === null && !slot.componentRuleMarks?.some(Boolean),
     ...(slot.note ? { note: slot.note } : {}),
   }));
   const slotOf = new Map(logged.map(({ entry, slot }) => [entry.id, slot]));

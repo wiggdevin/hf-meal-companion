@@ -250,17 +250,18 @@ describe("SlotCard compact detail", () => {
     expect(screen.queryByRole("region", { name: "Meal 1 details" })).toBeNull();
   });
 
-  it("shows the meal's share of daily targets as compact meters", () => {
+  it("shows the meal's share of daily targets as selectable rings", () => {
     renderDetailed({ dayTotals: { consumed: { kcal: 900, protein: 60, carbs: 100, fat: 30 },
       targets: { kcal: 2000, protein: 150, carbs: 220, fat: 70 } } });
     fireEvent.click(screen.getByRole("button", { name: "Expand Meal 1" }));
     const detail = screen.getByRole("region", { name: "Meal 1 details" });
     expect(within(detail).getByText("Daily share")).toBeTruthy();
     fireEvent.click(within(detail).getByRole("button", { name: /Daily share/ }));
-    expect(within(detail).getByRole("meter", { name: "Calories: 610 of 2,000" })).toBeTruthy();
-    expect(within(detail).getByRole("meter", { name: "Protein: 53 of 150 grams" })).toBeTruthy();
-    // Once in the collapsed row's summary, once beside the calorie meter.
-    expect(within(detail).getAllByText("31%")).toHaveLength(2);
+    expect(within(detail).getByRole("button", { name: "Calories 610 / 2,000 kcal 31%" })).toBeTruthy();
+    const protein = within(detail).getByRole("button", { name: "Protein 53 / 150 g 35%" });
+    fireEvent.click(protein);
+    expect(protein.getAttribute("aria-pressed")).toBe("true");
+    expect(detail.querySelector(".gen-dial strong")?.textContent).toBe("35%");
   });
 
   it("lists ingredients first, then collapsed preparation and daily-target rows", () => {

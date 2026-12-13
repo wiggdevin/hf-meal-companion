@@ -19,7 +19,7 @@ import type { Macros } from "@/lib/types";
 export type CardContext = { date: string; day: {
   targets: Macros | null; consumed: Macros; consumedPartial: boolean; nutritionUnchecked?: true;
   slots: readonly { slot: string; label: string; title: string; time: string;
-    state: "empty" | "eaten" | "pending"; items: readonly string[]; totals: Macros }[];
+    state: "empty" | "eaten" | "pending"; items: readonly string[]; prepAllowed?: boolean; totals: Macros }[];
 } };
 
 const URL = /(?:https?:\/\/|www\.)/i;
@@ -77,9 +77,9 @@ function partNode(part: Part, context: CardContext | null, index: number): UiNod
     case "meal": {
       const slot = context?.day.slots.find((row) => row.slot === part.slot);
       // A planned meal only: an eaten slot's own numbers can read 0 when its log carries them (review s1 #5).
-      if (!slot || slot.state !== "pending" || slot.totals.kcal <= 0) return null;
+      if (!slot || slot.state !== "pending" || slot.totals.kcal <= 0 || slot.prepAllowed !== true) return null;
       return {
-        type: "meal", ...(part.view === "prep" ? { view: "prep" as const } : {}),
+        type: "meal", view: part.view ?? "plate",
         eyebrow: `${slot.label} · ${clock(slot.time)}`.slice(0, 40), name: slot.title.slice(0, 160),
         kcal: slot.totals.kcal, protein: slot.totals.protein, carbs: slot.totals.carbs, fat: slot.totals.fat,
         // "120 g Chicken breast - 198 kcal 37P 0C 4F" -> "120 g Chicken breast" (the panel has the numbers).

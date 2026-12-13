@@ -307,7 +307,7 @@ export function renderCoachContext(context: CoachContext): string {
       still_to_eat: ctx.day.targets
         ? ctx.day.stillToEat
         : "Targets are not set. Ask the user to finish the profile.",
-      slots: ctx.day.slots.map(({ totals: _totals, ...slot }) => slot),
+      slots: ctx.day.slots.map(({ totals: _totals, prepAllowed: _prepAllowed, ...slot }) => slot),
       entries: ctx.day.entries,
       ...(ctx.day.entriesMore ? { entries_not_shown: more(ctx.day.entriesMore, "get_entries") } : {}),
       ...(ctx.activity ? { activity: {

@@ -7,7 +7,7 @@ const names = { kcal: "Calories", protein: "Protein", carbs: "Carbs", fat: "Fat"
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumSignificantDigits: 6 });
 
 /** The circle saturates at the goal. The label and quantities still show an overage. */
-export default function DayRings({ items, share = false }: UiProgressNode & { share?: boolean }) {
+export default function DayRings({ items }: UiProgressNode) {
   const [index, select] = useState(0);
   const active = items[index] ? index : 0;
   const rows = items.map(({ nutrient, value, target }) => ({
@@ -30,12 +30,10 @@ export default function DayRings({ items, share = false }: UiProgressNode & { sh
     </div>
     <div className="gen-goals">
       {rows.map(({ nutrient, name, value, target, unit, percent }, i) => <div key={i} data-nutrient={nutrient}>
-        <button type="button" aria-label={`${name}, ${value} of ${target} ${unit}, ${percent}%`} aria-pressed={active === i} onClick={() => select(i)}>
+        <button type="button" aria-pressed={active === i} onClick={() => select(i)}
+          aria-label={`${name} ${value} / ${target} ${unit} ${percent}%`}>
           <b>{name}</b><span>{value} / {target} {unit}</span>
         </button>
-        <div role={share ? "meter" : "progressbar"}
-          aria-label={share ? `${name}: ${value} of ${target}${unit === "g" ? " grams" : ""}` : name} aria-valuemin={0} aria-valuemax={100}
-          aria-valuenow={Math.min(100, percent)} aria-valuetext={`${value} of ${target} ${unit === "g" ? "grams" : "kcal"}`} />
       </div>)}
     </div>
   </div>;
