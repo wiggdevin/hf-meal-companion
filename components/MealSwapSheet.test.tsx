@@ -93,6 +93,19 @@ describe("MealSwapSheet signals (Phase 18 W6)", () => {
     expect(away.slateId).toBe(picked.slateId);
   });
 
+  it("an answer that says under no diet flags it was judged offers nothing and can be tried again (W4)", async () => {
+    mocked.loadEligibleLocalFoodIds.mockResolvedValue(Object.assign(new Set<string>(), {
+      rulesKey: "unjudged-diet-flags", marks: new Map([["chicken-1", { verdict: "unknown", reason: "x" }]]) }));
+    render(<MealSwapSheet slot={slot} date="2026-10-06"
+      target={{ kcal: 260, protein: 40, carbs: 0, fat: 5 }} foods={foods} currentOverride={false}
+      onSelect={async () => {}} onReset={async () => {}} onEdit={() => {}} onClose={() => {}} />);
+    await screen.findByText("Couldn’t check your food rules.");
+    expect(screen.queryByRole("button", { expanded: false })).toBeNull();
+    mocked.loadEligibleLocalFoodIds.mockResolvedValue(new Set(["turkey-1", "chicken-1"]));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { expanded: false });
+  });
+
   it("tells the ranking which slot each saved meal came from", async () => {
     render(<MealSwapSheet slot={slot} date="2026-10-06"
       target={{ kcal: 260, protein: 40, carbs: 0, fat: 5 }} foods={foods} currentOverride={false}

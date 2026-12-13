@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import { recipeRuleInputs, useRecipeRuleInputs, useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
+import { getCatalogRecipe, goneRecipe } from "@/lib/recipe-catalog-client";
+import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { localAvoidMark, phoneRulesKey, recipeRuleInputs, useRecipeReader, useRecipeRuleInputs,
+  useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
 import { displayAmount } from "@/lib/recipes/preview-display";
 import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
 import { MAX_QUICK_ITEMS } from "@/lib/shopping/quick-add";
@@ -22,17 +25,27 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+/** The same basket, though a re-read may have replaced its recipe and rules stamp. */
+function staged(draft: Draft) {
+  const now = snapshot();
+  return now !== null && now.owner === draft.owner && now.recipe.revisionId === draft.recipe.revisionId;
+}
 function snapshot() {
   return pending && isCurrent(pending.owner) && !isAccountClosing() ? pending : null;
 }
 if (typeof window !== "undefined") onAccountGone(() => stage(null));
 
+const plannable = (recipe: RecipeCandidate) =>
+  recipe.eligibility.status === "eligible" && recipe.publicationState === "published";
+
+/** A recipe that is gone is an answer too. */
+const judgedNow = (next: RecipeCandidate | null) => !next || next.ruleMarkRulesKey === phoneRulesKey();
+
 export function BasketLink({ recipe }: { recipe: RecipeCandidate }) {
   const changed = useAvoidChanged(recipe);
   const mark = useShownRecipeRuleMark(recipe);
   const [error, setError] = useState("");
-  if (changed || mark || recipe.eligibility.status !== "eligible" || recipe.publicationState !== "published"
-    || !recipe.ingredients.length || recipe.servings <= 0 || recipe.source.rightsKind === "link_only") return null;
+  if (changed || mark || !plannable(recipe) || !recipe.ingredients.length || recipe.servings <= 0 || recipe.source.rightsKind === "link_only") return null;
   return <><Link href="/shop" prefetch={false} className="basket-link" onNavigate={(event) => {
     const owner = currentAccountOrNull();
     if (!owner || isAccountClosing()) { event.preventDefault(); setError("Sign in to open Shopping."); return; }
@@ -59,7 +72,25 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   const [choices, setChoices] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const stale = rules !== draft.rules;
+  // The recipe was clear under `draft.rules`. Once the rules move it is read again: clear under the
+  // newest rules, the basket goes on with its servings and ticks; otherwise it stops here.
+  const stale = rules !== "" && rules !== draft.rules;
+  const avoided = useAvoidChanged(recipe);
+  const [refused, setRefused] = useState(false);
+  const { reader } = useRecipeReader<RecipeCandidate | null>({
+    apply: (next, inputs) => {
+      if (!staged(draft) || !judgedNow(next)) return; // unjudged: the reader asks again
+      if (!next || next.ruleMark || !plannable(next) || next.revisionId !== recipe.revisionId) setRefused(true);
+      else stage({ ...draft, recipe: next, rules: inputs });
+    },
+    judged: judgedNow, retryAsks: true,
+  });
+  const { recipeId } = recipe;
+  useEffect(() => {
+    // The first move asks; from then on the reader follows every later one itself.
+    if (stale) void reader.read((signal) => getCatalogRecipe(recipeId, signal).catch(goneRecipe));
+  }, [stale, recipeId, reader]);
+  const stopped = refused || avoided || localAvoidMark(recipe.ingredients) !== null;
   const rows = recipe.ingredients.map((item) => {
     const amount = item.quantity * count / recipe.servings;
     const text = item.name + " · " + displayAmount(amount, 2) + " " + item.unit;
@@ -71,13 +102,16 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   });
   const selected = Array.from(new Set(rows.filter((row) => row.checked).map((row) => row.text)));
   async function confirm() {
-    if (busy || !selected.length || snapshot() !== draft || recipeRuleInputs() !== draft.rules) return;
+    if (busy || !selected.length || !staged(draft)) return;
+    if (recipeRuleInputs() !== draft.rules) {
+      setMessage(RECIPE_RECHECK); return;
+    }
     setBusy(true); setMessage("");
     try {
       await add(selected.slice(0, MAX_QUICK_ITEMS));
-      if (snapshot() === draft && selected.length <= MAX_QUICK_ITEMS) stage(null);
+      if (staged(draft) && selected.length <= MAX_QUICK_ITEMS) stage(null);
     } catch (error) {
-      if (snapshot() === draft) setMessage(error instanceof Error ? error.message : "Could not save the basket.");
+      if (staged(draft)) setMessage(error instanceof Error ? error.message : "Could not save the basket.");
     } finally { setBusy(false); }
   }
   return <Kit className="shopping-basket">
@@ -85,7 +119,8 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
       <div className="sheetTitle">Review basket<button type="button" aria-label="Discard basket" disabled={busy}
         onClick={() => stage(null)}><Icon name="x" /></button></div>
       <h3>{recipe.name}</h3>
-      {stale ? <p role="alert">Your rules changed. Close this basket and check the recipe again.</p> : <>
+      {stopped ? <p role="alert">Your rules changed. Close this basket and check the recipe again.</p>
+        : stale ? <p role="status">{RECIPE_RECHECK}</p> : <>
         <div className="row">
           <button type="button" aria-label="Fewer servings" disabled={busy || count === 1} onClick={() => setCount(count - 1)}>−</button>
           <b>{count} {count === 1 ? "serving" : "servings"}</b>

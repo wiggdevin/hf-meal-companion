@@ -6,7 +6,8 @@
  *   viewed date (rows for another date are stale for this view and are ignored);
  * - the rule-review readiness the page holds now (`starterGate === "ready"`), which replaces the
  *   stored setting for this resolve, because generation reads it (lib/resolve.ts).
- * Pure: no store read, no clock.
+ * No clock and no store read of its own; the recipe overlay also reads the Avoid marks this phone has
+ * not synced yet (lib/recipes/local-avoid.ts).
  */
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";

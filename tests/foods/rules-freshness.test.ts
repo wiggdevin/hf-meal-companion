@@ -8,7 +8,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount } from "@/lib/device/account";
 import { CLOSED_CACHE_MAX_MS, loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
-import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { noteFoodRulesChanged, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION } from "@/lib/meals/snapshot";
 import { putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -95,6 +95,7 @@ describe("the closed-world eligible cache (W047 d)", () => {
     await resetTestAccount(A);
     globalThis.indexedDB = new IDBFactory();
     resetEligibleCache();
+    resetFoodRulesMemoryForTests();
     server = { token: t(7, 3), world: "closed", boundary: null, ids: Object.keys(FOODS), asked: [] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       server.asked.push(url);
@@ -116,6 +117,16 @@ describe("the closed-world eligible cache (W047 d)", () => {
     return { set, asked: server.asked };
   };
   const warm = async () => { await read(); await read(); };
+
+  it("W4: an answer that names no diet flags gives no usable ids", async () => {
+    const { preferenceFlags: _none, ...eligible } = body().eligible;
+    void _none;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/foods/rules-version"
+      ? Response.json({ ...t(7, 3), world: "closed", ruleBoundaryAt: null }) : Response.json({ ...body(), eligible }))));
+    const set = await loadEligibleLocalFoodIds(bindAccount(A), FOODS);
+    expect(set.size).toBe(0);
+    for (const id of Object.keys(FOODS)) expect(set.has(id)).toBe(false);
+  });
 
   it("an unchanged key costs one token read and returns the same set", async () => {
     await warm();

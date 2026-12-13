@@ -6,16 +6,15 @@
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
-import { readPrefRefCache } from "@/lib/foods/prefs-client";
 import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { acceptRecipePlan, previewRecipePlan } from "@/lib/recipe-plan-client";
 import { displayAmount } from "@/lib/recipes/preview-display";
-import { judgedRulesKey, phoneRulesKey, recipesJudgedNow } from "@/lib/recipes/recipe-freshness";
+import { judgedRulesKey, localAvoidMark, phoneRulesKey, recipeRuleInputs, recipesJudgedNow } from "@/lib/recipes/recipe-freshness";
 import { recipePhoto } from "@/lib/recipes-hub/hub";
 import { localDate } from "@/lib/recipes-hub/put-in-meal";
 import {
-  admittedSwapRecipes, emptySwapGuidance, estimatedRecipeNutrition, recipeAvoidedLocally, scaledRecipeIngredients,
+  admittedSwapRecipes, emptySwapGuidance, estimatedRecipeNutrition, scaledRecipeIngredients,
   swapRecipeQuery, type AdmittedSwapRecipe, type SwapEmptyGuidance, type SwapRecipeAdmission,
 } from "@/lib/meals/swap-recipes";
 import type { Macros, SlotId } from "@/lib/types";
@@ -40,7 +39,6 @@ export function admitSwapCatalog(input: {
   read: CatalogRead;
   stale: boolean;
   foods: Readonly<Record<string, Food>>;
-  userId: string;
   target: Macros;
   currentMealId?: string;
   currentMealName?: string;
@@ -51,7 +49,6 @@ export function admitSwapCatalog(input: {
     phoneRulesKey: phoneRulesKey(),
     stale: input.stale,
     foods: input.foods,
-    refs: readPrefRefCache(input.userId),
     target: input.target,
     currentMealId: input.currentMealId,
     currentMealName: input.currentMealName,
@@ -74,20 +71,22 @@ export function recipeCardView(admitted: AdmittedSwapRecipe) {
   };
 }
 
+const RULES_CHANGED = "Your food rules changed. Reopen swaps to see safe choices.";
+
 /** Places the recipe at the portion its card showed, so the saved numbers are the ones chosen. */
 export async function commitSwapRecipe(input: {
   account: AccountHandle;
   admitted: AdmittedSwapRecipe;
-  foods: Readonly<Record<string, Food>>;
   date?: string;
   slot: SlotId;
   stale: boolean;
 }): Promise<void> {
   assertCurrent(input.account);
   if (input.stale || input.admitted.recipe.ruleMarkRulesKey !== phoneRulesKey()
-    || recipeAvoidedLocally(input.admitted.recipe, input.foods, readPrefRefCache(input.account.userId))) {
-    throw new Error("Your food rules changed. Reopen swaps to see safe choices.");
+    || localAvoidMark(input.admitted.recipe.ingredients)) {
+    throw new Error(RULES_CHANGED);
   }
+  const inputs = recipeRuleInputs();
   const targetDate = input.date ?? localDate();
   const preview = await previewRecipePlan(input.admitted.recipe.recipeId, targetDate, input.slot,
     input.admitted.servingFraction);
@@ -98,6 +97,9 @@ export async function commitSwapRecipe(input: {
   if (!preview.approximateFitAvailable) {
     throw new Error("Some nutrition is missing, so this recipe can’t be sized for this meal.");
   }
+  // Only a clear card is offered: a rule or an Avoid that moved while it was sized stops it, and so
+  // does a preview that the server no longer judged clear.
+  if (inputs !== recipeRuleInputs() || preview.ruleMark) throw new Error(RULES_CHANGED);
   await acceptRecipePlan(input.admitted.recipe.recipeId, preview.previewId, crypto.randomUUID(),
     !preview.exactFitAvailable);
   assertCurrent(input.account);

@@ -14,7 +14,7 @@ import type { ButtonStatus } from "@/components/ui/Button";
 import { AccountChanged, assertCurrent, currentAccountOrNull } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
-import { openWorldOf } from "@/lib/foods/rule-marks";
+import { openWorldOf, UNJUDGED_DIET_FLAGS } from "@/lib/foods/rule-marks";
 import { foodSignal, sendFoodSignals } from "@/lib/foods/signals-client";
 import { favoriteMealSlots } from "@/lib/favorite-meals-client";
 import { listRecipes } from "@/lib/recipes-client";
@@ -141,6 +141,8 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     void loadEligibleLocalFoodIds(account, foods).then(async (allowed) => {
       assertCurrent(account);
       if (!live) return;
+      // Nothing was checked: say that and offer Try again, not that the rules left nothing.
+      if ("rulesKey" in allowed && allowed.rulesKey === UNJUDGED_DIET_FLAGS) throw new Error();
       const isOpen = openWorldOf(allowed) !== undefined;
       setOpenWorld(isOpen);
       setRulesExcludedCount("marks" in allowed && allowed.marks instanceof Map ? allowed.marks.size : 0);
@@ -250,7 +252,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     setError(null);
     const outcome = await swap.run(async () => {
       if (!account) throw new AccountChanged();
-      await catalogMod.commitSwapRecipe({ account, admitted, foods, date, slot: slot.slot, stale: recipesStale });
+      await catalogMod.commitSwapRecipe({ account, admitted, date, slot: slot.slot, stale: recipesStale });
     });
     if (outcome.ok) {
       setSwapped(true);
@@ -280,7 +282,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
   const catalogPending = Boolean(account && target && !slot.eaten && recipesOn && !loadFailed
     && catalog === null && catalogError === null);
   const catalogAdmission = catalog && catalogMod && account && target && recipesOn && !loadFailed && !slot.eaten
-    ? catalogMod.admitSwapCatalog({ read: catalog, stale: recipesStale, foods, userId: account.userId,
+    ? catalogMod.admitSwapCatalog({ read: catalog, stale: recipesStale, foods,
       target, currentMealId: slot.meal?.id, currentMealName: slot.meal?.name })
     : null;
   const catalogRecipes = !loading && !loadFailed && catalogAdmission ? catalogAdmission.recipes : [];

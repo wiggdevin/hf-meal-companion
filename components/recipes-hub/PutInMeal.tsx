@@ -36,7 +36,8 @@ import { acceptRecipePlan, previewRecipePlan } from "@/lib/recipe-plan-client";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
-import { recipeRuleInputs, useRecipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
+import { recipeRuleInputs } from "@/lib/recipes/recipe-freshness";
+import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
 import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoices, slotStateFor,
   type SlotChoice, type SlotPlanStatus } from "@/lib/recipes-hub/put-in-meal";
 import { displayAmount } from "@/lib/recipes/preview-display";
@@ -47,7 +48,6 @@ import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
-import type { RuleMark as RuleMarkValue } from "@/lib/types";
 
 export type Placement = { initialDate?: string; initialSlotId?: string; onPlanned?: () => void };
 
@@ -75,10 +75,8 @@ export function readMealSlots(date: string, live?: MealSlotLive): SlotChoice[] {
   } catch { return []; }
 }
 
-/** `ruleMark`: the placed plan under the current rules, as the accept answered it; never blocks. */
-type Done = { slot: string; day: string; servings: number; approximate: boolean; ruleMark?: RuleMarkValue | null;
-  /** The rule inputs the placement was read under: a later rule change shows it Checking (never redone). */
-  inputs?: string };
+/** `plan`: the placed plan and its verdict as the accept answered it; never blocks. */
+type Done = { slot: string; day: string; servings: number; approximate: boolean; plan: SavedPlan };
 /** `unchecked`: the preview's 422 (rules unread, nothing stored): a check to make, not a failure. */
 type Outcome = { kind: "done"; done: Done } | { kind: "error"; error: string; unchecked?: boolean };
 
@@ -167,8 +165,8 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
   const activeSlotId = chosen?.slotId ?? preferredSlotId;
   const [error, setError] = useState<string | null>(null);
   const [unchecked, setUnchecked] = useState(false);
-  const inputsNow = useRecipeRuleInputs();
   const [done, setDone] = useState<Done | null>(null);
+  const placedMark = useSavedPlanMark(done?.plan ?? null, recipe.ingredients);
   // A picker that mounts while a placement for the selected day/slot is already settled (closed
   // mid-accept, reopened on the same card) hydrates that outcome instead of a blank confirm
   // button — and so does one that mounted WHILE it was still in flight: `busy` (this same
@@ -220,7 +218,8 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
       // The plan changed for this account: Today re-reads it even when the picker has closed.
       window.dispatchEvent(new Event("recipe-plan-accepted"));
       const result: Done = { slot: placing.slot, day: placing.day, servings: preview.servingFraction,
-        approximate: !preview.exactFitAvailable, ruleMark: selection?.ruleMark ?? null, inputs };
+        approximate: !preview.exactFitAvailable, plan: { id: selection?.id, date: placing.date,
+          ruleMark: selection?.ruleMark ?? null, inputs } };
       // Recorded regardless of mount, so a picker that remounts on this exact day/slot later
       // shows the placement already happened instead of an unclicked confirm (audit f2 MAJOR).
       setFlightOutcome(key, { kind: "done", done: result } satisfies Outcome);
@@ -253,7 +252,7 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
       action={onClose ? { label: "Done", onClick: () => {
         if (activeSlotId) clearFlightOutcome(`${flights}${date}:${activeSlotId}`);
         onClose();
-      } } : undefined} /><RuleMark mark={verdictNow(done.ruleMark, done.inputs, inputsNow)} /></div> : <>
+      } } : undefined} /><RuleMark mark={placedMark} /></div> : <>
       <div role="group" aria-label="Day" className="-mx-3 flex min-w-0 gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
         {days.map((day) => { const on = day.date === date;
           return <button key={day.date} type="button" aria-pressed={on} aria-label={day.name} disabled={busy}

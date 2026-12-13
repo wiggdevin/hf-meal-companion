@@ -7,12 +7,12 @@ import {
   type MealEvidence,
 } from "@/lib/meals/snapshot";
 import { readPrefRefCache, type FoodPrefRefCache } from "@/lib/foods/prefs-client";
-import { foodRulesKey, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch, noteRulesRevision, noteRulesToken } from "@/lib/foods/rules-epoch";
+import { foodRulesKey, UNJUDGED_DIET_FLAGS, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
+import { foodRulesEpoch, isNewestRulesToken, noteRulesRevision, noteRulesToken } from "@/lib/foods/rules-epoch";
 import type { EligibleFoods, ExcludedFoodRef } from "@/lib/server/eligible-foods";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
-import { sameRulesToken } from "@/lib/foods/world/freshness";
+import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 import { openWorldInputs, type OpenWorldInputs } from "@/lib/meals/open-world";
 import { parseMealSnapshotV3, snapshotToken, snapshotV3Usable, type MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { RuleMark } from "@/lib/types";
@@ -215,10 +215,11 @@ function stamped(foods: Record<string, Food>, refs: FoodPrefRefCache, body: Elig
   meals?: MealEvidence | null, verifiedAt?: number, accountId?: string): StampedEligibleSet {
   const ids = eligibleLocalFoodIds(foods, refs, body);
   // Stamp with the flags the server judged under. An answer that does not say which flags it used
-  // is never current (rounds 4 and 5): its clears and its exclusion reasons are both unproven.
-  const judgedKey = Array.isArray(body.preferenceFlags)
-    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : "unjudged-diet-flags";
-  return new StampedEligibleSet(ids, eligibleLocalMarks(foods, refs, body.excluded, ids),
+  // is never current (rounds 4 and 5): its clears and its exclusion reasons are both unproven, so it
+  // holds no id at all, for a caller that asks the set itself (Swap meal).
+  const flags = Array.isArray(body.preferenceFlags) ? body.preferenceFlags : null;
+  const judgedKey = flags ? foodRulesKey({ dietPrefs: { flags } }) : UNJUDGED_DIET_FLAGS;
+  return new StampedEligibleSet(flags ? ids : [], eligibleLocalMarks(foods, refs, body.excluded, ids),
     judgedKey, startedAt, meals, verifiedAt, accountId, eligibleLocalSentences(foods, refs, body.excluded, ids));
 }
 
@@ -254,11 +255,16 @@ function openStamped(foods: Record<string, Food>, refs: FoodPrefRefCache, snapsh
   const ids = Object.keys(open.foods);
   const body = snapshot.eligible;
   const judgedKey = Array.isArray(body.preferenceFlags)
-    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : "unjudged-diet-flags";
+    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : UNJUDGED_DIET_FLAGS;
   const local = new Set(ids.filter((id) => foods[id] !== undefined));
   return new StampedEligibleSet(ids, eligibleLocalMarks(foods, refs, body.excluded, local), judgedKey, startedAt,
     open.evidence, Date.parse(snapshot.computedAt), accountId, eligibleLocalSentences(foods, refs, body.excluded, local),
     open);
+}
+
+/** Admitted under the token the server just answered, and no newer one was seen meanwhile (JA-014). */
+function currentToken(account: AccountHandle, answered: RulesToken, admitted: RulesToken): boolean {
+  return sameRulesToken(answered, admitted) && isNewestRulesToken(admitted, account.userId);
 }
 
 /**
@@ -277,10 +283,10 @@ async function heldOpenSet(account: AccountHandle, foods: Record<string, Food>,
   if (current === null) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   // Sol r2 BLOCK: only while the server still says this account is open (released, listed, not
   // held). Taken off the release list or put on hold: one refetch, which answers the closed body.
-  if (current.world !== "open" || !sameRulesToken(current.token, snapshotToken(stored.snapshot))) {
+  if (current.world !== "open" || !currentToken(account, current.token, snapshotToken(stored.snapshot))) {
     return { set: null, held: true, state: current };
   }
-  // A body kept from a server that named no diet flags vouches for nothing (`unjudged-diet-flags`):
+  // A body kept from a server that named no diet flags vouches for nothing (`UNJUDGED_DIET_FLAGS`):
   // read again now, not when its token moves or 7 days pass (JA-014).
   if (!Array.isArray(stored.snapshot.eligible.preferenceFlags)) return { set: null, held: true, state: current };
   return { set: openStamped(foods, readPrefRefCache(account.userId), stored.snapshot, startedAt, account.userId),
@@ -303,7 +309,7 @@ export async function recheckHeldOpenSet(account: AccountHandle, set: StampedEli
   const generation = set.markProvisional();
   const current = await readRulesState(account);
   if (current === null) return "provisional";
-  if (current.world !== "open" || !sameRulesToken(current.token, open.token)) {
+  if (current.world !== "open" || !currentToken(account, current.token, open.token)) {
     set.settleProvisional("withdrawn", generation);
     return "withdrawn";
   }
@@ -467,7 +473,7 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
   const current = await readRulesState(account);
   // The server's clock decides: once its next boundary differs from the cached one (a window
   // opened or closed there, whatever this phone's clock says), the set is not reused.
-  if (!current || current.world !== "closed" || !sameRulesToken(current.token, cached.token)
+  if (!current || current.world !== "closed" || !currentToken(account, current.token, cached.token)
     || current.ruleBoundaryAt === undefined || current.ruleBoundaryAt !== cached.boundary) return false;
   // Nothing local moved while the token was read.
   return local();
@@ -495,7 +501,7 @@ async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food
   const refs = readPrefRefCache(account.userId);
   const set = openStamped(foods, refs, snapshot, startedAt, account.userId);
   // The world closed (release list, hold) after this answer was built: never used either.
-  if (current.world !== "open" || !sameRulesToken(current.token, snapshotToken(snapshot))) {
+  if (current.world !== "open" || !currentToken(account, current.token, snapshotToken(snapshot))) {
     // Admitted under an older token: never used. An empty set clears nothing and generates nothing.
     return { set: new StampedEligibleSet([], new Map(), set.rulesKey, set.epoch, null, set.verifiedAt,
       account.userId), state: "stale" };

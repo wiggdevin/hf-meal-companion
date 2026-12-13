@@ -9,6 +9,7 @@
  * change mid-flight, which the caller drops.
  */
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
+import { noteRulesAnswer } from "@/lib/foods/rules-epoch";
 import { targetDayFor } from "@/lib/targets/revision";
 
 export type FavorOutcome =
@@ -37,10 +38,12 @@ export const FAVOR_COPY = {
 } as const;
 
 async function errorCode(h: AccountHandle, res: Response): Promise<unknown> {
-  const body = await accountJson<{ error?: unknown }>(h, res).catch((e) => {
+  const body = await accountJson<{ error?: unknown; rulesVersion?: unknown }>(h, res).catch((e) => {
     if (e instanceof AccountChanged) throw e;
     return null;
   });
+  // A refusal names the rules counter only: 0 never raises the other one.
+  noteRulesAnswer({ rulesVersion: body?.rulesVersion, evidenceVersion: 0 }, h.userId);
   return body?.error;
 }
 

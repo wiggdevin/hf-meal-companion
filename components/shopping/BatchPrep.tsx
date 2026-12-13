@@ -5,7 +5,7 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { searchCatalogRecipes, type RecipeCatalogReader } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import { recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { displayMinutes } from "@/lib/recipes/preview-display";
 import { BATCH_EMPTY_COPY, BATCH_STORAGE_COPY, batchMissing, batchSets } from "@/lib/shopping/batch-prep";
 import { haveKeys } from "@/lib/shopping/cook-from-have";
@@ -37,7 +37,8 @@ export default function BatchPrep({ lines, pantry, today, active, onAddMissing, 
         ? outcome.error.message : "Recipes could not load."); });
   }, [load, search, attempt, reader]);
   const checking = recipes !== null && (stale || !recipesJudgedNow(recipes));
-  const sets = useMemo(() => recipes && !checking ? batchSets(recipes) : [], [recipes, checking]);
+  const sets = useMemo(() => recipes && !checking
+    ? batchSets(recipes.filter((recipe) => !localAvoidMark(recipe.ingredients))) : [], [recipes, checking]);
   const have = useMemo(() => sets.length > 0 ? haveKeys({ lines, pantry, today }) : null, [sets, lines, pantry, today]);
   async function addMissing(index: number, names: string[]) {
     setAdding(index); setError(null);
