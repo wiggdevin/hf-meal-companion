@@ -7,7 +7,7 @@ import MealPersistence
 import HealthKitBridge
 import HarvestUI
 
-/// Full-screen native iOS shell that renders the live Vercel JADAS app pixel-for-pixel in a
+/// Full-screen native iOS shell that renders the live Vercel JADOS app pixel-for-pixel in a
 /// tuned `WKWebView`, while bridging native Apple capabilities that Safari/PWA cannot access:
 /// - 1-tap Google Sign-In via `ASWebAuthenticationSession` (intercepting `/api/auth/google` so
 ///   Google never rejects the embedded WebView with `disallowed_useragent`) + automatic cookie
@@ -24,7 +24,7 @@ struct JADASWebShellView: View {
 
     var body: some View {
         ZStack {
-            HarvestTheme.ground.ignoresSafeArea()
+            Color("LaunchGround").ignoresSafeArea()
 
             JADASWebViewRepresentable(
                 model: model,
@@ -69,25 +69,26 @@ struct JADASWebShellView: View {
 
     private var launchOverlay: some View {
         VStack(spacing: HarvestTheme.S.md) {
-            Eyebrow("Just A Dash Of Sugar")
-            SwiftUI.Text("JADOS")
-                .typeStyle(HarvestTokens.Typography.displayMd)
-                .foregroundStyle(HarvestTheme.ink)
+            Image("Wordmark")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 264)
+                .accessibilityLabel("JADOS")
             ProgressView()
-                .tint(HarvestTheme.ink)
+                .tint(.white)
                 .padding(.top, HarvestTheme.S.xs)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(HarvestTheme.ground.ignoresSafeArea())
+        .background(Color("LaunchGround").ignoresSafeArea())
     }
 
     private var googleAuthOverlay: some View {
         VStack(spacing: HarvestTheme.S.md) {
             ProgressView()
-                .tint(HarvestTheme.ink)
+                .tint(.primary)
             SwiftUI.Text("Signing in with Google…")
                 .typeStyle(HarvestTokens.Typography.labelMd)
-                .foregroundStyle(HarvestTheme.ink)
+                .foregroundStyle(.primary)
         }
         .padding(.horizontal, HarvestTheme.S.xl)
         .padding(.vertical, HarvestTheme.S.lg)
@@ -128,7 +129,7 @@ struct JADASWebShellView: View {
         }
         .padding(HarvestTheme.S.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(HarvestTheme.ground.ignoresSafeArea())
+        .background(Color("LaunchGround").ignoresSafeArea())
     }
 }
 
@@ -175,7 +176,7 @@ private struct JADASWebViewRepresentable: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.isOpaque = false
-        let groundColor = UIColor(HarvestTheme.ground)
+        let groundColor = UIColor(named: "LaunchGround") ?? .black
         webView.backgroundColor = groundColor
         webView.scrollView.backgroundColor = groundColor
         webView.scrollView.contentInsetAdjustmentBehavior = .never

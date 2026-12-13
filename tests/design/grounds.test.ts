@@ -20,13 +20,13 @@ const blackRole = (name: string) => {
 };
 
 describe("selectable grounds (DESIGN.md §Grounds)", () => {
-  it("offers White and Black, White first and equal to the token ground", () => {
+  it("offers White and Black, Black by default and White equal to the light tokens", () => {
     expect(GROUNDS.map((g) => g.id)).toEqual(["white", "black"]);
     expect(GROUNDS.map((g) => g.base)).toEqual(["#ffffff", "#000000"]);
-    expect(DEFAULT_GROUND).toBe("white");
+    expect(DEFAULT_GROUND).toBe("black");
     expect(hexToRgb(GROUNDS[0].base)).toEqual(token("paper"));
     expect(hexToRgb(GROUNDS[0].base)).toEqual(token("background"));
-    expect(THEME_COLOR).toBe(GROUNDS[0].base);
+    expect(THEME_COLOR).toBe(GROUNDS[1].base);
     expect(isGroundId("black")).toBe(true);
     expect(isGroundId("neon")).toBe(false);
   });

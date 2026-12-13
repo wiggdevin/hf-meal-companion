@@ -17,7 +17,7 @@ struct MealCompanionIOSApp: App {
     var body: some Scene {
         WindowGroup {
             JADASWebShellView(model: delegate.model)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(.dark)
                 .tint(HarvestTheme.ink)
         }
         .onChange(of: scenePhase) { _, phase in

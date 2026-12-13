@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionPicker from "@/components/dash/DashPicker";
+
 import { refusalMessage } from "@/lib/targets/refusal";
 import { accountHandle, currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
@@ -699,6 +701,7 @@ export default function OnboardingFlow({
                 starterSelectionReady={optionalFoods ? undefined : starterSelectionReady}
                 optionalFoods={optionalFoods} />
               <div className="mt-4">
+                {!embedded && <div className="mb-3"><CompanionPicker /></div>}
                 <TribeSelector value={tribe} disabled={saving || completed}
                   onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
               </div>

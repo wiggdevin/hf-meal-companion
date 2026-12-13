@@ -1,6 +1,6 @@
 /**
  * The chosen background, kept on the phone per account (`smc:u:<id>:ground`). It is a display
- * preference, so it is not synced and has no server column; a new phone starts on White. A stored four-ground id still reads (oat, sage, clay: White; mist: Black).
+ * preference, so it is not synced and has no server column; a new phone starts on Black. A stored four-ground id still reads (oat, sage, clay: White; mist: Black).
  */
 import { type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";

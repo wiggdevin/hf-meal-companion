@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionFace, { StateName } from "@/components/dash/DashFace";
+
 /**
  * The saved-chat list (U20, 2026-10-04; owner: "this whole conversations setup should be a completely
  * different UI, like a visual representation of the actual chats … displayed differently than these
@@ -75,13 +77,18 @@ function marked(snippet: string, query: string): ReactNode {
 
 function useServerSearch(query: string, search: NonNullable<Props["search"]>) {
   const [hits, setHits] = useState<{ query: string; rows: ThreadSearchHit[] } | null>(null);
-  const [state, setState] = useState<"idle" | "unavailable" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "searching" | "unavailable" | "failed">("idle");
   const q = query.trim();
   useEffect(() => {
     if (q.length < SEARCH_MIN) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void search(q, controller.signal).then((rows) => { setHits({ query: q, rows }); setState("idle"); })
+      setState("searching");
+      void search(q, controller.signal).then((rows) => {
+        if (controller.signal.aborted) return;
+        setHits({ query: q, rows });
+        setState("idle");
+      })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           setState(error instanceof ThreadsUnavailable ? "unavailable" : "failed");
@@ -173,6 +180,9 @@ export default function ConversationPicker({ mode, threads, reviews = [], curren
       {busy && <p role="status" className="m-0 text-caption text-graphite">Finishing this reply…</p>}
       {error && <Notice tone="error" title={error} action={{ label: "Retry", onClick: onRetry }} />}
       {notice && <Notice tone="attention" title={notice} onDismiss={() => setNotice(null)} />}
+      {server.state === "searching" && <div role="status" className="dash-research">
+        <CompanionFace size={30} state="search" /><StateName state="search" />
+      </div>}
       {loading && <p role="status" className="m-0 text-caption text-graphite">Loading conversations…</p>}
       {server.state === "unavailable" && <p className="m-0 text-tiny text-muted">
         Searching inside messages arrives with the next update. Titles are searched.</p>}

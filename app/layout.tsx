@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./dash.css";
+import DashTheme from "@/components/dash/DashTheme";
 import AppChrome from "@/components/AppChrome";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
@@ -14,6 +16,7 @@ import DevFreshnessBanner from "@/components/DevFreshnessBanner";
 import { NONCE_HEADER } from "@/lib/security-headers";
 import { GROUND_BOOT_SCRIPT } from "@/lib/design/ground-boot";
 import GroundTheme from "@/components/GroundTheme";
+import { DEFAULT_GROUND } from "@/lib/design/grounds";
 import { THEME_COLOR } from "@/lib/design/theme-color";
 import { readAppCapabilities } from "@/lib/capabilities";
 import SectionHue from "@/components/SectionHue";
@@ -45,6 +48,7 @@ const accent = localFont({
 
 export const metadata: Metadata = {
   title: APP_NAME,
+  other: { "design-source": "JADOS Round 3 · kit.css, motion.css, studio.css, dash.js and marks.js" },
   description: APP_TAGLINE,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -82,7 +86,7 @@ export default async function RootLayout({
   return (
     // `data-card-step` turns on the contrast step for legacy nested cards (app/globals.css, DESIGN.md
     // §Elevation): a `.surface` inside a `.surface` takes the inset face. Remove it to revert them all.
-    <html lang="en" suppressHydrationWarning data-card-step="" className={`${display.variable} ${sans.variable} ${accent.variable}`}>
+    <html lang="en" data-look="c" data-ground={DEFAULT_GROUND} suppressHydrationWarning data-card-step="" className={`${display.variable} ${sans.variable} ${accent.variable}`}>
       <body className="bg-paper text-charcoal antialiased">
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: GROUND_BOOT_SCRIPT }} />
         <ZodJitless />
@@ -100,8 +104,10 @@ export default async function RootLayout({
               `beforeinstallprompt` before it can be missed — lives at the root. */}
           <InstallPromptCapture />
           <AuthGate>
-            {children}
-            <AppChrome />
+            <DashTheme>
+              {children}
+              <AppChrome />
+            </DashTheme>
           </AuthGate>
         </CapabilitiesProvider>
       </body>

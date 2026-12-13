@@ -1,5 +1,8 @@
 "use client";
 
+import { coachExpression } from "@/components/dash/coach-expression";
+import CompanionFace from "@/components/dash/DashFace";
+
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { CoachErrorNotice, CoachSendFeedbackToast, threadRestoreFailure } from "./CoachShellCards";
@@ -269,9 +272,17 @@ export default function CoachShell({
   // removed page composer did. Scan keeps its own narrower gate: it stays reachable offline.
   useBroadcastDockComposerState({ disabled: composerOff, scanDisabled: controls.scanDisabled,
     offline: state.composerDisabled, thinking: state.typing,
+    expression: restoreError ? "error" : restoring ? "look" : coachExpression(state, shownActions),
     sendFeedbackState: sendFeedback.controlProps["data-feedback-state"],
     sendFeedbackClassName: sendFeedback.controlProps.className });
   const transcriptFooter = <>
+    {!restoring && !restoreError && !messages.length && !state.error && !shownActions.length && (
+      <div className="dash-welcome">
+        <div className="dash-orbit"><CompanionFace size={146} /></div>
+        <strong>What caught your eye?</strong>
+        <p>Ask about a meal or send a photo.</p>
+      </div>
+    )}
     {restoring && <p role="status">Loading saved messages…</p>}
     {restoreError && (restoreError === "denied"
       ? <Notice tone="error" title="Sign in to read your conversation.">

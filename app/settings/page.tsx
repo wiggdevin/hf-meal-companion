@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionPicker from "@/components/dash/DashPicker";
+
 import { useState } from "react";
 import Disclosure from "@/components/ui/Disclosure";
 import ExportCard from "@/components/ExportCard";
@@ -61,6 +63,7 @@ export default function SettingsPage() {
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
       <PageTitle title="Settings" />
 
+      <CompanionPicker />
       <CommunityEntryLink compact />
 
       <SettingsSection title="Profile">

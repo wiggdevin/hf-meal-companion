@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionPicker from "@/components/dash/DashPicker";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
@@ -1343,6 +1345,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
           notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
           showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((value) => !value)} />
+        <CompanionPicker />
         <TribeSelector value={tribe} disabled={saving !== null}
           onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
       </div>

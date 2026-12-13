@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionFace from "@/components/dash/DashFace";
+
 import {
   useEffect, useLayoutEffect, useRef, useState,
   type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject,
@@ -314,7 +316,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
     animate(pull, 0, reduce ? INSTANT : { ...GROW, velocity: -info.velocity.y });
   }
 
-  // Closed: a speech bubble (the owner, 2026-10-04: no spark logo in any chat). Open: + for the
+  // Closed: the selected companion. Open: + for the
   // tray, which turns to a chevron to put the tray away.
   const leading = !open ? "chat" : tray ? "hide" : "plus";
   const Leading = leading === "hide" ? ChevronDown : Plus;
@@ -389,7 +391,7 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
             animate={{ opacity: 1, rotate: 0, scale: 1 }}
             exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, rotate: 90, scale: 0.6, transition: { duration: 0.12 } }}
             transition={reduce ? INSTANT : PRESS}>
-            {leading === "chat" ? <MessageCircle size={20} strokeWidth={1.6} aria-hidden="true" />
+            {leading === "chat" || listening ? <CompanionFace size={36} state={listening ? "listen" : dockState.expression} />
               : <Leading size={22} strokeWidth={1.6} aria-hidden="true" />}
           </motion.span>
         </AnimatePresence>

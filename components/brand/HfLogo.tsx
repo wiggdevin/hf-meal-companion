@@ -1,22 +1,13 @@
 import { APP_NAME } from "@/lib/brand";
 
-/**
- * The JADOS logo (DESIGN.md §Overview). One component for every place the brand shows:
- * `horizontal` is the full lockup, `monogram` the JADOS monogram pill alone. `tone` names the
- * surface the logo sits on, not the logo's own colour: `light` (a white page or card) draws the
- * ink/bone/teal/clay mark, `dark` (the black ground, the dock, a matte hero surface) draws its
- * reverse twin. The SVGs live in `public/brand/`; they are served as they are, never run through
- * the image optimiser.
- * `height` is in px (the width follows the artwork's ratio); the logo is decorative when a
- * visible name sits beside it (`decorative`), else it reads "JADOS". `tone="auto"` is for the bare
- * page: it draws both files and `html[data-ground]` (app/globals.css, `.hf-logo-*`) shows the
- * one that fits the chosen ground.
- */
+/** Round 3 launch art. The existing public URLs still serve installed clients.
+ * The ink version sits on light cards. On a dark surface dash.css picks the active look.
+ * Auto draws the pair and exposes just one accessible name. */
 export type HfLogoVariant = "horizontal" | "monogram";
 export type HfLogoTone = "light" | "dark" | "auto";
 
 /** viewBox width / height of each artwork (public/brand/*.svg). */
-const RATIO: Record<HfLogoVariant, number> = { horizontal: 380 / 100, monogram: 1 };
+const RATIO: Record<HfLogoVariant, number> = { horizontal: 426 / 90, monogram: 1 };
 
 export function hfLogoSrc(variant: HfLogoVariant, tone: Exclude<HfLogoTone, "auto">): string {
   return `/brand/hf-${variant}-on-${tone}.svg`;
