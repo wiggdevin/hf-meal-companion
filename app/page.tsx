@@ -34,7 +34,7 @@ import AddFoodSheet from "@/components/AddFoodSheet";
 import NutrientBreakdown from "@/components/NutrientBreakdown";
 import Sheet from "@/components/Sheet";
 import type { Food } from "@/lib/foods";
-import type { FoodComponent, LoggedFood, SlotId, SlotOverride } from "@/lib/types";
+import type { FoodComponent, LoggedFood, ResolvedDay, ResolvedSlot, RuleMark, SlotId, SlotOverride } from "@/lib/types";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import TodayDayStrip from "@/components/TodayDayStrip";
 import DayCard from "@/components/today/DayCard";
@@ -68,6 +68,7 @@ import { useRebalancePanel } from "@/lib/rebalance/panel-client";
 import { plannedRuleMark } from "@/lib/rule-mark";
 import { todayResolveInputs, type TodayLive } from "@/lib/today/resolve-inputs";
 import { openSlotCard } from "@/lib/today/open-slot-card";
+import { hasUnseenMark, sameMeal } from "@/lib/today/same-meal";
 import { mergeTimeline } from "@/lib/today-timeline";
 import { viewedDateFromSearch } from "@/lib/url-date";
 import { viewedLogAt } from "@/lib/log/viewed-at";
@@ -107,6 +108,10 @@ const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edi
 const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
 const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
 const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet];
+
+/** Why the next meal is reviewed in its card before it is logged: no check of the food rules stands behind it. */
+const RULES_UNCHECKED: RuleMark = { verdict: "unknown", reason: "Your food rules could not be checked just now." };
+const RULES_TO_REVIEW: RuleMark = { verdict: "unknown", reason: "Your food rules need a review first." };
 
 // ------------------------------------------------------------- date glue
 //
@@ -243,6 +248,8 @@ export default function Today() {
   };
   const [pendingProposal, setPendingProposal] = useState<Fresh<ProposalSummary[]> | null>(null);
   const [starterGate, setStarterGate] = useState<StarterGate | null>(null);
+  /** A check of the food rules is under way: the one-tap log waits for it, and the card does not. */
+  const checkingRules = useRef(false);
   const [eligibleFoodIds, setEligibleFoodIds] = useState<Set<string> | null>(null);
   /** The eligible read failed only for want of a connection and a usable stored snapshot (O2). */
   const [suggestionsOffline, setSuggestionsOffline] = useState(false);
@@ -301,6 +308,7 @@ export default function Today() {
 
   useEffect(() => {
     const account = currentAccountOrNull();
+    checkingRules.current = account !== null;
     if (!account) return;
     let live = true;
     let ready = false;
@@ -312,6 +320,7 @@ export default function Today() {
     const readOnce = latestWins<void>(async () => {
       if (!ready || !active()) return;
       const read = ++latestRead;
+      checkingRules.current = true;
       try {
         const ids = await loadEligibleLocalFoodIds(account, loadStore().foods);
         if (!active() || read !== latestRead) return;
@@ -328,6 +337,8 @@ export default function Today() {
           setSuggestionsOffline(needsConnection(error));
           setStarterGate("unavailable");
         }
+      } finally {
+        if (live) checkingRules.current = false;
       }
     });
     const readEligible = () => readOnce();
@@ -335,6 +346,7 @@ export default function Today() {
     void (async () => {
       const status = await refreshStarterGate();
       if (!active()) return;
+      checkingRules.current = false;
       if (status !== "ready") {
         // Same "keep the last good set" as readEligible's own catch above: a failed gate check
         // (e.g. a Retry tap that still finds no connection) must not wipe a set that is still good.
@@ -546,6 +558,8 @@ export default function Today() {
   // any impure call reachable from a closure created during render, even
   // one only ever invoked from an event handler).
   const refresh = () => setTick((t) => t + 1);
+  // The held foods stay on screen after a check that failed, but no meal is logged in one tap on them.
+  const rulesHold = starterGate === "unavailable" ? RULES_UNCHECKED : starterGate === "review" ? RULES_TO_REVIEW : null;
 
   // Approving "Use these" only decides the proposal server-side (lib/estimator-client.ts's
   // decideProposalOnline); it never told resolveDay. Pull the now-active profile and mirror it
@@ -610,13 +624,14 @@ export default function Today() {
     }
   }
 
-  async function toggleEaten(slotId: SlotId) {
-    const day = getDay(viewedDate);
+  /** Writes one eaten mark, in the direction the tapped control showed: a stale tap never turns into its
+   *  opposite. The taps below decide whether a log may go out at all. */
+  async function toggleEaten(slotId: SlotId, eat: boolean) {
     // The tap's own clock, not the render's (`now` can be a minute old, and the Undo re-runs
     // this closure): lib/plan-day-client.ts also keeps it later than the mark it replaces.
     const changedAt = new Date().toISOString();
     const slot = resolved.slots.find((item) => item.slot === slotId);
-    const selected = recipeAccess.enabled && accepted?.date === viewedDate && !day?.eaten?.[slotId]
+    const selected = recipeAccess.enabled && accepted?.date === viewedDate && eat
       ? accepted.rows.find((row) => row.localDate === viewedDate && row.slotId === slotId
         && slot?.meal?.id === `recipe:${row.recipeRevisionId}`) : null;
     if (selected) { setRecipeEating(selected); return; }
@@ -625,7 +640,7 @@ export default function Today() {
       ? { baseMealId: slot.meal.id, title: slot.meal.name, components: slot.components } : undefined;
     const date = viewedDate;
     const account = currentAccountOrNull();
-    const wasEaten = Boolean(day?.eaten?.[slotId]);
+    const wasEaten = !eat;
     const label = slot?.label ?? SLOT_LABELS[slotId];
     const sameAccount = () => currentAccountOrNull()?.epoch === account?.epoch
       && currentAccountOrNull()?.userId === account?.userId;
@@ -638,19 +653,47 @@ export default function Today() {
       // Undo is the same tap again, and only while the mark is still the one this write set.
       undo: { action: () => {
         if (!sameAccount()) return;
-        if (Boolean(getDay(date)?.eaten?.[slotId]) !== wasEaten) void toggleEaten(slotId);
+        if (Boolean(getDay(date)?.eaten?.[slotId]) !== wasEaten) void toggleEaten(slotId, wasEaten);
         else todayFeedback.notify({ tone: "error", message: "This meal changed again. The earlier change cannot be undone." });
       } },
     });
   }
 
-  /** The one-tap log on Today and the Overview. The plan is resolved again at the tap, so a meal the food
-   *  rules mark now, or are still checking, opens in its card, where the reason stands by the eaten button. */
-  function logPlanned(slotId: SlotId) {
-    const slot = planInputs.current(viewedDate).slots.find((item) => item.slot === slotId);
-    if (!slot || !plannedRuleMark(slot)) { void toggleEaten(slotId); return; }
+  /** The meal on screen and the same slot resolved again now: a sync can move the plan before the redraw. */
+  function atTap(slotId: SlotId) {
+    const find = (day: ResolvedDay) => day.slots.find((item) => item.slot === slotId);
+    return { shown: find(resolved), fresh: find(planInputs.current(viewedDate)) };
+  }
+
+  /** The tap was for a meal that is no longer the one in the slot: show what is, and write nothing. One that
+   *  is already logged says so itself. */
+  function mealMoved(fresh: ResolvedSlot | undefined) {
     refresh();
-    openSlotCard(slotId);
+    if (!fresh?.eaten) todayFeedback.notify({ tone: "error", message: "This meal changed. Look at it again before you log it." });
+  }
+
+  /** The one-tap log on Today and the Overview. It writes only an unmarked meal, under checked food rules, that
+   *  is still the meal on screen. A mark or an open check leads to the card, where the reason is and it can log. */
+  function logPlanned(slotId: SlotId) {
+    const { shown, fresh } = atTap(slotId);
+    const marked = [shown, fresh].some((slot) => slot && plannedRuleMark(slot));
+    const checking = checkingRules.current || (eligibleFoodIds instanceof StampedEligibleSet && eligibleFoodIds.isProvisional);
+    if (marked || rulesHold || checking) {
+      refresh();
+      openSlotCard(slotId);
+      if (!marked && !rulesHold) todayFeedback.notify({ tone: "changed", message: "Still checking your food rules." });
+    } else if (!sameMeal(shown, fresh)) mealMoved(fresh);
+    else void toggleEaten(slotId, true);
+  }
+
+  /** The card's own eaten button. The person has the meal and its marks in front of them, so a mark they can
+   *  see does not stop it; a newer one shows first. Taking a mark back is never stopped. */
+  function toggleFromCard(slotId: SlotId) {
+    const { shown, fresh } = atTap(slotId);
+    if (shown?.eaten) void toggleEaten(slotId, false);
+    else if (!shown || !fresh || !sameMeal(shown, fresh)) mealMoved(fresh);
+    else if (hasUnseenMark(shown, fresh)) { refresh(); openSlotCard(slotId); }
+    else void toggleEaten(slotId, true);
   }
 
   async function selectSwap(slotId: SlotId, mealId: string | null) {
@@ -1045,7 +1088,7 @@ export default function Today() {
           onDate={selectDate} onEntry={setOpenEntry}
           title={title} eyebrow={eyebrow} onToday={isToday ? undefined : () => selectDate(todayIso)}
           needsTargets={targetsRead && targetRevisionOn(store.settings, undefined) === null}
-          onLogMeal={logPlanned}
+          hold={rulesHold} onLogMeal={logPlanned}
           logMealControl={(slot) => todayFeedback.controlPropsFor(`eaten:${slot}`)}
           logButton={(wide) => <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
             wide={wide} opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
@@ -1090,7 +1133,7 @@ export default function Today() {
                 water,
                 onAddCup: () => void logWater(), onSetCups: (cups) => void setWater(cups),
                 rebalance: rebalancePanel, onOpenSlot: openSlotCard,
-                next: nextMeal(resolved.slots, isToday ? nowM : null),
+                next: nextMeal(resolved.slots, isToday ? nowM : null, rulesHold),
                 planned: resolved.slots.filter((slot) => slot.meal !== null).length,
                 eaten: resolved.slots.filter((slot) => slot.meal !== null && slot.eaten).length,
                 onMarkEaten: logPlanned,
@@ -1223,7 +1266,7 @@ export default function Today() {
                   variant={variant}
                   focusLabel={variant === "focus" ? focusLabel : undefined}
                   canSwap={canSwap}
-                  onToggleEaten={() => void toggleEaten(slot.slot)}
+                  onToggleEaten={() => toggleFromCard(slot.slot)}
                   onOpenSwap={() => openCardPanel(() => setSwapSlot(slot.slot))}
                   onTimeChange={(time) => saveSlotTime(slot.slot, time)}
                   foods={store.foods}

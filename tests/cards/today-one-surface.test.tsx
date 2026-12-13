@@ -8,10 +8,16 @@ import type { Macros, Meal, ResolvedDay, ResolvedSlot, RuleMark, Store } from "@
 import { closeAccount } from "@/lib/device/account";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
+import { SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
+import { SETTLE_MS } from "@/components/today/overview/NextMealRow";
 
 const saveEaten = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({})));
 const lastSync = vi.hoisted(() => ({ at: null as string | null, targets: null as string | null }));
-const pinned = vi.hoisted(() => ({ store: null as unknown as Store, day: null as unknown as ResolvedDay }));
+const pinned = vi.hoisted(() => ({ store: null as unknown as Store, day: null as unknown as ResolvedDay,
+  /** The stored day, for what asks the store and not the plan (an Undo). */
+  stored: null as { eaten?: Record<string, string> } | null }));
+/** The food-rule check behind Today: each read answers with every food until a test says otherwise. */
+const rules = vi.hoisted(() => ({ gate: "ready", read: null as null | (() => Promise<Set<string>>) }));
 
 /** Holds the plan sheet's code back, as a slow line does, until a test lets it through. */
 const planCode = vi.hoisted(() => { let arrive = () => {}; const here = new Promise<void>((resolve) => { arrive = resolve; }); return { here, arrive: () => arrive() }; });
@@ -23,7 +29,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/store", async (original) => ({ ...(await original<object>()),
-  loadStore: () => pinned.store, saveStore: () => {}, getDay: () => null }));
+  loadStore: () => pinned.store, saveStore: () => {}, getDay: () => pinned.stored }));
 // The day strip resolves many dates through the same function: keep the pinned day, take the date asked for.
 vi.mock("@/lib/resolve", async (original) => ({ ...(await original<object>()),
   resolveDay: (_store: Store, date: string) => ({ ...pinned.day, date }) }));
@@ -31,8 +37,9 @@ vi.mock("@/lib/plan-day-client", async (original) => ({ ...(await original<objec
 vi.mock("@/lib/sync/client", async (original) => ({ ...(await original<object>()), 
   lastSyncAt: async () => lastSync.at, targetsReadAt: async () => lastSync.targets }));
 vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
-  loadEligibleLocalFoodIds: async (_account: unknown, foods: Record<string, unknown>) => new Set(Object.keys(foods)) }));
-vi.mock("@/lib/foods/today-starter", () => ({ refreshStarterGate: async () => "ready" }));
+  loadEligibleLocalFoodIds: async (_account: unknown, foods: Record<string, unknown>) =>
+    rules.read ? rules.read() : new Set(Object.keys(foods)) }));
+vi.mock("@/lib/foods/today-starter", () => ({ refreshStarterGate: async () => rules.gate }));
 vi.mock("@/lib/log/today-state", async (original) => ({ ...(await original<object>()), savingElsewhere: async () => null }));
 vi.mock("@/lib/log-commit-client", async (original) => ({ ...(await original<object>()), logEntryStates: async () => ({
   pending: new Set<string>(), stale: new Set<string>(), unsaved: new Set<string>(), lost: new Set<string>() }) }));
@@ -72,6 +79,9 @@ beforeEach(async () => {
   lastSync.at = null;
   lastSync.targets = null;
   saveEaten.mockClear();
+  pinned.stored = null;
+  rules.gate = "ready";
+  rules.read = null;
   window.history.replaceState(null, "", "/");
   await resetTestAccount();
 });
@@ -165,6 +175,181 @@ describe("Today, one surface", () => {
         expect(opened()).toBe(true);
         expect(document.querySelector(".todayPrimary")!.textContent).toContain(BLOCKED.reason);
       });
+  });
+
+  /** Review 2026-12-13: the meal on screen and the plan behind it can part between a sync and the redraw. */
+  describe("a meal is logged only while it is still the meal on screen", () => {
+    const SUGGESTED: Meal = { ...MEAL, id: "suggested:oats" };
+    const planned = (over: Partial<ResolvedSlot> = {}): ResolvedSlot => ({ ...PLANNED_SLOT, meal: SUGGESTED, ...over });
+    const egg = { name: "Eggs", qty: 2, unit: "whole" as const, role: "protein" as const,
+      macros: { kcal: 140, protein: 12, carbs: 1, fat: 10 } };
+    const EGGS = planned({ meal: { ...SUGGESTED, id: "suggested:eggs", name: "Eggs on toast", components: [egg] },
+      components: [egg], macros: egg.macros });
+    const BLOCKED: RuleMark = { verdict: "blocked", reason: "Oats is on your Avoid list." };
+    const marked = planned({ ruleMark: BLOCKED, componentRuleMarks: [BLOCKED] });
+    /** The plan moves under the page, as a sync does before it draws again. */
+    const move = (slot: ResolvedSlot) => { pinned.day = { ...pinned.day, slots: [slot] }; };
+    const card = () => document.querySelector<HTMLElement>('[data-slot-card="meal-1"]')!;
+    const opened = () => card().querySelector('[aria-expanded="true"]') !== null;
+    const tap = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+    const tapCard = () => act(async () => { fireEvent.click(within(card()).getByRole("button", { name: /eaten/i })); });
+    const CHANGED = "This meal changed. Look at it again before you log it.";
+    const CONTROLS = [["the primary action", "Log Oats and berries"], ["the Overview's check", "Mark Oats and berries eaten"]] as const;
+    const MOVES: readonly (readonly [string, ResolvedSlot])[] = [
+      ["another clean meal", EGGS],
+      ["the same meal with another amount", planned({ components: [{ ...SUGGESTED.components[0], qty: 60 }] })],
+      ["the same meal with another food", planned({ components: [{ ...SUGGESTED.components[0], name: "Rye flakes" }] })],
+      ["an empty slot", EMPTY_SLOT],
+    ];
+    beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+
+    it.each(CONTROLS)("%s logs exactly the foods on screen when nothing moved", async (_control, name) => {
+      await renderToday([planned()]);
+      await tap(name);
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+      expect(saveEaten.mock.calls[0][4]).toEqual(
+        { baseMealId: "suggested:oats", title: "Oats and berries", components: SUGGESTED.components });
+    });
+
+    describe.each(CONTROLS)("%s", (_control, name) => {
+      it.each(MOVES)("writes nothing once the plan holds %s, and shows it", async (_state, slot) => {
+        await renderToday([planned()]);
+        move(slot);
+        await tap(name);
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(screen.getByText(CHANGED)).toBeTruthy();
+        if (slot === EGGS) expect(screen.getByRole("button", { name: "Log Eggs on toast" })).toBeTruthy();
+      });
+
+      it("never marks a meal not eaten when another phone has just logged it", async () => {
+        await renderToday([planned()]);
+        move(planned({ eaten: true }));
+        pinned.stored = { eaten: { "meal-1": "2026-12-13T08:00:00.000Z" } };
+        await tap(name);
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(within(card()).getByRole("button", { name: "Eaten, Breakfast. Undo" })).toBeTruthy();
+      });
+    });
+
+    it.each([["the primary action", "Review Oats and berries"], ["the Overview's check", /^Review Oats and berries before/]])(
+      "%s that says Review opens the card, also when the mark has just cleared", async (_control, name) => {
+        await renderToday([marked]);
+        move(planned());
+        await tap(name);
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(opened()).toBe(true);
+      });
+
+    it.each(MOVES)("the card's own button writes nothing once the plan holds %s", async (_state, slot) => {
+      await renderToday([planned()]);
+      move(slot);
+      await tapCard();
+      expect(saveEaten).not.toHaveBeenCalled();
+      expect(screen.getByText(CHANGED)).toBeTruthy();
+    });
+
+    it("the card then logs the meal it shows", async () => {
+      await renderToday([planned()]);
+      move(EGGS);
+      await tapCard();
+      await tapCard();
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+      expect(saveEaten.mock.calls[0][4]).toEqual(
+        { baseMealId: "suggested:eggs", title: "Eggs on toast", components: [egg] });
+    });
+
+    it("the card shows a mark that is newer than the screen first, and logs once it has been seen", async () => {
+      await renderToday([planned()]);
+      move(marked);
+      await tapCard();
+      expect(saveEaten).not.toHaveBeenCalled();
+      expect(card().textContent).toContain(BLOCKED.reason);
+      await tapCard();
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+    });
+
+    it.each([...MOVES, ["the same meal, now marked", marked] as const])(
+      "marking NOT eaten always goes through, also when the plan holds %s", async (_state, slot) => {
+        await renderToday([planned({ eaten: true })]);
+        pinned.stored = { eaten: { "meal-1": "2026-12-13T08:00:00.000Z" } };
+        move(slot);
+        await tapCard();
+        await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+        expect(saveEaten.mock.calls[0][2]).toBeNull();
+      });
+
+    it("Undo takes back the log it belongs to, also after the plan has moved", async () => {
+      await renderToday([planned()]);
+      await tapCard();
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+      pinned.stored = { eaten: { "meal-1": "2026-12-13T08:00:00.000Z" } };
+      move(EGGS);
+      await tap("Undo");
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(2));
+      expect(saveEaten.mock.calls[1][2]).toBeNull();
+    });
+  });
+
+  describe("one tap logs only while the food rules are checked", () => {
+    const card = () => document.querySelector<HTMLElement>('[data-slot-card="meal-1"]')!;
+    const opened = () => card().querySelector('[aria-expanded="true"]') !== null;
+    const tap = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+    const synced = () => act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    async function cardStillLogs() {
+      await act(async () => { fireEvent.click(within(card()).getByRole("button", { name: /eaten/i })); });
+      await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+    }
+    beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+
+    it.each([
+      ["the primary action", "the check failed", "Review Oats and berries", "The check failed."],
+      ["the Overview's check", "the check failed", /^Review Oats and berries before/, "The check failed."],
+      ["the primary action", "the phone is offline", "Review Oats and berries", SUGGESTIONS_NEED_CONNECTION],
+      ["the Overview's check", "the phone is offline", /^Review Oats and berries before/, SUGGESTIONS_NEED_CONNECTION],
+    ])("%s opens the card when %s after a good one; the card still logs", async (_control, _state, name, message) => {
+      await renderToday([PLANNED_SLOT]);
+      expect(screen.getByRole("button", { name: "Log Oats and berries" })).toBeTruthy();
+      rules.read = async () => { throw new Error(message); };
+      await synced();
+      expect(document.querySelector(".todayPrimary")!.textContent).toContain("Your food rules could not be checked just now.");
+      // A control that has just changed its words takes no tap yet (useSettledMeal).
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, SETTLE_MS)); });
+      await tap(name);
+      expect(saveEaten).not.toHaveBeenCalled();
+      expect(opened()).toBe(true);
+      await cardStillLogs();
+    });
+
+    it.each([["the primary action", "Log Oats and berries"], ["the Overview's check", "Mark Oats and berries eaten"]])(
+      "%s opens the card while a repeat check runs, and logs again after it", async (_control, name) => {
+        await renderToday([PLANNED_SLOT]);
+        let answer = (_: Set<string>) => {};
+        rules.read = () => new Promise((resolve) => { answer = resolve; });
+        await synced();
+        await tap(name);
+        expect(saveEaten).not.toHaveBeenCalled();
+        expect(opened()).toBe(true);
+        expect(screen.getByText("Still checking your food rules.")).toBeTruthy();
+        await act(async () => { answer(new Set()); });
+        await tap(name);
+        await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+      });
+
+    it("the card logs while a repeat check runs", async () => {
+      await renderToday([PLANNED_SLOT]);
+      rules.read = () => new Promise(() => {});
+      await synced();
+      await cardStillLogs();
+    });
+
+    it("says what to do when the food rules themselves wait for a review", async () => {
+      rules.gate = "review";
+      await renderToday([PLANNED_SLOT]);
+      expect(document.querySelector(".todayPrimary")!.textContent).toContain("Your food rules need a review first.");
+      await tap("Review Oats and berries");
+      expect(saveEaten).not.toHaveBeenCalled();
+      await cardStillLogs();
+    });
   });
 
   it("JA-006: offers setup once the account's targets were read and there are none, never before", async () => {

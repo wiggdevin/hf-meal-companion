@@ -8,10 +8,13 @@
  *     sheet takes focus itself, as it always did); `useIdlePreload` fetches it ahead;
  *   - a tap that comes first waits with nothing on screen, then says "Opening…" in a normal sheet;
  *     inside a meal card it says so at once, because the card has already made room for the flow;
- *   - a load that fails says so in that sheet, with a way to try again and a way out.
+ *   - a load that fails says so in that sheet, with a way to try again and a way out;
+ *   - code that comes after the sheet was closed is not rendered, also while the sheet is still on its
+ *     way out, and a sheet that comes late does not take focus from where the person has moved it.
  */
-import { useEffect, useState, type ComponentType } from "react";
-import Sheet, { useSheetPresentation } from "@/components/Sheet";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useIsPresent } from "motion/react";
+import Sheet, { SheetTakesFocus, useSheetPresentation } from "@/components/Sheet";
 import Notice from "@/components/ui/Notice";
 
 /** How long a tap may wait before the sheet says it is opening. */
@@ -43,29 +46,42 @@ export function lazySheet<P extends { onClose: () => void }>(load: Loader<P>, ti
     const [Content, setContent] = useState(code.get);
     const inCard = useSheetPresentation() !== "modal";
     const [wait, setWait] = useState<"quiet" | "opening" | "failed" | "again">(inCard ? "opening" : "quiet");
-    const loading = !Content && wait !== "failed";
+    const present = useIsPresent();
+    const loading = present && !Content && wait !== "failed";
+    const takesFocus = useRef(true);
+    const waiting = useRef<HTMLDivElement>(null);
+    const [opener] = useState(() => typeof document === "undefined" ? null : document.activeElement);
 
     useEffect(() => {
       if (!loading) return;
       let live = true;
-      const slow = setTimeout(() => setWait((now) => now === "quiet" ? "opening" : now), SLOW_OPEN_MS);
+      /** Focus is free, still in the sheet that says it is opening, or, before that one, on the button tapped. */
+      const look = () => {
+        const focused = document.activeElement;
+        const sheet = waiting.current?.closest('[role="dialog"], [data-attached-sheet], [data-inset-sheet]');
+        takesFocus.current = !focused || focused === document.body
+          || (sheet ? sheet.contains(focused) : focused === opener);
+      };
+      const slow = setTimeout(() => { look(); setWait((now) => now === "quiet" ? "opening" : now); }, SLOW_OPEN_MS);
       code.preload().then(
-        () => { if (live) setContent(code.get); },
-        () => { if (live) setWait("failed"); },
+        () => { if (live) { look(); setContent(code.get); } },
+        () => { if (live) { look(); setWait("failed"); } },
       );
       return () => { live = false; clearTimeout(slow); };
-    }, [loading]);
+    }, [loading, opener]);
+    // Only the sheet that came late is held back: one opened from inside it takes focus as ever.
+    useEffect(() => { takesFocus.current = true; }, [Content, wait]);
 
-    if (Content) return <Content {...props} />;
+    if (Content) return <SheetTakesFocus.Provider value={takesFocus}><Content {...props} /></SheetTakesFocus.Provider>;
     if (wait === "quiet") return null;
-    return <Sheet title={title} onClose={props.onClose}>
+    return <SheetTakesFocus.Provider value={takesFocus}><Sheet title={title} onClose={props.onClose}><div ref={waiting}>
       {wait === "opening" ? <p role="status" className="m-0 text-caption text-muted">Opening…</p> :
         // The button stays while it tries again, so focus has somewhere to be.
         <Notice tone="error" title="This did not open."
           action={{ label: wait === "again" ? "Trying again…" : "Try again", onClick: () => setWait("again") }}>
           Check your connection. The rest of the page still works.
         </Notice>}
-    </Sheet>;
+    </div></Sheet></SheetTakesFocus.Provider>;
   }
   return Object.assign(LazySheet, { preload: code.preload });
 }

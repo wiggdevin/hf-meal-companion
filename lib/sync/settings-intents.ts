@@ -485,13 +485,15 @@ function looseState(row: SettingsRow, queued: readonly SettingsOp[]): SettingsBa
 /** Best-effort recovery for a payload built before this device kept a baseline: keep only the fields
  *  that differ from the row the server holds, because the row it WAS built on was never recorded.
  *  Exported for the empty baseline (`establishEmptySettingsBaseline`, lib/sync/settings.ts): there
- *  the row to diff against is `{}`, so every column of the payload becomes an intent. */
+ *  the row to diff against is `{}`, so every column of the payload becomes an intent, but for an empty zone. */
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
   for (const op of queued) {
     intents = foldQueued(row, intents, op.payload, (op.intents ?? []).filter((intent) => isIntent(intent) && intent.fill));
   }
-  return unmetIntents(row, intents);
+  // With no baseline an empty zone cannot be told from a column the old build never touched, so it says
+  // nothing: not over this row, and not over one another device saves before the op arrives.
+  return unmetIntents(row, intents).filter((intent) => intent.key !== "time_zone" || isFilled(intent.value));
 }
 
 /** What one write commits besides the op and its mirror row, for idb.mutateRowWithOp. */

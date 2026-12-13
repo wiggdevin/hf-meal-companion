@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import type { ResolvedDay, SlotId, Store } from "@/lib/types";
+import type { ResolvedDay, RuleMark as Mark, SlotId, Store } from "@/lib/types";
 import type { TodayBodyState } from "@/lib/health/today-card";
 import type { TodayLive } from "@/lib/today/resolve-inputs";
 import type { WaterRead } from "@/lib/water-client";
@@ -15,6 +15,7 @@ import GeneratedMeal from "./MealPanel";
 import AskDash from "./AskDash";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 import { nextMeal } from "@/lib/today/board";
+import { plannedRuleMark } from "@/lib/rule-mark";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
@@ -34,6 +35,8 @@ type Props = {
   title: string; eyebrow: string; onToday?: () => void;
   /** No target revision is in force for this account: setup is the one primary action. */
   needsTargets?: boolean;
+  /** Why the next meal is reviewed before it is logged although nothing in it is marked: the rules are unchecked. */
+  hold?: Mark | null;
   /** Marks the next planned meal eaten; the page opens its card instead while the food rules mark it. */
   onLogMeal: (slot: SlotId) => void;
   logMealControl?: (slot: SlotId) => ButtonHTMLAttributes<HTMLButtonElement>;
@@ -74,7 +77,7 @@ export default function Today(props: Props) {
   const { day, health, bodyEnabled, water, logButton, onScan, onWater, needsTargets, onLogMeal } = props;
   const { look } = useAppearance();
   const minutes = useTraining(day.date, bodyEnabled);
-  const next = nextMeal(day.slots, props.minutes);
+  const next = nextMeal(day.slots, props.minutes, props.hold);
   const planned = next && day.slots.find(slot => slot.slot === next.slot);
   const partial = dayHasPartialNutrition(day);
   const left = day.targets ? Math.round(day.targets.kcal - day.consumed.kcal) : null;
@@ -182,7 +185,7 @@ export default function Today(props: Props) {
             <SlotRuleMarkLine mark={next.mark ?? null} />
             <GeneratedMeal heading="h3" node={{
               type: "meal", view: "plate", name: next.name, eyebrow: day.date + " · " + clock(next.time), ...planned.macros,
-              items: planned.ruleMark === null && !next.mark
+              items: planned.ruleMark === null && !plannedRuleMark(planned)
                 ? planned.components.map(item => `${formatCount(item.qty)} ${item.unit} ${item.name}`) : undefined,
             }} />
           </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}
