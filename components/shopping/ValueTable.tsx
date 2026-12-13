@@ -18,7 +18,7 @@ export default function ValueTable({ lines, quotes, currency, asOf, weekChecked 
   const cell = (amount: number | null) => amount === null ? "—" : formatMoney(amount, currency);
   return <section className="shell" aria-label="Value"><div className="surface flex flex-col gap-3 p-4">
     <h2 className="m-0 text-title font-semibold">Value</h2>
-    <p className="ground-muted m-0 text-sm">From each item&apos;s latest price in the last 30 days.</p>
+    <p className="ground-muted m-0 text-sm">From each item&apos;s latest price in the last 30 days, at its store when one is set.</p>
     <table className="w-full text-sm">
       <thead><tr className="text-left text-muted">
         <th scope="col" className="py-1 font-medium">Item</th>

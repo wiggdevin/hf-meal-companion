@@ -59,7 +59,7 @@ const round = (value: number) => Math.round(value * 10_000) / 10_000;
 export function packageCount(grams: number, packageGrams: number): number {
   const ratio = grams / packageGrams;
   const nearest = Math.round(ratio);
-  return nearest >= 1 && Math.abs(grams - nearest * packageGrams) < 0.001 ? nearest : Math.ceil(ratio);
+  return Math.abs(grams - nearest * packageGrams) < 0.001 ? nearest : Math.ceil(ratio);
 }
 /** Grams bought as whole packages, or null with no package size. */
 export function packageBuyGrams(net: number, packageGrams: number | null): number | null {

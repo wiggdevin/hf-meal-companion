@@ -122,8 +122,8 @@ describe("JADOS shopping: stale, missing and unknown prices", () => {
   });
 
   it("JD-003 respects a line's explicit storePlaceId in store-neutral pricing and value lookups", () => {
-    // Chickpeas are explicitly assigned to Harbor Market ($2.50/500 g, observed Dec 10),
-    // while Cedar Grocer has a newer quote ($2.00/500 g, observed Dec 11).
+    // Eggs are explicitly assigned to Harbor Market ($6.00/500 g, observed Dec 9),
+    // while Cedar Grocer has a newer quote ($4.00/500 g, observed Dec 11).
     // When pricing the list store-neutrally (no session storeId), Harbor Market's quote must win.
     const eggId = syntheticIdentity("ref-eggs", { foodDbId: "egg-whole-large" });
     const line = syntheticLine({

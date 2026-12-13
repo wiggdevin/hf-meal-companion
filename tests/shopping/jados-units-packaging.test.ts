@@ -40,12 +40,24 @@ describe("JADOS shopping: unit & package conversion and pack rounding", () => {
     expect(purchaseMassGrams(100, 2, 3)).toBe(66.6667);
   });
 
-  it("JD-001 rounds positive sub-milligram needs up to 1 purchasable package, never 0", () => {
-    // Any strictly positive gram requirement must buy at least 1 package, even when < 0.001 g.
-    expect(packageCount(0.0005, 50)).toBe(1);
-    expect(packageBuyGrams(0.0005, 50)).toBe(50);
+  it("JD-001 treats a sub-milligram net as rounding residue and buys nothing (audit A018)", () => {
+    // Reviewed 2026-12-12: a net under 1 mg is decimal residue, not a need. Buying a package for it
+    // over-buys and charges a full unit.
+    expect(packageCount(0.0005, 50)).toBe(0);
+    expect(packageBuyGrams(0.0005, 50)).toBe(0);
     const quote = syntheticQuote({ basis: "package", amount: 5, quantity: 50, unit: "g", gramsPerUnit: 50 });
-    expect(costOfNet(0.0005, quote, null)).toBe(5);
+    expect(costOfNet(0.0005, quote, null)).toBe(0);
+  });
+
+  it("JD-001 regression: a confirmed stock from three 1-serving batches does not buy a package after a 2+1 split", () => {
+    // 100 g over 3 servings eaten as 3 x 1 serving = 3 x 33.3333 = 99.9999 g; the person confirms that
+    // as stock. Re-planned as 2 + 1 servings = 66.6667 + 33.3333 = 100.0000 g. Net 0.0001 g.
+    const stock = 3 * 33.3333;
+    const need = 66.6667 + 33.3333;
+    const net = Math.round((need - stock) * 10_000) / 10_000;
+    expect(net).toBeGreaterThan(0);
+    expect(net).toBeLessThan(0.001);
+    expect(packageBuyGrams(net, 500)).toBe(0);
   });
 });
 
