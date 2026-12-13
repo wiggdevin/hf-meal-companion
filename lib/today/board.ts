@@ -39,9 +39,10 @@ function minutes(time: string): number {
 /**
  * The next planned meal that is not eaten yet, in clock order. On today a meal more than two hours
  * past its time gives way to a later one, so the pin points at what is still ahead; once every
- * later meal is eaten, the earliest one left is shown again rather than nothing.
+ * later meal is eaten, the earliest one left is shown again rather than nothing. `hold` marks a meal
+ * with no mark of its own while the food rules are unchecked, so it is reviewed before it is logged.
  */
-export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null): NextMeal | null {
+export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null, hold: RuleMark | null = null): NextMeal | null {
   const open = slots
     .filter((slot) => slot.meal !== null && !slot.eaten)
     .sort((a, b) => minutes(a.time) - minutes(b.time));
@@ -57,7 +58,7 @@ export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null): Next
     protein: Math.round(pick.macros.protein),
     image: illustrativeMealImage(pick.meal?.name ?? pick.label, pick.components),
     mealId: pick.meal?.id,
-    mark: plannedRuleMark(pick),
+    mark: plannedRuleMark(pick) ?? hold,
   };
 }
 
