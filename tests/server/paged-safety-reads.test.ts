@@ -163,6 +163,16 @@ describe("the recipe policy's Avoid read (lib/server/recipe-candidates.ts)", () 
     expect(detail?.recipe.eligibility.reasons.map((r) => r.code)).toContain("avoid_list");
   }, 20_000); // 1,201 Avoid rows through the fake and the policy; 1.6–2.4 s alone, so 5 s flakes under load.
 
+  it("blocks a recipe under a food marked by name only, and an unread mark list is no answer", async () => {
+    expect((await loadRecipeDetail(fake(), USER, "stew"))?.recipe.eligibility.status).not.toBe("blocked");
+    // A mark put from an open recipe or by the coach, for a name no stored food carries.
+    state.tables.food_membership_revisions = [{ user_id: USER, name_norm: "beans", status: "avoid" }];
+    const detail = await loadRecipeDetail(fake(), USER, "stew");
+    expect(detail?.recipe.eligibility.reasons.map((r) => r.code)).toContain("avoid_list");
+    state.failFrom.food_membership_revisions = 0;
+    await expect(loadRecipeDetail(fake(), USER, "stew")).rejects.toMatchObject({ status: 503 });
+  });
+
   it("fails closed when page 2 fails: the strict loader rejects, the marked one says unknown", async () => {
     seedAvoid(1200, ["beans"]);
     state.failFrom.user_food_prefs = PAGE_SIZE;

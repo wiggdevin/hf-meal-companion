@@ -18,7 +18,7 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { EMPTY_PROFILE, type PolicyEvidence } from "@/lib/policy/constraints";
@@ -80,11 +80,14 @@ function check(error: { message: string } | null): void {
 }
 
 /**
- * The complete Avoid list (t18, 2026-10-05): paged past the API row cap, and a failed page is
- * an unread rule set (503), never a shorter list.
+ * The complete Avoid list (t18, 2026-10-05): paged past the API row cap, with the marks put on a name
+ * no stored food carries. A failed page is an unread rule set (503), never a shorter list.
  */
 async function readAvoid(client: SupabaseClient, userId: string) {
-  try { return await readAvoidList(client, userId); }
+  try {
+    const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
+    return { refIds: list.refIds, names: [...new Set([...list.names, ...marks])] };
+  }
   catch (cause) { throw new HttpError(503, "recipe_policy_unavailable",
     "Your food rules could not be checked. Try again shortly.", { cause }); }
 }
