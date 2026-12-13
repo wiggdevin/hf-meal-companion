@@ -266,12 +266,10 @@ describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase
         authored_by, mode, protein_g, fat_g, carb_g, protein_g_min)
       values ('${TARGET_ID}', '${A}', '2026-12-01', 1, 2200, 2000, 'user', 'grams', 150, 70, 220, 120);
 
-      set constraints public.current_revision_belongs_to_recipe deferred;
-      insert into public.recipe_catalog (id, slug, author, rights_kind, rights_record, source_revision,
-        current_revision_id, publication_state)
+      insert into public.recipe_catalog (id, slug, author, rights_kind, rights_record, source_revision)
       values
-        ('${RECIPE_1}', 'c1-pilot-eggs-beef-rice', 'Test', 'original', 'Original test recipe for C1', 'v1', '${REV_1}', 'published'),
-        ('${RECIPE_2}', 'c1-pilot-rte-rice', 'Test', 'original', 'Original test recipe for C1 grouped', 'v1', '${REV_2}', 'published');
+        ('${RECIPE_1}', 'c1-pilot-eggs-beef-rice', 'Test', 'original', 'Original test recipe for C1', 'v1'),
+        ('${RECIPE_2}', 'c1-pilot-rte-rice', 'Test', 'original', 'Original test recipe for C1 grouped', 'v1');
 
       insert into public.recipe_catalog_revisions (id, recipe_id, rev, name, effort, servings, yield_status)
       values
@@ -285,6 +283,12 @@ describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase
         ('${REV_1}', 3, 'cooked rice', 'white-rice-cooked', 300, 'g', 300, 'cooked', true, null, 'unknown', ${nutrition}),
         ('${REV_1}', 4, 'water', 'water', 200, 'g', 200, 'as_purchased', true, 200, 'known', ${nutrition}),
         ('${REV_2}', 1, 'ready-to-eat cooked rice', 'white-rice-cooked', 300, 'g', 300, 'cooked', true, null, 'unknown', ${nutrition});
+
+      insert into public.recipe_catalog_steps (recipe_revision_id, seq, instruction)
+      values ('${REV_1}', 1, 'Combine everything in a bowl.'), ('${REV_2}', 1, 'Warm the rice and serve.');
+      update public.recipe_catalog set publication_state = 'published',
+        current_revision_id = case id when '${RECIPE_1}' then '${REV_1}'::uuid else '${REV_2}'::uuid end
+      where id in ('${RECIPE_1}', '${RECIPE_2}');
 
       insert into public.recipe_plan_state (user_id) values ('${A}') on conflict do nothing;
 
@@ -349,9 +353,9 @@ describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase
             jsonb_build_object(
               'window', jsonb_build_object('startDate', '2026-12-14', 'endDate', '2026-12-14'),
               'lines', jsonb_build_array(
-                jsonb_build_object('lineId', 'preview:eggs', 'needGrams', null),
-                jsonb_build_object('lineId', 'preview:beef', 'needGrams', null),
-                jsonb_build_object('lineId', 'preview:rice', 'needGrams', null)
+                jsonb_build_object('lineId', 'preview:eggs', 'needGrams', null, 'confirmedStockGrams', null, 'buyGrams', null),
+                jsonb_build_object('lineId', 'preview:beef', 'needGrams', null, 'confirmedStockGrams', null, 'buyGrams', null),
+                jsonb_build_object('lineId', 'preview:rice', 'needGrams', null, 'confirmedStockGrams', null, 'buyGrams', null)
               )
             )
           )
