@@ -1043,7 +1043,7 @@ public struct ServerLiquidDynamicDTO: Sendable, Hashable, Codable {
         public var sessions: Int
         public var minutes: Double
         public var addedKcal: Double
-        public var loadKcal: Double
+        public var loadKcal: Double?
         public var expectedKcal: Double?
     }
 
