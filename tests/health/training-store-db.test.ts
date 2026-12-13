@@ -99,6 +99,22 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     expect(await workouts()).toMatchObject([{ rpe: 9, rev: 3 }]);
   });
 
+  it("opening a finished session writes the workout an interrupted finish left out, once", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [], NOW);
+    const cut = new Proxy(a.client, {
+      get: (target, key) => key === "from"
+        ? (table: string) => { if (table === "health_workouts") throw new Error("connection lost"); return target.from(table); }
+        : Reflect.get(target, key),
+    });
+    await expect(applySessionOps(cut, a.userId, s.id, [op("finish", 30)], NOW)).rejects.toThrow();
+    expect(await workouts()).toEqual([]);
+    for (let i = 0; i < 2; i += 1) {
+      expect((await getSession(a.client, a.userId, s.id)).status).toBe("finished");
+      expect(await workouts()).toMatchObject([{ request_id: `training:${s.id}`, rev: 1 }]);
+    }
+  });
+
   it("a linked import gives the landed workout its window and kind", async () => {
     const s = start();
     await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
