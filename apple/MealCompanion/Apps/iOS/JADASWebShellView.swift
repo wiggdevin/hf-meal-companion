@@ -211,6 +211,9 @@ private struct JADASWebViewRepresentable: UIViewRepresentable {
         showCookTimer: function(end, step, total) { post('showCookTimer', {end:end,step:step,total:total}); },
         hideCookTimer: function() { post('hideCookTimer'); },
         feedback: function(kind) { post('feedback', {kind:kind}); },
+        getMealReminders: function(payload) { post('getMealReminders', payload); },
+        setMealReminders: function(payload) { post('setMealReminders', payload); },
+        clearMealReminders: function(payload) { post('clearMealReminders', payload); },
         setLook: function(look) { post('look', {look:look}); },
         openNativeTools: function() { post('openNativeTools'); }
       };
@@ -233,6 +236,7 @@ extension JADASWebViewRepresentable {
         private var lastSyncedCookieFingerprint: String?
         private var cookieSyncTask: Task<Void, Never>?
         private var isSyncingHealth = false
+        private var mealReminderTask: Task<Void, Never>?
         private var lastTouch = Date.distantPast
 
         init(model: CompanionModel, bridge: JADASWebBridgeState, onOpenNativeTools: @escaping () -> Void) {
@@ -448,18 +452,21 @@ extension JADASWebViewRepresentable {
             }
         }
 
-        private func syncCookiesFromWebViewToKeychain() async {
-            guard !bridge.isAuthenticatingGoogle,
-                  let webView,
-                  let targetHost = serverURL.host?.lowercased() else { return }
+        private func serverCookies() async -> [HTTPCookie] {
+            guard let webView, let targetHost = serverURL.host?.lowercased() else { return [] }
             let allCookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-            let hostCookies = allCookies.filter { cookie in
+            return allCookies.filter { cookie in
                 let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
                 return domain == targetHost || targetHost.hasSuffix("." + domain)
             }
+        }
 
+        private func syncCookiesFromWebViewToKeychain() async {
+            guard !bridge.isAuthenticatingGoogle, let webView, serverURL.host != nil else { return }
+            let hostCookies = await serverCookies()
             let header = SupabaseSessionCookieParser.cookieHeader(from: hostCookies)
             if let userId = SupabaseSessionCookieParser.extractUserId(from: hostCookies), !header.isEmpty {
+                await PhoneMealReminderCenter.scheduler.keepOnly(owner: mealReminderOwner(userId))
                 let fingerprint = "\(userId)|\(header)"
                 guard fingerprint != lastSyncedCookieFingerprint else { return }
                 lastSyncedCookieFingerprint = fingerprint
@@ -480,8 +487,9 @@ extension JADASWebViewRepresentable {
             // Only clear Keychain if the web app explicitly landed on /sign-in without session cookies.
             if let currentURL = webView.url,
                ServerOrigin.normalize(currentURL) == serverOrigin,
-               currentURL.path.hasPrefix("/sign-in"),
-               model.isSignedIn {
+               currentURL.path.hasPrefix("/sign-in") {
+                await PhoneMealReminderCenter.scheduler.keepOnly(owner: nil)
+                guard model.isSignedIn else { return }
                 lastSyncedCookieFingerprint = nil
                 await CookLiveActivity.clear()
                 model.signOut()
@@ -549,6 +557,12 @@ extension JADASWebViewRepresentable {
                 Task { @MainActor [weak self] in
                     await self?.pushHealthStatusToWeb()
                 }
+            case "getMealReminders", "setMealReminders", "clearMealReminders":
+                let before = mealReminderTask
+                mealReminderTask = Task { @MainActor [weak self] in
+                    await before?.value
+                    await self?.runMealReminders(action, body)
+                }
             case "openNativeTools":
                 onOpenNativeTools()
             default:
@@ -582,6 +596,42 @@ extension JADASWebViewRepresentable {
                 return
             }
             let js = "window.dispatchEvent(new CustomEvent('jadas:health-status', { detail: \(json) }));"
+            _ = try? await webView.evaluateJavaScript(js)
+        }
+
+        // MARK: - Meal reminders
+
+        private func mealReminderOwner(_ userId: String) -> String {
+            ServerOrigin.credentialAccount(baseURL: serverURL, accountId: userId)
+        }
+
+        /// Does one reminder message and answers with what iOS holds afterwards. A page whose account
+        /// is not the signed-in one can only clear.
+        private func runMealReminders(_ action: String, _ body: [String: Any]) async {
+            guard let request = body["request"] as? String else { return }
+            let scheduler = PhoneMealReminderCenter.scheduler
+            let zone = PhoneMealReminderCenter.zone
+            let userId = SupabaseSessionCookieParser.extractUserId(from: await serverCookies())
+            let state: MealReminderState
+            if action == "clearMealReminders" {
+                state = await scheduler.clear()
+            } else if let userId, userId == body["account"] as? String {
+                let owner = mealReminderOwner(userId)
+                if action == "setMealReminders" {
+                    let plan = MealReminder.list(from: body["meals"])
+                        .flatMap { MealReminderPlan(owner: owner, meals: $0, zone: zone) }
+                    state = await scheduler.set(plan, ask: body["ask"] as? Bool == true)
+                } else {
+                    state = await scheduler.read(owner: owner, zone: zone)
+                }
+            } else {
+                state = await scheduler.refuse()
+            }
+
+            guard let webView, let url = webView.url, ServerOrigin.normalize(url) == serverOrigin,
+                  let data = try? JSONSerialization.data(withJSONObject: state.answer(to: request)),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let js = "window.dispatchEvent(new CustomEvent('jados:meal-reminders', { detail: \(json) }));"
             _ = try? await webView.evaluateJavaScript(js)
         }
 

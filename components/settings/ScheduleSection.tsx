@@ -6,6 +6,7 @@ import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { ICS_FILENAME, generateMealPlanIcs, icsBlob, icsDataUri } from "@/lib/ics";
 import type { Settings, SlotId, Store } from "@/lib/types";
 import MealCountCard from "./MealCountCard";
+import MealReminders from "./MealReminders";
 import SettingsSection from "./Section";
 import { CAPTION, CARD_TITLE, ROW_TITLE } from "./settings-styles";
 import { APP_CALENDAR_NAME } from "@/lib/brand";
@@ -108,6 +109,7 @@ function ShiftControls({ shiftMinutes, slotTimes, timeZone, layout, onShiftChang
           })}
         </ul>
         <TimeZoneRow timeZone={timeZone} />
+        <MealReminders plan={{ shiftMinutes, slotTimes, ...layout }} />
         <CalendarRow shiftMinutes={shiftMinutes} slotTimes={slotTimes} layout={layout} />
       </div>
     </section>

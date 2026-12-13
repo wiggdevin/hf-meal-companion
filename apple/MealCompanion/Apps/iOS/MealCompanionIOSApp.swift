@@ -5,6 +5,7 @@ import MealAPI
 import MealPersistence
 import HealthKitBridge
 import HarvestUI
+import UserNotifications
 
 /// iPhone app: renders the live JADOS web app pixel-for-pixel inside a tuned native `WKWebView`
 /// shell, backed by native `ASWebAuthenticationSession` Google sign-in, two-way cookie/Keychain
@@ -21,7 +22,9 @@ struct MealCompanionIOSApp: App {
                 .tint(Color(red: 1, green: 0.384, blue: 0.267))
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, delegate.model.isSignedIn else { return }
+            guard phase == .active else { return }
+            Task { await PhoneMealReminderCenter.scheduler.follow(zone: PhoneMealReminderCenter.zone) }
+            guard delegate.model.isSignedIn else { return }
             Task {
                 await CookLiveActivity.clear(expiredOnly: true)
                 await delegate.model.startHealthObserving()
@@ -40,6 +43,7 @@ final class HealthLaunchDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let model = self.model
+        UNUserNotificationCenter.current().delegate = self
         // Before the first access sheet this does nothing; the sheet registers the observers.
         Task { await model.startHealthObserving() }
         return true
