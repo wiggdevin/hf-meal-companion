@@ -1,5 +1,5 @@
 /**
- * JADAS Social server authorization boundary.
+ * JADOS Social server authorization boundary.
  *
  * Always invokes `requireUser(req)` FIRST (enforcing JWT + `x-smc-account`) before any query or
  * `adminClient()` call, then verifies 18+ adult status using `public.social_accounts` (falling back
@@ -14,7 +14,7 @@ import { isVerifiedAdult } from "@/lib/social/adult";
 import type { FlexChip, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 export const ADULT_REQUIRED_MESSAGE =
-  "JADAS community is strictly 18+ with a verified birth date.";
+  "JADOS community is strictly 18+ with a verified birth date.";
 
 export type SocialAccountRow = {
   user_id: string;
@@ -210,7 +210,7 @@ export function assertSocialProfileReady(
     throw new HttpError(
       409,
       "social_profile_required",
-      "Set up your JADAS handle and tribe profile before doing that.",
+      "Set up your JADOS handle and tribe profile before doing that.",
     );
   }
 }

@@ -380,8 +380,8 @@ export default function PostComposerSheet({
 
   return (
     <Sheet
-      title="New JADAS post"
-      subtitle="Food, fitness & health · Swimwear OK · 4.5+ JADAS standard"
+      title="New JADOS post"
+      subtitle="Food, fitness & health · Swimwear OK · 4.5+ JADOS standard"
       onClose={() => {
         stopCameraStream();
         onClose();

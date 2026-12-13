@@ -6,7 +6,7 @@ import MealPersistence
 import HealthKitBridge
 import HarvestUI
 
-/// iPhone app: renders the live JADAS web app pixel-for-pixel inside a tuned native `WKWebView`
+/// iPhone app: renders the live JADOS web app pixel-for-pixel inside a tuned native `WKWebView`
 /// shell, backed by native `ASWebAuthenticationSession` Google sign-in, two-way cookie/Keychain
 /// sync, and background Apple HealthKit observer queries.
 @main

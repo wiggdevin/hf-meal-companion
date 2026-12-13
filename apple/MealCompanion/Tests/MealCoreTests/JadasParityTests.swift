@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 @testable import HealthKitBridge
 @testable import HarvestUI
 
-@Suite("JADAS Rebrand, Bug Fixes, Onboarding & Social Parity")
+@Suite("JADOS Rebrand, Bug Fixes, Onboarding & Social Parity")
 struct JadasParityTests {
     static func tempRoot() -> URL {
         FileManager.default.temporaryDirectory
@@ -720,7 +720,7 @@ struct JadasParityTests {
             Issue.record("Expected jadasQualityGate error")
         } catch let apiError as MealAPIError {
             #expect(apiError.isJadasQualityGate)
-            #expect(apiError.description == "Sorry, this message does not meet JADAS standards. Try rephrasing your message.")
+            #expect(apiError.description == "Sorry, this message does not meet JADOS standards. Try rephrasing your message.")
         }
     }
 

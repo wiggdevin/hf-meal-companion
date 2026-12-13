@@ -1,5 +1,5 @@
 /**
- * JADAS Flex Chips (`social.profile_badges`) recomputation.
+ * JADOS Flex Chips (`social.profile_badges`) recomputation.
  *
  * Strictly consent-gated and privacy-safe:
  *   - Reads `public.social_metric_consents` for `userId`.

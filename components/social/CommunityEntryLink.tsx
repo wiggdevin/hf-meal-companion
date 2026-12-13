@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 
-/** Compact 1-tap entry link from Today, Body, and Settings to the JADAS Community feed. */
+/** Compact 1-tap entry link from Today, Body, and Settings to the JADOS Community feed. */
 export default function CommunityEntryLink({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/community"
-      aria-label="Open JADAS Community"
+      aria-label="Open JADOS Community"
       className="shell tap block w-full rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
       <span
@@ -25,7 +25,7 @@ export default function CommunityEntryLink({ compact = false }: { compact?: bool
           </span>
           <span className="flex min-w-0 flex-col text-left">
             <span className="truncate text-caption font-semibold text-charcoal">
-              JADAS Community
+              JADOS Community
             </span>
             <span className="truncate text-tiny text-muted">
               Sweet &amp; Salty tribes · Recipes · DMs

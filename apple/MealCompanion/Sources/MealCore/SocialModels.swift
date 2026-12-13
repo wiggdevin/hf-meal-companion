@@ -1,8 +1,8 @@
 import Foundation
 
-// MARK: - JADAS Tribe & Feed Filters
+// MARK: - JADOS Tribe & Feed Filters
 
-/// JADAS identity tribe: Sweet (Just A Dash Of Sugar) vs Salty (Just A Dash Of Salt).
+/// JADOS identity tribe: Sweet (Just A Dash Of Sugar) vs Salty (Just A Dash Of Salt).
 public enum JadasTribe: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
     case sweet
     case salty

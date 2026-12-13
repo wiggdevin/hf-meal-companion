@@ -169,7 +169,7 @@ async function parseSocialResponse<T>(h: AccountHandle, res: Response): Promise<
     throw new SocialApiError(
       403,
       code,
-      payload?.message || "JADAS Community requires 18+ verification.",
+      payload?.message || "JADOS Community requires 18+ verification.",
     );
   }
   throw new SocialApiError(

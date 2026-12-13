@@ -317,15 +317,15 @@ describe("CommunityWorkspace", () => {
     });
     render(<CommunityWorkspace />);
 
-    await screen.findByRole("button", { name: "Join JADAS Community" });
+    await screen.findByRole("button", { name: "Join JADOS Community" });
     expect(screen.getByText(/18\+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Date of birth (18+ check)"), {
       target: { value: "2014-05-01" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Join JADAS Community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
 
-    await screen.findByText("Private planning stays active — JADAS Community requires 18+.");
+    await screen.findByText("Private planning stays active — JADOS Community requires 18+.");
   });
 
   it("disables Save Recipe without ingredients, surfaces interact errors in an alert banner, and paginates Load more cleanly", async () => {
@@ -460,13 +460,13 @@ describe("ProfilePanel", () => {
 describe("PostComposerSheet", () => {
   it("idle: renders Tribe Sweet/Salty chips, file/selfie media options, and caption", () => {
     render(<PostComposerSheet onClose={vi.fn()} onPublished={vi.fn()} />);
-    expect(screen.getByRole("dialog", { name: "New JADAS post" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "New JADOS post" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sugar · Sweet" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Salt · Salty" })).toBeTruthy();
     expect(screen.getByLabelText("Caption")).toBeTruthy();
   });
 
-  it("quality gate error: displays JADAS standard refusal on HTTP 422 without clearing draft", async () => {
+  it("quality gate error: displays JADOS standard refusal on HTTP 422 without clearing draft", async () => {
     mockFetchRoutes({
       postsPost: () =>
         Response.json(
@@ -754,8 +754,8 @@ describe("accountFetch compliance & navigation", () => {
         <TribeSelector value="sweet" onChange={onChange} />
       </div>,
     );
-    expect(screen.getByRole("link", { name: "Open JADAS Community" }).getAttribute("href")).toBe("/community");
-    const group = screen.getByRole("group", { name: "JADAS Tribe" });
+    expect(screen.getByRole("link", { name: "Open JADOS Community" }).getAttribute("href")).toBe("/community");
+    const group = screen.getByRole("group", { name: "JADOS Tribe" });
     fireEvent.click(within(group).getByRole("button", { name: "Just A Dash Of Salt · Salty" }));
     expect(onChange).toHaveBeenCalledWith("salty");
   });

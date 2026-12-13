@@ -217,7 +217,7 @@ public enum SocialMediaPreviewSizer: Sendable {
     }
 }
 
-/// Composer for uploading photo/video posts to JADAS with optional recipe, cost, city, video
+/// Composer for uploading photo/video posts to JADOS with optional recipe, cost, city, video
 /// thumbnail extraction (`AVAssetImageGenerator`), camera capture on iOS, and 422 quality-gate handling.
 public struct SocialComposerView: SwiftUI.View {
     @Bindable var model: CompanionModel
@@ -273,7 +273,7 @@ public struct SocialComposerView: SwiftUI.View {
                 } label: {
                     HStack(spacing: HarvestTheme.S.sm) {
                         if isPublishing { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
-                        SwiftUI.Text(isPublishing ? "Uploading & Publishing…" : "Post to JADAS")
+                        SwiftUI.Text(isPublishing ? "Uploading & Publishing…" : "Post to JADOS")
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -281,7 +281,7 @@ public struct SocialComposerView: SwiftUI.View {
                 .disabled(isPublishing || mediaData == nil || caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .navigationTitle("New JADAS Post")
+        .navigationTitle("New JADOS Post")
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif

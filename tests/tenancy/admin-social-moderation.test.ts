@@ -1,5 +1,5 @@
 /**
- * Spec 3.5 canary for JADAS social moderation (lib/social/moderation.ts):
+ * Spec 3.5 canary for JADOS social moderation (lib/social/moderation.ts):
  * user A's moderation call writes one ai_calls row under A, while user B's spend cap
  * never blocks A and B's canary error text never leaks to A.
  */

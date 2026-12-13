@@ -450,7 +450,7 @@ function makeReq(url: string, method = "GET", body?: unknown, headers?: Record<s
   });
 }
 
-describe("JADAS social routes tenancy, 18+ gate, block isolation, and fail-closed guards", () => {
+describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-closed guards", () => {
   beforeEach(() => {
     resetRateLimits();
     mocks.db = createSocialMockDb();

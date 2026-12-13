@@ -829,13 +829,13 @@ public final class CompanionModel {
 
         #if os(iOS)
         let deviceLabel = "iPhone"
-        let mcpLabel = "JADAS iPhone"
+        let mcpLabel = "JADOS iPhone"
         #elseif os(watchOS)
         let deviceLabel = "Apple Watch"
-        let mcpLabel = "JADAS Watch"
+        let mcpLabel = "JADOS Watch"
         #else
         let deviceLabel = "Mac"
-        let mcpLabel = "JADAS Mac"
+        let mcpLabel = "JADOS Mac"
         #endif
 
         guard let api = try? client() else { return }

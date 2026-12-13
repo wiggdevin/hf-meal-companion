@@ -352,9 +352,9 @@ public actor MealAPIClient {
                            body: body.data(), as: JSONValue.self)
     }
 
-    // MARK: JADAS Social & Media Upload
+    // MARK: JADOS Social & Media Upload
 
-    /// Fetches the signed-in user's JADAS social onboarding/profile envelope (`GET /api/social/profile`),
+    /// Fetches the signed-in user's JADOS social onboarding/profile envelope (`GET /api/social/profile`),
     /// or another member's public profile when `handle` is provided (`GET /api/social/profiles/{handle}`).
     public func fetchSocialProfile(handle: String? = nil) async throws -> SocialProfile {
         if let handle = handle?.trimmingCharacters(in: .whitespacesAndNewlines), !handle.isEmpty {
@@ -423,7 +423,7 @@ public actor MealAPIClient {
     }
 
     /// Uploads raw photo/video/thumbnail bytes directly to the signed storage URL (`PUT`),
-    /// never attaching JADAS cookies or `x-smc-account`.
+    /// never attaching JADOS cookies or `x-smc-account`.
     public func uploadBinaryToSignedURL(
         data: Data,
         uploadURL: URL,

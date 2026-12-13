@@ -1,6 +1,6 @@
 {
   "name": "jadas",
-  "description": "Read your JADAS (Just A Dash Of Sugar) day, plan from eligible foods, and manage water and shopping lists with scoped permissions.",
-  "author": { "name": "JADAS" },
+  "description": "Read your JADOS (Just A Dash Of Sugar) day, plan from eligible foods, and manage water and shopping lists with scoped permissions.",
+  "author": { "name": "JADOS" },
   "version": "2.0.0"
 }

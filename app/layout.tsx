@@ -19,7 +19,7 @@ import { readAppCapabilities } from "@/lib/capabilities";
 import SectionHue from "@/components/SectionHue";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 
-// JADAS type (DESIGN.md §Typography, 2026-11-18): Archivo (weight 600, tight tracking) for
+// JADOS type (DESIGN.md §Typography, 2026-11-18): Archivo (weight 600, tight tracking) for
 // headings and every numeral, Inter for body and labels, Instrument Serif italic as a rare accent.
 // next/font/local self-hosts the three files in app/fonts, so the browser never calls Google and a
 // build needs no network. Archivo and Inter are variable fonts (one file, every weight).

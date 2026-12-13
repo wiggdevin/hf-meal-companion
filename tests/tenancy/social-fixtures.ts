@@ -1,5 +1,5 @@
 /**
- * Row builders for the JADAS private social tables (`social_accounts`, `social_metric_consents`),
+ * Row builders for the JADOS private social tables (`social_accounts`, `social_metric_consents`),
  * split out of fixtures.ts so that file stays concise. Same contract as the builders there: the
  * row is returned, not inserted.
  */

@@ -8,9 +8,9 @@ import HfLogo, { hfLogoSrc } from "@/components/brand/HfLogo";
 afterEach(cleanup);
 
 describe("HfLogo", () => {
-  it("reads JADAS and picks the file for the surface it sits on", () => {
+  it("reads JADOS and picks the file for the surface it sits on", () => {
     render(<HfLogo variant="monogram" tone="dark" height={32} />);
-    const img = screen.getByRole("img", { name: "JADAS" });
+    const img = screen.getByRole("img", { name: "JADOS" });
     expect(img.getAttribute("src")).toContain("hf-monogram-on-dark.svg");
     expect(img.getAttribute("height")).toBe("32");
   });
@@ -25,7 +25,7 @@ describe("HfLogo", () => {
   it("auto draws both files and names the logo once", () => {
     const { container } = render(<HfLogo tone="auto" variant="monogram" />);
     expect(container.querySelectorAll("img")).toHaveLength(2);
-    expect(screen.getAllByRole("img", { name: "JADAS" })).toHaveLength(1);
+    expect(screen.getAllByRole("img", { name: "JADOS" })).toHaveLength(1);
   });
 
   it("every variant and tone has its file in public/brand", () => {

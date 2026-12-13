@@ -54,7 +54,7 @@ describe("coach composer integration", () => {
       <CoachScreen />
     </CapabilitiesProvider>);
 
-    const heading = screen.getByRole("heading", { name: "JADAS" });
+    const heading = screen.getByRole("heading", { name: "JADOS" });
     expect(heading.closest('[data-testid="coach-shell"]')).toBeTruthy();
   });
 });

@@ -241,7 +241,7 @@ public struct CoachActivityCard: Sendable, Hashable, Codable, Identifiable {
                 id: cardId,
                 kind: kind,
                 title: "Taste preferences",
-                subtitle: "Tap in JADAS to confirm",
+                subtitle: "Tap in JADOS to confirm",
                 items: items,
                 raw: json
             )]

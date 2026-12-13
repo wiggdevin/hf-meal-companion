@@ -1,5 +1,5 @@
 /**
- * Card manifest shard `social` (Lane D: JADAS Community UI).
+ * Card manifest shard `social` (Lane D: JADOS Community UI).
  *
  * Data, not a test: `tests/cards/manifest.ts` concatenates every shard into `CARD_MANIFEST`, and
  * `tests/cards/inventory.test.ts` reads it.

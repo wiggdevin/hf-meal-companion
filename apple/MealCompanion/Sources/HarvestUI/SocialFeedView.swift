@@ -3,7 +3,7 @@ import AVKit
 import MealCore
 import MealAPI
 
-/// Single-active-player controller for the paged TikTok-style JADAS vertical feed.
+/// Single-active-player controller for the paged TikTok-style JADOS vertical feed.
 @MainActor
 @Observable
 final class FeedPlayerController {
@@ -59,7 +59,7 @@ final class FeedPlayerController {
     }
 }
 
-/// TikTok-style paged vertical feed for the JADAS community (Sweet vs Salty, For You, Following, Circles).
+/// TikTok-style paged vertical feed for the JADOS community (Sweet vs Salty, For You, Following, Circles).
 public struct SocialFeedView: SwiftUI.View {
     @Bindable var model: CompanionModel
 
@@ -97,7 +97,7 @@ public struct SocialFeedView: SwiftUI.View {
             }
         }
         .background(HarvestTheme.groundDark.ignoresSafeArea(edges: .bottom))
-        .navigationTitle("JADAS")
+        .navigationTitle("JADOS")
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif
@@ -289,7 +289,7 @@ public struct SocialFeedView: SwiftUI.View {
         ScrollView {
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                 Eyebrow("Just A Dash Of Sugar")
-                SwiftUI.Text("Join the JADAS Feed")
+                SwiftUI.Text("Join the JADOS Feed")
                     .typeStyle(HarvestTokens.Typography.headingSm)
                     .foregroundStyle(HarvestTheme.ink)
                 SwiftUI.Text("Sign in to watch Sweet & Salty meal reels, save recipes, join city circles, and share verified Flex Chips.")
@@ -333,7 +333,7 @@ public struct SocialFeedView: SwiftUI.View {
             VStack(spacing: HarvestTheme.S.md) {
                 Spacer()
                 ProgressView().tint(HarvestTheme.bone)
-                SwiftUI.Text("Loading JADAS feed…")
+                SwiftUI.Text("Loading JADOS feed…")
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.bone)
                 Spacer()
@@ -494,7 +494,7 @@ public struct SocialFeedView: SwiftUI.View {
         case .missing:
             return
         case .alreadySaved:
-            noticeMessage = "Already saved to your JADAS recipes."
+            noticeMessage = "Already saved to your JADOS recipes."
             return
         case .noRecipe:
             noticeMessage = "Only posts with an attached recipe can be saved."
@@ -1026,7 +1026,7 @@ private struct SharePostToDMSheet: SwiftUI.View {
             _ = try await api.sendSocialMessage(
                 SocialMessageSendDTO(
                     recipientHandle: handle,
-                    body: bodyText.isEmpty ? "Check out this JADAS meal!" : bodyText,
+                    body: bodyText.isEmpty ? "Check out this JADOS meal!" : bodyText,
                     sharedPostId: post.id
                 )
             )

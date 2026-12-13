@@ -70,7 +70,7 @@ struct JADASWebShellView: View {
     private var launchOverlay: some View {
         VStack(spacing: HarvestTheme.S.md) {
             Eyebrow("Just A Dash Of Sugar")
-            SwiftUI.Text("JADAS")
+            SwiftUI.Text("JADOS")
                 .typeStyle(HarvestTokens.Typography.displayMd)
                 .foregroundStyle(HarvestTheme.ink)
             ProgressView()
@@ -103,7 +103,7 @@ struct JADASWebShellView: View {
             Spacer()
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                 Eyebrow("Connection issue")
-                SwiftUI.Text("Could not load JADAS")
+                SwiftUI.Text("Could not load JADOS")
                     .typeStyle(HarvestTokens.Typography.headingSm)
                     .foregroundStyle(HarvestTheme.ink)
                 SwiftUI.Text(message)
@@ -600,7 +600,7 @@ extension JADASWebViewRepresentable {
                 completionHandler()
                 return
             }
-            let alert = UIAlertController(title: "JADAS", message: message, preferredStyle: .alert)
+            let alert = UIAlertController(title: "JADOS", message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
             presenter.present(alert, animated: true)
         }
@@ -615,7 +615,7 @@ extension JADASWebViewRepresentable {
                 completionHandler(false)
                 return
             }
-            let alert = UIAlertController(title: "JADAS", message: message, preferredStyle: .alert)
+            let alert = UIAlertController(title: "JADOS", message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
             alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
             presenter.present(alert, animated: true)
@@ -632,7 +632,7 @@ extension JADASWebViewRepresentable {
                 completionHandler(nil)
                 return
             }
-            let alert = UIAlertController(title: "JADAS", message: prompt, preferredStyle: .alert)
+            let alert = UIAlertController(title: "JADOS", message: prompt, preferredStyle: .alert)
             alert.addTextField { field in field.text = defaultText }
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
             alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
@@ -723,7 +723,7 @@ private struct NativeDeviceToolsSheet: View {
                 }
 
                 Section("App") {
-                    Button("Reload JADAS") {
+                    Button("Reload JADOS") {
                         onReloadWeb()
                     }
                     if model.isSignedIn {

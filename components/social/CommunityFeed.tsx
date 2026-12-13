@@ -417,7 +417,7 @@ export default function CommunityFeed({
     <div
       className="flex snap-y snap-mandatory flex-col overflow-y-auto"
       data-testid="community-feed"
-      aria-label="JADAS Community feed"
+      aria-label="JADOS Community feed"
     >
       {posts.map((post) => (
         <FeedPostCard

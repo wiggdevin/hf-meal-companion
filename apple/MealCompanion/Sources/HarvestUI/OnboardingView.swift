@@ -2,7 +2,7 @@ import SwiftUI
 import MealCore
 import MealAPI
 
-/// Pure, testable form state for Step 1 of JADAS onboarding.
+/// Pure, testable form state for Step 1 of JADOS onboarding.
 /// Starts empty / unselected with zero invented defaults and preserves exact entered
 /// measurement values across US <-> Metric unit toggles without silent rounding jumps.
 public struct OnboardingBasicsDraft: Sendable, Hashable {
@@ -325,9 +325,9 @@ public struct OnboardingBasicsDraft: Sendable, Hashable {
     }
 }
 
-/// Smooth 3-step native JADAS Onboarding:
+/// Smooth 3-step native JADOS Onboarding:
 /// 1. Basics & 18+ Check -> POST /api/targets (derive)
-/// 2. Pick Your JADAS Tribe (Sweet vs Salty + handle/city + opt-in Flex Chips) -> PUT /api/social/profile
+/// 2. Pick Your JADOS Tribe (Sweet vs Salty + handle/city + opt-in Flex Chips) -> PUT /api/social/profile
 /// 3. Apple Health Connect (authorizeHealth + syncHealth) or Skip -> Live Today
 public struct OnboardingView: SwiftUI.View {
     private enum Step: Int, CaseIterable {
@@ -388,7 +388,7 @@ public struct OnboardingView: SwiftUI.View {
             .frame(maxWidth: .infinity)
         }
         .background(HarvestTheme.ground.ignoresSafeArea())
-        .navigationTitle("JADAS Setup")
+        .navigationTitle("JADOS Setup")
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif
@@ -437,7 +437,7 @@ public struct OnboardingView: SwiftUI.View {
     private var basicsStep: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                SwiftUI.Text("Tell JADAS about you")
+                SwiftUI.Text("Tell JADOS about you")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
                 SwiftUI.Text("Used once to compute your server-authoritative calorie and macro revision. Must be 18+.")
@@ -462,7 +462,7 @@ public struct OnboardingView: SwiftUI.View {
                         .typeStyle(HarvestTokens.Typography.bodySm)
                         .foregroundStyle(HarvestTheme.textMuted)
                 } else if !isAdult {
-                    StatusBanner("JADAS targets and community features are strictly 18+.", tone: .warning)
+                    StatusBanner("JADOS targets and community features are strictly 18+.", tone: .warning)
                 }
 
                 Eyebrow("Sex for BMR equation")
@@ -593,12 +593,12 @@ public struct OnboardingView: SwiftUI.View {
         }
     }
 
-    // MARK: - Step 2: Pick Your JADAS Tribe
+    // MARK: - Step 2: Pick Your JADOS Tribe
 
     private var tribeStep: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                SwiftUI.Text("Pick your JADAS Tribe")
+                SwiftUI.Text("Pick your JADOS Tribe")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
                 SwiftUI.Text("Sweet or Salty? Customize your community handle and choose what optional Flex Chips to share.")
@@ -645,7 +645,7 @@ public struct OnboardingView: SwiftUI.View {
             }
 
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
-                Eyebrow("Your JADAS community profile")
+                Eyebrow("Your JADOS community profile")
                 labeledField("Handle (3–24 a-z, 0-9, _)", text: $handle, numeric: false)
                 labeledField("Display name (e.g. Alex Chen)", text: $displayName, numeric: false)
                 labeledField("City (optional, e.g. LA)", text: $city, numeric: false)
@@ -692,7 +692,7 @@ public struct OnboardingView: SwiftUI.View {
                 SwiftUI.Text("Connect Apple Health")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
-                SwiftUI.Text("Sync workouts, sleep, steps and water automatically so JADAS adjusts your day.")
+                SwiftUI.Text("Sync workouts, sleep, steps and water automatically so JADOS adjusts your day.")
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.textSecondary)
             }
@@ -755,7 +755,7 @@ public struct OnboardingView: SwiftUI.View {
             return
         }
         guard isAdult else {
-            errorMessage = "You must be 18 or older to use JADAS."
+            errorMessage = "You must be 18 or older to use JADOS."
             return
         }
         guard let sex = draft.sex else {

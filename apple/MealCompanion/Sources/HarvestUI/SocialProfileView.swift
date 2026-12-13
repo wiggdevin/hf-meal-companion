@@ -2,7 +2,7 @@ import SwiftUI
 import MealCore
 import MealAPI
 
-/// JADAS social profile: 18+ age gate status, Handle/Bio/City, Sweet vs Salty Tribe toggle,
+/// JADOS social profile: 18+ age gate status, Handle/Bio/City, Sweet vs Salty Tribe toggle,
 /// Circles list, and granular opt-in Flex Chips switches (all default OFF).
 public struct SocialProfileView: SwiftUI.View {
     @Bindable var model: CompanionModel
@@ -43,7 +43,7 @@ public struct SocialProfileView: SwiftUI.View {
                 Section { StatusBanner(errorMessage, tone: .error) }
             }
         }
-        .navigationTitle("JADAS Profile")
+        .navigationTitle("JADOS Profile")
         #if os(iOS)
         .toolbarTitleDisplayMode(.inline)
         #endif
@@ -72,7 +72,7 @@ public struct SocialProfileView: SwiftUI.View {
             if !isAdult {
                 DatePicker("Birth date", selection: $birthDate, in: ...Date(), displayedComponents: .date)
                 if !AgeGate.isAdult(birthDate: birthDate) {
-                    StatusBanner("JADAS social features require you to be 18 or older.", tone: .warning)
+                    StatusBanner("JADOS social features require you to be 18 or older.", tone: .warning)
                 }
             }
         }
@@ -91,7 +91,7 @@ public struct SocialProfileView: SwiftUI.View {
                 .lineLimit(2...4)
 
             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                Eyebrow("Your JADAS Tribe")
+                Eyebrow("Your JADOS Tribe")
                 Picker("Tribe", selection: $tribe) {
                     ForEach(JadasTribe.allCases) { item in
                         SwiftUI.Text("\(item.title) (\(item.subtitle))").tag(item)
@@ -131,7 +131,7 @@ public struct SocialProfileView: SwiftUI.View {
         } header: {
             SwiftUI.Text("Opt-in Flex Chips")
         } footer: {
-            SwiftUI.Text("All Flex Chips default to OFF. Only server-verified badges you opt into appear on your JADAS posts.")
+            SwiftUI.Text("All Flex Chips default to OFF. Only server-verified badges you opt into appear on your JADOS posts.")
         }
     }
 
@@ -142,7 +142,7 @@ public struct SocialProfileView: SwiftUI.View {
             } label: {
                 HStack(spacing: HarvestTheme.S.sm) {
                     if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
-                    SwiftUI.Text(isSaving ? "Saving Profile…" : "Save JADAS Profile")
+                    SwiftUI.Text(isSaving ? "Saving Profile…" : "Save JADOS Profile")
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -259,7 +259,7 @@ public struct SocialProfileView: SwiftUI.View {
             let updated = try await api.upsertSocialProfile(dto)
             apply(updated)
             model.updateCachedSocialProfile(updated)
-            infoMessage = "Saved your JADAS profile."
+            infoMessage = "Saved your JADOS profile."
         } catch let apiError as MealAPIError {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
             errorMessage = apiError.description
