@@ -3,8 +3,9 @@
 /**
  * Train: `/train`, and `/body`, its address before the gate 02 dock (the same view, so an Oura
  * return URL, a saved link or the service worker's cached shell keeps its query and hash).
- * Recovery and the training schedule; there is no live workout screen here yet. T11b (Sol audit finding 5): one fetch spans `TDEE_WINDOW_DAYS` (15 inclusive days), so
- * the TDEE lines see a weigh-in up to 14 days old; the sparklines get `chartDays()` of the same
+ * Training sessions first (components/training/TrainingArea.tsx: start, record and look back, with no
+ * health data and no connection), then recovery and the training schedule. T11b (Sol audit finding 5):
+ * one fetch spans `TDEE_WINDOW_DAYS` (15 inclusive days), so the TDEE lines see a weigh-in up to 14 days old; the sparklines get `chartDays()` of the same
  * fetch — the latest 7 — so the wider window widens the formula, not the chart. The profile comes
  * from the shared `useBodyProfile()` read, so a Settings save updates this screen in place.
  *
@@ -22,6 +23,7 @@ import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashbo
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import Training from "@/components/jados/Training";
+import TrainingArea from "@/components/training/TrainingArea";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { useBodyDashboard } from "@/lib/health/body-page";
 
@@ -60,6 +62,8 @@ export default function TrainView() {
       <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
         style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
+
+        <TrainingArea />
 
         <NativeAppleHealthCard onSynced={() => { void reload(); }} />
 

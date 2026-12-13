@@ -7,6 +7,7 @@
  * drain is allowed to touch, and what it does when the account changed underneath it, belongs to
  * `drainWeighIns` and is covered in tests/health/weigh-in-client.test.ts.
  */
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Food } from "@/lib/foods";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -101,5 +102,18 @@ describe("the catch-up itself", () => {
   it("does not let a failed drain escape into the sync pass", async () => {
     drain.mockRejectedValue(new Error("offline"));
     await expect(catchUpAfterSync(h, FOODS)).resolves.toBeUndefined();
+  });
+
+  it("does not let a failed training drain, or a failed load of it, escape into the sync pass", async () => {
+    drainTraining.mockRejectedValue(new Error("ChunkLoadError"));
+    await expect(catchUpAfterSync(h, FOODS)).resolves.toBeUndefined();
+    expect(drain).toHaveBeenCalledTimes(1);
+  });
+
+  /** This file is in the app shell: a plain import here ships the session state machine on every route. */
+  it("loads the training sessions on demand, never with the app shell", () => {
+    const source = readFileSync("lib/sync/post-sync.ts", "utf8");
+    expect(source).toContain('import("@/lib/training/sessions-client")');
+    expect(source).not.toMatch(/from\s+"@\/lib\/training\//);
   });
 });

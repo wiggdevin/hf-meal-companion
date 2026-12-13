@@ -1,0 +1,140 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Button from "@/components/ui/Button";
+import CardFrame from "@/components/ui/CardFrame";
+import Chip from "@/components/ui/Chip";
+import Disclosure from "@/components/ui/Disclosure";
+import Field from "@/components/ui/Field";
+import { loadStore } from "@/lib/store";
+import { keepSetDraft, readSetDraft, readTrainingPrefs, rememberTrainingPrefs, type SetDraft } from "@/lib/training/device-prefs";
+import { clockText, lengthText, sideText } from "@/lib/training/figures";
+import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { exerciseKey, liveSets } from "@/lib/training/session";
+import LastTime from "./LastTime";
+import RestTimer from "./RestTimer";
+import SessionHeader from "./SessionHeader";
+import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, setsByExercise } from "./set-draft";
+import { ChipGroup, SetFigures, SetKind } from "./SetFields";
+import SetRow from "./SetRow";
+import type { Refusal, TrainingStore } from "./store";
+
+const RESTS = [0, 60, 90, 120, 180];
+const DEFAULT_REST = 90;
+/** Two taps this close are one finger bouncing: nobody does two sets in a second. */
+const DOUBLE_TAP_MS = 1000;
+
+type Props = { store: TrainingStore; session: TrainingSession; onFinished: () => void; onDiscarded: () => void };
+
+export default function LiveLift({ store, session, onFinished, onDiscarded }: Props) {
+  const { h } = store;
+  const [draft, setDraft] = useState<SetDraft>(() => readSetDraft(h, session.id)
+    ?? nextDraft(session, liveSets(session).at(-1)?.exercise ?? "", draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit)));
+  const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? DEFAULT_REST);
+  const [said, setSaid] = useState("");
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const paused = session.status === "paused";
+  const groups = setsByExercise(session);
+  const current = groups.find((g) => exerciseKey(g.name) === exerciseKey(draft.exercise));
+  const others = groups.filter((g) => g !== current);
+
+  const change = (next: SetDraft) => { setDraft(next); keepSetDraft(h, session.id, next); };
+  const go = (exercise: string) => { setRefusal(null); change(nextDraft(session, exercise, draft.unit)); };
+
+  /** Records the fields as they stand: done now, or for later. */
+  async function addSet(done: boolean) {
+    const { figures, valid } = checkDraft(draft);
+    if (!valid) return;
+    const setId = crypto.randomUUID();
+    let added = false;
+    const number = nextSetNumber(session, draft);
+    const failed = await store.change(session.id, (s, now) => {
+      const since = now.getTime() - Date.parse(s.sets.at(-1)?.addedAt ?? "");
+      if (since >= 0 && since < DOUBLE_TAP_MS) return [];
+      added = true;
+      const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
+      return done ? [add, { type: "set_complete", setId, baseRev: 1, ...(rest > 0 ? { restSeconds: rest } : {}) }] : [add];
+    });
+    setRefusal(failed);
+    if (failed !== null || !added) return;
+    if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
+    change(afterSet(draft));
+    setSaid(done ? `Set ${number} recorded.${rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : ""}` : `Set ${number} added.`);
+  }
+
+  async function complete(set: TrainingSet) {
+    setRefusal(await store.change(session.id, (s) => {
+      const now = s.sets.find((x) => x.id === set.id);
+      return !now || now.done || now.removedAt !== null ? []
+        : [{ type: "set_complete", setId: set.id, baseRev: now.rev, ...(rest > 0 ? { restSeconds: rest } : {}) }];
+    }));
+    setSaid(`Set recorded.${rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : ""}`);
+  }
+
+  const rows = (sets: TrainingSet[]) => <ol className="m-0 flex list-none flex-col divide-y divide-hairline p-0">
+    {sets.map((set) => <SetRow key={set.id} store={store} session={session} set={set}
+      onComplete={(x) => { void complete(x); }} />)}
+  </ol>;
+
+  return <>
+    <p role="status" className="sr-only">{said}</p>
+    <SessionHeader store={store} session={session} onSaid={setSaid} onFinished={onFinished} onDiscarded={onDiscarded} />
+    <RestTimer store={store} session={session} />
+    {draft.exercise === "" ? <ExerciseForm first={groups.length === 0} onChoose={go} />
+      : <CardFrame as="section" title={draft.exercise}
+        aside={<Button variant="ghost" onClick={() => go("")}>Next exercise</Button>}>
+        {/* Keyed by the exercise, so one exercise never shows the record of another. */}
+        <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz}
+          onUse={(prior) => change({ ...draftOf({ ...priorFigures(prior, draft.side, nextSetNumber(session, draft)),
+            exercise: draft.exercise }, draft.unit), rpe: "" })} />
+        {current && rows(current.sets)}
+        {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
+          : <NextSet draft={draft} session={session} rest={rest} onChange={change} onAdd={(done) => { void addSet(done); }}
+            onRest={(seconds) => { setRest(seconds); rememberTrainingPrefs(h, { restSeconds: seconds }); }} />}
+        {refusal && <p role="alert" className="m-0 text-caption text-alert">{refusal.message}</p>}
+      </CardFrame>}
+    {others.map((group) => <CardFrame key={exerciseKey(group.name)} as="section" title={group.name} size="sm"
+      aside={<Button variant="ghost" aria-label={`Go on with ${group.name}`} onClick={() => go(group.name)}>Go on</Button>}>
+      {rows(group.sets)}
+    </CardFrame>)}
+  </>;
+}
+
+/** The fields of the next set. One tap records them as they stand. */
+function NextSet({ draft, session, rest, onChange, onAdd, onRest }: {
+  draft: SetDraft; session: TrainingSession; rest: number; onChange: (next: SetDraft) => void;
+  onAdd: (done: boolean) => void; onRest: (seconds: number) => void;
+}) {
+  const { errors, valid } = checkDraft(draft);
+  const name = [`set ${nextSetNumber(session, draft)}`, sideText(draft.side)].filter(Boolean).join(", ");
+  return <div role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3">
+    <p className="m-0 text-caption font-semibold text-charcoal first-letter:uppercase">{name}</p>
+    <SetFigures draft={draft} errors={errors} onChange={onChange} />
+    <Button variant="primary" size="lg" block disabled={!valid} onClick={() => onAdd(true)}>{`Complete ${name}`}</Button>
+    <Button variant="tertiary" block disabled={!valid} onClick={() => onAdd(false)}>Add it for later</Button>
+    <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
+      <div className="flex flex-col gap-3 pb-2">
+        <SetKind draft={draft} onChange={onChange} />
+        <ChipGroup label="Rest after each set">
+          {RESTS.map((seconds) => <Chip key={seconds} selected={rest === seconds} onClick={() => onRest(seconds)}>
+            {seconds === 0 ? "Off" : clockText(seconds)}</Chip>)}
+        </ChipGroup>
+      </div>
+    </Disclosure>
+  </div>;
+}
+
+function ExerciseForm({ first, onChoose }: { first: boolean; onChoose: (exercise: string) => void }) {
+  const [name, setName] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (name.trim() !== "") onChoose(name.trim());
+  };
+  return <CardFrame as="section" title={first ? "First exercise" : "Next exercise"}>
+    <form className="flex flex-col gap-3" onSubmit={submit}>
+      <Field id="exercise-name" label="Exercise" hint="Use the same name each time, so you see what you did last time."
+        value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+      <Button variant="primary" type="submit" disabled={name.trim() === ""}>Use this exercise</Button>
+    </form>
+  </CardFrame>;
+}
