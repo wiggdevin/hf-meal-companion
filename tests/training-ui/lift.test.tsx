@@ -122,6 +122,15 @@ describe("rest and time come from stored instants", () => {
     expect((screen.getByLabelText("Weight") as HTMLInputElement).value).toBe("60");
   });
 
+  it("figures typed but not recorded yet are still in the fields after a reload, and are no set", async () => {
+    await lift();
+    await figures("72.5", "4");
+    await reopen();
+    await button("Complete set 1");
+    expect(["Weight", "Reps"].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value)).toEqual(["72.5", "4"]);
+    expect(await sets()).toEqual([]);
+  });
+
   it("a phone locked past the end of the rest says the rest is over", async () => {
     await lift();
     await tap("Complete set 1");

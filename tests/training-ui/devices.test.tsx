@@ -2,7 +2,7 @@
 /** JADOS 05a: no signal, two devices, and another account on the phone. Synthetic data only. */
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { markAccountReady, unbindAccount } from "@/lib/device/account";
+import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { openLiveTrainingSession } from "@/lib/training/sessions-client";
 import { USER_ID } from "@/tests/fixtures/jados-health";
 import { at, op, OTHER_USER } from "@/tests/fixtures/jados-health/training";
@@ -175,6 +175,13 @@ describe("another account on this phone", () => {
 
     await reopen("phone", USER_ID);
     await sees("60 lb, 5 reps");
+  });
+
+  it("one sign-in that replaces another at once starts from nothing", async () => {
+    await lift("Secret squat");
+    act(() => { unbindAccount(); markAccountReady(bindAccount(OTHER_USER)); });
+    await button("Start lift");
+    expect(document.body.textContent).not.toContain("Secret squat");
   });
 
   it("an answer for the first account that arrives after the switch shows and stores nothing", async () => {
