@@ -92,7 +92,7 @@ describe("GAP-02, closed at the data layer: lifting detail and manual run distan
     const { client, at, start, op } = shared();
     for (const [minute, details] of [[0, { distanceM: 5000 }], [60, undefined]] as const) {
       await createSession(client, USER_ID, start("run", "web", minute),
-        [op(minute + 28, { type: "finish", details })], at(minute + 28));
+        [op(minute + 28, { type: "finish", baseRev: 1, details })], at(minute + 28));
     }
     const runs = await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10");
     expect(runs.map((w) => [w.modality, w.distanceM, w.activeKcal, w.source]))

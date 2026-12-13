@@ -5,11 +5,11 @@
  */
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { summarizeWorkouts, type Workout } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
 import { HttpError } from "@/lib/server/auth";
-import { deleteWorkout, listWorkouts } from "@/lib/server/workouts";
+import { deleteWorkout, listWorkouts, updateWorkout } from "@/lib/server/workouts";
 import {
   applySessionOps, createSession, getSession, listSessions, priorPerformance,
 } from "@/lib/server/training-sessions";
@@ -44,6 +44,10 @@ async function refusal(p: Promise<unknown>): Promise<[number, string]> {
   try { await p; } catch (e) { if (e instanceof HttpError) return [e.status, e.code]; throw e; }
   throw new Error("expected a refusal");
 }
+type Watch = { vendorId: string; modality: Workout["modality"]; activeKcal: number; start: string; end: string };
+/** The phone that sends an import names the same record when it links it. */
+const link = (w: Watch, when: Date) => op({ type: "link_import", source: "apple_healthkit", externalId: w.vendorId,
+  modality: w.modality, startedAt: w.start, endedAt: w.end }, when);
 /** A 60-minute lift, finished and landed. */
 async function finishedLift(): Promise<string> {
   const s = start();
@@ -98,7 +102,7 @@ describe("changes", () => {
     const ops = [op({ type: "pause" }, at(5)), op({ type: "resume" }, at(10)),
       op({ type: "set_add", setId, exercise: "Squat" }, at(11)),
       op({ type: "set_complete", setId, baseRev: 1, actual: { load: 80, unit: "kg", reps: 5 }, restSeconds: 120 }, at(12)),
-      op({ type: "rest_clear" }, at(13)), op({ type: "finish", details: { rpe: 7 } }, at(60))];
+      op({ type: "rest_clear" }, at(13)), op({ type: "finish", baseRev: 1, details: { rpe: 7 } }, at(60))];
     for (const [i, o] of ops.entries()) {
       const once = await send(s.id, [o], at(12 + i * 10));
       expect(await send(s.id, [o], at(13 + i * 10))).toEqual(once);
@@ -145,7 +149,7 @@ describe("changes", () => {
     expect(await refusal(getSession(other, OTHER_USER, id))).toEqual([404, "not_found"]);
     expect(await refusal(applySessionOps(other, OTHER_USER, id, [op({ type: "pause" }, at(61))], at(61))))
       .toEqual([404, "not_found"]);
-    expect(await listSessions(other, OTHER_USER)).toEqual({ active: null, recent: [] });
+    expect(await listSessions(other, OTHER_USER)).toEqual({ active: null, unreadable: null, recent: [] });
     expect(JSON.stringify(db.tables)).toBe(before);
     await createSession(other, OTHER_USER, start({ id }), [], at(62));
     expect(db.sessions(USER_ID)).toHaveLength(1);
@@ -168,6 +172,49 @@ describe("changes", () => {
     expect((await priorPerformance(mine(), USER_ID, "squat", newest))?.sets[0].load).toBe(80);
     expect(await priorPerformance(mine(), USER_ID, "Bench press", null)).toBeNull();
     expect(await priorPerformance(db.client(OTHER_USER), OTHER_USER, "Squat", null)).toBeNull();
+  });
+});
+
+describe("a live session whose stored detail cannot be read", () => {
+  async function broken(): Promise<string> {
+    const s = start();
+    await createSession(mine(), USER_ID, s, [], at(0));
+    db.sessions(USER_ID).find((r) => r.id === s.id)!.sets = [{ from: "another version" }];
+    return s.id;
+  }
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+  it("is a clear refusal, and the list names it beside the finished ones", async () => {
+    const log = quiet();
+    const done = start({ startedAt: at(-90).toISOString() });
+    await createSession(mine(), USER_ID, done, [op({ type: "finish" }, at(-60))], at(0));
+    const id = await broken();
+    expect(await refusal(getSession(mine(), USER_ID, id))).toEqual([409, "unreadable"]);
+    expect(await refusal(send(id, [op({ type: "pause" }, at(1))], at(1)))).toEqual([409, "unreadable"]);
+    const list = await listSessions(mine(), USER_ID);
+    expect([list.active, list.unreadable, list.recent.map((r) => r.id)]).toEqual([null, id, [done.id]]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("another version");
+  });
+
+  it("can be discarded, twice too, keeps what was stored, and the next start goes through", async () => {
+    quiet();
+    const id = await broken();
+    const discard = op({ type: "discard" }, at(5));
+    for (const now of [at(5), at(6)]) {
+      expect(await send(id, [discard], now)).toMatchObject({ applied: 1, session: { id, status: "discarded", rev: 2 } });
+    }
+    expect(db.sessions(USER_ID)[0]).toMatchObject({ status: "discarded", sets: [{ from: "another version" }] });
+    expect(db.workouts(USER_ID)).toEqual([]);
+    await createSession(mine(), USER_ID, start(), [], at(7));
+    expect(db.sessions(USER_ID).map((r) => r.status)).toEqual(["discarded", "active"]);
+  });
+
+  it("a finished one is not discarded", async () => {
+    quiet();
+    const id = await finishedLift();
+    db.sessions(USER_ID)[0].history = [{}];
+    expect(await refusal(send(id, [op({ type: "discard" }, at(70))], at(70)))).toEqual([409, "unreadable"]);
+    expect(db.sessions(USER_ID)[0].status).toBe("finished");
   });
 });
 
@@ -205,6 +252,30 @@ describe("landing a finished session", () => {
     expect(db.workouts(USER_ID)).toHaveLength(1);
   });
 
+  it("opening a finished session writes the workout a failed finish left out; otherwise it reads no workout", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const s = start();
+    await createSession(mine(), USER_ID, s, [], at(0));
+    const fail = () => db.failNextWrite.push({ table: "health_workouts", error: { code: "57014", message: "timeout" } });
+    fail();
+    await expect(send(s.id, [op({ type: "finish" }, at(60))], at(60))).rejects.toThrow("health_workouts insert");
+    fail();
+    expect((await getSession(mine(), USER_ID, s.id)).status).toBe("finished");
+    expect([db.workouts(USER_ID).length, log.mock.calls.length]).toEqual([0, 1]);
+    const opened = await getSession(mine(), USER_ID, s.id);
+    expect(db.workouts(USER_ID)).toMatchObject([{ request_id: `training:${s.id}`, rev: 1 }]);
+
+    let reads = 0;
+    db.afterRead = { table: "health_workouts", run: async () => { reads += 1; } };
+    expect(await getSession(mine(), USER_ID, s.id)).toEqual(opened);
+    const whole = start({ startedAt: at(70).toISOString() });
+    db.afterRead = null;
+    await createSession(mine(), USER_ID, whole, [op({ type: "finish" }, at(90))], at(90));
+    db.afterRead = { table: "health_workouts", run: async () => { reads += 1; } };
+    await getSession(mine(), USER_ID, whole.id);
+    expect(reads).toBe(0);
+  });
+
   it("two finishes at once land one workout", async () => {
     const s = start();
     await createSession(mine(), USER_ID, s, [], at(0));
@@ -234,20 +305,19 @@ describe("landing a finished session", () => {
   it("a delayed HealthKit import of the same session, sent twice, counts once with the watch's figures", async () => {
     const id = await finishedLift();
     const alone = energy(await workoutsOn(DAY));
-    const watch = { vendorId: "fixture-watch-1", modality: "strength", activeKcal: 320,
+    const watch: Watch = { vendorId: "fixture-watch-1", modality: "strength", activeKcal: 320,
       start: at(1).toISOString(), end: at(59).toISOString() };
     db.importWorkout(USER_ID, watch);
     db.importWorkout(USER_ID, watch);
-    await send(id, [op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-watch-1" }, at(200))], at(200));
-    await send(id, [op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-watch-1" }, at(201))], at(201));
+    await send(id, [link(watch, at(200))], at(200));
+    await send(id, [link(watch, at(201))], at(201));
     const workouts = await workoutsOn(DAY);
     expect(workouts).toHaveLength(2);
     expect(summarizeWorkouts(workouts)).toMatchObject({ sessions: 1, minutes: 58, kcal: 320 });
     const both = energy(workouts);
     const watchOnly = energy(workouts.filter((w) => w.source !== "manual"));
-    // The two minutes the watch missed are the only thing the hand record may still add.
-    expect(both.addedKcal - watchOnly.addedKcal).toBeLessThanOrEqual(10);
-    expect(both.addedKcal).toBeLessThan(watchOnly.addedKcal + alone.addedKcal);
+    expect(both.addedKcal).toBe(watchOnly.addedKcal);
+    expect(both.addedKcal).not.toBe(alone.addedKcal);
     const session = await getSession(mine(), USER_ID, id);
     expect(session.imports).toHaveLength(1);
     expect(session.status).toBe("finished");
@@ -255,7 +325,7 @@ describe("landing a finished session", () => {
 
   it("a set corrected after finishing leaves the workout alone; a corrected effort and distance reach it", async () => {
     const s = start({ kind: "run" });
-    await createSession(mine(), USER_ID, s, [op({ type: "finish", details: { distanceM: 5000 } }, at(30))], at(30));
+    await createSession(mine(), USER_ID, s, [op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(30))], at(30));
     const row = () => db.workouts(USER_ID)[0];
     expect(row()).toMatchObject({ modality: "endurance", distance_m: 5000, active_kcal: null, rpe: null, rev: 1 });
     await send(s.id, [op({ type: "details", baseRev: 2, patch: { distanceM: 5200, rpe: 6 } }, at(40))], at(40));
@@ -269,6 +339,138 @@ describe("landing a finished session", () => {
     const fixed = await send(lift.id, [op({ type: "set_update", setId, baseRev: 1, patch: { reps: 8 } }, at(90))], at(90));
     expect(fixed.session.sets[0].reps).toBe(8);
     expect(JSON.stringify(db.workouts(USER_ID)[1])).toBe(landed);
+  });
+
+  describe("a linked import whose times share little with the session", () => {
+    /** One active minute, 120 paused, 59 more: lands 18:00 to 19:00, while the watch has 20:01 to 21:00. */
+    async function split(): Promise<string> {
+      const s = start();
+      await createSession(mine(), USER_ID, s, [op({ type: "pause" }, at(1)), op({ type: "resume" }, at(121)),
+        op({ type: "finish" }, at(180))], at(180));
+      return s.id;
+    }
+    const watch: Watch = { vendorId: "fixture-watch-2", modality: "hiit", activeKcal: 320,
+      start: at(121).toISOString(), end: at(180).toISOString() };
+
+    it.each(["the import arrives first", "the link is stored first"])("counts once when %s", async (order) => {
+      const id = await split();
+      if (order === "the import arrives first") db.importWorkout(USER_ID, watch);
+      await send(id, [link(watch, at(200))], at(200));
+      db.importWorkout(USER_ID, watch);
+      const workouts = await workoutsOn(DAY);
+      expect(workouts).toHaveLength(2);
+      expect(summarizeWorkouts(workouts)).toMatchObject({ sessions: 1, minutes: 59, kcal: 320 });
+      expect(energy(workouts).addedKcal).toBe(energy(workouts.filter((w) => w.source !== "manual")).addedKcal);
+    });
+
+    it("without a link they stay two sessions", async () => {
+      await split();
+      db.importWorkout(USER_ID, watch);
+      expect(summarizeWorkouts(await workoutsOn(DAY))).toMatchObject({ sessions: 2, minutes: 119 });
+    });
+
+    it("a link sent again does not undo a later edit of the workout", async () => {
+      const id = await split();
+      const once = link(watch, at(200));
+      await send(id, [once], at(200));
+      const [w] = await workoutsOn(DAY);
+      await updateWorkout(mine(), USER_ID, w.id, { rev: w.rev, modality: "strength" });
+      await send(id, [once], at(201));
+      expect(db.workouts(USER_ID)[0]).toMatchObject({ modality: "strength", start_time: watch.start, rev: 3 });
+    });
+  });
+
+  describe("a correction and a later edit of the workout", () => {
+    const fix = (rpe: number, baseRev = 1) => op({ type: "details", baseRev, patch: { rpe } }, at(70));
+    const row = () => { const [w] = db.workouts(USER_ID); return [w.rpe, w.rev]; };
+    async function edit(patch: { rpe?: number | null; notes?: string }) {
+      const [w] = await workoutsOn(DAY);
+      await updateWorkout(mine(), USER_ID, w.id, { rev: w.rev, ...patch });
+    }
+    const failOnce = () => db.failNextWrite.push({ table: "health_workouts", error: { code: "57014", message: "timeout" } });
+
+    it.each([9, null])("a retry after a lost answer leaves the newer edit (%s), also one back to the old value", async (rpe) => {
+      const id = await finishedLift();
+      const first = fix(7);
+      const answer = await send(id, [first], at(70));
+      await edit({ rpe });
+      expect(await send(id, [first], at(72))).toEqual(answer);
+      expect(row()).toEqual([rpe, 3]);
+    });
+
+    it("a retry after the workout write failed lands the correction", async () => {
+      const id = await finishedLift();
+      const first = fix(7);
+      failOnce();
+      await expect(send(id, [first], at(70))).rejects.toThrow("health_workouts update");
+      expect(row()).toEqual([null, 1]);
+      await send(id, [first], at(71));
+      await send(id, [first], at(72));
+      expect(row()).toEqual([7, 2]);
+    });
+
+    it("after a failed write, only an edit of the same figure wins over the retry", async () => {
+      for (const [patch, expected] of [[{ rpe: 9 }, [9, 2]], [{ notes: "Felt easy" }, [7, 3]]] as const) {
+        db = new TrainingDb();
+        const id = await finishedLift();
+        const first = fix(7);
+        failOnce();
+        await expect(send(id, [first], at(70))).rejects.toThrow("health_workouts update");
+        await edit(patch);
+        await send(id, [first], at(72));
+        expect(row()).toEqual(expected);
+      }
+    });
+
+    it("a correction stored while an earlier one was being written wins, in any order", async () => {
+      const id = await finishedLift();
+      // The second device's correction runs whole between the first one's two writes.
+      const second = async () => { await send(id, [fix(8, 2)], at(71)); };
+      const arm = () => { db.afterRead = { table: "health_workouts",
+        run: async () => { if (db.sessions(USER_ID)[0].rpe === 7) await second(); else arm(); } }; };
+      arm();
+      await send(id, [fix(7)], at(70));
+      expect((await getSession(mine(), USER_ID, id)).details.rpe).toBe(8);
+      expect(row()[0]).toBe(8);
+
+      // The second one is stored, its write fails, then the first one's write arrives.
+      db = new TrainingDb();
+      const other = await finishedLift();
+      const [a, b] = [fix(7), fix(8, 2)];
+      failOnce();
+      await expect(send(other, [a], at(70))).rejects.toThrow("health_workouts update");
+      failOnce();
+      await expect(send(other, [b], at(71))).rejects.toThrow("health_workouts update");
+      const third = fix(6, 3);
+      failOnce();
+      await expect(send(other, [third], at(71))).rejects.toThrow("health_workouts update");
+      db.tables.health_workouts[0] = { ...db.tables.health_workouts[0], rpe: 7, rev: 2 };
+      await send(other, [third], at(72));
+      expect(row()).toEqual([6, 3]);
+      await send(other, [b], at(73));
+      await send(other, [a], at(74));
+      expect(row()).toEqual([6, 3]);
+    });
+
+    it("a new correction replaces an edit made on the workout before it", async () => {
+      const id = await finishedLift();
+      await edit({ rpe: 9 });
+      await send(id, [fix(6)], at(70));
+      expect(row()).toEqual([6, 3]);
+    });
+  });
+
+  it("a finish that carries older details ends the session and lands the newer ones", async () => {
+    const s = start();
+    await createSession(mine(), USER_ID, s, [], at(0));
+    await send(s.id, [op({ type: "details", baseRev: 1, patch: { rpe: 9 } }, at(50))], at(50));
+    const late = op({ type: "finish", baseRev: 1, details: { rpe: 7 } }, at(49));
+    for (const now of [at(55), at(56)]) {
+      const { session, applied } = await send(s.id, [late], now);
+      expect([applied, session.status, session.details.rpe]).toEqual([1, "finished", 9]);
+      expect(session.history.find((e) => e.op.opId === late.opId)?.refused).toBe("stale");
+    }
+    expect(db.workouts(USER_ID).map((w) => w.rpe)).toEqual([9]);
   });
 
   it("a workout the person removed stays removed, whatever the session says later", async () => {

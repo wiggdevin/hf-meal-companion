@@ -11,7 +11,8 @@
  *   changes nothing. An operation that had no effect (pausing a paused session) is recorded too:
  *   without the receipt, its late retry could pause a session someone has since resumed.
  * - **Two devices.** Each set has its own `rev`, so edits of different sets never collide and an
- *   edit of the same set from an older copy is `stale`.
+ *   edit of the same set from an older copy is `stale`. So is an edit of the details; details that
+ *   came with a `finish` are left out instead, because the session must be able to end.
  * - **Clocks.** Two devices disagree by seconds or minutes. A transition never lands in the future
  *   and never before the transition already recorded: it is moved to the nearest possible instant.
  *   A deliberate time correction (`details`) is checked strictly instead.
@@ -131,7 +132,7 @@ function defined<T extends object>(patch: T): Partial<T> {
   return Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-type Change = { next: TrainingSession; before: Record<string, unknown> | null };
+type Change = { next: TrainingSession; before: Record<string, unknown> | null; refused?: "stale" };
 const same = (s: TrainingSession): Change => ({ next: s, before: null });
 
 function changeSet(s: TrainingSession, setId: string, baseRev: number, patch: Partial<TrainingSet>): Change {
@@ -152,16 +153,20 @@ function changeDetails(s: TrainingSession, patch: Partial<SessionDetails>): Chan
 
 function finish(s: TrainingSession, op: Extract<TrainingOp, { type: "finish" }>, now: Date): Change {
   const given = defined(op.details ?? {});
+  const agrees = Object.entries(given).every(([k, v]) => s.details[k as keyof SessionDetails] === v);
   if (s.status === "finished") {
-    const agrees = Object.entries(given).every(([k, v]) => s.details[k as keyof SessionDetails] === v);
     return agrees ? same(s) : reject("already_finished", "This session is already finished. Correct it instead.");
   }
   const end = isoOf(clamp(ms(op.at), lastTransition(s), now.getTime()));
-  const { next, before } = changeDetails(s, given);
+  const refused = !agrees && op.baseRev !== s.detailsRev ? "stale" as const : undefined;
+  // `detailsRev` moves on a refusal too: a change the same device queued after this finish names the
+  // revision the finish would have made, and must not pass for a change of the other device's copy.
+  const { next, before } = refused ? { next: { ...s, detailsRev: s.detailsRev + 1 }, before: null }
+    : changeDetails(s, given);
   const done: TrainingSession = { ...next, status: "finished", endedAt: end, rest: null,
     pauses: next.pauses.map((p) => (p.endedAt === null ? { ...p, endedAt: end } : p)) };
   checkWindow(done, now);
-  return { next: done, before };
+  return { next: done, before, refused };
 }
 
 function correct(s: TrainingSession, op: Extract<TrainingOp, { type: "details" }>, now: Date): Change {
@@ -250,7 +255,10 @@ function changeOf(s: TrainingSession, op: TrainingOp, now: Date): Change {
     case "link_import": {
       if (s.imports.some((i) => i.source === op.source && i.externalId === op.externalId)) return same(s);
       if (s.imports.length >= MAX_IMPORTS) reject("session_full", "This session has too many linked imports.");
-      return { next: { ...s, imports: [...s.imports, { source: op.source, externalId: op.externalId }] }, before: null };
+      const { source, externalId, modality, startedAt, endedAt } = op;
+      const length = ms(endedAt) - ms(startedAt);
+      if (length <= 0 || length > MAX_WORKOUT_MINUTES * 60_000) reject("invalid", "The linked workout has no possible length.");
+      return { next: { ...s, imports: [...s.imports, { source, externalId, modality, startedAt, endedAt }] }, before: null };
     }
   }
 }
@@ -259,12 +267,13 @@ function changeOf(s: TrainingSession, op: TrainingOp, now: Date): Change {
 export function applyOp(s: TrainingSession, op: TrainingOp, now: Date): ApplyResult {
   if (s.history.some((h) => h.op.opId === op.opId)) return { session: s, rejection: null };
   try {
-    if (s.history.length >= MAX_HISTORY && op.type !== "finish" && op.type !== "discard") {
+    const live = s.status === "active" || s.status === "paused";
+    if (s.history.length >= MAX_HISTORY && !(live && (op.type === "finish" || op.type === "discard"))) {
       reject("session_full", "This session has too many changes.");
     }
-    const { next, before } = changeOf(s, op, now);
+    const { next, before, refused } = changeOf(s, op, now);
     return { rejection: null, session: { ...next, rev: s.rev + 1,
-      history: [...s.history, { op, receivedAt: now.toISOString(), before }] } };
+      history: [...s.history, { op, receivedAt: now.toISOString(), before, ...(refused && { refused }) }] } };
   } catch (e) {
     if (e instanceof Rejected) return { session: null, rejection: e.rejection };
     throw e;
@@ -293,20 +302,28 @@ export type LandedWorkout = {
  * prices an unknown burn per minute of the window (lib/nutrition/liquid-dynamic.ts), so the window
  * is the real start plus the ACTIVE time: two hours paused must not add two hours of energy. The
  * real end and the pauses stay on the session. Kcal stays null unless the person gave a figure.
+ *
+ * With a linked import the row takes that record's kind and window (the longest one's) instead. It is
+ * then a hand copy of the synced workout, which the week summary and the energy rule count once.
  */
 export function landedWorkout(s: TrainingSession): LandedWorkout {
   if (s.status !== "finished" || s.endedAt === null) throw new Error("only a finished session lands");
   const active = activeMs(s, new Date(ms(s.endedAt)));
-  return { modality: MODALITY[s.kind], title: s.details.title, start_time: s.startedAt,
-    end_time: isoOf(ms(s.startedAt) + active), tz: s.tz, active_kcal: s.details.activeKcal,
+  const length = (i: TrainingSession["imports"][number]) => ms(i.endedAt) - ms(i.startedAt);
+  const [linked] = [...s.imports].sort((a, b) => length(b) - length(a));
+  const window = linked
+    ? { modality: linked.modality, start_time: isoOf(ms(linked.startedAt)), end_time: isoOf(ms(linked.endedAt)) }
+    : { modality: MODALITY[s.kind], start_time: s.startedAt, end_time: isoOf(ms(s.startedAt) + active) };
+  return { ...window, title: s.details.title, tz: s.tz, active_kcal: s.details.activeKcal,
     distance_m: s.details.distanceM, rpe: s.details.rpe, notes: s.details.notes };
 }
 
 /** The columns of the landed row an operation may change; every other operation leaves it alone. */
-export function landedColumns(ops: TrainingOp[]): (keyof LandedWorkout)[] {
+export function landedColumns(op: TrainingOp): (keyof LandedWorkout)[] {
+  if (op.type === "link_import") return ["modality", "start_time", "end_time"];
+  if (op.type !== "details") return [];
   const column: Record<string, (keyof LandedWorkout)[]> = { title: ["title"], notes: ["notes"], rpe: ["rpe"],
     activeKcal: ["active_kcal"], distanceM: ["distance_m"],
     startedAt: ["start_time", "end_time"], endedAt: ["end_time"] };
-  return [...new Set(ops.flatMap((op) => (op.type === "details"
-    ? Object.keys(defined(op.patch)).flatMap((k) => column[k]) : [])))];
+  return [...new Set(Object.keys(defined(op.patch)).flatMap((k) => column[k]))];
 }

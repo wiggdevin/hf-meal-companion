@@ -12,7 +12,9 @@
  * An entry holds the server's last copy (`base`) and the operations it has not taken yet (`queue`).
  * What the person sees is the second replayed on the first with the same state machine the server
  * runs (lib/training/session.ts). An operation leaves the queue only when the server took it or
- * refused it for good; a refused one moves to `conflicts` and stays there until it is dismissed.
+ * refused it for good; a refused one moves to `conflicts` and stays there until it is dismissed. A
+ * `finish` can be in both places: the session ended, and the details it carried were left out because
+ * another device had changed them (code `stale`).
  */
 import {
   accountFetch, accountJson, rethrowAccountChanged, type AccountHandle,
@@ -20,7 +22,7 @@ import {
 import { HttpStatusError } from "@/lib/health/cached-read";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import {
-  MAX_OPS_PER_REQUEST, trainingOpSchema, trainingStartSchema,
+  MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema,
   type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
 } from "@/lib/training/schema";
 import { applyOp, startSession } from "@/lib/training/session";
@@ -38,7 +40,10 @@ type Entry = {
   base: TrainingSession | null;
   queue: TrainingOp[];
   conflicts: TrainingConflict[];
-  /** Why the start itself does not go through (`active_session`: another one is live). */
+  /**
+   * Why nothing of this session goes through: `active_session` (its start waits for another live one)
+   * or `unreadable` (the server cannot read its copy; a discard still works). It clears by itself.
+   */
   blocked: string | null;
   /** The server refused something, so `base` must be read again before the next send. */
   refresh: boolean;
@@ -185,25 +190,45 @@ function rebased(e: Entry, session: TrainingSession): Entry {
     base: e.base !== null && e.base.rev > session.rev ? e.base : session };
 }
 
+export type LiveTraining = {
+  live: LocalTrainingSession | null;
+  /** The id of a live session the server cannot read: offer `discardUnreadableSession`. */
+  unreadable: string | null;
+  recent: TrainingSummary[];
+};
+
 /**
  * Reads the account's live session from the server and keeps it here, so this device can resume a
  * session another one started. Null when there is none. A session this device believed live, with
- * nothing left to send, ended elsewhere and is dropped. Rejects when the server cannot be reached.
+ * nothing left to send, ended elsewhere and is dropped, unless it changed here while the answer was
+ * under way: that answer does not know it yet. Rejects when the server cannot be reached.
  */
 export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingClientOptions = {}):
-    Promise<{ live: LocalTrainingSession | null; recent: TrainingSummary[] }> {
-  const { active, recent } = await call<{ active: TrainingSession | null; recent: TrainingSummary[] }>(
-    h, ENDPOINT, undefined, opts);
-  return changeEntries<{ live: LocalTrainingSession | null; recent: TrainingSummary[] }>(h, (entries) => {
-    const kept = entries.filter((e) => e.id === active?.id || e.queue.length > 0 || e.conflicts.length > 0
-      || e.base === null || !isLive(e.base));
-    if (active === null) return { entries: kept, result: { live: null, recent } };
+    Promise<LiveTraining> {
+  const asked = new Map((await withLock(() => readEntries(h))).map((e) => [e.id, JSON.stringify(e)]));
+  const { active, unreadable, recent } = await call<{ active: TrainingSession | null; unreadable: string | null;
+    recent: TrainingSummary[] }>(h, ENDPOINT, undefined, opts);
+  return changeEntries<LiveTraining>(h, (entries) => {
+    const kept = entries.filter((e) => e.id === active?.id || e.id === unreadable || e.queue.length > 0
+      || e.conflicts.length > 0 || e.base === null || !isLive(e.base) || asked.get(e.id) !== JSON.stringify(e));
+    if (active === null) return { entries: kept, result: { live: null, unreadable, recent } };
     const known = kept.find((e) => e.id === active.id)
       ?? emptyEntry(active.id, null);
     const entry = rebased(known, active);
     return { entries: [...kept.filter((e) => e !== known), entry],
-      result: { live: viewOf(entry, clock(opts)), recent } };
+      result: { live: viewOf(entry, clock(opts)), unreadable, recent } };
   });
+}
+
+/**
+ * Discards the live session the server cannot read, so a new one can start. It needs a connection,
+ * and what this device still held of that session goes with it.
+ */
+export async function discardUnreadableSession(h: AccountHandle, sessionId: string, opts: TrainingClientOptions = {}):
+    Promise<void> {
+  const op = trainingOpSchema.parse({ opId: crypto.randomUUID(), at: clock(opts).toISOString(), type: "discard" });
+  await call(h, `${ENDPOINT}/${sessionId}/ops`, { ops: [op] }, opts);
+  await changeEntries(h, (entries) => ({ entries: entries.filter((e) => e.id !== sessionId), result: undefined }));
 }
 
 /** Keeps a finished session here so it can be corrected, offline too. */
@@ -229,28 +254,51 @@ function dependsOn(op: TrainingOp, refused: TrainingOp): boolean {
   return refused.type === "details" && op.type === "details";
 }
 
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** The first queued operations that fit in one request, by number and by size. At least one. */
+function nextBatch(entry: Entry): TrainingOp[] {
+  let size = bytesOf(entry.start === null ? { ops: [] } : { start: entry.start, ops: [] });
+  const over = entry.queue.findIndex((op, i) => {
+    size += bytesOf(op) + 1; // and its comma
+    return i > 0 && (i >= MAX_OPS_PER_REQUEST || size > MAX_REQUEST_BYTES);
+  });
+  return over === -1 ? entry.queue : entry.queue.slice(0, over);
+}
+
+/** Those of `taken` whose details the server left out; the history of the session says so. */
+function leftOut(session: TrainingSession, taken: TrainingOp[]): TrainingConflict[] {
+  const refused = new Map(session.history.map((h) => [h.op.opId, h.refused]));
+  return taken.flatMap((op) => { const code = refused.get(op.opId); return code ? [{ op, code }] : []; });
+}
+
 /** Sends one entry until it has nothing left, or the server cannot be reached. */
 async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptions): Promise<void> {
   for (;;) {
     const entry = (await withLock(() => readEntries(h))).find((e) => e.id === id);
     if (!entry || (entry.start === null && !entry.refresh && entry.queue.length === 0)) return;
-    if (entry.start === null && entry.refresh) {
-      const { session } = await call<{ session: TrainingSession }>(h, `${ENDPOINT}/${id}`, undefined, opts);
-      await changeEntry(h, id, (e) => rebased(e, session));
-      continue;
-    }
-    const ops = entry.queue.slice(0, MAX_OPS_PER_REQUEST);
+    const ops = nextBatch(entry);
     try {
+      if (entry.start === null && entry.refresh) {
+        const { session } = await call<{ session: TrainingSession }>(h, `${ENDPOINT}/${id}`, undefined, opts);
+        await changeEntry(h, id, (e) => rebased(e, session));
+        continue;
+      }
       const { session, applied } = entry.start !== null
         ? await call<{ session: TrainingSession; applied: number }>(h, ENDPOINT, { start: entry.start, ops }, opts)
         : await call<{ session: TrainingSession; applied: number }>(h, `${ENDPOINT}/${id}/ops`, { ops }, opts);
       if (entry.start === null && applied === 0) throw new Error("the server took nothing and gave no reason");
       const taken = new Set(ops.slice(0, applied).map((o) => o.opId));
-      await changeEntry(h, id, (e) => ({ ...rebased(e, session), queue: e.queue.filter((o) => !taken.has(o.opId)) }));
+      await changeEntry(h, id, (e) => ({ ...rebased(e, session), queue: e.queue.filter((o) => !taken.has(o.opId)),
+        conflicts: [...e.conflicts, ...leftOut(session, e.queue.filter((o) => taken.has(o.opId)))] }));
     } catch (e) {
       if (!isFinal(e)) throw e;
       const code = e.code as string;
-      if (entry.start !== null) return changeEntry(h, id, (now) => ({ ...now, blocked: code }));
+      // Nothing was refused for what it says, so it stays queued: a discard among it gets through.
+      if (entry.start !== null || code === "unreadable") {
+        return changeEntry(h, id, (now) => ({ ...now, blocked: code, refresh: false }));
+      }
+      if (entry.refresh) throw e;
       await changeEntry(h, id, (now) => {
         const lost = now.queue.filter((o) => o.opId === ops[0].opId || dependsOn(o, ops[0]));
         return { ...now, refresh: true, queue: now.queue.filter((o) => !lost.includes(o)),

@@ -7,12 +7,14 @@
  * its `suggestion` are separate fields, and nothing copies one into the other.
  */
 import { z } from "zod";
-import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL } from "@/lib/health/contract";
+import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES } from "@/lib/health/contract";
 
 export const MAX_SETS = 300;
-/** Accepted operations one session keeps. `finish` and `discard` still work past it. */
+/** Accepted operations one session keeps. Only the one that ends a live session still fits past it. */
 export const MAX_HISTORY = 1000;
 export const MAX_OPS_PER_REQUEST = 1000;
+/** The body limit of the routes; the phone splits what it sends by it. */
+export const MAX_REQUEST_BYTES = 1024 * 1024;
 export const MAX_IMPORTS = 20;
 export const MAX_LOAD = 2000;
 export const MAX_DISTANCE_M = 1_000_000;
@@ -29,6 +31,10 @@ const rev = z.number().int().min(1);
 const exercise = z.string().trim().min(1).max(120);
 /** Added weight, in `unit`. On a bodyweight set null means bodyweight alone; negative is assistance. */
 const load = z.number().min(-MAX_LOAD).max(MAX_LOAD).nullable();
+/**
+ * Changing only the unit of a set corrects its label and converts nothing: 100 kg becomes 100 lb. A
+ * screen that offers it must word it that way.
+ */
 const unit = z.enum(["kg", "lb"]).nullable();
 const reps = z.number().int().min(0).max(1000).nullable();
 const setRpe = z.number().min(1).max(10).multipleOf(0.5).nullable();
@@ -64,12 +70,19 @@ export type SessionDetails = z.infer<typeof details>;
 
 /** `opId` makes a retry harmless; `at` is when it happened on the device that did it. */
 const op = { opId: id, at: iso, device: z.string().min(1).max(100).optional() };
+const imported = { source: z.string().min(1).max(60), externalId: z.string().min(1).max(200),
+  modality: z.enum(WORKOUT_MODALITIES), startedAt: iso, endedAt: iso };
 const named = (o: Record<string, unknown>) => Object.values(o).some((v) => v !== undefined);
 
 export const trainingOpSchema = z.discriminatedUnion("type", [
   z.object({ ...op, type: z.literal("pause") }),
   z.object({ ...op, type: z.literal("resume") }),
-  z.object({ ...op, type: z.literal("finish"), details: details.partial().optional() }),
+  /**
+   * `baseRev` is the `detailsRev` the details were written on. From an older copy they are left out
+   * and the history entry says so (`refused`); the session ends either way.
+   */
+  z.object({ ...op, type: z.literal("finish"), baseRev: rev.optional(), details: details.partial().optional() })
+    .refine((o) => o.details === undefined || o.baseRev !== undefined, "details need a baseRev"),
   z.object({ ...op, type: z.literal("discard") }),
   z.object({ ...op, type: z.literal("set_add"), setId: id, exercise, fields: setFields.partial().optional() }),
   z.object({ ...op, type: z.literal("set_update"), setId: id, baseRev: rev,
@@ -86,9 +99,12 @@ export const trainingOpSchema = z.discriminatedUnion("type", [
   z.object({ ...op, type: z.literal("details"), baseRev: rev,
     patch: details.partial().extend({ startedAt: iso.optional(), endedAt: iso.optional() })
       .refine(named, "patch names nothing") }),
-  /** Names the vendor's own id of the same session (a later import). It changes no figure. */
-  z.object({ ...op, type: z.literal("link_import"), source: z.string().min(1).max(60),
-    externalId: z.string().min(1).max(200) }),
+  /**
+   * Says that a vendor's record is this same session. The client that links it is the one that sends
+   * it to the ingest route, so it names the record as sent there, whichever of the two arrives first.
+   * The session keeps its own times; its workout takes the record's, so the two count once.
+   */
+  z.object({ ...op, type: z.literal("link_import"), ...imported }),
 ]);
 export type TrainingOp = z.infer<typeof trainingOpSchema>;
 
@@ -110,12 +126,20 @@ export const trainingOpsSchema = z.object({ ops: ops.min(1) });
 /** `endsAt` is stored, never a ticking count: any device reads the time left from its own clock. */
 const restSchema = z.object({ endsAt: iso, seconds: restSeconds, setId: id.nullable() });
 const pauseSchema = z.object({ startedAt: iso, endedAt: iso.nullable() });
-const importSchema = z.object({ source: z.string(), externalId: z.string() });
+const importSchema = z.object(imported);
 const historySchema = z.object({
   op: trainingOpSchema,
   receivedAt: iso,
   /** The values the operation replaced; null when it replaced nothing. */
   before: z.record(z.string(), z.unknown()).nullable(),
+  /** Set on a `finish` whose details came from an older copy: they were left out. */
+  refused: z.literal("stale").optional(),
+  /**
+   * On the finish and on a change of a finished session, until it has reached the `health_workouts`
+   * row: that row's `rev` when the change was stored (0 for none) and, for each column the change
+   * names, the values it may replace there.
+   */
+  landing: z.object({ rev: z.number().int().min(0), replaces: z.record(z.string(), z.array(z.unknown())) }).optional(),
 });
 export type HistoryEntry = z.infer<typeof historySchema>;
 
@@ -129,6 +153,7 @@ export const trainingSessionSchema = z.object({
   endedAt: iso.nullable(),
   pauses: z.array(pauseSchema),
   details,
+  /** Moves on when the details change, and when a finish carried some that were left out. */
   detailsRev: rev,
   sets: z.array(setSchema),
   rest: restSchema.nullable(),

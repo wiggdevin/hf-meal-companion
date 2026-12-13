@@ -15,10 +15,11 @@ import type { AccountHandle } from "@/lib/device/account";
 import { summarizeWorkouts } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
 import { listWorkouts } from "@/lib/server/workouts";
-import { closeAllAccountDbs } from "@/lib/sync/idb";
+import { closeAllAccountDbs, getMeta, putMeta } from "@/lib/sync/idb";
+import { trainingOpSchema } from "@/lib/training/schema";
 import {
-  dismissTrainingConflict, drainTrainingSessions, localTrainingSessions, openLiveTrainingSession,
-  openTrainingSession, recordTrainingOp, startTrainingSession,
+  discardUnreadableSession, dismissTrainingConflict, drainTrainingSessions, localTrainingSessions, openLiveTrainingSession,
+  openTrainingSession, recordTrainingOp, startTrainingSession, TRAINING_SESSIONS_KEY,
 } from "@/lib/training/sessions-client";
 import { USER_ID, liquidInput } from "@/tests/fixtures/jados-health";
 import { TrainingDb } from "@/tests/fixtures/jados-health/training-db";
@@ -43,6 +44,10 @@ let h: AccountHandle;
 /** `online`: requests arrive. `lost`: they arrive but the answer does not. `offline`: neither. */
 let signal: "online" | "lost" | "offline";
 let requests: string[];
+/** The body size of each request, in bytes. */
+let sizes: number[];
+/** Runs once, when the next answer is on its way back to the device. */
+let inTransit: (() => Promise<void>) | null;
 const disks = { phone: new IDBFactory(), tablet: new IDBFactory() };
 
 const opts = () => ({ now: () => new Date(), fetchImpl: network as typeof fetch });
@@ -51,6 +56,7 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
   const path = String(input);
   if (signal === "offline") throw new TypeError("Failed to fetch");
   requests.push(`${init?.method ?? "GET"} ${path}`);
+  sizes.push(Buffer.byteLength(String(init?.body ?? "")));
   const { signal: _abort, ...rest } = init ?? {};
   const req = new Request(`http://app.test${path}`, rest);
   const [, id, ops] = /^\/api\/training\/sessions(?:\/([^/]+)(\/ops)?)?$/.exec(path) ?? [];
@@ -58,6 +64,9 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
   const res = !id ? await (req.method === "POST" ? postStart(req) : getList(req))
     : ops ? await postOps(req, route) : await getOne(req, route);
   if (signal === "lost") throw new TypeError("Failed to fetch");
+  const meanwhile = inTransit;
+  inTransit = null;
+  await meanwhile?.();
   return res;
 }
 
@@ -81,6 +90,8 @@ beforeEach(async () => {
   db = new TrainingDb();
   signal = "online";
   requests = [];
+  sizes = [];
+  inTransit = null;
   disks.phone = new IDBFactory();
   disks.tablet = new IDBFactory();
   await use("phone");
@@ -186,6 +197,31 @@ describe("one device", () => {
     expect((await held()).map((e) => e.session.id)).toEqual([next.session.id]);
   });
 
+  it("a list that was asked for before a start does not remove the new session when it answers late", async () => {
+    let id = "";
+    inTransit = async () => { id = (await begin()).session.id; await sync(); };
+    expect((await openLiveTrainingSession(h, opts())).live).toBeNull();
+    expect((await held()).map((e) => [e.session.id, e.sync])).toEqual([[id, "synced"]]);
+    expect(db.sessions(USER_ID).map((r) => r.id)).toEqual([id]);
+  });
+
+  it("700 long notes go up in requests the server accepts, each change once", async () => {
+    signal = "offline";
+    const { session } = await begin();
+    // Three bytes a character: 700 of these are over the route's limit, and under it by string length.
+    const ops = Array.from({ length: 700 }, (_, i) => trainingOpSchema.parse({ opId: randomUUID(),
+      at: at(1).toISOString(), type: "details", baseRev: i + 1, patch: { notes: `${i} ${"重".repeat(490)}` } }));
+    const [entry] = await getMeta(h, TRAINING_SESSIONS_KEY) as { queue: unknown[] }[];
+    await putMeta(h, TRAINING_SESSIONS_KEY, [{ ...entry, queue: ops }]);
+    signal = "online";
+    await sync();
+    expect((await held())[0]).toMatchObject({ sync: "synced", session: { id: session.id, detailsRev: 701 } });
+    expect(requests).toEqual(["POST /api/training/sessions", `POST /api/training/sessions/${session.id}/ops`]);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(1024 * 1024);
+    expect(Math.max(...sizes)).toBeGreaterThan(1000 * 1024);
+    expect((db.sessions(USER_ID)[0].history as unknown[])).toHaveLength(700);
+  }, 30_000);
+
   it("refuses a second start, a change that is not possible, and stores neither", async () => {
     const { session } = await begin();
     await expect(begin()).rejects.toMatchObject({ code: "active_session" });
@@ -241,6 +277,115 @@ describe("two devices", () => {
     expect(entry.session.sets.map((s) => [s.exercise, s.reps, s.rpe])).toEqual([["Squat", 5, null], ["Row", null, null]]);
     for (const c of entry.conflicts) await dismissTrainingConflict(h, session.id, c.op.opId);
     expect((await held())[0].sync).toBe("synced");
+  });
+
+  it("details given with a late finish are kept as a conflict, once; the session is finished", async () => {
+    const { session } = await begin();
+    await sync();
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    signal = "offline";
+    clock(49);
+    await record(session.id, { type: "finish", baseRev: 1, details: { rpe: 7 } });
+    await record(session.id, { type: "details", baseRev: 2, patch: { title: "Legs" } });
+    signal = "online";
+    await use("phone");
+    clock(50);
+    await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 9 } });
+    await sync();
+
+    await use("tablet");
+    clock(55);
+    signal = "lost";
+    await sync();
+    signal = "online";
+    await sync();
+    await sync();
+    const [entry] = await held();
+    expect(entry.session).toMatchObject({ status: "finished", details: { rpe: 9, title: null } });
+    expect(entry.conflicts.map((c) => [c.op.type, c.code])).toEqual([["finish", "stale"], ["details", "stale"]]);
+    expect(db.workouts(USER_ID).map((w) => w.rpe)).toEqual([9]);
+    for (const c of entry.conflicts) await dismissTrainingConflict(h, session.id, c.op.opId);
+    expect((await held())[0].sync).toBe("synced");
+  });
+
+  it("a start that finished offline with details another device replaced reports them too", async () => {
+    const { session } = await begin();
+    signal = "lost";
+    await sync();
+    signal = "online";
+    await use("tablet");
+    await openLiveTrainingSession(h, opts());
+    await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 9 } });
+    await sync();
+    await use("phone");
+    clock(30);
+    await record(session.id, { type: "finish", baseRev: 1, details: { rpe: 7 } });
+    await sync();
+    expect(requests.at(-1)).toBe("POST /api/training/sessions");
+    const [entry] = await held();
+    expect(entry.conflicts.map((c) => [c.op.type, c.code])).toEqual([["finish", "stale"]]);
+    expect(entry.session).toMatchObject({ status: "finished", details: { rpe: 9 } });
+  });
+
+  describe("a live session the server can no longer read", () => {
+    const spoil = () => { db.sessions(USER_ID)[0].sets = [{ from: "another version" }]; };
+    beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+
+    it("the device that holds it says so, loses nothing and can discard it", async () => {
+      const { session } = await begin();
+      await sync();
+      spoil();
+      expect((await openLiveTrainingSession(h, opts())).unreadable).toBe(session.id);
+      expect((await held()).map((e) => e.session.id)).toEqual([session.id]); // the last readable copy
+      const setId = randomUUID();
+      await record(session.id, { type: "set_add", setId, exercise: "Squat" });
+      await sync();
+      await sync();
+      expect((await held())[0]).toMatchObject({ sync: "conflict", blocked: "unreadable", conflicts: [],
+        session: { status: "active", sets: [{ id: setId }] } });
+      expect(await openLiveTrainingSession(h, opts())).toMatchObject({ live: null, unreadable: session.id });
+      expect(await held()).toHaveLength(1);
+      await record(session.id, { type: "discard" });
+      await sync();
+      expect((await held())[0]).toMatchObject({ sync: "synced", blocked: null, session: { status: "discarded" } });
+      const next = await begin();
+      await sync();
+      expect((await held()).map((e) => [e.session.id, e.sync])).toEqual([[next.session.id, "synced"]]);
+    });
+
+    it("a change refused just before does not stand in the way of the discard", async () => {
+      const { session } = await begin();
+      await sync();
+      await use("tablet");
+      await openLiveTrainingSession(h, opts());
+      await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 9 } });
+      await sync();
+      await use("phone");
+      await record(session.id, { type: "details", baseRev: 1, patch: { rpe: 7 } });
+      inTransit = async () => spoil();
+      await sync();
+      expect((await held())[0]).toMatchObject({ blocked: "unreadable", conflicts: [{ code: "stale" }] });
+      await record(session.id, { type: "discard" });
+      await sync();
+      expect((await held())[0]).toMatchObject({ blocked: null, session: { status: "discarded" } });
+    });
+
+    it("another device learns its id, discards it and its own waiting start goes through", async () => {
+      const { session: lost } = await begin();
+      await sync();
+      spoil();
+      await use("tablet");
+      const { session } = await begin();
+      await sync();
+      expect((await held())[0].blocked).toBe("active_session");
+      const { unreadable } = await openLiveTrainingSession(h, opts());
+      expect(unreadable).toBe(lost.id);
+      await discardUnreadableSession(h, unreadable!, opts());
+      await sync();
+      expect((await held()).map((e) => [e.session.id, e.sync])).toEqual([[session.id, "synced"]]);
+      expect(db.sessions(USER_ID).map((r) => r.status)).toEqual(["discarded", "active"]);
+    });
   });
 
   it("a start whose answer was lost, ended by the other device meanwhile, never wedges this device", async () => {

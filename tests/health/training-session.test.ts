@@ -58,7 +58,8 @@ describe("start, pause, resume, finish, discard", () => {
       op({ type: "set_add", setId, exercise: "Squat" }, at(7)),
       op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 5 }, restSeconds: 90 }, at(8)),
       op({ type: "rest_clear" }, at(9)), op({ type: "details", baseRev: 1, patch: { rpe: 7 } }, at(9)),
-      op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-1" }, at(9)),
+      op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-1",
+        modality: "strength", startedAt: at(0).toISOString(), endedAt: at(8).toISOString() }, at(9)),
       op({ type: "set_remove", setId, baseRev: 2 }, at(9)), op({ type: "finish" }, at(10))];
     const done = applyOps(begin(), ops, at(10));
     expect(done).toMatchObject({ applied: ops.length, rejection: null });
@@ -92,9 +93,9 @@ describe("start, pause, resume, finish, discard", () => {
   });
 
   it("a second finish is harmless, unless it says something different", () => {
-    const done = run(begin(), op({ type: "finish", details: { rpe: 7 } }, at(30)));
+    const done = run(begin(), op({ type: "finish", baseRev: 1, details: { rpe: 7 } }, at(30)));
     expect(run(done, op({ type: "finish" }, at(40))).endedAt).toBe(at(30).toISOString());
-    expect(code(done, op({ type: "finish", details: { rpe: 9 } }, at(40)))).toBe("already_finished");
+    expect(code(done, op({ type: "finish", baseRev: 2, details: { rpe: 9 } }, at(40)))).toBe("already_finished");
   });
 
   it("a session with no active time, or longer than a day, is refused instead of given a made-up length", () => {
@@ -105,11 +106,41 @@ describe("start, pause, resume, finish, discard", () => {
     expect(run(forgotten, op({ type: "finish" }, at(45)), at(3 * 1440)).endedAt).toBe(at(45).toISOString());
   });
 
+  const full = () => ({ ...begin(), history: Array.from({ length: MAX_HISTORY }, () => (
+    { op: op({ type: "rest_clear" }, at(1)), receivedAt: at(1).toISOString(), before: null })) });
+
   it("a full session can still be finished", () => {
-    const s = { ...begin(), history: Array.from({ length: MAX_HISTORY }, () => (
-      { op: op({ type: "rest_clear" }, at(1)), receivedAt: at(1).toISOString(), before: null })) };
-    expect(code(s, op({ type: "pause" }, at(2)))).toBe("session_full");
-    expect(code(s, op({ type: "finish" }, at(2)))).toBeNull();
+    expect(code(full(), op({ type: "pause" }, at(2)))).toBe("session_full");
+    expect(code(full(), op({ type: "finish" }, at(2)))).toBeNull();
+  });
+
+  it.each(["finish", "discard"] as const)("a full session takes one %s; another one is refused, its retry is not", (type) => {
+    const last = op({ type }, at(2));
+    const ended = run(full(), last);
+    expect(ended.history).toHaveLength(MAX_HISTORY + 1);
+    expect(code(ended, op({ type }, at(3)))).toBe("session_full");
+    expect(run(ended, last, at(3))).toBe(ended);
+  });
+
+  it("details given with a finish from an older copy are left out and reported; the session still ends", () => {
+    const saved = run(begin(), op({ type: "details", baseRev: 1, patch: { rpe: 9 } }, at(50)));
+    const late = op({ type: "finish", baseRev: 1, details: { rpe: 7, title: "Legs" } }, at(49));
+    const done = run(saved, late, at(55));
+    expect(done).toMatchObject({ status: "finished", endedAt: at(49).toISOString(), details: { rpe: 9, title: null } });
+    expect(done.history.at(-1)).toMatchObject({ op: { opId: late.opId }, refused: "stale", before: null });
+    expect(trainingSessionSchema.parse(done)).toEqual(done);
+    // What the same device queued after that finish was made on the refused values.
+    expect(code(done, op({ type: "details", baseRev: 2, patch: { rpe: 6 } }, at(52)), at(55))).toBe("stale");
+  });
+
+  it("details given with a finish are taken from a current copy, and from an older one that agrees", () => {
+    const saved = run(begin(), op({ type: "details", baseRev: 1, patch: { rpe: 9 } }, at(20)));
+    for (const [baseRev, rpe] of [[2, 7], [1, 9]]) {
+      const done = run(saved, op({ type: "finish", baseRev, details: { rpe } }, at(30)));
+      expect([done.status, done.details.rpe, done.history.at(-1)!.refused]).toEqual(["finished", rpe, undefined]);
+    }
+    expect(trainingOpSchema.safeParse({ opId: randomUUID(), at: at(30).toISOString(), type: "finish",
+      details: { rpe: 7 } }).success).toBe(false);
   });
 });
 
@@ -139,7 +170,7 @@ describe("sets", () => {
     expect(code(begin(), add({ load: 40 }))).toBe("invalid");
     expect(code(begin(), add({ load: -10, unit: "kg" }))).toBe("invalid");
     expect(code(begin("run"), add({}))).toBe("invalid");
-    expect(code(begin(), op({ type: "finish", details: { distanceM: 5000 } }, at(30)))).toBe("invalid");
+    expect(code(begin(), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(30)))).toBe("invalid");
   });
 
   it("two devices on one set: the older copy is stale; two taps on the same set are one completion", () => {
@@ -208,7 +239,7 @@ describe("corrections and history", () => {
 
 describe("the workout a finished session lands", () => {
   it("a run keeps its distance, and everything the person did not say stays null", () => {
-    const s = run(begin("run"), op({ type: "finish", details: { distanceM: 5000 } }, at(28)));
+    const s = run(begin("run"), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(28)));
     expect(landedWorkout(s)).toEqual({ modality: "endurance", title: null, start_time: at(0).toISOString(),
       end_time: at(28).toISOString(), tz: ZONE, active_kcal: null, distance_m: 5000, rpe: null, notes: null });
     expect(landedWorkout(run(begin("run"), op({ type: "finish" }, at(28)))).distance_m).toBeNull();
@@ -219,6 +250,21 @@ describe("the workout a finished session lands", () => {
     s = run(run(s, op({ type: "resume" }, at(140))), op({ type: "finish" }, at(170)));
     expect(landedWorkout(s)).toMatchObject({ start_time: at(0).toISOString(), end_time: at(50).toISOString() });
     expect(s.endedAt).toBe(at(170).toISOString());
+  });
+
+  it("a linked import gives the workout its window and kind, whatever the times say later", () => {
+    const link = (from: number, to: number, externalId: string) => op({ type: "link_import", source: "apple_healthkit",
+      externalId, modality: "hiit", startedAt: at(from).toISOString(), endedAt: at(to).toISOString() }, at(90));
+    const window = (s: TrainingSession) => { const w = landedWorkout(s); return [w.modality, w.start_time, w.end_time]; };
+    const imported = ["hiit", at(2).toISOString(), at(50).toISOString()];
+    let s = run(run(begin(), op({ type: "finish" }, at(60))), link(2, 50, "fixture-1"));
+    expect(window(s)).toEqual(imported);
+    expect([s.startedAt, s.endedAt]).toEqual([at(0).toISOString(), at(60).toISOString()]);
+    s = run(s, link(2, 10, "fixture-2"));
+    s = run(s, op({ type: "details", baseRev: 1, patch: { startedAt: at(5).toISOString() } }, at(91)));
+    expect(window(s)).toEqual(imported);
+    expect(code(s, link(50, 2, "fixture-3"))).toBe("invalid");
+    expect(code(s, link(0, 1441, "fixture-3"))).toBe("invalid");
   });
 
   it.each([
