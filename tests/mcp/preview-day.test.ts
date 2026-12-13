@@ -53,7 +53,7 @@ function agent(rows: Record<string, Row[]>, { userId = A, failing = "" } = {}) {
     if ((init?.method ?? "GET") !== "GET" && !pathname.includes("/rpc/")) writes.push(table);
     if (table === "apply_sync_op") writes.push(table);
     if (pathname.includes("/rpc/")) return Response.json([]);
-    if (table === failing) return Response.json({ message: "secret database detail" }, { status: 400 });
+    if (failing === table || failing === `${table}:${searchParams.get("select")}`) return Response.json({ message: "secret database detail" }, { status: 400 });
     if (table !== "food_refs" && searchParams.get("user_id") !== `eq.${userId}`) unscoped.push(table);
     const found = (all[table] ?? []).filter((row) => row.user_id === undefined || row.user_id === userId)
       .filter((row) => { const day = searchParams.get("local_date");
@@ -140,6 +140,31 @@ describe("preview_day", () => {
     expect((await agent(rows)()).at("meal-2")).toMatchObject({ ruleMark: { verdict: "blocked" } });
     access.marks.mockResolvedValue(new Map());
     expect((await agent(rows)()).at("meal-2")).toMatchObject({ ruleMark: { verdict: "unknown" } });
+  });
+
+  it("never gives an edited plate the accepted recipe's verdict", async () => {
+    // The stored day normalises the malformed key and the raw baseline does not, so the accepted
+    // recipe does not replace this plate (lib/recipes/accepted-overlay.ts).
+    const edited = { baseMealId: "recipe:bowl-rev-1", title: "Edited bowl",
+      components: [{ ...food("Peanuts", 400), foodKey: "old-format" }] };
+    const rows = { plan_days: [plan({ item_overrides: { "meal-2": edited } })],
+      user_foods: [{ ...FOODS.user_foods[0], name: "Peanuts" }],
+      user_food_prefs: [{ ...FOODS.user_food_prefs[0], status: "avoid" }] };
+    access.recipes = true;
+    access.marks.mockResolvedValue(new Map([["s1", null]]));
+    const alone = (await agent(rows)()).at("meal-2");
+    expect(alone).toMatchObject({ name: "Edited bowl", ruleMark: { verdict: "unknown" } });
+    const beside = await agent({ ...rows, recipe_plan_selections: [selection({ baseline_override: edited })] })();
+    expect(access.marks).toHaveBeenCalled();
+    expect(beside.at("meal-2")).toEqual(alone);
+  });
+
+  it("keeps a live Avoid mark over an accepted recipe's clear verdict", async () => {
+    access.recipes = true;
+    access.marks.mockResolvedValue(new Map([["s1", null]]));
+    const { at } = await agent({ recipe_plan_selections: [selection({ ingredient_snapshot: [{ name: "Chicken breast" }] })],
+      user_food_prefs: [{ ...FOODS.user_food_prefs[0], status: "avoid" }] })();
+    expect(at("meal-2")).toMatchObject({ name: "Chicken bowl", ruleMark: { verdict: "blocked" } });
   });
 
   it.each(["user_settings", "plan_days", "recipe_plan_selections", "user_foods", "target_profiles", "log_entries",

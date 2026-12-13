@@ -17,7 +17,7 @@ import { eatenPlannedMeals } from "@/lib/server/eaten-meals";
 import { recipeAccessEnabled } from "@/lib/server/recipe-access";
 import { acceptedSelectionRuleMarks } from "@/lib/server/recipe-candidates";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import type { ResolvedSlot, RuleMark, Store } from "@/lib/types";
+import type { ResolvedSlot, RuleMark, SlotOverride, Store } from "@/lib/types";
 
 const NO_PLATE = { name: null, items: [], kcal: null, protein: null, carbs: null, fat: null };
 const PHONE_NOTE = "Slots marked chosen_on_phone hold nothing saved. The person's Today may show a generated meal there that the server does not know.";
@@ -36,10 +36,14 @@ async function acceptedSelections(client: SupabaseClient, userId: string, date: 
     : { verdict: "unknown" as const, reason: RECIPE_UNCHECKED } }));
 }
 
-/** Blocked by a live Avoid mark first; otherwise the verdict the server just computed. */
-function slotRuleMark(slot: ResolvedSlot, accepted: AcceptedRecipeSelection | undefined): RuleMark | null {
-  if (!accepted || slot.ruleMark?.verdict === "blocked") return slot.ruleMark ?? null;
-  return accepted.ruleMark ?? null;
+/**
+ * Blocked by a live Avoid mark first; then the verdict the server just computed, but only for a plate
+ * the accepted recipe really replaced. The recipe's id alone is no proof: an edited plate keeps it.
+ */
+function slotRuleMark(slot: ResolvedSlot, saved: SlotOverride | undefined, shown: SlotOverride | undefined): RuleMark | null {
+  const replaced = shown !== saved && shown?.ruleMark !== undefined;
+  if (!replaced || slot.ruleMark?.verdict === "blocked") return slot.ruleMark ?? null;
+  return shown.ruleMark ?? null;
 }
 
 export async function previewDay(client: SupabaseClient, userId: string, date: string) {
@@ -70,12 +74,10 @@ export async function previewDay(client: SupabaseClient, userId: string, date: s
     if (!slot.meal) {
       return { ...base, state: override?.cleared ? "cleared" as const : "chosen_on_phone" as const, ...NO_PLATE };
     }
-    const accepted = selections.find((row) => row.slotId === slot.slot
-      && override?.baseMealId === `recipe:${row.recipeRevisionId}`);
     const { kcal, protein, carbs, fat } = slot.components.length > 0 ? slot.macros : NO_PLATE;
     return { ...base, state: "planned" as const, name: slot.meal.name,
       items: slot.components.map((line) => ({ name: line.name, qty: line.qty, unit: line.unit, kcal: line.macros.kcal })),
-      kcal, protein, carbs, fat, ruleMark: slotRuleMark(slot, accepted) };
+      kcal, protein, carbs, fat, ruleMark: slotRuleMark(slot, stored.itemOverrides?.[slot.slot], override) };
   });
   const complete = slots.every((slot) => slot.state !== "chosen_on_phone");
   return { date, status: day.targets ? "ready" : "needs_profile", dayType: day.dayType, targets: day.targets,
