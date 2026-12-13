@@ -95,6 +95,8 @@ function createExitMockDb() {
   const signedMediaPaths: string[] = [];
   const failOps = new Set<string>(); // e.g. "user:update:public.social_accounts", "admin:select:public.social_accounts"
   let adminSocialAccountsReads = 0;
+  let totalQueries = 0;
+  let onQuery: ((info: { role: "user" | "admin"; mode: string; key: string }) => void) | null = null;
 
   function makeClient(role: "user" | "admin") {
     function makeBuilder(schema: string, table: string) {
@@ -109,6 +111,8 @@ function createExitMockDb() {
       let rangeBounds: [number, number] | null = null;
 
       const execute = async (singleMode: "many" | "single" | "maybe") => {
+        totalQueries += 1;
+        onQuery?.({ role, mode, key });
         if (role === "admin" && mode === "select" && key === "public.social_accounts") {
           adminSocialAccountsReads += 1;
         }
@@ -248,9 +252,16 @@ function createExitMockDb() {
     get adminSocialAccountsReads() {
       return adminSocialAccountsReads;
     },
+    get totalQueries() {
+      return totalQueries;
+    },
+    setOnQuery(fn: ((info: { role: "user" | "admin"; mode: string; key: string }) => void) | null) {
+      onQuery = fn;
+    },
     resetCounters() {
       signedMediaPaths.length = 0;
       adminSocialAccountsReads = 0;
+      totalQueries = 0;
     },
     userClient: makeClient("user"),
     adminClient: makeClient("admin"),
@@ -272,6 +283,7 @@ const state = vi.hoisted(() => ({
   activeUser: "10000000-0000-4000-8000-000000000501",
   db: null as ReturnType<typeof createExitMockDb> | null,
   adminCalls: 0,
+  beforeModerationResolve: null as null | (() => Promise<void>),
 }));
 
 vi.mock("@/lib/server/auth", async () => {
@@ -293,13 +305,18 @@ vi.mock("@/lib/social/moderation", async () => {
   const actual = await vi.importActual<typeof import("@/lib/social/moderation")>("@/lib/social/moderation");
   return {
     ...actual,
-    moderateSocialText: vi.fn(async () => ({
-      passed: true,
-      spectrumScore: 86,
-      domainOk: true,
-      visualOk: true,
-      reasonCodes: ["supportive"],
-    })),
+    moderateSocialText: vi.fn(async () => {
+      if (state.beforeModerationResolve) {
+        await state.beforeModerationResolve();
+      }
+      return {
+        passed: true,
+        spectrumScore: 86,
+        domainOk: true,
+        visualOk: true,
+        reasonCodes: ["supportive"],
+      };
+    }),
   };
 });
 
@@ -571,6 +588,7 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     state.db = createExitMockDb();
     state.activeUser = USER_A;
     state.adminCalls = 0;
+    state.beforeModerationResolve = null;
     seedCommunity();
   });
 
@@ -851,11 +869,11 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     state.activeUser = USER_B;
     db.resetCounters();
 
-    // 1. Feed (uses one batched service-client query to public.social_accounts)
+    // 1. Feed (batched service-client queries to public.social_accounts: stage 1 authors + stage 3 returned-item extras)
     db.resetCounters();
     const feedRes = await feedRoute.GET(req("http://localhost/api/social/feed"));
     expect(feedRes.status).toBe(200);
-    expect(db.adminSocialAccountsReads).toBe(1);
+    expect(db.adminSocialAccountsReads).toBeLessThanOrEqual(2);
     const feedBody = await feedRes.json();
     expect(feedBody.items.map((p: { id: string }) => p.id)).toEqual([POST_B]);
     expect(feedBody.items[0].commentCount).toBe(1); // only C's comment, not A's
@@ -867,7 +885,7 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     db.resetCounters();
     const postsRes = await postsRoute.GET(req("http://localhost/api/social/posts"));
     expect(postsRes.status).toBe(200);
-    expect(db.adminSocialAccountsReads).toBe(1);
+    expect(db.adminSocialAccountsReads).toBeLessThanOrEqual(2);
     const postsBody = await postsRes.json();
     expect(postsBody.items.map((p: { id: string }) => p.id)).toEqual([POST_B]);
     const byHandlePostsRes = await postsRoute.GET(req("http://localhost/api/social/posts?authorHandle=leaver_chef"));
@@ -974,7 +992,7 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     expect(missingRowHydrated.size).toBe(0);
   });
 
-  it("JF-013g: opt-in read failure on service client fails closed and hides content across read paths with zero signed media URLs", async () => {
+  it("JF-013g: opt-in read failure on service client returns 503 on feed/posts and fails closed across all read paths with zero signed media URLs", async () => {
     const db = state.db!;
     state.activeUser = USER_B;
     db.resetCounters();
@@ -983,12 +1001,16 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const feedRes = await feedRoute.GET(req("http://localhost/api/social/feed"));
-      expect(feedRes.status).toBe(200);
-      expect(await feedRes.json()).toEqual({ items: [], nextCursor: null, totalEligible: 0 });
+      expect(feedRes.status).toBe(503);
+      expect((await feedRes.json()).error).toBe("social_unavailable");
 
       const postsRes = await postsRoute.GET(req("http://localhost/api/social/posts"));
-      expect(postsRes.status).toBe(200);
-      expect((await postsRes.json()).items).toEqual([]);
+      expect(postsRes.status).toBe(503);
+      expect((await postsRes.json()).error).toBe("social_unavailable");
+
+      const postsByHandleRes = await postsRoute.GET(req("http://localhost/api/social/posts?authorHandle=leaver_chef"));
+      expect(postsByHandleRes.status).toBe(503);
+      expect((await postsByHandleRes.json()).error).toBe("social_unavailable");
 
       const handleRes = await handleRoute.GET(
         req("http://localhost/api/social/profiles/leaver_chef"),
@@ -1180,5 +1202,402 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
 
     const circlesRes = await circlesRoute.GET(req("http://localhost/api/social/circles"));
     expect((await circlesRes.json()).circles.find((c: { slug: string }) => c.slug === "sugar").memberCount).toBe(3);
+  });
+
+  it("JF-013n: stale-tab edit and in-flight PUT racing DELETE never silently re-opt a leaver back in", async () => {
+    const db = state.db!;
+
+    // 1. Hold an ordinary edit (no birthDate) in moderation, send DELETE, then release the PUT
+    let releaseModeration!: () => void;
+    let reachedModeration!: () => void;
+    const atModeration = new Promise<void>((r) => { reachedModeration = r; });
+    state.beforeModerationResolve = () => {
+      reachedModeration();
+      return new Promise<void>((r) => { releaseModeration = r; });
+    };
+
+    const inFlightEdit = profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "leaver_chef",
+        displayName: "Renamed During Leave",
+        bio: "Edited bio",
+        tribe: "salty",
+        consents: { active_streak: true },
+      }),
+    );
+    await atModeration;
+
+    // Member leaves while PUT is awaiting moderation
+    const delRes = await profileRoute.DELETE(req("http://localhost/api/social/profile", "DELETE"));
+    expect(delRes.status).toBe(200);
+    expect(db.tables["public.social_accounts"][0].social_opted_in).toBe(false);
+    expect(db.tables["public.social_metric_consents"][0].enabled).toBe(false);
+
+    releaseModeration();
+    const editRes = await inFlightEdit;
+    expect(editRes.status).toBe(403);
+    expect((await editRes.json()).error).toBe("social_opt_in_required");
+
+    // Nothing written by the losing PUT: still opted out, streak consent still off, display_name untouched
+    expect(db.tables["public.social_accounts"][0].social_opted_in).toBe(false);
+    expect(db.tables["public.social_metric_consents"][0].enabled).toBe(false);
+    expect(db.tables["social.profiles"][0].display_name).toBe("Leaver Chef");
+
+    // User B still cannot see User A
+    state.activeUser = USER_B;
+    const bHandle = await handleRoute.GET(
+      req("http://localhost/api/social/profiles/leaver_chef"),
+      { params: Promise.resolve({ handle: "leaver_chef" }) },
+    );
+    expect(bHandle.status).toBe(404);
+
+    // 2. After completed leave, an ordinary edit with no birthDate from a stale tab gets 403 and writes nothing
+    state.activeUser = USER_A;
+    state.beforeModerationResolve = null;
+    const staleEdit = await profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "leaver_chef",
+        displayName: "Stale Tab Save",
+        bio: "Stale",
+        tribe: "salty",
+        consents: { active_streak: true },
+      }),
+    );
+    expect(staleEdit.status).toBe(403);
+    expect((await staleEdit.json()).error).toBe("social_opt_in_required");
+    expect(db.tables["public.social_accounts"][0].social_opted_in).toBe(false);
+    expect(db.tables["public.social_metric_consents"][0].enabled).toBe(false);
+    expect(db.tables["social.profiles"][0].display_name).toBe("Leaver Chef");
+
+    // 3. Join request (with birthDate) in flight when DELETE runs again must not silently win
+    let releaseJoin!: () => void;
+    let reachedJoinMod!: () => void;
+    const atJoinMod = new Promise<void>((r) => { reachedJoinMod = r; });
+    state.beforeModerationResolve = () => {
+      reachedJoinMod();
+      return new Promise<void>((r) => { releaseJoin = r; });
+    };
+
+    const inFlightJoin = profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "leaver_chef",
+        displayName: "Joining During Leave",
+        tribe: "sweet",
+        birthDate: "1991-04-12",
+      }),
+    );
+    await atJoinMod;
+    vi.advanceTimersByTime(1000);
+    const secondDel = await profileRoute.DELETE(req("http://localhost/api/social/profile", "DELETE"));
+    expect(secondDel.status).toBe(200);
+    releaseJoin();
+
+    const joinRes = await inFlightJoin;
+    expect(joinRes.status).toBe(409);
+    expect((await joinRes.json()).error).toBe("social_state_changed");
+    expect(db.tables["public.social_accounts"][0].social_opted_in).toBe(false);
+    expect(db.tables["social.profiles"][0].display_name).toBe("Leaver Chef");
+  });
+
+  it("JF-013o: returning via PUT without bio or city preserves stored bio and city, while explicit edits can clear them", async () => {
+    const db = state.db!;
+    expect((await profileRoute.DELETE(req("http://localhost/api/social/profile", "DELETE"))).status).toBe(200);
+
+    // Return via join form omitting bio and city
+    const returnRes = await profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "leaver_chef",
+        displayName: "Leaver Chef",
+        tribe: "sweet",
+        birthDate: "1991-04-12",
+      }),
+    );
+    expect(returnRes.status).toBe(200);
+    const returned = await returnRes.json();
+    expect(returned.profile.bio).toBe("Berry oats");
+    expect(returned.profile.city).toBe("Austin");
+    expect(db.tables["social.profiles"][0]).toMatchObject({ bio: "Berry oats", city: "Austin" });
+
+    // Explicit edit clearing bio and city still works
+    const clearRes = await profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "leaver_chef",
+        displayName: "Leaver Chef",
+        bio: "",
+        tribe: "sweet",
+        city: null,
+      }),
+    );
+    expect(clearRes.status).toBe(200);
+    const cleared = await clearRes.json();
+    expect(cleared.profile.bio).toBe("");
+    expect(cleared.profile.city).toBeNull();
+  });
+
+  it("JF-013p: GET /api/social/profile keeps verified member's profile (not join form) even when service opt-in read fails for followers", async () => {
+    const db = state.db!;
+    state.activeUser = USER_B;
+    db.failOps.add("admin:select:public.social_accounts");
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.hasProfile).toBe(true);
+      expect(body.socialOptedIn).toBe(true);
+      expect(body.profile?.handle).toBe("viewer_chef");
+      // Unverified followers fail closed rather than leaking a leaver
+      expect(body.profile?.followerCount).toBe(0);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("JF-013q: POST /api/social/posts returns 201 after insert even if service opt-in read fails (no false 503 duplicate publish)", async () => {
+    const db = state.db!;
+    state.activeUser = USER_B;
+    db.failOps.add("admin:select:public.social_accounts");
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await postsRoute.POST(
+        req("http://localhost/api/social/posts", "POST", {
+          kind: "tip",
+          caption: "High protein chili lime chicken bowl",
+          tribe: "salty",
+        }),
+      );
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.post.caption).toBe("High protein chili lime chicken bowl");
+      expect(body.post.author.handle).toBe("viewer_chef");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("JF-013r: one 20-item feed page with 400 posts and 3,000 likers stays under query ceiling and filters leavers on returned items", async () => {
+    const db = state.db!;
+    db.tables["social.posts"] = [];
+    db.tables["social.post_reactions"] = [];
+    db.tables["social.comments"] = [];
+
+    const baseMs = Date.parse("2026-12-12T18:00:00.000Z");
+    // Seed 15 active authors + 1 opted-out liker + 2,999 active likers
+    const authorProfs: string[] = [];
+    for (let a = 0; a < 15; a += 1) {
+      const uid = `71000000-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
+      const pid = `72000000-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
+      authorProfs.push(pid);
+      db.tables["public.social_accounts"].push({
+        user_id: uid,
+        public_profile_id: pid,
+        adult_verified: true,
+        adult_birth_date: "1990-01-01",
+        adult_verified_at: "2026-12-01T00:00:00Z",
+        tribe: "salty",
+        social_opted_in: true,
+        updated_at: "2026-12-01T00:00:00Z",
+      });
+      db.tables["social.profiles"].push({
+        public_profile_id: pid,
+        user_id: uid,
+        handle: `perf_author_${a}`,
+        display_name: `Perf Author ${a}`,
+        bio: "Prep",
+        avatar_path: null,
+        tribe: "salty",
+        city: "Austin",
+        is_adult: true,
+        is_active: true,
+      });
+    }
+
+    // Seed 3,000 distinct likers distributed across 400 posts (~7-8 per post)
+    const likerProfs: string[] = [];
+    for (let l = 0; l < 3000; l += 1) {
+      const uid = `81000000-0000-4000-8000-${String(l + 1).padStart(12, "0")}`;
+      const pid = `82000000-0000-4000-8000-${String(l + 1).padStart(12, "0")}`;
+      likerProfs.push(pid);
+      db.tables["public.social_accounts"].push({
+        user_id: uid,
+        public_profile_id: pid,
+        adult_verified: true,
+        adult_birth_date: "1990-01-01",
+        adult_verified_at: "2026-12-01T00:00:00Z",
+        tribe: "salty",
+        social_opted_in: l !== 0, // liker 0 is a leaver
+        updated_at: "2026-12-01T00:00:00Z",
+      });
+      db.tables["social.profiles"].push({
+        public_profile_id: pid,
+        user_id: uid,
+        handle: `liker_${l}`,
+        display_name: `Liker ${l}`,
+        bio: "",
+        avatar_path: null,
+        tribe: "salty",
+        city: "Austin",
+        is_adult: true,
+        is_active: true,
+      });
+    }
+
+    for (let i = 0; i < 400; i += 1) {
+      const postId = `91000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      db.tables["social.posts"].push({
+        id: postId,
+        author_profile_id: authorProfs[i % authorProfs.length],
+        kind: "tip",
+        caption: `Perf post ${i}`,
+        media_path: null,
+        poster_path: null,
+        mime_type: null,
+        duration_sec: null,
+        tribe: "salty",
+        city: "Austin",
+        tags: ["prep"],
+        recipe_payload: null,
+        meal_cost_cents: 600,
+        status: "published",
+        spectrum_score: 85,
+        created_at: new Date(baseMs - i * 1000).toISOString(),
+      });
+      // Attach 7-8 distinct likers per post (total 3,000 distinct likers across 400 posts)
+      const start = Math.floor((i * 3000) / 400);
+      const end = Math.floor(((i + 1) * 3000) / 400);
+      for (let l = start; l < end; l += 1) {
+        db.tables["social.post_reactions"].push({
+          post_id: postId,
+          viewer_profile_id: likerProfs[l],
+          kind: "like",
+        });
+      }
+    }
+
+    state.activeUser = USER_B;
+    db.resetCounters();
+    const res = await feedRoute.GET(req("http://localhost/api/social/feed?limit=20"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.items).toHaveLength(20);
+    // Must stay far below the 73-query regression (ceiling <= 35 total queries including auth)
+    expect(db.totalQueries).toBeLessThanOrEqual(35);
+    // Post 0 had liker 0 (leaver) + 6 active likers -> returned likeCount must exclude the leaver
+    const post0 = (body.items as { id: string; likeCount: number }[]).find(
+      (p) => p.id === "91000000-0000-4000-8000-000000000001",
+    );
+    if (post0) {
+      expect(post0.likeCount).toBe(6);
+    }
+  });
+
+  it("JF-015: paging 700 posts visits every visible post exactly once with 0% and 50% leavers and supports legacy cursors", async () => {
+    const db = state.db!;
+    const baseMs = Date.parse("2026-12-12T18:00:00.000Z");
+
+    for (const leaverRatio of [0, 0.5] as const) {
+      resetRateLimits();
+      db.tables["social.posts"] = [];
+      db.tables["social.post_reactions"] = [];
+      db.tables["social.comments"] = [];
+      db.tables["social.feed_events"] = [];
+      db.tables["public.social_accounts"] = db.tables["public.social_accounts"].slice(0, 3);
+      db.tables["social.profiles"] = db.tables["social.profiles"].slice(0, 3);
+
+      const authorCount = 16;
+      const authorProfs: { pid: string; optedIn: boolean }[] = [];
+      for (let a = 0; a < authorCount; a += 1) {
+        const uid = `61000000-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
+        const pid = `62000000-0000-4000-8000-${String(a + 1).padStart(12, "0")}`;
+        const optedIn = leaverRatio === 0 ? true : a % 2 === 0;
+        authorProfs.push({ pid, optedIn });
+        db.tables["public.social_accounts"].push({
+          user_id: uid,
+          public_profile_id: pid,
+          adult_verified: true,
+          adult_birth_date: "1990-01-01",
+          adult_verified_at: "2026-12-01T00:00:00Z",
+          tribe: a % 2 === 0 ? "salty" : "sweet",
+          social_opted_in: optedIn,
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+        db.tables["social.profiles"].push({
+          public_profile_id: pid,
+          user_id: uid,
+          handle: `page700_${a}`,
+          display_name: `Page700 ${a}`,
+          bio: "",
+          avatar_path: null,
+          tribe: a % 2 === 0 ? "salty" : "sweet",
+          city: "Austin",
+          is_adult: true,
+          is_active: true,
+        });
+      }
+
+      const expectedVisibleIds: string[] = [];
+      for (let i = 0; i < 700; i += 1) {
+        const author = authorProfs[i % authorProfs.length];
+        const id = `c0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+        if (author.optedIn) expectedVisibleIds.push(id);
+        db.tables["social.posts"].push({
+          id,
+          author_profile_id: author.pid,
+          kind: "tip",
+          caption: `Post ${i}`,
+          media_path: null,
+          poster_path: null,
+          mime_type: null,
+          duration_sec: null,
+          tribe: i % 3 === 0 ? "salty" : "sweet",
+          city: "Austin",
+          tags: ["prep"],
+          recipe_payload: null,
+          meal_cost_cents: 600,
+          status: "published",
+          // Vary spectrum_score so older rows can outrank newer rows when pools shift
+          spectrum_score: 60 + ((i * 7) % 40),
+          created_at: new Date(baseMs - i * 1000).toISOString(),
+        });
+      }
+
+      state.activeUser = USER_B;
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let pages = 0;
+
+      do {
+        pages += 1;
+        const qs = cursor ? `limit=20&cursor=${encodeURIComponent(cursor)}` : "limit=20";
+        const res = await feedRoute.GET(req(`http://localhost/api/social/feed?${qs}`));
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        for (const item of body.items as { id: string }[]) {
+          expect(seen.has(item.id), `duplicate post ${item.id} at ratio=${leaverRatio}`).toBe(false);
+          seen.add(item.id);
+        }
+        cursor = body.nextCursor as string | null;
+      } while (cursor && pages < 60);
+
+      expect(cursor).toBeNull();
+      expect(seen.size, `ratio=${leaverRatio} must show every visible post`).toBe(expectedVisibleIds.length);
+      expect([...seen].sort()).toEqual([...expectedVisibleIds].sort());
+    }
+
+    // Legacy v1 cursor without any new fields must decode and paginate without crashing
+    // (8 opted-in authors remain from the 50% loop, maxPerAuthor=2 -> 16 items per page)
+    const legacyCursor = Buffer.from(
+      JSON.stringify({ v: 1, offset: 16, asOf: new Date(baseMs).toISOString(), tailAuthors: [] }),
+      "utf8",
+    ).toString("base64url");
+    const legacyRes = await feedRoute.GET(
+      req(`http://localhost/api/social/feed?limit=20&cursor=${encodeURIComponent(legacyCursor)}`),
+    );
+    expect(legacyRes.status).toBe(200);
+    const legacyBody = await legacyRes.json();
+    expect(legacyBody.items).toHaveLength(16);
+    expect(legacyBody.nextCursor).toBeTruthy();
   });
 });
