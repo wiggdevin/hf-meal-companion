@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { adminClient } from "@/lib/server/admin";
-import { accountDay } from "@/lib/server/account-day";
+import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { recomputeFlexChips, FLEX_METRICS } from "@/lib/server/flex-chips";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import {
   ADULT_REQUIRED_MESSAGE,
-  clientDayFromRequest,
-  readFallbackBirthDate,
   readSocialAccount,
 } from "@/lib/server/social-auth";
 import { socialError, socialJson } from "@/lib/server/social-http";
@@ -20,7 +18,7 @@ import {
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import type { EligibilityProfile } from "@/lib/profile/rate-eligibility";
-import { evaluateStrictAdultEligibility, isVerifiedAdult } from "@/lib/social/adult";
+import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
 import type { FlexChip, FlexMetric } from "@/lib/social/types";
 
 export const runtime = "nodejs";
@@ -137,12 +135,8 @@ async function readProfileAgeSignals(
   };
 }
 
-function authoritativeAgeCheckDate(req: Request, serverDate: string): string {
-  const requestedDay = clientDayFromRequest(req);
-  return requestedDay && /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) && requestedDay < serverDate
-    ? requestedDay
-    : serverDate;
-}
+/** Westernmost IANA offset (UTC-12): neither `?date=` nor a stored zone can advance an 18+ birthday check. */
+const AGE_CHECK_TIME_ZONE = "Etc/GMT+12";
 
 export async function GET(req: Request): Promise<Response> {
   try {
@@ -152,7 +146,7 @@ export async function GET(req: Request): Promise<Response> {
     const day = await accountDay(client, userId, {
       purpose: "socialProfileGet",
     });
-    const ageCheckDate = authoritativeAgeCheckDate(req, day.date);
+    const ageCheckDate = isoDateIn(AGE_CHECK_TIME_ZONE);
 
     const [account, signals, consents] = await Promise.all([
       readSocialAccount(client, userId),
@@ -269,17 +263,27 @@ export async function PUT(req: Request): Promise<Response> {
 
     const day = await accountDay(client, userId, {
       purpose: "socialProfilePut",
-      clientDay: clientDayFromRequest(req),
     });
+    const ageCheckDate = isoDateIn(AGE_CHECK_TIME_ZONE);
 
-    const [account, fallbackDob, existingConsents] = await Promise.all([
+    const [account, signals, existingConsents] = await Promise.all([
       readSocialAccount(client, userId),
-      readFallbackBirthDate(client, userId),
+      readProfileAgeSignals(client, userId),
       readConsentMap(client, userId),
     ]);
 
-    const candidateBirthDate = input.birthDate ?? account?.adult_birth_date ?? fallbackDob;
-    if (!candidateBirthDate || !isVerifiedAdult(candidateBirthDate, day.date)) {
+    const candidateBirthDate = input.birthDate ?? account?.adult_birth_date ?? null;
+    const adultVerified = input.birthDate !== undefined ? true : account?.adult_verified === true;
+    const eligibility = evaluateStrictAdultEligibility({
+      birthDate: candidateBirthDate,
+      onDate: ageCheckDate,
+      birthYear: signals.birthYear,
+      fallbackBirthDate: signals.fallbackBirthDate,
+      adultVerified,
+      socialOptedIn: true,
+      dietaryProfiles: signals.dietaryProfiles,
+    });
+    if (!eligibility.allowed) {
       throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
     }
 
@@ -287,7 +291,7 @@ export async function PUT(req: Request): Promise<Response> {
     const { data: existingProfileData, error: existingProfileErr } = await admin
       .schema("social")
       .from("profiles")
-      .select("public_profile_id, avatar_path")
+      .select("public_profile_id, avatar_path, is_adult, is_active")
       .eq("user_id", userId)
       .maybeSingle();
     if (existingProfileErr) {
@@ -296,7 +300,16 @@ export async function PUT(req: Request): Promise<Response> {
     const existingProfile = (existingProfileData ?? null) as {
       public_profile_id: string;
       avatar_path: string | null;
+      is_adult: boolean;
+      is_active: boolean;
     } | null;
+
+    if (existingProfile && existingProfile.is_adult === false) {
+      throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
+    }
+    if (existingProfile && existingProfile.is_active === false) {
+      throw new HttpError(403, "social_profile_inactive", "This social profile is inactive.");
+    }
 
     const publicProfileId =
       existingProfile?.public_profile_id ?? account?.public_profile_id ?? randomUUID();
@@ -334,7 +347,7 @@ export async function PUT(req: Request): Promise<Response> {
         user_id: userId,
         public_profile_id: publicProfileId,
         adult_verified: true,
-        adult_birth_date: candidateBirthDate,
+        adult_birth_date: eligibility.birthDate,
         adult_verified_at: account?.adult_verified_at ?? nowIso,
         tribe: input.tribe,
         social_opted_in: true,
