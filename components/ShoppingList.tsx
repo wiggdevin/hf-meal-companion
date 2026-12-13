@@ -229,7 +229,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
         <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title
           : `${done.length} of ${shown.length} in cart · ${title}`}</p></div>
-      {shown.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {shown.length > 0 && <div className="flex flex-wrap items-center gap-2">
         {shop && <Button variant="secondary" leading={<Scale size={18} aria-hidden="true" />}
           onClick={() => setCompareOpen(true)}>Compare stores</Button>}
         {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
