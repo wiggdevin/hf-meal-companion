@@ -60,14 +60,15 @@ export function useRecipeSwaps(recipe: SwapRecipe, deps: SwapClientDeps = {}) {
     if (held.swaps.length > 0 || picking !== null || offer?.candidates === null) setNotice(SWAPS_CLEARED);
     setHeld({ swaps: [], validUntil: null, version: held.version + 1 }); setOffer(null); setPicking(null);
   }
-  // A newer server token ends what is kept or offered. An ask or a pick under way goes on: it reads
-  // the token itself, before and after, and ends with its own answer or the notice.
+  // A newer server token ends what is kept or offered, while a pick is checked too. The ask or the
+  // pick under way goes on: it reads the token itself, before and after, and ends with its own answer
+  // or the notice.
   else {
     if (held.swaps.length > 0 && !newestToken(held.swaps[0].token)) {
       setNotice(SWAPS_CLEARED);
       setHeld({ swaps: [], validUntil: null, version: held.version + 1 });
     }
-    if (offer?.token && picking === null && !newestToken(offer.token)) setOffer(null);
+    if (offer?.token && !newestToken(offer.token)) setOffer(null);
   }
   useEffect(() => { generation.current += 1; }, [key]);
 
@@ -168,7 +169,7 @@ export function SwapSection({ item, state }: { item: RecipeIngredient; state: Re
   const swapped = state.swaps.find((swap) => swap.seq === item.seq);
   return <div className="flex w-full flex-col gap-2">
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="secondary" status={offer && offer.candidates === null ? "pending" : undefined}
+      <Button size="sm" variant="secondary" status={(offer ? offer.candidates === null : state.picking === item.seq) ? "pending" : undefined}
         disabled={state.picking !== null} onClick={() => void state.ask(item.seq)}>{`Swap ${swapped?.name ?? item.name}`}</Button>
       <span className="text-tiny text-muted">Same weight, macros recalculated.</span>
     </div>

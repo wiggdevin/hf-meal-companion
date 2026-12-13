@@ -461,4 +461,22 @@ describe("the newest token seen decides, at the moment a swap is applied (JA-014
     // Every recipe verdict read under v3 is revoked.
     expect(recipeVerdictEpoch()).toBe(before + 1);
   });
+
+  it("the other offers go as soon as a newer token is seen, while a pick is still being checked", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    const use = await screen.findByRole("button", { name: "Use Lentils" });
+    const real = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { await held; return real(input, init); }));
+    fireEvent.click(use);
+    act(() => { noteRulesToken(MOVED, USER); });
+    expect(screen.queryByRole("button", { name: "Use Tofu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use Lentils" })).toBeNull();
+    await act(async () => { release(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    // The pick ended, so a new offer can be asked for.
+    expect(screen.getByRole("button", { name: "Swap Black beans" })).toHaveProperty("disabled", false);
+  });
 });
