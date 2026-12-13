@@ -5,7 +5,7 @@ import { pantryActiveOn } from "@/lib/shopping/focus";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { priceList } from "@/lib/shopping/pricing";
-import { listAsText } from "@/lib/shopping/quick-add";
+import { listAsText, parseListText } from "@/lib/shopping/quick-add";
 import { pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
 import {
   STORE_HARBOR,
@@ -136,9 +136,9 @@ describe("JADOS shopping: uncertain pantry stock is asked about, not subtracted"
     expect(activeHave.size).toBe(0);
   });
 
-  it.fails("JD-005 asks about stale pantry stock (>14 days old) instead of silently subtracting it", () => {
+  it("JD-005 asks about stale pantry stock (>14 days old) instead of silently subtracting it", () => {
     // Pantry item confirmed 30 days ago is expired for focus and cook-from-have and no longer
-    // shown in StillHaveIt (days 11-14 only), yet aggregateShopping still subtracts it in full.
+    // shown in StillHaveIt (days 11-14 only), so aggregateShopping must ask instead of subtracting.
     const staleStock = syntheticPantryItem({
       id: "p-stale-30d",
       userId: SYNTHETIC_ACCOUNT_ID,
@@ -156,6 +156,12 @@ describe("JADOS shopping: uncertain pantry stock is asked about, not subtracted"
     const chickpeas = result.lines.find((l) => l.name === "Chickpeas")!;
     // Expected under JADOS 04: uncertain/stale stock is not subtracted without reconfirmation.
     expect(chickpeas.confirmedStockGrams).toBe(0);
+    expect(chickpeas.pantryCheck).toMatchObject({
+      staleGrams: 300,
+      confirmedAt: "2026-11-12T12:00:00Z",
+    });
+    expect(chickpeas.pantryCheck?.prompt).toContain("Still have Chickpeas?");
+    expect(result.issues).toContain(chickpeas.pantryCheck?.prompt);
   });
 });
 
@@ -335,11 +341,10 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
     expect(expanded.diff.find((d) => d.lineId === chickpeas.id)?.additionalNeedGrams).toBe(400);
   });
 
-  it.fails("JD-006 reopens a checked plan line when removing a pantry item increases net buy quantity", () => {
-    // JADOS A3 scenario: user had 300 g chickpeas in pantry, bought and checked the remaining 100 g
-    // (buyGrams: 500 g), then removed the pantry item so full 400 g is now needed (or net jumps from
-    // 100 g to 600 g / 1 pack to 2 packs). aggregateShopping only checks needGrams delta and leaves
-    // checked: true even though net buy quantity increased.
+  it("JD-006 reopens a checked plan line when removing a pantry item increases net buy quantity", () => {
+    // JADOS A3 scenario: user had 300 g chickpeas in pantry, bought and checked the remaining 400 g
+    // (buyGrams: 500 g), then removed the pantry item so net jumps from 400 g (1 pack = 500 g)
+    // to 700 g (2 packs = 1000 g). The checked line must reopen.
     const use: RecipeUse = {
       recipe: syntheticRecipe({
         ingredients: [
@@ -369,11 +374,59 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
     });
     expect(afterPantryRemoved.lines[0].buyGrams).toBe(1000);
     expect(afterPantryRemoved.lines[0].checked).toBe(false);
+
+    // Packageless path (matching SQL accept where buyGrams is null): removing pantry grows net 400 -> 700 g.
+    const noPackWithPantry = aggregateShopping(syntheticPeriod(), [use], {
+      identityFor: syntheticIdentityFor,
+      pantry: [syntheticPantryItem({ confirmedGrams: 300 })],
+    });
+    const boughtNoPack = { ...noPackWithPantry.lines[0], checked: true };
+    const noPackAfterRemoved = aggregateShopping(syntheticPeriod(), [use], {
+      identityFor: syntheticIdentityFor,
+      pantry: [],
+      existingLines: [boughtNoPack],
+    });
+    expect(noPackAfterRemoved.lines[0].buyGrams).toBeNull();
+    expect(noPackAfterRemoved.lines[0].checked).toBe(false);
+
+    // Weekly purchase windows also reopen when pantry removal increases net buy quantity.
+    const candidate = syntheticCandidate({
+      ingredients: [
+        syntheticIngredient({ seq: 1, name: "Chickpeas", foodRefId: "ref-chickpeas", purchaseGrams: 700 }),
+      ],
+    });
+    const plannedWithPantry = planShoppingPeriod({
+      period: syntheticPeriod(),
+      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
+      candidates: [candidate],
+      basket: [],
+      pins: [],
+      aggregate: { identityFor: syntheticIdentityFor, pantry: [syntheticPantryItem({ confirmedGrams: 300 })] },
+    });
+    const w0 = plannedWithPantry.replenishment[0].lines[0];
+    const checkedWindow = syntheticWindow("w-checked", w0.lineId, w0.needGrams, {
+      confirmedStockGrams: w0.confirmedStockGrams,
+      buyGrams: w0.buyGrams,
+      checked: true,
+    });
+    const replannedNoPantry = planShoppingPeriod({
+      period: syntheticPeriod(),
+      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
+      candidates: [candidate],
+      basket: [],
+      pins: [],
+      aggregate: {
+        identityFor: syntheticIdentityFor,
+        pantry: [],
+        existingLines: plannedWithPantry.shopping.lines.map((l) => ({ ...l, checked: true })),
+      },
+      existingPurchaseWindows: [checkedWindow],
+    });
+    expect(replannedNoPantry.replenishment[0].lines[0].checked).toBe(false);
   });
 
-  it.fails("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {
+  it("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {
     // JADOS 04a release condition: "Round-trip quantities, store groups and units."
-    // Current listAsText outputs flat text without store groups and strips amounts from checked rows.
     const open = syntheticLine({
       id: "l1",
       name: "Chickpeas",
@@ -390,8 +443,32 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
       checked: true,
       storePlaceId: STORE_HARBOR.placeId,
     });
-    const exported = listAsText("Synthetic week", [open, checked]);
+    const exported = listAsText("Synthetic week", [open, checked], { stores: [STORE_HARBOR] });
     expect(exported).toContain(STORE_HARBOR.name);
+    expect(exported).toContain("1000 g (2 × 500 g packs)");
     expect(exported).toContain("500 g"); // checked item quantity retained for round-trip
+    expect(parseListText(exported)).toEqual({
+      title: "Synthetic week",
+      items: [
+        {
+          name: "Chickpeas",
+          checked: false,
+          grams: 1000,
+          unit: "g",
+          packs: 2,
+          packageGrams: 500,
+          store: STORE_HARBOR.name,
+        },
+        {
+          name: "Olive oil",
+          checked: true,
+          grams: 500,
+          unit: "g",
+          packs: null,
+          packageGrams: null,
+          store: STORE_HARBOR.name,
+        },
+      ],
+    });
   });
 });

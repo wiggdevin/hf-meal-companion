@@ -66,6 +66,15 @@ export type ShoppingLine = {
    * (lib/shopping/rule-marks.ts). Null when it fits or names nothing a rule matches.
    */
   ruleMark?: RuleMark | null;
+  /**
+   * Response/preview only, never stored (JD-005): matching pantry stock confirmed more than
+   * 14 days ago was not subtracted silently; asks the user to confirm before subtracting.
+   */
+  pantryCheck?: {
+    staleGrams: number;
+    confirmedAt: string;
+    prompt: string;
+  } | null;
 };
 export type PantryItem = {
   id: string;

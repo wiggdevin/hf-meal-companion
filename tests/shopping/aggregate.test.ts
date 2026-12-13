@@ -89,4 +89,25 @@ describe("shopping aggregation", () => {
     expect(full.price).toMatchObject({ estimatedCheckoutAmount: 7, budgetMet: true,
       pricedLines: 2, requiredLines: 2 });
   });
+
+  it("JD-005 subtracts pantry through day 14 and asks instead of subtracting from day 15 onward", () => {
+    const day14 = { id: "s14", userId: "account-a", name: "beans", identity: identity("beans"),
+      confirmedGrams: 40, confirmedAt: "2026-09-17T12:00:00Z", revision: 1, source: "manual" as const };
+    const day15 = { ...day14, id: "s15", confirmedAt: "2026-09-16T12:00:00Z" };
+
+    const fresh = aggregateShopping(period({ timezone: "UTC" }), [used("2026-10-01", "dinner", "b")], {
+      identityFor, pantry: [day14], asOf: "2026-10-01",
+    });
+    const freshBeans = fresh.lines.find((line) => line.name === "beans")!;
+    expect(freshBeans.confirmedStockGrams).toBe(40);
+    expect(freshBeans.pantryCheck).toBeUndefined();
+
+    const stale = aggregateShopping(period({ timezone: "UTC" }), [used("2026-10-01", "dinner", "b")], {
+      identityFor, pantry: [day15], asOf: "2026-10-01",
+    });
+    const staleBeans = stale.lines.find((line) => line.name === "beans")!;
+    expect(staleBeans.confirmedStockGrams).toBe(0);
+    expect(staleBeans.pantryCheck).toMatchObject({ staleGrams: 40, confirmedAt: "2026-09-16T12:00:00Z" });
+    expect(stale.issues).toContain(staleBeans.pantryCheck?.prompt);
+  });
 });

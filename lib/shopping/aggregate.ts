@@ -1,7 +1,9 @@
 import type { CatalogRecipe, RecipeIngredient } from "@/lib/recipe-catalog/types";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type {
   IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingSource,
 } from "@/lib/shopping/types";
+import { dateIn, PANTRY_BOX_DAYS } from "./focus";
 import { purchaseMassGrams } from "./purchase-mass";
 
 export type RecipeUse = {
@@ -35,6 +37,8 @@ export type AggregateOptions = {
   /** Resolves compatible canonical purchase identity. Unknown variants must remain distinct. */
   identityFor: (ingredient: RecipeIngredient) => IngredientIdentity | null;
   categoryFor?: (ingredient: RecipeIngredient) => ShoppingLine["category"];
+  /** Reference date (YYYY-MM-DD or ISO instant) for 14-day pantry freshness (JD-005). */
+  asOf?: string;
 };
 
 /**
@@ -66,6 +70,48 @@ export function packageBuyGrams(net: number, packageGrams: number | null): numbe
   if (net === 0) return 0;
   return packageGrams ? round(packageCount(net, packageGrams) * packageGrams) : null;
 }
+const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function calendarDateIn(value: string, zone?: string | null): string | null {
+  const trimmed = value.trim();
+  if (BARE_DATE.test(trimmed)) return trimmed;
+  if (!Number.isFinite(Date.parse(trimmed))) return null;
+  return dateIn(trimmed, zone);
+}
+
+/**
+ * Local calendar date used to judge 14-day pantry freshness (matching `PANTRY_BOX_DAYS` and SQL
+ * `recipe_accept_preview`). Uses explicit `asOf` when supplied; otherwise today in the period's
+ * timezone, or `period.startDate` once the period has ended so historical/deterministic fixtures
+ * stay anchored to their own dates.
+ */
+export function pantryAsOfDate(
+  period: Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone">,
+  asOf?: string,
+): string {
+  if (asOf) {
+    const parsed = calendarDateIn(asOf, period.timezone);
+    if (parsed) return parsed;
+  }
+  const today = dateIn(new Date().toISOString(), period.timezone);
+  return period.endDate < today ? period.startDate : today;
+}
+
+/**
+ * True when a pantry row was confirmed within `PANTRY_BOX_DAYS` (14 days, inclusive) of `asOf`
+ * in `zone`. Older or unparseable confirmations are stale and must be asked about instead of
+ * subtracted silently (JD-005).
+ */
+export function isPantryStockFresh(
+  item: Pick<PantryItem, "confirmedAt">,
+  asOf: string,
+  zone?: string | null,
+): boolean {
+  const confirmedDate = calendarDateIn(item.confirmedAt, zone);
+  if (!confirmedDate) return false;
+  return asOf <= addDays(confirmedDate, PANTRY_BOX_DAYS);
+}
+
 const conversionRank = { known: 0, estimated: 1, unknown: 2 } as const;
 /** Preview-only ID. Persistence assigns a UUID; later previews preserve that UUID by identity. */
 const stableLineId = (periodId: string, key: string) => `preview:${periodId}:${key}`;
@@ -147,12 +193,20 @@ export function aggregateShopping(
   const priorByIdentity = new Map((options.existingLines ?? [])
     .filter((line) => line.periodId === period.id && line.origin === "plan" && line.identity)
     .map((line) => [identityKey(line.identity!), line]));
+  const asOf = pantryAsOfDate(period, options.asOf);
   const pantry = new Map<string, number>();
+  const stalePantry = new Map<string, { grams: number; confirmedAt: string }>();
   for (const item of options.pantry ?? []) {
     if (item.userId !== period.userId) continue;
     if (item.confirmedGrams !== null && item.confirmedGrams > 0) {
       const key = identityKey(item.identity);
-      pantry.set(key, (pantry.get(key) ?? 0) + item.confirmedGrams);
+      if (isPantryStockFresh(item, asOf, period.timezone)) {
+        pantry.set(key, (pantry.get(key) ?? 0) + item.confirmedGrams);
+      } else {
+        const prev = stalePantry.get(key);
+        const confirmedAt = prev && prev.confirmedAt > item.confirmedAt ? prev.confirmedAt : item.confirmedAt;
+        stalePantry.set(key, { grams: (prev?.grams ?? 0) + item.confirmedGrams, confirmedAt });
+      }
     }
   }
   const packageByKey = new Map((options.packages ?? [])
@@ -167,6 +221,13 @@ export function aggregateShopping(
     const used = line.needGrams === null ? 0 : Math.min(line.needGrams, available);
     line.confirmedStockGrams = line.needGrams === null ? null : used;
     if (key) pantry.set(key, available - used);
+    const stale = key ? stalePantry.get(key) : undefined;
+    if (stale) {
+      const staleGrams = round(stale.grams);
+      const prompt = `Still have ${line.name}? Pantry stock (${Math.round(staleGrams)} g) is over ${PANTRY_BOX_DAYS} days old and was not subtracted.`;
+      line.pantryCheck = { staleGrams, confirmedAt: stale.confirmedAt, prompt };
+      issues.push(prompt);
+    }
     const net = line.needGrams === null ? null : Math.max(0, round(line.needGrams - used));
     const pricedPackage = key ? (options.prices ?? []).find((quote) =>
       identityKey(quote.identity) === key && quote.packageGrams > 0
@@ -183,8 +244,12 @@ export function aggregateShopping(
       line.note = old.note;
       line.revision = old.revision;
       if (old.storePlaceId !== undefined) line.storePlaceId = old.storePlaceId;
-      // A previously checked purchase cannot hide newly increased need.
-      line.checked = old.checked && additionalNeedGrams === 0;
+      // A previously checked purchase cannot hide newly increased need or buy quantity (JD-006).
+      const oldBuy = old.buyGrams ?? (old.needGrams === null ? null
+        : Math.max(0, round(old.needGrams - (old.confirmedStockGrams ?? 0))));
+      const nextBuy = line.buyGrams ?? net;
+      const buyGrew = oldBuy === null || nextBuy === null || nextBuy > oldBuy;
+      line.checked = old.checked && additionalNeedGrams === 0 && !buyGrew;
     }
   }
   for (const old of options.existingLines ?? []) {
