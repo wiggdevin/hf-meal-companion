@@ -33,6 +33,7 @@ The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane 
 | W6-N | Claude Opus 5.5, high | 02: navigation rebuild, Today density, Profile (JB-001/002/004/005/006/007/009, JA-006, JA-007) | running from `439939f` |
 | W7-G3 | Claude Opus 5.5, high | 03: what an agent sees and does with meals over MCP (JA-001, JA-002), existing scopes only | running |
 | W7-S5 | Gemini 4 Neon, high | 03: Swap offers what fits (JA-005) | running |
+| W8-S4 | Gemini 4 Neon, high | 03: a meal-count change is previewed before it applies (JA-004) | running |
 
 Combined check at `2a8aa5d` (2026-12-13, Node 22, no database): `pnpm test` 18,921 passed, 17 expected failures, 1,796 skipped; `pnpm lint` and `pnpm build` clean; bundle budget passes with 4 KB left on `/` (975.9 of 980 KB), so the navigation rebuild must not add to it.
 
@@ -102,7 +103,7 @@ Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> â
 | JA-001 | Lane A | 03 agent Today | S2 | The agent's `get_today` agrees with Today | Says 0 meals while Today shows Meal 2 eaten, 595 kcal (`lib/mcp/meals-tools.ts`) | `docs/audit/jados-replay/` | 03 | open |
 | JA-002 | Lane A | 03 agent tools | S2 | An agent can do what the screens can | No tool for meals per day, date preview, plan, swap, log and undo, reminders or permissions | replay GAP rows | 03 | open |
 | JA-003 | Lane A | 02 meal picker | S2 | A taken meal is named before it is replaced | Meal 3 reads "Empty", then is replaced | replay | 02 | fixed, tests; replay due |
-| JA-004 | Lane A | 03 meal count | S2 | Going from 3 to 5 meals previews the dates it changes | Applies on each tap | replay A2 | 03 | open |
+| JA-004 | Lane A | 03 meal count | S2 | Going from 3 to 5 meals previews the dates it changes | Applies on each tap | replay A2 | 03 | open; W8-S4 |
 | JA-005 | Lane A | 03 swap | S3 | Swap and Plan agree on what fits a slot | Swap says "No close matches" while Plan lists recipes | replay A2 | 03 | open |
 | JA-006 | Lane A | 02 Today setup | S3 | Today offers setup when the target is missing | No setup action | replay A1 | 02 | open; W6-N |
 | JA-007 | Lane A | 02 time zone | S3 | Settings names the saved time zone | Not shown | replay A6 | 02 | open; W6-N |
