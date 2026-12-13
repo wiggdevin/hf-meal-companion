@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import FoodSearchBlock from "@/components/coach/blocks/food_search";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
+import { FavorNeedsConfirm } from "@/components/coach/blocks/context";
+import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 
 afterEach(cleanup);
@@ -29,7 +31,8 @@ describe("food search block", () => {
     ["avoid", "Avoid", "markAvoid"],
   ] as const)("routes %s through its context callback", async (intent, label, callback) => {
     const handler = vi.fn();
-    render(<FoodSearchBlock block={block(intent)} ctx={blockContext({ [callback]: handler })} />);
+    const cleared = { ...row, favor: "allowed" as const };
+    render(<FoodSearchBlock block={block(intent, { results: [cleared] })} ctx={blockContext({ [callback]: handler })} />);
     fireEvent.click(screen.getByRole("button", { name: label }));
     await waitFor(() => expect(handler).toHaveBeenCalledOnce());
     expect(handler).toHaveBeenCalledWith({ foodRefId: row.foodRefId, revisionId: row.revisionId,
@@ -83,5 +86,61 @@ describe("food search block", () => {
       screen.getByRole("link", { name: "Search all foods" })]) {
       expect(Number.parseFloat(target.style.minHeight)).toBeGreaterThanOrEqual(44);
     }
+  });
+});
+
+/** JG-001: Favor on a search row follows the add_to_eats gate (F-119). */
+describe("Favor on a food that is not cleared", () => {
+  function tapFavor(over: Partial<FoodSearchBlockV1["results"][number]>, markEats = vi.fn()) {
+    const applyAction = vi.fn();
+    render(<FoodSearchBlock block={block("eats", { results: [{ ...row, ...over }] })}
+      ctx={blockContext({ markEats, applyAction })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Favor" }));
+    return { markEats, applyAction };
+  }
+
+  it("refuses a food blocked by a rule with the action's own words, and offers no confirm", async () => {
+    const { markEats, applyAction } = tapFavor({ blocked: true, favor: "refused" });
+    expect(await screen.findByText(/I didn't mark White rice Favored — it goes against your food rules\./)).toBeTruthy();
+    expect(markEats).not.toHaveBeenCalled();
+    expect(applyAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["on Avoid", { status: "avoid", blocked: true, favor: "avoid" }, "blocked"],
+    ["not checked", { favor: "unverified" }, "unverified"],
+    ["from an old card with no clearance", {}, "unverified"],
+  ] as const)("a food %s becomes a proposal that waits for Confirm", async (_why, over, verdict) => {
+    const { markEats, applyAction } = tapFavor(over);
+    await waitFor(() => expect(applyAction).toHaveBeenCalledOnce());
+    const action = applyAction.mock.calls[0][0];
+    expect(action).toMatchObject({ kind: "add_to_eats", name: row.name, foodRefId: row.foodRefId,
+      catalogFoodRevisionId: 71, verdict });
+    expect(action.actionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(needsConfirmation(action)).toBe(true);
+    expect(markEats).not.toHaveBeenCalled();
+    expect(screen.getByText(/Confirm/)).toBeTruthy();
+    expect(screen.queryByText("Favored")).toBeNull();
+  });
+
+  it("an old card cannot tell a rule from Avoid, so a blocked row is refused, not confirmable", async () => {
+    const { markEats, applyAction } = tapFavor({ status: "avoid", blocked: true });
+    expect(await screen.findByText(/Search for White rice again/)).toBeTruthy();
+    expect(markEats).not.toHaveBeenCalled();
+    expect(applyAction).not.toHaveBeenCalled();
+  });
+
+  it("a food put on Avoid after the search is asked about, not favored", async () => {
+    const markEats = vi.fn(async () => { throw new FavorNeedsConfirm(row.name); });
+    const { applyAction } = tapFavor({ favor: "allowed" }, markEats);
+    await waitFor(() => expect(applyAction).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "add_to_eats", verdict: "blocked" })));
+    expect(screen.queryByText("Favored")).toBeNull();
+  });
+
+  it("the tap target is at least 44 px", () => {
+    render(<FoodSearchBlock block={block("eats")} ctx={blockContext()} />);
+    expect(Number.parseFloat(screen.getByRole("button", { name: "Favor" }).style.minHeight))
+      .toBeGreaterThanOrEqual(44);
   });
 });

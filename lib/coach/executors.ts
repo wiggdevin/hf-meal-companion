@@ -10,6 +10,8 @@ import type { StoredAllergenEvidence } from "@/lib/policy/allergens";
 
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CoachDraft, SlotId } from "@/lib/coach/types";
+import { withFavorClearance, type FavorClearance } from "@/lib/coach/eats-clearance";
+import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { ToolName } from "@/lib/coach/registry";
 import type { LookupToolResult } from "@/lib/coach/lookup-types";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
@@ -92,6 +94,8 @@ export type FoodHit = {
    * `FoodHit` (lib/coach/policy.ts allergenFacts) judged a packaged product by its name alone.
    */
   packaged?: boolean;
+  /** Set only for a user-facing Favor search: what a Favor tap may do (lib/coach/eats-clearance.ts). */
+  favor?: FavorClearance;
 };
 
 export type ExecutorPorts = {
@@ -133,7 +137,7 @@ export const DEFAULT_SEARCH_LIMIT = 5;
 
 type DayArgs = { date: string };
 type WeekArgs = { weekStart: string };
-type SearchArgs = { query: string; limit?: number };
+type SearchArgs = { query: string; limit?: number; intent?: string };
 type GutArgs = { days?: number };
 type DraftArgs = { slot: string; items: { name: string; grams: number }[] };
 export type ComposeArgs = { wish: string; slot?: string; servings?: number };
@@ -146,9 +150,14 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
     get_week_totals: (userId, args) => ports.weekTotals(userId, (args as WeekArgs).weekStart),
     get_targets: (userId) => ports.activeTargets(userId),
     get_expenditure_status: (userId) => ports.latestEstimate(userId),
-    search_foods: (userId, args) => {
+    search_foods: async (userId, args) => {
       const a = args as SearchArgs;
-      return ports.searchFoods(userId, a.query, a.limit ?? DEFAULT_SEARCH_LIMIT);
+      const hits = await ports.searchFoods(userId, a.query, a.limit ?? DEFAULT_SEARCH_LIMIT);
+      if (a.intent !== "eats") return hits;
+      // The card's Favor button follows the add_to_eats gate (JG-001). Rules that could not be read
+      // clear nothing: every row asks for a Confirm.
+      const profile = await ports.getConstraints(userId).catch(() => null) as ConstraintProfile | null;
+      return withFavorClearance(userId, hits, profile);
     },
     get_constraints: (userId) => ports.getConstraints(userId),
     get_recent_gut_log: (userId, args) =>

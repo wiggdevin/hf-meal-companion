@@ -8,11 +8,13 @@ import HistorySourceCards from "@/components/coach/HistorySourceCards";
 import TasteChipsCard from "@/components/coach/TasteChipsCard";
 import type { CoachShellControls } from "@/components/coach/attachments/useAttachmentTurn";
 import { renderBlock } from "@/components/coach/blocks";
-import type {
-  CoachBlockContext, FoodBlockRef, LogDraftBlockContext,
+import {
+  FavorNeedsConfirm, type CoachBlockContext, type FoodBlockRef, type LogDraftBlockContext,
 } from "@/components/coach/blocks/context";
 import { getFoodDetail, searchFoods, toCachedRevision } from "@/lib/catalog-client";
+import { favorRefusedLine } from "@/lib/coach/actions/confirm";
 import type { CaptureAttachment, CoachAttachment } from "@/lib/coach/attachments";
+import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import type { CoachMessageView } from "@/lib/coach/message-view";
 import { readHistoryEvidence } from "@/lib/coach-client";
 import { getRevision, type CachedRevision } from "@/lib/db/catalog-cache";
@@ -87,6 +89,11 @@ export async function markFood(ref: FoodBlockRef, status: "eats" | "avoid"): Pro
   const previous = await currentPrefStatus(ref.foodRefId, h);
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) return;
+  // JG-001: the add_to_eats gate (lib/coach/apply-prefs.ts). This tap carries no Confirm.
+  if (status === "eats") {
+    if (previous?.status === "avoid" || nameOnAvoid(h, ref.name)) throw new FavorNeedsConfirm(ref.name);
+    if (ref.blocked) throw new Error(favorRefusedLine(ref.name));
+  }
   const note = previous?.note ?? local?.note ?? null;
   await setFoodMembership(ref.name, status, { note: null, account: h, intent });
   assertCurrent(h);

@@ -215,7 +215,7 @@ describe("JG-001 (S1) — Dash FoodSearchBlock Favor bypasses policy and Avoid c
     expect(mocks.setFoodMembership).not.toHaveBeenCalled();
   });
 
-  it.fails("JG-001: FoodSearchBlock markFood refuses to Favor a blocked / Avoid-listed food without policy clearance or confirmation", async () => {
+  it("JG-001: FoodSearchBlock markFood refuses to Favor a blocked / Avoid-listed food without policy clearance or confirmation", async () => {
     mocks.currentPrefStatus.mockResolvedValue({ status: "avoid", note: "peanut allergy" });
     mocks.readFoodMembership.mockReturnValue({ status: "avoid" });
 

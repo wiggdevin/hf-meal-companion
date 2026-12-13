@@ -20,6 +20,10 @@ export function needsConfirmation(action: CoachAction): boolean {
   return false;
 }
 
+/** A Favored mark another food rule blocks: refused with a reason, never a Confirm. */
+export const favorRefusedLine = (name: string): string =>
+  `I didn't mark ${name} Favored — it goes against your food rules.`;
+
 /** What Confirm would take away, under the card's own words. */
 export function proposalLines(action: CoachAction): string[] {
   if (action.kind === "remove_from_avoid") return ["Your other food rules still apply."];

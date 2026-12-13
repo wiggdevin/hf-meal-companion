@@ -7,6 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { makeExecutors, type ExecutorPorts, type FoodHit } from "@/lib/coach/executors";
+import { hydrateFoodSearch } from "@/lib/coach/blocks/hydrate-food-search";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
 import { ruleId, type RuleItem } from "@/lib/policy/profiles/types";
 import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
@@ -120,5 +122,53 @@ describe("a Favored mark is cleared by the full policy", () => {
     mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { allergenEvidence: held, onEatsList: true }));
     const again = await applyGroundedActionPolicies(admin, "synthetic-user", await favored("Rice, white, cooked", account), account);
     expect(again.actions[0]).toMatchObject({ verdict: "unverified" });
+  });
+});
+
+/** JG-001: the search card's Favor button is judged by the same pass, when the search runs. */
+describe("a Favor search carries the same clearance to its card", () => {
+  async function favorOf(name: string, over: {
+    account?: ConstraintProfile | Error; hit?: Partial<FoodHit>; intent?: string } = {}) {
+    const account = over.account ?? profile();
+    const hit = { ...row, name, brand: null, prefStatus: null, allergenTags: [], category: [], ...over.hit };
+    const search = makeExecutors({
+      searchFoods: async () => [hit],
+      getConstraints: async () => { if (account instanceof Error) throw account; return account; },
+    } as unknown as ExecutorPorts).search_foods;
+    const hits = await search("synthetic-user", { query: name, intent: over.intent ?? "eats" }) as FoodHit[];
+    const block = hydrateFoodSearch("s", { query: name, intent: "eats" }, hits, profile());
+    return block?.results[0].favor;
+  }
+
+  it("a food a confirmed profile rule blocks is refused, never confirmable", async () => {
+    mocks.evidence.mockResolvedValue(evidenceFor("Pork bacon, cooked"));
+    expect(await favorOf("Pork bacon, cooked")).toBe("refused");
+  });
+
+  it("a food on Avoid that a rule also blocks is refused: Confirm never overrides a rule", async () => {
+    mocks.evidence.mockResolvedValue(evidenceFor("Pork bacon, cooked", { onAvoidList: true }));
+    expect(await favorOf("Pork bacon, cooked", { account: profile([REF]), hit: { prefStatus: "avoid" } }))
+      .toBe("refused");
+  });
+
+  it("a food on Avoid only asks for a confirm, also when the evidence read failed", async () => {
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { onAvoidList: true }));
+    expect(await favorOf("Rice, white, cooked", { account: profile([REF]) })).toBe("avoid");
+    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
+    expect(await favorOf("Rice, white, cooked", { hit: { prefStatus: "avoid" } })).toBe("avoid");
+  });
+
+  it("evidence or rules that could not be read clear nothing", async () => {
+    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
+    expect(await favorOf("Rice, white, cooked")).toBe("unverified");
+    expect(await favorOf("Rice, white, cooked", { account: new Error("settings down") })).toBe("unverified");
+  });
+
+  it("a cleared food is one tap, and other searches read no evidence", async () => {
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked"));
+    expect(await favorOf("Rice, white, cooked")).toBe("allowed");
+    mocks.evidence.mockClear();
+    expect(await favorOf("Rice, white, cooked", { intent: "browse" })).toBeUndefined();
+    expect(mocks.evidence).not.toHaveBeenCalled();
   });
 });

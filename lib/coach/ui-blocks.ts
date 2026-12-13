@@ -269,6 +269,8 @@ export const foodSearchBlockV1Schema = z.object({
     kcalPer100g: z.number().optional(),
     status: z.enum(["eats", "avoid", "neutral"]),
     blocked: z.boolean().optional(),
+    /** What a Favor tap may do (lib/coach/eats-clearance.ts). Absent on a card saved before JG-001. */
+    favor: z.enum(["allowed", "avoid", "unverified", "refused"]).optional(),
   })),
   truncated: z.boolean(),
 });
