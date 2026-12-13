@@ -56,9 +56,9 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
     this.evidence = evidence;
     this.inputsAt = accountId ? snapshotInputWrites(accountId) : 0;
     this.openInputs = open;
-    // A boundary already behind this phone's clock says the clock runs ahead, not that the answer is
-    // old: it was checked against the server just now.
-    this.endsAt = typeof boundary === "number" && Date.now() < boundary ? boundary : Infinity;
+    // A boundary already behind this phone's clock: the answer was built before it, so it is over as it
+    // lands. A clock that runs ahead gets no new suggestion until the server's next boundary is ahead of it.
+    this.endsAt = typeof boundary === "number" ? boundary : Infinity;
   }
   private readonly endsAt: number;
   /** The stored answer of up to 7 days ago, not one of now: a Dash plan write does not go by it. */

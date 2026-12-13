@@ -1,4 +1,5 @@
 import { deleteOp, type AccountHandle, type OutboxOp } from "./idb";
+import { dropSupersededMembership } from "./queued-marks";
 import type { OpResult } from "./types";
 
 export type FoodMembershipRejectedResult = {
@@ -18,6 +19,7 @@ export async function applyFoodMembershipResult(
   op: OutboxOp,
   onUnexpectedRejection: () => Promise<void>,
 ): Promise<boolean> {
+  if (await dropSupersededMembership(h, op)) return true;
   if (result.status === "rejected") {
     const rejectedRev = op.payload.rev;
     if (op.entity !== "food_membership" || typeof rejectedRev !== "number") {

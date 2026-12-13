@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Button from "@/components/ui/Button";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { foodMarkQueued } from "@/lib/sync/queued-marks";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { readRecipeChecks, writeRecipeChecks } from "@/lib/recipes/session-checks";
 import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient } from "@/lib/recipe-catalog/types";
@@ -70,11 +71,15 @@ function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: Recipe
     const account = currentAccountOrNull();
     const same = () => account === null ? currentAccountOrNull() === null : isCurrent(account);
     setAvoiding(name); setAvoidMessage(null);
-    void setFoodMembership(name, "avoid", { acknowledge: true, ...(account ? { account } : {}) }).then(() => {
+    void setFoodMembership(name, "avoid", { acknowledge: true, ...(account ? { account } : {}) }).then(async (ack) => {
       if (!same()) return;
-      setAvoidMessage(`${name} added to your Avoid rules. Search again for updated results.`);
       setOpenSeq(null);
       window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name }));
+      const queued = ack === null && account !== null && await foodMarkQueued(account, name);
+      if (!same()) return;
+      setAvoidMessage(queued
+        ? `${name} is on Avoid on this phone and will sync. Then search again for updated results.`
+        : `${name} added to your Avoid rules. Search again for updated results.`);
     }).catch(() => {
       if (same()) setAvoidMessage(`${name} could not be added to Avoid. Try again.`);
     }).finally(() => setAvoiding(null));

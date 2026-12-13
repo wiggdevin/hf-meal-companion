@@ -16,7 +16,8 @@ vi.mock("@/lib/catalog-client", () => ({
   getFoodDetail: async () => ({ kind: "ok", detail: { description: "Chicken, breast, raw",
     per100g: detailPer100g } }),
 }));
-vi.mock("@/lib/foods/prefs-client", () => ({ setFoodMembership: async () => null }));
+vi.mock("@/lib/foods/prefs-client", () => ({ setFoodMembership: async () => null,
+  saveFoodRole: async () => "saved", foodRefsFor: async () => ({ userRefId: "ref-1" }) }));
 vi.mock("@/lib/supabase/client", () => {
   const single = (data: unknown) => ({ single: async () => ({ data, error: null }) });
   const eqChain = (data: unknown): Record<string, unknown> => ({

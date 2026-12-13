@@ -333,10 +333,13 @@ export default function Today() {
     if (firstDebouncedRead.current) { firstDebouncedRead.current = false; return; }
     void readEligibleRef.current();
   }, [debouncedViewedDate]);
-  // JC-009: a hard rule started or ended on its own while Today stayed open. Asked at each tick of the
-  // page clock (a minute, or a focus) until an answer lands.
+  // JC-009: a hard rule started or ended on its own while Today stayed open. Asked once at each tick of
+  // the page clock (a minute, or a focus) until an answer lands that is not over already.
+  const endedAskedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (eligibleFoodIds instanceof StampedEligibleSet && eligibleFoodIds.ended) void readEligibleRef.current();
+    if (!(eligibleFoodIds instanceof StampedEligibleSet) || !eligibleFoodIds.ended || endedAskedAt.current === nowMs) return;
+    endedAskedAt.current = nowMs;
+    void readEligibleRef.current();
   }, [nowMs, eligibleFoodIds]);
   /**
    * W137: an open food-world set held across a date change seeds nothing on the new date until the

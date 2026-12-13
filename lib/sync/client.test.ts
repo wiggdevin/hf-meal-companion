@@ -584,7 +584,8 @@ describe("pullChanges", () => {
       client_ts: "2026-09-20T12:00:00.000Z" });
     await pullChanges(h, 0, { fetchFn: pageFn({ changes: [], next_cursor: 0, has_more: false }) });
     expect(readFoodMembership(h.userId, "kiwi")).toEqual({ status: "eats", note: null, rev: 7 });
-    expect(readFoodMembership(h.userId, "tofu")).toBeUndefined();
+    // The queued mark, never the server's older one (W13-F5 A2).
+    expect(readFoodMembership(h.userId, "tofu")).toEqual({ status: "eats", note: null, rev: 10 });
   });
 
   it("preserves the server note when a queued membership change has no note edit", async () => {

@@ -17,8 +17,15 @@
  * Every mirror write here is made in a transaction of its own, so each one forgets the meal
  * snapshot through `entityWritten`, as `putRow` does for the rest of the app.
  *
- * `user_settings` and `food_membership` keep their own rules (lib/sync/settings.ts,
- * lib/sync/outbox-membership.ts) and are outside all three.
+ * `food_membership` (one op line per food name) keeps the first rule, because the server keeps the
+ * mark it runs last: a newer mark never goes while an older one of its name is queued. Two things
+ * differ. The line goes as soon as ANY of its marks is due, so an Avoid made now does not wait out
+ * the retry wait, or the park, of the mark before it. And once the server has answered the oldest
+ * mark at all, a refusal included, a newer one replaces it (`dropSupersededMembership`,
+ * lib/sync/queued-marks.ts), so no mark stays behind one that can never land. It has no mirror
+ * row, so the other two rules do not touch it. A role chosen while the mark was queued (`after`)
+ * waits until the name's line is empty. `user_settings` keeps its own rules
+ * (lib/sync/settings.ts) and is outside all three.
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import {
@@ -27,7 +34,7 @@ import {
 } from "./idb";
 import type { ChangeRow } from "./types";
 
-const OWN_RULES: ReadonlySet<string> = new Set(["user_settings", "food_membership"]);
+const SETTINGS = "user_settings";
 
 /** Pulled rows skipped for a queued op, by row: the lowest change seq skipped. */
 export const PULL_HOLDS_KEY = "pull_holds";
@@ -39,16 +46,24 @@ export function rowKey(op: RowRef): string {
   return `${op.entity}\u0000${op.entity_id}`;
 }
 
-/** The due ops this push may carry: per row, only its oldest queued op. */
+/** The ops this push may carry: per row, only its oldest queued op, when it is due (a food's marks:
+ *  when any of them is). */
 export function headOfLine(all: readonly OutboxOp[], due: readonly OutboxOp[]): OutboxOp[] {
   const oldest = new Map<string, number>();
   for (const op of all) {
-    if (OWN_RULES.has(op.entity)) continue;
+    if (op.entity === SETTINGS) continue;
     const key = rowKey(op);
     const seen = oldest.get(key);
     if (seen === undefined || op.seq < seen) oldest.set(key, op.seq);
   }
-  return due.filter((op) => OWN_RULES.has(op.entity) || oldest.get(rowKey(op)) === op.seq);
+  const dueSeqs = new Set(due.map((op) => op.seq));
+  const dueMarks = new Set(due.filter((op) => op.entity === "food_membership").map(rowKey));
+  const marked = new Set(all.filter((op) => op.entity === "food_membership").map((op) => op.payload.name_norm));
+  return all.filter((op) => {
+    if (op.entity === SETTINGS) return dueSeqs.has(op.seq);
+    if (op.after !== undefined && marked.has(op.after)) return false;
+    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || dueMarks.has(rowKey(op)));
+  });
 }
 
 /** The newest queued op for a row: the revision the next edit of it is aimed after. */
@@ -167,7 +182,7 @@ export async function settleAppliedRow(
       tx.objectStore(op.entity).get(op.entity_id) as Promise<Record<string, unknown> | undefined>,
     ]);
     assertCurrent(h);
-    const row = !OWN_RULES.has(op.entity) && queuedAfter(ops, op).length > 0 ? undefined : next(local);
+    const row = op.entity !== SETTINGS && queuedAfter(ops, op).length > 0 ? undefined : next(local);
     if (row === undefined) {
       outcome = "superseded";
       await outbox.delete(op.op_id);

@@ -20,6 +20,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { foodRulesEpoch, RECIPE_SELECTIONS_EVENT, recipeVerdictEpoch, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { avoidMark, foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { avoidedLine, localAvoids, type AvoidLine, type LocalAvoids } from "@/lib/recipes/local-avoid";
 import { loadStore } from "@/lib/store";
 import { equalJitter, type RandomSource } from "@/lib/jitter";
@@ -44,12 +45,17 @@ export const RECIPE_RECHECK_MARK: RuleMark = { verdict: "unknown", reason: RECIP
 
 type Store = Partial<ReturnType<typeof loadStore>> | undefined;
 
-/** The rules key a planning response was judged under (`ruleFlags`, and a list's fingerprint). */
+/** A diet flag this phone knows (an older name of one counts). */
+const knownFlag = (flag: unknown): flag is string =>
+  typeof flag === "string" && normalizePreferenceFlags([flag]).length === 1;
+
+/** The rules key a planning response was judged under (`ruleFlags`, and a list's fingerprint). A flag
+ *  the phone cannot read names a rule it cannot compare, so the whole answer counts as unjudged. */
 export function judgedRulesKey(body: unknown): string {
   if (!body || typeof body !== "object") return UNJUDGED_RECIPE_RULES;
   const { ruleFlags, rulesFingerprint } = body as { ruleFlags?: unknown; rulesFingerprint?: unknown };
-  if (rulesFingerprint === null || !Array.isArray(ruleFlags)) return UNJUDGED_RECIPE_RULES;
-  return foodRulesKey({ dietPrefs: { flags: ruleFlags.filter((flag): flag is string => typeof flag === "string") } });
+  if (rulesFingerprint === null || !Array.isArray(ruleFlags) || !ruleFlags.every(knownFlag)) return UNJUDGED_RECIPE_RULES;
+  return foodRulesKey({ dietPrefs: { flags: ruleFlags } });
 }
 
 /** The phone's own rules key now. */
