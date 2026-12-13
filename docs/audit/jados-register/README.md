@@ -120,6 +120,21 @@ Each case gets a recorded result for every available step, or a named owner and 
 | A8 creator adapt, club, block, retract | Lane F boundary matrix; Lane C creator claims | F, C | wave 2 |
 | A9 household, automation, checkout, refund | GAP expected (no household or checkout capability); Lane D records it | D | held until 04c/08 |
 
+## Last check: random exploration with Bombadil (not started)
+
+Requested by the owner on 2026-12-13, relayed by another T3 thread. [Bombadil](https://github.com/antithesishq/bombadil) explores a running web UI by itself and checks properties that must always hold. It adds to the journey replays and replaces none of them.
+
+**Starts when** every worker slice is merged into `feat/meal-companion-upgrade` and tests, lint and build pass on the combined branch.
+
+1. The lead adds `@antithesishq/bombadil` 0.7.10 as a pinned dev dependency, a small runner and specs for the main signed-in surfaces. The model to copy, read-only, is `docs/engineering/ui-testing.md`, `apps/web/scripts/ui-explore.ts` and `apps/web/tests/ui/*.spec.ts` in the `high-frequency-platform` checkout.
+2. Keep the browser defaults: no uncaught exception, unhandled rejection, error log or HTTP 4xx/5xx. Add a few JADOS properties from the master plan's gates. Candidates: an Avoid food never appears in a plan, an unknown figure never reads as 0, and nothing of one account shows after a switch to another.
+3. Run the final combined build at 390 px and 1280 px, 60 s for each spec.
+4. Keep the output of each violation and reproduce it. A bug this branch caused is fixed with a deterministic regression test. An older bug is listed separately.
+
+**Safety.** It clicks and types at random. Run it only against a local app, the local Supabase stack and seeded test accounts, and confirm before the start that the app's environment points at local (see L-002 and L-004: the agent shell exports production and paid-provider keys). Live AI, stores, checkout, push, email and other outside providers stay off or stubbed, and exploration stays on the local origin.
+
+**Done when** the command exits 0 at both widths with explored states recorded, or every remaining violation is listed with its replay path. The final report gives the command, surfaces and widths, time per run, violations found and fixed, and what was not explored.
+
 ## Gate 01 scorecard
 
 Frozen values do not exist yet. Per the plan, QA and the ranking owner freeze a dated scorecard (sample counts, cohorts, usefulness lift, latency, price coverage, quote age, match precision) before any evaluation. Lane C supplies a PROPOSED draft. Until frozen: no threshold, no promotion.
