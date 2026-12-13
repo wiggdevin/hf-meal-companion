@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "c6e8f04",
+  "commit": "e787ebe",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "b78e8890e76cfb81",
+  "digest": "05e7eb0cde3eb2dd",
   "summary": {
     "A1/human": {
       "PASS": 7,
@@ -23,14 +23,14 @@
       "BLOCKED": 0
     },
     "A2/human": {
-      "PASS": 3,
-      "FAIL": 1,
+      "PASS": 4,
+      "FAIL": 0,
       "GAP": 0,
       "BLOCKED": 1
     },
     "A2/agent": {
-      "PASS": 0,
-      "FAIL": 1,
+      "PASS": 1,
+      "FAIL": 0,
       "GAP": 5,
       "BLOCKED": 0
     },
@@ -82,6 +82,7 @@
     "log_sleep",
     "log_water",
     "log_workout",
+    "preview_day",
     "set_constraints",
     "set_shopping_checked"
   ],
@@ -293,7 +294,7 @@
       "title": "Start fresh (read)",
       "status": "PASS",
       "expected": "Token works; get_today is ready with the account's own target, no meals, no water",
-      "actual": "tools/list 200 (21 tools); get_today 200 {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}",
+      "actual": "tools/list 200 (22 tools); get_today 200 {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}",
       "persisted": {
         "caveats": [],
         "hasTarget": true,
@@ -362,9 +363,9 @@
       "path": "human",
       "id": "A2-H1",
       "title": "Change three daily meals to five",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Affected dates are previewed before the change; Meal 2's plan and eaten mark stay",
-      "actual": "preview: none; group reads \"Meals per day Choose what fits your day.\"; Today slots 5; eaten Meal 2; meals_per_day 5",
+      "actual": "preview: 0 dialog(s), 0 alertdialog(s); meals_per_day before confirm 3; group reads \"Meals per day Choose what fits your day.\"; Today slots 5; eaten Meal 2; meals_per_day 5",
       "persisted": {
         "consumed": [
           {
@@ -559,14 +560,14 @@
       "path": "agent",
       "id": "A2-G1",
       "title": "Read the seeded day",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Agent sees what the person sees: Meal 2 eaten and its energy counted",
-      "actual": "get_today {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":0,\"kcal\":null,\"caveats\":[],\"waterCups\":0}; the same account's Today shows eaten Meal 2 and 595 kcal logged",
+      "actual": "get_today {\"status\":\"ready\",\"zone\":\"America/Denver\",\"hasTarget\":true,\"meals\":1,\"kcal\":595.31,\"caveats\":[],\"waterCups\":0}; the same account's Today shows eaten Meal 2 and 595 kcal logged",
       "persisted": {
         "caveats": [],
         "hasTarget": true,
-        "kcal": null,
-        "meals": 0,
+        "kcal": 595.31,
+        "meals": 1,
         "status": "ready",
         "waterCups": 0,
         "zone": "America/Denver"
