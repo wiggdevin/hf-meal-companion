@@ -2,17 +2,17 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "e787ebe",
+  "commit": "3cd67a9",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "05e7eb0cde3eb2dd",
+  "digest": "47cdd3055c0aab59",
   "summary": {
     "A1/human": {
-      "PASS": 7,
-      "FAIL": 1,
+      "PASS": 8,
+      "FAIL": 0,
       "GAP": 0,
       "BLOCKED": 0
     },
@@ -35,8 +35,8 @@
       "BLOCKED": 0
     },
     "A6/human": {
-      "PASS": 3,
-      "FAIL": 1,
+      "PASS": 4,
+      "FAIL": 0,
       "GAP": 1,
       "BLOCKED": 0
     },
@@ -228,9 +228,9 @@
       "path": "human",
       "id": "A1-H6",
       "title": "Missing targets offer setup on Today",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Today says the targets are missing and offers setup",
-      "actual": "setup offers on Today: 0",
+      "actual": "setup offers on Today: 1",
       "persisted": null,
       "afterReload": null
     },
@@ -238,10 +238,10 @@
       "case": "A1",
       "path": "human",
       "id": "A1-H7",
-      "title": "Missing targets offer setup on Settings",
+      "title": "Missing targets offer setup on Profile",
       "status": "PASS",
-      "expected": "Settings says the targets are missing and offers setup",
-      "actual": "setup offers on Settings: 2",
+      "expected": "Profile says the targets are missing and offers setup",
+      "actual": "setup offers on Profile: 2",
       "persisted": null,
       "afterReload": null
     },
@@ -666,9 +666,9 @@
       "path": "human",
       "id": "A6-H2",
       "title": "Timezone confirmed",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "The zone in use (America/Denver) is saved and shown",
-      "actual": "saved zone America/Denver; shown in Settings: false",
+      "actual": "saved zone America/Denver; shown in Settings: true",
       "persisted": {
         "time_zone": "America/Denver"
       },
