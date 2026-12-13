@@ -602,8 +602,10 @@ export default function CommunityWorkspace() {
             as="section"
             size="md"
             title="Join JADOS Community"
-            meta="18+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming (4.5+ JADOS Spectrum)"
           >
+            <p className="m-0 mt-1 text-caption text-muted">
+              18+ only · Food, Fitness &amp; Health · Swimwear OK · Zero Shaming (4.5+ JADOS Spectrum)
+            </p>
             <form onSubmit={(e) => { void handleOptInSubmit(e); }} className="mt-3 flex flex-col gap-3">
               {optInError && <Notice tone="error" title={optInError} />}
               <p className="m-0 text-caption text-graphite">
