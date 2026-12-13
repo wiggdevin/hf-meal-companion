@@ -64,13 +64,40 @@ async function startApp(env) {
   throw new Error("the app did not answer in 60 s");
 }
 
+/** Runs in the page: keeps every request of the app's own that the server failed on (5xx), for the rule in the spec. */
+function recordFailures(facts) {
+  window.__explore = { ...facts, failed: [] };
+  const send = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const response = await send(input, init);
+    const url = new URL(response.url || String(input?.url ?? input), location.href);
+    if (response.status < 500 || url.origin !== location.origin) return response;
+    const code = await response.clone().json().then((body) => body?.code ?? body?.error, () => "");
+    // No model is connected here, so the coach refuses with this code. That answer is right.
+    if (code !== "nous_unconfirmed") {
+      window.__explore.failed.push(`${response.status} ${init?.method ?? input?.method ?? "GET"} ${url.pathname} ${String(code).slice(0, 60)}`.trim());
+    }
+    return response;
+  };
+}
+
+/** Setup through the app, to the end. A refused save keeps the person in setup, so say what the screen said. */
+async function finishSetup(page) {
+  await onboard(page, ORIGIN);
+  if (!(await page.getByRole("heading", { name: "Your plan", exact: true }).count())) {
+    await tap(page, "Skip for now", { settle: 2_500 });
+    return;
+  }
+  const said = await page.getByRole("alert").or(page.getByRole("status")).allInnerTexts();
+  throw new Error(`setup did not save: ${said.filter(Boolean).join(" / ").replace(/\s+/g, " ") || "no message on screen"}`);
+}
+
 /** One account uses the phone and leaves a private list line; a second one signs in after it. */
 async function seed(page, stack) {
   const tag = randomBytes(4).toString("hex");
   const [before, now] = ["x1", "x2"].map((role) => `jados-a-${tag}-${role}@example.test`);
   await signUp(page, ORIGIN, before);
-  await onboard(page, ORIGIN);
-  await tap(page, "Skip for now", { settle: 2_500 });
+  await finishSetup(page);
   await page.goto(`${ORIGIN}/shop`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("Add something else").fill(PRIVATE_LINE);
   await tap(page, "Add", { settle: 3_000 });
@@ -78,8 +105,7 @@ async function seed(page, stack) {
   if (saved !== "1") throw new Error("the first account's private line was not saved");
   await signOut(page, ORIGIN);
   await signUp(page, ORIGIN, now);
-  await onboard(page, ORIGIN);
-  await tap(page, "Skip for now", { settle: 2_500 });
+  await finishSetup(page);
   await planAndAvoid(page, stack, userIdFor(stack, now));
   return { before, avoided: AVOIDED.food };
 }
@@ -107,13 +133,23 @@ async function planAndAvoid(page, stack, id) {
   if (await canPlan(page, AVOIDED.recipe)) throw new Error(`"${AVOIDED.recipe}" can still be planned with ${AVOIDED.food} on Avoid`);
 }
 
-async function explore({ chromium, stack, screen, size, output }) {
+async function explore({ chromium, stack, screen, size, output, address }) {
   const profile = mkdtempSync(join(tmpdir(), "jados-explore-"));
   // Nothing outside this machine resolves in the browser: no map tiles, no links out.
   const ctx = await chromium.launchPersistentContext(profile, { headless: true, viewport: null, acceptDownloads: true,
     args: [`--remote-debugging-port=${DEBUG_PORT}`, `--window-size=${size.width},${size.height}`,
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
+  const refused = {};
   try {
+    // Request limits count per address, and every phone here would share one: an earlier run's taps
+    // would then refuse this run's setup. On Vercel the platform sets this header.
+    await ctx.setExtraHTTPHeaders({ "x-real-ip": address });
+    ctx.on("response", (response) => {
+      const url = new URL(response.url());
+      if (response.status() < 400 || url.origin !== ORIGIN) return;
+      const key = `${response.status()} ${response.request().method()} ${url.pathname.replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>")}`;
+      refused[key] = (refused[key] ?? 0) + 1;
+    });
     // A headless browser freezes on the native share sheet.
     await ctx.addInitScript(() => {
       Object.defineProperty(navigator, "share", { configurable: true, value: async () => {} });
@@ -125,7 +161,7 @@ async function explore({ chromium, stack, screen, size, output }) {
       await page.screenshot({ path: join(output, "seed-failed.png") }).catch(() => {});
       throw error;
     });
-    await ctx.addInitScript((value) => { window.__explore = value; }, { avoided: facts.avoided, otherAccount: [facts.before, PRIVATE_LINE] });
+    await ctx.addInitScript(recordFailures, { avoided: facts.avoided, otherAccount: [facts.before, PRIVATE_LINE] });
     await page.goto("about:blank");
     const args = ["browser", "test-external", "--remote-debugger", `http://127.0.0.1:${DEBUG_PORT}`, "--create-target",
       "--exit-on-violation", `--time-limit=${time}`, `--width=${size.width}`, `--height=${size.height}`,
@@ -139,7 +175,7 @@ async function explore({ chromium, stack, screen, size, output }) {
     writeFileSync(join(output, "bombadil.log"), redact(said));
     const trace = join(output, "trace.jsonl");
     const states = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean).length : 0;
-    return { screen, width: size.name, code, states, seconds: Math.round((Date.now() - started) / 1000), avoided: facts.avoided, output };
+    return { screen, width: size.name, code, states, seconds: Math.round((Date.now() - started) / 1000), avoided: facts.avoided, refused, output };
   } finally {
     await ctx.close().catch(() => {});
     rmSync(profile, { recursive: true, force: true });
@@ -157,9 +193,11 @@ try {
   await cleanupFixtures(stack);
   server = await startApp(appEnv(stack, blockedLog));
   const { chromium } = await loadPlaywright();
+  let phone = 0;
   for (const screen of screens) for (const size of widths) {
+    phone += 1;
     const label = `${screen === "/" ? "today" : screen.slice(1)}-${size.name}`;
-    const result = await explore({ chromium, stack, screen, size, output: join(out, label) })
+    const result = await explore({ chromium, stack, screen, size, output: join(out, label), address: `10.0.0.${phone}` })
       .catch((error) => ({ screen, width: size.name, code: -1, states: 0, error: redact(String(error?.message ?? error)).split("\n")[0] }));
     results.push(result);
     console.log(`${label.padEnd(20)} ${result.code === 0 && result.states > 0 ? "PASS" : "FAIL"}  ${result.states} states, ${result.seconds ?? 0} s${result.error ? `, ${result.error}` : ""}`);

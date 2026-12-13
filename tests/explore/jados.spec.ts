@@ -10,7 +10,7 @@ export {
   noConsoleErrors, noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections,
 } from "@antithesishq/bombadil/browser/defaults/properties";
 
-type Facts = { avoided: string; otherAccount: string[] };
+type Facts = { avoided: string; otherAccount: string[]; failed: string[] };
 
 // Signing out or deleting the account ends the exploration, and lifting the Avoid mark would make its
 // rule untrue, so those taps are left out. Everything else a person can reach stays in.
@@ -34,6 +34,7 @@ const page = extract((state) => {
     avoided: facts?.avoided ?? "",
     broken: (/\b(NaN|undefined|Infinity)\b|\[object Object\]/.exec(text) ?? [""])[0],
     leaked: (facts?.otherAccount ?? []).filter((mark) => text.includes(mark)),
+    failed: facts?.failed ?? [],
     avoidedInPlan: Boolean(facts?.avoided && plan?.innerText.toLowerCase().includes(facts.avoided)),
     sideways: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
     nameless: [...doc.querySelectorAll("button, a[href]")].filter((node) => shown(node) && !name(node))
@@ -50,6 +51,9 @@ export const defaultActions = everyAction.filter((action) => {
 
 /** The rules below would hold on an empty page too, so the facts they read must be there. */
 export const the_accounts_are_seeded = always(() => page.current.seeded);
+
+/** The server never fails on a request the app makes. Bombadil's own HTTP rule sees page loads only. */
+export const no_request_fails = always(() => page.current.failed.length === 0);
 
 /** Nothing the earlier account of this phone saved is shown to the one signed in now. */
 export const no_other_account_shows = always(() => page.current.leaked.length === 0);

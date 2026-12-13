@@ -23,5 +23,9 @@ screen, at 390×844 and 1280×800, for 60 seconds each. After every step it chec
 Output goes to `.work/bombadil/<run>/` (git-ignored): one folder per screen with `trace.jsonl` and
 screenshots, plus `summary.json`. The exit code is 0 only when every run recorded states and broke no rule.
 
+`summary.json` also lists, per screen, every answer of 400 or above the app's own server gave (`refused`).
+A 5xx breaks the rule `no_request_fails`; the one exception is the coach's `nous_unconfirmed`, because no
+model is connected. A 4xx is listed and judged by hand: random taps reach the request limits (429).
+
 Not a CI check. A violation is judged, reproduced from its trace, and fixed with an ordinary deterministic
 test. Sign out, account deletion and taps on the avoided food are left out of the exploration.
