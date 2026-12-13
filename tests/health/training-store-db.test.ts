@@ -27,7 +27,7 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
 
   async function workouts(who = a) {
     const { data, error } = await who.client.from("health_workouts")
-      .select("request_id, start_time, end_time, active_kcal, rpe, title, rev, deleted_at").eq("user_id", who.userId);
+      .select("request_id, modality, start_time, end_time, active_kcal, rpe, title, rev, deleted_at").eq("user_id", who.userId);
     if (error) throw error;
     return data;
   }
@@ -83,6 +83,46 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ rpe: 7, rev: 2, active_kcal: null });
     expect(Date.parse(rows[0].end_time)).toBe(BASE + 45 * 60_000);
+  });
+
+  it("a retried correction leaves a newer edit of the workout, and has nothing left to land", async () => {
+    const s = start();
+    const { session } = await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
+    const fix = op("details", 60, { baseRev: session.detailsRev, patch: { rpe: 7, startedAt: at(5) } });
+    const first = await applySessionOps(a.client, a.userId, s.id, [fix], NOW);
+    expect(await workouts()).toMatchObject([{ rpe: 7, rev: 2 }]);
+    const { error } = await a.client.from("health_workouts").update({ rpe: 9, rev: 3 })
+      .eq("user_id", a.userId).eq("request_id", `training:${s.id}`);
+    expect(error).toBeNull();
+    const again = await applySessionOps(a.client, a.userId, s.id, [fix], NOW);
+    expect(again.session).toEqual(first.session);
+    expect(await workouts()).toMatchObject([{ rpe: 9, rev: 3 }]);
+  });
+
+  it("a linked import gives the landed workout its window and kind", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
+    await applySessionOps(a.client, a.userId, s.id, [op("link_import", 60, { source: "apple_healthkit",
+      externalId: "fixture-watch", modality: "hiit", startedAt: at(2), endedAt: at(29) })], NOW);
+    const [row] = await workouts();
+    expect([row.modality, Date.parse(row.start_time), Date.parse(row.end_time), row.rev])
+      .toEqual(["hiit", Date.parse(at(2)), Date.parse(at(29)), 2]);
+  });
+
+  it("a live session with unreadable detail is named, can be discarded and frees the live slot", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [], NOW);
+    const { error } = await a.client.from("training_sessions").update({ sets: [{ from: "another version" }] })
+      .eq("user_id", a.userId).eq("id", s.id);
+    expect(error).toBeNull();
+    await expect(getSession(a.client, a.userId, s.id)).rejects.toMatchObject({ status: 409, code: "unreadable" });
+    expect(await listSessions(a.client, a.userId)).toMatchObject({ active: null, unreadable: s.id });
+    const discard = op("discard", 5);
+    for (let i = 0; i < 2; i += 1) {
+      expect(await applySessionOps(a.client, a.userId, s.id, [discard], NOW))
+        .toMatchObject({ applied: 1, session: { status: "discarded", rev: 2 } });
+    }
+    expect((await createSession(a.client, a.userId, start(10), [], NOW)).session.status).toBe("active");
   });
 
   it.each(["Press, overhead", 'Row "strict"', "Curl {21s}", "Pull\\over"])(
