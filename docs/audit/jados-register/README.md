@@ -30,11 +30,15 @@ The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane 
 | W5-G1 | Claude Opus 5.5, high | 03: Dash actions at the moment they are applied (JG-001/002/003/004/009) | running |
 | W5-G2 | Gemini 4 Neon, high | 03: MCP and AG-UI writes (JG-005/007/008/010) | done `4e8a727`, merged `e9214cb`; Opus review: no BLOCK, 1 WARN (JG-011, fixed by the lead) |
 | W6-F02 | Gemini 4 Neon, high | 02: meal picker, sign-up wording, sign-out during onboarding (JA-003, JA-010, JA-011) | running |
-| W6-N | Claude Opus 5.5, high | 02: navigation rebuild, Today density, Profile (JB-001/002/004/005/006/007/009, JA-006, JA-007) | starts from this commit |
+| W6-N | Claude Opus 5.5, high | 02: navigation rebuild, Today density, Profile (JB-001/002/004/005/006/007/009, JA-006, JA-007) | running from `439939f` |
+| W7-G3 | Claude Opus 5.5, high | 03: what an agent sees and does with meals over MCP (JA-001, JA-002), existing scopes only | running |
+| W7-S5 | Gemini 4 Neon, high | 03: Swap offers what fits (JA-005) | running |
 
 Combined check at `2a8aa5d` (2026-12-13, Node 22, no database): `pnpm test` 18,921 passed, 17 expected failures, 1,796 skipped; `pnpm lint` and `pnpm build` clean; bundle budget passes with 4 KB left on `/` (975.9 of 980 KB), so the navigation rebuild must not add to it.
 
 Combined check at `97f35ca` (2026-12-13, Node 22, no database): `pnpm test` 19,000 passed, 25 expected failures, 1,819 skipped; lint, types, build and bundle budget clean. CI on `332542d`: all 10 checks green.
+
+Combined check at `b43d0c0` (2026-12-13, Node 22, no database): `pnpm test` 19,086 passed, 25 expected failures, 1,830 skipped; lint and types clean. Build and bundle budget at `439939f`: `/` 977.7 of 980 KB.
 
 Database check at `e9214cb` (2026-12-13, local stack): social, tenancy, MCP, AG-UI, Today and health specs 2,706 passed, 8 expected failures.
 
