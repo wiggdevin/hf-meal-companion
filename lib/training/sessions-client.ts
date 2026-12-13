@@ -12,7 +12,8 @@
  * An entry holds the server's last copy (`base`) and the operations it has not taken yet (`queue`).
  * What the person sees is the second replayed on the first with the same state machine the server
  * runs (lib/training/session.ts). An operation leaves the queue only when the server took it or
- * refused it for good; a refused one moves to `conflicts` and stays there until it is dismissed. A
+ * refused it for good; a refused one moves to `conflicts` and stays there until it is dismissed, and so
+ * does what this version cannot read (lib/training/local-entries.ts keeps the entries). A
  * `finish` can be in both places: the session ends, and the details it carried are left out because
  * another device had changed them (code `stale`), or because they were written on top of details that
  * were refused (the code of that refusal).
@@ -21,38 +22,25 @@ import {
   accountFetch, accountJson, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { HttpStatusError } from "@/lib/health/cached-read";
-import { getMeta, putMeta } from "@/lib/sync/idb";
+import {
+  changeEntries, changeEntry, emptyEntry, MALFORMED, readEntries, withLock, withoutRefused,
+  type Entry, type TrainingConflict,
+} from "@/lib/training/local-entries";
 import {
   MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema,
   type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
 } from "@/lib/training/schema";
 import { applyOp, startSession } from "@/lib/training/session";
 
-/** The `meta` key the local sessions live under. */
-export const TRAINING_SESSIONS_KEY = "training_sessions";
+export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 const ENDPOINT = "/api/training/sessions";
-const LOCK_NAME = "mc-training-sessions";
-/** The server's copy of a session has ended and cannot be read. */
-const ENDED = "unreadable_ended";
-
-export type TrainingConflict = { op: TrainingOp; code: string };
-type Entry = {
-  id: string;
-  /** Set until the server has the session. */
-  start: TrainingStart | null;
-  base: TrainingSession | null;
-  queue: TrainingOp[];
-  conflicts: TrainingConflict[];
-  /**
-   * Why nothing of this session goes through: `active_session` (its start waits for another live one)
-   * or `unreadable` (the server cannot read its copy; a discard still works). These clear by themselves.
-   * `unreadable_ended`: the server's copy has ended and cannot be read, so it takes nothing more. What
-   * was queued is in `conflicts`; offer `dismissTrainingSession`.
-   */
-  blocked: string | null;
-  /** The server refused something, so `base` must be read again before the next send. */
-  refresh: boolean;
-};
+/** The server has no such session, or not any more. `not_found` is a set that is missing. */
+const MISSING = "session_not_found";
+/**
+ * Nothing of the session will ever go through: the server's copy has ended and cannot be read, it is
+ * gone, or the workout of a session that ended before it was sent has no place to land.
+ */
+const TERMINAL = ["unreadable_ended", MISSING, "workout_taken"];
 
 export type LocalTrainingSession = {
   session: TrainingSession;
@@ -74,39 +62,6 @@ export class TrainingRefused extends Error {
 const clock = (opts: TrainingClientOptions) => opts.now?.() ?? new Date();
 const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
 
-let chain: Promise<unknown> = Promise.resolve();
-function withLocalChain<T>(work: () => Promise<T>): Promise<T> {
-  const next = chain.then(work, work);
-  chain = next.catch(() => undefined);
-  return next;
-}
-/** One read-modify-write at a time, across tabs where the browser has Web Locks. */
-function withLock<T>(work: () => Promise<T>): Promise<T> {
-  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (!locks) return withLocalChain(work);
-  return locks.request(LOCK_NAME, async () => withLocalChain(work)) as Promise<T>;
-}
-
-async function readEntries(h: AccountHandle): Promise<Entry[]> {
-  const stored = await getMeta(h, TRAINING_SESSIONS_KEY);
-  return Array.isArray(stored) ? stored as Entry[] : [];
-}
-
-/** A failed write rejects: a set the phone could not keep must not look saved. */
-function changeEntries<T>(h: AccountHandle, change: (entries: Entry[]) => { entries: Entry[]; result: T }):
-    Promise<T> {
-  return withLock(async () => {
-    const { entries, result } = change(await readEntries(h));
-    await putMeta(h, TRAINING_SESSIONS_KEY, entries);
-    return result;
-  });
-}
-
-function changeEntry(h: AccountHandle, id: string, change: (e: Entry) => Entry): Promise<void> {
-  return changeEntries(h, (entries) => ({ result: undefined,
-    entries: entries.map((e) => (e.id === id ? change(e) : e)) }));
-}
-
 /**
  * An ended session the server has in full. It stays until the next start, so a person can correct
  * several sets in a row after finishing.
@@ -114,10 +69,6 @@ function changeEntry(h: AccountHandle, id: string, change: (e: Entry) => Entry):
 function settled(e: Entry): boolean {
   return e.start === null && e.base !== null && !isLive(e.base)
     && e.queue.length === 0 && e.conflicts.length === 0;
-}
-
-function emptyEntry(id: string, start: TrainingStart | null): Entry {
-  return { id, start, base: null, queue: [], conflicts: [], blocked: null, refresh: false };
 }
 
 function sessionOf(e: Entry, now: Date): TrainingSession {
@@ -178,13 +129,13 @@ export function dismissTrainingConflict(h: AccountHandle, sessionId: string, opI
 }
 
 /**
- * Takes a session that ended in a form the server cannot read (`unreadable_ended`) off this device,
- * with what is left of it here, so a new one can start. Refused for any other session: its changes can
- * still go through.
+ * Takes a session that takes nothing more (`TERMINAL`), or one this device cannot read (`malformed`),
+ * off this device with what is left of it here, so a new one can start. Refused for any other session:
+ * its changes can still go through.
  */
 export function dismissTrainingSession(h: AccountHandle, sessionId: string): Promise<void> {
   return changeEntries(h, (entries) => {
-    if (entries.some((e) => e.id === sessionId && e.blocked !== ENDED)) {
+    if (entries.some((e) => e.id === sessionId && ![...TERMINAL, MALFORMED].includes(e.blocked ?? ""))) {
       throw new TrainingRefused("not_dismissible", "This session can still be changed. Finish or discard it.");
     }
     return { entries: entries.filter((e) => e.id !== sessionId), result: undefined };
@@ -267,21 +218,6 @@ function isFinal(e: unknown): e is HttpStatusError {
   return e instanceof HttpStatusError && e.code !== null && [404, 409, 422].includes(e.status);
 }
 
-const carriesDetails = (op: TrainingOp) => op.type === "details" || (op.type === "finish" && op.details !== undefined);
-
-/**
- * The entry without the operation the server refused. Later edits of the same thing were made on top of
- * it and go with it: the `baseRev` they name counts a change that never happened, and could match one
- * of another device. A later finish still ends the session, without the details it carried.
- */
-function withoutRefused(e: Entry, refused: TrainingOp, code: string): Entry {
-  const lost = e.queue.filter((op) => op.opId === refused.opId || ("setId" in refused
-    ? "setId" in op && op.setId === refused.setId : carriesDetails(refused) && carriesDetails(op)));
-  const queue = e.queue.flatMap((op): TrainingOp[] => (!lost.includes(op) ? [op]
-    : op.type === "finish" && op.opId !== refused.opId ? [{ ...op, details: undefined, baseRev: undefined }] : []));
-  return { ...e, refresh: true, queue, conflicts: [...e.conflicts, ...lost.map((op) => ({ op, code }))] };
-}
-
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** The first queued operations that fit in one request, by number and by size. At least one. */
@@ -304,7 +240,7 @@ function leftOut(session: TrainingSession, taken: TrainingOp[]): TrainingConflic
 async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptions): Promise<void> {
   for (;;) {
     const entry = (await withLock(() => readEntries(h))).find((e) => e.id === id);
-    if (!entry || (entry.queue.length === 0 && (entry.blocked === ENDED || (entry.start === null && !entry.refresh)))) return;
+    if (!entry || (entry.queue.length === 0 && (TERMINAL.includes(entry.blocked ?? "") || (entry.start === null && !entry.refresh)))) return;
     const ops = nextBatch(entry);
     try {
       if (entry.start === null && entry.refresh) {
@@ -322,13 +258,18 @@ async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptio
     } catch (e) {
       if (!isFinal(e)) throw e;
       const code = e.code as string;
-      if (code === ENDED) {
+      // It had the session a moment ago and has not now: the start goes up again on the next sync.
+      if (code === MISSING && entry.start !== null) throw e;
+      if (TERMINAL.includes(code) && (entry.start !== null || code !== "workout_taken")) {
         return changeEntry(h, id, (now) => ({ ...now, blocked: code, refresh: false, queue: [],
           conflicts: [...now.conflicts, ...now.queue.map((op) => ({ op, code }))] }));
       }
       // Nothing was refused for what it says, so it stays queued: a discard among it gets through.
       if (entry.start !== null || code === "unreadable") {
-        return changeEntry(h, id, (now) => ({ ...now, blocked: code, refresh: false }));
+        // Another tab may have got it through since: then this answer is about nothing that is left.
+        const open = (now: Entry) => (entry.start !== null ? now.start !== null
+          : entry.refresh ? now.refresh : now.queue.some((op) => op.opId === ops[0].opId));
+        return changeEntry(h, id, (now) => (open(now) ? { ...now, blocked: code, refresh: false } : now));
       }
       if (entry.refresh) throw e;
       await changeEntry(h, id, (now) => withoutRefused(now, ops[0], code));

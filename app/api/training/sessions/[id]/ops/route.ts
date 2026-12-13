@@ -5,8 +5,10 @@
  * (lib/training/schema.ts `trainingOpsSchema`). Operations run in order and each carries an `opId`,
  * so a retry changes nothing. Answers `{ session, applied }`. `applied` is lower than the number
  * sent when one was refused part way: send the rest again and the refused one answers with its own
- * error (409 `stale`, `session_closed`, `already_finished`; 404; 422, among them `workout_window`: a
- * corrected end that comes before the start its workout was given by hand). Details that came with a
+ * error: 409 `stale`, `session_closed`, `already_finished` or `workout_taken` (another workout is stored
+ * in the place of this session's); 404 `session_not_found`, or `not_found` for a set; 422, among them
+ * `workout_window`: with a corrected time, the workout, which can be edited by hand, would have no
+ * length or more than a day. What was sent after a discard is not applied. Details that came with a
  * `finish` from an older copy do not stop it: the session ends without them and the operation's entry
  * in `session.history` says `refused: "stale"`. A session whose stored detail cannot be read answers
  * 409 `unreadable` to everything but `discard`, and `unreadable_ended` to everything once it has ended.

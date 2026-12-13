@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { localDateOf } from "@/lib/health/daily";
 import {
-  MAX_HISTORY, trainingOpSchema, trainingSessionSchema,
+  MAX_HISTORY, trainingOpSchema, trainingSessionSchema, trainingStartSchema,
   type TrainingOp, type TrainingSession,
 } from "@/lib/training/schema";
 import {
@@ -58,8 +58,6 @@ describe("start, pause, resume, finish, discard", () => {
       op({ type: "set_add", setId, exercise: "Squat" }, at(7)),
       op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 5 }, restSeconds: 90 }, at(8)),
       op({ type: "rest_clear" }, at(9)), op({ type: "details", baseRev: 1, patch: { rpe: 7 } }, at(9)),
-      op({ type: "link_import", source: "apple_healthkit", externalId: "fixture-1",
-        modality: "strength", startedAt: at(0).toISOString(), endedAt: at(8).toISOString(), tz: ZONE }, at(9)),
       op({ type: "set_remove", setId, baseRev: 2 }, at(9)), op({ type: "finish" }, at(10))];
     const done = applyOps(begin(), ops, at(10));
     expect(done).toMatchObject({ applied: ops.length, rejection: null });
@@ -96,6 +94,13 @@ describe("start, pause, resume, finish, discard", () => {
     const done = run(begin(), op({ type: "finish", baseRev: 1, details: { rpe: 7 } }, at(30)));
     expect(run(done, op({ type: "finish" }, at(40))).endedAt).toBe(at(30).toISOString());
     expect(code(done, op({ type: "finish", baseRev: 2, details: { rpe: 9 } }, at(40)))).toBe("already_finished");
+  });
+
+  it("a second finish whose details agree is refused too: the change queued after it names another revision", () => {
+    const phone = op({ type: "finish", baseRev: 1, details: { title: "Legs", rpe: 9 } }, at(30));
+    const done = run(begin(), phone);
+    expect(code(done, op({ type: "finish", baseRev: 1, details: { title: "Legs" } }, at(31)))).toBe("already_finished");
+    expect(run(done, phone, at(40))).toBe(done);
   });
 
   it("a session with no active time, or longer than a day, is refused instead of given a made-up length", () => {
@@ -173,12 +178,16 @@ describe("sets", () => {
     expect(code(begin(), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(30)))).toBe("invalid");
   });
 
-  it("two devices on one set: the older copy is stale; two taps on the same set are one completion", () => {
+  it("two devices on one set: the older copy is stale, also a completion that agrees with the first", () => {
     const phone = op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 8 } }, at(3));
     const s = run(planned(), phone);
     expect(code(s, op({ type: "set_update", setId, baseRev: 1, patch: { reps: 6 } }, at(3)))).toBe("stale");
-    expect(code(s, op({ type: "set_complete", setId, baseRev: 1, actual: { reps: 6 } }, at(3)))).toBe("stale");
-    expect(run(s, op({ type: "set_complete", setId, baseRev: 1 }, at(4))).sets).toEqual(s.sets);
+    for (const actual of [{ reps: 6 }, { reps: 8 }, undefined]) {
+      expect(code(s, op({ type: "set_complete", setId, baseRev: 1, actual }, at(3)))).toBe("stale");
+    }
+    expect(run(s, phone, at(4))).toBe(s);
+    // The same copy tapped twice is one completion.
+    expect(run(s, op({ type: "set_complete", setId, baseRev: 2 }, at(4))).sets).toEqual(s.sets);
   });
 
   it("set numbers survive a removal and count per exercise and side", () => {
@@ -237,6 +246,27 @@ describe("corrections and history", () => {
   });
 });
 
+describe("what can be stored", () => {
+  const started = (startedAt: string) => trainingStartSchema.safeParse({ id: randomUUID(), kind: "lift", origin: "web",
+    tz: ZONE, startedAt }).success;
+  it.each(["0000-01-01T00:00:00Z", "0000-12-31T23:59:59.999Z", "0001-01-01T00:00:00+01:00", "9999-12-31T23:30:00-01:00"])(
+    "refuses %s: Postgres or a four-digit year cannot hold it in UTC", (time) => { expect(started(time)).toBe(false); });
+  it.each(["0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"])("takes %s", (time) => { expect(started(time)).toBe(true); });
+
+  it.each([["a NUL", "Leg\0s"], ["half of a surrogate pair", "Leg\ud83d"]])("refuses %s in every text", (_name, bad) => {
+    const base = { opId: randomUUID(), at: at(1).toISOString() };
+    const bodies = [{ type: "details", baseRev: 1, patch: { title: bad } }, { type: "details", baseRev: 1, patch: { notes: bad } },
+      { type: "set_add", setId: randomUUID(), exercise: bad }, { type: "pause", device: bad },
+      { type: "set_add", setId: randomUUID(), exercise: "Row", fields: { group: bad } }];
+    expect(bodies.map((b) => trainingOpSchema.safeParse({ ...base, ...b }).success)).toEqual(bodies.map(() => false));
+    expect(trainingOpSchema.safeParse({ ...base, type: "details", baseRev: 1, patch: { title: "Legs 🏋️" } }).success).toBe(true);
+  });
+
+  it("refuses a stored time zone that does not exist", () => {
+    expect(trainingSessionSchema.safeParse({ ...begin(), tz: "Mars/Olympus" }).success).toBe(false);
+  });
+});
+
 describe("the workout a finished session lands", () => {
   it("a run keeps its distance, and everything the person did not say stays null", () => {
     const s = run(begin("run"), op({ type: "finish", baseRev: 1, details: { distanceM: 5000 } }, at(28)));
@@ -250,21 +280,6 @@ describe("the workout a finished session lands", () => {
     s = run(run(s, op({ type: "resume" }, at(140))), op({ type: "finish" }, at(170)));
     expect(landedWorkout(s)).toMatchObject({ start_time: at(0).toISOString(), end_time: at(50).toISOString() });
     expect(s.endedAt).toBe(at(170).toISOString());
-  });
-
-  it("a linked import gives the workout its window and kind, whatever the times say later", () => {
-    const link = (from: number, to: number, externalId: string) => op({ type: "link_import", source: "apple_healthkit",
-      externalId, modality: "hiit", startedAt: at(from).toISOString(), endedAt: at(to).toISOString(), tz: "America/Chicago" }, at(90));
-    const window = (s: TrainingSession) => { const w = landedWorkout(s); return [w.modality, w.start_time, w.end_time, w.tz]; };
-    const imported = ["hiit", at(2).toISOString(), at(50).toISOString(), "America/Chicago"];
-    let s = run(run(begin(), op({ type: "finish" }, at(60))), link(2, 50, "fixture-1"));
-    expect(window(s)).toEqual(imported);
-    expect([s.startedAt, s.endedAt]).toEqual([at(0).toISOString(), at(60).toISOString()]);
-    s = run(s, link(2, 10, "fixture-2"));
-    s = run(s, op({ type: "details", baseRev: 1, patch: { startedAt: at(5).toISOString() } }, at(91)));
-    expect(window(s)).toEqual(imported);
-    expect(code(s, link(50, 2, "fixture-3"))).toBe("invalid");
-    expect(code(s, link(0, 1441, "fixture-3"))).toBe("invalid");
   });
 
   it.each([

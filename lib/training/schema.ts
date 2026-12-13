@@ -7,7 +7,7 @@
  * its `suggestion` are separate fields, and nothing copies one into the other.
  */
 import { z } from "zod";
-import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES } from "@/lib/health/contract";
+import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL } from "@/lib/health/contract";
 
 export const MAX_SETS = 300;
 /** Accepted operations one session keeps. Only the one that ends a live session still fits past it. */
@@ -15,7 +15,6 @@ export const MAX_HISTORY = 1000;
 export const MAX_OPS_PER_REQUEST = 1000;
 /** The body limit of the routes; the phone splits what it sends by it. */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
-export const MAX_IMPORTS = 20;
 export const MAX_LOAD = 2000;
 export const MAX_DISTANCE_M = 1_000_000;
 
@@ -24,12 +23,19 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_STATUSES = ["active", "paused", "finished", "discarded"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
-/** The length is bounded too: the format allows any number of fraction digits. */
-const iso = z.iso.datetime({ offset: true }).max(40);
+const [YEAR_1, YEAR_10000] = [Date.parse("0001-01-01T00:00:00Z"), Date.parse("+010000-01-01T00:00:00Z")];
+/**
+ * The length is bounded too: the format allows any number of fraction digits. The instant is one that
+ * both Postgres and a four-digit year can hold, in UTC: the format also allows the year 0000.
+ */
+const iso = z.iso.datetime({ offset: true }).max(40)
+  .refine((v) => Date.parse(v) >= YEAR_1 && Date.parse(v) < YEAR_10000, "a year from 1 to 9999");
+/** Postgres stores neither a NUL nor half of a surrogate pair, in text or in jsonb. */
+const text = z.string().refine((v) => !/[\0\p{Cs}]/u.test(v), "a character that cannot be stored");
 const id = z.uuid().transform((v) => v.toLowerCase());
 const rev = z.number().int().min(1);
 
-const exercise = z.string().trim().min(1).max(120);
+const exercise = text.trim().min(1).max(120);
 /** Added weight, in `unit`. On a bodyweight set null means bodyweight alone; negative is assistance. */
 const load = z.number().min(-MAX_LOAD).max(MAX_LOAD).nullable();
 /**
@@ -41,7 +47,7 @@ const reps = z.number().int().min(0).max(1000).nullable();
 const setRpe = z.number().min(1).max(10).multipleOf(0.5).nullable();
 const side = z.enum(["left", "right"]).nullable();
 /** Sets that share a `group` label are one superset. */
-const group = z.string().trim().min(1).max(40).nullable();
+const group = text.trim().min(1).max(40).nullable();
 const suggestion = z.object({ load, unit, reps }).nullable();
 const restSeconds = z.number().int().min(1).max(3600);
 
@@ -60,8 +66,8 @@ const setSchema = setFields.extend({
 export type TrainingSet = z.infer<typeof setSchema>;
 
 const details = z.object({
-  title: z.string().trim().min(1).max(120).nullable(),
-  notes: z.string().trim().max(500).nullable(),
+  title: text.trim().min(1).max(120).nullable(),
+  notes: text.trim().max(500).nullable(),
   rpe: z.number().int().min(1).max(10).nullable(),
   /** Only a figure the person gave. Null is never filled with an estimate. */
   activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable(),
@@ -70,11 +76,7 @@ const details = z.object({
 export type SessionDetails = z.infer<typeof details>;
 
 /** `opId` makes a retry harmless; `at` is when it happened on the device that did it. */
-const op = { opId: id, at: iso, device: z.string().min(1).max(100).optional() };
-const imported = { source: z.string().min(1).max(60), externalId: z.string().min(1).max(200),
-  modality: z.enum(WORKOUT_MODALITIES), startedAt: iso, endedAt: iso,
-  /** The zone the record is stored with, so that the session's workout falls on the same local day. */
-  tz: ianaTimeZoneSchema };
+const op = { opId: id, at: iso, device: text.min(1).max(100).optional() };
 const named = (o: Record<string, unknown>) => Object.values(o).some((v) => v !== undefined);
 
 export const trainingOpSchema = z.discriminatedUnion("type", [
@@ -102,13 +104,6 @@ export const trainingOpSchema = z.discriminatedUnion("type", [
   z.object({ ...op, type: z.literal("details"), baseRev: rev,
     patch: details.partial().extend({ startedAt: iso.optional(), endedAt: iso.optional() })
       .refine(named, "patch names nothing") }),
-  /**
-   * Says that a vendor's record is this same session. The client that links it is the one that sends
-   * it to the ingest route, so it names the record as sent there, whichever of the two arrives first.
-   * The session keeps its own times; its workout takes the record's and its zone, so the two
-   * count once, on one day.
-   */
-  z.object({ ...op, type: z.literal("link_import"), ...imported }),
 ]);
 export type TrainingOp = z.infer<typeof trainingOpSchema>;
 
@@ -130,7 +125,6 @@ export const trainingOpsSchema = z.object({ ops: ops.min(1) });
 /** `endsAt` is stored, never a ticking count: any device reads the time left from its own clock. */
 const restSchema = z.object({ endsAt: iso, seconds: restSeconds, setId: id.nullable() });
 const pauseSchema = z.object({ startedAt: iso, endedAt: iso.nullable() });
-const importSchema = z.object(imported);
 const historySchema = z.object({
   op: trainingOpSchema,
   receivedAt: iso,
@@ -145,7 +139,7 @@ export const trainingSessionSchema = z.object({
   id,
   kind: z.enum(SESSION_KINDS),
   origin: z.enum(["web", "ios"]),
-  tz: z.string(),
+  tz: ianaTimeZoneSchema,
   status: z.enum(SESSION_STATUSES),
   startedAt: iso,
   endedAt: iso.nullable(),
@@ -155,7 +149,6 @@ export const trainingSessionSchema = z.object({
   detailsRev: rev,
   sets: z.array(setSchema),
   rest: restSchema.nullable(),
-  imports: z.array(importSchema),
   history: z.array(historySchema),
   rev,
 });

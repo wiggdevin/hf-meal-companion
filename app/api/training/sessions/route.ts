@@ -6,6 +6,7 @@
  * POST starts a session with the id the client made, plus any operations it already queued
  * (lib/training/schema.ts `trainingCreateSchema`). A retry answers with the same session. 409
  * `active_session` when another session is live: read it with GET, then resume, finish or discard it.
+ * 409 `workout_taken` when the session also ends in these operations and its workout cannot be stored.
  */
 import { requireUser } from "@/lib/server/auth";
 import { jsonError, readJson } from "@/lib/server/http";
