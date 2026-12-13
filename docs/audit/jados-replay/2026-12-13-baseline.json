@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "346f851",
+  "commit": "c6e8f04",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "cb4f73dcaff9fff2",
+  "digest": "b78e8890e76cfb81",
   "summary": {
     "A1/human": {
       "PASS": 7,
@@ -23,8 +23,8 @@
       "BLOCKED": 0
     },
     "A2/human": {
-      "PASS": 1,
-      "FAIL": 3,
+      "PASS": 3,
+      "FAIL": 1,
       "GAP": 0,
       "BLOCKED": 1
     },
@@ -419,9 +419,9 @@
       "path": "human",
       "id": "A2-H2",
       "title": "Swap one dish",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Swap offers alternatives for the slot; Meal 2 stays eaten",
-      "actual": "Swap Meal 3 offers 0 option(s); status \"No close matches for this slot yet. Check your food rules, or edit this meal.\"",
+      "actual": "Swap Meal 3 offers 9 option(s); status \"—\"",
       "persisted": {
         "food_marks": 0,
         "saved_meals": 0,
@@ -445,9 +445,9 @@
       "path": "human",
       "id": "A2-H3",
       "title": "Replace the dish another way",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "The picker says Meal 3 is taken; Meal 3 then shows the new dish; Meal 2 untouched; one selection per slot",
-      "actual": "picker says \"Meal 3 1:30 pm Empty\" for the planned slot; titles Black bean and pepper rice bowls / Beef and tomato vegetable stew; selections meal-2:Black bean and pepper rice bowls, meal-3:Beef and tomato vegetable stew",
+      "actual": "picker says \"Meal 3 1:30 pm Replaces Banana yogurt overnight oats\" for the planned slot; titles Black bean and pepper rice bowls / Beef and tomato vegetable stew; selections meal-2:Black bean and pepper rice bowls, meal-3:Beef and tomato vegetable stew",
       "persisted": {
         "selections": [
           {
