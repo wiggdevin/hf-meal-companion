@@ -3,7 +3,7 @@
 **Audit wave:** 01 · Audit and repair (Lane B)  
 **Branch / commit baseline:** `feat/meal-companion-upgrade` at `90136a9`  
 **Audit date:** 2026-12-12  
-**Updated:** 2026-12-13, gate 02: four-tab dock, `/shop`, `/train`, in-page Community row, Today with one primary action and a More sheet. The legacy and duplicate totals below are the audit-day count.  
+**Updated:** 2026-12-13, gate 02: four-tab dock, `/shop`, `/train`, in-page Community row, Today with one primary action and a More sheet. The legacy and duplicate totals below are the audit-day count.
 **Machine-readable companion:** [route-state-matrix.json](file:///Users/zerosum1/.t3/worktrees/hf-meal-companion/t3-4bb750ea-31196045df051730/docs/audit/jados-ui/route-state-matrix.json)
 
 ## Status Legend

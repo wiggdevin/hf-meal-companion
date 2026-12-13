@@ -12,10 +12,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
 import CommunityTop from "@/components/jados/CommunityTop";
+import Nutrition from "@/components/jados/Nutrition";
 import LogNowButton from "@/components/today/LogNowButton";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
+import type { ResolvedDay, Store } from "@/lib/types";
 import { installAppStyles, px } from "@/tests/helpers/app-styles";
 
 vi.mock("next/navigation", () => ({
@@ -95,17 +97,22 @@ describe("JADOS >= 44 px tap target tokens", () => {
     expect(dashCss).toMatch(/\.dash-picker button\s*\{[^}]*min-height:44px;\s*min-width:44px/);
   });
 
-  it("JB-009: every button on the Nutrition tiles and the Community row keeps a 44 px floor", () => {
+  it("JB-009: every button on the Nutrition card and the Community row keeps a 44 px floor", () => {
     const removeStyles = installAppStyles();
+    const none = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    const day = { date: "2026-12-12", dayType: "rest", isFloorDay: false, targets: none, consumed: none, slots: [], extras: [] } as unknown as ResolvedDay;
+    const store = { days: {}, foods: [], settings: {} } as unknown as Store;
     const { container } = render(
       <>
-        <div className="jados"><div className="kit"><div className="tiles"><div><button type="button">Protein</button></div></div></div></div>
+        <div className="jados"><div className="kit"><Nutrition day={day} store={store}
+          live={{ accepted: null, recipeAccessEnabled: false, ruleReviewReady: true }} /></div></div>
         <CommunityTop posts={[]} me={null} profile={vi.fn()} create={vi.fn()} following={vi.fn()}
           discover={vi.fn()} saved={false} showSaved={vi.fn()} messages={vi.fn()} />
       </>,
     );
-    const controls = [...container.querySelectorAll(".tiles button, .communityRow :is(a, button), .head button")];
-    expect(controls.length).toBeGreaterThanOrEqual(6);
+    const controls = [...container.querySelectorAll(".nutrition button, .communityRow :is(a, button), .head button")];
+    expect(controls.length).toBeGreaterThanOrEqual(8);
+    expect(controls.slice(0, 3).map((control) => control.textContent)).toEqual(["Day", "Week", "Month"]);
     for (const control of controls) {
       const name = control.getAttribute("aria-label") ?? control.textContent;
       expect(px(getComputedStyle(control).minHeight), name!).toBeGreaterThanOrEqual(44);

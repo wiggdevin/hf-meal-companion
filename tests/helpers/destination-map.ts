@@ -41,7 +41,7 @@ export const DESTINATIONS: readonly Destination[] = [
   { from: "/week", lands: "/week", by: "stays", ...week, usedBy: "Today, trends" },
 
   { from: "/foods", lands: "/foods", by: "stays", ...foods, usedBy: "Today, Shop, Profile, old dock" },
-  { from: "/foods?search=rice", lands: "/foods?search=rice", by: "stays", ...foods, usedBy: "chat food search" },
+  { from: "/foods?search=rice", lands: "/foods?search=rice", by: "stays", ...foods, usedBy: "chat food search; opens the search, then the address is /foods" },
   { from: "/foods#eats", lands: "/foods#eats", by: "stays", ...foods, usedBy: "Today, Shop" },
   { from: "/foods#avoids", lands: "/foods#avoids", by: "stays", ...foods, usedBy: "Today, Shop, recipe discovery" },
   { from: "/foods#recipes", lands: "/foods#recipes", by: "stays", ...foods, usedBy: "Today, Shop, log sheet, favorites" },

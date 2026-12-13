@@ -7,7 +7,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "@/app/settings/page";
-import { defaultSettings } from "@/lib/store";
+import { loadedSettings } from "@/tests/helpers/settings-page";
 
 const controller = vi.hoisted(() => ({ state: null as unknown }));
 vi.mock("@/components/settings/use-settings-controller", () => ({ useSettingsController: () => controller.state }));
@@ -18,19 +18,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/settings", useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
 }));
-
-const noop = () => {};
-const loaded = () => ({
-  store: { version: 1, firstOpenedAt: "2026-09-01", settings: defaultSettings(), days: {}, foods: {} },
-  settings: defaultSettings(), daily: null, targets: null, targetsLoadFailed: false, targetsStatus: "needs_profile",
-  targetSaving: false, targetsPending: false, shownTrainingKcal: null, shownRestKcal: null, shownProteinG: null,
-  retryTargets: noop, targetSheetOpen: false, saveError: null, floors: null, trainingResolved: null,
-  restResolved: null, trainingCaption: null, restCaption: null, proteinCaption: null, trainingAlert: null,
-  restAlert: null, anyPinned: false, canOpenTargets: false, targetInitial: null, bodySheetOpen: false,
-  setBodySheetOpen: noop, loadSources: noop, writeProfile: noop, setTrainingKcal: noop, setRestKcal: noop,
-  setProteinG: noop, toggleProteinLock: noop, resetTargets: noop, setShiftMinutes: noop, setSlotTime: noop,
-  setMealsPerDay: noop, openTargetSheet: noop, closeTargetSheet: noop, saveTargets: noop,
-});
 
 const scrolled: string[] = [];
 beforeEach(() => {
@@ -47,7 +34,7 @@ async function arrive(address: string) {
   const page = render(<SettingsPage />);
   expect(page.container.querySelector("main")).toBeNull();
   expect(scrolled).toEqual([]);
-  const update = async () => { controller.state = loaded(); await act(async () => { page.rerender(<SettingsPage />); }); };
+  const update = async () => { controller.state = loadedSettings(); await act(async () => { page.rerender(<SettingsPage />); }); };
   await update();
   expect(page.container.querySelector("main")).not.toBeNull();
   return { ...page, update };

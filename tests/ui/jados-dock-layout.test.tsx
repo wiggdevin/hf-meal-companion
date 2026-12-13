@@ -41,7 +41,8 @@ vi.mock("next/link", () => ({
 }));
 
 // The conversation inside the overlay talks to the server; what matters here is that it opened, and
-// what it is about.
+// what it is about. The real overlay is in components/dock/ChatOverlay.test.tsx: which subject an
+// unsent question keeps across pages and days, and where focus goes when the chat closes.
 vi.mock("@/components/dock/ChatOverlay", async () => {
   const { scopeLabel } = await import("@/components/dock/chat-scope");
   return { default: ({ scope }: { scope: ChatScope }) => <div role="dialog" aria-label="Chat">{scopeLabel(scope)}</div> };
