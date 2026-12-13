@@ -80,21 +80,33 @@ export function isTypingField(node: EventTarget | null): boolean {
 /**
  * While the user types in a field outside the dock, the dock steps aside (body[data-typing]), as a
  * phone's tab bar does when the keyboard is up: it would otherwise cover a field near the bottom of
- * the screen, such as a meal card's "Ask for a different idea" (2026-10-01).
+ * the screen, such as a meal card's "Ask for a different idea" (2026-10-01). It comes back only once
+ * the mouse button or finger is up: pressing a button takes focus from the field, and a dock that
+ * returned under a press still held down took the click meant for that button (Train's "Complete
+ * set", 2026-12-13).
  */
 function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
+    let pressed = false;
     const sync = () => {
       const active = document.activeElement;
       const outside = isTypingField(active) && !dock.current?.contains(active);
       if (outside) document.body.dataset.typing = "field";
-      else delete document.body.dataset.typing;
+      else if (!pressed) delete document.body.dataset.typing;
     };
     // focusout fires before the next element takes focus; read the result a frame later.
     const later = () => requestAnimationFrame(sync);
+    const press = () => { pressed = true; };
+    // Mouse events, not pointer ones: on a tap they come after pointerup, and they move the focus.
+    // The click follows mouseup in the same task, so a frame later it has been delivered.
+    const release = () => { pressed = false; later(); };
     document.addEventListener("focusin", sync);
     document.addEventListener("focusout", later);
+    document.addEventListener("mousedown", press, true);
+    document.addEventListener("mouseup", release, true);
     return () => {
+      document.removeEventListener("mousedown", press, true);
+      document.removeEventListener("mouseup", release, true);
       document.removeEventListener("focusin", sync);
       document.removeEventListener("focusout", later);
       delete document.body.dataset.typing;

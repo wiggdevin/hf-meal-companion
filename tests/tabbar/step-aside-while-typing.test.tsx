@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TabBar, { isTypingField } from "@/components/TabBar";
 
@@ -19,6 +19,16 @@ describe("the dock while the user types elsewhere", () => {
     act(() => screen.getByLabelText("Ask for a meal idea").focus());
     expect(document.body.dataset.typing).toBe("field");
     await act(async () => { screen.getByRole("button", { name: "Plain" }).focus(); await frame(); });
+    expect(document.body.dataset.typing).toBeUndefined();
+  });
+
+  it("does not come back under a press that is still down, in the order a tap sends its events", async () => {
+    render(<><input aria-label="Weight" /><button type="button">Complete set 2</button><TabBar /></>);
+    const button = screen.getByRole("button", { name: "Complete set 2" });
+    act(() => screen.getByLabelText("Weight").focus());
+    await act(async () => { fireEvent.pointerDown(button); fireEvent.pointerUp(button); fireEvent.mouseDown(button); button.focus(); await frame(); await frame(); });
+    expect(document.body.dataset.typing).toBe("field");
+    await act(async () => { fireEvent.mouseUp(button); await frame(); });
     expect(document.body.dataset.typing).toBeUndefined();
   });
 
