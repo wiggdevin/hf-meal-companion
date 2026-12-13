@@ -57,6 +57,8 @@ export type ShoppingViewActions = {
   preview: (input: ShoppingPreviewInput) => Promise<ShoppingPreviewData>;
   /** Answers the saved line when it can (a queued tick is sent on its revision). */
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<ShoppingLine | void>;
+  /** Sets `storePlaceId` on several lines with one refresh; answers the lines that failed. */
+  setStoreForLines?: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
   patchWindow?: (window: ShoppingPurchaseWindow, patch: PurchaseWindowPatch) => Promise<void>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
   /** Adds typed or Favorite items, starting this week's list first when there is none. */
@@ -238,7 +240,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       overrides={extras?.overrides}
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
-        prices: extras.prices, period, readComplete: extras.readComplete,
+        prices: extras.prices, period, readComplete: extras.readComplete, retryPrices: extras.retryPrices,
         stores: extras.stores, editStore: extras.editStore,
         recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency, recalls: recalls.lines } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
@@ -254,6 +256,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         removeLines: actions.removeLines ? async (batch) => {
           const failed = await actions.removeLines!(batch); setPreview(null); return failed; } : undefined,
         patchLine: async (line, patch) => { await actions.patchLine(line, patch); setPreview(null); },
+        setStoreForLines: actions.setStoreForLines ? async (batch, placeId) => {
+          const failed = await actions.setStoreForLines!(batch, placeId); setPreview(null); return failed; } : undefined,
         confirmPantry: async (line, grams) => { await actions.confirmPantry(line, grams); setPreview(null); },
       }} />
     {monthly && period && windowed && [...new Set(purchaseWindows.map((row) => row.windowStartDate))]

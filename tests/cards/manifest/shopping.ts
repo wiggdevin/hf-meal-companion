@@ -29,4 +29,15 @@ export const SHOPPING_CARDS: CardManifestEntry[] = [
     states: ["moves sections with up and down buttons", "resets to the default order",
       "says when another device changed the store"],
     renderTest: "tests/shopping/walk-order.test.tsx" },
+  // JADOS 04a JD-007: on-demand store comparison sheet, rendered through ShoppingList.
+  { path: "components/shopping/StoreCompareSheet.tsx", card: "StoreCompareSheet",
+    states: ["not open by default", "calls a store cheapest", "Current store", "no saved stores",
+      "one store", "no prices", "stale prices", "mixed currency", "off", "failed read",
+      "assigning a chosen store fails"],
+    renderTest: "tests/shopping/store-compare-ui.test.tsx" },
+  // JADOS 04a JD-011: on-demand share preview sheet, rendered through ShoppingList.
+  { path: "components/shopping/SharePreviewSheet.tsx", card: "SharePreviewSheet",
+    states: ["opens a preview first", "leaves out rule marks", "toggles rule marks",
+      "falls back to clipboard", "clipboard failure"],
+    renderTest: "tests/shopping/share-preview-ui.test.tsx" },
 ];

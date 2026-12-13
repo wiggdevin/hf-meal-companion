@@ -72,14 +72,17 @@ function markNote(line: ShoppingLine): string {
   return line.ruleMark ? ` (${RULE_MARK_LABEL[line.ruleMark.verdict]}: ${ruleMarkReason(line.ruleMark)})` : "";
 }
 
-function formatLine(line: ShoppingLine): string {
+function formatLine(line: ShoppingLine, includeRuleMarks: boolean): string {
   const box = line.checked ? "☑" : "☐";
-  return `${box} ${line.name}${amount(line)}${markNote(line)}`;
+  return `${box} ${line.name}${amount(line)}${includeRuleMarks ? markNote(line) : ""}`;
 }
 
 export type ListAsTextOptions = {
   /** Saved stores used to resolve `line.storePlaceId` into named store groups (JD-011). */
   stores?: readonly Pick<SavedStore, "placeId" | "name">[];
+  /** Include food-rule marks ("Off your rules: …", "Check: …"). Defaults to true for direct
+   *  callers; the Share preview leaves them out unless the person turns them on. */
+  includeRuleMarks?: boolean;
 };
 
 export type ExportedListItem = {
@@ -101,11 +104,13 @@ export function listAsText(
   lines: readonly ShoppingLine[],
   options?: ListAsTextOptions,
 ): string {
+  const includeRuleMarks = options?.includeRuleMarks ?? true;
+  const format = (line: ShoppingLine) => formatLine(line, includeRuleMarks);
   // Without the saved stores a group heading could only be a raw place id: keep the flat list.
   const hasStoreAssignments = lines.some((line) => Boolean(line.storePlaceId));
   if (!hasStoreAssignments || !options?.stores?.length) {
-    const open = lines.filter((line) => !line.checked).map(formatLine);
-    const done = lines.filter((line) => line.checked).map(formatLine);
+    const open = lines.filter((line) => !line.checked).map(format);
+    const done = lines.filter((line) => line.checked).map(format);
     return [title, "", ...open, ...(done.length ? ["", "In cart", ...done] : [])].join("\n");
   }
 
@@ -136,33 +141,74 @@ export function listAsText(
   if (loose.length) groups.push({ label: NO_STORE_LABEL, lines: loose });
 
   const sections = groups.map((group) => {
-    const open = group.lines.filter((line) => !line.checked).map(formatLine);
-    const done = group.lines.filter((line) => line.checked).map(formatLine);
+    const open = group.lines.filter((line) => !line.checked).map(format);
+    const done = group.lines.filter((line) => line.checked).map(format);
     return [group.label, ...open, ...done].join("\n");
   });
   return [title, ...sections].join("\n\n");
 }
 
 const ITEM_LINE = /^([☐☑])\s+(.+)$/;
-const RULE_SUFFIX = /\s+\((?:Off your rules|Check):[^)]*\)$/;
+const RULE_MARK_PREFIX = /^\((?:Off your rules|Check):/;
 const AMOUNT_SUFFIX = /\s+—\s+(\d+)\s+(g)(?:\s+\((\d+)\s+×\s+(\d+)\s+g\s+packs?\))?$/;
+
+/** Strips a trailing ` (Off your rules: …)` or ` (Check: …)` mark even when its reason has parens. */
+function stripRuleSuffix(body: string): string {
+  if (!body.endsWith(")")) return body;
+  let depth = 0;
+  for (let i = body.length - 1; i >= 0; i--) {
+    const ch = body[i];
+    if (ch === ")") depth += 1;
+    else if (ch === "(") {
+      depth -= 1;
+      if (depth === 0) {
+        if (i > 0 && /\s/.test(body[i - 1]) && RULE_MARK_PREFIX.test(body.slice(i))) {
+          return body.slice(0, i).trimEnd();
+        }
+        return body;
+      }
+    }
+  }
+  return body;
+}
+
+/** True when an `"In cart"` heading is the flat-list checked divider rather than a store named `"In cart"`. */
+function isFlatInCartDivider(
+  rawLines: readonly string[],
+  index: number,
+  sawStoreHeading: boolean,
+  seenItems: number,
+): boolean {
+  if (sawStoreHeading) return false;
+  const following: string[] = [];
+  for (let j = index + 1; j < rawLines.length; j++) {
+    const next = rawLines[j].trim();
+    if (!next) break;
+    following.push(next);
+  }
+  if (following.length === 0 || !following.every((line) => line.startsWith("☑"))) return false;
+  return seenItems > 0 || (index >= 3 && rawLines[index - 1].trim() === "" && rawLines[index - 2].trim() === "");
+}
 
 /** Parses text produced by `listAsText` back into structured items for 04a round-trip checks. */
 export function parseListText(text: string): { title: string; items: ExportedListItem[] } {
-  const rawLines = text.split("\n");
+  const rawLines = text.split(/\r?\n/);
   const title = rawLines[0] ?? "";
   const items: ExportedListItem[] = [];
   let currentStore: string | null = null;
+  let sawStoreHeading = false;
   for (let i = 1; i < rawLines.length; i++) {
     const row = rawLines[i].trim();
-    if (!row || row === "In cart") continue;
+    if (!row) continue;
     const itemMatch = ITEM_LINE.exec(row);
     if (!itemMatch) {
+      if (row === "In cart" && isFlatInCartDivider(rawLines, i, sawStoreHeading, items.length)) continue;
+      sawStoreHeading = true;
       currentStore = row === NO_STORE_LABEL ? null : row;
       continue;
     }
     const checked = itemMatch[1] === "☑";
-    let body = itemMatch[2].replace(RULE_SUFFIX, "");
+    let body = stripRuleSuffix(itemMatch[2]);
     let grams: number | null = null;
     let unit: "g" | null = null;
     let packs: number | null = null;
