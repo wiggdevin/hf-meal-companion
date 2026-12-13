@@ -67,6 +67,7 @@ const STORAGE_FILES: Record<string, string> = {
   "lib/coach/action-receipt.ts": "account: smc:u:<id>:coach-action:<id>:receipt (a content print and its state)",
   "lib/coach/apply-client.ts": "account: smc:u:<id>:coach-action:*",
   "lib/coach/apply-shopping.ts": "account: smc:u:<id>:coach-shopping-retry:<action id> (a count per item)",
+  "lib/coach/line-chain.ts": "account: smc:u:<id>:coach-line-chains (ids of line edits per meal, no food data)",
   "lib/coach/undo-client.ts": "account: smc:u:<id>:coach-undo:*",
   "lib/device/account-storage.ts": "account: the smc:u:<id>: helpers",
   "lib/device/boot.ts": "IndexedDB presence check before legacy adoption; no key",
