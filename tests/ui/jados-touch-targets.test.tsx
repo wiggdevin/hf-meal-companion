@@ -2,7 +2,7 @@
 /**
  * Touch target >= 44 px contract via existing tokens and CSS rules (Wave 01 · Lane B).
  * Verifies Button, Disclosure, TabCapsule, AssistantField, LogNowButton, and JADOS CSS floors,
- * plus executable `it.fails` defect reproduction JB-009.
+ * and the fixed JB-009, read from the cascade of a rendered control.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,10 +11,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
+import CommunityTop from "@/components/jados/CommunityTop";
 import LogNowButton from "@/components/today/LogNowButton";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
+import { installAppStyles, px } from "@/tests/helpers/app-styles";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -93,8 +95,21 @@ describe("JADOS >= 44 px tap target tokens", () => {
     expect(dashCss).toMatch(/\.dash-picker button\s*\{[^}]*min-height:44px;\s*min-width:44px/);
   });
 
-  it.fails("JB-009: app/jados.css does not reset Nutrition tile buttons below 44 px (min-height:0)", () => {
-    const jadosCss = readFileSync(join(ROOT, "app/jados.css"), "utf8");
-    expect(jadosCss).not.toMatch(/\.jados\s+\.kit\s+\.tiles\s+button\s*\{[^}]*min-height:\s*0/);
+  it("JB-009: every button on the Nutrition tiles and the Community row keeps a 44 px floor", () => {
+    const removeStyles = installAppStyles();
+    const { container } = render(
+      <>
+        <div className="jados"><div className="kit"><div className="tiles"><div><button type="button">Protein</button></div></div></div></div>
+        <CommunityTop posts={[]} me={null} profile={vi.fn()} create={vi.fn()} following={vi.fn()}
+          discover={vi.fn()} saved={false} showSaved={vi.fn()} messages={vi.fn()} />
+      </>,
+    );
+    const controls = [...container.querySelectorAll(".tiles button, .communityRow :is(a, button), .head button")];
+    expect(controls.length).toBeGreaterThanOrEqual(6);
+    for (const control of controls) {
+      const name = control.getAttribute("aria-label") ?? control.textContent;
+      expect(px(getComputedStyle(control).minHeight), name!).toBeGreaterThanOrEqual(44);
+    }
+    removeStyles();
   });
 });

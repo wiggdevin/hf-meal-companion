@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import { queueCoachDockText } from "@/components/coach/use-dock-submit";
+import { askInPage } from "@/components/dock/ask-in-page";
 import { Icon } from "./Kit";
 import Training from "./Training";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
@@ -36,7 +37,8 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
       dialog.current?.showModal();
       tapFeedback("select");
     }}><Icon name="star" size={17} /><span>Ask</span></button>
-    <dialog ref={dialog} className="pass-sheet" aria-label={label}>
+    <dialog ref={dialog} className="pass-sheet" aria-label={label}
+      onClick={(event) => { if (event.target === dialog.current) dismissSheet(dialog.current); }}>
       <div className="sheet">
         <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>Ask Dash<button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
         {attached && <div className="attached-post">
@@ -55,7 +57,10 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
         {coach && question.trim() && text.length <= 2000 && <Link className="primary" href="/coach" prefetch={false}
           onNavigate={(event) => {
             if (!queueCoachDockText(text)) { event.preventDefault(); setError("Finish the pending question first."); }
-            else dialog.current?.close();
+            else {
+              dialog.current?.close();
+              if (askInPage()) event.preventDefault();
+            }
           }}>Send to Dash <Icon name="send" size={16} /></Link>}
       </div>
     </dialog>

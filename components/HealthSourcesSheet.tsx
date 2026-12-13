@@ -7,11 +7,11 @@ import Sheet from "@/components/Sheet";
 import { connectOura, disconnectOura, issueToken, revokeToken } from "@/lib/health-client";
 import { OURA_RETURN_PATHS } from "@/lib/health/oura-return";
 
-/** Opened from /body, Oura brings the person back to /body; elsewhere the server's default stands
+/** Opened from Train (or its old address, /body), Oura brings the person back there; elsewhere the server's default stands
  *  (unchanged for Settings and onboarding). Read at tap time, so no router context is needed. */
 function ouraReturnTo(): string | undefined {
   const path = window.location.pathname;
-  return path === "/body" && OURA_RETURN_PATHS.includes(path) ? path : undefined;
+  return (path === "/train" || path === "/body") && OURA_RETURN_PATHS.includes(path) ? path : undefined;
 }
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { APP_NAME } from "@/lib/brand";

@@ -19,12 +19,12 @@ function serve(periods: unknown[]) {
 beforeEach(() => { unbindAccount(); markAccountReady(bindAccount(TEST_USER)); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
-it("shows what is still to buy on the list that covers today, linked to Shopping", async () => {
+it("shows what is still to buy on the list that covers today, linked to Shop", async () => {
   serve([period]);
   render(<ShoppingTodayCard enabled today="2026-10-02" />);
   expect(await screen.findByText("2 to buy")).toBeTruthy();
   expect(screen.getByText("Eggs, Oat milk")).toBeTruthy();
-  expect(screen.getByRole("link").getAttribute("href")).toBe("/foods#shopping");
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/shop");
 });
 
 it("reads only the lists that cover today", async () => {

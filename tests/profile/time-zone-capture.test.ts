@@ -1,6 +1,8 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
+import { defaultStore, loadStore, saveStoreFor } from "@/lib/store";
+import { applyServerUserSettings } from "@/lib/sync/client";
 import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { captureTimeZone, resolvedTimeZone } from "@/lib/sync/settings";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
@@ -19,6 +21,7 @@ describe("capturing the browser time zone", () => {
   beforeEach(async () => {
     globalThis.indexedDB = new IDBFactory();
     h = await resetTestAccount();
+    saveStoreFor(h, defaultStore(), { silent: true });
   });
 
   it("queues exactly one intent, for the zone alone", async () => {
@@ -59,6 +62,23 @@ describe("capturing the browser time zone", () => {
     expect(typeof zone).toBe("string");
     expect(zone.length).toBeGreaterThan(0);
     expect(zone).not.toBe("America/New_York");
+  });
+
+  it("JA-007: a synced row puts the saved zone in the settings the Profile page reads", async () => {
+    expect(loadStore().settings.timeZone).toBeUndefined(); // not read yet: never "none saved"
+    await applyServerUserSettings(h, { time_zone: "Europe/Lisbon", rev: 4 });
+    expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
+    await applyServerUserSettings(h, { time_zone: null, rev: 5 });
+    expect(loadStore().settings.timeZone).toBeNull();
+  });
+
+  it("JA-007: Profile names a zone captured on this phone at once, and a pull that predates it keeps it", async () => {
+    await applyServerUserSettings(h, { time_zone: null, rev: 4 });
+    expect(loadStore().settings.timeZone).toBeNull();
+    await captureTimeZone(h, "Europe/Lisbon");
+    expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
+    await applyServerUserSettings(h, { time_zone: null, rev: 5 }); // the capture is still queued
+    expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
   });
 
   it("round-trips through the user_settings profile mapping the sync row uses", () => {

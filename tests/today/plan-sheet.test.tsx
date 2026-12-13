@@ -206,7 +206,7 @@ describe("Today plan sheet", () => {
     await screen.findByRole("button", { name: "Put it in Meal 2" });
     fireEvent.click(screen.getByRole("button", { name: "Use what I have" }));
     expect(await screen.findByText(/I don’t know what you have yet/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/foods#shopping");
+    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/shop");
   });
 
   it("keeps the sheet usable after a failed request from a chip and retries it", async () => {

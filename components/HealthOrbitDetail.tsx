@@ -103,7 +103,7 @@ function BodyStatus({ body, children, empty }: { body?: OrbitBody; children: Rea
       : "Offline — showing your last saved data."}</Line>}
     {children}
     {empty && <Line>Nothing recorded for this day yet.</Line>}
-    <RouteLink href="/body">Open Body</RouteLink>
+    <RouteLink href="/train">Open Train</RouteLink>
   </>;
 }
 

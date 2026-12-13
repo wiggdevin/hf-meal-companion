@@ -164,9 +164,9 @@ describe("the health connection rows", () => {
     expect(healthConnectionStatus("oura", [{ ...OURA, revoked: true }], false)).toBe("Not linked");
   });
 
-  it("keeps the body dashboard reachable from the section", () => {
+  it("keeps the body dashboard, now Train, reachable from the section", () => {
     expect(section({ response: RESPONSE, fetchedAt: null, offline: false, disabled: false }))
-      .toContain('href="/body"');
+      .toContain('href="/train"');
   });
 });
 
@@ -206,6 +206,13 @@ describe("the schedule cards", () => {
     expect(markup).toContain("30 minutes later");
     expect(markup).toContain("Reset to on schedule");
   });
+
+  it.each([["America/Denver", "America/Denver"], [null, "No time zone saved yet"], [undefined, "Not loaded yet"]])(
+    "with %s as the saved zone, reads time zone saved, no time zone saved or time zone not loaded", (timeZone, words) => {
+      const markup = renderToStaticMarkup(<ScheduleSection shiftMinutes={0} slotTimes={{}} timeZone={timeZone}
+        onShiftChange={() => {}} onSlotTimeChange={() => {}} />);
+      expect(markup).toContain(`>${words}</span>`);
+    });
 
   it("offers the control that gets a slot override cleared, only where one is set", () => {
     const markup = schedule(0, { "meal-1": "12:30" });

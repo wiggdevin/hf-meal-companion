@@ -124,12 +124,6 @@ html[data-look] [data-coach-header] :is(h1,h2) { font:var(--dash-weight) 25px/1 
 .jados .kit button.ask-trigger svg { fill:currentColor }
 .plan-title { display:flex;align-items:center;justify-content:space-between;gap:8px }
 .plan-title>a { display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:24px;background:var(--dash-hot);color:var(--jados-ink);font:650 14px var(--dash-text) }
-html[data-look] .jados-community-link>.surface {
-  border:0;background:var(--jados-panel);color:white;border-radius:20px;
-  --color-charcoal:white;--color-muted:#ccced5;
-}
-.jados-community-link .surface>span>span[aria-hidden] { background:var(--dash-soft);color:var(--jados-ink);border-radius:14px }
-.jados-community-link .surface>svg { color:var(--dash-hot) }
 html[data-look] .jados-card-head :is(h2,h3) { font:700 19px/1.14 var(--dash-text);letter-spacing:-.045em }
 .jados-setting { scroll-margin-top:calc(var(--safe-top) + 16px) }
 html[data-look] .jados-setting>h2 { margin-top:8px;font:var(--dash-weight) 25px/1.1 var(--dash-head);letter-spacing:-.05em }

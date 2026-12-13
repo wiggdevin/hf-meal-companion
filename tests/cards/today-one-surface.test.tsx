@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+/** Today as one surface: one title, one tap to log the plan, setup when targets are missing (JB-004, JB-005, JA-006). */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import Today from "@/app/page";
+import type { Macros, Meal, ResolvedDay, ResolvedSlot, Store } from "@/lib/types";
+import { closeAccount } from "@/lib/device/account";
+import { resetTestAccount } from "@/tests/helpers/account";
+import { SYNCED_EVENT } from "@/lib/sync/client";
+
+const saveEaten = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({})));
+const lastSync = vi.hoisted(() => ({ at: null as string | null }));
+const pinned = vi.hoisted(() => ({ store: null as unknown as Store, day: null as unknown as ResolvedDay }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ back: () => {}, push: () => {}, replace: () => {} }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/lib/store", async (original) => ({ ...(await original<object>()),
+  loadStore: () => pinned.store, saveStore: () => {}, getDay: () => null }));
+// The day strip resolves many dates through the same function: keep the pinned day, take the date asked for.
+vi.mock("@/lib/resolve", async (original) => ({ ...(await original<object>()),
+  resolveDay: (_store: Store, date: string) => ({ ...pinned.day, date }) }));
+vi.mock("@/lib/plan-day-client", async (original) => ({ ...(await original<object>()), saveEatenSlot: saveEaten }));
+vi.mock("@/lib/sync/client", async (original) => ({ ...(await original<object>()), lastSyncAt: async () => lastSync.at }));
+vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
+  loadEligibleLocalFoodIds: async (_account: unknown, foods: Record<string, unknown>) => new Set(Object.keys(foods)) }));
+vi.mock("@/lib/foods/today-starter", () => ({ refreshStarterGate: async () => "ready" }));
+vi.mock("@/lib/log/today-state", async (original) => ({ ...(await original<object>()), savingElsewhere: async () => null }));
+vi.mock("@/lib/log-commit-client", async (original) => ({ ...(await original<object>()), logEntryStates: async () => ({
+  pending: new Set<string>(), stale: new Set<string>(), unsaved: new Set<string>(), lost: new Set<string>() }) }));
+vi.mock("@/lib/estimator-client", async (original) => ({ ...(await original<object>()), fetchProposals: async () => null }));
+vi.mock("@/lib/profile/onboarding-state", async (original) => ({ ...(await original<object>()),
+  readAccountOnboardingRow: async () => undefined }));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({}) }));
+vi.mock("@/lib/health/capability-client", () => ({ useBodyCapability: () => "enabled" }));
+
+const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+
+const MEAL: Meal = {
+  id: "meal:oats", name: "Oats and berries", slot: "meal-1",
+  components: [{ name: "Oats", qty: 80, unit: "g", role: "carb",
+    macros: { kcal: 300, protein: 10, carbs: 54, fat: 6 } }],
+  macros: { kcal: 300, protein: 10, carbs: 54, fat: 6 }, prepMinutes: 5, tags: [],
+};
+
+const EMPTY_SLOT: ResolvedSlot = {
+  slot: "meal-1", time: "08:00", label: "Breakfast", meal: null, components: [],
+  macros: ZERO, eaten: false,
+};
+
+const PLANNED_SLOT: ResolvedSlot = {
+  ...EMPTY_SLOT, meal: MEAL, components: MEAL.components, macros: MEAL.macros,
+};
+
+function isoDaysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+beforeEach(async () => {
+  HTMLElement.prototype.scrollTo = () => {};
+  vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+  lastSync.at = null;
+  saveEaten.mockClear();
+  window.history.replaceState(null, "", "/");
+  await resetTestAccount();
+});
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); closeAccount(); });
+
+async function renderToday(slots: ResolvedSlot[]): Promise<void> {
+  pinned.store = { version: 1, firstOpenedAt: isoDaysAgo(2), days: {}, foods: {},
+    settings: { trainingKcal: null, restKcal: null, proteinG: null, proteinLocked: true,
+      slotTimes: {}, shiftMinutes: 0, changedAt: null } };
+  pinned.day = { date: isoDaysAgo(0), dayType: "rest", isFloorDay: false, targets: null,
+    slots, extras: [], consumed: ZERO, waterCups: 0 };
+  await act(async () => { render(<Today />); });
+}
+
+describe("Today, one surface", () => {
+  /** The numbers and controls that were on Today twice (JB-005). */
+  it("JB-005: one title, one calorie summary and no second water control or meal log at rest", async () => {
+    await renderToday([PLANNED_SLOT]);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Today"]);
+    const controls = document.querySelector<HTMLDetailsElement>("#day-controls")!;
+    expect(controls.open).toBe(false);
+    // The calendar, the Overview and the water cups live in the closed section and nowhere else.
+    for (const selector of ["[data-cockpit]", "[data-cup-control]"]) {
+      const found = [...document.querySelectorAll(selector)];
+      expect(found.length, selector).toBeGreaterThan(0);
+      expect(found.every((element) => controls.contains(element)), selector).toBe(true);
+    }
+    expect(document.querySelectorAll(".balance")).toHaveLength(1);
+    expect(document.querySelector(".mealList")).toBeNull();
+    // jsdom does not hide what a closed <details> holds, so "at rest" is asked as "only in there".
+    expect(screen.getAllByRole("button", { name: /water/i }).every((button) => controls.contains(button))).toBe(true);
+  });
+
+  it("JB-004: logs the planned meal with one tap on Today", async () => {
+    await renderToday([PLANNED_SLOT]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Log Oats and berries" })); });
+    await waitFor(() => expect(saveEaten).toHaveBeenCalledTimes(1));
+    expect(saveEaten.mock.calls[0].slice(0, 2)).toEqual([isoDaysAgo(0), "meal-1"]);
+    expect(saveEaten.mock.calls[0][2]).toEqual(expect.any(String)); // eaten at this time, not cleared
+  });
+
+  it("JA-006: offers setup once a sync has shown there are no targets, never before", async () => {
+    await renderToday([EMPTY_SLOT]);
+    expect(screen.queryByRole("link", { name: "Set up your targets" })).toBeNull();
+    lastSync.at = "2026-12-12T10:00:00.000Z";
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect((await screen.findByRole("link", { name: "Set up your targets" })).getAttribute("href")).toBe("/settings#goals");
+
+    const numbers = { kcal: 1800, protein: 120, carbs: 180, fat: 60 };
+    pinned.store = { ...pinned.store, settings: { ...pinned.store.settings,
+      activeTargetProfile: { revision: 1, training: numbers, rest: numbers } } } as Store;
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect(screen.queryByRole("link", { name: "Set up your targets" })).toBeNull();
+  });
+
+  it("on another date keeps the day controls closed and leads back to today", async () => {
+    window.history.replaceState(null, "", `/?d=${isoDaysAgo(1)}`);
+    await renderToday([PLANNED_SLOT]);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).not.toBe("Today");
+    expect(document.querySelector<HTMLDetailsElement>("#day-controls")!.open).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Back to today" })); });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today");
+  });
+});

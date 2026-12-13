@@ -14,7 +14,7 @@
  * (acceptance 8: present before capture, not a dismissible one-time notice).
  *
  * Pilot-only by construction: this mounts only where `ShoppingRoot` already does, which the
- * `recipeAccess.enabled` gate (components/FoodsTabs.tsx) keeps off-screen for every other
+ * `recipeAccess.enabled` gate (app/shop/ShopView.tsx) keeps off-screen for every other
  * account -- the same shopping-pilot boundary the backend's `requireRecipeUser` enforces.
  */
 import { useRef, useState } from "react";

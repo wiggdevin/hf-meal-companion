@@ -16,6 +16,7 @@
  * a single transaction.
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { loadStore, saveStoreFor } from "@/lib/store";
 import {
   META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, getMeta, getRow, mutateRowWithOp, openAccountDb,
   outboxRow, type OutboxOp,
@@ -131,6 +132,9 @@ export async function captureTimeZone(
       result: undefined,
     };
   }, now);
+  // Profile reads the store: without this it says "none saved" until the next pull brings the row back.
+  const store = loadStore();
+  saveStoreFor(h, { ...store, settings: { ...store.settings, timeZone: zone } }, { silent: true });
   return true;
 }
 

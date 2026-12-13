@@ -6,7 +6,6 @@ import ProfilePanel from "@/components/social/ProfilePanel";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
 import CommentsSheet from "@/components/social/CommentsSheet";
 import MessagesSheet from "@/components/social/MessagesSheet";
-import CommunityEntryLink from "@/components/social/CommunityEntryLink";
 import TribeSelector from "@/components/Onboarding/TribeSelector";
 import {
   persistTribeBestEffort,
@@ -756,15 +755,9 @@ describe("accountFetch compliance & navigation", () => {
     }
   });
 
-  it("renders CommunityEntryLink to /community and TribeSelector choices", () => {
+  it("renders the TribeSelector choices", () => {
     const onChange = vi.fn();
-    render(
-      <div>
-        <CommunityEntryLink compact />
-        <TribeSelector value="sweet" onChange={onChange} />
-      </div>,
-    );
-    expect(screen.getByRole("link", { name: "Open JADOS Community" }).getAttribute("href")).toBe("/community");
+    render(<TribeSelector value="sweet" onChange={onChange} />);
     const group = screen.getByRole("group", { name: "JADOS Tribe" });
     fireEvent.click(within(group).getByRole("button", { name: "Just A Dash Of Salt · Salty" }));
     expect(onChange).toHaveBeenCalledWith("salty");

@@ -195,13 +195,13 @@ describe("HealthOrbit · water", () => {
 });
 
 describe("HealthOrbit · activity and recovery", () => {
-  it("shows active energy and steps, labelled as a device estimate, with a route to Body", async () => {
+  it("shows active energy and steps, labelled as a device estimate, with a route to Train", async () => {
     mount();
     const panel = await openMetric(/^Active burn/);
     expect(panel.textContent).toContain("412 kcal");
     expect(panel.textContent).toContain("8,012");
     expect(panel.textContent).toContain("not added to your food target");
-    expect(within(panel).getByRole("link", { name: /body/i }).getAttribute("href")).toBe("/body");
+    expect(within(panel).getByRole("link", { name: /train/i }).getAttribute("href")).toBe("/train");
   });
 
   it("shows sleep and readiness when present", async () => {
