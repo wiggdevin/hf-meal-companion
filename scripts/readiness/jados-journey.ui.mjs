@@ -63,10 +63,11 @@ export async function signUp(page, origin, email) {
   const since = Date.now();
   await tap(page, "Create account");
   const mail = await magicLink(email, since);
+  const promisesCode = /\bcode\b/i.test(await page.locator("body").innerText());
   await page.goto(mail.url, { waitUntil: "domcontentloaded" });
   await page.waitForURL((u) => !u.pathname.startsWith("/auth"), { timeout: 30_000 });
   await sleep(2_000);
-  return { landed: new URL(page.url()).pathname, hasCode: mail.hasCode };
+  return { landed: new URL(page.url()).pathname, hasCode: mail.hasCode, promisesCode };
 }
 
 export async function signIn(page, origin, email) {
@@ -215,7 +216,7 @@ export async function withPreviewWatch(page, action) {
       const dialogs = await page.getByRole("dialog").count().catch(() => 0);
       const alerts = await page.getByRole("alertdialog").count().catch(() => 0);
       const text = await page.locator("body").innerText().catch(() => "");
-      if (dialogs + alerts > 0 || /affected dates|these dates|preview|from (today|tomorrow) on/i.test(text)) seen = `${dialogs} dialog(s), ${alerts} alertdialog(s)`;
+      if (dialogs + alerts > 0 || /affected dates|these dates|preview|from (today|tomorrow) on|starting today/i.test(text)) seen = `${dialogs} dialog(s), ${alerts} alertdialog(s)`;
       await sleep(150);
     }
   })();

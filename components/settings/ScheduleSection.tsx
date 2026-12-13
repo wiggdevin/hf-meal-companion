@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
@@ -306,8 +307,12 @@ export default function ScheduleSection({
   }
 
   function keepSaved(): void {
-    setDraftCount(null);
-    setConfirmedCount(null);
+    // Render first: at a draft of 6 or 2 the button to focus is still disabled, and a disabled
+    // button takes no focus.
+    flushSync(() => {
+      setDraftCount(null);
+      setConfirmedCount(null);
+    });
     focusStepper(savedCount);
   }
 

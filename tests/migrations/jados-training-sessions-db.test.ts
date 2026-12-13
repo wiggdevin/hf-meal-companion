@@ -162,7 +162,7 @@ describe.skipIf(!HAS_DB)("training_sessions migration (rolled back)", () => {
   it("removes an account's sessions with the account", () => {
     expect(seeded(row(A, sid(1), "active"), row(B, sid(1), "active"),
       `delete from auth.users where id = '${A}';`,
-      "insert into r (v) select user_id::text from public.training_sessions;")).toEqual([B]);
+      `insert into r (v) select user_id::text from public.training_sessions where user_id in ('${A}', '${B}');`)).toEqual([B]);
   });
 
   describe("store_training_session", () => {

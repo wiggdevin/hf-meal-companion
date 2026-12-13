@@ -416,4 +416,17 @@ describe("ScheduleSection meals-per-day confirmation preview (JA-004)", () => {
     expect(screen.getByRole("button", { name: "Change to 4 meals" }).className).toContain("btn-md");
     expect(screen.getByRole("button", { name: "Keep 3 meals" }).className).toContain("btn-md");
   });
+
+  it.each([
+    { saved: 5, tap: "More meals", taps: 1, focused: "More meals" },
+    { saved: 6, tap: "Fewer meals", taps: 4, focused: "Fewer meals" },
+  ])("keeps focus on a working control when Keep is pressed at the limit (saved $saved)", ({ saved, tap, taps, focused }) => {
+    renderSchedule({ mealsPerDay: saved, reducedMotion: true });
+    for (let i = 0; i < taps; i += 1) fireEvent.click(screen.getByRole("button", { name: tap }));
+    const keep = screen.getByRole("button", { name: `Keep ${saved} meals` });
+    keep.focus();
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: focused }));
+    expect((document.activeElement as HTMLButtonElement).disabled).toBe(false);
+  });
 });

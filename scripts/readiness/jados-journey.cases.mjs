@@ -39,7 +39,7 @@ export async function humanA1(h) {
     H.id = h.userId(H.email);
     const snap = h.snap(H.id);
     fresh = snap;
-    if (!signed.hasCode) h.finding("sign-up mail has a link only; the page promises 'a link and a code'");
+    if (signed.promisesCode && !signed.hasCode) h.finding("sign-up mail has a link only; the page promises 'a link and a code'");
     return { actual: `landed ${signed.landed}; mail code: ${signed.hasCode ? "yes" : "no"}; plan ${plan.kcal.join(", ")}; meals ${plan.meals}`,
       pass: signed.landed.startsWith("/onboarding") && snap.targets.length === 1 && snap.settings?.meals_per_day === 3,
       persisted: { targets: snap.targets, settings: snap.settings }, before, after: await h.shot(page, "a1-h1-after") };
@@ -160,20 +160,22 @@ export async function seedA2(h) {
 export async function humanA2(h) {
   const { page } = h.phones.human;
   const H = h.accounts.H;
-  await h.step(A("A2-H1", "human", "Change three daily meals to five", "Settings → Meals per day → More meals → More meals",
+  await h.step(A("A2-H1", "human", "Change three daily meals to five", "Settings → Meals per day → More meals → More meals → Change to 5 meals",
     "Affected dates are previewed before the change; Meal 2's plan and eaten mark stay"), async () => {
     await openSettings(page, h.origin);
     const before = await h.shot(page, "a2-h1-before");
     const preview = await withPreviewWatch(page, async () => {
       await tap(page, "More meals", { settle: 800 });
-      await tap(page, "More meals", { settle: 2_000 });
+      await tap(page, "More meals", { settle: 800 });
     });
+    const heldAt = h.snap(H.id).settings.meals_per_day;
     const status = await settingsStatus(page, "Meals per day");
+    await tap(page, "Change to 5 meals", { settle: 2_000 });
     const after = await h.shot(page, "a2-h1-after");
     const facts = await todayFacts(page, h.origin);
     const snap = h.snap(H.id);
-    return { actual: `preview: ${preview ?? "none"}; group reads "${status}"; Today slots ${facts.slots.length}; eaten ${facts.eaten.join(",")}; meals_per_day ${snap.settings.meals_per_day}`,
-      pass: Boolean(preview) && snap.settings.meals_per_day === 5 && facts.slots.length === 5 && facts.eaten.includes("Meal 2"),
+    return { actual: `preview: ${preview ?? "none"}; meals_per_day before confirm ${heldAt}; group reads "${status}"; Today slots ${facts.slots.length}; eaten ${facts.eaten.join(",")}; meals_per_day ${snap.settings.meals_per_day}`,
+      pass: Boolean(preview) && heldAt === 3 && snap.settings.meals_per_day === 5 && facts.slots.length === 5 && facts.eaten.includes("Meal 2"),
       persisted: { settings: snap.settings, selections: snap.selections, consumed: snap.consumed }, afterReload: facts, before, after };
   });
   await h.step(A("A2-H2", "human", "Swap one dish", `Meal 3 → Plan ${RECIPE_B}; then Swap Meal 3`,

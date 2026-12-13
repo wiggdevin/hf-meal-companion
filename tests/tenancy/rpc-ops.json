@@ -39,6 +39,7 @@
   "set_food_membership(uuid,text,text,text,bigint,uuid)": { "class": "account", "case": "food_membership_op" },
   "shopping_create_receipt_guard()": { "class": "pure", "reason": "Trigger compares only old and new receipt columns." },
   "shopping_patch_purchase_window(uuid,uuid,integer,uuid,jsonb)": { "class": "account", "case": "shopping_window" },
+  "store_training_session(jsonb,integer,jsonb,jsonb)": { "class": "account", "externalTest": "tests/health/training-store-db.test.ts::another account cannot write a session or a workout through the function" },
   "sync_changes(uuid,bigint,integer)": { "class": "account", "case": "sync_changes" },
   "validate_health_time_zone()": { "class": "pure", "reason": "Trigger that checks a time zone name against pg_timezone_names only." },
   "taste_chips_confirm(uuid,uuid,text,text[],text[],jsonb)": { "class": "account", "case": "taste_confirm" },
