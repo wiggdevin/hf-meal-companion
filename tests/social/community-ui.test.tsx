@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import ProfilePanel from "@/components/social/ProfilePanel";
@@ -18,7 +18,7 @@ import {
   getSocialMe,
   type SocialMeResponse,
 } from "@/components/social/social-client";
-import { ACCOUNT_HEADER, bindAccount, unbindAccount } from "@/lib/device/account";
+import { ACCOUNT_HEADER, accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import {
   JADAS_QUALITY_GATE_MESSAGE,
   type SocialCircle,
@@ -1018,6 +1018,82 @@ describe("JF-013: Leave the community UI", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
     expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+  });
+
+  it("JF-013w-ui: a membership reply that started before Leave does not bring the member view back", async () => {
+    let resolveLateGet!: (res: Response) => void;
+    const lateGet = new Promise<Response>((r) => { resolveLateGet = r; });
+    let gets = 0;
+    const base = mockFetchRoutes({});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/api/social/profile") && (init?.method ?? "GET").toUpperCase() === "GET") {
+          gets += 1;
+          return gets === 1 ? Response.json(makeMe()) : lateGet;
+        }
+        return base(input, init);
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    await screen.findByText(SAMPLE_POST.caption);
+    // The account finishes its start-up, which reads the membership a second time.
+    act(() => { markAccountReady(accountHandle()); });
+    await waitFor(() => expect(gets).toBe(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave the community" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave now" }));
+    await screen.findByRole("heading", { name: "Join JADOS Community" });
+
+    await act(async () => {
+      resolveLateGet(Response.json(makeMe()));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
+    expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull();
+  });
+
+  it("JF-013x-ui: a join still lands when an older membership reply arrives while it saves", async () => {
+    const outside = { adultVerified: false, hasProfile: false, socialOptedIn: false, profile: null };
+    let joined = false;
+    let gets = 0;
+    let resolveJoin!: () => void;
+    const joinGate = new Promise<void>((r) => { resolveJoin = r; });
+    const base = mockFetchRoutes({
+      profileGet: () => { gets += 1; return Response.json(joined ? makeMe() : makeMe(outside)); },
+    });
+    const putSpy = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/api/social/profile") && (init?.method ?? "GET").toUpperCase() === "PUT") {
+          putSpy();
+          await joinGate;
+          return Response.json(makeMe());
+        }
+        return base(input, init);
+      }),
+    );
+
+    render(<CommunityWorkspace />);
+    fireEvent.change(await screen.findByLabelText("Date of birth (18+ check)"), { target: { value: "1991-04-12" } });
+    fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "return_chef" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Return Chef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      markAccountReady(accountHandle());
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(gets).toBe(2);
+    joined = true;
+    await act(async () => { resolveJoin(); });
+    await screen.findByText(SAMPLE_POST.caption);
   });
 
   it("JF-013o-ui: Join form omits blank city and does not send empty bio on return", async () => {

@@ -1377,6 +1377,109 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     }
   });
 
+  it("JF-013s: GET /api/social/posts answers 503, not an empty list, when the author visibility read fails", async () => {
+    const db = state.db!;
+    state.activeUser = USER_B;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The caller's own profile is read first; only the reads after the posts query fail.
+    db.setOnQuery(({ mode, key }) => {
+      if (mode === "select" && key === "social.posts") db.failOps.add("admin:select:social.profiles");
+    });
+    try {
+      const res = await postsRoute.GET(req("http://localhost/api/social/posts"));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error).toBe("social_unavailable");
+    } finally {
+      db.setOnQuery(null);
+      errSpy.mockRestore();
+    }
+  });
+
+  it("JF-013t: POST /api/social/posts answers 201 for a stored post when every profile read after the insert fails", async () => {
+    const db = state.db!;
+    state.activeUser = USER_B;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.setOnQuery(({ mode, key }) => {
+      if (mode === "insert" && key === "social.posts") db.failOps.add("admin:select:social.profiles");
+    });
+    try {
+      const res = await postsRoute.POST(
+        req("http://localhost/api/social/posts", "POST", {
+          kind: "tip",
+          caption: "Lentil soup keeps four days",
+          tribe: "salty",
+        }),
+      );
+      expect(res.status).toBe(201);
+      expect((await res.json()).post).toMatchObject({
+        caption: "Lentil soup keeps four days",
+        author: { handle: "viewer_chef" },
+        likeCount: 0,
+        viewerLiked: false,
+      });
+      expect(
+        db.tables["social.posts"].filter((p) => p.caption === "Lentil soup keeps four days"),
+      ).toHaveLength(1);
+    } finally {
+      db.setOnQuery(null);
+      errSpy.mockRestore();
+    }
+  });
+
+  it("JF-013u: a leave that lands between the account write and the consent write leaves every consent off", async () => {
+    const db = state.db!;
+    // The leave runs whole (opt out, then consents off) just before this save writes its consents.
+    db.setOnQuery(({ mode, key }) => {
+      if (mode !== "upsert" || key !== "public.social_metric_consents") return;
+      const account = db.tables["public.social_accounts"].find((r) => r.user_id === USER_A)!;
+      account.social_opted_in = false;
+      account.updated_at = "2026-12-12T23:00:00.000Z";
+      for (const row of db.tables["public.social_metric_consents"]) {
+        if (row.user_id === USER_A) row.enabled = false;
+      }
+    });
+    try {
+      const res = await profileRoute.PUT(
+        req("http://localhost/api/social/profile", "PUT", {
+          handle: "leaver_chef",
+          displayName: "Leaver Chef",
+          tribe: "sweet",
+          consents: { weight_milestone: true, avg_meal_cost: true, active_streak: true },
+        }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("social_state_changed");
+    } finally {
+      db.setOnQuery(null);
+    }
+    expect(db.tables["public.social_accounts"].find((r) => r.user_id === USER_A)!.social_opted_in).toBe(false);
+    const consents = db.tables["public.social_metric_consents"].filter((r) => r.user_id === USER_A);
+    expect(consents).toHaveLength(3);
+    expect(consents.map((r) => r.enabled)).toEqual([false, false, false]);
+  });
+
+  it("JF-013v: a return whose profile write fails leaves the person out of the community", async () => {
+    const db = state.db!;
+    expect((await profileRoute.DELETE(req("http://localhost/api/social/profile", "DELETE"))).status).toBe(200);
+    const join = () =>
+      profileRoute.PUT(
+        req("http://localhost/api/social/profile", "PUT", {
+          handle: "leaver_chef",
+          displayName: "Leaver Chef",
+          tribe: "sweet",
+          birthDate: "1991-04-12",
+        }),
+      );
+
+    db.failOps.add("admin:update:social.profiles");
+    expect((await join()).status).toBe(503);
+    expect(db.tables["public.social_accounts"].find((r) => r.user_id === USER_A)!.social_opted_in).toBe(false);
+
+    db.failOps.clear();
+    expect((await join()).status).toBe(200);
+    expect(db.tables["public.social_accounts"].find((r) => r.user_id === USER_A)!.social_opted_in).toBe(true);
+  });
+
   it("JF-013r: one 20-item feed page with 400 posts and 3,000 likers stays under query ceiling and filters leavers on returned items", async () => {
     const db = state.db!;
     db.tables["social.posts"] = [];

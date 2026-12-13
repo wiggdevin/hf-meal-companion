@@ -1140,7 +1140,8 @@ describe("JADOS social end-to-end route behavior", () => {
         tribe: "sweet",
       }),
     );
-    expect(res.status).toBe(503);
+    // The post is stored, so the reply says so: a 503 here made people publish it twice (JF-013t).
+    expect(res.status).toBe(201);
     expect(ctx.db!.tables["social.posts"].some((p) => p.media_path === keepMedia)).toBe(true);
     expect(ctx.db!.removedPaths).not.toContain(keepMedia);
     expect(ctx.db!.storageFiles.has(keepMedia)).toBe(true);

@@ -228,11 +228,13 @@ export default function CommunityWorkspace() {
       setMeLoading(false);
       return;
     }
+    // A reply that started before a leave, a revocation or an account change is out of date.
+    const epoch = sessionEpochRef.current;
     try {
       const data = await getSocialMe();
-      applySocialMe(data);
+      if (sessionEpochRef.current === epoch) applySocialMe(data);
     } catch (cause) {
-      if (!isSocialRevocationError(cause)) {
+      if (sessionEpochRef.current === epoch && !isSocialRevocationError(cause)) {
         setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
       }
     } finally {
@@ -247,12 +249,14 @@ export default function CommunityWorkspace() {
     });
     const loadFor = (account: AccountHandle | null) => {
       if (!account) return;
+      const epoch = sessionEpochRef.current;
+      const current = () => live && sessionEpochRef.current === epoch;
       void getSocialMe()
         .then((data) => {
-          if (live) applySocialMe(data);
+          if (current()) applySocialMe(data);
         })
         .catch((cause) => {
-          if (live && !isSocialRevocationError(cause)) {
+          if (current() && !isSocialRevocationError(cause)) {
             setMeError(cause instanceof Error ? cause.message : "Could not load JADOS Community.");
           }
         })
@@ -403,6 +407,7 @@ export default function CommunityWorkspace() {
     }
 
     setOptInBusy(true);
+    const epoch = sessionEpochRef.current;
     try {
       const cleanCity = city.trim();
       const saved = await saveSocialProfile({
@@ -418,9 +423,11 @@ export default function CommunityWorkspace() {
         },
       });
       clearStashedTribePreference();
-      applySocialMe(saved);
+      if (sessionEpochRef.current === epoch) applySocialMe(saved);
+      // Something changed the session while this saved: ask the server which state is true now.
+      else await fetchAccountSocial(currentAccountOrNull());
     } catch (cause) {
-      if (!isSocialRevocationError(cause)) {
+      if (sessionEpochRef.current === epoch && !isSocialRevocationError(cause)) {
         setOptInError(cause instanceof Error ? cause.message : "Could not complete opt-in.");
       }
     } finally {

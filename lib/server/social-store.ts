@@ -684,6 +684,40 @@ export async function hydrateProfiles(
   return profiles;
 }
 
+type PostCounts = Pick<SocialPostView, "likeCount" | "commentCount" | "saveCount" | "viewerLiked" | "viewerSaved">;
+
+async function toPostView(
+  admin: SupabaseClient,
+  row: SocialPostDbRow,
+  author: SocialProfilePublic,
+  counts: PostCounts,
+  signMedia: boolean,
+): Promise<SocialPostView> {
+  const sign = signMedia && row.status === "published";
+  const [mediaUrl, posterUrl] = await Promise.all([
+    signSocialMediaUrl(admin, row.media_path, sign),
+    signSocialMediaUrl(admin, row.poster_path, sign),
+  ]);
+  return {
+    id: row.id,
+    author,
+    kind: row.kind,
+    caption: row.caption,
+    mediaUrl,
+    posterUrl,
+    mimeType: row.mime_type,
+    durationSec: row.duration_sec,
+    tribe: row.tribe,
+    city: row.city,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    recipePayload: row.recipe_payload ?? null,
+    mealCostCents: row.meal_cost_cents,
+    spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+    ...counts,
+    createdAt: row.created_at,
+  };
+}
+
 async function hydratePosts(
   admin: SupabaseClient,
   rows: readonly SocialPostDbRow[],
@@ -785,36 +819,13 @@ async function hydratePosts(
   for (const row of rows) {
     const author = profiles.get(row.author_profile_id);
     if (!author) continue;
-    const isPublished = row.status === "published";
-    const [mediaUrl, posterUrl] = options.signMedia && isPublished
-      ? await Promise.all([
-          signSocialMediaUrl(admin, row.media_path, true),
-          signSocialMediaUrl(admin, row.poster_path, true),
-        ])
-      : [null, null];
-
-    views.push({
-      id: row.id,
-      author,
-      kind: row.kind,
-      caption: row.caption,
-      mediaUrl,
-      posterUrl,
-      mimeType: row.mime_type,
-      durationSec: row.duration_sec,
-      tribe: row.tribe,
-      city: row.city,
-      tags: Array.isArray(row.tags) ? row.tags : [],
-      recipePayload: row.recipe_payload ?? null,
-      mealCostCents: row.meal_cost_cents,
-      spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+    views.push(await toPostView(admin, row, author, {
       likeCount: likeCounts.get(row.id) ?? 0,
       commentCount: commentCounts.get(row.id) ?? 0,
       saveCount: saveCounts.get(row.id) ?? 0,
       viewerLiked: viewerLiked.has(row.id),
       viewerSaved: viewerSaved.has(row.id),
-      createdAt: row.created_at,
-    });
+    }, options.signMedia));
   }
   return views;
 }
@@ -1385,12 +1396,13 @@ export async function listPosts(
       if (authorIdFilter) {
         visibleRows.push(...nonBlocked);
       } else {
-        const visibleAuthors = await loadVisibleProfileIds(
+        const authorRows = await fetchProfileVisibilityRows(
           admin,
           nonBlocked.map((r) => r.author_profile_id),
-          optInCache,
         );
-        if (optInCache.failed) {
+        const visibleAuthors = await visibleOptedInProfileIds(admin, authorRows ?? [], optInCache);
+        // A failed read is an error, never an empty community.
+        if (!authorRows || optInCache.failed) {
           throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
         }
         for (const r of nonBlocked) {
@@ -1480,7 +1492,7 @@ export type CreatePostInput = {
 
 export async function createPublishedPost(
   admin: SupabaseClient,
-  ctx: AdultSocialContext & { publicProfileId: string },
+  ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic },
   input: CreatePostInput,
 ): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
@@ -1621,15 +1633,22 @@ export async function createPublishedPost(
   }
 
   // Post-insert hydration runs outside quarantine cleanup so transient read errors never delete published media.
-  // Seed the already-verified caller so an opt-in read failure after insert never returns a false 503.
-  const hydrated = await hydratePosts(admin, [insertedRow], authorId, {
-    signMedia: true,
-    cache: createOptInCache([ctx.userId]),
-  });
-  if (!hydrated[0]) {
-    throw new HttpError(503, "social_unavailable", "Could not load published post.");
+  // The post is stored by now, so no read failure may answer an error: the person would post it twice.
+  // Fall back to the author profile this request already verified; a new post has no counts yet.
+  try {
+    const [hydrated] = await hydratePosts(admin, [insertedRow], authorId, {
+      signMedia: true,
+      cache: createOptInCache([ctx.userId]),
+    });
+    if (hydrated) return hydrated;
+  } catch (error) {
+    console.error("published post could not be re-read; answering from the stored row", {
+      error: error instanceof Error ? error.message : "unknown",
+    });
   }
-  return hydrated[0];
+  return toPostView(admin, insertedRow, ctx.profile, {
+    likeCount: 0, commentCount: 0, saveCount: 0, viewerLiked: false, viewerSaved: false,
+  }, true);
 }
 
 async function readPublishedPostRow(

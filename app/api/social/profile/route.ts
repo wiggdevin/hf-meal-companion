@@ -211,6 +211,14 @@ export async function GET(req: Request): Promise<Response> {
   }
 }
 
+function membershipChanged(): HttpError {
+  return new HttpError(
+    409,
+    "social_state_changed",
+    "Your community membership changed while saving. Please try again.",
+  );
+}
+
 export async function PUT(req: Request): Promise<Response> {
   try {
     const { userId, client } = await requireUser(req);
@@ -312,111 +320,121 @@ export async function PUT(req: Request): Promise<Response> {
     });
 
     const nowIso = new Date().toISOString();
-    if (!isJoin) {
-      // Ordinary profile edits require social_opted_in = true at write time so a save racing
-      // DELETE can never silently opt a leaver back in.
-      const { data: updatedAccount, error: accountErr } = await client
-        .from("social_accounts")
-        .update({
-          tribe: input.tribe,
-          updated_at: nowIso,
-        })
-        .eq("user_id", userId)
-        .eq("social_opted_in", true)
-        .select("user_id");
-      if (accountErr) {
-        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
-      }
-      if ((updatedAccount ?? []).length === 0) {
-        throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
-      }
-    } else if (account) {
-      // Returning/existing-row join requires the row's updated_at and opt-in state to be unchanged
-      // since moderation started, preventing an in-flight join from silently overriding DELETE.
-      const { data: savedAccount, error: accountErr } = await client
-        .from("social_accounts")
-        .update({
+    const saveAccount = async (): Promise<void> => {
+      if (!isJoin) {
+        // Ordinary profile edits require social_opted_in = true at write time so a save racing
+        // DELETE can never silently opt a leaver back in.
+        const { data: updatedAccount, error: accountErr } = await client
+          .from("social_accounts")
+          .update({
+            tribe: input.tribe,
+            updated_at: nowIso,
+          })
+          .eq("user_id", userId)
+          .eq("social_opted_in", true)
+          .select("user_id");
+        if (accountErr) {
+          throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+        }
+        if ((updatedAccount ?? []).length === 0) {
+          throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
+        }
+      } else if (account) {
+        // Returning/existing-row join requires the row's updated_at and opt-in state to be unchanged
+        // since moderation started, preventing an in-flight join from silently overriding DELETE.
+        const { data: savedAccount, error: accountErr } = await client
+          .from("social_accounts")
+          .update({
+            public_profile_id: publicProfileId,
+            adult_verified: true,
+            adult_birth_date: eligibility.birthDate,
+            adult_verified_at: account.adult_verified_at ?? nowIso,
+            tribe: input.tribe,
+            social_opted_in: true,
+            updated_at: nowIso,
+          })
+          .eq("user_id", userId)
+          .eq("updated_at", account.updated_at)
+          .eq("social_opted_in", account.social_opted_in)
+          .select("user_id");
+        if (accountErr) {
+          throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+        }
+        if ((savedAccount ?? []).length === 0) {
+          throw membershipChanged();
+        }
+      } else {
+        const { error: accountErr } = await client.from("social_accounts").insert({
+          user_id: userId,
           public_profile_id: publicProfileId,
           adult_verified: true,
           adult_birth_date: eligibility.birthDate,
-          adult_verified_at: account.adult_verified_at ?? nowIso,
+          adult_verified_at: nowIso,
           tribe: input.tribe,
           social_opted_in: true,
           updated_at: nowIso,
-        })
-        .eq("user_id", userId)
-        .eq("updated_at", account.updated_at)
-        .eq("social_opted_in", account.social_opted_in)
-        .select("user_id");
-      if (accountErr) {
-        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
-      }
-      if ((savedAccount ?? []).length === 0) {
-        throw new HttpError(
-          409,
-          "social_state_changed",
-          "Your community membership changed while saving. Please try again.",
-        );
-      }
-    } else {
-      const { error: accountErr } = await client.from("social_accounts").insert({
-        user_id: userId,
-        public_profile_id: publicProfileId,
-        adult_verified: true,
-        adult_birth_date: eligibility.birthDate,
-        adult_verified_at: nowIso,
-        tribe: input.tribe,
-        social_opted_in: true,
-        updated_at: nowIso,
-      });
-      if (accountErr) {
-        if ((accountErr as { code?: string }).code === "23505") {
-          throw new HttpError(
-            409,
-            "social_state_changed",
-            "Your community membership changed while saving. Please try again.",
-          );
+        });
+        if (accountErr) {
+          if ((accountErr as { code?: string }).code === "23505") {
+            throw membershipChanged();
+          }
+          throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
         }
-        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
       }
-    }
-
-    const profileFields = {
-      handle: input.handle,
-      display_name: input.displayName,
-      bio: nextBio,
-      tribe: input.tribe,
-      city: nextCity,
-      updated_at: nowIso,
     };
-    const profiles = admin.schema("social").from("profiles");
-    if (existingProfile) {
-      // A moderator can suspend the profile while the text check above runs, so the save never
-      // writes either flag and lands only while both still hold.
-      const { data: saved, error: saveErr } = await profiles
-        .update(profileFields)
-        .eq("public_profile_id", publicProfileId)
-        .eq("user_id", userId)
-        .eq("is_adult", true)
-        .eq("is_active", true)
-        .select("public_profile_id");
-      if (saveErr) {
-        throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+
+    const saveProfile = async (): Promise<void> => {
+      const profileFields = {
+        handle: input.handle,
+        display_name: input.displayName,
+        bio: nextBio,
+        tribe: input.tribe,
+        city: nextCity,
+        updated_at: nowIso,
+      };
+      const profiles = admin.schema("social").from("profiles");
+      if (existingProfile) {
+        // A moderator can suspend the profile while the text check above runs, so the save never
+        // writes either flag and lands only while both still hold.
+        const { data: saved, error: saveErr } = await profiles
+          .update(profileFields)
+          .eq("public_profile_id", publicProfileId)
+          .eq("user_id", userId)
+          .eq("is_adult", true)
+          .eq("is_active", true)
+          .select("public_profile_id");
+        if (saveErr) {
+          throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+        }
+        if ((saved ?? []).length === 0) {
+          throw new HttpError(403, "social_profile_inactive", "This social profile is inactive.");
+        }
+      } else {
+        const { error: insertErr } = await profiles.insert({
+          public_profile_id: publicProfileId,
+          user_id: userId,
+          ...profileFields,
+          is_adult: true,
+          is_active: true,
+        });
+        if (insertErr) {
+          throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+        }
       }
-      if ((saved ?? []).length === 0) {
-        throw new HttpError(403, "social_profile_inactive", "This social profile is inactive.");
+    };
+
+    if (isJoin && account) {
+      // A returner opts in last, so a failed profile save never leaves them visible. The re-read
+      // keeps a join that lost to a leave during the text check from writing anything.
+      const current = await readSocialAccount(client, userId);
+      if (current?.updated_at !== account.updated_at || current.social_opted_in !== account.social_opted_in) {
+        throw membershipChanged();
       }
+      await saveProfile();
+      await saveAccount();
     } else {
-      const { error: insertErr } = await profiles.insert({
-        public_profile_id: publicProfileId,
-        user_id: userId,
-        ...profileFields,
-        is_adult: true,
-        is_active: true,
-      });
-      if (insertErr) {
-        throw new HttpError(503, "social_unavailable", "Could not save social profile.");
-      }
+      await saveAccount();
+      await saveProfile();
     }
 
     if (input.consents) {
@@ -452,6 +470,21 @@ export async function PUT(req: Request): Promise<Response> {
           throw new HttpError(503, "social_unavailable", "Could not update metric consents.");
         }
       }
+    }
+
+    // DELETE opts out first and turns the consents off second. A leave that landed since the account
+    // write may have run before the consent write above, so undo it and report the change.
+    const afterSave = await readSocialAccount(client, userId);
+    if (afterSave?.social_opted_in !== true) {
+      const { error: revokeErr } = await client
+        .from("social_metric_consents")
+        .update({ enabled: false, enabled_at: null, revoked_at: nowIso, updated_at: nowIso })
+        .eq("user_id", userId)
+        .eq("enabled", true);
+      if (revokeErr) {
+        throw new HttpError(503, "social_unavailable", "Could not turn off community metric consents.");
+      }
+      throw membershipChanged();
     }
 
     // Auto-join the chosen tribe circle (`sugar` for sweet, `salt` for salty)
