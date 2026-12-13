@@ -141,6 +141,18 @@ describe("what the rules check lets back", () => {
     await undoSays(skip, token);
     expect(shown()).toEqual([]);
   });
+  it("an Undo brings back a recipe that names no ingredients only while nothing is on Avoid", async () => {
+    await saveItemOverride(DATE, SLOT, recipe({ ruleIngredients: undefined, ruleMarkEpoch: foodRulesEpoch(),
+      ruleMarkRulesKey: foodRulesKey(loadStore().settings), ruleMark: null }));
+    const skip = act("skip_slot");
+    await undo(skip, await applied(skip, STAMP));
+    expect(shown()).toEqual(["Green bowl 1"]);
+    const again = act("skip_slot");
+    const token = await applied(again, STAMP);
+    await setFoodMembership("Peanuts, raw", "avoid", { note: null, account: h, supabase: {} as never });
+    expect(await undoSays(again, token)).toContain("can’t check Green bowl");
+    expect(shown()).toEqual([]);
+  });
   it("control: the recipe stays away when its blocked mark is of the rules of now", async () => {
     await saveItemOverride(DATE, SLOT, recipe({ ruleIngredients: ["Peanuts, raw"], ruleMarkEpoch: foodRulesEpoch(),
       ruleMarkVerdictEpoch: recipeVerdictEpoch(),

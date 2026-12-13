@@ -20,7 +20,8 @@
  *    say nothing about: the line was on the meal a moment ago under the same rules. A skip keeps no
  *    record of its rules, and it took the meal away without judging it, so its Undo does the same
  *    (JG-016). A line they say is blocked stays away, and so does a recipe last marked blocked;
- *  - a recipe that comes back is also checked by its ingredients against this phone's Avoid marks.
+ *  - a recipe that comes back is also checked by its ingredients against this phone's Avoid marks,
+ *    and stays away when there are marks and it names no ingredients.
  * Taking a food away needs no check and works offline, and so does a meal that follows the plan
  * again: the planner only uses admitted foods.
  */
@@ -161,9 +162,14 @@ const isRecipe = (override: SlotOverride | null | undefined): override is SlotOv
 const sameWords = (a: string, b: string): boolean =>
   [a, b].map((text) => text.trim().toLowerCase().replace(/\s+/g, " ")).every((text, _i, both) => text === both[0]);
 
-/** An ingredient of a recipe that is on Avoid on this phone now, with or without a row in Foods. */
-const ingredientOnAvoid = (recipe: SlotOverride): string | undefined =>
-  avoidedLine((recipe.ruleIngredients ?? []).map((name) => ({ name })), localAvoids(getFoods()));
+/** Why this phone's Avoid marks keep a recipe away, or null. One that names no ingredients cannot be checked. */
+function recipeOnAvoid(recipe: SlotOverride, title: string, say: Say): string | null {
+  const avoids = localAvoids(getFoods());
+  if (!avoids.families.size && !avoids.ids.size) return null;
+  if (!recipe.ruleIngredients?.length) return say.unknown(title);
+  const name = avoidedLine(recipe.ruleIngredients.map((ingredient) => ({ name: ingredient })), avoids);
+  return name ? say.avoid(name) : null;
+}
 
 /**
  * Why one line, or the recipe it stands for, may not go on the meal, or null. Read at the write
@@ -229,8 +235,9 @@ export async function writeSlot(input: {
     const fresh = shows === "same" ? [] : newLines(shownLines(now.previous, now.planned), shows === "plan" ? now.planned : shows);
     const avoided = () => {
       const held = fresh.find(({ line }) => nameOnAvoid(h, line.name));
-      const name = held?.line.name ?? (fresh.length > 0 && isRecipe(recipe) ? ingredientOnAvoid(recipe) : undefined);
-      if (name) throw new Refused(say.avoid(name));
+      const refusal = held ? say.avoid(held.line.name)
+        : fresh.length > 0 && isRecipe(recipe) ? recipeOnAvoid(recipe, fresh[0].line.name, say) : null;
+      if (refusal) throw new Refused(refusal);
     };
     avoided(); // needs no network, so it also answers offline
     const asks = shows === "plan" ? []
@@ -264,10 +271,11 @@ export function undoRefusal(h: AccountHandle, token: UndoToken): string | null {
   for (const { date, slot, previous } of back) {
     const planned = slotContext(date, slot)?.planned ?? [];
     const now = shownLines(loadStore().days[date]?.itemOverrides?.[slot], planned);
-    const held = newLines(now, shownLines(previous, planned)).find(({ line }) => nameOnAvoid(h, line.name));
-    const name = held?.line.name ?? (isRecipe(previous) && newLines(now, shownLines(previous, planned)).length > 0
-      ? ingredientOnAvoid(previous) : undefined);
-    if (name) return undoing(slot).avoid(name);
+    const fresh = newLines(now, shownLines(previous, planned));
+    const held = fresh.find(({ line }) => nameOnAvoid(h, line.name));
+    const refusal = held ? undoing(slot).avoid(held.line.name)
+      : fresh.length > 0 && isRecipe(previous) ? recipeOnAvoid(previous, fresh[0].line.name, undoing(slot)) : null;
+    if (refusal) return refusal;
   }
   return null;
 }
