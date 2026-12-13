@@ -59,7 +59,7 @@ const round = (value: number) => Math.round(value * 10_000) / 10_000;
 export function packageCount(grams: number, packageGrams: number): number {
   const ratio = grams / packageGrams;
   const nearest = Math.round(ratio);
-  return Math.abs(grams - nearest * packageGrams) < 0.001 ? nearest : Math.ceil(ratio);
+  return nearest >= 1 && Math.abs(grams - nearest * packageGrams) < 0.001 ? nearest : Math.ceil(ratio);
 }
 /** Grams bought as whole packages, or null with no package size. */
 export function packageBuyGrams(net: number, packageGrams: number | null): number | null {
@@ -182,6 +182,7 @@ export function aggregateShopping(
       line.pinned = old.pinned;
       line.note = old.note;
       line.revision = old.revision;
+      if (old.storePlaceId !== undefined) line.storePlaceId = old.storePlaceId;
       // A previously checked purchase cannot hide newly increased need.
       line.checked = old.checked && additionalNeedGrams === 0;
     }

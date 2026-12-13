@@ -32,14 +32,14 @@ function proteinPerGram(foodDbId: string | null | undefined): number | null {
 
 /** D4 for one list line: fresh quote only, in the list's currency. */
 export function lineValue(input: {
-  line: Pick<ShoppingLine, "identity" | "name">; quotes: readonly PriceBookQuote[];
+  line: Pick<ShoppingLine, "identity" | "name" | "storePlaceId">; quotes: readonly PriceBookQuote[];
   currency: string | null; asOf: string; storeId?: string | null;
 }): LineValue {
   const { line, currency } = input;
   if (!currency) return UNKNOWN;
   const itemGrams = foodItemGrams(line.identity?.foodDbId);
   const { quote } = pickQuote(input.quotes, { key: quoteKeyForLine(line), currency,
-    storeId: input.storeId, asOf: input.asOf, itemGrams });
+    storeId: input.storeId ?? line.storePlaceId ?? null, asOf: input.asOf, itemGrams });
   const unit = quote ? unitPrice(quote, itemGrams) : null;
   if (unit === null) return UNKNOWN;
   const protein = proteinPerGram(line.identity?.foodDbId);

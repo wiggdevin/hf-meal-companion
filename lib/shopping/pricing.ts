@@ -212,7 +212,7 @@ export function lineCost(input: {
   const net = netGrams(line);
   const gramless = line.origin === "manual" && net === null;
   const key = quoteKeyForLine(line);
-  const pick = pickQuote(quotes, { key, currency, storeId: input.storeId, asOf: input.asOf,
+  const pick = pickQuote(quotes, { key, currency, storeId: input.storeId ?? line.storePlaceId ?? null, asOf: input.asOf,
     itemGrams, gramless });
   const quote = pick.quote;
   const unpriced = (reason: string): LineCostResult => ({ amount: null, knownAmount: 0,
