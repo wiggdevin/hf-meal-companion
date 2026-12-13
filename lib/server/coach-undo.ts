@@ -23,6 +23,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { assertNoAvoidedReturn } from "@/lib/server/coach-undo-avoid";
 import {
   expectedRevOf, inverseOf, isServerUndoable, UNDO_ERRORS, UNDO_INVERSE_MAX_BYTES,
   type CoachUndoPage, type CoachUndoView, type RecordUndoRequest,
@@ -330,6 +331,10 @@ export async function performUndo(client: SupabaseClient, userId: string, id: st
     if (opts.local) throw RPC_ERRORS.undo_receipt_record();
     // Every receipt refusal (inconsistent, source, conflict, mismatch) is the database's to give.
     const receipts = await receiptsFor(client, userId, [row]);
+    if (row.kind === "set_slot_meal" && !row.undone_at) {
+      const applied = receipts.get(row.action_id)?.applied;
+      await assertNoAvoidedReturn(client, userId, { previous: applied?.before, applied: applied?.after });
+    }
     const done = await runUndo(client, row, false);
     return toUndoView(done, now, receipts.get(row.action_id) ?? null);
   }
@@ -337,6 +342,11 @@ export async function performUndo(client: SupabaseClient, userId: string, id: st
   // The database refuses these too (undo_local_only); answering here saves the round trip.
   if (!opts.local && !view.undoneAt && !view.expired && !view.serverUndoable) {
     throw RPC_ERRORS.undo_local_only();
+  }
+  if (!opts.local && view.serverUndoable && !view.undoneAt
+    && (row.kind === "skip_slot" || row.kind === "restore_slot")) {
+    await assertNoAvoidedReturn(client, userId,
+      { previous: row.inverse.previous, applied: row.inverse.applied });
   }
   return toUndoView(await runUndo(client, row, opts.local === true), now);
 }

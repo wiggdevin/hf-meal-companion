@@ -25,8 +25,9 @@ export type PromptContext = {
   today: string;
   /**
    * Shopping is gated per account (`lib/server/recipe-access.ts` `recipeAccessEnabled`):
-   * `add_to_shopping_list` is described here only when the caller says the account has it.
-   * Absent (every caller before 2026-10-02) is the same as false — the kind stays undescribed,
+   * `add_to_shopping_list` and `set_shopping_focus` are described here only when the caller says
+   * the account has it. Absent (every caller before 2026-10-02) is the same as false — both stay
+   * undescribed,
    * and every existing golden prompt stays byte-identical.
    */
   shoppingEnabled?: boolean;
@@ -44,13 +45,12 @@ type Ranked = { rank: number; lines: readonly string[] };
 const byRank = (parts: Ranked[]) =>
   [...parts].sort((a, b) => a.rank - b.rank).flatMap((part) => part.lines);
 
-/**
- * `add_to_shopping_list` is the one kind gated per account rather than by build: offered only
- * when Shopping is set up for this account (owner ask 2026-10-02). Every other kind's prompt and
- * example always render, same as before this gate existed.
- */
+/** The kinds that need Shopping: offered only when it is set up for this account (JG-009). */
+const SHOPPING_KINDS: ReadonlySet<string> = new Set(["add_to_shopping_list", "set_shopping_focus"]);
+
+/** Every kind outside `SHOPPING_KINDS` always renders its prompt and example. */
 function offered(kind: string, shoppingEnabled: boolean): boolean {
-  return kind !== "add_to_shopping_list" || shoppingEnabled;
+  return shoppingEnabled || !SHOPPING_KINDS.has(kind);
 }
 
 /** Each kind's entry under "THE ACTIONS", in the prompt's long-standing order (its `rank`). */

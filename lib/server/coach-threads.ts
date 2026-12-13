@@ -17,6 +17,7 @@ import type { Intent } from "@/lib/coach/intent";
 import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
 import { logDraftBlockV1Schema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { BY_APP } from "@/lib/provenance";
 
 export type MessageRow = {
@@ -44,13 +45,13 @@ export function replayActions(toolCalls: unknown): CoachAction[] {
 /** The cards persisted beside the actions, read back for an idempotent replay. */
 function replayCards(toolCalls: unknown): {
   suggestions: CoachSuggestion[]; composed: ComposedMeal[];
-  fastPath?: true; intent?: Intent;
+  fastPath?: true; intent?: Intent; rules?: RulesStamp | null;
 } {
   if (toolCalls === null || Array.isArray(toolCalls) || typeof toolCalls !== "object") {
     return { suggestions: [], composed: [] };
   }
   const row = toolCalls as {
-    suggestions?: unknown; composed?: unknown; fastPath?: unknown; intent?: unknown;
+    suggestions?: unknown; composed?: unknown; fastPath?: unknown; intent?: unknown; rules?: unknown;
   };
   const composed = Array.isArray(row.composed)
     ? row.composed as ComposedMeal[]
@@ -60,6 +61,7 @@ function replayCards(toolCalls: unknown): {
     composed,
     ...(row.fastPath === true ? { fastPath: true as const } : {}),
     ...(typeof row.intent === "string" ? { intent: row.intent as Intent } : {}),
+    ...(row.rules === undefined ? {} : { rules: parseRulesStamp(row.rules) }),
   };
 }
 
@@ -175,6 +177,7 @@ export async function storedTurn(
     suggestions: replayed.suggestions, composed: replayed.composed,
     ...(replayed.fastPath ? { fastPath: replayed.fastPath } : {}),
     ...(replayed.intent ? { intent: replayed.intent } : {}),
+    ...(replayed.rules === undefined ? {} : { rules: replayed.rules }),
     messages: messages.map(toMessageView),
     draft: null, deflected: false, toolsUsed: [], model,
     ...(provenance ? { provenance } : {}),

@@ -121,13 +121,13 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason, askConfirm: result.askConfirm });
     };
     // A composed card's tap names its card (`source`), so the server can record its Undo.
-    void applyCoachAction(entry.action, { tz, fastPath: entry.fastPath, threadId: state.threadId,
+    void applyCoachAction(entry.action, { owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle })
       .then(settle).catch((error: unknown) => {
         if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
           reason: error instanceof Error ? error.message : "That did not save." });
       }).finally(() => { actionInFlight.current = null; });
-  }, [state.actions, state.threadId, tz]);
+  }, [state.actions, state.threadId, tz, account]);
 
   useEffect(() => {
     const sync = () => dispatch({ type: "connection", online: navigator.onLine });
@@ -230,7 +230,7 @@ export default function CoachShell({
           setDraft(next);
           setFollowVersion((version) => version + 1);
         };
-        const result = await runSendFeedback(() => postTurn(request, { onDraft }));
+        const result = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }));
         if (!alive.current) return; clearDraft(); if (!result.ok) throw result.error;
         const response = result.value;
         followDispatch({ type: "turn", response });
@@ -246,14 +246,14 @@ export default function CoachShell({
       }
     })();
     return true;
-  }, [followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
+  }, [account, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
     onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz]);
   useCoachDockSubmit(send, !restoring && !restoreError && !state.typing && !state.composerDisabled);
 
   const unresolvedFirstTurn = !state.threadId && state.retryable && !!state.pendingMessageId;
   const turnBlocked = state.composerDisabled || restoring || state.typing || !!restoreError;
   const composerOff = turnBlocked || unresolvedFirstTurn;
-  const controls = useAttachmentControls({ blocked: turnBlocked,
+  const controls = useAttachmentControls({ account, blocked: turnBlocked,
     newTurnBlocked: unresolvedFirstTurn,
     scanBlocked: restoring || state.typing || !!restoreError,
     threadId: state.threadId, tz, scope, alive, dispatch: followDispatch, onThreadSaved,

@@ -11,6 +11,7 @@ it("runs the real governed PAT turn, including the pre-model deflection and owne
   vi.stubEnv("COACH_ENABLED", "true");
   const user = crypto.randomUUID();
   const reads: string[][] = [];
+  const globalReads: string[] = [];
   const saves: { p_user_id: string; p_rows: { user_id: string; content: string }[] }[] = [];
   const rpcOwners: string[] = [];
   adminFake.client = createClient("https://example.test", "fixture", { global: {
@@ -24,6 +25,8 @@ it("runs the real governed PAT turn, including the pre-model deflection and owne
         if (name === "coach_save_turn") { saves.push(body); return Response.json(body.p_rows); }
         return Response.json([]);
       }
+      // The food-evidence counter is one row for everybody and has no owner column (JG-002).
+      if (name === "evidence_clock") { globalReads.push(searchParams.toString()); return Response.json([{ evidence_rev: 1 }]); }
       reads.push(searchParams.getAll("user_id"));
       if (options?.method === "HEAD") return new Response(null, { headers: { "content-range": "*/0" } });
       return Response.json(name === "user_settings" ? [{ time_zone: "UTC" }] : []);
@@ -45,6 +48,7 @@ it("runs the real governed PAT turn, including the pre-model deflection and owne
   expect(new Set(rpcOwners)).toEqual(new Set([user]));
   expect(reads.length).toBeGreaterThan(5);
   for (const ids of reads) expect(new Set(ids)).toEqual(new Set([`eq.${user}`]));
+  expect(new Set(globalReads)).toEqual(new Set(["select=evidence_rev&id=eq.1"]));
 });
 
 // JG-010: POST /api/ag-ui requires only `read`, yet persists coach_threads/coach_messages via

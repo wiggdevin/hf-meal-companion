@@ -243,6 +243,13 @@ export async function deletePeriod(client: SupabaseClient, userId: string, id: s
 
 export async function createLine(client: SupabaseClient, userId: string, periodId: string,
   draft: LineDraft, requestId: string): Promise<ShoppingLine> {
+  return (await createLineOnce(client, userId, periodId, draft, requestId)).line;
+}
+
+/** `created` is false when this request id made its line before, so the answer is that stored line
+ *  (JG-004): a caller that takes back a failed add may take back only what it created. */
+export async function createLineOnce(client: SupabaseClient, userId: string, periodId: string,
+  draft: LineDraft, requestId: string): Promise<{ line: ShoppingLine; created: boolean }> {
   await getPeriod(client, userId, periodId);
   const submitted = createFingerprint({ periodId, draft });
   const prior = await client.from("shopping_lines").select("*")
@@ -250,7 +257,7 @@ export async function createLine(client: SupabaseClient, userId: string, periodI
   if (prior.error) issue(prior.error);
   if (prior.data) {
     if (prior.data.create_fingerprint !== submitted) keyConflict();
-    return line(prior.data as Db);
+    return { line: line(prior.data as Db), created: false };
   }
   const result = await client.from("shopping_lines").insert({
     period_id: periodId, user_id: userId, origin: draft.origin, name: draft.name,
@@ -268,12 +275,12 @@ export async function createLine(client: SupabaseClient, userId: string, periodI
       if (winner.error) issue(winner.error);
       if (winner.data) {
         if (winner.data.create_fingerprint !== submitted) keyConflict();
-        return line(winner.data as Db);
+        return { line: line(winner.data as Db), created: false };
       }
     }
     issue(result.error);
   }
-  return line(result.data as Db);
+  return { line: line(result.data as Db), created: true };
 }
 
 export type LinePatch = Partial<Pick<ShoppingLine, "name" | "identity" | "category" |

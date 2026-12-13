@@ -25,6 +25,7 @@ import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import { BY_APP, byJev, type Provenance } from "@/lib/provenance";
 
 /** A Jev intent read chose the answer; the Plan sheet's structured request is the app's own. */
@@ -243,6 +244,9 @@ async function suggestionFastPath(
       suggestionArgs.fitRemaining,
       suggestionResult,
     );
+    const rules = composed.length === 0 ? undefined
+      : (await judgeUnderRules({ client: turn.client, userId, reading: kit.rulesReading, now: turn.now,
+        deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;
     const calls = [{ name: "suggest_options", ok: true }];
     return {
       kind: "fast_path", content, messages: "full", provenance: suggestionProvenance(intent),
@@ -253,6 +257,7 @@ async function suggestionFastPath(
       telemetry: () => recordIntent(true, "none"),
       body: {
         suggestions: [], actions: [], draft: null, composed,
+        ...(rules === undefined ? {} : { rules }),
         fastPath: true, intent: "suggest_options", deflected: false,
         toolsUsed: ["suggest_options"],
         model: { provider: "gemini", modelId: "" },

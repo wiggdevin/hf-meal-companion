@@ -11,6 +11,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
@@ -60,6 +61,8 @@ export type ChatState = {
   pendingMessageId: string | null;
   /** T6 §4: the meal `compose_meal` built this turn, if any. */
   composed: SourcedMeal[];
+  /** JG-002: the rules stamp of each reply answered on this screen, for an action tapped on its cards. */
+  rulesByMessage?: Readonly<Record<string, RulesStamp>>;
 };
 
 /**
@@ -85,7 +88,7 @@ export type ChatEvent =
       messageId?: string }
   | { type: "connection"; online: boolean }
   | { type: "restore"; messages: ChatMessage[]; actions?: ChatAction[] }
-  | { type: "action_applied"; actionId: string; token: UndoToken; nutritionUnchecked?: true; notices?: string[] }
+  | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   /** `askConfirm`: the apply found the action gated after all; it goes back to the user (F-119). */
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started"; actionId: string }
@@ -168,11 +171,12 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const incoming = new Set(event.response.actions.map((action) => action.actionId));
       const prior = new Map(state.actions.map((entry) => [entry.action.actionId, entry]));
       const fresh = event.response.actions.filter((action) => !prior.has(action.actionId));
+      const { rules } = event.response;
       const actions = [
         ...supersede(state.actions.filter((entry) => !incoming.has(entry.action.actionId)), fresh),
         ...event.response.actions.map((action): ChatAction => prior.get(action.actionId)
           ?? { action, status: arrivalStatus(action), messageId,
-            ...(event.response.fastPath ? { fastPath: true } : {}) }),
+            ...(event.response.fastPath ? { fastPath: true } : {}), ...(rules ? { rules } : {}) }),
       ];
       return {
         ...state, threadId: event.response.threadId, typing: false, pendingText: "",
@@ -180,6 +184,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         error: null, retryable: false,
         messages: [...state.messages.filter((m) => !ids.has(m.id) && !m.pending), ...fromServer],
         suggestions: event.response.suggestions, draft: event.response.draft, actions,
+        ...(rules && messageId ? { rulesByMessage: { ...state.rulesByMessage, [messageId]: rules } } : {}),
         composed: (event.response.composed == null ? []
           : Array.isArray(event.response.composed) ? event.response.composed : [event.response.composed])
           .map((meal, index): SourcedMeal => ({ ...meal, sourceMessageId: messageId, sourceIndex: index })),
@@ -263,12 +268,13 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const card = event.cardIndex === undefined ? undefined : state.composed[event.cardIndex];
       const source = card?.sourceMessageId && typeof card.sourceIndex === "number"
         ? { messageId: card.sourceMessageId, cardIndex: card.sourceIndex } : undefined;
+      const rules = event.messageId ? state.rulesByMessage?.[event.messageId] : undefined;
       return { ...state,
         composed: event.cardIndex === undefined ? state.composed
           : state.composed.filter((_, index) => index !== event.cardIndex),
         actions: [...supersede(state.actions, [event.action]),
         { action: event.action, status: arrivalStatus(event.action), messageId: event.messageId,
-          ...(source ? { source } : {}) }] };
+          ...(source ? { source } : {}), ...(rules ? { rules } : {}) }] };
     }
     case "action_undone":
       return { ...state, actions: state.actions.map((entry) => {

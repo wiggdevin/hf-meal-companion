@@ -385,7 +385,7 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
     if (!selectable(meal)) return;
     setPlacingWish(meal.wish);
     placingMeal.current = { meal, tappedAt: new Date() };
-    void placer.place(slotAction(meal), meal.wish);
+    void placer.place(slotAction(meal), meal.wish, (ideas ? ideas.rules : response?.rules) ?? null);
   }
 
   // A plate, menu or meal-plan result, or a log waiting to be checked, is the one next step: the
@@ -488,7 +488,7 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
           busy={busy} placing={placer.placing} onUse={() => { if (doc.match) {
             // Not an idea pick: never attach a stale idea's `added` signal to this placement.
             placingMeal.current = null;
-            void placer.place(slotAction(documentMeal(doc.match, slot.slot, target)), doc.match.title); } }} />)}
+            void placer.place(slotAction(documentMeal(doc.match, slot.slot, target)), doc.match.title, doc.match.rules ?? null); } }} />)}
         {found && !reading && <p className="m-0 text-caption text-graphite">
           {found.title ? `From “${found.title}”` : "From your photo"}
           {found.ingredients.length > 0 && `: ${found.ingredients.slice(0, 6).join(", ")}`}

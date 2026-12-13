@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { CoachBlockContext, FoodBlockRef } from "@/components/coach/blocks/context";
+import { askToFavor, favorHold, type FavorHold } from "@/components/coach/blocks/favor-gate";
+import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
@@ -11,7 +13,9 @@ import Notice from "@/components/ui/Notice";
 const META = "text-tiny font-normal text-muted";
 const STATUS = "text-tiny font-normal text-graphite";
 
-function refOf(row: FoodSearchBlockV1["results"][number]): FoodBlockRef {
+type Row = FoodSearchBlockV1["results"][number];
+
+function refOf(row: Row): FoodBlockRef {
   return { foodRefId: row.foodRefId, revisionId: row.revisionId, name: row.name,
     blocked: row.blocked === true || row.status === "avoid" };
 }
@@ -25,15 +29,24 @@ export default function FoodSearchBlock({ block, ctx }: {
   const [notice, setNotice] = useState<{ tone: "error" | "neutral"; title: string } | null>(null);
   const desired = block.intent === "eats" ? "eats" : block.intent === "avoid" ? "avoid" : null;
 
-  async function act(row: FoodSearchBlockV1["results"][number]): Promise<void> {
+  function hold({ action, ...said }: FavorHold): void {
+    if (action) ctx.applyAction(action);
+    setNotice(said);
+  }
+
+  async function act(row: Row): Promise<void> {
     if (busy) return;
-    setBusy(row.foodRefId); setNotice(null);
+    setNotice(null);
+    const held = block.intent === "eats" ? favorHold(row) : null;
+    if (held) return hold(held);
+    setBusy(row.foodRefId);
     try {
       const saved = block.intent === "log" ? await ctx.logFood(refOf(row))
         : block.intent === "eats" ? await ctx.markEats(refOf(row)) : await ctx.markAvoid(refOf(row));
       if (typeof saved === "string") setNotice({ tone: "neutral", title: saved });
       if (desired) setChanged((current) => ({ ...current, [row.foodRefId]: desired }));
     } catch (cause) {
+      if (cause instanceof FavorNeedsConfirm) return hold(askToFavor(row, "blocked"));
       setNotice({ tone: "error", title: cause instanceof Error ? cause.message : "That did not save. Try again." });
     } finally {
       setBusy(null);

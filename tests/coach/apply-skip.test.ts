@@ -25,6 +25,7 @@ vi.mock("@/lib/plan-day-client", () => ({
   }),
 }));
 
+import { bindAccount } from "@/lib/device/account";
 import { defaultStore } from "@/lib/store";
 import { plannedSlotIds, scaledSlotTarget } from "@/lib/resolve";
 import { applyRestoreSlot, applySkipSlot, slotState, undoSkipSlot } from "@/lib/coach/apply-skip";
@@ -45,7 +46,7 @@ function account(): Store {
 const action = <K extends "skip_slot" | "restore_slot">(kind: K, slot: string) =>
   ({ kind, date: DATE, slot, actionId: "a1", flagged: [] }) as never;
 
-beforeEach(() => { fake.store = account(); fake.writes = []; });
+beforeEach(() => { bindAccount("aaaaaaaa-0000-4000-8000-00000000000a"); fake.store = account(); fake.writes = []; });
 
 describe("skip_slot", () => {
   it("parses on the strict and replay boundaries, and is bound on the client", () => {

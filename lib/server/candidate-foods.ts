@@ -25,9 +25,9 @@ import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { readAvoidNames } from "@/lib/server/avoid-list";
 import { EVIDENCE_UNAVAILABLE, eligibleFoods, type EligibleFoods } from "@/lib/server/eligible-foods";
-import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { fetchAllChunked } from "@/lib/server/paged-read";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { readRulesToken } from "@/lib/server/rules-clock";
 
@@ -86,16 +86,6 @@ async function readSettings(client: SupabaseClient, userId: string) {
     world: effectiveFoodWorld(row?.food_world, userId) as FoodWorld,
     flags: normalizePreferenceFlags(Array.isArray(flags) ? flags.filter((f): f is string => typeof f === "string") : []),
   };
-}
-
-/** Every Avoid family: the names of avoided refs and every family-level Avoid mark. */
-async function readAvoidNames(client: SupabaseClient, userId: string): Promise<string[]> {
-  const [list, marks] = await Promise.all([
-    readAvoidList(client, userId),
-    fetchAllRows<{ name_norm: string }>((from, to) => client.from("food_membership_revisions")
-      .select("name_norm").eq("user_id", userId).eq("status", "avoid").order("name_norm").range(from, to)),
-  ]);
-  return [...list.names, ...marks.map((row) => row.name_norm)];
 }
 
 /**

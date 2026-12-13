@@ -62,8 +62,11 @@ export function outcomeProvenance(outcome: TurnOutcome): Provenance {
   }
 }
 
-/** The stored tool_calls with the provenance stamped in, when they are an object to stamp. */
-export function stampProvenance(toolCalls: unknown, provenance: Provenance): unknown {
+/** The stored tool_calls with the provenance, and the rules its foods were judged under (JG-002), stamped
+ *  in, when they are an object to stamp. */
+export function stampProvenance(
+  toolCalls: unknown, provenance: Provenance, rules?: CoachTurnResponse["rules"],
+): unknown {
   return toolCalls !== null && typeof toolCalls === "object" && !Array.isArray(toolCalls)
-    ? { ...toolCalls, provenance } : toolCalls;
+    ? { ...toolCalls, provenance, ...(rules === undefined ? {} : { rules }) } : toolCalls;
 }

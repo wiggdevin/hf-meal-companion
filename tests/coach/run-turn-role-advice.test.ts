@@ -16,6 +16,12 @@ vi.mock("@/lib/ai/typesafe", () => ({
   systemOne: systemOneMock,
 }));
 
+/** The marks' own clearance is not under test here (tests/coach/eats-clearance.test.ts). */
+vi.mock("@/lib/coach/suggest-policy", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/coach/suggest-policy")>(),
+  loadSuggestionEvidence: (await import("./fixtures/read-evidence")).clearEvidence,
+}));
+
 const FOOD_REF = "3f1b1a2c-0000-4000-8000-000000000011";
 const MESSAGE_ID = "3f1b1a2c-0000-4000-8000-000000000010";
 const NOW = new Date("2026-09-20T16:00:00.000Z").getTime();
