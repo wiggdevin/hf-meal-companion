@@ -1,0 +1,21 @@
+{
+  "_comment": "Synthetic HealthKit v2 payload in the shape apple/MealCompanion/Sources/MealCore/HealthIngest.swift encodes (HealthIngestV2Payload). No real health data: every id, value and time is invented for the JADOS 05a audit (Lane E).",
+  "source_kind": "apple_healthkit",
+  "version": 2,
+  "sent_at": "2027-03-10T19:05:00.000Z",
+  "tz": "America/New_York",
+  "samples": [
+    { "type": "active_energy", "value": 180, "unit": "kcal",
+      "start_time": "2027-03-10T18:00:00.000Z", "end_time": "2027-03-10T18:30:00.000Z",
+      "vendor_sample_id": "FIXTURE-AE-0001", "device_label": "Watch" },
+    { "type": "active_energy", "value": 170, "unit": "kcal",
+      "start_time": "2027-03-10T18:30:00.000Z", "end_time": "2027-03-10T19:00:00.000Z",
+      "vendor_sample_id": "FIXTURE-AE-0002", "device_label": "Watch" }
+  ],
+  "workouts": [
+    { "vendor_workout_id": "FIXTURE-WK-0001", "modality": "strength",
+      "start_time": "2027-03-10T18:00:00.000Z", "end_time": "2027-03-10T19:00:00.000Z",
+      "active_kcal": 350 }
+  ],
+  "deleted": []
+}
