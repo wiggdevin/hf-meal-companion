@@ -17,11 +17,12 @@ export function askToFavor(row: Row, verdict: "blocked" | "unverified"): FavorHo
 
 /** Null only for a food the server cleared; every other Favor tap marks nothing. */
 export function favorHold(row: Row): FavorHold | null {
-  if (row.favor === "allowed") return null;
   if (row.favor === "refused") return { tone: "error", title: favorRefusedLine(row.name) };
   // No clearance: a card from before this check, or rules that could not be read. The search never
-  // judged the food, so a Confirm could override a food rule.
-  if (!row.favor) return { tone: "error",
+  // judged the food, so a Confirm could override a food rule. Nor may one lift a block the card
+  // itself shows, unless that block is only the person's own Avoid mark.
+  if (!row.favor || (row.blocked && row.favor !== "avoid")) return { tone: "error",
     title: `Search for ${row.name} again to check it against your food rules.` };
+  if (row.favor === "allowed") return null;
   return askToFavor(row, row.favor === "avoid" ? "blocked" : "unverified");
 }

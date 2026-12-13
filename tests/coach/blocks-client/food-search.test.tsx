@@ -125,6 +125,7 @@ describe("Favor on a food that is not cleared", () => {
   it.each([
     ["on Avoid", { status: "avoid", blocked: true }],
     ["that looks clear", {}],
+    ["the card shows as blocked", { blocked: true, favor: "unverified" }],
   ] as const)("a row %s with no clearance is never confirmable: no rule was read for it", async (_why, over) => {
     const { markEats, applyAction } = tapFavor(over);
     expect(await screen.findByText(/Search for White rice again/)).toBeTruthy();

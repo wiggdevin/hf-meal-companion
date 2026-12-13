@@ -192,10 +192,11 @@ describe("R3 actual final and tool shapes", () => {
       newId: () => ID, now: () => 0,
       replyCheck: { searchFoods: async () => [], profileRules: async () => null },
     });
-    // No evidence store in this test, so nothing is cleared: `add_to_eats` also proposes both foods.
-    expect(result.messages.at(-1)?.blocks).toContainEqual(expect.objectContaining({ kind: "food_search",
-      intent: "eats", results: [expect.objectContaining({ blocked: true, favor: "unverified" }),
-        expect.objectContaining({ blocked: false, favor: "unverified" })] }));
+    // No evidence store in this test. The dairy row stays refused: its own tags prove the block. The
+    // other row gets no clearance at all, so its tap asks for a new search and offers no Confirm.
+    const block = result.messages.at(-1)?.blocks?.find((one) => one.kind === "food_search");
+    expect(block).toMatchObject({ intent: "eats", results: [{ blocked: true, favor: "refused" }, { blocked: false }] });
+    expect(block?.kind === "food_search" && block.results[1].favor).toBeUndefined();
   });
 
   it("grounds the narrow local eggs restriction before any classifier or model call", async () => {

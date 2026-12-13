@@ -79,12 +79,35 @@ describe("a Favored mark is cleared by the full policy", () => {
     expect(needsConfirmation(final.actions[0])).toBe(true);
   });
 
-  it("evidence that could not be read is not cleared: a proposal", async () => {
-    const actions = await favored("Rice, white, cooked", profile());
-    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
-    const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, profile());
-    expect(final.actions[0]).toMatchObject({ verdict: "unverified" });
-    expect(needsConfirmation(final.actions[0])).toBe(true);
+  const UNREAD = { status: "unavailable", preferenceFlags: [], byIdentity: {} };
+
+  // The diet flags come with the evidence, so a Confirm could override one nobody read (review #1).
+  it("evidence that could not be read gives no clearance and no Confirm, also for a food on Avoid", async () => {
+    mocks.evidence.mockResolvedValue(UNREAD);
+    for (const account of [profile(), profile([REF])]) {
+      const actions = await favored("Rice, white, cooked", account);
+      const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, account);
+      expect(final.actions).toEqual([]);
+      expect(final.recipeRefusals).toEqual(["I couldn't check Rice, white, cooked against your food rules, so I didn't mark it Favored. Try again in a moment."]);
+    }
+  });
+
+  it("a hard rule the name already proves is refused, also with the evidence unread", async () => {
+    mocks.evidence.mockResolvedValue(UNREAD);
+    for (const account of [profile(), profile([REF])]) {
+      const actions = await favored("Pork bacon, cooked", account);
+      const final = await applyGroundedActionPolicies(admin, "synthetic-user", actions, account);
+      expect(final.actions).toEqual([]);
+      expect(final.recipeRefusals).toEqual(["I didn't mark Pork bacon, cooked Favored — it goes against your food rules."]);
+    }
+  });
+
+  it("a block grounding found is not a Confirm when the food is not on Avoid", async () => {
+    const [action] = await favored("Rice, white, cooked", profile());
+    mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked"));
+    const final = await applyGroundedActionPolicies(admin, "synthetic-user",
+      [{ ...action, verdict: "blocked" } as CoachAction], profile());
+    expect(final.actions).toEqual([]);
   });
 
   it("a food on the user's own Avoid list is a proposal they may confirm, not a refusal", async () => {
@@ -154,11 +177,20 @@ describe("a Favor search carries the same clearance to its card", () => {
       .toBe("refused");
   });
 
-  it("a food on Avoid only asks for a confirm, also when the evidence read failed", async () => {
+  it("a food on Avoid only asks for a confirm; with the evidence unread it is not cleared at all", async () => {
     mocks.evidence.mockResolvedValue(evidenceFor("Rice, white, cooked", { onAvoidList: true }));
     expect(await favorOf("Rice, white, cooked", { account: profile([REF]) })).toBe("avoid");
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
-    expect(await favorOf("Rice, white, cooked", { hit: { prefStatus: "avoid" } })).toBe("avoid");
+    expect(await favorOf("Rice, white, cooked", { hit: { prefStatus: "avoid" } })).toBeUndefined();
+  });
+
+  it("a hard rule stays refused when the evidence could not be read", async () => {
+    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
+    expect(await favorOf("Pork bacon, cooked")).toBe("refused");
+    expect(await favorOf("Pork bacon, cooked", { account: profile([REF]), hit: { prefStatus: "avoid" } }))
+      .toBe("refused");
+    expect(await favorOf("Trail mix", { hit: { allergenTags: ["peanut"] },
+      account: { ...profile(), avoid_allergens: ["peanut"] } as ConstraintProfile })).toBe("refused");
   });
 
   it("with no clearance port wired, no row is cleared", async () => {
@@ -170,7 +202,7 @@ describe("a Favor search carries the same clearance to its card", () => {
 
   it("evidence or rules that could not be read clear nothing", async () => {
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
-    expect(await favorOf("Rice, white, cooked")).toBe("unverified");
+    expect(await favorOf("Rice, white, cooked")).toBeUndefined();
     expect(await favorOf("Rice, white, cooked", { account: new Error("settings down") })).toBeUndefined();
   });
 
