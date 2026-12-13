@@ -101,15 +101,15 @@ export function listAsText(
   lines: readonly ShoppingLine[],
   options?: ListAsTextOptions,
 ): string {
+  // Without the saved stores a group heading could only be a raw place id: keep the flat list.
   const hasStoreAssignments = lines.some((line) => Boolean(line.storePlaceId));
-  if (!hasStoreAssignments) {
+  if (!hasStoreAssignments || !options?.stores?.length) {
     const open = lines.filter((line) => !line.checked).map(formatLine);
     const done = lines.filter((line) => line.checked).map(formatLine);
     return [title, "", ...open, ...(done.length ? ["", "In cart", ...done] : [])].join("\n");
   }
 
-  const storesProvided = options?.stores !== undefined;
-  const storeById = new Map((options?.stores ?? []).map((store) => [store.placeId, store]));
+  const storeById = new Map((options.stores ?? []).map((store) => [store.placeId, store]));
   const named = new Map<string, { label: string; lines: ShoppingLine[] }>();
   const loose: ShoppingLine[] = [];
 
@@ -120,11 +120,11 @@ export function listAsText(
       continue;
     }
     const store = storeById.get(id);
-    if (storesProvided && !store) {
+    if (!store) {
       loose.push(line);
       continue;
     }
-    const label = store?.name ?? id;
+    const label = store.name;
     const group = named.get(id);
     if (group) group.lines.push(line);
     else named.set(id, { label, lines: [line] });

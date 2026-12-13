@@ -81,4 +81,16 @@ describe("listAsText", () => {
       ],
     });
   });
+
+  it("never prints a raw store id: no saved stores keeps the flat list, an unknown id goes to No store", () => {
+    const lines = [
+      line({ name: "Chickpeas", buyGrams: 500, storePlaceId: "ChIJ-raw-place-id" }),
+      line({ name: "Dish soap" }),
+    ];
+    expect(listAsText("Week 1", lines)).toBe("Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap");
+    expect(listAsText("Week 1", lines, { stores: [] })).toBe("Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap");
+    const grouped = listAsText("Week 1", lines, { stores: [{ placeId: "s-other", name: "Other" }] });
+    expect(grouped).not.toContain("ChIJ");
+    expect(grouped).toBe("Week 1\n\nNo store\n☐ Chickpeas — 500 g\n☐ Dish soap");
+  });
 });

@@ -180,7 +180,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
   }
   async function share() {
-    const body = listAsText(title, shown.map((line) => ({ ...line, checked: isDone(line) })));
+    const body = listAsText(title, shown.map((line) => ({ ...line, checked: isDone(line) })), { stores });
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try { await navigator.share({ title, text: body }); return; }
       catch (cause) { if ((cause as { name?: string })?.name === "AbortError") return; }
