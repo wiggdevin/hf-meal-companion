@@ -24,6 +24,9 @@ import {
   type AdaptSaveResponse,
 } from "@/lib/social/adapt-types";
 import type { SocialPostView } from "@/lib/social/types";
+import { avoidMark } from "@/lib/foods/rule-marks";
+import { avoidedLine, type LocalAvoids } from "@/lib/recipes/local-avoid";
+import { phoneAvoids, usePhoneRuleInputs } from "@/lib/recipes/recipe-freshness";
 
 function formatGrams(grams: number | null): string {
   if (grams === null) return "amount unknown";
@@ -53,6 +56,19 @@ function MacroCell({ label, macros }: { label: string; macros: AdaptMacros }) {
       )}
     </div>
   );
+}
+
+/** The server's answer under this phone's Avoid marks too: one may not have reached the server yet.
+ *  It only adds holds. */
+function holdLocalAvoids(
+  ingredients: readonly AdaptIngredientPreview[],
+  avoids: LocalAvoids,
+): AdaptIngredientPreview[] {
+  return ingredients.map((ing) => {
+    const replacements = ing.replacements.filter((rep) => avoidedLine([rep], avoids) === undefined);
+    if (avoidedLine([ing], avoids) === undefined) return { ...ing, replacements };
+    return { ...ing, replacements, status: "blocked", reasonCode: "avoid", reason: avoidMark(ing.name).reason };
+  });
 }
 
 function changeSummaryLines(
@@ -126,7 +142,9 @@ export default function AdaptRecipeSheet({
     };
   }, [post.id, currentKey]);
 
-  const ingredients = useMemo(() => preview?.ingredients ?? [], [preview]);
+  usePhoneRuleInputs(); // re-renders when an Avoid mark moves on this phone
+  const avoids = phoneAvoids();
+  const ingredients = useMemo(() => holdLocalAvoids(preview?.ingredients ?? [], avoids), [preview, avoids]);
   const afterMacros = useMemo(() => computeAfterMacros(ingredients, choices), [ingredients, choices]);
   const changes = useMemo(() => changeSummaryLines(ingredients, choices), [ingredients, choices]);
   const saveReady = useMemo(
@@ -153,7 +171,7 @@ export default function AdaptRecipeSheet({
     setChoices((prev) => {
       const next = new Map(prev);
       if (next.get(seq)?.action === "omit") next.delete(seq);
-      else if (canOmitIngredient(preview.ingredients, prev, seq, preview.minIngredientsToOmit)) {
+      else if (canOmitIngredient(ingredients, prev, seq, preview.minIngredientsToOmit)) {
         next.set(seq, { seq, action: "omit" });
       }
       return next;
@@ -162,6 +180,11 @@ export default function AdaptRecipeSheet({
 
   async function handleSave() {
     if (!preview || !saveReady || saving || saved) return;
+    // A mark set since the last render (another tab) counts too: nothing is sent past it.
+    if (!isAdaptSaveReady(holdLocalAvoids(preview.ingredients, phoneAvoids()), choices, preview.minIngredientsToOmit)) {
+      setSaveError("Your Avoid list changed. Check the ingredients again before saving.");
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     setStaleRules(false);
@@ -259,12 +282,13 @@ export default function AdaptRecipeSheet({
             <section className="flex flex-col gap-2" aria-label="Ingredients">
               <h3 className="m-0 text-caption font-semibold text-charcoal">Ingredients</h3>
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                {preview.ingredients.map((ing) => {
+                {ingredients.map((ing) => {
                   const choice = choices.get(ing.seq);
-                  const isReplaced = choice?.action === "replace";
+                  const isReplaced = choice?.action === "replace"
+                    && ing.replacements.some((rep) => rep.foodRefId === choice.foodRefId);
                   const isOmitted = choice?.action === "omit";
                   const omitAllowed = canOmitIngredient(
-                    preview.ingredients, choices, ing.seq, preview.minIngredientsToOmit,
+                    ingredients, choices, ing.seq, preview.minIngredientsToOmit,
                   );
 
                   return (
@@ -274,18 +298,18 @@ export default function AdaptRecipeSheet({
                           {ing.name}{" "}
                           <span className="font-normal text-muted">({formatGrams(ing.grams)})</span>
                         </span>
-                        {ing.status === "pass" ? (
-                          <Tag tone="sage">Fits</Tag>
-                        ) : isReplaced ? (
+                        {isReplaced ? (
                           <Tag tone="sage">Replaced</Tag>
                         ) : isOmitted ? (
                           <Tag tone="neutral">Left out</Tag>
+                        ) : ing.status === "pass" ? (
+                          <Tag tone="sage">Fits</Tag>
                         ) : (
                           <Tag tone="red">Needs change</Tag>
                         )}
                       </div>
 
-                      {ing.status === "blocked" && (
+                      {(ing.status === "blocked" || isOmitted || isReplaced) && (
                         <>
                           {ing.reason && <p className="m-0 text-tiny text-graphite">{ing.reason}</p>}
 

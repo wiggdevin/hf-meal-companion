@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import type { SocialMeResponse } from "@/components/social/social-client";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import type { SocialPostView } from "@/lib/social/types";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +86,7 @@ afterEach(() => {
   unbindAccount();
   vi.unstubAllGlobals();
   localStorage.clear();
+  forgetUnsavedPrefRefs();
 });
 
 describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => {
@@ -328,5 +330,78 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
       );
       expect(getAdaptCalls.length).toBeGreaterThanOrEqual(2);
     });
+  });
+
+  describe("an Avoid this phone holds and the server has not read yet", () => {
+    const avoidHere = (name: string) =>
+      writeStoredPrefRefs(USER_ID, { [`${MEMBERSHIP_CACHE_PREFIX}${name}`]: { status: "avoid", rev: 1 } });
+    const macros = { kcal: 100, proteinG: 10, carbsG: 5, fatG: 2 };
+    const fits = (seq: number, name: string) => ({ seq, name, grams: 100, status: "pass", reasonCode: null,
+      reason: null, nutrition: macros, replacements: [] });
+
+    /** Opens the sheet on a meal the server says fits, apart from a blocked sauce with two swaps. */
+    async function openSheet() {
+      const saves: Array<{ choices: unknown[] }> = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const post = (init?.method ?? "GET").toUpperCase() === "POST";
+        if (url.startsWith("/api/social/profile")) return Response.json(makeMe());
+        if (url.startsWith("/api/social/circles")) return Response.json({ circles: [] });
+        if (url.startsWith("/api/social/feed")) return Response.json({ items: [SHRIMP_POST], nextCursor: null });
+        if (url === `/api/social/posts/${SHRIMP_POST.id}/adapt` && post) {
+          saves.push(JSON.parse(String(init?.body)) as { choices: unknown[] });
+          return Response.json({ error: "social_unavailable", message: "Could not save right now." }, { status: 503 });
+        }
+        if (url === `/api/social/posts/${SHRIMP_POST.id}/adapt`) {
+          return Response.json({
+            postId: SHRIMP_POST.id, title: "Garlic Shrimp Bowl", servings: 1,
+            creator: { handle: "creator_bowl", displayName: "Creator Bowl" }, steps: [],
+            rulesToken: { rulesVersion: 5, evidenceVersion: 2 }, before: macros, minIngredientsToOmit: 2,
+            ingredients: [fits(0, "Shrimp"), fits(1, "Rice, white, long-grain, cooked"), fits(2, "Broccoli"),
+              { ...fits(3, "Peanut sauce"), status: "blocked", reasonCode: "policy", reason: "Peanut sauce has peanut.",
+                replacements: [{ foodRefId: "ref-tahini", name: "Tahini", grams: 20, nutrition: macros },
+                  { foodRefId: "ref-salsa", name: "Salsa", grams: 20, nutrition: macros }] }],
+          });
+        }
+        return Response.json({ ok: true });
+      }));
+      render(<CommunityWorkspace />);
+      await screen.findByText("Garlic shrimp rice bowl");
+      fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Adapt for me" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Adapt for me" }));
+      await dialog.findByText("Peanut sauce has peanut.");
+      return { saves, dialog, save: dialog.getByRole("button", { name: "Save adapted recipe" }) as HTMLButtonElement };
+    }
+
+    it("holds the ingredient and drops the replacement before anything is sent", async () => {
+      avoidHere("shrimp");
+      avoidHere("tahini");
+      const { saves, dialog, save } = await openSheet();
+      dialog.getByText("Shrimp is on your Avoid list.");
+      expect(dialog.queryByRole("button", { name: "Tahini" })).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: "Salsa" }));
+      expect(save.disabled).toBe(true);
+      fireEvent.click(dialog.getByRole("button", { name: "Leave out Shrimp" }));
+      expect(save.disabled).toBe(false);
+      fireEvent.click(save);
+      await dialog.findByText("Could not save right now.");
+      expect(saves).toHaveLength(1);
+      expect(saves[0].choices).toContainEqual({ seq: 0, action: "omit" });
+    });
+
+    it.each([["a kept ingredient", "shrimp", "Shrimp is on your Avoid list."],
+      ["the chosen replacement", "salsa", null]])("sends nothing when %s is put on Avoid while the sheet is open",
+      async (_what, name, reason) => {
+        const { saves, dialog, save } = await openSheet();
+        fireEvent.click(dialog.getByRole("button", { name: "Salsa" }));
+        expect(save.disabled).toBe(false);
+        avoidHere(name); // no event reaches this page: the mark came from another tab
+        fireEvent.click(save);
+        await dialog.findByText("Your Avoid list changed. Check the ingredients again before saving.");
+        if (reason) dialog.getByText(reason);
+        else expect(dialog.queryByRole("button", { name: "Salsa" })).toBeNull();
+        expect(save.disabled).toBe(true);
+        expect(saves).toHaveLength(0);
+      });
   });
 });
