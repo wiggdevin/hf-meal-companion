@@ -1,3 +1,4 @@
+import { acceptedSelectionFromRow } from "@/lib/server/accepted-selections";
 import { HttpError } from "@/lib/server/auth";
 import { requireRecipeUser } from "@/lib/server/recipe-access";
 import { jsonError } from "@/lib/server/http";
@@ -39,17 +40,7 @@ export async function GET(req: Request): Promise<Response> {
       .gte("local_date", start).lte("local_date", end)
       .order("local_date").order("slot_id");
     if (result.error) throw new HttpError(503, "plan_unavailable", undefined, { cause: result.error });
-    const selections = (result.data ?? []).map((row) => ({ id: row.id,
-      localDate: row.local_date, slotId: row.slot_id, recipeId: row.recipe_id,
-      recipeRevisionId: row.recipe_revision_id, recipeName: row.recipe_name,
-      servingFraction: Number(row.serving_fraction), ingredientSnapshot: row.ingredient_snapshot,
-      nutritionSnapshot: row.nutrition_snapshot, exactFitAvailable: row.exact_fit_available,
-      approximateFitAvailable: row.approximate_fit_available, evidenceIssues: row.evidence_issues,
-      planRevision: row.plan_revision, batchId: row.batch_id,
-      baselineSwap: row.baseline_swap, baselineOverride: row.baseline_override,
-      acceptedAt: row.accepted_at,
-      preparedOn: row.prepared_on, reuseLimitDays: row.reuse_limit_days,
-      storageGuidance: row.storage_guidance }));
+    const selections = (result.data ?? []).map(acceptedSelectionFromRow);
     // F2: each selection is judged against the CURRENT rules on read and marked, never dropped.
     // An eaten slot is history: it is not re-judged and carries NO ruleMark key (absent, not
     // null), so a phone that has not seen the eaten mark yet fails closed instead of passing it.

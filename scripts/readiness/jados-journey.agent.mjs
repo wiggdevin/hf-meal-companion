@@ -116,5 +116,6 @@ export function todaySummary(payload) {
   const caveats = Object.keys(payload.totals ?? {}).filter((k) => !["local_date", "nutrients", "micro_coverage_pct"].includes(k));
   return { status: payload.status, zone: payload.zone ?? null, hasTarget: Boolean(payload.target),
     meals: Array.isArray(payload.meals) ? payload.meals.length : null,
-    kcal: energy && energy.itemsWithValue > 0 ? energy.amount : null, caveats, waterCups: payload.water?.cups ?? 0 };
+    // `intake` (JA-001) adds the eaten planned meals; `totals` is the food log only.
+    kcal: payload.intake ? payload.intake.kcal.value : energy && energy.itemsWithValue > 0 ? energy.amount : null, caveats, waterCups: payload.water?.cups ?? 0 };
 }

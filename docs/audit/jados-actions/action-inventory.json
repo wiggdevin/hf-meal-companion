@@ -1896,28 +1896,35 @@
     {
       "name": "get_today",
       "scope": "meals:read",
-      "ownerModule": "lib/mcp/meals-tools.ts:27",
+      "ownerModule": "lib/mcp/meals-tools.ts:46",
       "authorityClass": "automatic display",
       "existingTest": "tests/mcp/today-iso.test.ts"
     },
     {
+      "name": "preview_day",
+      "scope": "read",
+      "ownerModule": "lib/mcp/meals-tools.ts:55",
+      "authorityClass": "automatic display",
+      "existingTest": "tests/mcp/preview-day.test.ts"
+    },
+    {
       "name": "get_nutrition_totals",
       "scope": "meals:read",
-      "ownerModule": "lib/mcp/meals-tools.ts:44",
+      "ownerModule": "lib/mcp/meals-tools.ts:59",
       "authorityClass": "automatic display",
       "existingTest": "tests/mcp/expanded.test.ts"
     },
     {
       "name": "get_target_history",
       "scope": "meals:read",
-      "ownerModule": "lib/mcp/meals-tools.ts:91",
+      "ownerModule": "lib/mcp/meals-tools.ts:103",
       "authorityClass": "automatic display",
       "existingTest": "tests/mcp/expanded.test.ts"
     },
     {
       "name": "get_pending_proposals",
       "scope": "meals:read",
-      "ownerModule": "lib/mcp/meals-tools.ts:107",
+      "ownerModule": "lib/mcp/meals-tools.ts:111",
       "authorityClass": "automatic display",
       "existingTest": "tests/mcp/expanded.test.ts"
     },

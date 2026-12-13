@@ -67,10 +67,11 @@ describe("agent contracts the journeys need", () => {
   it("the JA-001 fixture is a valid stored day", () => {
     expect(eatenSlotsSchema.safeParse({ "meal-2": MARK }).success).toBe(true);
   });
-  it.fails("JA-001 get_today tells the agent which planned meals were eaten", async () => {
+  it("JA-001 get_today tells the agent which planned meals were eaten", async () => {
     const answer = await tools().get("get_today")!({ date: DATE });
-    // Either the slot or the dish counts: the fix may name the meal in its own way.
-    expect(answer.content[0].text).toMatch(/meal-2|Fixture bowl/);
+    const payload = toolPayload({ result: answer });
+    expect(payload.meals).toMatchObject([{ slot: "meal-2", source: "planned", name: "Fixture bowl", kcal: 595 }]);
+    expect(todaySummary(payload)).toMatchObject({ meals: 1, kcal: 595 });
   });
   // Matches the guessed names in INTENT_TOOLS: when a tool ships under another name, add it there.
   it.fails("JA-002 the agent can change meals per day, plan, swap, log and undo", () => {

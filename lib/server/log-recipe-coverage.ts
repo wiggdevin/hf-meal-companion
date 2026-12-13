@@ -17,6 +17,7 @@
  * since 20260919090300), reads as partial: unknown is never whole.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { massOf } from "@/lib/log/mass";
 import { recipeNutritionStatus } from "@/lib/recipes/nutrients";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 
@@ -201,6 +202,8 @@ export type EntryDay = {
   items: number; partial: number;
   /** The check could not run for this day's unrecorded items (food refs unreadable). */
   unchecked: boolean;
+  /** An item's mass is unknown, or an entry holds no item: the day's log is not fully measured. */
+  unmeasured: boolean;
 };
 
 /**
@@ -214,10 +217,10 @@ export async function entryDaysInWindow(
   client: SupabaseClient, userId: string, fromDate: string, toDate: string,
   onError: "mark" | "throw" = "throw",
 ): Promise<{ days: Map<string, EntryDay>; unchecked: boolean }> {
-  type EntryRow = { local_date: string; id: string; log_items: JudgedItem[] | null };
+  type EntryRow = { local_date: string; id: string; log_items: (JudgedItem & { grams?: unknown })[] | null };
   const entries = await readByDateChunks<EntryRow>(fromDate, toDate, async (from, to) => {
     const { data, error } = await client.from("log_entries")
-      .select("id, local_date, log_items(food_ref_id, nutrition_partial)")
+      .select("id, local_date, log_items(food_ref_id, nutrition_partial, grams)")
       .eq("user_id", userId).is("deleted_at", null)
       .gte("local_date", from).lte("local_date", to)
       .order("local_date", { ascending: true }).order("id", { ascending: true });
@@ -231,12 +234,15 @@ export async function entryDaysInWindow(
     { onError, userId, onUnchecked: () => { unchecked = true; } });
   const days = new Map<string, EntryDay>();
   for (const entry of entries) {
-    if (!days.has(entry.local_date)) days.set(entry.local_date, { items: 0, partial: 0, unchecked: false });
+    const day = days.get(entry.local_date) ?? { items: 0, partial: 0, unchecked: false, unmeasured: false };
+    if (!entry.log_items?.length) day.unmeasured = true;
+    days.set(entry.local_date, day);
   }
   items.forEach((item, index) => {
     const day = days.get(item.local_date)!;
     day.items += 1;
     if (judged[index]) day.partial += 1;
+    if (massOf(item.grams) === null) day.unmeasured = true;
     // Only a day that HAS an item the failed read left unjudged is unchecked (review round 10).
     if (unchecked && typeof item.nutrition_partial !== "boolean") day.unchecked = true;
   });
