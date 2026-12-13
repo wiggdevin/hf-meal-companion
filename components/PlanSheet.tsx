@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import CatalogRecipeResults from "@/components/CatalogRecipeResults";
 import Sheet from "@/components/Sheet";
-import { composedActions } from "@/components/CoachComposedCard";
+import { cardActionId, composedActions } from "@/components/CoachComposedCard";
 import { formatTime } from "@/components/SlotCard";
 import { postTurn, type CoachClientTurnResponse } from "@/lib/coach-client";
 import { AccountChanged, assertCurrent, currentAccountOrNull,
@@ -141,8 +141,8 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
       if (placed) sendIdeaSignal("added", placed.meal, placed.tappedAt);
       onPlaced();
     } });
-  const slotAction = (meal: ComposedMeal) =>
-    composedActions(meal, slot.slot, { date, at: slot.time }, () => crypto.randomUUID()).slot;
+  const slotAction = (meal: ComposedMeal, newId: (button: string) => string = () => crypto.randomUUID()) =>
+    composedActions(meal, slot.slot, { date, at: slot.time }, newId).slot;
 
   function account(): AccountHandle | null {
     try {
@@ -385,7 +385,10 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
     if (!selectable(meal)) return;
     setPlacingWish(meal.wish);
     placingMeal.current = { meal, tappedAt: new Date() };
-    void placer.place(slotAction(meal), meal.wish, (ideas ? ideas.rules : response?.rules) ?? null);
+    // JG-012: the saved reply names the action; a quick pick's ideas have none, so this showing does.
+    const from = (ideas ? null : answer?.id) ?? slateId;
+    const card = (ideas?.cards ?? response?.composed ?? []).indexOf(meal);
+    void placer.place(slotAction(meal, (button) => cardActionId(from, card, button)), meal.wish, (ideas ? ideas.rules : response?.rules) ?? null);
   }
 
   // A plate, menu or meal-plan result, or a log waiting to be checked, is the one next step: the
@@ -403,8 +406,8 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
   const shownIdeas = (ideas?.cards ?? response?.composed ?? []).filter((meal) => selectable(meal)
     && (!onlyEats || meal.allItemsOnEats === true));
   const choices = aside ? [] : shownIdeas.filter((meal) => !skipped.includes(skipKey(meal)));
-  const reply = ideas ? ideas.message
-    : response?.messages.findLast((message) => message.role === "assistant")?.content;
+  const answer = response?.messages.findLast((message) => message.role === "assistant");
+  const reply = ideas ? ideas.message : answer?.content;
   const replyProvenance = ideas?.provenance ?? response?.provenance;
   const busy = loading || Boolean(reading) || placer.placing || photo.logging !== null;
   const tone = replyTone(reply);

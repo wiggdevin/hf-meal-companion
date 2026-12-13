@@ -96,7 +96,8 @@ export default function HubAnswer({ ask, day, sourceEpoch, onPlanned, hubAlive }
   const [applied, setApplied] = useState<string | null>(null);
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const { response, catalog, asked, photo } = ask;
-  const reply = response?.messages.findLast((message) => message.role === "assistant")?.content;
+  const answer = response?.messages.findLast((message) => message.role === "assistant");
+  const reply = answer?.content;
   const composed = (response?.composed ?? []).filter((meal) => meal.items.length > 0);
   const portion = response && asked && composed.length === 0 && portionQuestion(asked.text)
     ? portionToLog(response.suggestions) : null;
@@ -158,7 +159,7 @@ export default function HubAnswer({ ask, day, sourceEpoch, onPlanned, hubAlive }
       <h3 className="m-0 text-caption font-medium text-graphite">Meals built to fit</h3>
       {composed.map((meal, index) => <div key={`${meal.wish}-${index}`} className="flex flex-col gap-1">
         <p className="m-0 text-body-md font-medium text-charcoal">{meal.wish}</p>
-        <CoachComposedCard meal={meal} tz={tz} onAction={apply} provenance={ask.madeBy} />
+        <CoachComposedCard messageId={answer?.id} cardIndex={response?.composed?.indexOf(meal)} meal={meal} tz={tz} onAction={apply} provenance={ask.madeBy} />
       </div>)}
       {shown && <Notice tone={shown === "Done." ? "success" : shown === "Saving…" ? "info" : "error"}
         title={shown} />}

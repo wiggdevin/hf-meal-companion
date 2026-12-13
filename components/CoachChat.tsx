@@ -166,7 +166,7 @@ export function CoachMessageExtras({
           markEats: (ref) => markFood(ref, "eats", rules),
           markAvoid: (ref) => markFood(ref, "avoid"),
           applyAction: applyAction ?? (() => {}),
-          provenance: message.provenance,
+          provenance: message.provenance, message,
           isLatestAssistant: message.role === "assistant"
             && messages[messages.length - 1]?.id === message.id,
           rerunAsLabelUsed: rerunUsed,
