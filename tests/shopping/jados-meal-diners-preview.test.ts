@@ -116,11 +116,11 @@ describe("previewShopping: JD-009 per-meal diners & JD-012 purchase rules", () =
     expect(proofChoices.find((c) => c.slotId === "meal-1")?.dinerKey).toBeUndefined();
     expect("dinerKey" in result.choices[0]).toBe(false);
 
-    // JD-012: tap water omitted; carrots scaled for 2 days x 4 diners; cooked rice kept with null grams and honest label.
+    // JD-012: tap water omitted; carrots scaled for 2 days x 4 diners; cooked rice kept with null grams.
     expect(result.lines.find((l) => l.name === "water")).toBeUndefined();
     expect(result.lines.find((l) => l.name === "oats")?.needGrams).toBe(320);
     expect(result.lines.find((l) => l.name === "carrots")?.needGrams).toBe(800);
-    expect(result.lines.find((l) => l.name === "Rice (raw weight unknown)")).toMatchObject({
+    expect(result.lines.find((l) => l.name === "Rice")).toMatchObject({
       needGrams: null,
       purchaseConversionStatus: "unknown",
     });

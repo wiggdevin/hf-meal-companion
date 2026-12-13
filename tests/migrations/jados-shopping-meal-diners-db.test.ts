@@ -74,7 +74,7 @@ describe("20270119090000_jados_shopping_meal_diners_and_purchase_form.sql (stati
     expect(UP).toContain("grant execute on function public.shopping_meal_people_valid(jsonb) to authenticated, service_role;");
     expect(UP).toContain("revoke all on function public._shopping_is_plain_tap_water(text) from public, anon, authenticated;");
     expect(UP).toContain("revoke all on function public._shopping_purchase_state(text, text, numeric, text) from public, anon, authenticated;");
-    expect(UP).toContain("revoke all on function public._shopping_purchase_name(text, text, numeric, text) from public, anon, authenticated;");
+    expect(UP).toContain("revoke all on function public._shopping_purchase_name(text, text) from public, anon, authenticated;");
     expect(UP).toContain("revoke all on function public.recipe_accept_preview(uuid,uuid,boolean) from public, anon;");
     expect(UP).toContain("grant execute on function public.recipe_accept_preview(uuid,uuid,boolean) to authenticated;");
   });
@@ -86,7 +86,7 @@ describe("20270119090000_jados_shopping_meal_diners_and_purchase_form.sql (stati
     expect(body).toContain("JD-012 (JADOS 04a)");
     expect(body).toContain("where not public._shopping_is_plain_tap_water(i.name)");
     expect(body).toContain("public._shopping_purchase_state(i.name,i.state,i.purchase_grams,i.purchase_conversion_status)");
-    expect(body).toContain("public._shopping_purchase_name(i.name,i.state,i.purchase_grams,i.purchase_conversion_status)");
+    expect(body).toContain("public._shopping_purchase_name(i.name,i.state)");
     // Prior migration markers stay intact.
     expect(body).toContain("JD-005 (JADOS 04)");
     expect(body).toContain("W024 (audit A049)");
@@ -155,16 +155,16 @@ describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase
       record(`public._shopping_is_plain_tap_water('Sparkling water')`),
       record(`public._shopping_is_plain_tap_water('bottled water')`),
       record(`public._shopping_purchase_state('Rice, cooked', 'cooked', 180, 'known')`),
-      record(`public._shopping_purchase_name('Rice, cooked', 'cooked', 180, 'known')`),
+      record(`public._shopping_purchase_name('Rice, cooked', 'cooked')`),
       record(`public._shopping_purchase_state('Rice, cooked', 'cooked', null, 'unknown')`),
-      record(`public._shopping_purchase_name('Rice, cooked', 'cooked', null, 'unknown')`),
-      record(`public._shopping_purchase_name('ready-to-eat cooked rice', 'cooked', null, 'unknown')`),
+      record(`public._shopping_purchase_name('cooked broccoli', 'cooked')`),
+      record(`public._shopping_purchase_name('ready-to-eat cooked rice', 'cooked')`),
     )).toEqual([
       "null:allowed", "valid:allowed", "slot:allowed",
       "zero:refused", "over30:refused", "decimal:refused", "badkey:refused", "array:refused",
       "true", "true", "false", "false",
       "raw", "Rice",
-      "cooked", "Rice (raw weight unknown)",
+      "cooked", "broccoli",
       "ready-to-eat cooked rice",
     ]);
   });

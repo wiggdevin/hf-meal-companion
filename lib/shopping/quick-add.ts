@@ -4,6 +4,7 @@
  */
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { NO_STORE_LABEL } from "@/lib/shopping/by-store";
+import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
@@ -55,9 +56,12 @@ export function boughtName(name: string): string {
   return [segments[0] ?? "", ...segments.slice(1).filter((part) => !DESCRIPTOR.test(part))].join(", ");
 }
 
+/** Said where the amount would be, so a cooked food is not read as "any amount will do". */
+const RAW_WEIGHT_UNKNOWN = " — raw weight unknown";
+
 function amount(line: ShoppingLine): string {
   const grams = line.buyGrams ?? line.needGrams;
-  if (grams === null) return "";
+  if (grams === null) return isCookedUnknownRaw(line) ? RAW_WEIGHT_UNKNOWN : "";
   if (line.packageGrams !== null && line.packageGrams > 0 && line.buyGrams !== null && line.buyGrams > 0) {
     const packs = Math.round(line.buyGrams / line.packageGrams);
     if (packs > 0 && Math.abs(line.buyGrams - packs * line.packageGrams) < 0.001) {
@@ -220,6 +224,8 @@ export function parseListText(text: string): { title: string; items: ExportedLis
       packs = amtMatch[3] ? Number(amtMatch[3]) : null;
       packageGrams = amtMatch[4] ? Number(amtMatch[4]) : null;
       body = body.slice(0, amtMatch.index);
+    } else if (body.endsWith(RAW_WEIGHT_UNKNOWN)) {
+      body = body.slice(0, -RAW_WEIGHT_UNKNOWN.length);
     }
     items.push({ name: body, checked, grams, unit, packs, packageGrams, store: currentStore });
   }

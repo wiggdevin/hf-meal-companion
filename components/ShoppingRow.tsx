@@ -20,7 +20,7 @@ export function rowMeta(line: ShoppingLine): string | null {
   const grams = line.buyGrams ?? line.needGrams;
   const meals = new Set(line.sources.map((source) => `${source.localDate}:${source.slotId}`)).size;
   const parts = [
-    grams === null ? (isCookedUnknownRaw(line) ? "Cooked in recipe · amount unknown" : null) : `${displayAmount(grams)} g`,
+    grams === null ? (isCookedUnknownRaw(line) ? "Raw weight unknown" : null) : `${displayAmount(grams)} g`,
     meals === 0 ? null : `for ${meals} meal${meals === 1 ? "" : "s"}`,
     line.note,
   ].filter((part): part is string => !!part);

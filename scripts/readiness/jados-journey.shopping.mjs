@@ -48,6 +48,10 @@ const assigned = (h, userId) => sqlJson(h.stack, `select coalesce(json_object_ag
   where l.user_id = '${userId}' and l.deleted_at is null group by s.name) t`) ?? {};
 
 const tab = async (page, name) => { await page.getByRole("tab", { name, exact: true }).click(); await sleep(1_200); };
+/** Known planned grams per meal slot, over every live line. */
+const gramsBySlot = (h, userId) => sqlJson(h.stack, `select coalesce(json_object_agg(slot, grams order by slot), '{}') from (
+  select s->>'slotId' slot, sum((s->>'requiredGrams')::numeric) grams from shopping_lines l, jsonb_array_elements(l.sources) s
+  where l.user_id = '${userId}' and l.deleted_at is null and s->>'requiredGrams' is not null group by 1) t`);
 const planLines = (s) => s.lines.filter((l) => l.origin === "plan");
 const manualKept = (s) => s.lines.filter((l) => l.origin === "manual" && l.name === MANUAL).length === 1;
 
@@ -61,6 +65,10 @@ async function openShop(page, origin) {
 async function planFor(page, people) {
   await tab(page, "Plan");
   await page.getByLabel("People", { exact: true }).fill(String(people));
+  return acceptPreview(page);
+}
+/** Previews the plan as it is set, accepts it, and returns what the preview promised. */
+async function acceptPreview(page) {
   await tap(page, "Preview changes", { settle: 500 });
   const preview = page.getByRole("region", { name: "Plan and shopping preview" });
   const accept = page.getByRole("button", { name: "Accept plan and list", exact: true });
@@ -191,11 +199,35 @@ export async function humanA3(h) {
     const rows = text.split("\n").filter((r) => /^\s*[☐☑✓✔]/u.test(r));
     const lines = read().lines;
     const named = (r, name) => r.replace(/^\s*[☐☑✓✔]\s*/u, "").split(" — ")[0] === name;
-    const missing = lines.filter((l) => rows.filter((r) => named(r, l.name)).length !== 1).map((l) => l.name);
+    const missing = lines.filter((l) => rows.filter((r) => named(r, l.name)).length !== lines.filter((o) => o.name === l.name).length).map((l) => l.name);
     h.gapNote("The shopping list leaves the app as text only; there is no file export");
     return { actual: `shared before the second tap: ${early !== null}; shared text is the shown text: ${text.trim() === shown.trim()}; ${rows.length} row(s) for ${lines.length} line(s); missing or repeated: ${missing.join(", ") || "none"}`,
       pass: early === null && text.trim() === shown.trim() && lines.length > 0 && rows.length === lines.length && missing.length === 0,
       before, after: await h.shot(page, "a3-h6-after") };
+  });
+  await h.step(step("A3-H7", "human", "More people at dinner only", "Plan → Breakfast on → Preview changes → Accept plan and list; Different for some meals → Dinner 4 → 5 → Preview changes → Accept plan and list",
+    "Dinner's share of every known amount grows by a quarter, no other meal changes, and the list names no tap water and no food as cooked"), async () => {
+    await openShop(page, h.origin);
+    await tab(page, "Plan");
+    const breakfast = page.getByRole("button", { name: "Breakfast", exact: true });
+    if (await breakfast.getAttribute("aria-pressed") !== "true") { await breakfast.click(); await acceptPreview(page); }
+    const was = gramsBySlot(h, h.accounts.H.id);
+    await openShop(page, h.origin);
+    await tab(page, "Plan");
+    await tap(page, "Different for some meals", { settle: 800 });
+    const before = await h.shot(page, "a3-h7-before");
+    await page.getByRole("button", { name: "More diners for Dinner", exact: true }).click();
+    const counts = await acceptPreview(page);
+    const now = gramsBySlot(h, h.accounts.H.id);
+    const grown = Object.keys(was).filter((slot) => Math.abs((now[slot] ?? 0) / was[slot] - 1.25) < 0.001);
+    const same = Object.keys(was).filter((slot) => Math.abs((now[slot] ?? 0) - was[slot]) < 0.01);
+    const saved = sqlJson(h.stack, `select json_agg(json_build_object('people', people, 'meals', meal_people)) from shopping_periods
+      where user_id = '${h.accounts.H.id}' and deleted_at is null`);
+    const odd = planLines(read()).map((l) => l.name).filter((n) => /^water$|\bcooked\b/i.test(n) && !/^ready[- ]to[- ]eat/i.test(n));
+    return { actual: `preview ${counts}; saved ${JSON.stringify(saved)}; grown by a quarter: ${grown.join(", ") || "none"}; unchanged: ${same.join(", ") || "none"}; lines nobody buys: ${odd.join(", ") || "none"}`,
+      pass: grown.length === 1 && same.length === Object.keys(was).length - 1 && same.length > 0 && odd.length === 0
+        && saved.length === 1 && saved[0].people === 4 && JSON.stringify(saved[0].meals) === '{"dinner":5}' && manualKept(read()),
+      persisted: { period: saved, grams: now }, before, after: await h.shot(page, "a3-h7-after") };
   });
 }
 

@@ -5,11 +5,15 @@ import ShoppingLineCard from "@/components/ShoppingLineCard";
 import ShoppingPreview from "@/components/ShoppingPreview";
 import ShoppingRow, { rowMeta } from "@/components/ShoppingRow";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { aggregateShopping, type RecipeUse } from "@/lib/shopping/aggregate";
 import { buildCandidates } from "@/lib/shopping/build-candidates";
 import { ingredientIdentity } from "@/lib/shopping/ingredient-identity";
 import { pickSources } from "@/lib/shopping/pick-sources";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
+import { purchaseLineName } from "@/lib/shopping/purchase-form";
+import { listAsText, parseListText } from "@/lib/shopping/quick-add";
+import { shoppingRuleMark } from "@/lib/shopping/rule-marks";
 import {
   syntheticCandidate, syntheticIdentity, syntheticIngredient, syntheticLine, syntheticManualLine,
   syntheticPeriod, syntheticRecipe,
@@ -163,10 +167,10 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
       recipe: pilotStew, localDate: "2026-12-14", slotId: "meal-3", servingsConsumed: 4, batchId: "b1",
     }], { identityFor: ingredientIdentity });
 
-    // Plain tap water omitted; beef kept with null needGrams and honest raw-unknown label.
+    // Plain tap water omitted; beef kept under its own name with null needGrams.
     expect(result.lines.some((l) => l.name.toLowerCase() === "water")).toBe(false);
     const beef = result.lines.find((l) => l.identity?.foodDbId === "ground-beef-90-10-cooked")!;
-    expect(beef.name).toBe("lean ground beef (raw weight unknown)");
+    expect(beef.name).toBe("lean ground beef");
     expect(beef.needGrams).toBeNull();
     expect(beef.buyGrams).toBeNull();
     expect(beef.confirmedStockGrams).toBeNull();
@@ -195,7 +199,7 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
   it("labels unknown-raw cooked lines honestly across ShoppingRow, ShoppingLineCard and ShoppingPreview", () => {
     const cookedRice = syntheticLine({
       id: "l-rice",
-      name: "Rice (raw weight unknown)",
+      name: "Rice",
       identity: syntheticIdentity("ref-rice", { purchaseState: "cooked", variantKey: "cooked" }),
       needGrams: null,
       confirmedStockGrams: null,
@@ -207,13 +211,13 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
       }],
     });
 
-    expect(rowMeta(cookedRice)).toContain("Cooked in recipe · amount unknown");
+    expect(rowMeta(cookedRice)).toContain("Raw weight unknown");
 
     const { unmount } = render(
       <ul><ShoppingRow line={cookedRice} checked={false} onToggle={vi.fn()} /></ul>,
     );
-    expect(screen.getByText("Rice (raw weight unknown)")).toBeTruthy();
-    expect(screen.getByText(/Cooked in recipe · amount unknown/)).toBeTruthy();
+    expect(screen.getByText("Rice")).toBeTruthy();
+    expect(screen.getByText(/Raw weight unknown/)).toBeTruthy();
     unmount();
 
     const card = render(<ShoppingLineCard line={cookedRice} />);
@@ -236,5 +240,23 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
     );
     expect(screen.getByText(/raw weight unknown \(cooked in recipe\)/)).toBeTruthy();
     preview.unmount();
+  });
+
+  it("names an unknown-raw cooked line as the food alone, so Avoid still marks it, and shares the missing weight", () => {
+    const name = purchaseLineName({ name: "cooked broccoli", state: "cooked" });
+    expect(name).toBe("broccoli");
+    const mark = shoppingRuleMark({ name, identity: syntheticIdentity("ref-broccoli") }, {
+      profile: EMPTY_PROFILE, evidence: { status: "ready", preferenceFlags: [], facts: new Map() },
+      avoid: { refIds: new Set(), names: new Set(["broccoli"]), foodDbIds: new Set() },
+    });
+    expect(mark?.verdict).toBe("blocked");
+
+    const line = syntheticLine({
+      id: "l-broccoli", name, needGrams: null, buyGrams: null, purchaseConversionStatus: "unknown",
+      identity: syntheticIdentity("ref-broccoli", { purchaseState: "cooked", variantKey: "cooked" }),
+    });
+    const text = listAsText("Shopping list", [line]);
+    expect(text).toContain("☐ broccoli — raw weight unknown");
+    expect(parseListText(text).items).toEqual([expect.objectContaining({ name: "broccoli", grams: null })]);
   });
 });

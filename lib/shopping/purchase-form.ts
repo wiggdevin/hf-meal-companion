@@ -4,8 +4,10 @@
  *    mineral, spring, coconut, or any water the person added manually stays).
  *  - A cooked recipe ingredient becomes its raw purchase form with the raw weight ONLY when a
  *    known raw purchase conversion is already present (`purchaseGrams !== null` and
- *    `purchaseConversionStatus !== "unknown"`). Otherwise the line is kept with unknown weight and
- *    labeled honestly — never inventing a weight or conversion factor.
+ *    `purchaseConversionStatus !== "unknown"`). Otherwise the line is kept with unknown weight —
+ *    never inventing a weight or conversion factor.
+ *  - The stored name is the food alone. Avoid marks, recalls and duplicate checks match on it, so
+ *    the screens and the shared text say "raw weight unknown" from `isCookedUnknownRaw` instead.
  *
  * Pure; no I/O. Mirrored in SQL by `_shopping_is_plain_tap_water`, `_shopping_purchase_state`, and
  * `_shopping_purchase_name` in `20270119090000_jados_shopping_meal_diners_and_purchase_form.sql`.
@@ -24,8 +26,6 @@ const COOKED_SEGMENT =
 
 const COOKED_PREFIX =
   /^(?:(?:cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled)\s+)+/i;
-
-export const RAW_WEIGHT_UNKNOWN_SUFFIX = " (raw weight unknown)";
 
 /** True only for plain tap / cooking water; false for bottled, sparkling, mineral, coconut, etc. */
 export function isPlainTapWater(name: string): boolean {
@@ -78,18 +78,10 @@ export function purchaseStateFor(
 /**
  * Shopping-line display name matching SQL `_shopping_purchase_name`:
  *  - Raw / as-purchased / ready-to-eat ingredients keep their trimmed name.
- *  - Cooked ingredients with a known raw weight become their raw purchase name ("Rice").
- *  - Cooked ingredients without a known raw weight keep the line and label it honestly
- *    ("Rice (raw weight unknown)"), never inventing a weight or conversion factor.
+ *  - Cooked ingredients become their raw purchase name ("Rice"), raw weight known or not.
  */
-export function purchaseLineName(
-  ingredient: Pick<RecipeIngredient, "name" | "state" | "purchaseGrams" | "purchaseConversionStatus">,
-): string {
-  const trimmed = ingredient.name.trim();
-  if (ingredient.state !== "cooked" || isReadyToEatName(trimmed)) return trimmed;
-  const base = rawPurchaseName(trimmed);
-  if (hasKnownRawConversion(ingredient)) return base;
-  return `${base}${RAW_WEIGHT_UNKNOWN_SUFFIX}`;
+export function purchaseLineName(ingredient: Pick<RecipeIngredient, "name" | "state">): string {
+  return ingredient.state === "cooked" ? rawPurchaseName(ingredient.name) : ingredient.name.trim();
 }
 
 /** True for a plan line derived from a cooked ingredient whose raw purchase weight is unknown. */

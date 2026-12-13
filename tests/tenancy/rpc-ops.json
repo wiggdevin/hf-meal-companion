@@ -37,6 +37,7 @@
   "save_food_note(uuid,uuid,uuid,integer,text,text)": { "class": "account", "case": "food_note" },
   "set_food_membership(uuid,text,text,text,bigint)": { "class": "account", "case": "food_membership" },
   "set_food_membership(uuid,text,text,text,bigint,uuid)": { "class": "account", "case": "food_membership_op" },
+  "shopping_meal_people_valid(jsonb)": { "class": "pure", "reason": "JADOS 04a: validates shopping_periods.meal_people keys and whole diner counts 1-30 for a check constraint; reads no table." },
   "shopping_create_receipt_guard()": { "class": "pure", "reason": "Trigger compares only old and new receipt columns." },
   "shopping_patch_purchase_window(uuid,uuid,integer,uuid,jsonb)": { "class": "account", "case": "shopping_window" },
   "store_training_session(jsonb,integer,jsonb,jsonb)": { "class": "account", "externalTest": "tests/health/training-store-db.test.ts::another account cannot write a session or a workout through the function" },

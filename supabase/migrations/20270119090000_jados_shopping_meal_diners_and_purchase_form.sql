@@ -85,7 +85,7 @@ comment on function public._shopping_purchase_state(text, text, numeric, text) i
 revoke all on function public._shopping_purchase_state(text, text, numeric, text) from public, anon, authenticated;
 
 create or replace function public._shopping_purchase_name(
-  p_name text, p_state text, p_purchase_grams numeric, p_conversion text
+  p_name text, p_state text
 ) returns text language plpgsql immutable parallel safe set search_path = '' as $fn$
 declare
   v_trimmed text := btrim(coalesce(p_name, ''));
@@ -129,15 +129,12 @@ begin
   else
     v_base := v_trimmed;
   end if;
-  if p_purchase_grams is not null and p_conversion is distinct from 'unknown' then
-    return v_base;
-  end if;
-  return v_base || ' (raw weight unknown)';
+  return v_base;
 end;
 $fn$;
-comment on function public._shopping_purchase_name(text, text, numeric, text) is
+comment on function public._shopping_purchase_name(text, text) is
   'JADOS 04a (JD-012): purchase display name for a recipe ingredient; mirrors lib/shopping/purchase-form.ts purchaseLineName.';
-revoke all on function public._shopping_purchase_name(text, text, numeric, text) from public, anon, authenticated;
+revoke all on function public._shopping_purchase_name(text, text) from public, anon, authenticated;
 
 do $migration$
 declare
@@ -235,12 +232,12 @@ declare
     ) then raise exception ''invalid recipe allocation'' using errcode = ''22023''; end if;',
     '    ), needs as (
       -- JD-012 (JADOS 04a): omit plain tap water; convert cooked foods to raw form only when
-      -- raw purchase mass is already known, otherwise label honestly without inventing weights.
+      -- raw purchase mass is already known, otherwise keep the line with no invented weight.
       select jsonb_build_object(''foodRefId'',i.food_ref_id,''foodDbId'',i.food_db_id,
         ''catalogFoodRevisionId'',i.food_revision_id,
         ''purchaseState'',public._shopping_purchase_state(i.name,i.state,i.purchase_grams,i.purchase_conversion_status),
         ''variantKey'',public._shopping_purchase_state(i.name,i.state,i.purchase_grams,i.purchase_conversion_status)) as identity,
-        public._shopping_purchase_name(i.name,i.state,i.purchase_grams,i.purchase_conversion_status) as name,
+        public._shopping_purchase_name(i.name,i.state) as name,
         i.required,
         case when i.purchase_grams is null or i.purchase_conversion_status=''unknown'' then null
           else round(i.purchase_grams*(u.row->>''servingsConsumed'')::numeric/r.servings,4) end as grams,
