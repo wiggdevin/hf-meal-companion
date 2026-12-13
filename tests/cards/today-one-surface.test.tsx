@@ -13,6 +13,10 @@ const saveEaten = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({})));
 const lastSync = vi.hoisted(() => ({ at: null as string | null, targets: null as string | null }));
 const pinned = vi.hoisted(() => ({ store: null as unknown as Store, day: null as unknown as ResolvedDay }));
 
+/** Holds the plan sheet's code back, as a slow line does, until a test lets it through. */
+const planCode = vi.hoisted(() => { let arrive = () => {}; const here = new Promise<void>((resolve) => { arrive = resolve; }); return { here, arrive: () => arrive() }; });
+vi.mock("@/components/PlanSheet", async (original) => { await planCode.here; return original<object>(); });
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ back: () => {}, push: () => {}, replace: () => {} }),
   usePathname: () => "/",
@@ -189,5 +193,31 @@ describe("Today, one surface", () => {
     expect(document.querySelector<HTMLDetailsElement>("#day-controls")!.open).toBe(false);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Back to today" })); });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today");
+  });
+});
+
+/** The plan and swap sheets are fetched apart from the page (item 11). These two run in order: the
+ *  code arrives once and stays. */
+describe("a meal card's flow whose code is fetched apart", () => {
+  const tapPlan = () => fireEvent.click(screen.getByRole("button", { name: "Plan with JADOS" }));
+
+  it("never folds the card onto an empty tray: it says it is opening, holds focus, then is the flow", async () => {
+    await renderToday([EMPTY_SLOT]);
+    tapPlan();
+    const opening = screen.getByRole("region", { name: "Plan meal" });
+    expect(within(opening).getByRole("status").textContent).toBe("Opening…");
+    expect(within(opening).getByRole("button", { name: "Close" })).toBeTruthy();
+    expect(document.activeElement).toBe(opening);
+    planCode.arrive();
+    const flow = await screen.findByRole("region", { name: /Plan Meal 1/ }, { timeout: 20_000 });
+    expect(screen.queryByRole("region", { name: "Plan meal" })).toBeNull();
+    expect(document.activeElement).toBe(flow);
+  }, 30_000);
+
+  it("opens in the same commit as the tap once the code is here, with focus in it", async () => {
+    await renderToday([EMPTY_SLOT]);
+    tapPlan();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: /Plan Meal 1/ }));
+    expect(screen.queryByText("Opening…")).toBeNull();
   });
 });

@@ -7,10 +7,11 @@
  *   - code that is already on the phone renders in the same commit as the tap (no flash, and the
  *     sheet takes focus itself, as it always did); `useIdlePreload` fetches it ahead;
  *   - a tap that comes first waits with nothing on screen, then says "Opening…" in a normal sheet;
+ *     inside a meal card it says so at once, because the card has already made room for the flow;
  *   - a load that fails says so in that sheet, with a way to try again and a way out.
  */
 import { useEffect, useState, type ComponentType } from "react";
-import Sheet from "@/components/Sheet";
+import Sheet, { useSheetPresentation } from "@/components/Sheet";
 import Notice from "@/components/ui/Notice";
 
 /** How long a tap may wait before the sheet says it is opening. */
@@ -40,7 +41,8 @@ export function lazySheet<P extends { onClose: () => void }>(load: Loader<P>, ti
 
   function LazySheet(props: P) {
     const [Content, setContent] = useState(code.get);
-    const [wait, setWait] = useState<"quiet" | "opening" | "failed" | "again">("quiet");
+    const inCard = useSheetPresentation() !== "modal";
+    const [wait, setWait] = useState<"quiet" | "opening" | "failed" | "again">(inCard ? "opening" : "quiet");
     const loading = !Content && wait !== "failed";
 
     useEffect(() => {
