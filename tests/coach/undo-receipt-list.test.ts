@@ -323,7 +323,9 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
     });
 
     it("brings back a food the rules clear, and any food on an account with no rules", async () => {
-      expect(await undo(swap(26, shows(line("Crunchy bar"), line("Stew of the house")), shows(egg)))).toEqual([200, "undone"]);
+      // One food each: vitest answers a second `import()` at the same time with the real catalog, not the mock.
+      expect(await undo(swap(26, shows(line("Crunchy bar")), shows(egg)))).toEqual([200, "undone"]);
+      expect(await undo(swap(30, shows(line("Stew of the house")), shows(egg)))).toEqual([200, "undone"]);
       allergic();
       expect(await undo(swap(27, shows(line("Brown rice")), shows(egg)))).toEqual([200, "undone"]);
     });

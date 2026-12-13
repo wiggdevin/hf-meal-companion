@@ -73,10 +73,14 @@ export type OutboxOp = OwnedOp & {
    *  mark. The drain holds this op until no mark of the name is queued, because before that the
    *  server can have no row to hold the role. Device only: `wireOp` strips it. */
   after?: string;
+  /** A water add (a tap, a card, its Undo): the cups it put on the count before it, so it can be worked
+   *  out again when that count changes (lib/sync/row-queue.ts). Absent on a count set to a number.
+   *  Device only: `wireOp` strips it. */
+  added?: number;
 };
 
 /** A queued op with the bookkeeping its writer may attach at queue time. */
-export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev" | "undo" | "after">;
+export type QueuedSyncOp = SyncOp & Pick<OutboxOp, "note_base" | "base_fields" | "field_stamps" | "exact_rev" | "undo" | "after" | "added">;
 
 /** The store layout, shared by the per-account database and the legacy database. */
 export function upgradeStores(db: IDBPDatabase): void {
@@ -339,10 +343,10 @@ export function outboxRow(h: AccountHandle, op: QueuedSyncOp, seq: number, now: 
 /** Strip this device's queue bookkeeping; the op and its owner go on the wire (spec §0.5). */
 export function wireOp(op: OutboxOp): OwnedOp {
   const { seq, attempts, error_attempts, queued_at, next_attempt_at, intents, generation,
-    note_base, base_fields, field_stamps, parked_build, exact_rev, undo, after, ...rest } = op;
+    note_base, base_fields, field_stamps, parked_build, exact_rev, undo, after, added, ...rest } = op;
   void seq; void attempts; void error_attempts; void queued_at; void next_attempt_at;
   void intents; void generation; void note_base; void base_fields; void field_stamps; void parked_build;
-  void exact_rev; void undo; void after;
+  void exact_rev; void undo; void after; void added;
   return rest;
 }
 

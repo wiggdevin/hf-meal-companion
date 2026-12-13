@@ -210,17 +210,43 @@ export async function settleAppliedRow(
  * pushes, so an add this phone sent itself (its answer was lost) has its echo held by now, and the
  * next pull writes it. The echo is at the add's own revision or later: an older one is an earlier
  * edit's. Without it, another phone's add was in the count this one added to, so the mirror goes
- * back to that count and its revision; any later row of the feed still wins.
+ * back to that count and its revision; any later row of the feed still wins. The changes queued
+ * behind it, none sent yet (`headOfLine`), follow in the same transaction: an add is worked out again
+ * from the corrected count, a count set to a number stays, and each is aimed one revision lower.
  */
 export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promise<void> {
   const db = await openAccountDb(h);
   const [holds, revs] = await Promise.all([PULL_HOLDS_KEY, PULL_HOLD_REVS_KEY].map((key) =>
     db.get(META_STORE, key) as Promise<Holds | undefined>));
   const echo = holds?.[rowKey(op)] === undefined ? 0 : revs?.[rowKey(op)] ?? 0;
-  const back = op.base_fields !== undefined && op.base_rev !== null && echo <= op.base_rev;
-  const outcome = back ? await settleAppliedRow(h, op, (local) =>
-    local ? { ...local, ...op.base_fields, rev: op.base_rev } : null) : "missing";
-  if (outcome === "missing") await deleteOp(h, op.op_id);
+  if (op.base_fields === undefined || op.base_rev === null || echo > op.base_rev) return deleteOp(h, op.op_id);
+  const tx = db.transaction([op.entity, OUTBOX_STORE], "readwrite");
+  const done = tx.done;
+  try {
+    const outbox = tx.objectStore(OUTBOX_STORE);
+    const [ops, local] = await Promise.all([
+      outbox.getAll() as Promise<OutboxOp[]>,
+      tx.objectStore(op.entity).get(op.entity_id) as Promise<Record<string, unknown> | undefined>,
+    ]);
+    assertCurrent(h);
+    let cups = Number(op.base_fields.cups);
+    let rev = op.base_rev;
+    for (const next of queuedAfter(ops, op)) {
+      const count = next.added === undefined ? Number(next.payload.cups) : Math.max(0, Math.round(cups + next.added));
+      await outbox.put({ ...next, payload: { ...next.payload, cups: count }, base_rev: rev,
+        ...(next.base_fields ? { base_fields: { cups } } : {}) });
+      cups = count;
+      rev += 1;
+    }
+    if (local) await tx.objectStore(op.entity).put({ ...local, cups, rev }, op.entity_id);
+    await outbox.delete(op.op_id);
+    await done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    await done.catch(() => undefined);
+    throw error;
+  }
+  entityWritten(h, op.entity);
 }
 
 type HoldStore = { get(key: string): Promise<unknown>; put(value: unknown, key: string): Promise<unknown> };

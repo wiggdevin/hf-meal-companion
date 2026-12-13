@@ -34,7 +34,7 @@ import { AccountChanged, assertCurrent, rethrowAccountChanged, type AccountHandl
 import { withinBudget } from "@/lib/fetch-with-deadline";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { componentRuleMark, currentEligibleView, isVerifiedEligibleSet, openWorldOf, recipeRuleMark } from "@/lib/foods/rule-marks";
-import { isNewestRulesToken, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, isNewestRulesToken, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { sameRulesToken } from "@/lib/foods/world/freshness";
 import { pastBoundary, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { RulesState } from "@/lib/foods/world/rules-version-client";
@@ -85,8 +85,9 @@ const undoing = (slot: SlotId): Say => {
   };
 };
 
-/** `seen`: the rules watermark of this phone when the rules were last read (lib/foods/rules-epoch.ts). */
-type Evidence = { set: ReadonlySet<string>; state: RulesState; sameRules: boolean; seen: number };
+/** Two watermarks of this phone (lib/foods/rules-epoch.ts). `seen`: the server's rules, once they were last
+ *  read. `epoch`: the rules changed here, just before that read, which answers for every earlier change. */
+type Evidence = { set: ReadonlySet<string>; state: RulesState; sameRules: boolean; seen: number; epoch: number };
 
 const sameState = (a: RulesState, b: RulesState): boolean =>
   sameRulesToken(a.token, b.token) && a.ruleBoundaryAt === b.ruleBoundaryAt;
@@ -104,12 +105,14 @@ const stillGood = (set: ReadonlySet<string>, state: RulesState): boolean =>
  */
 export function evidenceFor(h: AccountHandle, appliedUnder: RulesStamp | "unstamped" | null): () => Promise<Evidence | null> {
   let held: { set: ReadonlySet<string>; state: RulesState } | null = null;
+  let epoch = foodRulesEpoch();
   const rules = async (): Promise<RulesState | null> => {
+    epoch = foodRulesEpoch();
     const state = await readRules(h);
     assertCurrent(h);
     return state;
   };
-  const evidence = (set: ReadonlySet<string>, state: RulesState): Evidence => ({ set, state, seen: recipeVerdictEpoch(),
+  const evidence = (set: ReadonlySet<string>, state: RulesState): Evidence => ({ set, state, epoch, seen: recipeVerdictEpoch(),
     sameRules: appliedUnder === "unstamped" || (appliedUnder !== null && rulesRefusal(appliedUnder, state) === null) });
   return async () => {
     let before = await rules();
@@ -230,6 +233,7 @@ export async function writeSlot(input: {
     assertCurrent(h);
     // Before `recheck`, so the rules are the last thing asked about a meal of the person's own.
     const recipes = input.lines ? await acceptedRecipes(h, date) : null;
+    const askedAt = foodRulesEpoch();
     await input.recheck?.();
     assertCurrent(h);
     let now = slotContext(date, slot) ?? (input.hidden ? hiddenSlot(date, slot) : null);
@@ -267,11 +271,14 @@ export async function writeSlot(input: {
         throw new Refused(`${mealName(slot)} changed just now, so nothing was saved. Try again.`);
       }
       avoided();
-      // Newer rules reached this phone, or a dated rule started, while the write was on its way.
-      if (judgedUnder && (pastBoundary(judgedUnder) || !isNewestRulesToken(judgedUnder, h.userId))) {
+      // Newer rules reached this phone, a rule was changed on it, or a dated one started, since the
+      // rules were last read. A change made here may not have a newer token yet.
+      if (judgedUnder && (pastBoundary(judgedUnder) || !isNewestRulesToken(judgedUnder, h.userId)
+        || foodRulesEpoch() !== (evidence?.epoch ?? askedAt))) {
         throw new Refused(REFUSED.stale);
       }
-      if (evidence && (evidence.seen !== recipeVerdictEpoch() || !stillGood(evidence.set, evidence.state))) {
+      if (evidence && (evidence.seen !== recipeVerdictEpoch() || evidence.epoch !== foodRulesEpoch()
+        || !stillGood(evidence.set, evidence.state))) {
         throw new Refused(say.offline);
       }
       for (const line of asks) {
