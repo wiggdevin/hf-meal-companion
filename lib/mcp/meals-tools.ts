@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { uuidV5 } from "@/lib/foods/uuid5";
 import { accountDay, addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { loggedEntries } from "@/lib/server/day-context";
@@ -8,6 +7,7 @@ import { dayTotalsCaveats, entryDaysInWindow } from "@/lib/server/log-recipe-cov
 import { dayTotalsWithCaveats, dayTotalsWithCaveatsForClient } from "@/lib/server/day-totals";
 import { listProposals } from "@/lib/server/proposals";
 import { activeTargets, targetRevisionFromProfile } from "@/lib/server/targets";
+import { writeWaterCups } from "@/lib/server/water";
 import { MAX_CUPS } from "@/lib/today/water-gesture";
 import type { McpServer, ToolContext } from "./expenditure-tools";
 import { tool } from "./tool";
@@ -71,19 +71,13 @@ export function registerMealsTools(server: McpServer, ctx: ToolContext) {
   tool(server, "log_water", "Set total cups for a date. Reuse the request UUID on retry. A conflict requires a fresh read.",
     { date: z.iso.date(), cups: z.int().min(0).max(MAX_CUPS), requestId: z.uuid() },
     async ({ date, cups, requestId }) => {
-      const current = await ctx.admin.from("water_log").select("rev").eq("user_id", ctx.userId)
-        .eq("local_date", date).maybeSingle();
-      if (current.error) throw current.error;
-      // change_log op ids are global. Namespace by account before entering the sync transaction.
-      const opId = await uuidV5(ctx.userId, `mcp-water:${requestId}`);
-      const { data, error } = await ctx.admin.rpc("apply_sync_op", { p_user_id: ctx.userId,
-        p_op: { op_id: opId, entity: "water_log", entity_id: date, payload: { cups },
-          kind: current.data ? "update" : "create", base_rev: current.data?.rev ?? 0,
-          client_ts: new Date().toISOString() } });
-      if (error) throw error;
-      if (data?.status === "conflict") throw new HttpError(409, "conflict", "Water changed. Read again.");
-      if (data?.status !== "applied" && data?.status !== "duplicate") throw new Error("Water unavailable");
-      return { status: data.status, requestId };
+      const result = await writeWaterCups(ctx.admin, ctx.userId, {
+        date,
+        cups,
+        requestId,
+        namespace: "mcp-water",
+      });
+      return { status: result.status, requestId: result.requestId };
     });
 
   tool(server, "get_target_history", "Recent server revisions in descending revision order.",

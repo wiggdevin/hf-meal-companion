@@ -5,11 +5,11 @@
  * RLS-scoped client.
  */
 import { z } from "zod";
-import { uuidV5 } from "@/lib/foods/uuid5";
-import { HttpError, requireUser } from "@/lib/server/auth";
+import { requireUser } from "@/lib/server/auth";
 import { jsonError, readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { isCalendarDate } from "@/lib/server/validate";
+import { writeWaterCups } from "@/lib/server/water";
 import { MAX_CUPS } from "@/lib/today/water-gesture";
 
 export const runtime = "nodejs";
@@ -26,31 +26,14 @@ export async function POST(req: Request): Promise<Response> {
     const { userId, client } = await requireUser(req);
     await enforceRateLimit(`today:water:${userId}`, 60, 60);
     const body = await readJson(req, WaterBody, 4096);
-    const current = await client.from("water_log").select("rev")
-      .eq("user_id", userId).eq("local_date", body.date).maybeSingle();
-    if (current.error) throw current.error;
-    const opId = await uuidV5(userId, `today-water:${body.requestId}`);
-    const { data, error } = await client.rpc("apply_sync_op", {
-      p_user_id: userId,
-      p_op: {
-        op_id: opId,
-        entity: "water_log",
-        entity_id: body.date,
-        payload: { cups: body.cups },
-        kind: current.data ? "update" : "create",
-        base_rev: current.data?.rev ?? 0,
-        client_ts: new Date().toISOString(),
-      },
+    const result = await writeWaterCups(client, userId, {
+      date: body.date,
+      cups: body.cups,
+      requestId: body.requestId,
+      namespace: "today-water",
     });
-    if (error) throw error;
-    if (data?.status === "conflict") {
-      throw new HttpError(409, "conflict", "Water changed. Read again.");
-    }
-    if (data?.status !== "applied" && data?.status !== "duplicate") {
-      throw new Error("Water unavailable");
-    }
     return Response.json(
-      { status: data.status, requestId: body.requestId, cups: body.cups, date: body.date },
+      { status: result.status, requestId: result.requestId, cups: result.cups, date: result.date },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {

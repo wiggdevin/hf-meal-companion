@@ -28,7 +28,8 @@ function loadInventory(): ActionInventory {
 function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean } = {}) {
   const handlers = new Map<string, Handler>();
   const schemas = new Map<string, { parse: (v: unknown) => unknown }>();
-  const waterOps = new Map<string, number>();
+  const waterOps = new Map<string, { date: string; cups: number }>();
+  const changeLog: Row[] = [];
   const workouts: Row[] = [];
   const sleepRows: Row[] = [];
   const shoppingLines: Row[] = [
@@ -54,16 +55,31 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
 
         if (pathname.includes("/rpc/")) {
           if (table === "apply_sync_op") {
-            const op = body.p_op as { op_id: string; entity: string; payload: { cups?: number } };
+            const op = body.p_op as { op_id: string; entity: string; entity_id: string; payload: { cups?: number } };
             if (op.entity === "water_log") {
               if (waterOps.has(op.op_id)) {
-                return Response.json({ status: "duplicate", cups: waterOps.get(op.op_id) });
+                return Response.json({ op_id: op.op_id, status: "duplicate" });
               }
-              waterOps.set(op.op_id, Number(op.payload.cups ?? 0));
-              return Response.json({ status: "applied" });
+              const cups = Number(op.payload.cups ?? 0);
+              waterOps.set(op.op_id, { date: op.entity_id, cups });
+              changeLog.push({
+                user_id: body.p_user_id,
+                op_id: op.op_id,
+                entity: "water_log",
+                entity_key: op.entity_id,
+                current: { user_id: body.p_user_id, local_date: op.entity_id, cups, rev: 1 },
+              });
+              return Response.json({ op_id: op.op_id, status: "applied" });
             }
           }
           return Response.json({ error: "unexpected_rpc" }, { status: 500 });
+        }
+
+        if (table === "change_log") {
+          const opId = searchParams.get("op_id")?.replace(/^eq\./, "");
+          const uid = searchParams.get("user_id")?.replace(/^eq\./, "");
+          const match = changeLog.find((r) => r.op_id === opId && (!uid || r.user_id === uid)) ?? null;
+          return Response.json(match);
         }
 
         if (table === "user_settings") {
@@ -271,17 +287,33 @@ describe("JG-007 (S2) — MCP log_water returns duplicate instead of idempotency
     expect(JSON.parse(retry.content[0].text)).toMatchObject({ status: "duplicate" });
   });
 
-  it.fails("JG-007: log_water reusing requestId with different cups returns isError idempotency_conflict", async () => {
+  it("JG-007: log_water reusing requestId with different cups or date returns isError idempotency_conflict", async () => {
     const h = createMcpHarness();
     const requestId = "44444444-4444-4444-8444-444444444444";
 
-    await h.call("log_water", { date: DATE, cups: 6, requestId });
-    const conflicting = await h.call("log_water", { date: DATE, cups: 9, requestId });
+    const first = await h.call("log_water", { date: DATE, cups: 6, requestId });
+    expect(first.isError).toBeUndefined();
 
     // Parity with set_shopping_checked (lib/mcp/shopping-tools.ts:51) and add_shopping_item:
-    // reusing a requestId with a conflicting payload must fail as idempotency_conflict.
-    expect(conflicting.isError).toBe(true);
-    expect(JSON.parse(conflicting.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+    // reusing a requestId with a conflicting cup count or date must fail as idempotency_conflict.
+    const conflictingCups = await h.call("log_water", { date: DATE, cups: 9, requestId });
+    expect(conflictingCups.isError).toBe(true);
+    expect(JSON.parse(conflictingCups.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+
+    const conflictingDate = await h.call("log_water", { date: "2026-10-11", cups: 6, requestId });
+    expect(conflictingDate.isError).toBe(true);
+    expect(JSON.parse(conflictingDate.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+
+    // A later distinct requestId updating water does not break an idempotent retry of the original request.
+    const later = await h.call("log_water", {
+      date: DATE,
+      cups: 8,
+      requestId: "66666666-6666-4666-8666-666666666666",
+    });
+    expect(later.isError).toBeUndefined();
+    const retryOriginal = await h.call("log_water", { date: DATE, cups: 6, requestId });
+    expect(retryOriginal.isError).toBeUndefined();
+    expect(JSON.parse(retryOriginal.content[0].text)).toMatchObject({ status: "duplicate", requestId });
   });
 });
 
