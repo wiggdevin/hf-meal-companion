@@ -254,10 +254,10 @@ async function main() {
     const localFoods = await page.evaluate(() => Object.keys(JSON.parse(
       localStorage.getItem("meal-companion:store:v1") ?? "{\"foods\":{}}"
     ).foods ?? {}).length);
-    // Design §2.2: every scheduled slot resolves empty for a zero-food account, and an empty slot
-    // draws "Nothing planned yet." with no tick (components/SlotCard.tsx:153-173) — so this copy,
-    // not a tick count, is what proves the slots resolved.
+    // Design §2.2: each scheduled slot of a zero-food account is empty and draws "Nothing planned yet."
+    // with no tick (components/SlotCard.tsx:153-173), so this copy proves the slots resolved.
     const slots = await page.getByText("Nothing planned yet.", { exact: true }).count();
+    await page.locator("#day-controls > summary").click(); // Today keeps the calendar and water in here
     const water = await page.locator('button[aria-label^="Water:"]').count();
     const dayStrip = await page.getByRole("group", { name: "Days" }).count();
     // Zero foods rotate nothing (lib/resolve.ts:175-178): one empty card per scheduled slot, exactly.
