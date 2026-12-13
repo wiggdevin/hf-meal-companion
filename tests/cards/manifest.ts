@@ -30,6 +30,7 @@ import { TODAY_OVERVIEW_CARDS } from "./manifest/today-overview";
 import { TODAY_SHELL_CARDS } from "./manifest/today-shell";
 import { TODAY_TRENDS_CARDS } from "./manifest/today-trends";
 import { WEEK_CARDS } from "./manifest/week";
+import { SOCIAL_CARDS } from "./manifest/social";
 
 export type CardManifestEntry = {
   /** Repo-relative path of the file the card lives in. */
@@ -59,6 +60,7 @@ export const CARD_MANIFEST_SHARDS: Record<string, CardManifestEntry[]> = {
   "settings": SETTINGS_CARDS,
   "week": WEEK_CARDS,
   "cards-sweep": CARDS_SWEEP_CARDS,
+  "social": SOCIAL_CARDS,
 };
 
 export const CARD_MANIFEST: CardManifestEntry[] = Object.values(CARD_MANIFEST_SHARDS).flat();

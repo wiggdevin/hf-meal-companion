@@ -7,11 +7,13 @@
  * This also carries the assertions the deleted FoodsReference.test.tsx made — every safe carb and
  * every never-list entry — now split across the tab each one belongs to.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import AvoidsView from "./AvoidsView";
 import EatsView from "./EatsView";
 import FoodsTabs, { tabForHash } from "./FoodsTabs";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 const eats = renderToStaticMarkup(<EatsView />);
 const avoids = renderToStaticMarkup(<AvoidsView />);
@@ -101,5 +103,7 @@ describe("tabForHash", () => {
   it("leaves the tab alone for any other hash", () => {
     expect(tabForHash("")).toBeNull();
     expect(tabForHash("#anything-else")).toBeNull();
+    // The old shopping tab is the Shop page now; the hash forwards there instead of picking a tab.
+    expect(tabForHash("#shopping")).toBeNull();
   });
 });

@@ -27,6 +27,7 @@ const storedRead = vi.hoisted(() => ({
     status: "loading" | "ready" | "failed"; eligibility: TargetEligibility | null },
   refresh: vi.fn<() => Promise<TargetEligibility | null>>(async () => null),
 }));
+const starterRetry = vi.hoisted(() => vi.fn());
 const STARTER_CHOICES = vi.hoisted(() => [
   { id: "p1", role: "protein" }, { id: "p2", role: "protein" }, { id: "p3", role: "protein" },
   { id: "p4", role: "protein" }, { id: "p5", role: "protein" }, { id: "p6", role: "protein" },
@@ -37,7 +38,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: navigation.repl
 vi.mock("@/components/Onboarding/useStarterStep", () => ({
   useStarterStep: () => ({ choices: STARTER_CHOICES,
     marks: Object.fromEntries(STARTER_CHOICES.map((choice) => [choice.id, "eats"])),
-    mark: vi.fn(), retry: vi.fn(), reread: vi.fn(async () => STARTER_CHOICES), error: null }),
+    mark: vi.fn(), retry: starterRetry, reread: vi.fn(async () => STARTER_CHOICES), error: null }),
 }));
 vi.mock("@/components/Onboarding/useOnboardingFoodAccess", () => ({
   useOnboardingFoodAccess: () => ({ status: "pilot", retry: vi.fn(), revalidate: vi.fn(async () => "pilot") }),
@@ -107,6 +108,7 @@ beforeEach(async () => {
   storedRead.value = { status: "ready", eligibility: { holds: [], minor: false } };
   storedRead.refresh.mockReset();
   storedRead.refresh.mockImplementation(async () => null);
+  starterRetry.mockReset();
 });
 
 afterEach(() => {
@@ -189,13 +191,18 @@ describe("A087: the legacy form asks the safety round before the goal", () => {
   it("asks the round first, keeps Next off until it is answered, and asks no pace when held", () => {
     render(<OnboardingFlow initial={2} initialSettings={profile()} />);
     expect(screen.getByTestId("safety-round")).toBeTruthy();
-    expect(nextDisabled()).toBe(true);
+    // The round is its own screen: its own title, and no held Next beside its own buttons.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Health & allergies");
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     click("Pregnant or breastfeeding");
     fireEvent.click(screen.getByRole("radio", { name: "Pregnant" }));
     click("Continue");
     expect(screen.queryByTestId("safety-round")).toBeNull();
     expect(screen.queryByLabelText("Goal rate")).toBeNull();
     expect(screen.getByText(/no pace to set/).getAttribute("role")).toBe("status");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Goal");
+    // Leaving the round is a step change (the step key names the safety screen): focus moves to the new title.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     expect(nextDisabled()).toBe(false);
   });
 
@@ -270,6 +277,16 @@ describe("A088: the preview reads the stored holds, and holds the pace until it 
 });
 
 describe("Sol review (PR #62): previews read stored holds, and a failed safety save retries whole", () => {
+  it("a rule edited in the round re-reads the stored holds and the starter foods", async () => {
+    render(<OnboardingFlow initial={2} initialSettings={profile({ goal: "lose_fat", goalRateBpWeek: -50 })} />);
+    click("Food allergy");
+    click("Add food rules");
+    click("Continue");
+    expect(storedRead.refresh).toHaveBeenCalledOnce();
+    expect(starterRetry).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Goal");
+  });
+
   it("re-reads the stored holds when a profile is saved on Dietary preferences, and previews the hold", async () => {
     const kidney: TargetEligibility = { holds: ["kidney"], minor: false };
     render(<OnboardingFlow initial={2} initialSettings={profile({ goal: "lose_fat", goalRateBpWeek: -50 })} />);

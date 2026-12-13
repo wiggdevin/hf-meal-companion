@@ -14,18 +14,18 @@ function tabCount(markup: string): number {
 describe("TabBar with NEXT_PUBLIC_COACH_ENABLED unset", () => {
   const markup = renderToStaticMarkup(<TabBar />);
 
-  it("keeps four stable capsule destinations and the High Frequency bubble beside them", () => {
+  it("keeps four stable capsule destinations and the JADOS bubble beside them", () => {
     expect(tabCount(markup)).toBe(4);
-    for (const href of ['href="/"', 'href="/body"', 'href="/foods"', 'href="/settings"']) {
+    for (const href of ['href="/"', 'href="/shop"', 'href="/train"', 'href="/community"']) {
       expect(markup).toContain(href);
     }
     expect(markup).not.toContain('href="/coach"');
     expect(markup).toContain('data-dock-assistant="true"');
-    expect(markup.indexOf('href="/settings"')).toBeLessThan(markup.indexOf('data-dock-assistant="true"'));
+    expect(markup.indexOf('href="/community"')).toBeLessThan(markup.indexOf('data-dock-assistant="true"'));
   });
 
   it("labels every destination and marks only the current one", () => {
-    for (const label of ["Today", "Body", "Foods", "Settings"]) {
+    for (const label of ["Today", "Shop", "Train", "Community"]) {
       expect(markup).toContain(`>${label}</span>`);
     }
     expect((markup.match(/aria-current="page"/g) ?? []).length).toBe(1);

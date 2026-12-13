@@ -13,6 +13,7 @@ import type { ClassifiedAsk } from "@/lib/coach/refusal-guard";
 import type { RawSuggestion, TurnStep } from "@/lib/coach/turn";
 import type { CoachDraft } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { COACH_MODEL_ID } from "@/lib/ai/models";
 import type { buildCoachContext } from "@/lib/server/coach-context";
 import { REPLY_CHECK_BUDGET_MS, startReplyScan, type ReplyScan } from "@/lib/server/reply-check";
@@ -59,6 +60,8 @@ export type ModelState = {
   planReads: PlanRead[];
   step: TurnStep;
   actions: CoachAction[];
+  /** What this turn's foods were judged under; undefined until a final step that offers a write. */
+  rules: RulesStamp | null | undefined;
   actionClarifications: string[];
   recipeRefusals: string[];
   logPolicyNotices: string[];
@@ -107,6 +110,7 @@ export function newModelState(transcript: string[], preGroundMs: number): ModelS
     planReads: [],
     step: { kind: "abort", reason: "empty_tool_step" },
     actions: [],
+    rules: undefined,
     actionClarifications: [],
     recipeRefusals: [],
     logPolicyNotices: [],

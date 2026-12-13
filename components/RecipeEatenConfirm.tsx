@@ -14,6 +14,10 @@ import { accountHandle, assertCurrent } from "@/lib/device/account";
 import { saveRecipeEatenSlot } from "@/lib/plan-day-client";
 import { eatenRecipeSnapshot } from "@/lib/recipes/eaten-snapshot";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { localAvoidMark, recipeRuleInputs, verdictNow } from "@/lib/recipes/recipe-freshness";
+import { hasUnjudgedLine } from "@/lib/recipes/unjudged-line";
+import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
+import { getCatalogRecipe, goneRecipe } from "@/lib/recipe-catalog-client";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { RuleMark as RuleMarkValue, SlotId } from "@/lib/types";
 import Notice from "@/components/ui/Notice";
@@ -56,8 +60,9 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
   const [fraction, setFraction] = useState(String(selection.servingFraction));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The server's mark on a log that has landed; the sheet then only confirms and closes. */
-  const [logged, setLogged] = useState<RuleMarkValue | null>(null);
+  /** A log that has landed with a mark; the sheet then only confirms and closes. */
+  const [logged, setLogged] = useState<SavedPlan | null>(null);
+  const loggedMark = useSavedPlanMark(logged, selection.ingredientSnapshot);
   const [confirming, setConfirming] = useState(false);
   const loggedRef = useRef(false);
   useEffect(() => {
@@ -104,11 +109,21 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
         onClose(); return;
       }
       eatenRecipeSnapshot(selection, actual); // Honest early evidence error; server computes the stored snapshot.
+      const inputs = recipeRuleInputs();
       const saved = await saveRecipeEatenSlot(date, slotId, selection, actual, requestId.current);
       assertCurrent(account);
-      if (!saved?.ruleMark) { onLogged(); return; }
+      // A verdict computed before a rule change this phone has seen since is not a clear one, and an
+      // Avoid made here holds whatever the server answered.
+      if (!localAvoidMark(selection.ingredientSnapshot)
+        && !verdictNow(saved?.ruleMark, inputs, recipeRuleInputs())) { onLogged(); return; }
       loggedRef.current = true;
-      setLogged(saved.ruleMark);
+      // Only the version eaten can vouch for this log, and only for the lines it has: a clear recipe
+      // says nothing about a substitute that was eaten.
+      setLogged({ id: selection.id, date, ruleMark: saved?.ruleMark ?? null, inputs, reread: async (signal) => {
+        const recipe = await getCatalogRecipe(selection.recipeId, signal).catch(goneRecipe);
+        return recipe?.revisionId !== selection.recipeRevisionId
+          || (recipe.ruleMark === null && hasUnjudgedLine(recipe, selection.ingredientSnapshot)) ? undefined : recipe;
+      } });
       setConfirming(true);
       confirmHaptic();
     } catch (cause) {
@@ -117,7 +132,7 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
       setError(cause instanceof Error ? cause.message : "The eaten mark did not save. Try again.");
     } finally { setBusy(false); }
   }
-  const shownMark = logged ?? ruleMark ?? null;
+  const shownMark = logged ? loggedMark : ruleMark ?? null;
   return <Sheet title={`Log ${selection.recipeName}`} subtitle={`${readableDay(date)} · Meal ${slotId.slice(5)}`} onClose={close}>
     <div className="flex flex-col gap-3 px-1 pb-4">
       <p className="m-0 text-sm">Planned: {selection.servingFraction} serving{selection.servingFraction === 1 ? "" : "s"}. Enter what you actually ate. Your planned amount stays the same.</p>
@@ -135,7 +150,7 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
       {/* Focus stays on the button, whose own region says only "Logged": the verdict and its reason
           are announced once here, in a status region that is in the page before they arrive. */}
       <p className="sr-only" role="status" data-recipe-rule-status="">
-        {logged ? `${RULE_MARK_LABEL[logged.verdict]}: ${ruleMarkReason(logged)}` : ""}</p>
+        {loggedMark ? `${RULE_MARK_LABEL[loggedMark.verdict]}: ${ruleMarkReason(loggedMark)}` : ""}</p>
       {/* One primary throughout, so focus stays on it: it confirms "Logged" in place, then reads Done. */}
       <div className="flex gap-2"><Button variant="primary" status={logged && confirming ? "success" : "idle"}
         confirmLabel="Logged" disabled={!logged && (busy || !fraction.trim() || !Number.isFinite(Number(fraction))

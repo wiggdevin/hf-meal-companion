@@ -5,13 +5,16 @@
  * did not and will not undo it, and marks the record undone before the Undo settles. Review t4
  * BLOCK 1 and 2: each race below once undid water twice.
  */
+import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { UndoToken } from "@/lib/coach/apply-client";
 
 const mocks = vi.hoisted(() => ({
   apply: vi.fn(), undo: vi.fn(), syncOnce: vi.fn(), flushOutboxNow: vi.fn(),
 }));
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/coach/actions/apply", () => ({
   applyBindingFor: () => ({ apply: mocks.apply, undo: mocks.undo }),
 }));
@@ -26,6 +29,8 @@ const { UNDO_UNCONFIRMED_REASON } = await import("@/lib/coach/undo-client");
 
 const USER = "aaaaaaaa-0000-4000-8000-00000000000a";
 const RECORD = "3f1b1a2c-0000-4000-8000-0000000000d1";
+/** Undo runs for the account that asked (item 3: the rules check needs it). */
+const FOR_ACCOUNT = expect.objectContaining({ account: expect.objectContaining({ userId: USER }) });
 const token = { kind: "log_water", date: "2026-10-05", cups: 2, after: 6 } as UndoToken;
 const action = { kind: "log_water", actionId: "act-1", flagged: [], ml: 500 } as unknown as CoachAction;
 
@@ -70,7 +75,7 @@ afterEach(() => { unbindAccount(); });
 describe("recording", () => {
   it("posts the applied token with the thread, and keeps the local token too", async () => {
     const api = server({ "POST /api/coach/undo": () => [200, { undo: view() }] });
-    const result = await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl,
+    const result = await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl,
       threadId: "3f1b1a2c-0000-4000-8000-000000000001" });
     expect(result).toEqual({ status: "applied", token });
     await vi.waitFor(() => expect(api.calls).toHaveLength(1));
@@ -86,7 +91,7 @@ describe("recording", () => {
       "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
       [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
     });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     const undone = undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
     await Promise.resolve();
     expect(api.routesOf()).toEqual(["POST /api/coach/undo"]);
@@ -99,9 +104,9 @@ describe("recording", () => {
   it("offline: the record waits in the queue, the token undoes, and the record is sent already undone", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     const offline = server({ "POST /api/coach/undo": () => "drop", "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: offline.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: offline.fetchImpl });
     await undoCoachAction("act-1", token, { fetchImpl: offline.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
     onLine.mockRestore();
 
     const online = server({ "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }] });
@@ -118,7 +123,7 @@ describe("recording", () => {
       "POST /api/coach/undo": () => { stored = true; return "drop"; },
       "GET /api/coach/undo": () => [200, { next: null, undos: stored ? [view({ undoneAt: "elsewhere" })] : [] }],
     });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
     expect(mocks.undo).not.toHaveBeenCalled();
     expect(api.routesOf()).toContain("GET /api/coach/undo?actionId=act-1");
@@ -126,7 +131,7 @@ describe("recording", () => {
 
   it("a record whose request may have left (dropped answer), with the server unreadable, keeps the token", async () => {
     const api = server({ "POST /api/coach/undo": () => "drop", "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
       .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
     expect(mocks.undo).not.toHaveBeenCalled();
@@ -135,7 +140,7 @@ describe("recording", () => {
   it("a record answered 5xx (maybe stored), with the server unreadable, keeps the token", async () => {
     const api = server({ "POST /api/coach/undo": () => [502, { error: "x", message: "x" }],
       "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
       .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
     expect(mocks.undo).not.toHaveBeenCalled();
@@ -203,7 +208,7 @@ describe("undoCoachAction", () => {
       "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }],
     });
     await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
     expect(api.calls.at(-1)).toMatchObject({ url: "/api/coach/undo",
       body: { actionId: "act-1", kind: "log_water", token, undone: true } });
   });
@@ -214,7 +219,7 @@ describe("undoCoachAction", () => {
       "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }],
     });
     await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
     expect(api.calls.at(-1)?.body).toMatchObject({ undone: true });
   });
 
@@ -269,7 +274,7 @@ describe("undoCoachAction", () => {
 
   it("an unreadable server, for a record this phone stored, fails with the token kept", async () => {
     const api = server({ "POST /api/coach/undo": () => [200, { undo: view() }], "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
       .toBe(true));
     resetApplyState(); // a reload: the in-memory record is gone, the stored mark is not
@@ -281,7 +286,7 @@ describe("undoCoachAction", () => {
   it("an unreadable server, for an action this phone never stored, undoes with the token", async () => {
     const api = server({ "GET /api/coach/undo": () => "drop", "POST /api/coach/undo": () => "drop" });
     await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
   });
 
   it("uses the token when the server has no record of the action", async () => {
@@ -290,7 +295,7 @@ describe("undoCoachAction", () => {
       "POST /api/coach/undo": () => [404, { error: "unknown_action", message: "none" }],
     });
     await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
   });
 
   it("never applies the token twice on one phone, even when the mark could not be sent", async () => {
@@ -380,7 +385,7 @@ describe("undoCoachAction", () => {
       "GET /api/coach/undo": () => [200, { next: null, undos: [view({ undoneAt: "elsewhere", expired: true,
         serverUndoable: false })] }],
     });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
       .toBe(true));
     resetApplyState(); // days later, a reload
@@ -393,7 +398,7 @@ describe("undoCoachAction", () => {
       "POST /api/coach/undo": () => [200, { undo: view() }],
       "GET /api/coach/undo": () => [200, { next: null, undos: [] }],
     });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: api.fetchImpl });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
     await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
       .toBe(true));
     resetApplyState();
@@ -420,11 +425,11 @@ describe("undoCoachAction", () => {
     const source = { messageId: "3f1b1a2c-0000-4000-8000-000000000011", cardIndex: 0 };
     const flaky = server({ "POST /api/coach/undo": () => [503, { error: "x", message: "x" }],
       "GET /api/coach/undo": () => [200, { next: null, undos: [] }] });
-    await applyCoachAction(action, { tz: "UTC", fetchImpl: flaky.fetchImpl, source });
+    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: flaky.fetchImpl, source });
     await vi.waitFor(() => expect(flaky.calls).toHaveLength(1));
     expect(flaky.calls[0].body).toMatchObject({ source });
     await undoCoachAction("act-1", token, { fetchImpl: flaky.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
     const online = server({ "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }] });
     const { flushPendingUndos } = await import("@/lib/coach/undo-client");
     const { accountHandle } = await import("@/lib/device/account");
@@ -439,7 +444,7 @@ describe("undoCoachAction", () => {
     try {
       const hang = server({ "POST /api/coach/undo": () => new Promise<never>(() => {}),
         "GET /api/coach/undo": () => new Promise<never>(() => {}) });
-      await applyCoachAction(action, { tz: "UTC", fetchImpl: hang.fetchImpl });
+      await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: hang.fetchImpl });
       await expect(undoCoachAction("act-1", token, { fetchImpl: hang.fetchImpl }))
         .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
       expect(mocks.undo).not.toHaveBeenCalled();

@@ -16,12 +16,13 @@
  * a single transaction.
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { loadStore, saveStoreFor } from "@/lib/store";
 import {
   META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, getMeta, getRow, mutateRowWithOp, openAccountDb,
   outboxRow, type OutboxOp,
 } from "./idb";
 import {
-  BASELINE_KEY, HELD_INTENTS_KEY, SETTINGS_ENTITY, USER_SETTINGS_KEY, confirmedWrite, diffIntents, inFlight,
+  BASELINE_KEY, HELD_INTENTS_KEY, SETTINGS_ENTITY, USER_SETTINGS_KEY, confirmedWrite, diffIntents, inFlight, isFilled,
   looseRecovery, nextState, normalizeBaseline, opKind, pendingRev, pendingSettingsOps, payloadOf,
   settledGeneration, settingsMirror, unconfirmedWrite, upgradeIntents, withFrozenIntents,
   type SettingsBaseline,
@@ -57,6 +58,9 @@ async function holdIntents(meta: { get(key: string): Promise<unknown>; put(value
   console.warn(`sync: held ${held.length} settings change(s) an older build queued: ${held.map((i) => i.key).join(", ")}`);
 }
 
+/** Aborts a fill's transaction before it writes: the account has a value, or may have one. */
+class NothingToFill extends Error {}
+
 /** The stored baseline, or null when this device has never settled one. */
 export async function readSettingsBaseline(h: AccountHandle): Promise<SettingsBaseline | null> {
   return normalizeBaseline(await getMeta(h, BASELINE_KEY));
@@ -73,6 +77,8 @@ export async function mutateSettingsRow<T>(
   h: AccountHandle,
   mutate: (current: SettingsRow) => { row: SettingsRow; op: SyncOp; result: T },
   now: number = Date.now(),
+  /** Columns this write only fills where the account has nothing (see `SettingsIntent.fill`). */
+  fill: readonly string[] = [],
 ): Promise<T> {
   return mutateRowWithOp(h, ENTITY, USER_SETTINGS_KEY, (current, reads) => {
     const mirror = (current ?? {}) as SettingsRow;
@@ -80,9 +86,13 @@ export async function mutateSettingsRow<T>(
     const stored = normalizeBaseline(reads.meta.get(BASELINE_KEY));
     // Read-only here: the next freeze or settlement stores the upgrade (and anything it holds).
     const { queued } = withFrozenIntents(stored, pendingSettingsOps(reads.ops));
-    const write = stored === null && queued.some((op) => op.base_rev !== null)
+    const unconfirmed = stored === null && queued.some((op) => op.base_rev !== null);
+    // An older build's whole-row payload has nowhere to say "only if empty": leave the fill for the
+    // next open, when a pull has named the row.
+    if (fill.length > 0 && (unconfirmed || fill.some((key) => isFilled(mirror[key])))) throw new NothingToFill();
+    const write = unconfirmed
       ? unconfirmedWrite(queued, writer, result)
-      : confirmedWrite(mirror, stored, queued, writer, result);
+      : confirmedWrite(mirror, stored, queued, writer, result, fill);
     return { row: write.row, op: write.op, result: write.result,
       retire: write.retire, meta: write.meta };
   }, now);
@@ -109,7 +119,9 @@ export function resolvedTimeZone(): string {
  *
  * Idempotent by design. A row that already names a zone is left alone, so a second device — or a
  * later sign-in from a different country — never silently rewrites the account's zone, and a
- * repeated call queues nothing. Returns whether an intent was recorded.
+ * repeated call queues nothing. The intent is a `fill`: this phone may ask before it has read the
+ * account's row, so the server's own zone also wins when a pull or a conflict brings it later.
+ * Returns whether an intent was recorded.
  */
 export async function captureTimeZone(
   h: AccountHandle, zone: string = resolvedTimeZone(), now: number = Date.now(),
@@ -117,7 +129,7 @@ export async function captureTimeZone(
   const current = await getRow(h, ENTITY, USER_SETTINGS_KEY);
   const stored = current?.time_zone;
   if (typeof stored === "string" && stored.trim() !== "") return false;
-  await mutateSettingsRow(h, (row) => {
+  const filled = await mutateSettingsRow(h, (row) => {
     const rev = typeof row.rev === "number" ? row.rev : null;
     return {
       row: { ...row, time_zone: zone },
@@ -128,9 +140,19 @@ export async function captureTimeZone(
         kind: opKind(rev), base_rev: rev, payload: { time_zone: zone },
         client_ts: new Date(now).toISOString(),
       },
-      result: undefined,
+      result: true,
     };
-  }, now);
+  }, now, ["time_zone"]).catch((error: unknown) => {
+    if (error instanceof NothingToFill) return false;
+    throw error;
+  });
+  if (!filled) return false;
+  // Profile reads the store: without this it says "none saved" until the next pull brings the row back.
+  // The mirror is read again, because a pull may have brought the account's own zone since.
+  const saved = (await getRow(h, ENTITY, USER_SETTINGS_KEY))?.time_zone;
+  const store = loadStore();
+  saveStoreFor(h, { ...store, settings: { ...store.settings,
+    timeZone: typeof saved === "string" ? saved : zone } }, { silent: true });
   return true;
 }
 

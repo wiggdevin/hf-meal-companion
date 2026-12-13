@@ -59,6 +59,7 @@ vi.mock("@/lib/coach-transcribe-client", async (importOriginal) => ({
 }));
 
 import ConversationalOnboarding from "./ConversationalOnboarding";
+import { loadOnboardingDraft } from "./v2/draft-store";
 
 type Handler = ((event?: unknown) => void) | null;
 class FakeRecognition {
@@ -94,7 +95,7 @@ const fakeStream = { getTracks: () => [{ stop: vi.fn() }] };
 /** Calls to the extract route only (the shell also posts step timing and reads food access). */
 const extractCalls = () => account.accountFetch.mock.calls.filter((call) => call[1] === "/api/onboarding/extract");
 
-const box = () => screen.getByRole("textbox", { name: "Tell High Frequency" }) as HTMLTextAreaElement;
+const box = () => screen.getByRole("textbox", { name: "Tell JADOS" }) as HTMLTextAreaElement;
 const mic = () => screen.getByRole("button", { name: "Say it" });
 const pose = () => document.querySelector("[data-pose]")?.getAttribute("data-pose");
 const line = () => screen.queryByTestId("composer-line")?.textContent ?? null;
@@ -155,7 +156,7 @@ describe("onboarding voice", () => {
     expect(box().value).toBe("lose fat and I'm 34 years old");
     expect(box().readOnly).toBe(false);
     expect(extractCalls()).toEqual([]);
-    expect(screen.getByRole("textbox", { name: "Tell High Frequency" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Tell JADOS" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Prefer not to say" });
@@ -276,5 +277,43 @@ describe("onboarding voice", () => {
     } finally {
       Reflect.deleteProperty(navigator, "mediaDevices");
     }
+  });
+  describe("the facts beat's dock is voice only (B8)", () => {
+    it("offers the mic and no second text box; a spoken bare number answers the open question in its US unit", async () => {
+      vi.stubGlobal("SpeechRecognition", FakeRecognition);
+      render(<ConversationalOnboarding />);
+      fireEvent.click(screen.getByRole("button", { name: "Lose weight" }));
+      await screen.findByText("How old are you?");
+      // The question's own box takes typing (and holds focus); the dock offers only the mic.
+      expect(document.activeElement).toBe(screen.getByLabelText("Age"));
+      expect(screen.queryByRole("textbox", { name: "Tell JADOS" })).toBeNull();
+      expect(document.querySelector('[data-voice-only="true"]')).not.toBeNull();
+      expect(mic()).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Age"), { target: { value: "34" } });
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Female" }));
+      await screen.findByLabelText("Height");
+      // Spoken words fill the dock for review, and only Send reads them.
+      dictate("5 10");
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await screen.findByLabelText("Weight");
+      expect(screen.getByTestId("facts-recap").textContent).toMatch(/5\u203210\u2033/);
+    });
+
+    it("never drafts a spoken guess as if it were answered (a resumed draft restores every saved field at HIGH confidence)", async () => {
+      vi.stubGlobal("SpeechRecognition", FakeRecognition);
+      render(<ConversationalOnboarding />);
+      fireEvent.click(screen.getByRole("button", { name: "Lose weight" })); // -> facts, goal confirmed
+      await screen.findByText("How old are you?");
+      // A bare weight-looking number while age is asked is not an age; the fast path reads it as a
+      // ghost guess at most, which must not be drafted.
+      dictate("I weigh 170");
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await vi.waitFor(async () => {
+        const draft = await loadOnboardingDraft();
+        expect(draft?.settings.goal).toBe("lose_fat");
+        expect(draft?.settings.weightKg).toBeUndefined();
+      });
+    });
   });
 });

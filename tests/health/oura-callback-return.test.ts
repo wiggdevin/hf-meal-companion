@@ -30,6 +30,12 @@ describe("Oura callback return", () => {
     expect(completeOura).not.toHaveBeenCalled();
   });
 
+  it("drops the reason of the try before once a retry has worked", async () => {
+    const after = `nonce.${Buffer.from("/train?tab=sleep&oura=error&reason=denied").toString("base64url")}`;
+    const res = await GET(new Request(`https://app.test/api/health/oura/callback?state=${after}&code=ok`));
+    expect(res.headers.get("location")).toBe("https://app.test/train?tab=sleep&oura=connected");
+  });
+
   it("falls back to Settings for an external path embedded in state", async () => {
     const unsafe = `nonce.${Buffer.from("https://evil.test/").toString("base64url")}`;
     const res = await GET(new Request(`https://app.test/api/health/oura/callback?state=${unsafe}&error=access_denied`));

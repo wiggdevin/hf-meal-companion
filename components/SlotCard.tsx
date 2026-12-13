@@ -8,19 +8,16 @@ import dark from "./AfterDarkCards.module.css";
 import { useMealReschedule } from "./useMealReschedule";
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import MealNutritionDivider, { MealCalories, MealEatenButton, macroLabel } from "@/components/ui/MealNutritionDivider";
+import { MealEatenButton } from "@/components/ui/MealNutritionDivider";
+import { MealPanel } from "@/components/jados/MealPanel";
 import MealFavoriteHeart, { type MealFavorite } from "@/components/MealFavoriteHeart";
-import MealFigureLine from "@/components/MealFigureLine";
 import { ASSISTANT_NAME } from "@/lib/brand";
-import MealPhoto from "@/components/ui/MealPhoto";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Fold from "@/components/ui/Fold";
 import { useCardAttachScroll } from "@/components/useCardAttachScroll";
-import { SPRINGS } from "@/lib/design/motion";
 import { EmptyCardFlow, TrayFace } from "@/components/MealCardTray";
 import type { ResolvedSlot, FoodComponent } from "@/lib/types";
 import type { Food } from "@/lib/foods";
-import { illustrativeMealImage } from "@/lib/today/meal-art";
 import MealCardActions, { SWIPE_SETTLE } from "./MealCardActions";
 import { useIngredientDraft, useMealDetail, type DayTotals } from "./SlotCardDetail";
 import { feedbackStateProps, type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
@@ -82,7 +79,7 @@ export function slotStatus(slot: Pick<ResolvedSlot, "label" | "eaten">, focusLab
   return focusLabel ?? slot.label;
 }
 
-/** One thin pill on the photo: the meal's status word, then its time. */
+/** The schedule stays readable while dragging to change the time. */
 function MealSlotPill({ slot, time, focusLabel }: {
   slot: Pick<ResolvedSlot, "slot" | "label" | "eaten">; time: string; focusLabel?: "Now" | "Next";
 }) {
@@ -92,10 +89,10 @@ function MealSlotPill({ slot, time, focusLabel }: {
   const spoken = status === slot.label ? "" : `, ${status.toLowerCase()}`;
   return <span role="img" aria-label={`${slot.label}${spoken}, scheduled for ${formatted}`} data-meal-time="true"
     data-meal-status={slot.eaten ? "eaten" : focusLabel ? focusLabel.toLowerCase() : "later"}
-    className={`${dark.slotPill} ${slot.eaten ? dark.slotPillEaten : focusLabel ? dark.slotPillFocus : ""}`}>
-    <span className={dark.slotPillStatus} aria-hidden="true">{status}</span>
-    <span className={dark.slotPillDot} aria-hidden="true">·</span>
-    <span className={dark.slotPillTime} aria-hidden="true"><span className="tabular-nums">{clock}</span> {meridiem.toUpperCase()}</span>
+    className="meal-schedule">
+    <span aria-hidden="true">{status}</span>
+    <span aria-hidden="true">·</span>
+    <span aria-hidden="true"><span className="tabular-nums">{clock}</span> {meridiem.toUpperCase()}</span>
   </span>;
 }
 
@@ -338,42 +335,21 @@ export default function SlotCard({
   const shellClass = slot.eaten ? "meal-card" : "shell";
   // Eaten keeps full colour and contrast: the chip and the eaten button carry the state (meal cards v2).
   const surfaceClass = slot.eaten ? "meal-card-in meal-card-complete" : "surface";
-  const illustrativeImage = illustrativeMealImage(slot.meal.name, slot.components);
-  // v3: an open card takes the compact header too, so its ingredients sit near the top; a focus card
-  // grows back to its featured form once the tray has folded.
   const compact = variant !== "focus" || meal.expanded || folding || attached;
-  // Opening a card is one shape becoming another (2026-10-01): the photo grows from the left into the
-  // top, the title, calories and time glide to their new places, and the card's height springs, so
-  // the cards below slide rather than jump. Reduced motion: MotionConfig drops the layout moves.
-  const morph = reduceMotion ? { duration: 0 } : SPRINGS.gentle;
-  const glide = { layout: "position" as const, layoutDependency: compact, transition: morph };
 
   return withActions(
-    <div className={`${shellClass} min-w-0 w-full max-w-full ${styles.card} ${mealProps.className} ${compact ? dark.compact : ""}`}
-      {...cardProps} data-after-dark-meal="true"
+    <div className={`${shellClass} min-w-0 w-full max-w-full ${styles.card} ${mealProps.className}`}
+      {...cardProps} data-after-dark-meal="true" data-meal-logged={slot.eaten || undefined}
       data-card-density={compact ? "compact" : "featured"}>
       {editSurface}
       <div className={`${surfaceClass} flex flex-col gap-0 ${dark.mealSurface}`}>
-        {/* Every size change inside springs in its own box (the hero here, the macro panel and the
-            tray in theirs), so the card's own height is plain layout and follows them in the same
-            frame. A second spring around them all chased their moving total and lagged, then caught
-            up with a lurch (owner, 2026-10-04: the cards below shot up while the card still folded). */}
+        {/* Each section animates its own height so the stack follows the changing total. */}
         <AutoHeight spring="gentle">
-          <div data-meal-header="true" data-after-dark-hero="true" className={dark.hero}>
-            <MealPhoto src={illustrativeImage} className={dark.heroPhoto} compact={compact} transition={morph} />
-            <div className={dark.heroFooter}>
-              <motion.h3 className={dark.heroTitle} {...glide}>{slot.meal.name}</motion.h3>
-              <motion.div data-meal-figures="" className={dark.figures} {...glide}
-                role={compact ? "img" : undefined} aria-label={compact ? macroLabel(shownMacros) : undefined}>
-                <MealCalories kcal={shownMacros.kcal} />
-                {compact && <MealFigureLine macros={shownMacros} full={meal.expanded} />}
-              </motion.div>
-            </div>
-            <motion.div className={dark.heroTime} {...glide}><MealSlotPill slot={slot} time={shownTime} focusLabel={focusLabel} /></motion.div>
-            {favorite && <MealFavoriteHeart label={slot.meal.name} favorite={favorite} />}
-          </div>
+          <MealPanel node={{ type: "meal", name: slot.meal.name, ...shownMacros, items: slot.components.map(item => item.name) }}
+            compact={compact} expanded={meal.expanded}
+            schedule={<MealSlotPill slot={slot} time={shownTime} focusLabel={focusLabel} />}
+            favorite={favorite && <MealFavoriteHeart label={slot.meal.name} favorite={favorite} />} />
         </AutoHeight>
-        <MealNutritionDivider macros={shownMacros} compact={compact} />
         {/* One container (2026-10-04, owner: "Why isn't the card that's being edited just the top of
             this card?"): a flow takes the place of the detail inside the beige tray. The tray's height
             springs (frame first) while one face blurs out and the next blurs in (content after);

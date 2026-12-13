@@ -11,7 +11,9 @@ import "server-only";
  * on any Jev failure, the cards keep their formula order. Jev only orders admitted plates: it is
  * never on the allergen, Avoid or diet-rule path and never sets a number.
  *
- * Every read starts at once and in parallel; the build itself is pure.
+ * The rules counters are read first, so a rule or a label corrected during the build shows as moved
+ * and the cards are judged again before they are stamped (JG-002, lib/server/rules-stamp.ts). Every
+ * other read then starts at once and in parallel; the build itself is pure.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { suggestOptions, type SuggestPorts, type SuggestionResult } from "@/lib/coach/suggest";
@@ -30,6 +32,7 @@ import type { SnapshotResponse } from "@/lib/server/meal-snapshot";
 import type { MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import { readOnHand } from "@/lib/server/plan-on-hand";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { stampFoods, stampNow, tokenOrNull } from "@/lib/server/rules-stamp";
 import { viewedDay } from "@/lib/server/viewed-day";
 
 /**
@@ -54,14 +57,15 @@ export async function planIdeas(client: SupabaseClient, admin: SupabaseClient, u
   const zone = isIanaTimeZone(request.zone) ? request.zone : "UTC";
   const clock = { tz: zone, date: request.date, now: now.toISOString() };
   const input = chipInput(request);
-  // Start every read now; the build awaits each one where it needs it.
+  const token = await tokenOrNull(client, userId);
+  // Start every other read now; the build awaits each one where it needs it.
   const day = viewedDay(admin, userId, clock, input.slot);
   const settle = <T>(promise: Promise<T>) => { promise.catch(() => undefined); return promise; };
   const target = settle(suggestionTarget(admin, userId, input, clock, day.viewed));
   const snapshot = settle(mealSnapshotV3(client, userId, now));
   const foods = settle(foodsFor(admin, userId));
   const refs = settle(userFoodRefIds(admin, userId));
-  const profile = settle(readPolicyProfile(client, userId, now).then((read) => read.profile));
+  const rulesRead = settle(readPolicyProfile(client, userId, now));
   const review = settle(getRuleReviewStatus(client, userId).then((status) => status.required));
   const onHand = request.chip === "on_hand"
     ? settle(readOnHand(client, userId, { date: request.date, zone }, request.stated ?? []))
@@ -86,7 +90,7 @@ export async function planIdeas(client: SupabaseClient, admin: SupabaseClient, u
 
   const result: SuggestionResult = await suggestOptions(input, {
     userId,
-    profile: await profile,
+    profile: (await rulesRead).profile,
     target: () => target,
     // A chip never searches the catalog: the pool is the whole build.
     searchFoods: async () => [],
@@ -102,10 +106,13 @@ export async function planIdeas(client: SupabaseClient, admin: SupabaseClient, u
     ...((deps.universeRefs ?? universeRefs) ? { universeRefs: deps.universeRefs ?? universeRefs } : {}),
   });
   const cards = [...result];
+  const rules = cards.length === 0 ? null
+    : await stampNow(client, userId, { token, asOf: now, instances: (await rulesRead).instances })
+      ?? await stampFoods(client, userId, cards.flatMap((card) => card.items), now);
   const jevRanked = cards.some((card) => card.provenance?.source === "jev");
   return {
     cards, chip: request.chip, provenance: jevRanked ? byJev("suggest-options") : BY_APP,
-    serverMs: Date.now() - startedAt,
+    serverMs: Date.now() - startedAt, rules,
     ...(result.message ? { message: result.message } : {}),
     ...(result.offer ? { offer: result.offer } : {}),
     ...(request.chip === "quick15" ? { minutesSource: "engine" as const } : {}),

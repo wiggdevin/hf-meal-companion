@@ -4,7 +4,7 @@ import { requireRecipeUser } from "@/lib/server/recipe-access";
 import { jsonError, readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
-import { createLine } from "@/lib/shopping/repository";
+import { createLineOnce } from "@/lib/shopping/repository";
 import { id, lineDraft, requestId } from "@/lib/shopping/validation";
 
 export const runtime = "nodejs";
@@ -19,8 +19,8 @@ export async function POST(req: Request,
     if (!id.safeParse(periodId).success) throw new HttpError(400, "bad_request", "Invalid period ID.");
     const body = await readJson(req, Body, 30_000);
     // Never refused for a rule: the line is saved and comes back with its current-rule mark.
-    const saved = await createLine(client, userId, periodId, body.line, body.requestId);
-    const [line] = await markShoppingItems(client, userId, [saved]);
-    return Response.json({ line }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    const saved = await createLineOnce(client, userId, periodId, body.line, body.requestId);
+    const [line] = await markShoppingItems(client, userId, [saved.line]);
+    return Response.json({ line, created: saved.created }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) { return jsonError(error); }
 }

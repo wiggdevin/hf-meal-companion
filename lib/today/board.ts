@@ -7,7 +7,8 @@
 import { completionFor, mondayFor, shiftCalendarDay } from "@/lib/today/calendar";
 import { dayHasPartialNutrition, resolveDay } from "@/lib/resolve";
 import { illustrativeMealImage } from "@/lib/today/meal-art";
-import type { ResolvedSlot, Store } from "@/lib/types";
+import { plannedRuleMark, ruleMarkKey } from "@/lib/rule-mark";
+import type { ResolvedSlot, RuleMark, Store } from "@/lib/types";
 
 export type NextMeal = {
   slot: ResolvedSlot["slot"];
@@ -18,7 +19,16 @@ export type NextMeal = {
   protein: number;
   /** The meal card's own illustrative photo, when its foods support one. */
   image: string | null;
+  mealId?: string;
+  /** The meal's worst mark under the current food rules: it is reviewed before it is logged. */
+  mark?: RuleMark | null;
 };
+
+/** Which meal a control is showing, and under which verdict. A slot alone is not enough: a swap puts
+ *  another meal in the same slot. */
+export function nextMealKey(next: NextMeal | null): string {
+  return next ? [next.slot, next.mealId, next.name, next.kcal, next.protein, ruleMarkKey(next.mark)].join("|") : "";
+}
 
 /** "08:30" → minutes after midnight; an unreadable time sorts last. */
 function minutes(time: string): number {
@@ -29,9 +39,10 @@ function minutes(time: string): number {
 /**
  * The next planned meal that is not eaten yet, in clock order. On today a meal more than two hours
  * past its time gives way to a later one, so the pin points at what is still ahead; once every
- * later meal is eaten, the earliest one left is shown again rather than nothing.
+ * later meal is eaten, the earliest one left is shown again rather than nothing. `hold` marks a meal
+ * with no mark of its own while the food rules are unchecked, so it is reviewed before it is logged.
  */
-export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null): NextMeal | null {
+export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null, hold: RuleMark | null = null): NextMeal | null {
   const open = slots
     .filter((slot) => slot.meal !== null && !slot.eaten)
     .sort((a, b) => minutes(a.time) - minutes(b.time));
@@ -46,6 +57,8 @@ export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null): Next
     kcal: Math.round(pick.macros.kcal),
     protein: Math.round(pick.macros.protein),
     image: illustrativeMealImage(pick.meal?.name ?? pick.label, pick.components),
+    mealId: pick.meal?.id,
+    mark: plannedRuleMark(pick) ?? hold,
   };
 }
 

@@ -65,7 +65,12 @@ const START = Date.parse("2026-10-06T00:00:00Z");
 /** Times `planDay` over `dates` consecutive dates after `warmup` untimed ones. */
 export function runCase(favored: number, slots: SlotCount, dates: number, warmup = 5): CaseResult {
   const own = favoredFoods(favored);
-  const body = JSON.stringify(openSnapshot({ favored: own }));
+  const snapshot = openSnapshot({ favored: own });
+  // A Favored food dropped at admission would quietly time a smaller pool than the case names.
+  if (snapshot.admittedRefIds.length !== favored) {
+    throw new Error(`${snapshot.admittedRefIds.length} of ${favored} Favored foods admitted`);
+  }
+  const body = JSON.stringify(snapshot);
   const prepStarted = performance.now();
   const open = inputsFor(overTheWire(JSON.parse(body)), own);
   const pool = livePool(open, device(own).foods);

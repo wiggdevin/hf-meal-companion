@@ -175,8 +175,8 @@ export type Settings = {
   /** JS weekday numbers: Sunday = 0 through Saturday = 6. */
   trainingWeekdays?: number[] | null;
   dietPrefs?: DietPrefs | null;
-  /** W5 (lib/profile/cuisines.ts): up to 6 cuisines and a chosen country; mascot (lib/profile/mascot.ts) absent = 'sprout'; companionsHidden absent = none hidden. */
-  cuisines?: CuisineKey[] | null; countryCode?: string | null; mascot?: import("./profile/mascot").MascotKey; companionsHidden?: string[];
+  /** W5 (lib/profile/cuisines.ts): up to 6 cuisines and a chosen country; mascot (lib/profile/mascot.ts) absent = 'sprout'; companionsHidden absent = none hidden; timeZone (the account's saved IANA zone) null = none saved, absent = not read on this phone yet. */
+  cuisines?: CuisineKey[] | null; countryCode?: string | null; mascot?: import("./profile/mascot").MascotKey; companionsHidden?: string[]; timeZone?: string | null;
   onboardedAt?: string | null;
   /** Synchronized cache of the latest server target revision. Legacy blobs may hold only macros. */
   activeTargetProfile?: ActiveTargetProfile | null;
@@ -263,12 +263,12 @@ export type SlotOverride = {
    * trusts it only on a `recipe:` override and treats its absence there as unknown.
    */
   ruleMark?: RuleMark | null;
-  /** Projection only: the phone's rules epoch when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
-  ruleMarkEpoch?: number;
+  /** Projection only: the rules epoch and `recipeVerdictEpoch()` when `ruleMark` was fetched (lib/foods/rules-epoch.ts). */
+  ruleMarkEpoch?: number; ruleMarkVerdictEpoch?: number;
   /** Projection only: `foodRulesKey` of the diet flags the server judged `ruleMark` under. */
   ruleMarkRulesKey?: string;
-  /** Projection only: the accepted recipe's ingredient names, judged against live Food status. */
-  ruleIngredients?: string[];
+  /** Projection only: the accepted recipe's ingredient names, judged against live Food status; and one that an Avoid names by its database food. */
+  ruleIngredients?: string[]; ruleAvoided?: string;
 };
 
 /** A recorded recipe portion, independent of the meal still planned for that slot. */

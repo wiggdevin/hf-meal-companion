@@ -2,7 +2,7 @@
 @import "./design-tokens.css";
 
 /*
-  High Frequency (2026-11-18; DESIGN.md). Devin's approved HF app mockup (brand v2, Patchwork H): the
+  JADOS (2026-11-18; DESIGN.md). Devin's approved HF app mockup (brand v2, Patchwork H): the
   page is pure white (or pure black, the second ground), cards are white with a #e6e6e3 hairline and a
   very soft shadow, and basalt black is kept for the hero surfaces: the dock, the Today hero card and
   sheet hero areas. Ink #141a19 is the action colour (a flat ink pill). Clay #b5562f is the warm
@@ -59,7 +59,7 @@
   --color-caution: #8a5a0b; /* off-plan flags */
   --color-feedback-pending: var(--color-warning);
   --color-feedback-failure: var(--color-alert);
-  --color-feedback-change: #141a19; /* ink: a change that holds (High Frequency 2026-11-18) */
+  --color-feedback-change: #141a19; /* ink: a change that holds (JADOS 2026-11-18) */
   --color-feedback-success: var(--color-sage); /* ink: a commit that landed (the Button tick, a ring); never green */
   --color-well-dark: #0b0f0e; /* the camera viewfinder well */
   --color-selected: #141a19; /* a chosen chip (unit, weekday): the ink primary fill */
@@ -725,7 +725,7 @@ button.well:disabled {
   a.btn { text-decoration: none; }
   .btn:disabled:not([data-status]) { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
-  /* Primary: ink with white content, no bevel (High Frequency) — the one action that completes a flow. */
+  /* Primary: ink with white content, no bevel (JADOS) — the one action that completes a flow. */
   .btn-primary {
     background: var(--grad-ink);
     color: var(--color-on-primary);

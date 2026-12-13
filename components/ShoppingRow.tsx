@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Check, MoreHorizontal, X } from "lucide-react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import ShoppingLineCard, { type ShoppingLinePatch } from "@/components/ShoppingLineCard";
+import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import { RecallDetail, RecallTag } from "@/components/shopping/RecallReport";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
@@ -11,6 +12,7 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { displayAmount } from "@/lib/recipes/preview-display";
+import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 /** "400 g · for 3 meals · ripe ones": what the row says under the item's name. */
@@ -18,7 +20,7 @@ export function rowMeta(line: ShoppingLine): string | null {
   const grams = line.buyGrams ?? line.needGrams;
   const meals = new Set(line.sources.map((source) => `${source.localDate}:${source.slotId}`)).size;
   const parts = [
-    grams === null ? null : `${displayAmount(grams)} g`,
+    grams === null ? (isCookedUnknownRaw(line) ? "Raw weight unknown" : null) : `${displayAmount(grams)} g`,
     meals === 0 ? null : `for ${meals} meal${meals === 1 ? "" : "s"}`,
     line.note,
   ].filter((part): part is string => !!part);
@@ -33,13 +35,15 @@ export function rowMeta(line: ShoppingLine): string | null {
  * hides the line.
  */
 export default function ShoppingRow({ line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, selected, onSelectedChange, section, store, recalls }: {
+  onConfirmPantry, onCheckPantry, selected, onSelectedChange, section, store, recalls }: {
   line: ShoppingLine; checked: boolean; busy?: boolean;
   /** A monthly list's plan item: ticked week by week below, so the row says so and is not a checkbox. */
   byWeek?: boolean;
   onToggle: () => void; onDelete?: () => void;
   onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
+  /** JD-005: opens the existing pantry confirm flow ("Still have it?") for a stale pantry item. */
+  onCheckPantry?: () => void;
   selected?: boolean; onSelectedChange?: (selected: boolean) => void;
   /** S2: the section the line shows in and a move to another (the list saves it on the account). */
   section?: { current: Aisle; onMove: (section: Aisle) => void };
@@ -49,18 +53,29 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   recalls?: readonly RecallReportAlert[];
 }) {
   const [open, setOpen] = useState(false);
+  const [focusStock, setFocusStock] = useState(0);
   const panelId = `${useId().replace(/:/g, "")}-details`;
   const meta = rowMeta(line);
   const mark = line.ruleMark ?? null;
   const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
   const status = byWeek ? (checked ? "Bought this week" : "Tick by week below") : null;
   const hasRecall = !!recalls?.length;
+  const pantryCheck = line.pantryCheck ?? null;
+  const canConfirmLocally = Boolean(line.identity && onConfirmPantry);
+  const canCheckPantry = Boolean(onCheckPantry || canConfirmLocally);
+  function handleCheckPantry() {
+    if (onCheckPantry) { onCheckPantry(); return; }
+    if (canConfirmLocally) {
+      setOpen(true);
+      setFocusStock((count) => count + 1);
+    }
+  }
   const details = [status, meta].filter(Boolean).join(" · ");
   const body = <>
     <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-      checked ? "btn-primary" : "well"}`}>{checked && <Check size={15} strokeWidth={2.4} />}</span>
+      checked ? "bg-selected text-on-selected" : "well"}`}>{checked && <Check size={15} strokeWidth={2.4} />}</span>
     <span className="flex min-w-0 flex-col">
-      <span className={`truncate text-[16px] ${checked ? "text-muted line-through" : "font-medium text-charcoal"}`}>
+      <span className={`truncate text-body ${checked ? "text-muted line-through" : "font-medium text-charcoal"}`}>
         {line.name}</span>
       {(details || mark || hasRecall) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <RuleMark mark={mark} variant="tag" />
@@ -84,6 +99,15 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
         className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted">
         <X size={18} aria-hidden="true" /></button>}
     </div>
+    {pantryCheck && <Notice tone="attention" className="mb-2"
+      title={<>Pantry check<span className="sr-only"> for {line.name}</span></>}
+      action={canCheckPantry ? {
+        label: "Check pantry",
+        ariaLabel: `Confirm or update pantry stock for ${line.name}`,
+        onClick: handleCheckPantry,
+      } : undefined}>
+      {pantryCheck.prompt}
+    </Notice>}
     <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pl-9"><div className="flex flex-col gap-2">
       {hasRecall && <RecallDetail alerts={recalls} />}
       {section && <div className="flex items-center justify-between gap-2">
@@ -98,7 +122,7 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
           value={store.current} onChange={(value) => store.onMove(value === "" ? null : value)}
           options={store.options} />
       </div>}
-      <ShoppingLineCard line={line} showBought={false}
+      <ShoppingLineCard line={line} showBought={false} focusStock={focusStock}
         selected={selected} onSelectedChange={onSelectedChange} onPatch={onPatch}
         onConfirmPantry={onConfirmPantry} /></div></DisclosurePanel>
   </li>;

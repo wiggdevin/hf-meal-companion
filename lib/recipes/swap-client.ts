@@ -3,12 +3,15 @@
  * The recipe view's side of the ingredient swap (Phase 20 2a R6, D11). An offer counts only when the
  * server's rules token read before the request, the route's answer and the token read after it are
  * one and the same, and the server named its next rule boundary; the offer then lasts until that
- * boundary (a dated rule can open or close without a token change). A pick is kept only when a
+ * boundary (a dated rule can open or close without a token change). Every token seen here is reported
+ * at once (`noteRulesToken`); the caller applies an answer only while its token is still the newest this
+ * phone knows (JA-014, `useRecipeSwaps`). A pick is kept only when a
  * re-check of the whole swap set returns every swapped food again under the token the set was made
  * under. Anything else (offline, a failed read, a moved token, the account gone) offers or keeps none.
  */
 import { accountFetch, accountJson, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { parseRulesToken, sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
 import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
 import type { AppliedSwap, PerGram, SwapCandidate } from "@/lib/recipes/swap-contract";
 
@@ -60,16 +63,18 @@ async function askRoute(account: AccountHandle, recipe: SwapRecipe, seq: number,
   if (!res.ok) throw new Error(`swaps ${res.status}`);
   const answer = parseSwapAnswer(await accountJson<unknown>(account, res));
   if (!answer) throw new Error("swaps malformed");
+  // News before the next read, which may fail: a recipe verdict older than it must not stand.
+  if (answer.token) noteRulesToken(answer.token, account.userId);
   return answer;
 }
 
 async function readState(account: AccountHandle, deps: SwapClientDeps): Promise<RulesState | null> {
-  if (deps.readState) return deps.readState(account);
-  if (deps.readToken) {
-    const token = await deps.readToken(account);
-    return token ? { token, world: null, ruleBoundaryAt: null } : null;
-  }
-  return readRulesState(account);
+  if (!deps.readState && !deps.readToken) return readRulesState(account);
+  const token = deps.readState ? null : await deps.readToken!(account);
+  const state = deps.readState ? await deps.readState(account)
+    : token ? { token, world: null, ruleBoundaryAt: null } : null;
+  if (state) noteRulesToken(state.token, account.userId);
+  return state;
 }
 
 /**

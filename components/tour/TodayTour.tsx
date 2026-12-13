@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import TourLayer, { type TourOpening } from "@/components/tour/TourLayer";
 import { TOUR_OPEN_EVENT, type TourOpenDetail } from "@/components/tour/tour-events";
 import { markTourSeen, readTourSeen, shouldAutoOpenTour } from "@/components/tour/tour-seen";
@@ -17,7 +17,7 @@ export const AUTO_OPEN_DELAY_MS = 700;
  * skips it.
  */
 export default function TodayTour({ onboardedAt }: { onboardedAt: string | null | undefined }) {
-  const [account] = useState<AccountHandle | null>(() => currentAccountOrNull());
+  const [account, setAccount] = useState<AccountHandle | null>(() => currentAccountOrNull());
   const [opening, setOpening] = useState<TourOpening | null>(null);
   const seq = useRef(0);
   const auto = useRef(false);
@@ -27,6 +27,16 @@ export default function TodayTour({ onboardedAt }: { onboardedAt: string | null 
     if (pending.current !== null) clearTimeout(pending.current);
     pending.current = null;
   };
+
+  // Follows the account: one that becomes ready later binds, one that goes away unbinds (and the
+  // open sheet and any pending auto-open go with it). `onAccountReady` also fires at once for an
+  // account already ready, so an unchanged handle must keep its state (no extra render).
+  useEffect(() => {
+    const ready = onAccountReady((next) => setAccount((prev) =>
+      prev && prev.userId === next.userId && prev.epoch === next.epoch ? prev : next));
+    const gone = onAccountGone(() => { cancelPending(); setOpening(null); setAccount(null); });
+    return () => { ready(); gone(); };
+  }, []);
 
   useEffect(() => {
     if (!account || auto.current) return;

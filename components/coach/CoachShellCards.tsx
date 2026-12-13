@@ -26,14 +26,12 @@ export function CoachErrorNotice({ message, detail, retryable, onRetry }: {
   </Notice>;
 }
 
-export function CoachSendFeedbackToast({ notice, onDismiss, unresolved, retryable, onRetry }: {
+export function CoachSendFeedbackToast({ notice, onDismiss, detail, retryable, onRetry }: {
   notice: ActionFeedbackNotice | null; onDismiss: () => void;
-  unresolved: boolean; retryable: boolean; onRetry: () => void;
+  detail?: string; retryable: boolean; onRetry: () => void;
 }) {
   return <ActionFeedbackToast notice={notice} onDismiss={onDismiss}
-    detail={unresolved
-      ? "This reply may have saved. Try again to recover it before sending another message. You can start a new conversation from Conversations."
-      : undefined}
+    detail={detail}
     action={retryable ? { label: "Try again", action: onRetry } : undefined} />;
 }
 
@@ -43,4 +41,23 @@ export function threadRestoreFailure(error: unknown): "missing" | "denied" | "tr
     if (error.status === 404 || error.status === 410) return "missing";
   }
   return "transient";
+}
+
+export function ThreadRestoreNotice({ error, restoring, onStart, onRetry }: {
+  error: ReturnType<typeof threadRestoreFailure>;
+  restoring: boolean;
+  onStart: () => void;
+  onRetry: () => void;
+}) {
+  if (error === "denied") {
+    return <Notice tone="error" title="Sign in to read your conversation.">
+      <a className="tap underline" href="/sign-in?next=/coach">Sign in</a>
+    </Notice>;
+  }
+  if (error === "missing") {
+    return <Notice tone="error" title="This conversation is no longer available."
+      action={{ label: "Start a new conversation", onClick: onStart }} />;
+  }
+  return <Notice tone="error" title="Could not refresh saved messages. Your saved copy is shown."
+    action={{ label: "Retry loading", disabled: restoring, onClick: onRetry }} />;
 }

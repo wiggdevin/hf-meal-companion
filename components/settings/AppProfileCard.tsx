@@ -86,6 +86,7 @@ export default function AppProfileCard({
   rest,
   targetsStatus,
   onProfileSaved,
+  onEditProfile,
 }: {
   settings: Settings;
   setup: boolean;
@@ -95,6 +96,8 @@ export default function AppProfileCard({
   targetsStatus?: TargetsStatus;
   /** Read the targets again after the editor saves (a finished profile can make the first ones). */
   onProfileSaved?: () => void;
+  /** Shared editor opener when the hosting page owns the single OnboardingFlow modal. */
+  onEditProfile?: () => void;
 }) {
   const reducedMotion = useReducedMotion();
   const [email, setEmail] = useState<string | null>(null);
@@ -203,13 +206,14 @@ export default function AppProfileCard({
             </span>
           </div>
 
-          <Button variant="primary" className="w-full font-medium" onClick={() => setEditorOpen(true)}>
+          <Button variant="primary" className="w-full font-medium"
+            onClick={() => { if (onEditProfile) onEditProfile(); else setEditorOpen(true); }}>
             {actionLabel}
           </Button>
         </div>
       </motion.div>
 
-      {editorOpen && <OnboardingFlow initial={0} returnTo="/settings" onFinished={finishEditor}
+      {!onEditProfile && editorOpen && <OnboardingFlow initial={0} returnTo="/settings" onFinished={finishEditor}
         offerDevice={setup} />}
     </>
   );

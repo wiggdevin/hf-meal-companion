@@ -38,6 +38,8 @@ import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, Stored
 export type ContextSlot = {
   slot: SlotId; label: string; title: string; time: string; state: "empty" | "eaten" | "pending";
   items: string[]; macros: string; note?: string;
+  /** Only the resolved day may enable an interactive prep list. */
+  prepAllowed?: boolean;
   /** The same numbers, unrendered, for `compose_meal`'s target. Never put in the block. */
   totals: Macros;
 };
@@ -267,17 +269,33 @@ export async function foodsFor(admin: SupabaseClient, userId: string): Promise<R
   return foodsFromSyncRows(foods.map((row) => ({ ...row, updated_at: row.created_at })), prefs, refs);
 }
 
+/** One date's server store, with what it was read from. */
+export type ServerDay = {
+  store: Store;
+  /** The revisions read; null when the account has no such row. */
+  planRev: number | null; settingsRev: number | null; targetRev: number | null;
+  /** A settings or plan read that failed: `store` then holds defaults in its place. */
+  error: unknown;
+  /** The plan row exists and does not parse: `store` then holds an empty day. */
+  planUnreadable: boolean;
+};
+
 /**
- * The store for one date is assembled only from user-scoped normalized rows.
+ * The store for one date is assembled only from user-scoped normalized rows. The coach keeps
+ * talking on a failed settings or plan read, so `serverStoreFor` drops the two failure fields.
  */
-export async function serverStoreFor(
+export async function serverStoreFor(admin: SupabaseClient, userId: string, date: string): Promise<Store> {
+  return (await readServerDay(admin, userId, date)).store;
+}
+
+export async function readServerDay(
   admin: SupabaseClient, userId: string, date: string,
-): Promise<Store> {
+): Promise<ServerDay> {
   const [userSettings, targets, plan, foods, ruleReview] = await Promise.all([
     admin.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
     activeTargets(admin, userId, date),
     admin.from("plan_days")
-      .select("day_type_override, floor_day, swaps, slot_notes, item_overrides, eaten_slots")
+      .select("rev, day_type_override, floor_day, swaps, slot_notes, item_overrides, eaten_slots")
       .eq("user_id", userId).eq("local_date", date).maybeSingle(),
     foodsFor(admin, userId),
     getRuleReviewStatus(admin, userId),
@@ -306,12 +324,21 @@ export async function serverStoreFor(
   const settings = targets?.revision
     ? settingsWithTargetRevision(baseSettings, targets.revision, date)
     : baseSettings;
+  const revOf = (row: unknown) => {
+    const rev = (row as { rev?: unknown } | null)?.rev;
+    return typeof rev === "number" ? rev : null;
+  };
   return {
-    version: 1,
-    firstOpenedAt: new Date(`${date}T00:00:00.000Z`).toISOString(),
-    settings,
-    days: { [date]: day },
-    foods,
+    store: {
+      version: 1,
+      firstOpenedAt: new Date(`${date}T00:00:00.000Z`).toISOString(),
+      settings,
+      days: { [date]: day },
+      foods,
+    },
+    planRev: revOf(plan.data), settingsRev: revOf(userSettings.data), targetRev: targets?.revision?.revision ?? null,
+    error: userSettings.error ?? plan.error ?? null,
+    planUnreadable: !parsed.success,
   };
 }
 
@@ -398,6 +425,7 @@ export function toDayContext(
       foodLine(`${component.qty} ${component.unit} ${component.name}`, component.macros)),
     macros: macroLine(slot.macros),
     totals: round(slot.macros),
+    prepAllowed: slot.ruleMark === null && !slot.componentRuleMarks?.some(Boolean),
     ...(slot.note ? { note: slot.note } : {}),
   }));
   const slotOf = new Map(logged.map(({ entry, slot }) => [entry.id, slot]));

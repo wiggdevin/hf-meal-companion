@@ -65,20 +65,20 @@ function coachScreen(coach: boolean): string {
 describe("the coach-unavailable card", () => {
   it("says so once, with no retry button to press in vain", () => {
     const markup = coachScreen(false);
-    expect(markup).toContain("High Frequency is unavailable right now. Try again in a minute.");
+    expect(markup).toContain("JADOS is unavailable right now. Try again in a minute.");
     expect(markup).toContain('role="status"');
     expect(markup).not.toContain("Retry loading");
   });
 
   it("gives way to the conversation once the coach is available", () => {
     const markup = coachScreen(true);
-    expect(markup).not.toContain("High Frequency is unavailable right now");
+    expect(markup).not.toContain("JADOS is unavailable right now");
     expect(markup).toContain("Loading your conversation…");
   });
 });
 
 /* The sentence `lib/server/coach-turn/model-loop.ts` sends when generation fails, verbatim. */
-const TURN_FAILED = "High Frequency is unavailable right now. Try again in a minute.";
+const TURN_FAILED = "JADOS is unavailable right now. Try again in a minute.";
 
 /** The notice CoachShell renders in its transcript footer after a failed turn. */
 function turnFailed(retryable = true): string {
@@ -136,7 +136,8 @@ describe("CoachMessage", () => {
     expect(pending).toContain("text-charcoal");
     expect(pending).not.toContain("opacity-60");
     expect(settled).not.toContain("data-pending");
-    expect(settled).toContain("text-on-primary");
+    expect(settled).toContain('data-chat-role="user"');
+    expect(settled).not.toContain("opacity-60");
   });
 });
 
@@ -263,7 +264,7 @@ describe("CoachComposedCard", () => {
     const markup = renderToStaticMarkup(
       <CoachComposedCard meal={MEAL} tz="UTC" onAction={() => {}} />);
     expect(markup).toContain("fits what is left");
-    expect(markup).toContain('<span aria-hidden="true" class="font-semibold kcal">620</span>');
+    expect(markup).toContain('<strong class="kcal numeral text-numeral-md leading-none">620</strong>');
     expect(markup).not.toContain(FIT_FALLBACK);
   });
 

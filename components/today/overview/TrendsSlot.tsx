@@ -17,7 +17,7 @@ import {
   type TrendDay, type TrendMetric, type TrendPoint,
 } from "@/lib/trends/series";
 import { STREAK_LABEL, STREAK_MEANS, streakFigure, streaks } from "@/lib/trends/streaks";
-import type { HealthWindow } from "@/lib/trends/sources";
+import { hasHealthField, type HealthWindow } from "@/lib/trends/sources";
 import { useTrends } from "@/lib/trends/use-trends";
 import type { WaterUnit } from "@/lib/water-units";
 import styles from "@/components/today/overview/TrendsCard.module.css";
@@ -29,6 +29,13 @@ type Health = HealthWindow | { status: "loading" };
 const MINIS: TrendMetric[] = ["kcal", "sleep", "activity"];
 const HEALTH_METRICS = new Set<TrendMetric>(["sleep", "activity", "weight"]);
 const INTAKE = new Set<TrendMetric>(["kcal", "protein"]);
+/** The health field a source must send for each health-backed chart. */
+const HEALTH_FIELDS = { sleep: ["sleep_minutes"], activity: ["steps", "active_kcal"] } as const;
+/** True when health is on but no row of the window carries this chart's measure: nothing is connected for it. */
+function needsConnect(metric: TrendMetric, health: Health): boolean {
+  if (health.status !== "ok" || (metric !== "sleep" && metric !== "activity")) return false;
+  return !HEALTH_FIELDS[metric].some((field) => hasHealthField(health.rows, field));
+}
 const NOUN: Record<TrendMetric, string> = {
   kcal: "calories", protein: "protein", water: "water", sleep: "sleep", activity: "activity", weight: "weight",
 };
@@ -57,8 +64,13 @@ function emptyLine(metric: TrendMetric, points: TrendPoint[], health: Health): {
   if (points.some((p) => p.value !== null)) return null;
   if (HEALTH_METRICS.has(metric)) {
     if (health.status === "loading") return { text: "Loading…" };
-    if (health.status === "off") return { text: `Connect health to see ${NOUN[metric]}`, connect: true };
+    // Off means the deployment has no health feature: a Connect link would lead nowhere.
+    if (health.status === "off") return { text: "Health data isn't available here." };
     if (health.status === "unavailable") return { text: "Health data isn't available right now." };
+    // Health is on but no source has sent this measure yet: that is when Connect helps.
+    if (needsConnect(metric, health)) {
+      return { text: `No ${NOUN[metric]} recorded in these days. Connect a source in Settings.`, connect: true };
+    }
     return { text: metric === "weight" ? "No weigh-ins in these days." : `No ${NOUN[metric]} recorded in these days.` };
   }
   if (metric === "water") return { text: "No water logged in these days yet." };
@@ -84,7 +96,7 @@ function miniFigure(metric: TrendMetric, days: TrendDay[] | null, health: Health
   if (mean !== null) return `${formatMetric(metric, mean, units)} avg`;
   if (HEALTH_METRICS.has(metric)) {
     if (health.status === "loading") return "…";
-    if (health.status === "off") return "Connect";
+    if (needsConnect(metric, health)) return "Connect";
   }
   return "No data";
 }

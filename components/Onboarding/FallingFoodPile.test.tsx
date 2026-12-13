@@ -147,3 +147,15 @@ describe("the page settles before anything falls, and the list is one tap away (
     expect(selectedOliveOil.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("tray chips unpick in one tap", () => {
+  it("renders each loved food as a Remove button that marks it neutral", () => {
+    const onMark = vi.fn();
+    const choices = choicesFor(["chicken-breast-roasted", "white-rice-cooked", "olive-oil"]);
+    render(<FallingFoodPile choices={choices} marks={{ "chicken-breast-roasted": "eats" }} onMark={onMark} />);
+    const tray = screen.getByTestId("food-tray");
+    const remove = within(tray).getByRole("button", { name: /^Remove Chicken breast, roasted/i });
+    fireEvent.click(remove);
+    expect(onMark).toHaveBeenCalledWith("chicken-breast-roasted", "neutral");
+  });
+});

@@ -59,7 +59,7 @@ export default function SavedListsSheet({ periods, currentId, today, onClose, on
   if (confirming) {
     return <ConfirmSheet title={`Delete ${listName(confirming)}?`} confirmLabel="Delete list" destructive
       onCancel={() => setConfirming(null)}
-      onConfirm={() => { const id = confirming.id; setConfirming(null); onDelete(id); }}>
+      onConfirm={() => { const id = confirming.id; setConfirming(null); onDelete(id); onClose(); }}>
       Meals you already planned stay on Today.
     </ConfirmSheet>;
   }

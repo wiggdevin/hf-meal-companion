@@ -7,6 +7,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { syncProfileSettings, targetPredecessorFor } from "@/lib/coach/apply-profile";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken }
   from "@/lib/coach/apply-shared";
+import { replayId } from "@/lib/coach/replay";
 import { drainWeighIns, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG } from "@/lib/health/units";
 import { isProfileComplete } from "@/lib/profile/energy";
@@ -45,15 +46,16 @@ function actionDate(date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "n
 
 export async function applyLogWater(
   action: WaterAction,
-  ctx?: Pick<ApplyContext, "tz" | "now">,
+  ctx?: Pick<ApplyContext, "tz" | "now" | "account">,
 ): Promise<ApplyResult> {
+  const h = ctx?.account ?? accountHandle();
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that water date." };
   // water_log.cups is an integer column: a fractional cup (500 ml = 2.083) was rejected by sync and
   // never saved. Round to whole cups, half up; a sip under half a cup is not promoted to a full cup.
   const cups = wholeCups(action.ml);
   if (cups === 0) return { status: "failed", reason: "That is under half a cup, so nothing was logged." };
-  const { cups: after, rev } = await addCupsWithRev(date, cups);
+  const { cups: after, rev } = await addCupsWithRev(date, cups, h, await replayId(h, action, "op"));
   return { status: "applied", token: { kind: "log_water", date, cups,
     ...(Number.isSafeInteger(after) ? { after } : {}),
     ...(typeof rev === "number" && Number.isSafeInteger(rev) ? { afterRev: rev } : {}) } };

@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("coach shell lifecycle", () => {
-  it("sends a query submitted from the selected High Frequency dock field", async () => {
+  it("sends a query submitted from the selected JADOS dock field", async () => {
     mocks.postTurn.mockReturnValue(new Promise(() => {}));
     vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000009");
     render(<CoachShell userId="user-1" threadId={null}
@@ -95,9 +95,11 @@ describe("coach shell lifecycle", () => {
     mocks.postTurn.mockReturnValue(replied.promise);
     vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
 
+    const dock = dockStates();
     const view = render(<CoachShell userId="user-1" threadId="thread-1"
       onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
     expect(mocks.getThread).toHaveBeenCalledWith("thread-1", { limit: HISTORY_PAGE_SIZE });
+    expect(dock.seen.at(-1)?.expression).toBe("idle");
     const scroller = view.getByLabelText("Conversation");
     expect(scroller.scrollTop).toBe(600);
 
@@ -109,8 +111,10 @@ describe("coach shell lifecycle", () => {
     }));
     expect(scroller.scrollTop).toBe(600);
 
+    expect(dock.seen.at(-1)?.expression).toBe("idle");
     scroller.scrollTop = 250;
     sendViaDock("Hello");
+    expect(dock.seen.at(-1)?.expression).toBe("think");
     expect(view.getByText("Thinking…")).not.toBeNull();
     expect(scroller.scrollTop).toBe(600);
 
@@ -126,6 +130,9 @@ describe("coach shell lifecycle", () => {
       model: { provider: "gemini", modelId: "test" },
     }));
     expect(view.getByText("Hi")).not.toBeNull();
+    expect(dock.seen.at(-1)?.expression).toBe("done");
+    await waitFor(() => expect(dock.seen.at(-1)?.expression).toBe("idle"), SLOW);
+    dock.stop();
     expect(scroller.scrollTop).toBe(600);
   });
 
@@ -294,7 +301,7 @@ describe("coach shell lifecycle", () => {
 
     sendViaDock("Hello");
 
-    expect(await view.findByText(/No connection to High Frequency/, {}, SLOW)).not.toBeNull();
+    expect(await view.findByText(/No connection to JADOS/, {}, SLOW)).not.toBeNull();
   });
 
   it("confirms a sent message only after the server accepts it", async () => {
@@ -336,7 +343,7 @@ describe("coach shell lifecycle", () => {
 
     sendViaDock("Hello");
 
-    expect(await view.findByText("Could not confirm this message was sent. No connection to High Frequency.")).not.toBeNull();
+    expect(await view.findByText("Could not confirm this message was sent. No connection to JADOS.")).not.toBeNull();
     expect(view.getAllByRole("alert")).toHaveLength(1);
     expect(view.getByText(/This reply may have saved/)).not.toBeNull();
     expect(view.container.querySelector('[data-feedback-state="failed"]')).toBeNull();

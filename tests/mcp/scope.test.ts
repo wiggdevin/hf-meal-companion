@@ -17,13 +17,21 @@ function tokenWith(scopes: string[], userId = USER_ID, tokenId = "tok-1") {
 }
 
 const RETIRED_TOOLS = [
-  "list_foods", "add_food", "set_food_status", "get_day",
+  "add_food", "set_food_status", "get_day",
   "log_gut", "search_foods", "log_food", "rules",
 ];
-const ACTIVE_TOOLS = [
+const READ_TOOLS = [
   "get_body_data", "get_expenditure_status", "get_targets",
-  "get_constraints", "set_constraints", "list_coach_messages",
+  "get_constraints", "list_coach_messages", "get_today", "preview_day", "get_nutrition_totals",
+  "get_target_history", "list_foods", "get_pending_proposals",
 ];
+
+const SPECIAL = {
+  set_constraints: "constraints:write", log_water: "log:write", list_shopping_lists: "shopping:read",
+  get_shopping_list: "shopping:read", add_shopping_item: "shopping:write", set_shopping_checked: "shopping:write",
+  get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
+  log_workout: "health:write", log_sleep: "health:write",
+};
 
 function rpc(method: string, name?: string): string {
   return JSON.stringify({
@@ -65,9 +73,9 @@ describe("the MCP scope gate", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("registers only user-scoped health, expenditure, and coach tools", async () => {
+  it("registers all 22 user-scoped tools and no others", async () => {
     const names = await listedTools();
-    expect(names).toEqual(expect.arrayContaining(ACTIVE_TOOLS));
+    expect(names.sort()).toEqual([...READ_TOOLS, ...Object.keys(SPECIAL)].sort());
     expect(names).not.toEqual(expect.arrayContaining(RETIRED_TOOLS));
   });
 
@@ -86,7 +94,7 @@ describe("the MCP scope gate", () => {
   });
 
   it("asks for read on every read tool and on tool listing", async () => {
-    for (const tool of ACTIVE_TOOLS.filter((name) => name !== "set_constraints")) {
+    for (const tool of READ_TOOLS) {
       log.required = [];
       await POST(post(rpc("tools/call", tool)));
       expect(log.required[0], tool).toEqual(["read"]);
@@ -96,6 +104,17 @@ describe("the MCP scope gate", () => {
     expect(log.required[0]).toEqual(["read"]);
   });
 
+  it.each(Object.entries(SPECIAL))("requires the exact scope for %s", async (name, scope) => {
+    tokenWith(["read"]);
+    expect((await POST(post(rpc("tools/call", name)))).status).toBe(403);
+    expect(log.required[0]).toEqual([scope]);
+  });
+
+  it.each(READ_TOOLS)("refuses %s without read", async name => {
+    tokenWith(["shopping:read", "health:read"]);
+    expect((await POST(post(rpc("tools/call", name)))).status).toBe(403);
+  });
+
   it("asks for constraints:write on set_constraints", async () => {
     await POST(post(rpc("tools/call", "set_constraints")));
     expect(log.required[0]).toEqual(["constraints:write"]);
@@ -103,7 +122,7 @@ describe("the MCP scope gate", () => {
 
   it("lets any token owner reach the user-scoped tools", async () => {
     tokenWith(["read"], "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "tok-2");
-    for (const tool of ACTIVE_TOOLS.filter((name) => name !== "set_constraints")) {
+    for (const tool of READ_TOOLS) {
       const res = await POST(post(rpc("tools/call", tool)));
       expect(res.status, tool).not.toBe(404);
     }

@@ -32,6 +32,7 @@ import type { Food } from "@/lib/foods";
 import { baseFoodName } from "@/lib/foods/base-name";
 import { universeFood, universeIdOf, universePoolId } from "@/lib/foods/universe/food";
 import { universeEntry } from "@/lib/foods/universe/manifest";
+import { universeAvoidNames } from "@/lib/foods/world/avoid-names";
 import type { RulesToken } from "@/lib/foods/world/freshness";
 import type { Occasion } from "@/lib/meals/occasion";
 import { foodKey } from "@/lib/meals/parts";
@@ -101,13 +102,13 @@ export function localAvoidFamilies(foods: Readonly<Record<string, Food>> | reado
   return new Set(list.filter((food) => food.status === "avoid").map((food) => baseFoodName(food.name)).filter(Boolean));
 }
 
-/** Whether a pool food falls in an avoided family: its own name, and a universe item's SR name too. */
+/** Whether a pool food falls in an avoided family; a universe item by the server's own names for it. */
 function avoided(id: string, food: Food, families: ReadonlySet<string>): boolean {
   if (!families.size) return false;
   const universeId = universeIdOf(id);
-  const names = [food.name, universeId ? dbFood(universeId)?.sr : undefined];
-  return names.some((name) => {
-    const key = baseFoodName(name ?? "");
+  const row = universeId ? dbFood(universeId) : undefined;
+  return [food.name, ...(row ? universeAvoidNames(row) : [])].some((name) => {
+    const key = baseFoodName(name);
     return key.length > 0 && families.has(key);
   });
 }

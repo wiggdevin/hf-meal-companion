@@ -1,8 +1,11 @@
 "use client";
 
+import { coachExpression } from "@/components/dash/coach-expression";
+import Coach from "@/components/jados/Coach";
+
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { CoachErrorNotice, CoachSendFeedbackToast, threadRestoreFailure } from "./CoachShellCards";
+import { CoachErrorNotice, CoachSendFeedbackToast, ThreadRestoreNotice, threadRestoreFailure } from "./CoachShellCards";
 import ShellComposedCards from "@/components/coach/ShellComposedCards";
 import CoachSuggestions from "@/components/CoachSuggestions";
 import CoachDraftBubble from "@/components/coach/CoachDraftBubble";
@@ -19,6 +22,7 @@ import { applyCoachAction } from "@/lib/coach/apply-client";
 import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
   type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
+import { carriedCode, turnErrorView } from "@/lib/coach/turn-error";
 import {
   CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, postTurn, readCache, recentEntriesFor, writeCache,
 } from "@/lib/coach-client";
@@ -28,8 +32,8 @@ import {
 import { useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import { loadStore } from "@/lib/store";
 import type { CoachAction } from "@/lib/coach/actions";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { CoachDraft, CoachTurnRequest } from "@/lib/coach/types";
-import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 export { CoachComposedCards, CoachErrorNotice, threadRestoreFailure } from "./CoachShellCards";
 export { default as CoachFrame } from "@/components/coach/CoachFrame";
@@ -42,7 +46,7 @@ export type CoachShellProps = {
   /** `sendText` answers whether the chat took the message, so a tapped reply can stay when it did not. */
   renderExtras?: (message: ChatMessage, controls: CoachShellControls,
     messages: readonly ChatMessage[], applyAction: (action: CoachAction) => void,
-    sendText: (text: string) => boolean) => ReactNode;
+    sendText: (text: string) => boolean, rules: RulesStamp | undefined) => ReactNode;
   historySourceThreadId?: string | null;
   historySourceTitle?: string | null;
   onOpenHistorySource?: () => void;
@@ -119,13 +123,13 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason, askConfirm: result.askConfirm });
     };
     // A composed card's tap names its card (`source`), so the server can record its Undo.
-    void applyCoachAction(entry.action, { tz, fastPath: entry.fastPath, threadId: state.threadId,
+    void applyCoachAction(entry.action, { owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle })
       .then(settle).catch((error: unknown) => {
         if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
           reason: error instanceof Error ? error.message : "That did not save." });
       }).finally(() => { actionInFlight.current = null; });
-  }, [state.actions, state.threadId, tz]);
+  }, [state.actions, state.threadId, tz, account]);
 
   useEffect(() => {
     const sync = () => dispatch({ type: "connection", online: navigator.onLine });
@@ -199,10 +203,10 @@ export default function CoachShell({
    * now answers synchronously (`true` once it has committed to the turn, `false` on every early
    * return) and hands the actual network round trip to `sendTurn`, which runs after it returns.
    */
+  const [unresolvedFirstTurn, inlineDetail, toastDetail] = turnErrorView(state.threadId, state.retryable, state.pendingMessageId, state.errorCode);
   const send = useCallback((text: string, retryOf?: string | null): boolean => {
     if (restoring || restoreError || state.typing || state.composerDisabled) return false;
-    if (!state.threadId && state.retryable && state.pendingMessageId
-      && retryOf !== state.pendingMessageId) return false;
+    if (unresolvedFirstTurn && retryOf !== state.pendingMessageId) return false;
     if (onOpenHistorySource && !historySourceThreadId && asksAboutAnotherConversation(text)) {
       onOpenHistorySource?.();
       return false;
@@ -228,10 +232,10 @@ export default function CoachShell({
           setDraft(next);
           setFollowVersion((version) => version + 1);
         };
-        const result = await runSendFeedback(() => postTurn(request, { onDraft }));
+        const result = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
+          carriedCode(state.pendingMessageId, state.errorCode, messageId));
         if (!alive.current) return; clearDraft(); if (!result.ok) throw result.error;
-        const response = result.value;
-        followDispatch({ type: "turn", response });
+        const response = result.value; followDispatch({ type: "turn", response });
         onThreadSaved(response.threadId);
         if (historySourceThreadId) onClearHistorySource?.();
       } catch (caught) {
@@ -244,14 +248,13 @@ export default function CoachShell({
       }
     })();
     return true;
-  }, [followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
-    onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz]);
+  }, [account, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
+    onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz, unresolvedFirstTurn]);
   useCoachDockSubmit(send, !restoring && !restoreError && !state.typing && !state.composerDisabled);
 
-  const unresolvedFirstTurn = !state.threadId && state.retryable && !!state.pendingMessageId;
   const turnBlocked = state.composerDisabled || restoring || state.typing || !!restoreError;
   const composerOff = turnBlocked || unresolvedFirstTurn;
-  const controls = useAttachmentControls({ blocked: turnBlocked,
+  const controls = useAttachmentControls({ account, blocked: turnBlocked,
     newTurnBlocked: unresolvedFirstTurn,
     scanBlocked: restoring || state.typing || !!restoreError,
     threadId: state.threadId, tz, scope, alive, dispatch: followDispatch, onThreadSaved,
@@ -269,30 +272,27 @@ export default function CoachShell({
   // removed page composer did. Scan keeps its own narrower gate: it stays reachable offline.
   useBroadcastDockComposerState({ disabled: composerOff, scanDisabled: controls.scanDisabled,
     offline: state.composerDisabled, thinking: state.typing,
+    expression: restoreError ? "error" : restoring ? "idle"
+      : coachExpression(state, shownActions, sendFeedback.phase === "success"),
     sendFeedbackState: sendFeedback.controlProps["data-feedback-state"],
     sendFeedbackClassName: sendFeedback.controlProps.className });
   const transcriptFooter = <>
+    {!restoring && !restoreError && !messages.length && !state.error && !shownActions.length && (
+      <Coach send={send} disabled={composerOff} tz={tz} />
+    )}
     {restoring && <p role="status">Loading saved messages…</p>}
-    {restoreError && (restoreError === "denied"
-      ? <Notice tone="error" title="Sign in to read your conversation.">
-          <a className="tap underline" href="/sign-in?next=/coach">Sign in</a>
-        </Notice>
-      : restoreError === "missing"
-      ? <Notice tone="error" title="This conversation is no longer available."
-          action={{ label: "Start a new conversation", onClick: () => {
-            setRestoreId(null); setRestoreError(null); setOlderMessages([]);
-            setHasOlder(false); followDispatch({ type: "reset" });
-          } }} />
-      : <Notice tone="error" title="Could not refresh saved messages. Your saved copy is shown."
-          action={{ label: "Retry loading", disabled: restoring, onClick: () => {
-            setRestoring(true); setRestoreAttempt((attempt) => attempt + 1);
-          } }} />)}
+    {restoreError && <ThreadRestoreNotice error={restoreError} restoring={restoring}
+      onStart={() => {
+        setRestoreId(null); setRestoreError(null); setOlderMessages([]);
+        setHasOlder(false); followDispatch({ type: "reset" });
+      }}
+      onRetry={() => { setRestoring(true); setRestoreAttempt((attempt) => attempt + 1); }} />}
     {state.typing && <CoachDraftBubble draft={draft} />}
     <CoachSuggestions suggestions={state.suggestions} draft={state.draft} onOpenDraft={onOpenDraft} />
     <ShellComposedCards composed={state.composed} messages={state.messages} blocksShown={!!renderExtras} tz={tz}
       onAction={(action, cardIndex, messageId) => dispatch({ type: "compose_action", action, cardIndex, messageId })} />
     {state.error && !sendFeedback.notice && <CoachErrorNotice message={state.error} retryable={state.retryable}
-      detail={unresolvedFirstTurn ? "This reply may have saved. Try again to recover it before sending another message. You can start a new conversation from Conversations." : undefined}
+      detail={inlineDetail}
       onRetry={() => { void (controls.retryableAttachmentMessageId !== null
         && controls.retryableAttachmentMessageId === state.pendingMessageId
         ? controls.retryAttachment() : send(state.pendingText, state.pendingMessageId)); }} />}
@@ -308,7 +308,7 @@ export default function CoachShell({
       historyError={olderError} onRetryHistory={() => void loadOlder()}
       renderExtras={renderExtras ? (message) => renderExtras(message, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: message.id }),
-        (text) => send(text)) : undefined}>
+        (text) => send(text), state.rulesByMessage?.[message.id]) : undefined}>
       {transcriptFooter}</Transcript>}
     composer={<div className="flex flex-col gap-2 px-4 pb-2">
       {onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">
@@ -322,7 +322,7 @@ export default function CoachShell({
       {/* The page's own composer box is gone (the dock is the one ask field now); this slot keeps
           only what the dock cannot host itself: the history chip above and the send toast below. */}
       {typeof toolbar === "function" ? toolbar(controls) : toolbar}
-      <CoachSendFeedbackToast notice={sendFeedback.notice} onDismiss={sendFeedback.dismiss} unresolved={unresolvedFirstTurn}
+      <CoachSendFeedbackToast notice={sendFeedback.notice} onDismiss={sendFeedback.dismiss} detail={toastDetail}
         retryable={!!state.error && state.retryable} onRetry={() => { void (controls.retryableAttachmentMessageId !== null && controls.retryableAttachmentMessageId === state.pendingMessageId
             ? controls.retryAttachment() : send(state.pendingText, state.pendingMessageId)); }} />
     </div>}

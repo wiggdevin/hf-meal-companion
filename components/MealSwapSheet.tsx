@@ -1,23 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
 import ReasonChips from "@/components/meals/ReasonChips";
 import { CONFIRM_MS, useButtonStatus } from "@/components/ui/useButtonStatus";
-import { portionLine, suggestionPhoto } from "@/components/recipes-hub/SuggestionCard";
+import { ingredientLine, portionLine, suggestionPhoto } from "@/components/recipes-hub/SuggestionCard";
 import SuggestionCarousel from "@/components/recipes-hub/SuggestionCarousel";
 import type { ButtonStatus } from "@/components/ui/Button";
 import { AccountChanged, assertCurrent, currentAccountOrNull } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
+import { openWorldOf, UNJUDGED_DIET_FLAGS } from "@/lib/foods/rule-marks";
 import { foodSignal, sendFoodSignals } from "@/lib/foods/signals-client";
 import { favoriteMealSlots } from "@/lib/favorite-meals-client";
 import { listRecipes } from "@/lib/recipes-client";
+import { useRecipeAccess } from "@/lib/recipe-access-client";
+import { useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { allRows } from "@/lib/sync/idb";
 import { occasionAt } from "@/lib/meals/occasion";
+import type { AdmittedSwapRecipe, CatalogRead } from "@/lib/meals/swap-catalog-client";
 import { recentSwapAlternatives, swapAlternatives, type SavedMealRow, type SwapAlternative }
   from "@/lib/today/swap-alternatives";
 import { recentMeals } from "@/lib/log/recent-meals";
@@ -25,6 +30,10 @@ import { loadStore } from "@/lib/store";
 import { swapSignalEvents } from "@/components/signals/swap-sheet-signals";
 import type { Food } from "@/lib/foods";
 import type { Macros, ResolvedSlot } from "@/lib/types";
+
+type SwapCatalogMod = typeof import("@/lib/meals/swap-catalog-client");
+const MEAL_SLOT = /^meal-[1-6]$/;
+const FAILED = "Couldn’t change this meal. Try again.";
 
 /** Two arrows passing: the Swap flow's mark. */
 function SwapGlyph() {
@@ -34,24 +43,22 @@ function SwapGlyph() {
   </svg>;
 }
 
-const FAILED = "Couldn’t change this meal. Try again.";
-
-/** An open swap card: each of the meal's foods by its full name with its own calories (the card's
- *  line above already gives the amounts), then "Swap to this". */
-function SwapDetail({ option, saving, status, onSwap }: {
-  option: SwapAlternative; saving: boolean; status: ButtonStatus; onSwap: () => void;
+/** An open swap card: each of the meal's items with its own calories, then "Swap to this". */
+function SwapDetail({ listLabel, rows, note, saving, status, onSwap }: {
+  listLabel: string;
+  note?: string;
+  rows: { key: string | number; label: string; kcal: number }[];
+  saving: boolean; status: ButtonStatus; onSwap: () => void;
 }) {
-  // While another action runs, or once a swap has saved, the button stays put but takes no tap; its
-  // own pending and "Swapped" states still show.
   return <div className="flex min-w-0 flex-col gap-3 pb-1">
-    <ul aria-label={`${option.name} foods`} className="m-0 flex list-none flex-col p-0">
-      {option.components.map((item, index) => <li key={`${item.name}-${index}`}
+    <ul aria-label={listLabel} className="m-0 flex list-none flex-col p-0">
+      {rows.map((item) => <li key={item.key}
         className="flex min-h-11 items-center gap-3 border-b border-hairline last:border-transparent">
-        {/* The full name wraps: "drained" or "in oil" is the part that tells two foods apart. */}
-        <span className="min-w-0 flex-1 break-words py-1 text-caption text-charcoal">{item.name}</span>
-        <span className="shrink-0 text-tiny tabular-nums text-muted">{Math.round(item.macros.kcal)} kcal</span>
+        <span className="min-w-0 flex-1 break-words py-1 text-caption text-charcoal">{item.label}</span>
+        <span className="shrink-0 text-tiny tabular-nums text-muted">{item.kcal} kcal</span>
       </li>)}
     </ul>
+    {note && <p className="m-0 text-tiny text-muted">{note}</p>}
     <Button variant="primary" size="lg" block disabled={saving && status === "idle"} status={status}
       aria-disabled={saving || undefined} confirmLabel="Swapped" errorLabel="Try again"
       onClick={() => { if (!saving) onSwap(); }}>Swap to this</Button>
@@ -59,13 +66,12 @@ function SwapDetail({ option, saving, status, onSwap }: {
 }
 
 /**
- * Other meals for this slot, sized like it (lib/today/swap-alternatives.ts), as a carousel of image
- * cards inside the meal card (2026-10-04, owner: "designed as the recipe card that's on the foods page
- * where we're able to horizontally scroll with images and descriptions of the recommended meals").
- * A tap grows a card in place to show the meal's foods; its "Swap to this" re-checks the account's
- * food rules at the write and confirms in the button ("Swapped") before the flow folds back into the
- * card, whose hero now shows the new meal. "Edit this meal" and "Back to the suggested meal" stay as quieter actions.
- * Every number on a card is that meal's own.
+ * Other meals for this slot, sized like it (lib/today/swap-alternatives.ts and, when recipe access
+ * is enabled, eligible catalog recipes loaded on demand from lib/meals/swap-catalog-client.ts), as
+ * a carousel of image cards inside the meal card. A tap grows a card in place to show the meal's
+ * foods; its "Swap to this" re-checks the account's food rules at the write and confirms in the
+ * button ("Swapped") before the flow folds back into the card. Every number on a card is that
+ * meal's own.
  */
 export default function MealSwapSheet({ slot, date, target, foods, currentOverride,
   onSelect, onReset, onEdit, onClose }: {
@@ -78,16 +84,34 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
   onReset: () => Promise<void>; onEdit: () => void; onClose: () => void;
 }) {
   const [account] = useState(currentAccountOrNull);
+  const recipeAccess = useRecipeAccess();
+  const [catalogMod, setCatalogMod] = useState<SwapCatalogMod | null>(null);
   const [options, setOptions] = useState<SwapAlternative[]>([]);
   /** W123: meals logged before, sized to this slot (`logged:<entryId>`). */
   const [recent, setRecent] = useState<SwapAlternative[]>([]);
-  const [loading, setLoading] = useState(!!account && !!target);
+  const [loading, setLoading] = useState(!!account && !!target && !slot.eaten);
+  const [openWorld, setOpenWorld] = useState(false);
+  const [rulesExcludedCount, setRulesExcludedCount] = useState(0);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The opening load failed outright (not a swap's own error): its notice offers Try again. */
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const retryLoad = () => { setError(null); setLoadFailed(false); setLoading(true); setAttempt((n) => n + 1); };
+  const [catalog, setCatalog] = useState<CatalogRead | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const { reader: recipeReader, stale: recipesStale } = useRecipeReader<CatalogRead>({
+    apply: (value) => { setCatalog(value); setCatalogError(null); },
+    judged: (value) => Boolean(catalogMod?.isCatalogJudgedNow(value)),
+  });
+  const recipesOn = recipeAccess.enabled && MEAL_SLOT.test(slot.slot);
+  const retryCatalog = () => {
+    setCatalog(null); setCatalogError(null); setCatalogAttempt((n) => n + 1);
+  };
+  const retryLoad = () => {
+    setError(null); setLoadFailed(false); setLoading(true);
+    setCatalog(null); setCatalogError(null); setAttempt((n) => n + 1);
+  };
   const swap = useButtonStatus();
   /** The user closed the flow while a save ran: the save still lands, the flow does not reclose. */
   const dismissed = useRef(false);
@@ -103,14 +127,31 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
   const slateId = useRef<string>(crypto.randomUUID());
 
   useEffect(() => {
+    if (!account || !target || slot.eaten || catalogMod) return;
     let live = true;
-    if (!account || !target) return;
+    void import("@/lib/meals/swap-catalog-client")
+      .then((mod) => { if (live) setCatalogMod(mod); })
+      .catch(() => { if (live) setCatalogError("Couldn’t load more meal options right now. Try again."); });
+    return () => { live = false; };
+  }, [account, target, slot.eaten, catalogMod, attempt, catalogAttempt]);
+
+  useEffect(() => {
+    let live = true;
+    if (!account || !target || slot.eaten) return;
     void loadEligibleLocalFoodIds(account, foods).then(async (allowed) => {
       assertCurrent(account);
       if (!live) return;
-      const safeFoods = Object.fromEntries(Object.entries(foods)
-        .filter(([id]) => allowed.has(id)));
-      setOptions(swapAlternatives({ slot: slot.slot, target, foods: safeFoods,
+      // Nothing was checked: say that and offer Try again, not that the rules left nothing.
+      if ("rulesKey" in allowed && allowed.rulesKey === UNJUDGED_DIET_FLAGS) throw new Error();
+      const isOpen = openWorldOf(allowed) !== undefined;
+      setOpenWorld(isOpen);
+      setRulesExcludedCount("marks" in allowed && allowed.marks instanceof Map ? allowed.marks.size : 0);
+      const safeFoods = Object.fromEntries(Object.entries(foods).filter(([id]) => allowed.has(id)));
+      // Open-world livePool needs local Avoid marks to exclude avoided families at once.
+      const swapFoods = isOpen
+        ? Object.fromEntries(Object.entries(foods).filter(([id, food]) => allowed.has(id) || food.status === "avoid"))
+        : safeFoods;
+      setOptions(swapAlternatives({ slot: slot.slot, target, foods: swapFoods,
         currentMealId: slot.meal?.id, currentComponents: slot.components,
         clock: slot.time, date, eligible: allowed }));
       let recipes: Awaited<ReturnType<typeof listRecipes>> = [];
@@ -130,15 +171,14 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
         recent: recentMeals(loadStore().days, { limit: 20 }).map(({ entry }) =>
           ({ id: entry.id, name: entry.name, items: entry.items ?? [] })),
         currentComponents: slot.components }));
-      setOptions(swapAlternatives({ slot: slot.slot, target, foods: safeFoods,
+      setOptions(swapAlternatives({ slot: slot.slot, target, foods: swapFoods,
         refs, recipes, savedSlots,
         savedMeals: rows, currentMealId: slot.meal?.id, currentComponents: slot.components,
         clock: slot.time, date, eligible: allowed }));
     }).catch((caught: unknown) => {
       if (!live) return;
       if (caught instanceof AccountChanged) { onClose(); return; }
-      setOptions([]);
-      setLoadFailed(true);
+      setOptions([]); setRecent([]); setCatalog(null); setLoadFailed(true);
       setError(caught instanceof Error && caught.message ? caught.message : "Couldn’t check your food rules.");
     }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -147,8 +187,31 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 
+  useEffect(() => {
+    if (!account || !target || slot.eaten || !recipesOn || loadFailed || !catalogMod) {
+      recipeReader.clear();
+      return;
+    }
+    let live = true;
+    void recipeReader.read(async (signal) => {
+      const read = await catalogMod.fetchSwapCatalog(slot.slot, slot.time, signal);
+      return read ?? { recipes: [], judgedKey: "", limitations: [] };
+    }).then((outcome) => {
+      if (!live || outcome.status === "superseded") return;
+      if (outcome.status === "failed") {
+        if (outcome.error instanceof AccountChanged) { onClose(); return; }
+        setCatalog(null);
+        setCatalogError(outcome.error instanceof Error && outcome.error.message
+          ? outcome.error.message : "Couldn’t load recipes right now. Try again.");
+      }
+    });
+    return () => { live = false; recipeReader.clear(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipesOn, loadFailed, attempt, catalogAttempt, catalogMod]);
+
   /** The write behind a choice, checked against the account and its current food rules first. */
   async function write(option: SwapAlternative) {
+    if (slot.eaten) throw new Error("This meal is already marked eaten.");
     if (!account) throw new AccountChanged();
     assertCurrent(account);
     const allowed = await loadEligibleLocalFoodIds(account, foods);
@@ -159,33 +222,40 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     assertCurrent(account);
   }
 
-  /** After a swap has already saved: never blocks, never surfaces an error, never retried.
-   *  `foodSignal` stamps its own `localDate` from the phone's real clock (not the viewed plan
-   *  date), so this no longer depends on `date` being set — but `tappedAt` must still be the
-   *  moment of the tap, not whenever the save happens to finish, or a save that straddles
-   *  midnight would misreport its own date (Sol review r3 WARN). */
   function sendSwapSignals(option: SwapAlternative, tappedAt: Date) {
-    // A Recent meal row is not in the ranked slate the signal reports, so it reports nothing.
     if (option.id.startsWith("logged:")) return;
     const events = swapSignalEvents({ slateId: slateId.current, currentComponents: slot.components,
       shownOptions: options, chosenOption: option, foods,
       occasion: occasionAt(slot.time, { slot: slot.slot }) });
-    // sendFoodSignals rethrows AccountChanged (lib/device/account.ts rethrowAccountChanged); this
-    // tap already succeeded, so that must never become an unhandled rejection (Sol review r1).
     if (events.length) {
       void sendFoodSignals(events.map((event) => foodSignal(event, tappedAt))).catch(() => {});
     }
   }
 
   async function swapTo(option: SwapAlternative) {
-    if (saving) return;
+    if (saving || slot.eaten) return;
     const tappedAt = new Date();
     setError(null);
     const outcome = await swap.run(() => write(option));
     if (outcome.ok) {
       setSwapped(true);
       sendSwapSignals(option, tappedAt);
-      // The button holds "Swapped" while the hero above shows the new meal, then the flow folds.
+      closeTimer.current = setTimeout(() => { if (!dismissed.current) onClose(); }, CONFIRM_MS);
+      return;
+    }
+    if (outcome.error instanceof AccountChanged) { onClose(); return; }
+    setError(outcome.error instanceof Error && outcome.error.message ? outcome.error.message : FAILED);
+  }
+
+  async function swapToRecipe(admitted: AdmittedSwapRecipe) {
+    if (saving || slot.eaten || !catalogMod) return;
+    setError(null);
+    const outcome = await swap.run(async () => {
+      if (!account) throw new AccountChanged();
+      await catalogMod.commitSwapRecipe({ account, admitted, date, slot: slot.slot, stale: recipesStale });
+    });
+    if (outcome.ok) {
+      setSwapped(true);
       closeTimer.current = setTimeout(() => { if (!dismissed.current) onClose(); }, CONFIRM_MS);
       return;
     }
@@ -194,7 +264,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
   }
 
   async function backToSuggested() {
-    if (saving) return;
+    if (saving || slot.eaten) return;
     try {
       if (!account) throw new AccountChanged();
       assertCurrent(account);
@@ -209,22 +279,78 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
     } finally { setResetting(false); }
   }
 
+  const catalogPending = Boolean(account && target && !slot.eaten && recipesOn && !loadFailed
+    && catalog === null && catalogError === null);
+  const catalogAdmission = catalog && catalogMod && account && target && recipesOn && !loadFailed && !slot.eaten
+    ? catalogMod.admitSwapCatalog({ read: catalog, stale: recipesStale, foods,
+      target, currentMealId: slot.meal?.id, currentMealName: slot.meal?.name })
+    : null;
+  const catalogRecipes = !loading && !loadFailed && catalogAdmission ? catalogAdmission.recipes : [];
+  const noOptions = options.length === 0 && recent.length === 0 && catalogRecipes.length === 0;
+  const catalogUnchecked = !loading && !loadFailed
+    && Boolean(catalogAdmission?.rulesUnchecked && catalogAdmission.recipes.length === 0);
+  /** Without recipe access the same load only brings the empty-state help, needed when nothing is offered. */
+  const helperError = recipesOn || noOptions ? catalogError : null;
+  const catalogNotice = !loadFailed && !slot.eaten
+    ? (helperError ?? (catalogUnchecked
+      ? (catalog?.limitations[0] ?? "Recipes couldn’t be checked against your current food rules. Try again.")
+      : null))
+    : null;
+  const eatsCount = Object.values(foods).filter((food) => food.status === "eats").length;
+  const waiting = loading || catalogPending || (recipesOn && recipesStale)
+    || (recipeAccess.loading && noOptions && !loadFailed)
+    || (noOptions && !loadFailed && !catalogNotice && !slot.eaten && !!account && !!target && !catalogMod);
+  const accessError = Boolean(target && !slot.eaten && !loadFailed && !loading && !catalogNotice
+    && noOptions && recipeAccess.unavailable);
+  const guidance = target && !slot.eaten && noOptions && !waiting && !loadFailed && !catalogNotice
+    && !accessError && catalogMod
+    ? catalogMod.emptySwapGuidance({ eatsCount, isOpenWorld: openWorld, recipesOn, rulesExcludedCount,
+      recipeExcludedCount: catalogAdmission?.excludedCount ?? 0, recipeLimitations: catalog?.limitations ?? [] })
+    : null;
+
+  const altRows = (option: SwapAlternative) => option.components.map((item, index) => ({
+    key: `${item.name}-${index}`, label: item.name, kcal: Math.round(item.macros.kcal),
+  }));
+
+  const catalogCards = catalogMod ? catalogRecipes.map((admitted) => {
+    const view = catalogMod.recipeCardView(admitted);
+    return {
+      id: view.id, name: view.name, image: view.image,
+      description: ingredientLine(admitted.recipe.ingredients), values: view.macros,
+      tag: <Tag size="md" tone="olive">Recipe</Tag>,
+      detail: <SwapDetail listLabel={`${view.name} ingredients`} rows={view.rows} saving={saving}
+        note={view.estimated ? "Sized to this meal’s target from estimated nutrition." : undefined}
+        status={swap.status} onSwap={() => { void swapToRecipe(admitted); }} />,
+    };
+  }) : [];
+
   return <Sheet title={`Swap ${slot.label}`} inset={{ label: "Swap", glyph: <SwapGlyph /> }}
-    subtitle="Other meals sized to this slot’s plan, from your foods and saved meals." onClose={dismiss}>
+    subtitle={recipesOn
+      ? "Other meals sized to this slot’s plan, from your foods, saved meals and recipes."
+      : "Other meals sized to this slot’s plan, from your foods and saved meals."}
+    onClose={dismiss}>
     <div className="flex min-w-0 flex-col gap-3">
-      {loading && <p role="status" className="m-0 text-caption text-graphite">Checking your food rules and saved meals…</p>}
+      {slot.eaten && <Notice tone="neutral" title="This meal is already marked eaten.">
+        Mark it not eaten on Today before swapping it.
+      </Notice>}
+      {!slot.eaten && waiting && <p role="status" className="m-0 text-caption text-graphite">
+        Checking your food rules and meal options…
+      </p>}
       {error && <Notice tone="error" title={error}
         action={loadFailed ? { label: "Try again", onClick: retryLoad } : undefined} />}
-      {target && options.length === 0 && recent.length === 0 && !loading && !loadFailed && <Notice tone="neutral"
-        title="No close matches for this slot yet. Check your food rules, or edit this meal." />}
-      {/* Swaps are sized to the slot's target: with none (no target revision in force, or a slot that
-          carries no target) there is nothing to size them to, and the sheet says so rather than
-          showing an empty body (UI audit 2026-10-07). */}
-      {!target && <Notice tone="neutral"
+      {catalogNotice && <Notice tone="error" title={catalogNotice}
+        action={{ label: "Try again", onClick: retryCatalog }} />}
+      {accessError && <Notice tone="error" title="Couldn’t check recipe access right now."
+        action={{ label: "Try again", onClick: () => { recipeAccess.retry(); retryLoad(); } }} />}
+      {guidance && <Notice tone="neutral" title={guidance.title}>
+        {guidance.body}{" "}
+        <Link href={guidance.nextStep.href} className="tap font-medium text-charcoal underline">
+          {guidance.nextStep.label}
+        </Link>
+      </Notice>}
+      {!slot.eaten && !target && <Notice tone="neutral"
         title="Meals to swap in are sized to this meal's target, and it has none right now. You can still edit this meal." />}
-      {/* One card system with the Foods hub and a menu's picks: a tap grows the card in place to show
-          the meal's foods and "Swap to this" (components/recipes-hub/SuggestionCarousel.tsx). */}
-      {options.length > 0 && <SuggestionCarousel label="Meals to swap in" nested
+      {!slot.eaten && options.length > 0 && <SuggestionCarousel label="Meals to swap in" nested
         items={options.map((option) => ({ id: option.id, name: option.name,
           image: suggestionPhoto(option.name, option.components),
           description: portionLine(option.components), values: option.macros,
@@ -232,23 +358,28 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
             <Tag size="md" tone={option.source === "Your foods" ? "neutral" : "olive"}>{option.source}</Tag>
             <ReasonChips reasons={option.reasons} size="md" />
           </span>,
-          detail: <SwapDetail option={option} saving={saving} status={swap.status}
-            onSwap={() => { void swapTo(option); }} /> }))} />}
-      {recent.length > 0 && <p className="m-0 text-overline text-graphite">Recent meals</p>}
-      {recent.length > 0 && <SuggestionCarousel label="Recent meals" nested
+          detail: <SwapDetail listLabel={`${option.name} foods`} rows={altRows(option)} saving={saving}
+            status={swap.status} onSwap={() => { void swapTo(option); }} /> }))} />}
+      {!slot.eaten && catalogCards.length > 0 && options.length > 0
+        && <p className="m-0 text-overline text-graphite">Full recipes</p>}
+      {!slot.eaten && catalogCards.length > 0 && <SuggestionCarousel
+        label={options.length > 0 ? "Full recipes to swap in" : "Meals to swap in"} nested
+        items={catalogCards} />}
+      {!slot.eaten && recent.length > 0 && <p className="m-0 text-overline text-graphite">Recent meals</p>}
+      {!slot.eaten && recent.length > 0 && <SuggestionCarousel label="Recent meals" nested
         items={recent.map((option) => ({ id: option.id, name: option.name,
           image: suggestionPhoto(option.name, option.components),
           description: portionLine(option.components), values: option.macros,
           tag: <Tag size="md" tone="olive">{option.source}</Tag>,
-          detail: <SwapDetail option={option} saving={saving} status={swap.status}
-            onSwap={() => { void swapTo(option); }} /> }))} />}
-      <div className="flex min-w-0 flex-wrap justify-center gap-x-2">
+          detail: <SwapDetail listLabel={`${option.name} foods`} rows={altRows(option)} saving={saving}
+            status={swap.status} onSwap={() => { void swapTo(option); }} /> }))} />}
+      {!slot.eaten && <div className="flex min-w-0 flex-wrap justify-center gap-x-2">
         <Button variant="ghost" disabled={saving} onClick={onEdit}>Edit this meal</Button>
         {currentOverride && <Button variant="ghost" disabled={saving}
           status={resetting ? "pending" : undefined} onClick={() => { void backToSuggested(); }}>
           Back to the suggested meal
         </Button>}
-      </div>
+      </div>}
     </div>
   </Sheet>;
 }

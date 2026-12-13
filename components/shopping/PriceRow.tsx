@@ -64,7 +64,9 @@ export default function PriceRow({ name, draft, status, problem, currency, last,
     </div>;
   }
   const units = VALID_BASIS_UNITS[draft.basis];
-  return <div role="group" aria-label={`Price for ${name}`} aria-busy={saving || undefined}
+  // A form, so a phone's Return or Done saves at once.
+  return <form role="group" aria-label={`Price for ${name}`} aria-busy={saving || undefined}
+    onSubmit={(event) => { event.preventDefault(); if (!saving) onSave(); }}
     className="flex flex-col gap-2 rounded-2xl border border-hairline p-3">
     {last && <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="m-0 text-tiny text-muted">{lastWords(last.quote)}
@@ -94,10 +96,10 @@ export default function PriceRow({ name, draft, status, problem, currency, last,
     </div>
     <div className="flex flex-wrap items-center gap-2">
       {status === "failed" && <span role="status" className="text-caption text-alert">Not saved</span>}
-      <Button variant="primary" disabled={saving} onClick={onSave}>
+      <Button type="submit" variant="primary" disabled={saving}>
         {saving ? "Saving…" : status === "failed" ? "Retry" : "Save"}</Button>
       <Button variant="quiet" disabled={saving} onClick={onSkip}>Skip</Button>
     </div>
     {problem && <p role="alert" className="m-0 text-tiny text-alert">{problem}</p>}
-  </div>;
+  </form>;
 }

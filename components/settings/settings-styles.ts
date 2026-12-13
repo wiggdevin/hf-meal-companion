@@ -22,6 +22,6 @@ export const ALERT = "text-tiny font-normal text-alert";
 /** Text inside an `.olive-panel` (an 8 % section tint on the white card): ink, never cream
  *  (2026-10-04 contrast fix; DESIGN.md §Contrast). 14px / 400 / line-height 1.6 / text-primary */
 export const PANEL_TEXT = "text-caption font-normal leading-relaxed text-charcoal";
-/** Wide-tracked caps eyebrow, the High Frequency label voice: 10px / 0.2em / uppercase / text-muted */
+/** Wide-tracked caps eyebrow, the JADOS label voice: 10px / 0.2em / uppercase / text-muted */
 export const EYEBROW = "eyebrow text-muted";
 /* Buttons are `components/ui/Button` (2026-10-04); the PILL_LABEL and INK_BUTTON recipes are gone. */

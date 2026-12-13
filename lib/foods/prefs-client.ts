@@ -24,19 +24,24 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountPerUnit, omitUnmeasured, withPerUnit, type Food, type FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import {
+  FOOD_PREF_REFS_KEY, forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs, writeStoredPrefRefs,
+} from "@/lib/foods/pref-ref-store";
 import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import {
   accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent,
-  rethrowAccountChanged, type AccountHandle,
+  onAccountGone, rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { browserClient } from "@/lib/supabase/client";
 import {
-  META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, forgetMealSnapshot, getRow, openAccountDb, outboxRow, putRow,
+  allOps, META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, forgetMealSnapshot, getRow, openAccountDb, outboxRow, putRow,
 } from "@/lib/sync/idb";
 import { announceQueued, enqueue } from "@/lib/sync/outbox";
+import { foodMarkQueued, newestQueuedMarks, noteMarkAnswered } from "@/lib/sync/queued-marks";
+import { latestQueued } from "@/lib/sync/row-queue";
 import type { Entity, OpResult, SyncOp } from "@/lib/sync/types";
 import { perUnitTo100g } from "@/lib/units";
 import { accountUnitGrams } from "@/lib/foods/unit-grams";
@@ -61,7 +66,7 @@ export async function currentPrefStatus(
 }
 
 /** The ref ids a food resolved to, so a repeat mark costs no network at all. */
-export const FOOD_PREF_REFS_KEY = "meal-companion:food-pref-refs";
+export { FOOD_PREF_REFS_KEY };
 
 /** One run's share of the backlog. 53 foods take three runs; the rest wait rather than stampede. */
 export const BACKFILL_PER_RUN = 20;
@@ -83,16 +88,17 @@ export type FoodPrefRefs = {
 
 export type FoodPrefRefCache = Record<string, FoodPrefRefs>;
 
-/** The stored blob: one map per account, so a second sign-in on the same browser starts empty. */
-type StoredCache = Record<string, FoodPrefRefCache>;
-
 export type FoodMembershipCacheEntry = {
   status: Exclude<FoodStatus, "neutral"> | null;
   note: string | null;
   rev: number;
-  /** The revision this device's op asked for when the server wrote it at `rev` instead (W029). */
+  /** The revision this device's op asked for, when `rev` is a later one from the server (W029): the
+   *  one it wrote this mark at, or, while this mark is queued, the one it wrote an older mark at. */
   sentRev?: number;
 };
+
+/** The revision this phone's own op carried: how an answer finds the mark it is about. */
+const hintOf = (mark: { rev: number; sentRev?: number }): number => mark.sentRev ?? mark.rev;
 
 export const FOOD_MEMBERSHIP_SAVE_MESSAGE = "Could not save — try again";
 export const FOOD_MEMBERSHIP_TRUNCATED_MESSAGE =
@@ -107,7 +113,6 @@ export class FoodMembershipSaveError extends Error {
   }
 }
 
-const MEMBERSHIP_CACHE_PREFIX = "membership:";
 const membershipRevisions = new Map<string, number>();
 const membershipIntents = new Map<string, number>();
 const activeMembershipCalls = new Map<string, number>();
@@ -195,6 +200,7 @@ export function raiseFoodMembershipIntent(
 
 /** Test-only: browser navigation keeps this clock; a fresh test/device does not. */
 export function __resetFoodMembershipState(): void {
+  forgetUnsavedPrefRefs();
   membershipRevisions.clear();
   membershipIntents.clear();
   activeMembershipCalls.clear();
@@ -257,15 +263,8 @@ export type SyncFoodPrefOptions = {
   userFoodId?: string;
 };
 
-function readStoredCache(): StoredCache {
-  try {
-    const raw = localStorage.getItem(FOOD_PREF_REFS_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return typeof parsed === "object" && parsed !== null ? (parsed as StoredCache) : {};
-  } catch {
-    return {};
-  }
-}
+/** The stored blob: one map per account, so a second sign-in on the same browser starts empty. */
+const readStoredCache = () => readStoredPrefRefs() as Record<string, FoodPrefRefCache>;
 
 /** One account's ref ids. A ref id is scoped to the account that minted it, so the cache is too. */
 export function readPrefRefCache(userId: string): FoodPrefRefCache {
@@ -274,6 +273,9 @@ export function readPrefRefCache(userId: string): FoodPrefRefCache {
   return Object.fromEntries(Object.entries(entry)
     .filter(([key]) => !key.startsWith(MEMBERSHIP_CACHE_PREFIX))) as FoodPrefRefCache;
 }
+
+// An account that leaves takes its unsaved marks along; its outbox brings them back on return.
+onAccountGone(forgetUnsavedPrefRefs);
 
 /** The latest logical mark queued for one normalized name on this device. */
 export function readFoodMembership(
@@ -296,25 +298,54 @@ export function readFoodMembership(
 function rememberMembership(
   userId: string, nameNorm: string, membership: FoodMembershipCacheEntry, force = false,
 ): void {
-  try {
-    const stored = readStoredCache();
-    const account = { ...(stored[userId] ?? {}) } as Record<string, unknown>;
-    const current = account[`${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`] as
-      Partial<FoodMembershipCacheEntry> | undefined;
-    if (!force && typeof current?.rev === "number" && current.rev > membership.rev) return;
-    account[`${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`] = membership;
-    for (const [key, value] of Object.entries(account)) {
-      if (key.startsWith(MEMBERSHIP_CACHE_PREFIX)
-        || typeof value !== "object" || value === null) continue;
-      const refs = value as FoodPrefRefs;
-      if (refs.nameNorm === nameNorm) account[key] = {
-        ...refs, status: membership.status, note: membership.note, syncedAt: new Date().toISOString(),
-      };
-    }
-    localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ ...stored, [userId]: account }));
-  } catch {
-    // The outbox is authoritative for delivery; a disabled cache only loses the local no-op fast path.
+  const key = `${MEMBERSHIP_CACHE_PREFIX}${nameNorm}`;
+  const account = (readStoredCache()[userId] ?? {}) as Record<string, unknown>;
+  const current = account[key] as Partial<FoodMembershipCacheEntry> | undefined;
+  if (!force && typeof current?.rev === "number" && current.rev > membership.rev) return;
+  const entries: Record<string, unknown> = { [key]: membership };
+  for (const [id, value] of Object.entries(account)) {
+    if (id.startsWith(MEMBERSHIP_CACHE_PREFIX) || typeof value !== "object" || value === null) continue;
+    const refs = value as FoodPrefRefs;
+    if (refs.nameNorm === nameNorm) entries[id] = {
+      ...refs, status: membership.status, note: membership.note, syncedAt: new Date().toISOString(),
+    };
   }
+  writeStoredPrefRefs(userId, entries);
+}
+
+/**
+ * Hold the newest queued mark over whatever is cached for its name. A cached server revision belongs
+ * to an older mark, so it never outranks this one; it stays as `rev`, so the next tap asks past it.
+ */
+function holdQueuedMark(
+  userId: string, nameNorm: string, { status, note, rev }: Omit<FoodMembershipCacheEntry, "sentRev">,
+): void {
+  const known = readFoodMembership(userId, nameNorm)?.rev ?? -1;
+  rememberMembership(userId, nameNorm,
+    known > rev ? { status, note, rev: known, sentRev: rev } : { status, note, rev }, true);
+}
+
+/**
+ * On start and on every sync pass: the newest queued mark of each name is what this phone holds
+ * (localStorage was full when it was made and the reload dropped the copy in memory, or a late answer
+ * about an older mark was cached over it), with no network. It queues nothing, and answers how many
+ * marks it put back. A tap here that is newer than the read keeps its own mark.
+ */
+export async function restoreQueuedMemberships(h: AccountHandle): Promise<number> {
+  const writeMark = membershipWriteSeq;
+  const queued = newestQueuedMarks(await allOps(h));
+  if (!isCurrent(h)) return 0;
+  let restored = 0;
+  for (const [nameNorm, mark] of queued) {
+    const clockKey = `${h.userId}:${nameNorm}`;
+    if ((membershipLocalWrites.get(clockKey) ?? 0) > writeMark) continue;
+    if ((activeMembershipCalls.get(`${h.epoch}:${clockKey}`) ?? 0) > 0) continue;
+    const held = readFoodMembership(h.userId, nameNorm);
+    if (held && held.status === mark.status && held.note === mark.note && held.rev >= mark.rev) continue;
+    holdQueuedMark(h.userId, nameNorm, mark);
+    restored += 1;
+  }
+  return restored;
 }
 
 export type SetFoodMembershipOptions = SyncFoodPrefOptions & {
@@ -366,7 +397,7 @@ export async function setFoodMembership(
 
 async function commitFoodMembership(
   nameNorm: string, status: Exclude<FoodStatus, "neutral"> | null,
-  opts: SetFoodMembershipOptions, h: AccountHandle, at: number, rev: number,
+  opts: SetFoodMembershipOptions, h: AccountHandle, at: number, reservedRev: number,
   intentKey: string, intent: number, olderActive: boolean,
 ): Promise<FoodMembershipAcknowledgement | null> {
   const userId = h.userId;
@@ -392,9 +423,16 @@ async function commitFoodMembership(
   assertCurrent(h);
   if (!latest()) return null;
   if (opts.food && (!refs || !refs.complete)) throw new FoodMembershipSaveError();
+  // The outbox, not the cache, says where the server will end: after a cache write that failed the
+  // cache can still hold the older mark, and this tap must then undo the queued one.
+  const queued = newestQueuedMarks(await allOps(h)).get(nameNorm);
+  assertCurrent(h);
+  if (!latest()) return null;
+  const rev = Math.max(reservedRev, (queued?.rev ?? 0) + 1);
   const previous = readFoodMembership(userId, nameNorm);
   // A later identical tap may need to undo an earlier op that is still being queued.
-  const unchanged = !olderActive && previous?.status === status && previous.note === note;
+  const unchanged = !olderActive && previous?.status === status && previous.note === note
+    && (!queued || (queued.status === status && queued.note === note));
   if (unchanged) {
     if (opts.food && refs) rememberRefs(userId, opts.food.id, {
       userRefId: refs.userRefId,
@@ -418,8 +456,13 @@ async function commitFoodMembership(
     payload: { id, name_norm: nameNorm, status, note, rev },
     client_ts: new Date(at).toISOString(),
   });
+  // Read again now this op has its place: another tab can have queued a mark meanwhile. The op is
+  // safe already, so a read that fails here fails nothing: the phone holds the mark, the queue sends it.
+  const line = await allOps(h).then((ops) =>
+    ops.filter((op) => op.entity === "food_membership" && op.entity_id === id), () => null);
+  assertCurrent(h);
   if (!latest()) return null;
-  rememberMembership(userId, nameNorm, { status, note, rev });
+  if ((line?.at(-1)?.op_id ?? opId) === opId) holdQueuedMark(userId, nameNorm, { status, note, rev });
   // A new Eats mark is the only thing a packaged/prepared food's facets have ever been missing
   // for — warm it off the hot path, debounced, so marking several foods in a burst still costs
   // one request (lib/server/eats-facet-warm.ts, app/api/foods/facets/warm/route.ts). Nothing here
@@ -430,7 +473,9 @@ async function commitFoodMembership(
     ...(refs.catalogRefId ? { catalogRefId: refs.catalogRefId } : {}),
     syncedAt: new Date(at).toISOString(), status, note, nameNorm,
   });
-  if (!opts.acknowledge) return null;
+  // An older mark of this name still waiting in the outbox would reach the server after this one and
+  // win: then, or when the outbox cannot say, this mark goes in queue order too.
+  if (!opts.acknowledge || !line || (line[0]?.op_id ?? opId) !== opId) return null;
 
   let response: { data: unknown; error: unknown };
   try {
@@ -450,6 +495,12 @@ async function commitFoodMembership(
     || result.status !== status
     || typeof result.updated !== "number" || !Number.isSafeInteger(result.updated)
     || result.updated < 0 || typeof result.truncated !== "boolean") return null;
+  noteMarkAnswered(opId);
+  // Another tab's newer mark was queued while this answer travelled: the phone holds that one.
+  const after = await allOps(h).catch(() => null);
+  assertCurrent(h);
+  const newest = after && newestQueuedMarks(after).get(nameNorm);
+  if (!latest() || !after || (newest && newest.opId !== opId)) return null;
   acknowledgeFoodMembership(h, nameNorm, status, rev, result.rev);
   return { updated: result.updated, truncated: result.truncated };
 }
@@ -614,7 +665,7 @@ export function reconcileFoodMembership(
 ): boolean {
   const nameNorm = normalizeFoodName(name);
   const previous = readFoodMembership(userId, nameNorm);
-  if (previous && previous.rev > rejectedRev) return false;
+  if (previous && hintOf(previous) > rejectedRev) return false;
   rememberMembership(userId, nameNorm, {
     status, note: previous?.note ?? null, rev: serverRev,
   });
@@ -647,8 +698,8 @@ export function acknowledgeFoodMembership(
   const nameNorm = normalizeFoodName(name);
   const clockKey = `${h.userId}:${nameNorm}`;
   const cached = readFoodMembership(h.userId, nameNorm);
-  if (!cached || cached.rev !== sentRev || cached.status !== status) return false;
-  if (serverRev === sentRev) return true;
+  if (!cached || hintOf(cached) !== sentRev || cached.status !== status) return false;
+  if (cached.rev >= serverRev) return true;
   rememberMembership(h.userId, nameNorm, { ...cached, rev: serverRev, sentRev });
   if ((membershipRevisions.get(clockKey) ?? -1) < serverRev) membershipRevisions.set(clockKey, serverRev);
   return true;
@@ -687,18 +738,8 @@ export function adoptServerMemberships(
   return adopted;
 }
 
-/** Read-modify-write of one entry. Never throws: a full or disabled store only costs a retry. */
 function rememberRefs(userId: string, foodId: string, refs: FoodPrefRefs): void {
-  try {
-    const stored = readStoredCache();
-    const account = stored[userId] ?? {};
-    localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({
-      ...stored, [userId]: { ...account, [foodId]: refs },
-    }));
-  } catch {
-    // No localStorage (private browsing, or a headless run). The op is queued either way; the
-    // only cost is that the next run repeats the two RPCs.
-  }
+  writeStoredPrefRefs(userId, { [foodId]: refs });
 }
 
 type UserFoodRow = { id: string; catalog_food_id: number | null; rev: number };
@@ -913,6 +954,36 @@ async function applyFoodRow(h: AccountHandle, supabase: SupabaseClient,
   return result.rev;
 }
 
+/**
+ * Save a food's role alone (audit 2026-10-10 P15: the server's role-only branch, so a status that
+ * changed meanwhile is never written back). While the food's mark is still queued the server may have
+ * no row to hold it, or lose that row to a queued removal, so the role is queued behind the mark and
+ * the answer is "queued"; nothing is read or written on the server. The same while an older role queued
+ * here still waits, also once the mark has settled: sent directly, the older one would land over it
+ * (JA-015); a queue that cannot be read may hold one, so nothing is saved then. A role the coach queued (no `after`) gives way to a stored one by itself.
+ */
+export async function saveFoodRole(h: AccountHandle, supabase: SupabaseClient, name: string,
+  refId: string, role: Food["role"], onApplied: () => void = () => {}): Promise<"saved" | "queued"> {
+  const own = await allOps(h).catch(() => { throw new FoodMembershipSaveError(); });
+  const waiting = latestQueued(own.filter((op) => op.after !== undefined), "user_food_prefs", refId);
+  if (waiting || await foodMarkQueued(h, name)) {
+    // Adding a food asks twice (the catalog copy, then the sheet's own save): one op is enough.
+    if (waiting?.payload.role === role) return "queued";
+    await enqueue(h, { op_id: crypto.randomUUID(), entity: "user_food_prefs", entity_id: refId,
+      kind: "update", base_rev: null, payload: { role }, client_ts: new Date().toISOString(),
+      after: normalizeFoodName(name) });
+    return "queued";
+  }
+  const read = await withAccount(h, (owner) => supabase.from("user_food_prefs")
+    .select("food_ref_id,status,role,no_cook,note,rev")
+    .eq("user_id", owner).eq("food_ref_id", refId).maybeSingle());
+  if (read.error) throw new FoodMembershipSaveError();
+  if (!read.data) throw new Error("Membership is syncing. Retry the group change after it appears.");
+  const { rev, ...base } = read.data as { rev: number } & Record<string, unknown>;
+  await applyFoodRow(h, supabase, "user_food_prefs", refId, rev, { role }, onApplied, base);
+  return "saved";
+}
+
 /** A note edit updates the name-wide note without replaying a membership status. */
 export async function saveFoodEdits(food: Food, note: string, role: Food["role"],
   perUnit: Food["perUnit"] = food.perUnit,
@@ -943,7 +1014,8 @@ export async function saveFoodEdits(food: Food, note: string, role: Food["role"]
           food, note: null, acknowledge: true, supabase, account: h,
         });
       membershipStarted = true;
-      syncing = membership === null;
+      // Null also answers a mark that was already there: only a queued one is still to sync.
+      syncing = membership === null && await foodMarkQueued(h, food.name);
     }
     if (noteChanged) {
       if (note.trim().length > 2000) throw new Error("Keep food notes under 2,000 characters.");
@@ -963,19 +1035,11 @@ export async function saveFoodEdits(food: Food, note: string, role: Food["role"]
       }
       saved.note = true;
     }
-    const prefRead = await withAccount(h, (owner) => supabase.from("user_food_prefs")
-      .select("food_ref_id,status,role,no_cook,note,rev")
-      .eq("user_id", owner).eq("food_ref_id", refs.userRefId).maybeSingle());
-    if (prefRead.error) throw new FoodMembershipSaveError();
-    const pref = prefRead.data as { food_ref_id: string; status: "eats" | "avoid";
-      role: Food["role"] | null; no_cook: boolean | null; note: string | null; rev: number } | null;
     if ((options.ensureMembership || role !== food.role) && food.status !== "neutral") {
-      if (!pref) throw new Error("Membership is syncing. Retry the group change after it appears.");
-      // A field delta (audit 2026-10-10 P15): the server's role-only branch writes the role alone,
-      // so a status that changed since the read above is never written back.
-      const { rev: _rev, ...base } = pref;
-      await applyFoodRow(h, supabase, "user_food_prefs", refs.userRefId, pref.rev, { role },
-        () => { saved.role = true; }, base);
+      const answer = await saveFoodRole(h, supabase, food.name, refs.userRefId, role,
+        () => { saved.role = true; });
+      // A queued role is safe on this phone, and the form shows it.
+      if (answer === "queued") { saved.role = true; syncing = true; }
     }
     if (nutrientsChanged) {
       const row = await userFoodRowFor(h, supabase, food);

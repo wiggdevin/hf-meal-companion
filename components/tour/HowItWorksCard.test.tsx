@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Settings › "How High Frequency works": closed by default, opens the shared tour overview on tap. */
+/** Settings › "How JADOS works": closed by default, opens the shared tour overview on tap. */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import HowItWorksCard from "./HowItWorksCard";
@@ -16,6 +16,6 @@ describe("HowItWorksCard", () => {
   it("renders open, with the tour overview dialog, after a tap on its trigger", () => {
     render(<HowItWorksCard />);
     fireEvent.click(screen.getByRole("button", { name: "Show me how it works" }));
-    expect(screen.getByRole("dialog", { name: "Meet High Frequency" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Meet JADOS" })).toBeTruthy();
   });
 });

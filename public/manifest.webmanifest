@@ -1,7 +1,7 @@
 {
-  "name": "High Frequency",
-  "short_name": "HF",
-  "description": "Fuel for the work.",
+  "name": "JADOS",
+  "short_name": "JADOS",
+  "description": "Just A Dash Of Sugar.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

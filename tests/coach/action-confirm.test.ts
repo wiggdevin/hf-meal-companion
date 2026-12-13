@@ -4,17 +4,20 @@
  * policy has not cleared). That one is a proposal: the ledger holds it as `proposed`, never
  * `pending`, and the dispatcher refuses it without `confirmed`.
  */
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
-import { actionSpecFor } from "@/lib/coach/actions";
+import { ACTION_KINDS, actionSpecFor } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { initialChatState, nextChatState, SUPERSEDED_COPY, type ChatState } from "@/lib/coach/chat-state";
 import { withServerUndos } from "@/components/coach/server-undo";
 import type { CoachUndoView } from "@/lib/coach/undo-client";
 import { nextPendingAction } from "@/components/coach/CoachShell";
-import { resetTestAccount } from "@/tests/helpers/account";
+import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 
 const mocks = vi.hoisted(() => ({ apply: vi.fn(), startRecording: vi.fn() }));
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/coach/actions/apply", () => ({
   applyBindingFor: () => ({ apply: mocks.apply, undo: vi.fn() }),
 }));
@@ -222,7 +225,7 @@ describe("applyCoachAction: the dispatcher refuses an unconfirmed gated action",
 
   it.each(GATED.map((action) => [action.kind, action] as const))(
     "%s without confirmation writes nothing", async (_kind, action) => {
-      const result = await applyCoachAction({ ...action, actionId: `${action.actionId}-x` }, { tz: "UTC" });
+      const result = await applyCoachAction({ ...action, actionId: `${action.actionId}-x` }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
       expect(result.status).toBe("failed");
       expect(mocks.apply).not.toHaveBeenCalled();
     });
@@ -230,16 +233,29 @@ describe("applyCoachAction: the dispatcher refuses an unconfirmed gated action",
   it.each(GATED.map((action) => [action.kind, action] as const))(
     "%s confirmed applies once", async (_kind, action) => {
       const id = `${action.actionId}-y`;
-      const first = await applyCoachAction({ ...action, actionId: id }, { tz: "UTC", confirmed: true });
-      const again = await applyCoachAction({ ...action, actionId: id }, { tz: "UTC", confirmed: true });
+      const first = await applyCoachAction({ ...action, actionId: id }, { owner: TEST_USER, rules: STAMP, tz: "UTC", confirmed: true });
+      const again = await applyCoachAction({ ...action, actionId: id }, { owner: TEST_USER, rules: STAMP, tz: "UTC", confirmed: true });
       expect(first.status).toBe("applied");
       expect(again.status).toBe("applied");
       expect(mocks.apply).toHaveBeenCalledTimes(1);
     });
 
   it("an ungated action needs no confirmation", async () => {
-    const result = await applyCoachAction({ ...UNGATED[1], actionId: "u2-z" }, { tz: "UTC" });
+    const result = await applyCoachAction({ ...UNGATED[1], actionId: "u2-z" }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
+    expect(mocks.apply).toHaveBeenCalledTimes(1);
+  });
+
+  // Every registered kind, its food allowed and the rules the ones it was judged under. Only
+  // taking a food off Avoid, which always asked, still needs the Confirm tap.
+  it.each(ACTION_KINDS)("%s applies under unchanged rules with no new prompt", async (kind) => {
+    const food = { ...named("allowed"), grams: 100 };
+    const action = { ...food, kind, actionId: `plain-${kind}`, date: "2026-12-08", slot: "meal-1", flagged: [],
+      item: food, items: [food], names: ["oat milk"] } as unknown as CoachAction;
+    const asks = kind === "remove_from_avoid";
+    expect(needsConfirmation(action)).toBe(asks);
+    const result = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", ...(asks ? { confirmed: true } : {}) });
+    expect(result).toMatchObject({ status: "applied" });
     expect(mocks.apply).toHaveBeenCalledTimes(1);
   });
 });

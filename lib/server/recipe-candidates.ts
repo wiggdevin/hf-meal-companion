@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isPackagedCatalogSource, policyCategoriesFor } from "@/lib/catalog/category-map";
 import { getCatalogRecipe, getPinnedRecipeRevisions, searchCatalog } from "@/lib/recipe-catalog/repository";
+import { hasUnjudgedLine } from "@/lib/recipes/unjudged-line";
 import type {
   CatalogRecipe, RecipeCandidate, RecipeEligibility, RecipeSearch,
 } from "@/lib/recipe-catalog/types";
@@ -17,11 +18,10 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { EMPTY_PROFILE, type PolicyEvidence } from "@/lib/policy/constraints";
-import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 import { catalogWarmFood, type CatalogWarmRow } from "@/lib/foods/catalog-ingredients";
 import { facetCacheKey, readFacets } from "@/lib/foods/facets";
 import { foodKey, inputHash } from "@/lib/foods/facet-keys";
@@ -79,11 +79,14 @@ function check(error: { message: string } | null): void {
 }
 
 /**
- * The complete Avoid list (t18, 2026-10-05): paged past the API row cap, and a failed page is
- * an unread rule set (503), never a shorter list.
+ * The complete Avoid list (t18, 2026-10-05): paged past the API row cap, with the marks put on a name
+ * no stored food carries. A failed page is an unread rule set (503), never a shorter list.
  */
 async function readAvoid(client: SupabaseClient, userId: string) {
-  try { return await readAvoidList(client, userId); }
+  try {
+    const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
+    return { refIds: list.refIds, names: [...new Set([...list.names, ...marks])] };
+  }
   catch (cause) { throw new HttpError(503, "recipe_policy_unavailable",
     "Your food rules could not be checked. Try again shortly.", { cause }); }
 }
@@ -168,7 +171,7 @@ async function accountContext(client: SupabaseClient, userId: string,
   ]);
   for (const result of [stars, foodStars, settings]) check(result.error);
   const { refIds: avoidIds, names } = avoid;
-  const foodDbIds = avoidFoodDbIds(names);
+  const foodDbIds = avoidedFoodDbIds(names);
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({
     profile: policy.profile, explicitAvoidFoodRefIds: avoidIds,
@@ -455,31 +458,4 @@ export async function acceptedSelectionRuleMarks(client: SupabaseClient, userId:
     } catch { /* The row keeps its unknown mark; it never fails the read or a committed log. */ }
   }
   return marks;
-}
-
-/**
- * A snapshot line whose identity is not one of the pinned revision's own ingredient lines. A
- * missing or empty snapshot names nothing the check can tie to the plan, so it counts as
- * unjudged too (round 4 BLOCK 2): the recipe is then unknown, never a pass.
- */
-export function hasUnjudgedLine(recipe: CatalogRecipe, snapshot: readonly unknown[] | undefined): boolean {
-  if (!Array.isArray(snapshot) || snapshot.length === 0) return true;
-  const ingredients = Array.isArray(recipe?.ingredients) ? recipe.ingredients : [];
-  // Round 5: every identity field, JSON-encoded (no delimiter collision). A field of the wrong type
-  // makes the line unreadable, never a null that could match a pinned line's real null.
-  const id = (value: unknown) => value === null || value === undefined ? null
-    : typeof value === "string" || typeof value === "number" ? value : Symbol.for("unreadable");
-  const keyOf = (refId: unknown, dbId: unknown, revisionId: unknown, name: unknown): string | null => {
-    const parts = [id(refId), id(dbId), id(revisionId)];
-    if (parts.some((part) => typeof part === "symbol") || typeof name !== "string" || !name.trim()) return null;
-    return JSON.stringify([...parts, name.trim().toLowerCase()]);
-  };
-  const known = new Set(ingredients.map((item) => keyOf(item?.foodRefId, item?.foodDbId,
-    item?.catalogFoodRevisionId, item?.name)).filter((key): key is string => key !== null));
-  return snapshot.some((line) => {
-    if (!line || typeof line !== "object") return true;
-    const row = line as { foodRefId?: unknown; foodDbId?: unknown; foodRevisionId?: unknown; name?: unknown };
-    const key = keyOf(row.foodRefId, row.foodDbId, row.foodRevisionId, row.name);
-    return key === null || !known.has(key);
-  });
 }

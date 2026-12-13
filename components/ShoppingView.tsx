@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import Basket from "@/components/jados/Basket";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
@@ -28,6 +29,7 @@ import { currentWindowChecked, localToday, shoppingDate, shoppingRange } from "@
 import type { Aisle } from "@/lib/foods/aisle";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
+import { pantryNeedsReconfirm } from "@/lib/shopping/value";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { RecipeCatalogReader } from "@/lib/recipe-catalog-client";
@@ -42,6 +44,8 @@ export type ShoppingExtras = {
   recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote: (id: string) => Promise<void>;
   setCurrency: (currency: string) => Promise<void>;
+  /** Reads the price book again after a failed read (the Budget tab's Retry). */
+  retryPrices?: () => void;
   /** The account's saved stores (Phase 20 2a), in name order. */
   stores: readonly SavedStore[];
   editStore: (op: StoreOp) => Promise<SavedStore>;
@@ -53,11 +57,15 @@ export type ShoppingViewActions = {
   preview: (input: ShoppingPreviewInput) => Promise<ShoppingPreviewData>;
   /** Answers the saved line when it can (a queued tick is sent on its revision). */
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<ShoppingLine | void>;
+  /** Sets `storePlaceId` on several lines with one refresh; answers the lines that failed. */
+  setStoreForLines?: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
   patchWindow?: (window: ShoppingPurchaseWindow, patch: PurchaseWindowPatch) => Promise<void>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
   /** Adds typed or Favorite items, starting this week's list first when there is none. */
   addItems: (names: string[]) => Promise<void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
+  /** Removes several lines with one refresh; answers the lines that were not removed. */
+  removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   removePantry?: (item: PantryItem) => Promise<void>;
   /** B4: re-confirms a pantry row as it is ("Still have it?"). */
   reconfirmPantry?: (item: PantryItem) => Promise<void>;
@@ -113,6 +121,13 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   recipeSearch?: RecipeCatalogReader;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  // A rename or currency change made elsewhere (the lists sheet, the price sheet) reaches the
+  // planner's draft; every other field keeps the planner's own unsaved edits.
+  const [seenExternal, setSeenExternal] = useState({ title: initialDraft.title, currency: initialDraft.currency });
+  if (seenExternal.title !== initialDraft.title || seenExternal.currency !== initialDraft.currency) {
+    setSeenExternal({ title: initialDraft.title, currency: initialDraft.currency });
+    setDraft((current) => ({ ...current, title: initialDraft.title, currency: initialDraft.currency }));
+  }
   const [tab, setTab] = useState<ShopTab>("list");
   /** The page scroll when List was left. A short panel clamps it; List scrolls back when it returns. */
   const listScroll = useRef(0);
@@ -136,6 +151,17 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const [pantryError, setPantryError] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  const pantryRef = useRef<HTMLDivElement>(null);
+  const pantryFocusId = useRef<string | null>(null);
+  const [pantryFocusSerial, setPantryFocusSerial] = useState(0);
+  useEffect(() => {
+    const id = pantryFocusId.current;
+    if (tab !== "pantry" || !id || !pantryRef.current) return;
+    pantryFocusId.current = null;
+    const target = [...pantryRef.current.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")]
+      .find((element) => element.dataset.pantryReconfirm === id) ?? pantryRef.current;
+    reveal(target);
+  }, [tab, pantryFocusSerial]);
   /** Set when a preview run ends, so its card or error is brought into view once it renders. */
   const [revealSerial, setRevealSerial] = useState(0);
   const feedback = useActionFeedback();
@@ -144,21 +170,25 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const [acceptedSerial, setAcceptedSerial] = useState(0);
   useEffect(() => {
     if (!acceptedSerial || !topRef.current) return;
-    const notice = topRef.current.previousElementSibling;
-    reveal(notice instanceof HTMLElement && notice.matches("[data-tone=error]") ? notice : topRef.current);
+    const top = topRef.current;
+    // The refresh notice sits above this view in its parent, not necessarily right beside it.
+    const notice = [...top.parentElement?.querySelectorAll<HTMLElement>("[data-tone=error]") ?? []]
+      .find((element) => !top.contains(element));
+    reveal(notice ?? top);
   }, [acceptedSerial]);
   const recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
   const [basket, setBasket] = useState<IngredientIdentity[]>(() => lines.flatMap((line) => line.identity ? [line.identity] : []));
-  const basketSource = useRef({ periodId: period?.id ?? null, revision: period?.revision ?? null,
+  const basketSource = useRef({ periodId: period?.id ?? null, planRevision: period?.planRevision ?? null,
     lineIds: new Set(lines.filter((line) => line.identity).map((line) => line.id)) });
   useEffect(() => {
     const current = basketSource.current;
     const lineIds = new Set(lines.filter((line) => line.identity).map((line) => line.id));
-    const replanned = current.periodId !== (period?.id ?? null) || current.revision !== (period?.revision ?? null)
+    // The plan's own revision: a rename or currency change moves `revision` but not the plan.
+    const replanned = current.periodId !== (period?.id ?? null) || current.planRevision !== (period?.planRevision ?? null)
       || [...lineIds].some((id) => !current.lineIds.has(id));
-    basketSource.current = { periodId: period?.id ?? null, revision: period?.revision ?? null, lineIds };
+    basketSource.current = { periodId: period?.id ?? null, planRevision: period?.planRevision ?? null, lineIds };
     if (replanned) { setBasket(lines.flatMap((line) => line.identity ? [line.identity] : [])); setPrepared(null); }
-  }, [period?.id, period?.revision, lines]);
+  }, [period?.id, period?.planRevision, lines]);
   const selectedKeys = new Set(basket.map(identityKey));
   const monthly = period !== null && daysBetween(period.startDate, period.endDate) >= 27;
   const windows = monthly ? [...new Set(lines.filter((line) => line.origin === "plan")
@@ -179,24 +209,38 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     finally { setRemoving((current) => { const next = new Set(current); next.delete(item.id); return next; }); }
   }
   const today = localToday();
+  const pantryCheckAction = (line: ShoppingLine): (() => void) | undefined => {
+    if (!actions.reconfirmPantry || !line.identity) return undefined;
+    const key = identityKey(line.identity);
+    const match = pantry.find((item) => identityKey(item.identity) === key && pantryNeedsReconfirm(item, today));
+    if (!match) return undefined;
+    return () => {
+      pantryFocusId.current = match.id;
+      setPantryFocusSerial((count) => count + 1);
+      selectTab("pantry");
+    };
+  };
   const planLines = lines.filter((line) => line.origin === "plan");
   const windowed = monthly && purchaseWindows.length > 0;
   /** A plan item's tick for the current purchase week; the List and Budget panels both read it. */
   const weekChecked = (line: ShoppingLine) => currentWindowChecked(line.id, purchaseWindows, today);
-  return <div ref={topRef} className="flex flex-col gap-4" aria-label="Shopping">
+  return <div ref={topRef} className="jados-shopping flex flex-col gap-4" aria-label="Shopping">
     {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
+    <Basket pantry={pantry} lines={lines} add={async (names) => { await actions.addItems(names); setPreview(null); selectTab("list"); }} />
     {buildSlot === undefined ? <BuildListSlot periodId={period?.id ?? null} /> : buildSlot}
     {switcher}
     <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={selectTab} panel={PANEL_ID} />
     <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="flex flex-col gap-4">
     <div hidden={tab !== "list"} className="flex flex-col gap-4">
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines} recalls={recalls.lines}
+      onAddItems={async (names) => { await actions.addItems(names); setPreview(null); }}
+      pantryCheckAction={pantryCheckAction}
       empty={emptyList} showChecks={!windowed}
       weekChecked={weekChecked}
       overrides={extras?.overrides}
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
-        prices: extras.prices, period, readComplete: extras.readComplete,
+        prices: extras.prices, period, readComplete: extras.readComplete, retryPrices: extras.retryPrices,
         stores: extras.stores, editStore: extras.editStore,
         recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency, recalls: recalls.lines } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
@@ -209,7 +253,11 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       actions={{
         setChecked: (line, checked) => actions.patchLine(line, { checked }),
         removeLine: async (line) => { await actions.removeLine(line); setPreview(null); },
+        removeLines: actions.removeLines ? async (batch) => {
+          const failed = await actions.removeLines!(batch); setPreview(null); return failed; } : undefined,
         patchLine: async (line, patch) => { await actions.patchLine(line, patch); setPreview(null); },
+        setStoreForLines: actions.setStoreForLines ? async (batch, placeId) => {
+          const failed = await actions.setStoreForLines!(batch, placeId); setPreview(null); return failed; } : undefined,
         confirmPantry: async (line, grams) => { await actions.confirmPantry(line, grams); setPreview(null); },
       }} />
     {monthly && period && windowed && [...new Set(purchaseWindows.map((row) => row.windowStartDate))]
@@ -259,6 +307,8 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
         preview={preview} onCancel={() => setPreview(null)}
         onAccepted={() => {
           setPreview(null);
+          // The list is shown from its top: a scroll saved when List was left would jump it.
+          listScroll.current = 0;
           setTab("list");
           // The card goes; the updated list (and any refresh notice above it) is where to look.
           feedback.notify({ tone: "success", message: "Plan accepted." });
@@ -271,7 +321,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <BatchPrep lines={lines} pantry={pantry} today={today} active={tab === "plan"}
       onAddMissing={actions.addItems} search={recipeSearch} />
     </div>
-    <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
+    <div ref={pantryRef} hidden={tab !== "pantry"} className="flex flex-col gap-4">
       <PantryPanel pantry={pantry} removing={removing} error={pantryError} recalls={recalls.pantry}
         onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
         capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>
@@ -283,10 +333,16 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <div hidden={tab !== "budget"} className="flex flex-col gap-4">
     {!extras || extras.prices.status === "off"
       ? <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
-      : extras.prices.status === "ready" && period
-        ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
-          windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
-          readComplete: extras.readComplete }))}</p> : null}
+      : extras.prices.status === "loading"
+        ? <p role="status" className="ground-muted m-0 text-sm">Loading store prices…</p>
+        : extras.prices.status === "failed"
+          ? <Notice tone="error" title="Store prices did not load."
+            action={extras.retryPrices ? { label: "Retry", onClick: extras.retryPrices } : undefined} />
+          : period
+            ? <p className="ground-muted m-0 text-sm">{meterWords(priceList({ period, lines,
+              windows: windowed ? purchaseWindows : [], quotes: extras.prices.quotes, asOf: localToday(),
+              readComplete: extras.readComplete }))}</p>
+            : <p className="ground-muted m-0 text-sm">No list yet. Save a list on the List tab to see its budget.</p>}
     {extras?.prices.status === "ready" && <ValueTable lines={lines} quotes={extras.prices.quotes}
       weekChecked={windowed ? weekChecked : undefined} currency={period?.currency ?? null} asOf={today} />}
     </div>

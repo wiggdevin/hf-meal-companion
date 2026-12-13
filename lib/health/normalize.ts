@@ -3,8 +3,9 @@
  * database; a malformed entry becomes a `rejected` row and its neighbours still apply (spec §5,
  * acceptance criterion 5).
  */
-import { healthIngestSampleSchema, type NormalizedSample, type NormalizeResult,
-  type SampleType } from "@/lib/health/contract";
+import { healthIngestSampleSchema, healthKitIngestSampleSchema, type NormalizedSample,
+  type NormalizedWorkout, type NormalizeResult, type SampleType,
+  type WorkoutIngest } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
 import { toCanonical } from "@/lib/health/units";
 
@@ -172,18 +173,34 @@ export function normalizeHealthAutoExportRows(
 }
 
 export function normalizeShortcut(payload: unknown, tz: string): NormalizeResult {
+  return normalizeEnvelope(payload, tz, "shortcut");
+}
+
+/**
+ * Lane 4: the native HealthKit client. The same per-sample validation, plus basal energy, and NO
+ * default vendor id: HealthKit sends one sample per sleep stage, and the Shortcut default
+ * (`shortcut:<type>:<day>`) would fold every stage of a night into one row. A HealthKit sample
+ * carries its HKSample UUID; one without falls back to the database's time-based dedupe key.
+ */
+export function normalizeHealthKit(payload: unknown, tz: string): NormalizeResult {
+  return normalizeEnvelope(payload, tz, "healthkit");
+}
+
+function normalizeEnvelope(payload: unknown, tz: string, kind: "shortcut" | "healthkit"):
+    NormalizeResult {
   const raw = Array.isArray(payload) ? payload : (payload as { samples?: unknown })?.samples;
   const sentAt = Array.isArray(payload) ? undefined
     : (payload as { sent_at?: unknown })?.sent_at;
   if (!Array.isArray(raw)) {
     return { samples: [], rejected: [{ index: -1, reason: "not a Shortcut payload" }] };
   }
+  const schema = kind === "healthkit" ? healthKitIngestSampleSchema : healthIngestSampleSchema;
 
   const samples: NormalizedSample[] = [];
   const rejected: NormalizeResult["rejected"] = [];
 
   raw.forEach((entry, index) => {
-    const parsed = healthIngestSampleSchema.safeParse(entry);
+    const parsed = schema.safeParse(entry);
     if (!parsed.success) {
       const path = parsed.error.issues[0]?.path.join(".") ?? "sample";
       rejected.push({ index, reason: `schema: ${path}` });
@@ -196,9 +213,11 @@ export function normalizeShortcut(payload: unknown, tz: string): NormalizeResult
     }
     try {
       const localDay = localDateOf(s.start_time, tz);
+      const vendorId = s.vendor_sample_id
+        ?? (kind === "shortcut" ? `shortcut:${s.type}:${localDay}` : undefined);
       samples.push({ type: s.type, ...toCanonical(s.type, s.value, s.unit),
         start_time: s.start_time, end_time: s.end_time,
-        vendor_sample_id: s.vendor_sample_id ?? `shortcut:${s.type}:${localDay}`,
+        ...(vendorId ? { vendor_sample_id: vendorId } : {}),
         vendor_updated_at: s.vendor_updated_at
           ?? (typeof sentAt === "string" ? sentAt : undefined),
         device_label: s.device_label, tz });
@@ -208,4 +227,17 @@ export function normalizeShortcut(payload: unknown, tz: string): NormalizeResult
   });
 
   return { samples, rejected };
+}
+
+/** Validated HealthKit workouts → the rows the v2 record RPC upserts, in the payload's zone. */
+export function normalizeWorkouts(workouts: readonly WorkoutIngest[], tz: string,
+    sentAt?: string): NormalizedWorkout[] {
+  return workouts.map((w) => ({
+    vendor_workout_id: w.vendor_workout_id, modality: w.modality, title: w.title ?? null,
+    start_time: new Date(Date.parse(w.start_time)).toISOString(),
+    end_time: new Date(Date.parse(w.end_time)).toISOString(), tz,
+    active_kcal: w.active_kcal ?? null, distance_m: w.distance_m ?? null,
+    avg_hr_bpm: w.avg_hr_bpm ?? null,
+    vendor_updated_at: w.vendor_updated_at ?? sentAt ?? null,
+  }));
 }

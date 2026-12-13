@@ -12,8 +12,8 @@ import { HAS_DB, runSql } from "../helpers/supabase";
 
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 const sqlOnly = (t: string) => t.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
-const UP = sqlOnly(read("supabase/migrations/20270109090000_ops_metrics_snapshot.sql"));
-const DOWN = sqlOnly(read("supabase/migrations/down/20270109090000_ops_metrics_snapshot.down.sql"));
+const UP = sqlOnly(read("supabase/migrations/20270114090300_ops_metrics_jadas.sql"));
+const DOWN = sqlOnly(read("supabase/migrations/down/20270114090300_ops_metrics_jadas.down.sql"));
 
 type Row = Record<string, string | number | boolean | null>;
 
@@ -32,12 +32,25 @@ describe("ops_metrics_snapshot (static)", () => {
     expect([...listed].sort()).toEqual(Object.keys(CALL_REGISTRY).sort());
   });
 
-  it("selects no sensitive column and the down only drops the function", () => {
+  it("selects no sensitive column and the down restores the prior 33-purpose function and grants", () => {
     for (const col of ["email", "media_ref", "message", "snapshot", "input_hash", "\\berror\\b", "\\bnote\\b"]) {
       expect(UP).not.toMatch(new RegExp(`(select|from)[^;]*${col}`, "i"));
     }
-    expect(DOWN.trim().split("\n").filter((l) => l && !l.startsWith("set local"))).toEqual(
-      ["drop function if exists public.ops_metrics_snapshot(integer);"]);
+    const PRIOR = sqlOnly(read("supabase/migrations/20270109090000_ops_metrics_snapshot.sql"));
+    const priorPurposes = [
+      ...(PRIOR.match(/v_purposes text\[\] := array\[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/'([^']+)'/g),
+    ].map((m) => m[1]);
+    const downPurposes = [
+      ...(DOWN.match(/v_purposes text\[\] := array\[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/'([^']+)'/g),
+    ].map((m) => m[1]);
+
+    expect(priorPurposes).toHaveLength(33);
+    expect(downPurposes).toEqual(priorPurposes);
+    expect(DOWN).not.toMatch(/drop\s+function/i);
+    expect(DOWN).toContain("create or replace function public.ops_metrics_snapshot(p_days int default 30)");
+    expect(DOWN).toContain("revoke all on function public.ops_metrics_snapshot(int) from public, anon, authenticated;");
+    expect(DOWN).toContain("grant execute on function public.ops_metrics_snapshot(int) to service_role;");
+    expect(DOWN.trim()).toBe(PRIOR.trim());
   });
 });
 

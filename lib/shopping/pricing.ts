@@ -83,17 +83,39 @@ export function quoteGramsPerUnit(input: {
   return density === null ? null : quantity * mlFactor * density;
 }
 
-const ONE_ITEM = /^1 (medium|large|small|whole|piece|fillet)(?:\s*\(.*\))?$/i;
+const ONE_ITEM = /^1 (medium|large|small|whole|piece|fillet|fruit)(?:\s*\(.*\))?$/i;
+
+/**
+ * Single-item gram weights for loose produce whose USDA FoodData Central SR Legacy entries in
+ * `lib/food-db.json` carry named-item or fruit labels rather than `1 medium` (JD-008):
+ * - avocado: 201 g — USDA FoodData Central SR Legacy FDC ID 171705
+ *   ("Avocados, raw, all commercial varieties", "1 avocado, NS as to Florida or California")
+ * - cucumber: 301 g — USDA FoodData Central SR Legacy FDC ID 168409
+ *   ("Cucumber, with peel, raw", "1 cucumber (8-1/4\")")
+ * - lemon: 58 g — USDA FoodData Central SR Legacy FDC ID 167746
+ *   ("Lemons, raw, without peel", "1 fruit (2-1/8\" dia)")
+ * - lime: 67 g — USDA FoodData Central SR Legacy FDC ID 168155
+ *   ("Limes, raw", "1 fruit (2\" dia)")
+ */
+const LOOSE_PRODUCE_ITEM_GRAMS: Readonly<Record<string, number>> = {
+  avocado: 201,
+  cucumber: 301,
+  lemon: 58,
+  lime: 67,
+};
+
 /**
  * Grams of one item from a portion whose label counts exactly one item. "1 medium" wins, then the
- * listed order. The `isDefault` flag is never used. Null when the food has none.
+ * listed order, then the documented USDA loose-produce single-item table. The `isDefault` flag is
+ * never used. Null when the food has none.
  */
 export function foodItemGrams(foodDbId: string | null | undefined): number | null {
   const food = foodDbId ? dbFood(foodDbId) : undefined;
   if (!food) return null;
   const items = food.portions.filter((p) => p.grams > 0 && ONE_ITEM.test(p.label.trim()));
   const pick = items.find((p) => /^1 medium\b/i.test(p.label.trim())) ?? items[0];
-  return pick ? pick.grams : null;
+  if (pick) return pick.grams;
+  return LOOSE_PRODUCE_ITEM_GRAMS[food.id] ?? null;
 }
 
 /** The key a quote for this line is stored under (D4). */
@@ -105,6 +127,8 @@ export type PickOptions = {
   key: string;
   currency: string;
   storeId?: string | null;
+  /** When true (JD-007), only quotes for `storeId` count — never fall back to other stores. */
+  strictStore?: boolean;
   asOf: string;
   itemGrams: number | null;
   /** A manual line without grams: any quote is compatible and costs its amount. */
@@ -135,8 +159,10 @@ function newestFirst(a: PriceBookQuote, b: PriceBookQuote): number {
 /** D3. The same answer for any input order. */
 export function pickQuote(quotes: readonly PriceBookQuote[], opts: PickOptions): PickResult {
   const asOfDay = dayNumber(opts.asOf);
+  const strict = opts.strictStore === true;
   const matching = quotes.filter((q) => q.key === opts.key && q.currency === opts.currency
-    && q.amount > 0 && Number.isFinite(q.amount) && Boolean(q.source));
+    && q.amount > 0 && Number.isFinite(q.amount) && Boolean(q.source)
+    && (!strict || (Boolean(opts.storeId) && q.storeId === opts.storeId)));
   const dated = matching.map((q) => ({ q, age: asOfDay - dayNumber(q.observedAt) }))
     .filter(({ age }) => !Number.isNaN(age));
   const fresh = dated.filter(({ age }) => age <= STALE_AFTER_DAYS).map(({ q }) => q);
@@ -188,10 +214,11 @@ const REASON_ITEM = "Priced per item, item weight unknown.";
 const REASON_VOLUME = "Priced by volume, weight unknown.";
 
 function noQuoteReason(pick: PickResult, quotes: readonly PriceBookQuote[], key: string,
-  currency: string): string {
+  currency: string, storeId?: string | null, strictStore?: boolean): string {
   if (pick.staleOnly) return "Only an old price is on file.";
   if (pick.incompatible) {
-    const fresh = quotes.filter((q) => q.key === key && q.currency === currency && q.amount > 0);
+    const fresh = quotes.filter((q) => q.key === key && q.currency === currency && q.amount > 0
+      && (!strictStore || (Boolean(storeId) && q.storeId === storeId)));
     if (fresh.some((q) => q.basis === "each")) return REASON_ITEM;
     if (fresh.some((q) => q.basis === "package")) return REASON_VOLUME;
   }
@@ -204,7 +231,10 @@ function noQuoteReason(pick: PickResult, quotes: readonly PriceBookQuote[], key:
  */
 export function lineCost(input: {
   line: ShoppingLine; windows?: readonly ShoppingPurchaseWindow[];
-  quotes: readonly PriceBookQuote[]; currency: string; storeId?: string | null; asOf: string;
+  quotes: readonly PriceBookQuote[]; currency: string; storeId?: string | null;
+  /** When true (JD-007), only quotes for `storeId` count (no fallback to other stores). */
+  strictStore?: boolean;
+  asOf: string;
 }): LineCostResult {
   const { line, quotes, currency } = input;
   const windows = input.windows ?? [];
@@ -212,7 +242,9 @@ export function lineCost(input: {
   const net = netGrams(line);
   const gramless = line.origin === "manual" && net === null;
   const key = quoteKeyForLine(line);
-  const pick = pickQuote(quotes, { key, currency, storeId: input.storeId, asOf: input.asOf,
+  const strictStore = input.strictStore === true;
+  const storeId = strictStore ? (input.storeId ?? null) : (input.storeId ?? line.storePlaceId ?? null);
+  const pick = pickQuote(quotes, { key, currency, storeId, strictStore, asOf: input.asOf,
     itemGrams, gramless });
   const quote = pick.quote;
   const unpriced = (reason: string): LineCostResult => ({ amount: null, knownAmount: 0,
@@ -220,16 +252,16 @@ export function lineCost(input: {
   if (gramless) {
     return quote ? { amount: money(quote.amount), knownAmount: money(quote.amount),
       quoteId: quote.id, stale: false, reason: null }
-      : unpriced(noQuoteReason(pick, quotes, key, currency));
+      : unpriced(noQuoteReason(pick, quotes, key, currency, storeId, strictStore));
   }
   if (line.purchaseConversionStatus !== "known") {
     return unpriced("Purchase quantity is not reliable.");
   }
   if (windows.length === 0) {
     if (net === null) return unpriced("Quantity is unknown.");
-    if (!quote) return unpriced(noQuoteReason(pick, quotes, key, currency));
+    if (!quote) return unpriced(noQuoteReason(pick, quotes, key, currency, storeId, strictStore));
     const cost = costOfNet(net, quote, itemGrams);
-    if (cost === null) return unpriced(noQuoteReason({ ...pick, incompatible: true }, quotes, key, currency));
+    if (cost === null) return unpriced(noQuoteReason({ ...pick, incompatible: true }, quotes, key, currency, storeId, strictStore));
     return { amount: money(cost), knownAmount: money(cost), quoteId: quote.id, stale: false, reason: null };
   }
   const perWindow: Record<string, { amount: number | null; quoteId: string | null }> = {};
@@ -249,7 +281,7 @@ export function lineCost(input: {
     stale: pick.staleOnly, windows: perWindow,
     reason: missing === 0 ? null
       : quote ? `${missing} of ${windows.length} windows could not be priced.`
-        : noQuoteReason(pick, quotes, key, currency) };
+        : noQuoteReason(pick, quotes, key, currency, storeId, strictStore) };
 }
 
 export type PriceSummary = {
@@ -285,6 +317,9 @@ export function priceList(input: {
   windows: readonly ShoppingPurchaseWindow[];
   quotes: readonly PriceBookQuote[];
   storeId?: string | null;
+  /** When true (JD-007), only quotes for `storeId` count — missing lines stay unpriced and the
+   *  checkout total stays null so a partial single-store basket is never compared as complete. */
+  strictStore?: boolean;
   asOf: string;
   readComplete: boolean;
 }): PriceSummary {
@@ -316,7 +351,7 @@ export function priceList(input: {
       continue;
     }
     const { reason, ...cost } = lineCost({ line, windows, quotes: input.quotes, currency,
-      storeId: input.storeId, asOf: input.asOf });
+      storeId: input.storeId, strictStore: input.strictStore, asOf: input.asOf });
     summary.lineCost[line.id] = cost;
     subtotal += cost.knownAmount;
     if (cost.stale) summary.staleLines++;

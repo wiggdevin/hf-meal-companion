@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * "How High Frequency works" (owner, 2026-10-08): five steps with Back / Next, Skip on every step, Escape,
+ * "How JADOS works" (owner, 2026-10-08): five steps with Back / Next, Skip on every step, Escape,
  * focus kept inside and handed back, and reduced motion drawing still frames that never move.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
-import AppTour from "./AppTour";
+import AppTour, { tourSlideVariants } from "./AppTour";
 import { TOUR_STEPS } from "./tour-steps";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -18,19 +18,19 @@ function renderTour(reduced: "always" | "never" = "always") {
 }
 /** The step the sheet is on, as the live line announces it ("Step 2 of 5: Your meal card"). */
 const title = () => document.querySelector("[aria-live='polite']")?.textContent?.replace(/^Step \d+ of \d+: /, "");
-const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Start using High Frequency)$/ }));
+const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Start using JADOS)$/ }));
 
 describe("AppTour", () => {
   it("walks the five steps forward and back, then finishes", () => {
     const { onClose } = renderTour();
-    expect(screen.getByRole("dialog", { name: "Meet High Frequency" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Meet JADOS" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     next();
     expect(title()).toBe("Your meal card");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(title()).toBe("Meet High Frequency");
+    expect(title()).toBe("Meet JADOS");
     for (const step of TOUR_STEPS.slice(1)) { next(); expect(title()).toBe(step.title); }
-    expect(screen.getByText(`Step ${TOUR_STEPS.length} of ${TOUR_STEPS.length}: Ask High Frequency anything`)).toBeTruthy();
+    expect(screen.getByText(`Step ${TOUR_STEPS.length} of ${TOUR_STEPS.length}: Ask JADOS anything`)).toBeTruthy();
     next();
     expect(onClose).toHaveBeenCalledWith("done");
   }, 15_000);
@@ -60,7 +60,7 @@ describe("AppTour", () => {
     expect(screen.getByText("Swipe left: Clear, then Delete.")).toBeTruthy();
     expect(screen.getByText(/15-minute steps/)).toBeTruthy();
     next();
-    expect(screen.getByText(/Plan with High Frequency and Log what you ate/)).toBeTruthy();
+    expect(screen.getByText(/Plan with JADOS and Log what you ate/)).toBeTruthy();
   });
 
   it("offers Skip on every step, and Escape closes", () => {
@@ -80,7 +80,7 @@ describe("AppTour", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
     expect(title()).toBe("Your meal card");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
-    expect(title()).toBe("Meet High Frequency");
+    expect(title()).toBe("Meet JADOS");
   });
 
   it("takes focus, keeps Tab inside, and gives focus back on close", () => {
@@ -91,7 +91,8 @@ describe("AppTour", () => {
     const nextButton = screen.getByRole("button", { name: "Next" });
     expect(document.activeElement).toBe(nextButton);
     fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Skip" }));
+    // Tab from the last control wraps to the first focusable: the first progress dot.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Go to step 1 of / }));
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(nextButton);
     unmount();
@@ -157,5 +158,62 @@ describe("AppTour", () => {
     fireEvent.click(left);
     expect(left.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector("[data-demo='gestures']")?.textContent).toContain("Delete");
+  });
+
+  it("Back sends the leaving slide to the right, forward to the left (exit reads the current direction)", () => {
+    const variants = tourSlideVariants(false);
+    const exit = variants.exit as (d: 1 | -1) => { x: number };
+    const enter = variants.enter as (d: 1 | -1) => { x: number };
+    expect(exit(1).x).toBeLessThan(0);
+    expect(exit(-1).x).toBeGreaterThan(0);
+    expect(enter(1).x).toBeGreaterThan(0);
+    expect(enter(-1).x).toBeLessThan(0);
+    // Reduced motion never moves.
+    expect(JSON.stringify(tourSlideVariants(true))).not.toMatch(/"x":-?\d*[1-9]/);
+  });
+
+  it("the exiting slide leaves rightwards after Back (live, not just the table)", async () => {
+    renderTour("never");
+    next();
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+    expect(title()).toBe("Your meal card");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    // mode="wait": the old slide is still mounted for a moment while it exits.
+    const leaving = document.querySelector<HTMLElement>('[data-step="meal-card"]');
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    const x = leaving?.isConnected ? new DOMMatrix(getComputedStyle(leaving).transform === "none" ? undefined : getComputedStyle(leaving).transform).m41 : 0;
+    expect(x).toBeGreaterThanOrEqual(0);
+  });
+
+  it("dots are buttons that jump to a step and mark the current one", () => {
+    renderTour();
+    const dots = screen.getAllByRole("button", { name: /^Go to step \d+ of \d+$/ });
+    expect(dots).toHaveLength(TOUR_STEPS.length);
+    expect(dots[0].getAttribute("aria-current")).toBe("step");
+    expect(dots[0].className).toMatch(/min-h-11/);
+    fireEvent.click(dots[3]);
+    expect(title()).toBe(TOUR_STEPS[3].title);
+    expect(screen.getByRole("button", { name: `Go to step 4 of ${TOUR_STEPS.length}` }).getAttribute("aria-current")).toBe("step");
+    expect(dots[0].getAttribute("aria-current")).toBeNull();
+    fireEvent.click(dots[0]);
+    expect(title()).toBe("Meet JADOS");
+  });
+
+  it("a tap on the scrim closes the tour; a tap inside the card does not", () => {
+    const { onClose } = renderTour();
+    fireEvent.click(document.querySelector("[data-tour-panel]")!);
+    fireEvent.click(screen.getByRole("dialog").querySelector("h2")!);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector("[data-tour-scrim]")!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith("scrim");
+  });
+
+  it("each slide starts at the top of the scroller", () => {
+    renderTour();
+    const scroller = document.querySelector<HTMLElement>("[data-step]")!.parentElement!.closest<HTMLElement>("div[class*='scroller']")!;
+    scroller.scrollTop = 120;
+    next();
+    expect(scroller.scrollTop).toBe(0);
   });
 });

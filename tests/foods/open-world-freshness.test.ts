@@ -19,13 +19,19 @@ import { baseFoodName } from "@/lib/foods/base-name";
 import { loadEligibleLocalFoodIds, recheckHeldOpenSet, resetEligibleCache, StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { MEAL_SNAPSHOT_KEY, readMealSnapshot, saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
 import { currentEligibleView, openWorldOf } from "@/lib/foods/rule-marks";
+import { noteRulesToken, recipeVerdictEpoch, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { ownPlateEvidence } from "@/lib/foods/world/plate-evidence";
 import { planDay, type DaySlot } from "@/lib/meals/day";
 import { livePool } from "@/lib/meals/open-world";
-import { SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
+import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION, SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
 import type { MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { EligibleFoods } from "@/lib/server/eligible-foods";
-import { putMeta } from "@/lib/sync/idb";
+import { deleteMeta, putMeta, putRow } from "@/lib/sync/idb";
+import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
+import { resolveDay } from "@/lib/resolve";
+import { defaultSettings } from "@/lib/store";
+import type { Store } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { openSnapshot } from "@/tests/helpers/open-snapshot";
 import type { RulesToken } from "@/lib/foods/world/freshness";
@@ -38,7 +44,9 @@ const CHICKEN = "universe:chicken-breast-roasted";
 /** The server double: what each route answers now, and every URL asked. */
 type Server = { token: RulesToken | null; body: MealSnapshotV3 | Record<string, unknown> | null; asked: string[];
   /** The effective world `GET /api/foods/rules-version` reports (Sol r2 BLOCK). */
-  world?: "open" | "closed" };
+  world?: "open" | "closed";
+  /** When a hard rule next changes on its own (JC-009); left out, the server says none will; null, it does not say. */
+  boundary?: string | null };
 let server: Server;
 
 function serve(): void {
@@ -46,7 +54,8 @@ function serve(): void {
     server.asked.push(url);
     if (url === "/api/foods/rules-version") {
       if (!server.token) throw new TypeError("Failed to fetch");
-      return Response.json({ ...server.token, world: server.world ?? "open" });
+      return Response.json({ ...server.token, world: server.world ?? "open",
+        ...(server.boundary === null ? {} : { ruleBoundaryAt: server.boundary ?? null }) });
     }
     if (url === "/api/foods/eligible?v=3") {
       if (!server.body) throw new TypeError("Failed to fetch");
@@ -72,6 +81,7 @@ beforeEach(async () => {
   await resetTestAccount(A);
   globalThis.indexedDB = new IDBFactory();
   resetEligibleCache();
+  resetFoodRulesMemoryForTests();
   server = { token: { rulesVersion: 7, evidenceVersion: 3 }, body: body(7, 3), asked: [] };
   serve();
 });
@@ -304,6 +314,7 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
 
   it("a closed account (v2 answer) reads the token only for its cache, and an older server's caches nothing", async () => {
     server.world = "closed";
+    server.boundary = null;
     server.body = { schemaVersion: 2, rankingVersion: "o2.1", accountId: A, computedAt: new Date().toISOString(),
       inputsHash: "h", foods: {}, eligible: { eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [],
         excluded: [], rulesRevision: 1, preferenceFlags: [] } };
@@ -314,5 +325,259 @@ describe("acceptance 6: no new suggestion from a stale, old or foreign snapshot"
     server.asked = [];
     await loadEligibleLocalFoodIds(bindAccount(A), {});
     expect(server.asked).toEqual(["/api/foods/rules-version", "/api/foods/eligible?v=3"]);
+  });
+});
+
+describe("JC-009: a held open answer ends when a hard rule starts or ends on its own", () => {
+  const NOW = "2026-10-17T03:00:00.000Z";
+  const DAWN = "2026-10-17T03:05:00.000Z";
+  const LATER = "2026-10-17T09:00:00.000Z";
+  const FULL = "/api/foods/eligible?v=3";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+    server.boundary = DAWN;
+    server.body = body(7, 3);
+  });
+  /** The same token throughout: such a change moves no counter. */
+  const next = async () => { server.asked = []; return pool(); };
+
+  it("before the boundary it serves the run without a refetch; from the boundary on it is read again", async () => {
+    await pool();
+    expect((await next()).ids).toContain(CHICKEN);
+    expect(server.asked).toEqual(["/api/foods/rules-version"]);
+    vi.setSystemTime(new Date(DAWN));
+    server.boundary = LATER;
+    server.body = body(7, 3, { withhold: ["chicken-breast-roasted"] });
+    expect((await next()).ids).not.toContain(CHICKEN);
+    expect(server.asked).toContain(FULL);
+    // The new answer is held in its turn.
+    await next();
+    expect(server.asked).toEqual(["/api/foods/rules-version"]);
+  });
+
+  it.each([["to a later one", LATER], ["to none", undefined]])(
+    "the server's boundary passed while this phone's clock is behind (it moved %s): read again", async (_name, moved) => {
+      await pool();
+      server.boundary = moved;
+      await next();
+      expect(server.asked).toContain(FULL);
+    });
+
+  it("a server that does not say when its rules change: the answer is used once and never held", async () => {
+    server.boundary = null;
+    expect((await pool()).ids).toContain(CHICKEN);
+    expect((await next()).ids).toContain(CHICKEN);
+    expect(server.asked).toContain(FULL);
+  });
+
+  it.each([["before", FULL], ["after", "/api/foods/rules-version"]])(
+    "a boundary named only %s the body still ends the answer, and it is not held", async (_side, then) => {
+      const routes = fetch;
+      server.boundary = then === FULL ? DAWN : null;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        const answer = await routes(url);
+        if (url === FULL) server.boundary = then === FULL ? null : DAWN;
+        return answer;
+      }));
+      const { set, ids } = await pool();
+      expect(ids).toContain(CHICKEN);
+      vi.setSystemTime(new Date(DAWN));
+      expect(openWorldOf(set)).toBeUndefined();
+      await next();
+      expect(server.asked).toContain(FULL);
+    });
+
+  it("a boundary crossed between the token and the check after the body: the answer is not used", async () => {
+    const routes = fetch;
+    // Every try: the read before the body says DAWN, the one after it LATER.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const answer = await routes(url);
+      server.boundary = url === FULL ? LATER : DAWN;
+      return answer;
+    }));
+    const { set, open } = await pool();
+    expect(open).toBeUndefined();
+    expect(set.size).toBe(0);
+  });
+
+  it("a set already on screen stops at the boundary, and a recheck after it withdraws the set", async () => {
+    const set = (await pool()).set as StampedEligibleSet;
+    expect(openWorldOf(set)).toBeDefined();
+    vi.setSystemTime(new Date(DAWN));
+    expect(openWorldOf(set)).toBeUndefined();
+    expect(set.has(CHICKEN)).toBe(false);
+    expect(await recheckHeldOpenSet(bindAccount(A), set)).toBe("withdrawn");
+  });
+
+  it("a recheck that finds the server's boundary moved withdraws the set", async () => {
+    const set = (await pool()).set as StampedEligibleSet;
+    server.boundary = LATER;
+    expect(await recheckHeldOpenSet(bindAccount(A), set)).toBe("withdrawn");
+  });
+
+  it("an answer built just before the boundary and delivered just after it is already over", async () => {
+    const routes = fetch;
+    // The check after the body still named DAWN; the clock passed it before the set was made.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const answer = await routes(url);
+      if (server.asked.filter((asked) => asked.endsWith("rules-version")).length > 1) vi.setSystemTime(new Date(DAWN));
+      return answer;
+    }));
+    const set = (await pool()).set as StampedEligibleSet;
+    expect(Date.now()).toBe(new Date(DAWN).getTime());
+    expect(openWorldOf(set)).toBeUndefined();
+    expect(set.has(CHICKEN)).toBe(false);
+    expect(set.ended).toBe(true);
+  });
+
+  // JA-015: a log entry lands during both permitted reads, so the second answer's history is dropped.
+  it.each([["after the check named it", DAWN, DAWN], ["and the check names the next one", LATER, DAWN],
+    ["on the server, this phone's clock still behind", LATER, NOW]])(
+    "a boundary crossed in the second of two overtaken reads (%s): the set is over, and it is not read a third time",
+    async (_name, checked, clock) => {
+      const routes = fetch;
+      let full = 0;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        const answer = await routes(url);
+        if (url !== FULL) return answer;
+        full += 1;
+        await putRow(bindAccount(A), "log_entries", `entry-${full}`, { id: `entry-${full}` });
+        if (full === 2) {
+          vi.setSystemTime(new Date(clock));
+          server.boundary = checked;
+        }
+        return answer;
+      }));
+      const set = (await pool()).set as StampedEligibleSet;
+      expect({ ended: set.ended, usable: !set.revoked }).toEqual({ ended: true, usable: false });
+      expect(set.has(CHICKEN)).toBe(false);
+      expect(full).toBe(2);
+    });
+
+  it("a phone clock that runs ahead of the boundary holds too, and reads again each time", async () => {
+    vi.setSystemTime(new Date(LATER));
+    server.body = body(7, 3);
+    expect(openWorldOf((await pool()).set)).toBeUndefined();
+    expect(openWorldOf((await next()).set)).toBeUndefined();
+    expect(server.asked).toContain(FULL);
+    // The server's next boundary is ahead of this clock again: suggestions are back.
+    server.boundary = new Date(Date.now() + 60_000).toISOString();
+    expect((await next()).ids).toContain(CHICKEN);
+  });
+});
+
+describe("an answer another app version ranked", () => {
+  it("is not used, and its newer rules token still revokes the recipe verdicts held before it", async () => {
+    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, A);
+    const before = recipeVerdictEpoch();
+    server.body = { ...body(8, 3), rankingVersion: "another-build" };
+    await expect(pool()).rejects.toThrow(/check your food rules/);
+    expect(recipeVerdictEpoch()).toBe(before + 1);
+  });
+});
+
+describe("an answer that names no diet flags", () => {
+  it("is asked for again instead of being held for 7 days under an unchanged token", async () => {
+    const { preferenceFlags: _flags, ...unjudged } = body(7, 3).eligible as EligibleFoods;
+    void _flags;
+    const account = bindAccount(A);
+    const old = { ...body(7, 3), eligible: unjudged } as MealSnapshotV3;
+    expect(await saveMealSnapshot(account, old, unjudged as EligibleFoods, await snapshotEpoch(account))).toBe("stored");
+    const { set } = await pool();
+    expect(server.asked).toContain("/api/foods/eligible?v=3");
+    expect(currentEligibleView({}, defaultSettings(), set)).toBeDefined();
+  });
+});
+
+describe("a planned recipe while another device changes the rules (JA-014)", () => {
+  const DATE = "2026-10-06";
+  const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
+  const planned = { id: "selection", localDate: DATE, slotId: "meal-2", recipeId: "bowl", recipeRevisionId: "bowl-v1",
+    recipeName: "Chicken bowl", servingFraction: 1, ingredientSnapshot: [{ seq: 1, name: "Rice", foodRefId: null,
+      foodDbId: null, foodRevisionId: null, quantity: 1, unit: "cup", grams: 150, purchaseGrams: 150, state: "raw" }],
+    nutritionSnapshot: { kcal: known(500), protein: known(40), carbs: known(45), fat: known(15) },
+    exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1, ruleMark: null };
+  const closed = { schemaVersion: SNAPSHOT_SCHEMA_VERSION, rankingVersion: RANKING_VERSION, accountId: A,
+    computedAt: new Date().toISOString(), inputsHash: "h", foods: {}, eligible: { eligibleRefIds: [],
+      eligibleFoodIds: [], eligibleCatalogFoodIds: [], excluded: [], rulesRevision: 1, preferenceFlags: [] } };
+  let flags: string[];
+
+  beforeEach(() => {
+    resetFoodRulesMemoryForTests();
+    flags = [];
+    const routes = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/recipes/plan")
+      ? Response.json({ selections: [planned], ruleFlags: flags }) : routes(url))));
+  });
+
+  const recipes = () => loadAcceptedRecipeSelections(DATE, DATE);
+  const eligible = () => loadEligibleLocalFoodIds(bindAccount(A), {});
+  const mark = (rows: Awaited<ReturnType<typeof recipes>>, set: StampedEligibleSet) => {
+    const store: Store = { version: 1, firstOpenedAt: "2026-08-01T12:00:00.000Z", settings: defaultSettings(), days: {}, foods: {} };
+    return resolveDay(withAcceptedRecipeSelections(store, rows), DATE, 0, set).slots
+      .find((entry) => entry.slot === "meal-2")?.ruleMark;
+  };
+
+  describe.each([["closed", () => closed], ["open", () => body(7, 3)]] as const)("%s account, nothing on Favored", (world, answer) => {
+    beforeEach(() => { server.world = world; server.body = answer(); });
+
+    it("reads as fitting, and stops reading so once the token moves and nothing else does", async () => {
+      const set = await eligible();
+      const rows = await recipes();
+      expect(mark(rows, set)).toBeNull();
+      // Another device's write: the token moves; the constraint revision and the flags do not.
+      server.token = { rulesVersion: 8, evidenceVersion: 3 };
+      if (world === "open") server.body = body(8, 3);
+      const next = await eligible();
+      expect(mark(rows, next)).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
+      expect(mark(await recipes(), next)).toBeNull();
+    });
+
+    it("a first load costs one answer, and is not left stale by the first token it sees", async () => {
+      const set = await eligible();
+      expect(set.revoked).toBe(false);
+      expect(server.asked.filter((url) => url.startsWith("/api/foods/eligible"))).toHaveLength(1);
+      expect(await readMealSnapshot(bindAccount(A))).not.toBeNull();
+    });
+
+    it("an answer that names no diet flags never replaces the judged one, and is asked for again", async () => {
+      await eligible();
+      const good = await readMealSnapshot(bindAccount(A));
+      server.token = { rulesVersion: 8, evidenceVersion: 3 };
+      const judged = world === "open" ? body(8, 3) : closed;
+      const { preferenceFlags: _flags, ...unjudged } = judged.eligible;
+      void _flags;
+      server.body = { ...judged, eligible: unjudged };
+      const during = await eligible().catch(() => undefined);
+      expect(currentEligibleView({}, defaultSettings(), during)).toBeUndefined();
+      expect(openWorldOf(during)).toBeUndefined();
+      expect(await readMealSnapshot(bindAccount(A))).toEqual(good);
+      server.body = judged;
+      expect(currentEligibleView({}, defaultSettings(), await eligible())).toBeDefined();
+    });
+
+    it("never reads as fitting when the recipe answer was judged under other diet flags", async () => {
+      flags = ["vegan"];
+      expect(mark(await recipes(), await eligible())?.verdict).toBe("unknown");
+    });
+  });
+
+  it("stops reading as fitting when the open answer carries a newer token and the check after it fails", async () => {
+    server.world = "open"; server.body = body(7, 3);
+    const set = await eligible();
+    const rows = await recipes();
+    expect(mark(rows, set)).toBeNull();
+    // The server moves between the token read and the answer, and the phone loses signal after it.
+    await deleteMeta(bindAccount(A), MEAL_SNAPSHOT_KEY);
+    server.body = body(8, 3);
+    const routes = fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/foods/rules-version" && (reads += 1) > 1) throw new TypeError("Failed to fetch");
+      return routes(url);
+    }));
+    await expect(eligible()).rejects.toThrow(SUGGESTIONS_NEED_CONNECTION);
+    expect(mark(rows, set)).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
   });
 });

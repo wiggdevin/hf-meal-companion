@@ -12,23 +12,31 @@ import SproutStage from "@/components/today/island/Sprout";
 import { OFFER_MS } from "./TourOffer";
 
 type Handle = { userId: string; epoch: number };
-const account = vi.hoisted(() => ({ current: { userId: "a", epoch: 1 } as Handle | null }));
+const account = vi.hoisted(() => ({
+  current: { userId: "a", epoch: 1 } as Handle | null,
+  ready: new Set<(h: Handle) => void>(),
+  gone: new Set<(h: Handle) => void>(),
+}));
 vi.mock("@/lib/device/account", async (original) => ({
   ...(await original<typeof import("@/lib/device/account")>()),
   currentAccountOrNull: () => account.current,
   assertCurrent: () => {},
+  onAccountReady: (fn: (h: Handle) => void) => { account.ready.add(fn); return () => { account.ready.delete(fn); }; },
+  onAccountGone: (fn: (h: Handle) => void) => { account.gone.add(fn); return () => { account.gone.delete(fn); }; },
 }));
 
 beforeEach(() => {
   localStorage.clear();
   account.current = { userId: "a", epoch: 1 };
+  account.ready.clear();
+  account.gone.clear();
   vi.useFakeTimers();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const ONBOARDED = "2026-10-08T12:00:00Z";
 const wait = () => act(() => { vi.advanceTimersByTime(AUTO_OPEN_DELAY_MS + 50); });
-const tour = () => screen.queryByRole("dialog", { name: "Meet High Frequency" });
+const tour = () => screen.queryByRole("dialog", { name: "Meet JADOS" });
 
 function mount(onboardedAt: string | null) {
   return render(<MotionConfig reducedMotion="always"><TodayTour onboardedAt={onboardedAt} /></MotionConfig>);
@@ -80,7 +88,7 @@ describe("TodayTour", () => {
     // The tap keeps its hello and offers the overview beside the pet; the offer opens it.
     expect(tour()).toBeNull();
     expect(screen.getByText("Sprout says hello back.")).toBeTruthy();
-    const offer = screen.getByRole("button", { name: "How High Frequency works?" });
+    const offer = screen.getByRole("button", { name: "How JADOS works?" });
     act(() => { offer.focus(); fireEvent.click(offer); });
     expect(tour()).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
@@ -95,7 +103,7 @@ describe("TodayTour", () => {
     // Before the auto-open fires: open from the companion, then Skip.
     act(() => { vi.advanceTimersByTime(AUTO_OPEN_DELAY_MS / 2); });
     fireEvent.click(screen.getByRole("button", { name: "Sprout. Say hello" }));
-    fireEvent.click(screen.getByRole("button", { name: "How High Frequency works?" }));
+    fireEvent.click(screen.getByRole("button", { name: "How JADOS works?" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     const shown = screen.queryAllByRole("dialog").length;
@@ -119,10 +127,10 @@ describe("TodayTour", () => {
       <SproutStage state={{ mood: "content", vitality: 0.7, line: "Sprout is doing fine." }} glance={null} bounce={0} />
     </MotionConfig>);
     fireEvent.click(screen.getByRole("button", { name: "Sprout. Say hello" }));
-    expect(screen.getByRole("button", { name: "How High Frequency works?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "How JADOS works?" })).toBeTruthy();
     act(() => { vi.advanceTimersByTime(OFFER_MS + 100); });
     act(() => { vi.runOnlyPendingTimers(); });
-    expect(screen.queryByRole("button", { name: "How High Frequency works?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "How JADOS works?" })).toBeNull();
   });
 
   it("never opens by itself when storage cannot be read, and the companion still opens it", () => {
@@ -135,7 +143,7 @@ describe("TodayTour", () => {
     wait();
     expect(tour()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sprout. Say hello" }));
-    fireEvent.click(screen.getByRole("button", { name: "How High Frequency works?" }));
+    fireEvent.click(screen.getByRole("button", { name: "How JADOS works?" }));
     expect(tour()).toBeTruthy();
     spy.mockRestore();
   });
@@ -154,5 +162,34 @@ describe("TodayTour", () => {
     expect(Object.keys(localStorage).filter((k) => k.includes("probe"))).toEqual([]);
     localStorage.setItem(`smc:u:a:${TOUR_SEEN_NAME}`, ONBOARDED);
     expect(readTourSeen({ userId: "a", epoch: 1 })).toBe("seen");
+  });
+
+  it("binds to an account that becomes ready after mount, and opens for it", () => {
+    account.current = null;
+    mount(ONBOARDED);
+    wait();
+    expect(tour()).toBeNull();
+    expect(account.ready.size).toBe(1);
+    act(() => { for (const fn of [...account.ready]) fn({ userId: "late", epoch: 3 }); });
+    wait();
+    expect(tour()).toBeTruthy();
+    expect(hasSeenTour({ userId: "late", epoch: 3 })).toBe(true);
+  });
+
+  it("unbinds when the account goes: no auto-open for it, and its open sheet closes", () => {
+    mount(ONBOARDED);
+    act(() => { for (const fn of [...account.gone]) fn({ userId: "a", epoch: 1 }); });
+    wait();
+    expect(tour()).toBeNull();
+    expect(localStorage.getItem(`smc:u:a:${TOUR_SEEN_NAME}`)).toBeNull();
+  });
+
+  it("stops listening on unmount", () => {
+    const view = mount(ONBOARDED);
+    expect(account.ready.size).toBe(1);
+    expect(account.gone.size).toBe(1);
+    view.unmount();
+    expect(account.ready.size).toBe(0);
+    expect(account.gone.size).toBe(0);
   });
 });

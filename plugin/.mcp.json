@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "meal-companion": {
+      "type": "http",
+      "url": "${MEAL_COMPANION_URL}/api/mcp",
+      "headers": { "Authorization": "Bearer ${MEAL_COMPANION_TOKEN}" }
+    }
+  }
+}

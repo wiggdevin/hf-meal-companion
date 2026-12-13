@@ -43,6 +43,14 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
     identity: "Sign-in is how a session starts; no session exists yet.",
     rateLimit: "Limited through lib/server/sign-in.ts (signInLimitKey, 10 per 10 min per IP), not called in the route itself.",
   },
+  "app/api/auth/google/route.ts": {
+    identity: "Sign-in is how a session starts; no session exists yet.",
+    rateLimit: "Limited through lib/server/sign-in.ts (signInLimitKey, 20 per 10 min per IP), not called in the route itself.",
+  },
+  "app/api/auth/exchange/route.ts": {
+    identity: "PKCE OAuth exchange creates the session; no session exists yet.",
+    rateLimit: "Limited through lib/server/sign-in.ts (signInLimitKey, 10 per 10 min per IP), not called in the route itself.",
+  },
   "app/api/dev/sign-in/route.ts": {
     identity: "Local development only: answers 404 in production and on any Vercel environment.",
     rateLimit: "Local development only: answers 404 in production and on any Vercel environment.",

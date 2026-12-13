@@ -4,6 +4,7 @@ import type { MealEvidence } from "@/lib/meals/snapshot";
 import { componentFor, type Food } from "@/lib/foods";
 import { isUntimed, occasionAt, type Occasion } from "@/lib/meals/occasion";
 import { bestPerAnchor, rankPlates } from "@/lib/meals/plate";
+import { fitsTarget } from "@/lib/meals/size";
 import { sumComponents } from "@/lib/plan/slot-override";
 import { accountUnitGrams } from "@/lib/foods/unit-grams";
 import type { FoodPrefRefCache } from "@/lib/foods/prefs-client";
@@ -49,7 +50,15 @@ function refFoods(foods: Record<string, Food>, refs: FoodPrefRefCache): Map<stri
   return byRef;
 }
 
-/** Saved rows are used only when every ingredient resolves to this account's current Eats. */
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Saved rows are used only when every ingredient resolves to this account's current Eats.
+ * Protein-role portions stay fixed across calorie changes (JC-003); only carb and fat portions
+ * scale to meet the slot's calories, and a row that still cannot land within target is omitted
+ * the same way generated plates are (`withinTarget`). Its protein may still be short of the slot:
+ * the callers rank such a row last (`fitsTarget`), never ahead of a meal that fits.
+ */
 function savedAlternative(
   id: string, name: string, source: SwapAlternative["source"],
   items: Record<string, unknown>[], servings: number,
@@ -66,13 +75,20 @@ function savedAlternative(
   });
   if (resolved.some((item) => item === null)) return null;
   const ingredients = resolved.filter((item): item is NonNullable<typeof item> => item !== null);
-  const raw = ingredients.map(({ food, grams, perUnit }) => componentFor(food, grams / perUnit));
-  const rawKcal = sumComponents(raw).kcal;
-  if (rawKcal <= 0) return null;
-  const ratio = target.kcal / rawKcal;
-  if (ratio < 0.4 || ratio > 2.5) return null;
-  const components = ingredients.map(({ food, grams, perUnit }) =>
-    componentFor(food, Math.round(grams * ratio / perUnit * 100) / 100));
+  const fixedKcal = sumComponents(ingredients
+    .filter(({ food }) => food.role === "protein")
+    .map(({ food, grams, perUnit }) => componentFor(food, round2(grams / perUnit)))).kcal;
+  const scalableKcal = sumComponents(ingredients
+    .filter(({ food }) => food.role !== "protein")
+    .map(({ food, grams, perUnit }) => componentFor(food, grams / perUnit))).kcal;
+  if (fixedKcal + scalableKcal <= 0) return null;
+  const ratio = scalableKcal > 0
+    ? Math.min(2.5, Math.max(0.4, (target.kcal - fixedKcal) / scalableKcal))
+    : 1;
+  const components = ingredients.map(({ food, grams, perUnit }) => componentFor(
+    food,
+    round2(food.role === "protein" ? grams / perUnit : (grams * ratio) / perUnit),
+  ));
   const macros = sumComponents(components);
   if (!withinTarget(macros.kcal, target)) return null;
   return { id, name, source, components, macros,
@@ -102,9 +118,10 @@ export function recentSwapAlternatives(input: {
     if (key === current || seen.has(key)) continue;
     seen.add(key);
     out.push(option);
-    if (out.length >= (input.limit ?? 6)) break;
   }
-  return out;
+  // The newest first, but a meal short of the slot's protein after every meal that fits it.
+  out.sort((a, b) => Number(fitsTarget(b.macros, input.target)) - Number(fitsTarget(a.macros, input.target)));
+  return out.slice(0, input.limit ?? 6);
 }
 
 /** Generated rows ranked when no date is given (the sheet's rotation is then fixed). */
@@ -170,7 +187,9 @@ export function swapAlternatives(input: {
         foodIds: plate.rows.map((row) => row.food.id), ...(reasons.length ? { reasons } : {}) };
     });
   const current = input.currentComponents?.length ? foodsKey(input.currentComponents) : null;
-  const candidates = [...saved, ...composed].filter((row) => row.id !== input.currentMealId
+  // Saved rows lead only where they fit: one short of the slot's protein goes after every plate.
+  const fits = (row: SwapAlternative) => fitsTarget(row.macros, target);
+  const candidates = [...saved.filter(fits), ...composed, ...saved.filter((row) => !fits(row))].filter((row) => row.id !== input.currentMealId
     && (current === null || foodsKey(row.components) !== current));
   const result: SwapAlternative[] = [];
   const ids = new Set<string>();

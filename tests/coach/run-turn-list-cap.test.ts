@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { LIST_MARK_CAP_NOTICE, LIST_MARK_CAP_NOTICE_REMOVE } from "@/lib/coach/turn";
 
+/** The marks' own clearance is not under test here (tests/coach/eats-clearance.test.ts). */
+vi.mock("@/lib/coach/suggest-policy", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/coach/suggest-policy")>(),
+  loadSuggestionEvidence: (await import("./fixtures/read-evidence")).clearEvidence,
+}));
+
 const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000030", text: "" };
 
 /** The same minimal doubles as tests/coach/run-turn.test.ts: one row per table, every read

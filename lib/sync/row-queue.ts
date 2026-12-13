@@ -17,20 +17,30 @@
  * Every mirror write here is made in a transaction of its own, so each one forgets the meal
  * snapshot through `entityWritten`, as `putRow` does for the rest of the app.
  *
- * `user_settings` and `food_membership` keep their own rules (lib/sync/settings.ts,
- * lib/sync/outbox-membership.ts) and are outside all three.
+ * `food_membership` (one op line per food name) keeps the first rule, because the server keeps the
+ * mark it runs last: a newer mark never goes while an older one of its name is queued. Two things
+ * differ. The line goes as soon as ANY of its marks is due, so an Avoid made now does not wait out
+ * the retry wait, or the park, of the mark before it. And once the server has answered the oldest
+ * mark at all, a refusal included, a newer one replaces it (`dropSuperseded`,
+ * lib/sync/queued-marks.ts), so no mark stays behind one that can never land. It has no mirror
+ * row, so the other two rules do not touch it. A role chosen while the mark was queued (`after`)
+ * waits until the name's line is empty, and a line of such roles goes by the same two
+ * differences. `user_settings` keeps its own rules
+ * (lib/sync/settings.ts) and is outside all three.
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import {
-  CURSOR_KEY, META_STORE, OUTBOX_STORE, entityWritten, openAccountDb, outboxRow, type OutboxOp,
+  CURSOR_KEY, META_STORE, OUTBOX_STORE, deleteOp, entityWritten, openAccountDb, outboxRow, type OutboxOp,
   type QueuePrecondition, type QueuedSyncOp,
 } from "./idb";
 import type { ChangeRow } from "./types";
 
-const OWN_RULES: ReadonlySet<string> = new Set(["user_settings", "food_membership"]);
+const SETTINGS = "user_settings";
 
 /** Pulled rows skipped for a queued op, by row: the lowest change seq skipped. */
 export const PULL_HOLDS_KEY = "pull_holds";
+/** The highest revision among them, by the same key. */
+const PULL_HOLD_REVS_KEY = "pull_hold_revs";
 type Holds = Record<string, number>;
 
 type RowRef = { entity: string; entity_id: string };
@@ -39,16 +49,25 @@ export function rowKey(op: RowRef): string {
   return `${op.entity}\u0000${op.entity_id}`;
 }
 
-/** The due ops this push may carry: per row, only its oldest queued op. */
+/** The ops this push may carry: per row, only its oldest queued op, when it is due (a food's marks,
+ *  or its roles: when any of them is). */
 export function headOfLine(all: readonly OutboxOp[], due: readonly OutboxOp[]): OutboxOp[] {
   const oldest = new Map<string, number>();
   for (const op of all) {
-    if (OWN_RULES.has(op.entity)) continue;
+    if (op.entity === SETTINGS) continue;
     const key = rowKey(op);
     const seen = oldest.get(key);
     if (seen === undefined || op.seq < seen) oldest.set(key, op.seq);
   }
-  return due.filter((op) => OWN_RULES.has(op.entity) || oldest.get(rowKey(op)) === op.seq);
+  const dueSeqs = new Set(due.map((op) => op.seq));
+  const replaceable = (op: OutboxOp) => op.entity === "food_membership" || op.after !== undefined;
+  const dueLines = new Set(due.filter(replaceable).map(rowKey));
+  const marked = new Set(all.filter((op) => op.entity === "food_membership").map((op) => op.payload.name_norm));
+  return all.filter((op) => {
+    if (op.entity === SETTINGS) return dueSeqs.has(op.seq);
+    if (op.after !== undefined && marked.has(op.after)) return false;
+    return oldest.get(rowKey(op)) === op.seq && (dueSeqs.has(op.seq) || (replaceable(op) && dueLines.has(rowKey(op))));
+  });
 }
 
 /** The newest queued op for a row: the revision the next edit of it is aimed after. */
@@ -167,7 +186,7 @@ export async function settleAppliedRow(
       tx.objectStore(op.entity).get(op.entity_id) as Promise<Record<string, unknown> | undefined>,
     ]);
     assertCurrent(h);
-    const row = !OWN_RULES.has(op.entity) && queuedAfter(ops, op).length > 0 ? undefined : next(local);
+    const row = op.entity !== SETTINGS && queuedAfter(ops, op).length > 0 ? undefined : next(local);
     if (row === undefined) {
       outcome = "superseded";
       await outbox.delete(op.op_id);
@@ -188,12 +207,64 @@ export async function settleAppliedRow(
   return outcome;
 }
 
+/**
+ * JG-013: a coach card's water add the server already has (`duplicate`). A pass pulls before it
+ * pushes, so an add this phone sent itself (its answer was lost) has its echo held by now, and the
+ * next pull writes it. The echo is at the add's own revision or later: an older one is an earlier
+ * edit's. Without it, another phone's add was in the count this one added to, so the mirror goes
+ * back to that count and its revision; any later row of the feed still wins. The changes queued
+ * behind it, none sent yet (`headOfLine`), follow in the same transaction: an add is worked out again
+ * from the corrected count, a count set to a number stays, and each is aimed one revision lower.
+ */
+export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promise<void> {
+  const db = await openAccountDb(h);
+  const [holds, revs] = await Promise.all([PULL_HOLDS_KEY, PULL_HOLD_REVS_KEY].map((key) =>
+    db.get(META_STORE, key) as Promise<Holds | undefined>));
+  const echo = holds?.[rowKey(op)] === undefined ? 0 : revs?.[rowKey(op)] ?? 0;
+  if (op.base_fields === undefined || op.base_rev === null || echo > op.base_rev) return deleteOp(h, op.op_id);
+  const tx = db.transaction([op.entity, OUTBOX_STORE], "readwrite");
+  const done = tx.done;
+  try {
+    const outbox = tx.objectStore(OUTBOX_STORE);
+    const [ops, local] = await Promise.all([
+      outbox.getAll() as Promise<OutboxOp[]>,
+      tx.objectStore(op.entity).get(op.entity_id) as Promise<Record<string, unknown> | undefined>,
+    ]);
+    assertCurrent(h);
+    // Another drain settled it first: what is here now already has the right count, and is newer.
+    if (!ops.some((queued) => queued.op_id === op.op_id)) {
+      await done;
+      return;
+    }
+    let cups = Number(op.base_fields.cups);
+    let rev = op.base_rev;
+    for (const next of queuedAfter(ops, op)) {
+      const count = next.added === undefined ? Number(next.payload.cups) : Math.max(0, Math.round(cups + next.added));
+      await outbox.put({ ...next, payload: { ...next.payload, cups: count }, base_rev: rev,
+        ...(next.base_fields ? { base_fields: { cups } } : {}) });
+      cups = count;
+      rev += 1;
+    }
+    if (local) await tx.objectStore(op.entity).put({ ...local, cups, rev }, op.entity_id);
+    await outbox.delete(op.op_id);
+    await done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    await done.catch(() => undefined);
+    throw error;
+  }
+  entityWritten(h, op.entity);
+}
+
 type HoldStore = { get(key: string): Promise<unknown>; put(value: unknown, key: string): Promise<unknown> };
 
-/** Remember the lowest skipped change seq for a row; call inside the skipping transaction. */
+/** Remember the lowest skipped change seq for a row, and its highest skipped revision; call inside
+ *  the skipping transaction. */
 export async function recordPullHold(meta: HoldStore, change: ChangeRow): Promise<void> {
   const holds = ((await meta.get(PULL_HOLDS_KEY)) as Holds | undefined) ?? {};
   const key = rowKey({ entity: change.entity, entity_id: change.entity_key });
+  const revs = ((await meta.get(PULL_HOLD_REVS_KEY)) as Holds | undefined) ?? {};
+  if (change.rev > (revs[key] ?? 0)) await meta.put({ ...revs, [key]: change.rev }, PULL_HOLD_REVS_KEY);
   if (holds[key] !== undefined && holds[key] <= change.seq) return;
   await meta.put({ ...holds, [key]: change.seq }, PULL_HOLDS_KEY);
 }
@@ -247,8 +318,9 @@ export async function releasePullHolds(h: AccountHandle, cursor: number): Promis
   const db = await openAccountDb(h);
   const tx = db.transaction([OUTBOX_STORE, META_STORE], "readwrite");
   const meta = tx.objectStore(META_STORE);
-  const [holds, ops] = await Promise.all([
+  const [holds, revs, ops] = await Promise.all([
     meta.get(PULL_HOLDS_KEY) as Promise<Holds | undefined>,
+    meta.get(PULL_HOLD_REVS_KEY) as Promise<Holds | undefined>,
     tx.objectStore(OUTBOX_STORE).getAll() as Promise<OutboxOp[]>,
   ]);
   assertCurrent(h);
@@ -264,6 +336,7 @@ export async function releasePullHolds(h: AccountHandle, cursor: number): Promis
     else from = Math.min(from, seq - 1);
   }
   await meta.put(kept, PULL_HOLDS_KEY);
+  await meta.put(Object.fromEntries(Object.entries(revs ?? {}).filter(([key]) => key in kept)), PULL_HOLD_REVS_KEY);
   if (from < cursor) await meta.put(from, CURSOR_KEY);
   await tx.done;
   return from;

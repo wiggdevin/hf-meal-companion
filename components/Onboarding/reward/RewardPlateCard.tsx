@@ -31,6 +31,36 @@ export type RewardPlateFood = { id: string; name: string; role: "protein" | "car
 
 export type RewardPlateTargets = { training: Macros; rest: Macros };
 
+/** One answer the person gave, shown on the plan card with a Change link back to its beat (B8). */
+export type RewardAnswerEdit = {
+  beat: "pace" | "day" | "practices" | "dislikes" | "cuisines" | "foods";
+  /** What was asked, short: "Food practices". */
+  label: string;
+  /** What they answered, read back: "Vegetarian, Halal" or "None". */
+  value: string;
+};
+
+function AnswerEdits({ edits, onEdit }: {
+  edits: readonly RewardAnswerEdit[];
+  onEdit: (beat: RewardAnswerEdit["beat"]) => void;
+}) {
+  if (edits.length === 0) return null;
+  return <section className="flex flex-col gap-2" aria-label="Your answers" data-testid="reward-answer-edits">
+    <h2 className="m-0 text-caption font-medium text-graphite">Your answers</h2>
+    <ul className="m-0 flex flex-col gap-2 p-0">
+      {edits.map((edit) => <li key={edit.beat} data-edit={edit.beat}
+        className="flex items-center justify-between gap-2 rounded-[16px] bg-fog px-3 py-2">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-tiny font-normal text-muted">{edit.label}</span>
+          <span className="text-caption text-charcoal">{edit.value}</span>
+        </span>
+        <Button variant="tertiary" size="sm" className="min-h-11 shrink-0"
+          aria-label={`Change ${edit.label.toLowerCase()}`} onClick={() => onEdit(edit.beat)}>Change</Button>
+      </li>)}
+    </ul>
+  </section>;
+}
+
 function MacroLine({ title, macros }: { title: string; macros: Macros }) {
   // Polish pass (2026-10-07): DESIGN.md's calorie rule ("Every calorie number carries the shared
   // `.kcal` class") is a hard rule, not a style suggestion — this card's figure was plain text,
@@ -56,7 +86,7 @@ function MealRow({ meal }: { meal: PlanPreviewMeal }) {
 }
 
 export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes = [], onChangeNote,
-  showNumbers, onToggleNumbers, starterFree = false }: {
+  edits = [], onEdit, showNumbers, onToggleNumbers, starterFree = false }: {
   /** `null` while the preview is still being derived (missing a required fact this card cannot
    *  fix) — renders the "preparing" state rather than a crash or a stale number. */
   targets: RewardPlateTargets | null;
@@ -67,6 +97,9 @@ export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes
   /** Question set v2 §6: every default the person did not choose, and every route note. */
   notes?: readonly PlanNote[];
   onChangeNote?: (beat: NonNullable<PlanNote["change"]>) => void;
+  /** B8: the answers given on the way here, each with a Change back to its beat. */
+  edits?: readonly RewardAnswerEdit[];
+  onEdit?: (beat: RewardAnswerEdit["beat"]) => void;
   showNumbers: boolean;
   onToggleNumbers: () => void;
   /** The account's rules left no starter food to pick: the card confirms setup and says where to
@@ -112,6 +145,7 @@ export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes
         className="inline-flex min-h-9 items-center rounded-full bg-fog px-3 text-caption text-charcoal">{food.name}</li>)}
     </ul>}
     <PlanNotes notes={notes} onChange={(beat) => onChangeNote?.(beat)} />
+    {onEdit && <AnswerEdits edits={edits} onEdit={onEdit} />}
     <Button size="sm" variant="tertiary" className="self-start" aria-expanded={showNumbers}
       onClick={onToggleNumbers}>
       {showNumbers ? "Hide the numbers" : "See the numbers"}

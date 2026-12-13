@@ -12,6 +12,7 @@ import { groundedActionItemSchema, type GroundedActionItem } from "@/lib/coach/a
 import { SLOT_IDS } from "@/lib/coach/types";
 import { MAX_DOCUMENT_TEXT, MAX_PDF_BYTES } from "@/lib/plan/document-files";
 import { INSPIRE_KINDS, type InspireResult } from "@/lib/plan/inspire-types";
+import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { provenanceSchema } from "@/lib/provenance";
 import type { Macros, Provenance } from "@/lib/types";
 
@@ -57,6 +58,8 @@ export type DocumentMatch = {
   items: GroundedActionItem[];
   left: LeftOutFood[];
   totals: Macros;
+  /** What the items were judged under (JG-002); without it the phone does not place them. */
+  rules?: RulesStamp | null;
 };
 
 export type DocumentPlanResult = {
@@ -91,6 +94,7 @@ export const documentResultSchema = z.union([
       items: z.array(groundedActionItemSchema).max(8),
       left: z.array(food.extend({ reason: text(120) })).max(15),
       totals: z.object(macros),
+      rules: z.unknown().transform(parseRulesStamp).optional(),
     }).nullable(),
     provenance: provenanceSchema.optional(),
   }),

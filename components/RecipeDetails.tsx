@@ -7,11 +7,12 @@
  * each row's quiet overflow), the method as numbered step cards, and a small muted footer for
  * nutrition notes and provenance. Missing evidence is shown as missing, never guessed.
  */
-import Image from "next/image";
+import { RecipeArt, RecipeLabel } from "@/components/jados/Recipe";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Button from "@/components/ui/Button";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { foodMarkQueued } from "@/lib/sync/queued-marks";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { readRecipeChecks, writeRecipeChecks } from "@/lib/recipes/session-checks";
 import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient } from "@/lib/recipe-catalog/types";
@@ -20,7 +21,6 @@ import { displayAmount, displayMinutes } from "@/lib/recipes/preview-display";
 import DietBadge from "@/components/nutrition/DietBadge";
 import RecipeFacets from "@/components/nutrition/RecipeFacets";
 import RecipeNutrition, { ServingKcal } from "@/components/nutrition/RecipeNutrition";
-import photoArt from "@/components/ui/MealPhoto.module.css";
 import RuleMark from "@/components/ui/RuleMark";
 import { useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
 import { recipeDietFacts } from "@/lib/recipes-hub/diet";
@@ -71,11 +71,15 @@ function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: Recipe
     const account = currentAccountOrNull();
     const same = () => account === null ? currentAccountOrNull() === null : isCurrent(account);
     setAvoiding(name); setAvoidMessage(null);
-    void setFoodMembership(name, "avoid", { acknowledge: true, ...(account ? { account } : {}) }).then(() => {
+    void setFoodMembership(name, "avoid", { acknowledge: true, ...(account ? { account } : {}) }).then(async (ack) => {
       if (!same()) return;
-      setAvoidMessage(`${name} added to your Avoid rules. Search again for updated results.`);
       setOpenSeq(null);
       window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name }));
+      const queued = ack === null && account !== null && await foodMarkQueued(account, name);
+      if (!same()) return;
+      setAvoidMessage(queued
+        ? `${name} is on Avoid on this phone and will sync. Then search again for updated results.`
+        : `${name} added to your Avoid rules. Search again for updated results.`);
     }).catch(() => {
       if (same()) setAvoidMessage(`${name} could not be added to Avoid. Try again.`);
     }).finally(() => setAvoiding(null));
@@ -204,9 +208,7 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">
       {titled && <>
-        {photoSrc ? <Image src={photoSrc} alt="" width={736} height={352} sizes="400px"
-          className="h-44 w-full rounded-2xl object-cover" />
-          : <span aria-hidden="true" className={`block h-44 w-full rounded-2xl ${photoArt.clip}`} />}
+        <RecipeArt name={recipe.name} photo={photoSrc} />
         <div className="flex items-start justify-between gap-3">
           <h3 className={`m-0 ${MEAL_TITLE.hero}`}>{recipe.name}</h3>
           <ServingKcal kcal={serving.kcal} />
@@ -216,6 +218,8 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
       {/* Under the current rules (the planning routes' `ruleMark`); never hides the recipe. */}
       {showRuleMark && <RuleMark mark={ruleMark} />}
     </header>
+    {!sourceOnly && <RecipeLabel recipe={recipe} serving={serving} swapped={swapped}
+      estimated={Object.values(estimated).some(Boolean)} />}
     <RecipeNutrition serving={serving} estimated={estimated} date={date} badges={diet.length > 0 ? <ul aria-label="Diet"
       className="m-0 flex list-none flex-wrap gap-1.5 p-0">{diet.map((fact) => <li key={fact}><DietBadge fact={fact} /></li>)}</ul>
       : undefined} />

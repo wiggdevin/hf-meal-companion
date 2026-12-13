@@ -25,9 +25,11 @@ import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/ty
 import Notice from "@/components/ui/Notice";
 import { ruleMarkKey } from "@/lib/rule-mark";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
+import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency } from "@/lib/shopping/list-client";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
+import { currentWindowChecked, localToday } from "@/lib/shopping/labels";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
 
 function dateInZone(timezone: string): string {
@@ -44,8 +46,11 @@ function initialDraft(): ShoppingDraft {
   return { ...draft, effort: effort === "none" || effort === "minimal" ? effort : "standard" };
 }
 function draftFromPeriod(period: ShoppingPeriod): ShoppingDraft {
+  const mealPeople = normalizeMealPeople(period.mealPeople);
   return { startDate: period.startDate, endDate: period.endDate,
-    timezone: period.timezone, people: period.people, mealCoverage: period.mealCoverage,
+    timezone: period.timezone, people: period.people,
+    ...(mealPeople ? { mealPeople } : {}),
+    mealCoverage: period.mealCoverage,
     mode: period.mode, effort: period.effort, maxActiveMinutes: period.maxActiveMinutes,
     variety: period.variety, budgetAmount: period.budgetAmount, currency: period.currency,
     locale: period.locale, lockMode: period.lockMode, title: period.title ?? null };
@@ -53,6 +58,8 @@ function draftFromPeriod(period: ShoppingPeriod): ShoppingDraft {
 /** How long a deleted list waits for its Undo before the delete is sent. */
 /* A second past the Undo toast (ActionFeedback's 5 s), so Undo is never on screen after the send. */
 const DELETE_HOLD_MS = 6_000;
+/** The period list read returns at most this many lists (the newest). */
+const LIST_PAGE = 52;
 /** Another tab may still be holding a delete for its Undo: entries this young are left to it. */
 const DELETE_HOLD_MARGIN_MS = 4_000;
 /** A pending delete older than this is dropped rather than sent: the list comes back. */
@@ -120,7 +127,7 @@ function BlankListFeedback({ enabled, disabled, problem, busy, onSave }: {
 }) {
   const feedback = useActionFeedback();
   return <>
-    {enabled && problem && <p className="m-0 text-tiny text-muted">{problem} Fix it in the planner below.</p>}
+    {enabled && problem && <p className="m-0 text-tiny text-muted">{problem} Fix it in the Plan tab.</p>}
     {enabled && <Button disabled={disabled || feedback.controlProps.disabled}
       className={feedback.controlProps.className} data-feedback-state={feedback.controlProps["data-feedback-state"]}
       aria-busy={feedback.controlProps["aria-busy"]}
@@ -142,6 +149,19 @@ export default function ShoppingRoot() {
   /** The new-list request in flight or last refused, so a retry of the same list reuses its id. */
   const createRequest = useRef<{ key: string; id: string } | null>(null);
   const refreshSerial = useRef(0);
+  /** Lists this screen renamed or gave a currency: a read that began before the save answers with
+   *  the older revision, and the saved list stands. */
+  const savedPeriods = useRef(new Map<string, ShoppingPeriod>());
+  /** Bumped whenever the person (or a delete) moves the selection, so a late refresh of the old list is dropped. */
+  const selectionGen = useRef(0);
+  /** Gives each list started with no list a distinct view key, so deleting it remounts the view. */
+  const newViewSerial = useRef(0);
+  /** The one quick-start create in flight: two quick calls share it and never make two periods. */
+  const pendingCreate = useRef<Promise<ShoppingPeriod> | null>(null);
+  /** The period this view started itself; closures from before its render still find it. */
+  const startedPeriod = useRef<ShoppingPeriod | null>(null);
+  /** Request ids of quick-add items not yet answered: a retry of the same item reuses its id. */
+  const itemRequests = useRef(new Map<string, string>());
   const fingerprint = useRef<string | null>(null);
   const blankSaveSerial = useRef(0);
   const [pantry, setPantry] = useState<PantryItem[]>([]);
@@ -164,6 +184,10 @@ export default function ShoppingRoot() {
   const listFeedback = useActionFeedback();
   const extras = useShoppingExtras(owner);
 
+  const newest = useCallback((row: ShoppingPeriod): ShoppingPeriod => {
+    const saved = savedPeriods.current.get(row.id);
+    return saved && saved.revision > row.revision ? saved : row;
+  }, []);
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++refreshSerial.current;
     try {
@@ -171,28 +195,68 @@ export default function ShoppingRoot() {
       const [periods, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
       if (serial !== refreshSerial.current) return;
       const pending = new Set(readPendingDeletes(account.userId).map((row) => row.id));
-      const live = periods.filter((row) => !held.current.has(row.id) && !pending.has(row.id));
-      const period = chooseId === null ? null : live.find((row) => row.id === (chooseId ?? selectedId.current))
-        ?? (chooseId === undefined && !hasSelection.current
-          ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null);
-      if (chooseId && !period) throw new Error("That saved list is no longer available. Refresh and choose another.");
-      const next = period ? await getShoppingPeriod(period.id) : { period: null, lines: [] };
+      let live = periods.filter((row) => !held.current.has(row.id) && !pending.has(row.id));
+      // The read keeps the newest 52 lists: past that, the one covering today may not be among them.
+      if (chooseId === undefined && !hasSelection.current && periods.length >= LIST_PAGE
+        && !currentShoppingPeriod(live, seed.startDate)) {
+        const covering = await listShoppingPeriods(seed.startDate, seed.startDate).catch(() => []);
+        if (serial !== refreshSerial.current) return;
+        live = [...live, ...covering.filter((row) => !held.current.has(row.id) && !pending.has(row.id)
+          && !live.some((item) => item.id === row.id))];
+      }
+      const targetId = chooseId === null ? null : (chooseId ?? selectedId.current);
+      let period = targetId ? live.find((row) => row.id === targetId) ?? null
+        : chooseId === undefined && !hasSelection.current
+          ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null;
+      let next: ShoppingSnapshot;
+      if (period) {
+        next = await getShoppingPeriod(period.id);
+      } else if (targetId && !held.current.has(targetId) && !pending.has(targetId)) {
+        // Selected or requested list may sit outside the newest 52 returned by listShoppingPeriods().
+        const direct = await getShoppingPeriod(targetId).catch((cause) => {
+          if (cause instanceof ShoppingRequestFailed && cause.status === 404) return null;
+          throw cause;
+        });
+        if (serial !== refreshSerial.current) return;
+        if (direct?.period) {
+          period = direct.period;
+          next = direct;
+          if (!live.some((item) => item.id === direct.period!.id)) live = [...live, direct.period];
+        } else {
+          if (chooseId) throw new Error("That saved list is no longer available. Refresh and choose another.");
+          next = { period: null, lines: [] };
+        }
+      } else {
+        if (chooseId) throw new Error("That saved list is no longer available. Refresh and choose another.");
+        next = { period: null, lines: [] };
+      }
       if (serial !== refreshSerial.current) return;
       assertCurrent(account);
+      live = live.map(newest);
+      if (next.period) next = { ...next, period: newest(next.period) };
       const changed = selectedId.current !== (next.period?.id ?? null);
-      if (changed) setViewKey(next.period?.id ?? "new");
+      if (changed) setViewKey(next.period?.id ?? `new:${++newViewSerial.current}`);
       const nextFingerprint = snapshotFingerprint(next, stock);
       if (fingerprint.current !== nextFingerprint) setInvalidateRevision((value) => value + 1);
       fingerprint.current = nextFingerprint;
       selectedId.current = next.period?.id ?? null;
       hasSelection.current = true;
+      // A failed add whose item the read shows did save: its id is spent, so a later re-add of the
+      // same name (after a delete) is a new row, never a replay of the old request.
+      if (next.period) {
+        const listed = new Set(next.lines.map((line) => line.name));
+        for (const key of itemRequests.current.keys()) {
+          const [periodId, , ...name] = key.split(":");
+          if (periodId === next.period.id && listed.has(name.join(":"))) itemRequests.current.delete(key);
+        }
+      }
       setPeriods(live); setSnapshot(next); setPantry(stock);
       setDraft((current) => changed || !current ? next.period ? draftFromPeriod(next.period) : seed : current);
       setStatus("ready"); setError(null);
     } catch (cause) {
       if (serial === refreshSerial.current) throw cause;
     }
-  }, []);
+  }, [newest]);
   /** Sends one delete. A final answer forgets it (a 404 means it is already gone); a transient
    *  failure or an account switch keeps it on the device for the next flush. */
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
@@ -241,6 +305,8 @@ export default function ShoppingRoot() {
       hasSelection.current = false;
       blankRequestId.current = null;
       createRequest.current = null;
+      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map(); savedPeriods.current = new Map();
+      selectionGen.current += 1;
       flushDeletes(account);
       setOwner(account); setSnapshot({ period: null, lines: [] }); setPeriods([]); setPantry([]); setViewKey("new");
       setStoreNotes(savedStores(account.userId));
@@ -262,6 +328,8 @@ export default function ShoppingRoot() {
       hasSelection.current = false;
       blankRequestId.current = null;
       createRequest.current = null;
+      pendingCreate.current = null; startedPeriod.current = null; itemRequests.current = new Map(); savedPeriods.current = new Map();
+      selectionGen.current += 1;
       setOwner(null); setSnapshot({ period: null, lines: [] }); setPeriods([]); setPantry([]); setViewKey("new");
       setDraft(null); setStoreNotes(""); setBlankBusy(false);
       setStatus("loading"); setError(null);
@@ -314,30 +382,35 @@ export default function ShoppingRoot() {
     assertCurrent(account);
     throw new Error("Shopping changed elsewhere. The latest list loaded; retry the edit.");
   }
-  /** This week's list, saved now: the first quick add needs a list to land on. */
-  async function startList(account: AccountHandle): Promise<ShoppingPeriod> {
-    const saved = await createShoppingPeriod(draft ?? initialDraft(), crypto.randomUUID());
-    assertCurrent(account);
-    selectedId.current = saved.id; hasSelection.current = true;
-    setPeriods((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
-    setSnapshot({ period: saved, lines: [], readComplete: true });
-    return saved;
+  /** Saves the open draft as a list. Every caller shares the one create in flight, and a list this
+   *  view already started is returned as is, so quick calls never make two periods. */
+  function createBlankPeriod(account: AccountHandle): Promise<ShoppingPeriod> {
+    if (startedPeriod.current && selectedId.current === startedPeriod.current.id) return Promise.resolve(startedPeriod.current);
+    if (pendingCreate.current) return pendingCreate.current;
+    const requestId = blankRequestId.current ?? crypto.randomUUID();
+    blankRequestId.current = requestId;
+    const promise: Promise<ShoppingPeriod> = createShoppingPeriod(draft ?? initialDraft(), requestId).then((saved) => {
+      assertCurrent(account);
+      blankRequestId.current = null;
+      startedPeriod.current = saved;
+      selectedId.current = saved.id; hasSelection.current = true;
+      setPeriods((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
+      setSnapshot({ period: saved, lines: [], readComplete: true });
+      return saved;
+    }).finally(() => { if (pendingCreate.current === promise) pendingCreate.current = null; });
+    pendingCreate.current = promise;
+    return promise;
   }
+  /** This week's list, saved now: the first quick add needs a list to land on. */
+  function startList(account: AccountHandle): Promise<ShoppingPeriod> { return createBlankPeriod(account); }
   async function saveBlankList() {
     if (!draft || snapshot.period || blankBusy) return;
     const account = accountHandle();
     const saveSerial = ++blankSaveSerial.current;
-    const requestId = blankRequestId.current ?? crypto.randomUUID();
-    blankRequestId.current = requestId;
     setError(null);
     setBlankBusy(true);
     try {
-      const saved = await createShoppingPeriod(draft, requestId);
-      assertCurrent(account);
-      blankRequestId.current = null;
-      selectedId.current = saved.id; hasSelection.current = true;
-      setPeriods((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
-      setSnapshot({ period: saved, lines: [], readComplete: true });
+      const saved = await createBlankPeriod(account);
       try { await refresh(account, saved.id); }
       catch {
         assertCurrent(account);
@@ -346,6 +419,7 @@ export default function ShoppingRoot() {
     } finally { if (saveSerial === blankSaveSerial.current) setBlankBusy(false); }
   }
   async function openList(account: AccountHandle, id: string | null) {
+    selectionGen.current += 1;
     await refresh(account, id).catch((cause) => {
       if (currentAccountOrNull()?.epoch === account.epoch)
         setError(cause instanceof Error ? cause.message : "Could not open this list.");
@@ -357,8 +431,11 @@ export default function ShoppingRoot() {
     const base = draft ?? fresh;
     // The planner's people and meals carry over only when they could start a list.
     const usable = draftProblem({ ...base, ...dates }) === null;
-    const next = { ...base, ...dates, title, lockMode: "none" as const,
-      people: usable ? base.people : fresh.people, mealCoverage: usable ? base.mealCoverage : fresh.mealCoverage };
+    const carriedMealPeople = usable ? normalizeMealPeople(base.mealPeople) : undefined;
+    const { mealPeople: _droppedMealPeople, ...baseRest } = base;
+    const next = { ...baseRest, ...dates, title, lockMode: "none" as const,
+      people: usable ? base.people : fresh.people, mealCoverage: usable ? base.mealCoverage : fresh.mealCoverage,
+      ...(carriedMealPeople ? { mealPeople: carriedMealPeople } : {}) };
     // A retry of the same list (an answer that was lost) reuses its request id: one list, never two.
     const key = JSON.stringify([title, dates.startDate, dates.endDate]);
     const requestId = createRequest.current?.key === key ? createRequest.current.id : crypto.randomUUID();
@@ -376,6 +453,7 @@ export default function ShoppingRoot() {
     const saved = await renameShoppingPeriod(id, title, row.revision, crypto.randomUUID())
       .catch((cause) => recoverStaleEdit(account, cause));
     assertCurrent(account);
+    savedPeriods.current.set(saved.id, saved);
     setPeriods((current) => current.map((item) => item.id === id ? saved : item));
     setSnapshot((current) => current.period?.id === id ? { ...current, period: saved } : current);
     if (selectedId.current === id) setDraft((current) => current ? { ...current, title: saved.title ?? null } : current);
@@ -387,6 +465,7 @@ export default function ShoppingRoot() {
     const saved = await setShoppingPeriodCurrency(row.id, currency, row.revision, crypto.randomUUID())
       .catch((cause) => recoverStaleEdit(account, cause));
     assertCurrent(account);
+    savedPeriods.current.set(saved.id, saved);
     setPeriods((current) => current.map((item) => item.id === saved.id ? saved : item));
     setSnapshot((current) => current.period?.id === saved.id ? { ...current, period: saved } : current);
     // The planner's draft carries the list's currency to preview and accept: keep it in step.
@@ -409,6 +488,7 @@ export default function ShoppingRoot() {
       // `selectedId` keeps the deleted id, so whatever opens next (another list, or none) is a
       // change: the view and its draft start fresh instead of keeping the deleted list's dates.
       hasSelection.current = false;
+      startedPeriod.current = null;
       void openList(account, currentShoppingPeriod(rest, initialDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
     }
     listFeedback.notify({ tone: "success", message: `${listName(row)} deleted.`, action: { label: "Undo", action: () => {
@@ -437,8 +517,15 @@ export default function ShoppingRoot() {
         ...(proof.priceSummary ? { priceSummary: proof.priceSummary } : {}),
         accept: async () => {
           assertCurrent(account);
+          const gen = selectionGen.current;
           const accepted = await acceptShopping(proof.previewId, requestId);
           assertCurrent(account);
+          if (gen !== selectionGen.current) {
+            // The person opened another list meanwhile: keep it, and only refresh the lists.
+            window.dispatchEvent(new Event("recipe-plan-accepted"));
+            void refresh(account).catch(() => undefined);
+            return;
+          }
           selectedId.current = accepted.period?.id ?? null; hasSelection.current = true;
           setSnapshot(accepted);
           window.dispatchEvent(new Event("recipe-plan-accepted"));
@@ -456,6 +543,28 @@ export default function ShoppingRoot() {
       catch { if (currentAccountOrNull()?.epoch === account.epoch)
         setError("Item saved. The latest shopping list could not refresh yet."); }
       return saved;
+    },
+    setStoreForLines: async (lines: ShoppingLine[], placeId: string): Promise<ShoppingLine[]> => {
+      const account = accountHandle();
+      const results = await Promise.allSettled(lines.map((line) => patchShoppingLine(line, { storePlaceId: placeId })));
+      assertCurrent(account);
+      const savedById = new Map<string, ShoppingLine>();
+      const failed: ShoppingLine[] = [];
+      lines.forEach((line, index) => {
+        const result = results[index];
+        if (result.status === "fulfilled") savedById.set(result.value.id, result.value);
+        else failed.push(line);
+      });
+      if (savedById.size) {
+        setSnapshot((current) => ({
+          ...current,
+          lines: current.lines.map((row) => savedById.get(row.id) ?? row),
+        }));
+      }
+      try { await update(); }
+      catch { if (savedById.size && currentAccountOrNull()?.epoch === account.epoch)
+        setError("Store saved. The latest shopping list could not refresh yet."); }
+      return failed;
     },
     patchWindow: async (window, patch) => {
       const account = accountHandle();
@@ -479,16 +588,32 @@ export default function ShoppingRoot() {
     },
     addItems: async (names: string[]) => {
       const account = accountHandle();
+      const gen = selectionGen.current;
       const period = snapshot.period ?? await startList(account);
-      const results = await Promise.allSettled(names.map((name) =>
-        addManualShoppingLine(period.id, name, crypto.randomUUID())));
+      // One id per pending item, kept until it is answered: a retry never makes a second row.
+      const seen = new Map<string, number>();
+      const keys = names.map((name) => {
+        const n = (seen.get(name) ?? 0) + 1;
+        seen.set(name, n);
+        return `${period.id}:${n}:${name}`;
+      });
+      const results = await Promise.allSettled(names.map((name, index) => {
+        const id = itemRequests.current.get(keys[index]) ?? crypto.randomUUID();
+        itemRequests.current.set(keys[index], id);
+        return addManualShoppingLine(period.id, name, id);
+      }));
       assertCurrent(account);
+      // An answered item is done; one that failed keeps its id, since it may still have saved.
+      results.forEach((result, index) => { if (result.status === "fulfilled") itemRequests.current.delete(keys[index]); });
       const saved = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
       setSnapshot((current) => current.period?.id === period.id ? { ...current, lines: [
         ...current.lines.filter((row) => !saved.some((line) => line.id === row.id)), ...saved] } : current);
-      try { await refresh(account, period.id); }
-      catch { if (currentAccountOrNull()?.epoch === account.epoch)
-        setError("Items added. The latest shopping list could not refresh yet."); }
+      // Another list opened meanwhile: refreshing this one would snap the view back to it.
+      if (gen === selectionGen.current) {
+        try { await refresh(account, period.id); }
+        catch { if (currentAccountOrNull()?.epoch === account.epoch)
+          setError("Items added. The latest shopping list could not refresh yet."); }
+      }
       const failed = results.length - saved.length;
       if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again."
         : `${failed} of ${results.length} items did not save. Try again.`);
@@ -501,6 +626,19 @@ export default function ShoppingRoot() {
       try { await update(); }
       catch { if (currentAccountOrNull()?.epoch === account.epoch)
         setError("Item removed. The latest shopping list could not refresh yet."); }
+    },
+    // One refresh for the whole batch (N deletes, not N deletes + N refreshes). Returns the lines that failed.
+    removeLines: async (lines: ShoppingLine[]): Promise<ShoppingLine[]> => {
+      const account = accountHandle();
+      const results = await Promise.allSettled(lines.map((line) => deleteShoppingLine(line)));
+      assertCurrent(account);
+      const failed = lines.filter((_, index) => results[index].status === "rejected");
+      const gone = new Set(lines.filter((_, index) => results[index].status === "fulfilled").map((line) => line.id));
+      if (gone.size) setSnapshot((current) => ({ ...current, lines: current.lines.filter((row) => !gone.has(row.id)) }));
+      try { await update(); }
+      catch { if (currentAccountOrNull()?.epoch === account.epoch)
+        setError("Items removed. The latest shopping list could not refresh yet."); }
+      return failed;
     },
     removePantry: async (item: PantryItem) => {
       const account = accountHandle();
@@ -525,6 +663,13 @@ export default function ShoppingRoot() {
     },
     refresh: update,
   };
+  const purchaseWindows = snapshot.purchaseWindows ?? [];
+  const windowedMonthly = snapshot.period !== null && purchaseWindows.length > 0
+    && Date.parse(`${snapshot.period.endDate}T12:00:00Z`) - Date.parse(`${snapshot.period.startDate}T12:00:00Z`) >= 27 * 86_400_000;
+  const todayDate = localToday();
+  /** Matches ShoppingList: a plan item of a windowed month counts by its current purchase week. */
+  const checkedCount = snapshot.lines.filter((line) => windowedMonthly && line.origin === "plan"
+    ? (currentWindowChecked(line.id, purchaseWindows, todayDate) ?? line.checked) : line.checked).length;
   if (!owner || status === "loading") return <p role="status">Loading shopping…</p>;
   if (status === "error") return <Notice tone="error" title={error ?? undefined} action={{ label: "Retry", onClick: () => {
     setStatus("loading"); void refresh(accountHandle()).catch((cause) => {
@@ -532,7 +677,7 @@ export default function ShoppingRoot() {
     });
   } }} />;
   return <div className="flex flex-col gap-4">
-    <h1 className="m-0 text-title font-semibold">Shopping</h1>
+    <h2 className="sr-only">Shopping</h2>
     {error && <Notice tone="error" title={error} action={{ label: "Retry", onClick: () => {
       void update().catch((cause) => setError(cause instanceof Error ? cause.message : "Shopping could not refresh."));
     } }} />}
@@ -547,7 +692,7 @@ export default function ShoppingRoot() {
       pantry={pantry} purchaseWindows={snapshot.purchaseWindows ?? []}
       initialDraft={draft ?? initialDraft()} actions={actions}
       extras={{ prices: extras.prices, overrides: extras.overrides, readComplete: snapshot.readComplete === true,
-        moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency,
+        retryPrices: extras.retryPrices, moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency,
         stores: extras.stores, editStore: extras.editStore }}
       storeNotes={storeNotes} onStoreNotesChange={(value) => {
         setStoreNotes(value); rememberStores(owner.userId, value);
@@ -555,10 +700,13 @@ export default function ShoppingRoot() {
       onDraftChange={(next) => { setDraft(next); blankRequestId.current = null;
         if (next.locale !== draft?.locale) rememberLocation(owner.userId, next.locale); }}
       invalidateRevision={invalidateRevision}
-      onPantryPhoto={(items) => setPantry((current) =>
-        [...current.filter((row) => !items.some((item) => item.id === row.id)), ...items])}
+      onPantryPhoto={(items) => {
+        setPantry((current) => [...current.filter((row) => !items.some((item) => item.id === row.id)), ...items]);
+        // New stock moves the server's preview revision: an open preview can no longer be accepted.
+        setInvalidateRevision((value) => value + 1);
+      }}
       switcher={<SavedListSwitcher period={snapshot.period} count={periods.length}
-        itemCount={snapshot.lines.length} checkedCount={snapshot.lines.filter((line) => line.checked).length}
+        itemCount={snapshot.lines.length} checkedCount={checkedCount}
         onOpenLists={() => setListsOpen(true)}
         hasNewer={stepList(periods, snapshot.period?.id ?? null, -1) !== null && snapshot.period !== null}
         hasOlder={stepList(periods, snapshot.period?.id ?? null, 1) !== null}
@@ -568,8 +716,8 @@ export default function ShoppingRoot() {
         }} />}
       planNotice={<><RuleReviewCard /><ShoppingFocusToggle /></>}
       emptyList={<div className="flex flex-col items-start gap-2">
-        <Notice tone="neutral" title={<>{periods.length === 0 ? "No saved lists yet. " : ""}Add items above,
-          tap a Favorite, or plan meals below to fill your list.</>} />
+        <Notice tone="neutral" title={<>{periods.length === 0 ? "No saved lists yet. " : ""}Add something with the box above,
+          or pick from your foods below. To plan meals, open the Plan tab.</>} />
         <BlankListFeedback key={owner.epoch} enabled={!snapshot.period} busy={blankBusy}
           problem={draft ? draftProblem(draft, { needMeals: false }) : null}
           disabled={blankBusy || !draft || draftProblem(draft, { needMeals: false }) !== null}

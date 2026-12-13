@@ -61,8 +61,21 @@ const PRACTICE_WORDS: readonly [RegExp, readonly PracticeId[]][] = [
   [/\bno beef\b|\bbeef[ -]free\b|\bdon'?t eat beef\b|\bdon'?t eat pork (?:or|and|nor) beef\b|\bnot beef\b/, ["no_beef"]],
   [/\bno red meat\b|\bdon'?t eat red meat\b/, ["no_beef", "no_pork"]],
 ];
-/** "No", "none", "nothing", "no rules": answered, with no practice. */
-const NONE_ANSWER = /^(?:no|nope|none|nothing|n a|na|no rules|none of these|no restrictions|i eat everything|everything|anything)$/;
+/** Polite or hedging words that may trail a "no": "no thanks", "none right now", "not really". */
+const NONE_TAIL = "(?:\\s+(?:thanks|thank you|thx|ty|really|please|right now|for now|at the moment|at all|currently|today|i'?m good|im good|i'?m ok|i'?m fine|that i can think of))*";
+/** "No", "none", "nothing", "no thanks", "not really", "skip this", "i'm good": answered, with no
+ *  practice, dislike or cuisine. Read after `normalize`, so punctuation and curly quotes are gone. */
+const NONE_ANSWER = new RegExp(
+  `^(?:(?:no|nope|nah|naw|none|nothing|nada|not really|not at the moment|not right now|not now|not currently|not really no)${NONE_TAIL}` +
+  "|n a|na|no rules|none of these|no restrictions|no preference|no preferences|i eat everything|everything|anything" +
+  "|skip|skip it|skip this|skip that|skip this one|pass|i'?m good|im good|i'?m all good|im all good|all good|i'?m ok|i'?m fine|i'?m okay|nothing for now|none for now)" +
+  `(?:\\s+(?:thanks|thank you|thx|ty|please|right now|for now|at the moment))*$`);
+/** Filler that is never a food, a practice or a cuisine, alone or before an item. */
+const FILLER = new Set([
+  "thanks", "thank you", "thx", "ty", "really", "please", "ok", "okay", "sure", "yes", "yeah", "yep",
+  "nah", "nope", "no", "none", "nothing", "hmm", "um", "uh", "idk", "good", "fine", "skip", "pass",
+  "this", "that", "it", "right now", "for now", "at the moment", "not really", "at all", "i'm good", "im good",
+]);
 
 export type PracticeReading = { practices: PracticeId[]; none: boolean };
 
@@ -100,6 +113,8 @@ const DISLIKE_ITEM = /^[a-z][a-z '-]{1,39}$/;
  *  family when it is a plain food word. `null` for anything else. */
 function dislikeFor(item: string): TasteDislike | null {
   let word = normalize(item).replace(DISLIKE_LEAD, "").replace(/^(?:the|any|all)\s+/, "").trim();
+  word = word.replace(/\s+(?:please|thanks|thank you|thx)$/, "").trim();
+  if (FILLER.has(word) || NONE_ANSWER.test(word)) return null;
   word = DISLIKE_ALIASES[word] ?? word;
   if (!DISLIKE_ITEM.test(word)) return null;
   return tasteDislike(`f:${baseFoodName(word)}`);
@@ -145,8 +160,11 @@ const CUISINE_WORDS: readonly [RegExp, CuisineKey][] = [
   [/\beuropean\b|\bfrench\b|\bgerman\b|\bspanish\b|\bpolish\b|\bbritish\b|\birish\b|\beastern european\b/, "european_other"],
 ];
 
-/** The cuisines a typed answer names, in the order typed, at most 6. */
-export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
+/**
+ * Every cuisine a typed answer names, in the order typed, uncapped: the onboarding beat caps the
+ * choice itself (at most 6), so it can say which ones the cap left out.
+ */
+export function parseAllCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
   const norm = normalize(text);
   if (NONE_ANSWER.test(norm)) return { cuisines: [], none: true };
   const found: { key: CuisineKey; at: number }[] = [];
@@ -155,7 +173,13 @@ export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none:
     if (match && !negatedAt(norm, match.index)) found.push({ key, at: match.index });
   }
   found.sort((a, b) => a.at - b.at);
-  return { cuisines: found.map((item) => item.key).slice(0, CUISINES_MAX), none: false };
+  return { cuisines: found.map((item) => item.key), none: false };
+}
+
+/** The cuisines a typed answer names, in the order typed, at most 6. */
+export function parseCuisinesText(text: string): { cuisines: CuisineKey[]; none: boolean } {
+  const read = parseAllCuisinesText(text);
+  return { ...read, cuisines: read.cuisines.slice(0, CUISINES_MAX) };
 }
 
 // ---- Writing the answers ----------------------------------------------------------------------

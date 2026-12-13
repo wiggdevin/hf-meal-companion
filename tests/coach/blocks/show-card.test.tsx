@@ -19,7 +19,7 @@ const context = {
     consumedPartial: false, stillToEat: "1180 kcal 74P 110C 45F", entries: [],
     slots: [
       { slot: "meal-2", label: "Meal 2", title: "Chicken, brown rice and broccoli", time: "12:30",
-        state: "pending", macros: "541 kcal 52P 56C 13F", totals: { kcal: 541, protein: 52, carbs: 56, fat: 13 },
+        state: "pending", prepAllowed: true, macros: "541 kcal 52P 56C 13F", totals: { kcal: 541, protein: 52, carbs: 56, fat: 13 },
         items: ["150 g Chicken breast - 248 kcal 46P 0C 5F", "1 cup Brown rice - 216 kcal 5P 45C 2F"] },
       { slot: "meal-3", label: "Meal 3", title: "No meal planned", time: "16:00", state: "empty",
         macros: "0 kcal 0P 0C 0F", totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, items: [] },
@@ -45,6 +45,30 @@ describe("show_card hydration", () => {
     ] });
     expect(meal).toMatchObject({ type: "meal", name: "Chicken, brown rice and broccoli", kcal: 541,
       protein: 52, eyebrow: "Meal 2 · 12:30 PM", items: ["150 g Chicken breast", "1 cup Brown rice"] });
+  });
+
+  it("lets Dash open prep without letting it supply ingredients or quantities", () => {
+    const args = showCardArgsSchema.parse({ parts: [
+      { part: "meal", slot: "meal-2", view: "prep", items: ["Invented food"], protein: 999 },
+    ] });
+    expect(children(args)?.[0]).toMatchObject({ view: "prep", protein: 52,
+      items: ["150 g Chicken breast", "1 cup Brown rice"] });
+    expect(showCardArgsSchema.safeParse({ parts: [{ part: "meal", slot: "meal-2", view: "html" }] }).success).toBe(false);
+    expect(children({ parts: [{ part: "meal", slot: "meal-3", view: "prep" }] })).toBeNull();
+  });
+
+  it.each([false, undefined])("withholds a meal without a clear food-rule result (%s)", (prepAllowed) => {
+    const ctx = { ...context, day: { ...context.day, slots: [{ ...context.day.slots[0], prepAllowed }] } };
+    const args = showCardArgsSchema.parse({ parts: [{ part: "meal", slot: "meal-2", view: "prep", prepAllowed: true }] });
+    expect(children(args, ctx)).toBeNull();
+    expect(children({ parts: [{ part: "meal", slot: "meal-2" }] }, ctx)).toBeNull();
+  });
+
+  it("labels capped prep lists instead of implying all ingredients are shown", () => {
+    const slot = { ...context.day.slots[0], items: Array.from({ length: 9 }, (_, i) => `Food ${i}`) };
+    const ctx = { ...context, day: { ...context.day, slots: [slot] } };
+    const meal = children({ parts: [{ part: "meal", slot: "meal-2", view: "prep" }] }, ctx)?.[0];
+    expect(meal).toMatchObject({ type: "meal", partialItems: true, items: slot.items.slice(0, 8) });
   });
 
   it("drops a part with nothing true to show, and the card when none is left", () => {
@@ -114,7 +138,7 @@ describe("the generative parts render", () => {
     const html = renderToStaticMarkup(renderBlock(block, { sendText: vi.fn(), isLatestAssistant: true } as never)!);
     expect(html).toContain("Chicken, brown rice and broccoli");
     expect(html).toContain("data-after-dark-nutrition");
-    expect(html).toContain('aria-valuenow="47"');
+    expect(html).toContain("47%");
     expect(html).toContain("Lunch covers most of your protein.");
     expect(html).not.toMatch(/style="[^"]*color/);
   });

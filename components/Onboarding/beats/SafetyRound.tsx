@@ -17,7 +17,7 @@
  * When the editor was opened, Continue hands back `rulesEdited: true` so the shell re-reads the
  * account's rules before any food UI (ONB2-RULE-REREAD).
  */
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Button from "@/components/ui/Button";
 import Reveal from "@/components/Onboarding/beats/Reveal";
 import ChoiceChips from "@/components/Onboarding/beats/ChoiceChips";
@@ -63,13 +63,18 @@ function RuleEditorToggle({ open, onToggle, label, disabled = false }: {
   </Button>;
 }
 
-export default function SafetyRound({ initial, note, onDone, busy = false }: {
+export default function SafetyRound({ initial, note, onDone, busy = false, onEditorUsed, onWritingChange }: {
   initial: SafetyRoundAnswer | null;
   /** A line above the question, e.g. when a typed health detail opened this card early. */
   note?: string | null;
   onDone: (result: SafetyRoundResult) => void;
   /** True while the shell re-reads the account's rules after Continue. */
   busy?: boolean;
+  /** The rule editor was opened: the shell remembers it past this card (a Back and a return
+   *  remount the round, and the re-read must still run on its next answer). */
+  onEditorUsed?: () => void;
+  /** A rule write in the editor started or ended, so the shell can hold its Back meanwhile. */
+  onWritingChange?: (writing: boolean) => void;
 }) {
   const [picks, setPicks] = useState<SafetyPick[]>(initial?.picks ?? []);
   const [pregnancy, setPregnancy] = useState<PregnancyAnswer | null>(initial?.pregnancy ?? null);
@@ -82,6 +87,10 @@ export default function SafetyRound({ initial, note, onDone, busy = false }: {
   const [rules, setRules] = useState<{ pending: boolean; error: string | null }>({ pending: false, error: null });
   const onWriteState = useCallback((state: { pending: boolean; error: string | null }) => setRules(state), []);
   const writing = rules.pending;
+  useEffect(() => {
+    onWritingChange?.(writing);
+    return () => onWritingChange?.(false);
+  }, [writing, onWritingChange]);
   const conditionId = useId();
 
   const has = (pick: SafetyPick) => picks.includes(pick);
@@ -94,6 +103,7 @@ export default function SafetyRound({ initial, note, onDone, busy = false }: {
   function toggleEditor() {
     setEditorOpen((open) => !open);
     setEdited(true);
+    onEditorUsed?.();
   }
   const ready = picks.length > 0
     && (!has("pregnancy") || pregnancy !== null)

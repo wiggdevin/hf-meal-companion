@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_DINERS, MEAL_PEOPLE_KEYS } from "./diners";
 
 export const date = z.iso.date();
 export const id = z.uuid();
@@ -6,16 +7,20 @@ export const requestId = z.uuid();
 export const revision = z.number().int().positive();
 /** A list's name: trimmed, 1-60 characters; null is an untitled list (migration 20270107090200). */
 export const periodTitle = z.string().trim().min(1).max(60).nullable();
+export const mealPeopleKey = z.enum(MEAL_PEOPLE_KEYS);
+export const mealPeople = z.partialRecord(mealPeopleKey, z.number().int().positive().max(MAX_DINERS)).nullable();
 export const identity = z.object({ foodRefId: z.uuid().nullable(), foodDbId: z.string().max(120).nullable().optional(),
   catalogFoodRevisionId: z.number().int().positive().nullable(),
   purchaseState: z.enum(["raw", "cooked", "ready_to_eat", "as_purchased"]),
   variantKey: z.string().max(120) });
 export const source = z.object({ localDate: date, slotId: z.string().max(80),
   recipeId: z.uuid(), recipeRevisionId: z.uuid(), ingredientSeq: z.number().int().positive(),
-  batchId: z.string().max(100).nullable(), requiredGrams: z.number().nonnegative().nullable() });
+  batchId: z.string().max(100).nullable(), requiredGrams: z.number().nonnegative().nullable(),
+  ingredientName: z.string().min(1).max(160).optional() });
 const periodFields = z.object({
   startDate: date, endDate: date, timezone: z.string().min(1).max(80),
-  people: z.number().positive().max(30), mealCoverage: z.array(z.string().max(80)).max(30),
+  people: z.number().positive().max(30), mealPeople: mealPeople.optional(),
+  mealCoverage: z.array(z.string().max(80)).max(30),
   mode: z.enum(["simple", "balanced"]), effort: z.enum(["none", "minimal", "standard"]),
   maxActiveMinutes: z.number().int().nonnegative().nullable(),
   variety: z.enum(["repeat_friendly", "balanced", "high"]),

@@ -2,6 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./dash.css";
+import "./jados-kit.css";
+import "./jados.css";
+import "./jados-ios.css";
+import "./jados-surfaces.css";
+import "./jados-meals.css";
+import DashTheme from "@/components/dash/DashTheme";
 import AppChrome from "@/components/AppChrome";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
@@ -14,12 +21,13 @@ import DevFreshnessBanner from "@/components/DevFreshnessBanner";
 import { NONCE_HEADER } from "@/lib/security-headers";
 import { GROUND_BOOT_SCRIPT } from "@/lib/design/ground-boot";
 import GroundTheme from "@/components/GroundTheme";
+import { DEFAULT_GROUND } from "@/lib/design/grounds";
 import { THEME_COLOR } from "@/lib/design/theme-color";
 import { readAppCapabilities } from "@/lib/capabilities";
 import SectionHue from "@/components/SectionHue";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 
-// High Frequency type (DESIGN.md §Typography, 2026-11-18): Archivo (weight 600, tight tracking) for
+// JADOS type (DESIGN.md §Typography, 2026-11-18): Archivo (weight 600, tight tracking) for
 // headings and every numeral, Inter for body and labels, Instrument Serif italic as a rare accent.
 // next/font/local self-hosts the three files in app/fonts, so the browser never calls Google and a
 // build needs no network. Archivo and Inter are variable fonts (one file, every weight).
@@ -45,6 +53,7 @@ const accent = localFont({
 
 export const metadata: Metadata = {
   title: APP_NAME,
+  other: { "design-source": "JADOS Round 3 · kit.css, motion.css, studio.css, dash.js and marks.js" },
   description: APP_TAGLINE,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -82,9 +91,9 @@ export default async function RootLayout({
   return (
     // `data-card-step` turns on the contrast step for legacy nested cards (app/globals.css, DESIGN.md
     // §Elevation): a `.surface` inside a `.surface` takes the inset face. Remove it to revert them all.
-    <html lang="en" suppressHydrationWarning data-card-step="" className={`${display.variable} ${sans.variable} ${accent.variable}`}>
+    <html lang="en" data-look="c" data-ground={DEFAULT_GROUND} suppressHydrationWarning data-card-step="" className={`${display.variable} ${sans.variable} ${accent.variable}`}>
       <body className="bg-paper text-charcoal antialiased">
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: GROUND_BOOT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'if(window.jadasNative?.isNativeIOS)document.documentElement.dataset.ios="true";' + GROUND_BOOT_SCRIPT }} />
         <ZodJitless />
         <ClientErrorHook />
         <DevFreshnessBanner />
@@ -100,8 +109,10 @@ export default async function RootLayout({
               `beforeinstallprompt` before it can be missed — lives at the root. */}
           <InstallPromptCapture />
           <AuthGate>
-            {children}
-            <AppChrome />
+            <DashTheme>
+              {children}
+              <AppChrome />
+            </DashTheme>
           </AuthGate>
         </CapabilitiesProvider>
       </body>

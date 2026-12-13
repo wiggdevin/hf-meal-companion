@@ -56,7 +56,7 @@ export async function planDayState(
 }
 
 /** Per date, the slots a live log entry is filed under. Only the given dates are read. */
-async function loggedSlots(
+export async function loggedSlots(
   admin: SupabaseClient, userId: string, dates: string[],
 ): Promise<Map<string, Set<string>>> {
   const rows = await readByIdBatches(dates, async (batch) => {

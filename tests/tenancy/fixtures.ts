@@ -80,6 +80,9 @@ export const BUILDERS: Record<string, Builder> = {
   // Phase 18 W2b: written only by the rules-clock triggers; the owner reads it.
   account_rules_clock: async (owner) => ({ table: "account_rules_clock", row: { user_id: owner, rules_rev: 1 },
     match: { user_id: owner }, touch: () => ({ rules_rev: 99 }) }),
+  agent_connectors: async (owner) => withId("agent_connectors", { user_id: owner, label: "Local",
+    kind: "ag_ui", transport: "local_bridge", endpoint: "http://localhost", consent_version: "1.0" },
+    { label: "touched" }),
   ai_calls: async (owner) => withId("ai_calls", { user_id: owner, purpose: "tenancy",
     provider: "test", model_id: "test-model", sdk_version: "1" }, { purpose: "touched" }),
   // Scale S2: written only by the ai_spend_* functions; no client role holds any grant.

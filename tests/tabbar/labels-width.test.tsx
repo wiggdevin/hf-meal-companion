@@ -1,36 +1,71 @@
-import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import TabBar, { tabBarLayout, tabSlots } from "@/components/TabBar";
-import { TABS } from "@/components/dock/TabCapsule";
+// @vitest-environment jsdom
+/**
+ * Every tab says its whole name at every width (lead's replay, 2026-12-13: "Commu…" at 390 px).
+ *
+ * jsdom has no text layout, so the label widths are measured outside it and written down here: the
+ * advance of each word at 12 px, shaped (HarfBuzz, kerning included) from the font files the app
+ * ships, at the two weights a label has (500, and 600 on the lit tab). The widest of the two is kept.
+ * Space Grotesk is look A's text face, Schibsted Grotesk looks B and C's, Inter the base face.
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import TabBar, { tabBarLayout } from "@/components/TabBar";
+import { TABS, tabSlots } from "@/components/dock/TabCapsule";
 
 vi.mock("next/navigation", () => ({
-  usePathname: vi.fn(() => "/body"),
-  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/community",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock("@/components/CapabilitiesProvider", () => ({
+  useCapabilities: () => ({ coach: true, scan: true, captureMethods: ["photo"] }),
 }));
 
-/** The capsule's width at a viewport: 16 px gutters, the bubble and the split come off the row. */
-const capsuleAt = (viewport: number) => viewport - 32 - 10 - 64;
+const LABEL_PX: Record<string, Record<string, number>> = {
+  "Schibsted Grotesk": { Today: 35.16, Shop: 29.5, Train: 29.18, Community: 66.33 },
+  "Space Grotesk": { Today: 35.1, Shop: 29.76, Train: 28.19, Community: 66.25 },
+  Inter: { Today: 35.53, Shop: 29.95, Train: 29.27, Community: 67.14 },
+};
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+/** The dock as drawn at a viewport: 16 px gutters each side, 416 px at most. */
+function dockAt(viewport: number) {
+  const row = Math.min(viewport - 32, 416);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: row, height: 64 } as DOMRect);
+  render(<TabBar />);
+  const width = (element: HTMLElement) => Number.parseFloat(element.style.width);
+  return {
+    capsule: width(document.querySelector<HTMLElement>("[data-dock-capsule]")!),
+    tabs: TABS.map((tab) => {
+      const link = screen.getByRole("link", { name: tab.label });
+      const padding = link.className.split(" ").includes("px-1") ? 8 : 0;
+      return { label: tab.label, target: width(link.parentElement!), text: width(link.parentElement!) - padding };
+    }),
+  };
+}
 
 describe("the dock labels every tab at every width", () => {
-  const markup = renderToStaticMarkup(<TabBar />);
-
-  it("prints all four labels and marks the current one", () => {
-    for (const tab of TABS) expect(markup).toContain(`>${tab.label}</span>`);
-    expect((markup.match(/aria-current="page"/g) ?? []).length).toBe(1);
+  it.each([320, 344, 359, 360, 375, 390, 430, 768])("shows all four names in full at %i px, on 44 px targets", (viewport) => {
+    const { capsule, tabs } = dockAt(viewport);
+    for (const { label, target, text } of tabs) {
+      expect(target, label).toBeGreaterThanOrEqual(44);
+      for (const [face, widths] of Object.entries(LABEL_PX)) expect(text, `${label} in ${face}`).toBeGreaterThan(widths[label] + 1);
+    }
+    expect(tabs.reduce((sum, tab) => sum + tab.target, 0)).toBeLessThanOrEqual(capsule - 12 + 0.01);
   });
 
-  it.each([320, 390])("fits four equal slots inside the capsule at %i px", (viewport) => {
-    const width = capsuleAt(viewport);
-    const gap = tabBarLayout(viewport, TABS.length).compact ? 2 : 4;
-    const slots = tabSlots(width, TABS.length, gap);
-    expect(slots).toHaveLength(4);
-    for (const slot of slots) expect(slot.w).toBeGreaterThanOrEqual(44);
-    const last = slots[slots.length - 1];
-    expect(last.x + last.w).toBeLessThanOrEqual(width);
-    expect(new Set(slots.map((slot) => Math.round(slot.w))).size).toBe(1);
+  it("marks the current one and never shortens its name to fit", () => {
+    dockAt(320);
+    expect(TABS.map((tab) => tab.label)).toEqual(["Today", "Shop", "Train", "Community"]);
+    expect(screen.getAllByRole("link", { current: "page" }).map((link) => link.textContent)).toEqual(["Community"]);
   });
 
-  it("tightens padding, not labels, below 360 px", () => {
+  it("shares the width equally when every name fits its share, and never takes a 44 px target", () => {
+    expect(new Set(tabSlots(400, [80, 80, undefined, undefined]).map((slot) => slot.w)).size).toBe(1);
+    expect(tabSlots(6 * 2 + 44 * 3 + 50, [undefined, undefined, undefined, 80], 0).map((slot) => slot.w)).toEqual([44, 44, 44, 50]);
+  });
+
+  it("tightens spacing, not labels, below 360 px", () => {
     expect(tabBarLayout(320, 4).compact).toBe(true);
     expect(tabBarLayout(390, 4).compact).toBe(false);
   });

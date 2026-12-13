@@ -1,0 +1,10 @@
+<svg class="cat" preserveAspectRatio="xMidYMid meet" viewBox="0 0 320 112" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><style>@keyframes paw{0%,100%{transform:rotate(-27deg)}50%{transform:rotate(38deg)}}
+@keyframes tail{to{transform:rotate(15deg)}}
+ .hind,.fore{animation:paw .60s ease-in-out infinite;transform-origin:107px 52px}
+ .fore{transform-origin:205px 48px;animation-direction:reverse;animation-delay:-.30s}
+ .tail{animation:tail .38s ease infinite alternate;transform-origin:90px 58px}@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style><g fill="#090909">
+ <path d="M12 75Q0 39 45 57T96 51" fill="none" stroke="#090909" stroke-width="7" stroke-linecap="round" class="tail"/>
+ <g class="hind"><path d="M118 44Q98 31 83 56L65 74 19 91 8 100 39 99 93 85 130 63Z"/><path d="M120 48 137 68 114 99 137 103 154 68 145 53Z"/></g>
+ <path d="M80 58Q86 25 125 33Q156 44 191 33Q221 20 245 29L252 20 263 31 282 37 279 50 263 48 256 59 219 61Q199 74 172 61L135 55Q98 78 80 58Z"/>
+ <g class="fore"><path d="M207 50Q231 56 248 67L287 62 309 70 302 75 283 73 240 84 199 67ZM217 45 211 70 186 99 171 100 193 70 194 47Z"/></g>
+ <g fill="var(--cat)"><path d="M100 45 121 39 103 58 88 58ZM142 42 156 47 135 49ZM173 50 202 38 189 49ZM212 39 220 47 198 59ZM261 37 269 39 262 41Z"/></g></g></svg>

@@ -1,5 +1,6 @@
 {
   "account_rules_clock": { "ops": ["select"], "owner": "user_id", "seed": "account_rules_clock" },
+  "agent_connectors": { "ops": ["select"], "owner": "user_id", "seed": "agent_connectors" },
   "ai_calls": { "ops": ["select"], "owner": "user_id", "seed": "ai_calls" },
   "ai_spend_reservations": { "ops": [], "owner": "user_id", "seed": "ai_spend_reservations" },
   "ai_spend_user_days": { "ops": [], "owner": "user_id", "seed": "ai_spend_user_days" },
@@ -16,6 +17,7 @@
   "constraint_profiles": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "constraint_profiles" },
   "duplicate_group_members": { "ops": ["select", "insert", "update", "delete"], "owner": { "parent": "duplicate_groups", "fk": "group_id" }, "seed": "duplicate_group_members" },
   "duplicate_groups": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "duplicate_groups" },
+  "dynamic_nutrition_preferences": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "dynamic_nutrition_preferences" },
   "expenditure_estimates": { "ops": ["select"], "owner": "user_id", "seed": "expenditure_estimates" },
   "favorites_catalog_recipes": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "favorites_catalog_recipes" },
   "favorites_foods": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "favorites_foods" },
@@ -34,11 +36,16 @@
   "gut_log": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "gut_log" },
   "health_samples": { "ops": ["select"], "owner": "user_id", "seed": "health_samples" },
   "health_sources": { "ops": ["select"], "owner": "user_id", "seed": "health_sources" },
+  "health_workouts": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "health_workouts" },
+  "training_sessions": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_sessions" },
+  "training_import_links": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_import_links" },
+  "training_import_link_requests": { "ops": ["select", "insert"], "owner": "user_id", "seed": "training_import_link_requests" },
   "ingest_events": { "ops": ["select"], "owner": "user_id", "seed": "ingest_events" },
   "job_runs": { "ops": ["select"], "owner": "user_id", "seed": "job_runs" },
   "log_entries": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "log_entries" },
   "log_items": { "ops": ["select", "insert", "update", "delete"], "owner": { "parent": "log_entries", "fk": "entry_id" }, "seed": "log_items" },
   "media_objects": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "media_objects" },
+  "manual_sleep_logs": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "manual_sleep_logs" },
   "oauth_states": { "ops": [], "owner": "user_id", "seed": "oauth_states" },
   "onboarding_events": { "ops": [], "owner": "user_id", "seed": "onboarding_events" },
   "plan_days": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "plan_days" },
@@ -77,5 +84,7 @@
   "user_aisle_overrides": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "user_aisle_overrides" },
   "user_price_quotes": { "ops": ["select"], "owner": "user_id", "seed": "user_price_quotes" },
   "user_stores": { "ops": ["select"], "owner": "user_id", "seed": "user_stores" },
-  "user_store_tombstones": { "ops": [], "owner": "user_id", "seed": "user_store_tombstones" }
+  "user_store_tombstones": { "ops": [], "owner": "user_id", "seed": "user_store_tombstones" },
+  "social_accounts": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "social_accounts" },
+  "social_metric_consents": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "social_metric_consents" }
 }

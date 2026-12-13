@@ -8,6 +8,7 @@ import { CardToneContext } from "@/components/ui/CardFrame";
 import type { RebalancePanel } from "@/lib/rebalance/panel";
 import type { Macros } from "@/lib/types";
 
+
 /** The Overview face, the daily cockpit (UI makeover W2, plan §4 and §11). */
 const targets: Macros = { kcal: 2000, protein: 140, carbs: 200, fat: 70 };
 const consumed: Macros = { kcal: 760, protein: 62, carbs: 80, fat: 30 };
@@ -25,8 +26,14 @@ const REBALANCE: RebalancePanel = {
 vi.mock("@/components/today/overview/CompanionSlot", () => ({ default: () => <div data-slot="companion" /> }));
 vi.mock("@/components/today/overview/TrendsSlot", () => ({ default: () => <div data-slot="trends" /> }));
 
-beforeEach(() => { window.scrollTo = () => {}; Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(cleanup);
+beforeEach(() => {
+  window.scrollTo = () => {}; Element.prototype.scrollIntoView = vi.fn();
+  // The summary is a button only while the day's nutrients are on the page.
+  const nutrients = document.createElement("section");
+  nutrients.id = "day-nutrients";
+  document.body.append(nutrients);
+});
+afterEach(() => { cleanup(); document.getElementById("day-nutrients")?.remove(); });
 
 /** A realistic day: two of four meals eaten, the third next at 12:30, water part way. */
 function data(over: Partial<CockpitData> = {}): CockpitData {
@@ -70,6 +77,7 @@ describe("OverviewFace · summary with targets", () => {
   it("scrolls to the day's nutrients on a tap", () => {
     const target = document.createElement("section");
     target.id = "day-nutrients";
+    document.getElementById("day-nutrients")?.remove();
     document.body.append(target);
     const { root } = mount();
     fireEvent.click(within(root()).getByRole("button", { name: /kcal left/ }));
@@ -122,6 +130,13 @@ describe("OverviewFace · meals", () => {
     const { onMarkEaten, rerenderWith } = mount();
     rerenderWith({ eaten: 3, next: { ...NEXT, slot: "meal-4", name: "Yogurt", time: "16:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Mark Yogurt eaten" }));
+    expect(onMarkEaten).not.toHaveBeenCalled();
+  });
+
+  it("holds the check for a meal replaced in the same slot", () => {
+    const { onMarkEaten, rerenderWith } = mount();
+    rerenderWith({ next: { ...NEXT, name: "Peanut noodles" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mark Peanut noodles eaten" }));
     expect(onMarkEaten).not.toHaveBeenCalled();
   });
 

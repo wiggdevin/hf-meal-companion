@@ -11,14 +11,15 @@ import {
 } from "./idb";
 import { drainable, handleLogEntryResult } from "./log-entry-ops";
 import { applyFoodMembershipResult, type SyncResult } from "./outbox-membership";
+import { dropSuperseded } from "./queued-marks";
 import { encodeKey } from "./keys";
 import { type Row } from "./merge";
 import { serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
 import { isRoleDelta } from "./role-delta";
-import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow } from "./row-queue";
+import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow, settleReplayedWater } from "./row-queue";
 import { projectMirroredPlanDay } from "./plan-days";
 import { clearPulledUserSettings, mutateSettingsRow, USER_SETTINGS_KEY, settleUserSettings, selectAndFreezeSettings } from "./settings";
-import type { OpResult, OpsResponse, SyncOp } from "./types";
+import { OP_ENTITIES, type OpResult, type OpsResponse, type SyncOp } from "./types";
 import { withSettingsProvenance } from "./user-settings";
 import { backoffMs } from "./backoff";
 import {
@@ -53,6 +54,11 @@ export type DrainResult = {
 /** `entity_id` IS the `entity_key` of contracts §4. A create or update carries the key columns in
  *  its payload, so the two must agree; a delete or restore may send an empty payload. */
 function assertKeyMatchesPayload(op: SyncOp): void {
+  // Every kind, delete and restore included, must name a synced entity: online-only records
+  // (checkout, orders, mandates, redemptions) never enter the offline outbox.
+  if (!(OP_ENTITIES as readonly string[]).includes(op.entity)) {
+    throw new TypeError(`${String(op.entity)}: not a synced entity; it cannot be queued offline`);
+  }
   // A role delta is keyed by entity_id alone (lib/sync/role-delta.ts).
   if (op.kind === "delete" || op.kind === "restore" || isRoleDelta(op)) return;
   const fromPayload = encodeKey(op.entity, op.payload);
@@ -232,6 +238,7 @@ export async function applyResult(
     // no more (lib/sync/settings.ts).
     return settleUserSettings(h, op, { status: "duplicate" }, now());
   }
+  if (result.status === "duplicate" && op.entity === "water_log") return settleReplayedWater(h, op);
   if (result.status === "gone") return onGone(h, op, now);
   return dropOp(h, op); // 'duplicate': the op has nothing left to do
 }
@@ -318,7 +325,9 @@ async function sendInParts(
       }
       out.failed = true;
       if (isBodyFault(e)) {
-        await parkOrRetry(h, part[0], `push rejected with ${e.status}`, now);
+        if (!await dropSuperseded(h, part[0])) {
+          await parkOrRetry(h, part[0], `push rejected with ${e.status}`, now);
+        }
         out.errored += 1;
         continue;
       }

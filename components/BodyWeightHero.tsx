@@ -5,7 +5,7 @@ import { Figure } from "@/components/HealthMetricCard";
 import CardFrame from "@/components/ui/CardFrame";
 
 /**
- * Body's one hero: the latest weigh-in on the matte black card (the High Frequency Nutrition
+ * Body's one hero: the latest weigh-in on the matte black card (the JADOS
  * screen's pattern: a caps eyebrow, the figure in the giant display numeral, one line under it).
  * It is the Weight metric card, promoted: same series, same accessible sparkline name, drawn in the
  * calorie gauge colour, which is bone inside the matte. A week's change needs two readings; with

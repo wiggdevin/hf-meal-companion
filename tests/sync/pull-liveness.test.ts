@@ -9,7 +9,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lastError, lastSyncAt, pullChanges, pushOutbox, syncOnce } from "@/lib/sync/client";
+import { lastError, lastSyncAt, pullChanges, pushOutbox, syncedAnnouncements, syncOnce, targetsReadAt } from "@/lib/sync/client";
 import { allOps, getMeta, getRow, setCursor } from "@/lib/sync/idb";
 import { enqueue } from "@/lib/sync/outbox";
 import { SETTINGS_RECOVERY_KEY } from "@/lib/sync/settings-recovery";
@@ -65,6 +65,52 @@ describe("a failed post-pull projection (A080)", () => {
     expect(await getRow(h, "water_log", "2026-10-10")).toMatchObject({ cups: 2 });
     await expect(lastSyncAt(h)).resolves.toEqual(expect.any(String));
     await expect(lastError(h)).resolves.toMatch(/permission denied/);
+  });
+});
+
+describe("the account's targets count as read only after a whole pull (gate 02 review, WARN 6)", () => {
+  const feed = (pages: { has_more: boolean }[], push = 200) => {
+    let seq = 0;
+    return (async (url: string) => {
+      if (!url.startsWith("/api/sync/changes")) return new Response("{}", { status: push });
+      const { has_more } = pages[Math.min(seq, pages.length - 1)];
+      seq += 1;
+      return json({ changes: [], next_cursor: seq, has_more });
+    }) as unknown as typeof fetch;
+  };
+
+  it("not while pages are left, though the pass stamps its sync", async () => {
+    const fetchFn = feed([{ has_more: true }, { has_more: false }]);
+    await syncOnce(h, { fetchFn, maxPages: 1 });
+    await expect(lastSyncAt(h)).resolves.toEqual(expect.any(String));
+    await expect(targetsReadAt(h)).resolves.toBeNull();
+    // The pass that ends the read tells the page, even when it brought no row.
+    const before = syncedAnnouncements();
+    await syncOnce(h, { fetchFn, maxPages: 1 });
+    await expect(targetsReadAt(h)).resolves.toEqual(expect.any(String));
+    expect(syncedAnnouncements()).toBe(before + 1);
+    // Once read, a quiet pass stays quiet.
+    await syncOnce(h, { fetchFn, maxPages: 1 });
+    expect(syncedAnnouncements()).toBe(before + 1);
+  });
+
+  it("not when reading the targets failed, and then on the next pass that works", async () => {
+    const mirror = await import("@/lib/sync/idb");
+    const read = vi.spyOn(mirror, "allRows").mockRejectedValue(new Error("mirror unreadable"));
+    const { pull } = await syncOnce(h, { fetchFn: feed([{ has_more: false }]) });
+    expect(pull.projectionError).toMatch(/mirror unreadable/);
+    await expect(targetsReadAt(h)).resolves.toBeNull();
+    read.mockRestore();
+    await syncOnce(h, { fetchFn: feed([{ has_more: false }]) });
+    await expect(targetsReadAt(h)).resolves.toEqual(expect.any(String));
+  });
+
+  it("whatever the food projection or the push did", async () => {
+    foodSpies.loadAccountFoodSnapshot.mockRejectedValue(new Error("permission denied for food_refs"));
+    await enqueue(h, WATER, 1_000);
+    await syncOnce(h, { fetchFn: feed([{ has_more: false }], 503) });
+    await expect(lastSyncAt(h)).resolves.toBeNull();
+    await expect(targetsReadAt(h)).resolves.toEqual(expect.any(String));
   });
 });
 

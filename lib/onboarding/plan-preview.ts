@@ -102,7 +102,8 @@ function previewVerified(foods: Record<string, Food>, picks: readonly Food[],
     || verified.rulesKey !== foodRulesKey(settings)) return new Set(pickIds);
   const ids = [...pickIds, ...[...verified].filter((id) => foods[id]?.status === "eats")];
   return new StampedEligibleSet(ids, verified.marks, verified.rulesKey, verified.epoch,
-    mealEvidenceOf(verified), verified.verifiedAt, verified.accountId, verified.sentences);
+    mealEvidenceOf(verified), verified.verifiedAt, verified.accountId, verified.sentences,
+    undefined, verified.boundary);
 }
 
 export function onboardingPlanPreview(

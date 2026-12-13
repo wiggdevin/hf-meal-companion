@@ -20,8 +20,8 @@ import { resolveWaterGoal, waterWeightKg } from "@/lib/water-goal";
 import { dietPrefsWithWater, waterPrefsOfDietPrefs, waterUnitFor, type WaterGoalMode,
   type WaterPrefs } from "@/lib/water-prefs";
 import type { WaterUnit } from "@/lib/water-units";
-import { getRow, putRow, setLastError } from "@/lib/sync/idb";
-import { enqueue, mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { getRow, setLastError } from "@/lib/sync/idb";
+import { enqueueWithRow, mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 import type { DayType } from "@/lib/types";
 
 const SETTINGS_KEY = USER_SETTINGS_KEY;
@@ -74,17 +74,20 @@ function shortMessage(e: unknown): string {
 }
 
 export async function addCups(localDate: string, delta: number): Promise<number> {
-  return writeCups(localDate, (current) => current + delta);
+  return writeCups(localDate, () => ({ add: delta }));
 }
 
-/** `addCups`, also answering the row revision the add left (the coach's water Undo binds it). */
+/** `addCups` for a coach card: also answers the row revision the add left (its Undo binds it), for
+ *  the account the card began with, under the card's own op id: the server takes one id once. */
 export async function addCupsWithRev(
-  localDate: string, delta: number,
+  localDate: string, delta: number, h: AccountHandle = accountHandle(), opId?: string,
 ): Promise<{ cups: number; rev: number | null }> {
-  const h = accountHandle();
-  const cups = await addCups(localDate, delta);
-  const row = (await getRow(h, "water_log", localDate)) as { rev?: unknown } | undefined;
-  return { cups, rev: typeof row?.rev === "number" ? row.rev : null };
+  let rev: number | null = null;
+  const cups = await writeCups(localDate, (_current, stored) => {
+    rev = (stored ?? 0) + 1;
+    return { add: delta };
+  }, h, opId);
+  return { cups, rev };
 }
 
 /**
@@ -95,13 +98,14 @@ export async function addCupsWithRev(
  */
 export async function undoAddedCups(
   localDate: string, cups: number, after: number, afterRev?: number,
+  h: AccountHandle = accountHandle(),
 ): Promise<boolean> {
   let matched = false;
   // The revision too, when known (review t4r9 #5): 6 → 5 → 6 is the same count, not the same row.
   await writeCups(localDate, (current, rev) => {
     matched = current === after && (afterRev === undefined || rev === afterRev);
-    return matched ? current - cups : current;
-  });
+    return { add: matched ? -cups : 0 };
+  }, h);
   return matched;
 }
 
@@ -113,31 +117,35 @@ export async function undoAddedCups(
 export async function setCups(
   localDate: string, cups: number, h: AccountHandle = accountHandle(),
 ): Promise<number> {
-  return writeCups(localDate, () => cups, h);
+  return writeCups(localDate, () => ({ set: cups }), h);
 }
 
 /** Water writes run one at a time: each reads the count the one before it stored, and no two queue
  *  an op on the same base rev. */
 let waterQueue: Promise<unknown> = Promise.resolve();
 
+/** An add is remembered as one, so it can be worked out again from a corrected count (`added`, lib/sync/idb.ts). */
+type Target = (current: number, rev: number | null) => { add: number } | { set: number };
+
 function writeCups(
-  localDate: string, target: (current: number, rev: number | null) => number,
-  h: AccountHandle = accountHandle(),
+  localDate: string, target: Target,
+  h: AccountHandle = accountHandle(), opId?: string,
 ): Promise<number> {
-  const run = waterQueue.then(() => writeCupsNow(h, localDate, target));
+  const run = waterQueue.then(() => writeCupsNow(h, localDate, target, opId));
   waterQueue = run.catch(() => undefined);
   return run;
 }
 
 async function writeCupsNow(
-  h: AccountHandle, localDate: string, target: (current: number, rev: number | null) => number,
+  h: AccountHandle, localDate: string, target: Target, cardOp?: string,
 ): Promise<number> {
   try {
     assertCurrent(h);
     const row = (await getRow(h, "water_log", localDate)) as
       { cups?: number; rev?: number } | undefined;
     const current = Number(row?.cups ?? 0);
-    const wanted = target(current, typeof row?.rev === "number" ? row.rev : null);
+    const change = target(current, typeof row?.rev === "number" ? row.rev : null);
+    const wanted = "add" in change ? current + change.add : change.set;
     const next = wanted >= current
       ? mergeCups(current, wanted)               // a cup the user drank is never un-drunk
       : Math.max(0, wanted);                     // their own correction, applied as the user asked
@@ -146,10 +154,14 @@ async function writeCupsNow(
     const rev = typeof row?.rev === "number" ? row.rev : null;
     // Whole cups only (an integer column); this also heals a stale fractional count left on the device.
     const payload = { local_date: localDate, cups: Math.round(next) };
-    await putRow(h, "water_log", localDate, { ...row, ...payload, rev: (rev ?? 0) + 1 });
-    await enqueue(h, { op_id: crypto.randomUUID(), entity: "water_log", entity_id: localDate,
+    // One write (JG-004): a count that shows is a count that is sent, and a failed one is neither.
+    await enqueueWithRow(h, { ...row, ...payload, rev: (rev ?? 0) + 1 }, {
+      op_id: cardOp ?? crypto.randomUUID(), entity: "water_log", entity_id: localDate,
       kind: rev === null ? "create" : "update", base_rev: rev, payload,
-      client_ts: new Date().toISOString() });
+      client_ts: new Date().toISOString(),
+      // A card's add may have run on another phone: what to go back to then (JG-013, row-queue.ts).
+      ...(cardOp ? { base_fields: { cups: current } } : {}),
+      ...("add" in change ? { added: change.add } : {}) });
     return payload.cups;
   } catch (e) {
     // A tap that fails must be visible and retryable, never a silent unhandled rejection

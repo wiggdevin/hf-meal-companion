@@ -154,6 +154,17 @@ describe("a failed read admits nothing (W2b acceptance 3)", () => {
   });
 });
 
+describe("an account with nothing on Favored", () => {
+  it("gets no open pool while its diet flags and evidence cannot be read", async () => {
+    const fake = db({ world: "open" });
+    fake.tables.user_food_prefs = fake.tables.user_food_prefs.filter((row) => row.status !== "eats");
+    evidence.answer = { status: "ready", preferenceFlags: [], byIdentity: {} };
+    expect((await candidateFoods(fake.client, A)).admittedUniverseIds).toContain("chicken-breast-roasted");
+    evidence.answer = { status: "unavailable", preferenceFlags: [], byIdentity: {} };
+    expect(await code(candidateFoods(fake.client, A))).toBe("503 admission_unavailable");
+  });
+});
+
 describe("a rule change during admission (W2b acceptance 4, server half)", () => {
   it("admits nothing under the old revision when another device's write commits mid-read", async () => {
     const fake = db({ world: "open" });

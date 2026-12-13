@@ -1,5 +1,7 @@
 "use client";
 
+import type { Expression } from "@/components/dash/companions";
+
 import { useEffect, useSyncExternalStore } from "react";
 import type { ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
 
@@ -9,6 +11,7 @@ export type DockComposerState = {
   disabled: boolean; scanDisabled: boolean; offline: boolean;
   /** A coach turn is in flight: the field shows the assistant thinking where its placeholder sits. */
   thinking?: boolean;
+  expression?: Expression;
   /** The in-flight turn's own pending/success glow (`useSendFeedback`): the page composer had a
    *  separate Send button to carry it; the dock's one control (CoachMic) carries it itself. */
   sendFeedbackState?: ActionFeedbackPhase;
@@ -36,7 +39,7 @@ export function useBroadcastDockComposerState(state: DockComposerState): void {
     };
     // state is a fresh object each render; the fields are what actually change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.disabled, state.scanDisabled, state.offline, state.thinking, state.sendFeedbackState,
+  }, [state.disabled, state.scanDisabled, state.offline, state.thinking, state.expression, state.sendFeedbackState,
     state.sendFeedbackClassName]);
 }
 

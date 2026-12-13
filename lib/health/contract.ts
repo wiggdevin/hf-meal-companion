@@ -59,13 +59,91 @@ export const healthIngestSampleSchema = z.object({
   device_label: z.string().min(1).max(120).optional(),
 });
 
-export const healthIngestBodySchema = z.object({
-  source_kind: z.enum(["health_auto_export", "apple_health_shortcut"]),
+/**
+ * Lane 4: a native HealthKit client (`apple_healthkit`) reads Apple Health directly, so it may also
+ * send basal energy (HealthKit's own basal reading). The Shortcut and Health Auto Export kinds keep
+ * the narrower list above: basal energy from them is still rejected.
+ */
+export const HEALTHKIT_SAMPLE_TYPES = [...INGEST_SAMPLE_TYPES, "basal_energy"] as const;
+export const healthKitIngestSampleSchema = healthIngestSampleSchema.extend({
+  type: z.enum(HEALTHKIT_SAMPLE_TYPES),
+});
+
+export const INGEST_SOURCE_KINDS = ["health_auto_export", "apple_health_shortcut",
+  "apple_healthkit"] as const;
+export const WORKOUT_MODALITIES = ["strength", "endurance", "hiit", "recovery", "other"] as const;
+export type WorkoutModality = (typeof WORKOUT_MODALITIES)[number];
+export const MAX_WORKOUTS_PER_PAYLOAD = 500;
+export const MAX_DELETED_PER_PAYLOAD = 5000;
+export const MAX_WORKOUT_KCAL = 10_000;
+
+/** One HealthKit workout. The vendor id (the HKWorkout UUID) is required: it is the upsert key. */
+export const workoutIngestSchema = z.object({
+  vendor_workout_id: z.string().min(1).max(200),
+  modality: z.enum(WORKOUT_MODALITIES),
+  title: z.string().min(1).max(120).optional(),
+  start_time: isoInstant,
+  end_time: isoInstant,
+  active_kcal: z.number().finite().min(0).max(MAX_WORKOUT_KCAL).optional(),
+  distance_m: z.number().finite().min(0).optional(),
+  avg_hr_bpm: z.number().finite().gt(0).lt(300).optional(),
+  vendor_updated_at: isoInstant.optional(),
+}).refine((w) => Date.parse(w.end_time) > Date.parse(w.start_time), {
+  message: "end_time must be after start_time", path: ["end_time"],
+});
+export type WorkoutIngest = z.infer<typeof workoutIngestSchema>;
+
+/** A record the vendor reports deleted (HealthKit's deleted-object anchor gives the UUID only). */
+export const deletedHealthRecordSchema = z.object({
+  kind: z.enum(["sample", "workout"]),
+  vendor_id: z.string().min(1).max(200),
+});
+export type DeletedHealthRecord = z.infer<typeof deletedHealthRecordSchema>;
+
+const ingestFields = {
+  source_kind: z.enum(INGEST_SOURCE_KINDS),
   sent_at: isoInstant,
   tz: ianaTimeZoneSchema,
-  samples: z.array(healthIngestSampleSchema).max(MAX_SAMPLES_PER_PAYLOAD),
+  version: z.literal(2).optional(),
+  workouts: z.array(workoutIngestSchema).max(MAX_WORKOUTS_PER_PAYLOAD).optional(),
+  deleted: z.array(deletedHealthRecordSchema).max(MAX_DELETED_PER_PAYLOAD).optional(),
+};
+
+type IngestExtras = { source_kind: string; version?: 2; workouts?: unknown[]; deleted?: unknown[] };
+
+/** Workouts, vendor deletes and `version: 2` belong to the HealthKit client only. */
+function healthKitExtrasOnly(body: IngestExtras, ctx: z.RefinementCtx): void {
+  if (body.source_kind === "apple_healthkit") return;
+  for (const key of ["version", "workouts", "deleted"] as const) {
+    if (body[key] !== undefined) {
+      ctx.addIssue({ code: "custom", path: [key], message: `${key} is for apple_healthkit only` });
+    }
+  }
+}
+
+export const healthIngestBodySchema = z.object({
+  ...ingestFields,
+  samples: z.array(healthKitIngestSampleSchema).max(MAX_SAMPLES_PER_PAYLOAD),
+}).superRefine((body, ctx) => {
+  healthKitExtrasOnly(body, ctx);
+  if (body.source_kind === "apple_healthkit") return;
+  body.samples.forEach((sample, index) => {
+    if (sample.type === "basal_energy") {
+      ctx.addIssue({ code: "custom", path: ["samples", index, "type"],
+        message: "basal_energy is accepted from apple_healthkit only" });
+    }
+  });
 });
 export type HealthIngestBody = z.infer<typeof healthIngestBodySchema>;
+
+/**
+ * The same envelope with each sample left `unknown`: the route validates samples one at a time, so
+ * a single malformed entry is rejected while its neighbours apply (spec §5).
+ */
+export const healthIngestEnvelopeSchema = z.object({
+  ...ingestFields,
+  samples: z.array(z.unknown()).max(MAX_SAMPLES_PER_PAYLOAD),
+}).superRefine(healthKitExtrasOnly);
 
 /**
  * Health Auto Export's REST automation posts its own document and cannot add a client timestamp or
@@ -89,6 +167,9 @@ export type HealthIngestResponse = {
   updated: number;
   skipped: number;
   rejected: Array<{ index: number; reason: string }>;
+  /** v2 (HealthKit) only: workouts written and skipped (stale or deleted), vendor deletes applied. */
+  workouts?: { written: number; skipped: number };
+  deleted?: number;
 };
 
 export type DailyHealthRow = {
@@ -129,5 +210,12 @@ export type NormalizedSample = {
 };
 
 export type NormalizeResult = { samples: NormalizedSample[]; rejected: Array<{ index: number; reason: string }> };
+
+/** A workout as the v2 record RPC takes it (lib/health/normalize.ts normalizeWorkouts). */
+export type NormalizedWorkout = {
+  vendor_workout_id: string; modality: WorkoutModality; title: string | null;
+  start_time: string; end_time: string; tz: string; active_kcal: number | null;
+  distance_m: number | null; avg_hr_bpm: number | null; vendor_updated_at: string | null;
+};
 
 export type OauthTokens = { access_token: string; refresh_token: string; expires_at: string; scope: string };

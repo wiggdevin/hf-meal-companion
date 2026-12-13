@@ -22,7 +22,8 @@ function bearer(req: Request): string {
 
 export async function POST(req: Request): Promise<Response> {
   try {
-    if (!process.env.HEALTH_INGEST_ENABLED) {
+    const flag = process.env.HEALTH_INGEST_ENABLED;
+    if (!flag || flag === "0" || flag === "false") {
       throw new HttpError(503, "unavailable", "Health ingest is off.");
     }
     const raw = bearer(req);

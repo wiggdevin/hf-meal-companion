@@ -71,14 +71,24 @@ export function pantryActiveOn(item: Pick<PantryItem, "confirmedAt">, date: stri
   return date >= confirmedDate && date <= addDays(confirmedDate, PANTRY_BOX_DAYS);
 }
 
+/** One formatter per zone: the planner asks for every pantry row, candidate and slot. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(zone: string): Intl.DateTimeFormat {
+  const known = dateFormats.get(zone);
+  if (known) return known;
+  const made = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+  dateFormats.set(zone, made);
+  return made;
+}
+
 /** The calendar date an instant falls on in `zone` (an IANA name); the device's own zone without one. */
 export function dateIn(instant: string, zone?: string | null): string {
   const at = new Date(instant);
   if (!Number.isFinite(at.getTime())) return instant.slice(0, 10);
   if (!zone) return localDate(at);
   try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit",
-      day: "2-digit" }).format(at);
+    return dateFormat(zone).format(at);
   } catch { return localDate(at); }
 }
 

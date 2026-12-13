@@ -18,6 +18,8 @@
  * The epoch is per tab; another tab catches up through its own next constraint read or sync.
  * Revisions and signatures are remembered per account, and a newly seen account moves the epoch.
  */
+import { parseRulesToken } from "@/lib/foods/world/freshness";
+
 // lib/sync/client.ts's SYNCED_EVENT, spelled here so lib/store.ts can import this module without a
 // cycle (tests/today/current-rule-marks.test.ts pins the two strings equal).
 export const SYNCED_EVENT = "meal-companion:synced";
@@ -29,6 +31,8 @@ export const RECIPE_SELECTIONS_EVENT = "recipe-plan-accepted";
 let epoch = Date.now();
 /** Per account: the last constraint revision and rule-set signatures this tab has seen. */
 const knownRevisions = new Map<string, number>();
+/** Per account: the known revision a late older answer already moved the epoch under. */
+const lateUnder = new Map<string, number>();
 const knownSignatures = new Map<string, string>();
 let lastAccount: string | null = null;
 
@@ -54,6 +58,56 @@ function bump(): void {
   globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
 }
 
+/*
+ * JA-014: the newest `{ rulesVersion, evidenceVersion }` the server reported, per account: the highest
+ * of each counter, for both only go up. It is the only sign of a rule or evidence change that moves
+ * neither the constraint revision nor the diet flags (another device's custom rule, a corrected
+ * label). One rule for every reader:
+ *
+ * - a token that raises a counter, and the first one of an account, is news: every recipe verdict is
+ *   revoked (`recipeVerdictEpoch`) and one re-read signal fires. Anything else, a repeated or a late
+ *   older token, is not news and fires nothing;
+ * - whatever was judged under a token is used only while `isNewestRulesToken` holds, asked again at
+ *   the moment it is applied;
+ * - every answer that carries a token reports it before its reader awaits anything else.
+ *
+ * It is not the epoch above: moving that one also deletes the stored offline answer, and the first
+ * token of every page load would then delete it.
+ */
+type Token = Readonly<{ rulesVersion: number; evidenceVersion: number }>;
+let verdictEpoch = Date.now();
+const newestTokens = new Map<string, Token>();
+
+/** The watermark a recipe verdict is stamped with before its read starts. */
+export function recipeVerdictEpoch(): number {
+  return verdictEpoch;
+}
+
+/** A token the server just reported for `account`. */
+export function noteRulesToken(token: Token, account: string): void {
+  const known = newestTokens.get(account);
+  if (known && token.rulesVersion <= known.rulesVersion && token.evidenceVersion <= known.evidenceVersion) return;
+  newestTokens.set(account, {
+    rulesVersion: Math.max(token.rulesVersion, known?.rulesVersion ?? 0),
+    evidenceVersion: Math.max(token.evidenceVersion, known?.evidenceVersion ?? 0),
+  });
+  verdictEpoch += 1;
+  globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
+}
+
+/** Reports the token an answer carries for another purpose (a coach turn, a Plan answer), if any. */
+export function noteRulesAnswer(raw: unknown, account: string): void {
+  const token = parseRulesToken(raw);
+  if (token) noteRulesToken(token, account);
+}
+
+/** Whether `token` is still the newest seen for `account`: ask when a judged answer is applied. */
+export function isNewestRulesToken(token: Token, account: string): boolean {
+  const known = newestTokens.get(account);
+  return known !== undefined && token.rulesVersion === known.rulesVersion
+    && token.evidenceVersion === known.evidenceVersion;
+}
+
 /** Another account's rules are other rules: the first sighting of a new account moves the epoch. */
 function noteAccount(account: string | undefined): void {
   if (account === undefined) return;
@@ -72,15 +126,22 @@ export function noteFoodRulesChanged(revision?: number, account?: string): void 
 /**
  * A constraint revision the server reported. A newer one than last seen is a rules change. An
  * older one is a late answer computed before a newer revision: the known revision is not rewound,
- * and the epoch still moves so anything stamped alongside that answer is revoked (fail closed).
+ * and the epoch still moves so anything stamped alongside that answer is revoked (fail closed), once
+ * per known revision: a server that keeps answering behind must not make every re-read ask for the
+ * next one. Answers whether `revision` is the newest seen: what came with an older one is never used.
  */
-export function noteRulesRevision(revision: number, account?: string): void {
-  if (!Number.isFinite(revision)) return;
+export function noteRulesRevision(revision: number, account?: string): boolean {
+  if (!Number.isFinite(revision)) return false;
   noteAccount(account);
   const key = account ?? "";
   const known = knownRevisions.get(key);
   if (known === undefined || revision > known) knownRevisions.set(key, revision);
-  if (known !== undefined && revision !== known) bump();
+  if (known === undefined || revision === known) return true;
+  const late = revision < known;
+  if (late && lateUnder.get(key) === known) return false;
+  if (late) lateUnder.set(key, known);
+  bump();
+  return !late;
 }
 
 /**
@@ -138,6 +199,8 @@ export function noteFoodStatuses(before: StatusRows, after: StatusRows): void {
 /** Tests only: forget every remembered revision, signature and account. */
 export function resetFoodRulesMemoryForTests(): void {
   knownRevisions.clear();
+  lateUnder.clear();
   knownSignatures.clear();
   lastAccount = null;
+  newestTokens.clear();
 }

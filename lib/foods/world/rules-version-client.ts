@@ -10,6 +10,7 @@
  * are unchanged.
  */
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
 import { freshness, parseRulesToken, sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 
 /**
@@ -36,6 +37,7 @@ export async function readRulesState(account: AccountHandle): Promise<RulesState
     const raw = await accountJson<unknown>(account, res);
     const token = parseRulesToken(raw);
     if (!token) return null;
+    noteRulesToken(token, account.userId);
     const world = (raw as { world?: unknown }).world;
     const boundary = (raw as { ruleBoundaryAt?: unknown }).ruleBoundaryAt;
     const at = typeof boundary === "string" ? Date.parse(boundary) : NaN;

@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import HeaderAvatar from "@/components/HeaderAvatar";
 import PageTitle from "@/components/ui/PageTitle";
 import CardFrame from "@/components/ui/CardFrame";
+import { ProteinChart } from "@/components/jados/Coach";
+import { Kit } from "@/components/jados/Kit";
+import { dayHasPartialNutrition } from "@/lib/resolve";
 import WeekGrid from "@/components/week/WeekGrid";
 import ShareButton from "@/components/ShareButton";
 import { computeWeekStats } from "@/lib/summary";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
+import { mostRecentMonday, weekDateFromSearch, weekOffsetFor } from "@/lib/today/week-date";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { loadStore } from "@/lib/store";
@@ -55,13 +60,6 @@ export function formatWeekWeight(weightLb: number, unit: WeightUnit): string {
   return formatWeight(lbToKg(weightLb), unit);
 }
 
-/** The Monday on or before `date` — weeks in this app run Monday..Sunday. */
-function mostRecentMonday(date: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const dow = new Date(y, m - 1, d).getDay(); // 0 = Sun .. 6 = Sat
-  return addDays(date, -((dow + 6) % 7));
-}
-
 // ------------------------------------------------------------- the system
 //
 // Every value below is copied from the already-themed screens, not invented:
@@ -97,6 +95,7 @@ function Chevron({ back }: { back?: boolean }) {
 export default function WeekPage() {
   const [today, setToday] = useState(todayISO);
   const [weekOffset, setWeekOffset] = useState(0);
+  const [returnDate, setReturnDate] = useState<string | null>(null);
 
   // "Today" follows local midnight while the page stays open, as Today's own clock does: a check
   // each minute and on every return to the tab (audit A070). The same string never re-renders.
@@ -127,6 +126,11 @@ export default function WeekPage() {
     // the mismatch this effect exists to avoid.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStore(loadStore());
+    const requested = weekDateFromSearch(window.location.search);
+    if (requested) {
+      setReturnDate(requested);
+      setWeekOffset(weekOffsetFor(requested, todayISO()));
+    }
     function refresh() {
       if (document.visibilityState === "visible") setStore(loadStore());
     }
@@ -171,6 +175,19 @@ export default function WeekPage() {
   }, [storeLoaded]);
 
   const weekStart = useMemo(() => addDays(mostRecentMonday(today), weekOffset * 7), [today, weekOffset]);
+  function stepWeek(delta: number) {
+    const nextOffset = weekOffset + delta;
+    const nextStart = addDays(mostRecentMonday(today), nextOffset * 7);
+    setWeekOffset(nextOffset);
+    setReturnDate(nextOffset === 0 ? null : nextStart);
+    try {
+      const url = new URL(window.location.href);
+      if (nextOffset === 0) url.searchParams.delete("d");
+      else url.searchParams.set("d", nextStart);
+      url.searchParams.delete("date");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch { /* navigation still works without history update */ }
+  }
   const weekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const weekDays = useMemo(
     () => (store && eligible.state !== "loading"
@@ -199,14 +216,14 @@ export default function WeekPage() {
       className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
     >
-      <header className="flex flex-col gap-2.5 px-1">
-        <PageTitle title="Week" back={{ href: "/", label: "Today" }} />
+      <header className="jados-week flex flex-col gap-2.5 px-1">
+        <PageTitle title="Week" back={{ href: returnDate ? `/?d=${returnDate}` : "/", label: "Today" }} trailing={<HeaderAvatar />} />
 
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             aria-label="Previous week"
-            onClick={() => setWeekOffset((w) => w - 1)}
+            onClick={() => stepWeek(-1)}
             className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-graphite"
           >
             <Chevron back />
@@ -217,7 +234,7 @@ export default function WeekPage() {
           <button
             type="button"
             aria-label="Next week"
-            onClick={() => setWeekOffset((w) => w + 1)}
+            onClick={() => stepWeek(1)}
             className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-graphite"
           >
             <Chevron />
@@ -228,6 +245,14 @@ export default function WeekPage() {
       {weekDays.length === 0
         ? <p role="status" className={`m-0 px-1 ${STAT_CAPTION}`}>Loading your week…</p>
         : <WeekGrid days={weekDays} today={today} />}
+      {weekDays.length === 7 && <Kit screen="coach">
+        <ProteinChart week={weekDays.map((day) => ({
+          date: day.date,
+          label: "SMTWTFS"[new Date(day.date + "T12:00:00").getDay()],
+          value: day.date > today || dayHasPartialNutrition(day) || (!day.extras.length && !day.slots.some((s) => s.eaten))
+            ? null : Math.round(day.consumed.protein),
+        }))} />
+      </Kit>}
 
       {/* The two numbers that matter — PRD §6.2, deliberately not a wall of
           stats. Glass cards (`.shell` + `.surface`) with an eyebrow label and

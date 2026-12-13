@@ -42,6 +42,7 @@ import {
 import { reasonFragment } from "@/lib/policy/reason-words";
 import { unknownAllergenFragment } from "@/lib/policy/held-allergens";
 import type { RuleMark } from "@/lib/types";
+import { rawPurchaseName } from "./purchase-form";
 import type { IngredientIdentity } from "./types";
 
 export type ShoppingAvoid = {
@@ -67,7 +68,15 @@ export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = {
   profile: null, avoid: null, evidence: { status: "unavailable" },
 };
 
-export type MarkableItem = { name: string; identity: IngredientIdentity | null };
+export type MarkableSource = {
+  ingredientName?: string | null;
+  [key: string]: unknown;
+};
+export type MarkableItem = {
+  name: string;
+  identity: IngredientIdentity | null;
+  sources?: readonly MarkableSource[] | null;
+};
 
 const FOOD_DB_BY_ID = new Map(FOOD_DB.map((food) => [food.id, food]));
 const NO_AVOID: ShoppingAvoid = { refIds: new Set(), names: new Set(), foodDbIds: new Set() };
@@ -95,67 +104,112 @@ export function shoppingRuleMark(item: MarkableItem, context: ShoppingRuleContex
   const profile = context.profile ?? EMPTY_PROFILE;
   const avoid = context.avoid ?? NO_AVOID;
   const preferenceFlags = evidence.status === "ready" ? evidence.preferenceFlags : [];
-  const onAvoidByName = avoid.names.has(baseFoodName(item.name))
+  const candidates = candidateNamesOf(item);
+  const onAvoidByName = candidates.some((candidate) => matchesAvoidName(candidate, avoid))
     || (foodDbId !== null && avoid.foodDbIds.has(foodDbId))
     || (foodRefId !== null && avoid.refIds.has(foodRefId));
 
   if (foodRefId === null) {
     // A no-ref line is judged by its text against what was read. A block it shows stands; with
     // the Avoid list or the profile unread, anything else is unproven, never clear (t18 r2).
-    return textMark(name, item.name, foodDbId, onAvoidByName, profile, avoid, preferenceFlags)
+    return textMark(name, candidates, foodDbId, onAvoidByName, profile, avoid, preferenceFlags)
       ?? (context.profile === null || context.avoid === null ? unavailable(name) : null);
   }
 
-  // Any unread input leaves a referenced food unproven, whatever else is in hand.
+  // Any unread input leaves a referenced food unproven, unless the rules already in hand prove a block.
   if (context.profile === null || context.avoid === null || evidence.status !== "ready") {
-    return unavailable(name);
+    return textMark(name, candidates, foodDbId, onAvoidByName, profile, avoid, preferenceFlags)
+      ?? unavailable(name);
   }
   if (!hasActiveRules(profile, avoid, preferenceFlags)) return null;
   const facts = evidence.facts.get(evidenceKey(foodRefId, item.identity?.catalogFoodRevisionId));
   if (!facts) {
     // The read succeeded but returned nothing for this pin: a block the text already shows
     // stands, anything else is unproven.
-    return textMark(name, item.name, foodDbId, onAvoidByName, profile, avoid, preferenceFlags)
+    return textMark(name, candidates, foodDbId, onAvoidByName, profile, avoid, preferenceFlags)
       ?? unchecked(name);
   }
-  const verdict = evaluatePolicy(profile, {
+  const primaryFoodName = facts.foodName ?? item.name;
+  const policyInput = {
     foodRefId,
     allergenTags: facts.allergenTags,
     allergenEvidence: facts.allergenEvidence ?? {},
     checkedAllergens: facts.checkedAllergens ?? [],
     ingredientsText: facts.ingredientsText ?? null,
     ingredientsTextIsLabel: facts.ingredientsTextIsLabel,
-    foodName: facts.foodName ?? item.name,
+    foodName: primaryFoodName,
     foodBrand: facts.foodBrand ?? null,
     packaged: facts.packaged,
     category: facts.policyCategories,
     onEatsList: facts.onEatsList === true,
     // The resolved food's own name counts too: a line labelled differently is still that food.
     onAvoidList: facts.onAvoidList === true || onAvoidByName
-      || (facts.foodName != null && avoid.names.has(baseFoodName(facts.foodName))),
+      || (facts.foodName != null && matchesAvoidName(facts.foodName, avoid)),
     preferenceFlags,
     facets: facts.facets ?? {}, attestedFacets: facts.attestedFacets,
-    facetAction: "exclude",
+    facetAction: "exclude" as const,
     profileRules: profile.profileRules,
-  });
+  };
+  const verdict = evaluatePolicy(profile, policyInput);
   if (verdict.verdict === "blocked") return { verdict: "blocked", reason: blockedWords(name, verdict) };
+  for (const candidate of candidates) {
+    if (candidate === primaryFoodName) continue;
+    const sourceVerdict = evaluatePolicy(profile, { ...policyInput, foodName: candidate });
+    if (sourceVerdict.verdict === "blocked") {
+      return { verdict: "blocked", reason: blockedWords(name, sourceVerdict) };
+    }
+  }
   if (verdict.verdict === "unverified") return { verdict: "unknown", reason: unknownWords(name, verdict) };
   return null;
 }
 
-/** A line's own text against the rules in hand: blocked or null, never unknown. */
-function textMark(name: string, text: string, foodDbId: string | null, onAvoidByName: boolean,
+/** A line's display name plus every distinct non-empty source ingredient name. */
+function candidateNamesOf(item: MarkableItem): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw: unknown) => {
+    if (typeof raw !== "string") return;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    out.push(trimmed);
+  };
+  push(item.name);
+  if (Array.isArray(item.sources)) {
+    for (const source of item.sources) push(source?.ingredientName);
+  }
+  return out.length > 0 ? out : [typeof item.name === "string" ? item.name : ""];
+}
+
+function matchesAvoidName(candidate: string, avoid: ShoppingAvoid): boolean {
+  const base = baseFoodName(candidate);
+  if (base && avoid.names.has(base)) return true;
+  const raw = rawPurchaseName(candidate);
+  if (raw !== candidate.trim()) {
+    const rawBase = baseFoodName(raw);
+    if (rawBase && avoid.names.has(rawBase)) return true;
+  }
+  return false;
+}
+
+/** A line's own text and source ingredient names against the rules in hand: blocked or null. */
+function textMark(name: string, texts: readonly string[], foodDbId: string | null, onAvoidByName: boolean,
   profile: ConstraintProfile, avoid: ShoppingAvoid,
   preferenceFlags: readonly PolicyPreferenceFlag[]): RuleMark | null {
   if (!hasActiveRules(profile, avoid, preferenceFlags)) return null;
   // `category: null` lets the engine derive banned categories from the name itself.
-  const verdict = evaluatePolicy(profile, {
-    foodRefId: null, allergenTags: null, category: bundledCategories(foodDbId),
-    onEatsList: false, onAvoidList: onAvoidByName, foodName: text,
-    preferenceFlags, facetAction: "exclude",
-  });
-  return verdict.verdict === "blocked"
-    ? { verdict: "blocked", reason: blockedWords(name, verdict) } : null;
+  const category = bundledCategories(foodDbId);
+  for (const text of texts) {
+    const verdict = evaluatePolicy(profile, {
+      foodRefId: null, allergenTags: null, category,
+      onEatsList: false, onAvoidList: onAvoidByName, foodName: text,
+      preferenceFlags, facetAction: "exclude",
+    });
+    if (verdict.verdict === "blocked") {
+      return { verdict: "blocked", reason: blockedWords(name, verdict) };
+    }
+  }
+  return null;
 }
 
 /** Each item with its mark; the input order and every other field are kept. Never throws. */
@@ -188,7 +242,20 @@ function fallbackMark(item: unknown, context: ShoppingRuleContext): RuleMark | n
     if (typeof text !== "string") return null;
     const avoid = context.avoid ?? NO_AVOID;
     const flags = context.evidence.status === "ready" ? context.evidence.preferenceFlags : [];
-    return textMark(displayName(text), text, null, avoid.names.has(baseFoodName(text)),
+    const candidates = [text];
+    try {
+      const sources = (item as MarkableItem).sources;
+      if (Array.isArray(sources)) {
+        for (const source of sources) {
+          const sourceName = source?.ingredientName;
+          if (typeof sourceName === "string" && sourceName.trim() && !candidates.includes(sourceName.trim())) {
+            candidates.push(sourceName.trim());
+          }
+        }
+      }
+    } catch { /* unreadable sources fall back to the line's bare text */ }
+    const onAvoid = candidates.some((candidate) => matchesAvoidName(candidate, avoid));
+    return textMark(displayName(text), candidates, null, onAvoid,
       context.profile ?? EMPTY_PROFILE, avoid, flags);
   } catch {
     return null;

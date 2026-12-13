@@ -2,7 +2,7 @@
 import { listAsText } from "@/lib/shopping/quick-add";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingRow from "@/components/ShoppingRow";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingPreview from "@/components/ShoppingPreview";
@@ -178,7 +178,7 @@ describe("today card", () => {
   });
 
   it("tags the card when an open item is marked", async () => {
-    bindAccount(TEST_USER);
+    markAccountReady(bindAccount(TEST_USER)); // the card reads on account-ready only
     const covering = { id: "p1", startDate: "2026-09-30", endDate: "2026-10-06", revision: 1 };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/api/shopping/periods/p1")
       ? new Response(JSON.stringify({ period: covering, lines: [

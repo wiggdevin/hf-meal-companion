@@ -293,6 +293,44 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("cron jobs write only for the user they 
       expect(tombstoned).not.toContain(liveB.path);
     });
 
+  it("media-sweep: clears only day-old community files that no profile or post of any status holds",
+    async () => {
+      const social = adminClient().schema("social");
+      const profileId = crypto.randomUUID();
+      const bucket = adminClient().storage.from("social-media");
+      const put = async (name: string) => {
+        const path = `${profileId}/${name}.jpg`;
+        const up = await bucket.upload(path,
+          new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }), { contentType: "image/jpeg" });
+        expect(up.error).toBeNull();
+        return path;
+      };
+      const made = await social.from("profiles").insert({ public_profile_id: profileId, user_id: b.id,
+        handle: `t_${profileId.slice(0, 8)}`, display_name: "Sweep", is_adult: true });
+      expect(made.error).toBeNull();
+      const avatar = await put("avatar");
+      expect((await social.from("profiles").update({ avatar_path: avatar })
+        .eq("public_profile_id", profileId)).error).toBeNull();
+      const held = [avatar];
+      for (const status of ["published", "pending_review", "rejected", "removed"]) {
+        const media = await put(status);
+        held.push(media);
+        expect((await social.from("posts").insert({ author_profile_id: profileId, kind: "photo", caption: "c",
+          media_path: media, tribe: "sweet", status, spectrum_score: 80 })).error).toBeNull();
+      }
+      await put("orphan");
+      await runSql(`update storage.objects set created_at = now() - interval '2 days'
+        where bucket_id = 'social-media' and name like '${profileId}/%'`);
+      held.push(await put("fresh-draft"));
+
+      const res = await sweepJob(cron());
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ failed: 0 });
+      const left = await bucket.list(profileId);
+      expect((left.data ?? []).map((f) => `${profileId}/${f.name}`).sort()).toEqual([...held].sort());
+      expect((await bucket.remove(held)).error).toBeNull();
+    });
+
   it("weekly-review: each review is written under its user, from that user's week only",
     async () => {
       vi.stubEnv("COACH_ENABLED", "1");

@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CappedList from "@/components/MyFoods.list";
 import { useFoodFavorites } from "@/components/MyFoods.favorites";
 import PickRow from "@/components/shopping/PickRow";
-import Button from "@/components/ui/Button";
-import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, isCurrent, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
@@ -15,15 +13,16 @@ import { groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import { byAisle, pickSources, type PickItem, type PickStarRow, type PickTasteRow } from "@/lib/shopping/pick-sources";
 import { FAVORITES_CHANGED_EVENT } from "@/lib/favorites";
 import { listFavorites } from "@/lib/favorites-client";
-import { planQuickAdd } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { loadStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 /**
- * "Pick from your foods" (UI makeover W7 §7.1 item 4), replacing the old Favorites pills: a box
- * for anything else, then Favorites (Favored foods, starred first) and Often eaten, each grouped
- * by aisle in lists of six. "+" adds a manual line; ✓ takes off only a manual unchecked line.
+ * "Pick from your foods" (UI makeover W7 §7.1 item 4), replacing the old Favorites pills:
+ * Favorites (Favored foods, starred first) and Often eaten, each grouped by aisle in lists of six.
+ * (The "Add something else" box moved to the top of the list: QuickAddBar.) "+" adds a manual line;
+ * ✓ takes off only a manual unchecked line. Each tap shows at once and busies only its own row, so
+ * several Favorites can be tapped in a row; a failed save rolls its row back.
  * Avoid foods are never offered; a food off the rules shows its mark and cannot be added.
  */
 export default function PickList({ lines, onAdd, onRemove, overrides }: {
@@ -38,27 +37,32 @@ export default function PickList({ lines, onAdd, onRemove, overrides }: {
   const [verified, setVerified] = useState<ReadonlySet<string> | undefined>(undefined);
   const [taste, setTaste] = useState<PickTasteRow[]>([]);
   const [starRows, setStarRows] = useState<PickStarRow[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
+  /** Rows with a save out: only these are held, so another row can be tapped meanwhile. */
+  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(() => new Set());
+  /** What a tapped row shows until its save answers (true: on the list). */
+  const [optimistic, setOptimistic] = useState<Readonly<Record<string, boolean>>>({});
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const feedback = useActionFeedback();
+  const readSerial = useRef(0);
 
   useEffect(() => {
     let live = true;
     const read = () => {
       const account = currentAccountOrNull();
       if (!account) return;
+      // A later read supersedes an earlier one still in flight: its answer is dropped.
+      const serial = ++readSerial.current;
+      const fresh = () => live && serial === readSerial.current && isCurrent(account);
       const store = loadStore();
       setFoods(store.foods);
       void loadEligibleLocalFoodIds(account, store.foods)
-        .then((set) => { if (live && isCurrent(account)) setVerified(set); })
-        .catch(() => { if (live && isCurrent(account)) setVerified(undefined); });
+        .then((set) => { if (fresh()) setVerified(set); })
+        .catch(() => { if (fresh()) setVerified(undefined); });
       void loadTaste({ account }).then((answer) => {
-        if (live && isCurrent(account)) setTaste(answer.status === "ok" ? [...answer.items] : []);
+        if (fresh()) setTaste(answer.status === "ok" ? [...answer.items] : []);
       });
       void listFavorites().then((rows) => {
-        if (live && isCurrent(account)) setStarRows(rows.filter((row) => row.kind === "food").map((row) => ({ name: row.name })));
-      }).catch(() => { if (live && isCurrent(account)) setStarRows([]); });
+        if (fresh()) setStarRows(rows.filter((row) => row.kind === "food").map((row) => ({ name: row.name })));
+      }).catch(() => { if (fresh()) setStarRows([]); });
     };
     read();
     window.addEventListener(SYNCED_EVENT, read);
@@ -73,63 +77,52 @@ export default function PickList({ lines, onAdd, onRemove, overrides }: {
   }, []);
 
   const view = useMemo(() => currentEligibleView(foods, loadStore().settings, verified), [foods, verified]);
-  const { favorites, often } = pickSources({ foods, starred: stars.isStarred, starredRows: starRows, taste, view, lines, overrides });
-  const plan = planQuickAdd(text, lines);
+  const { favorites, often } = useMemo(() => {
+    const picked = pickSources({ foods, starred: stars.isStarred, starredRows: starRows, taste, view, lines, overrides });
+    const show = (items: PickItem[]) => items.map((item) => item.key in optimistic
+      ? { ...item, onList: optimistic[item.key] } : item);
+    return { favorites: groupByAisle(byAisle(show(picked.favorites)), (row) => row.aisle),
+      often: groupByAisle(byAisle(show(picked.often)), (row) => row.aisle) };
+  }, [foods, stars.isStarred, starRows, taste, view, lines, overrides, optimistic]);
 
   async function toggle(item: PickItem) {
-    if (busy) return;
-    setBusy(item.key); setError(null);
+    const removing = item.onList ? item.removable : null;
+    // Listed but not removable here (a plan line or a bought item) is inert; a row with a save out waits.
+    if (busyKeys.has(item.key) || (item.onList && !removing)) return;
+    const release = () => {
+      setBusyKeys((current) => { const next = new Set(current); next.delete(item.key); return next; });
+      setOptimistic(({ [item.key]: _done, ...rest }) => rest);
+    };
+    setBusyKeys((current) => new Set(current).add(item.key));
+    setOptimistic((current) => ({ ...current, [item.key]: !item.onList }));
+    setError(null);
     try {
-      if (item.onList && item.removable) await onRemove(item.removable);
-      else if (!item.onList) await onAdd([item.name]);
+      if (removing) await onRemove(removing);
+      else await onAdd([item.name]);
     } catch (cause) {
+      // The row goes back to what the list says; the error names the item.
       setError(cause instanceof Error ? cause.message : `${item.name} didn't save. Try again.`);
-    } finally { setBusy(null); }
+    } finally { release(); }
   }
-  async function addTyped() {
-    if (busy || plan.items.length === 0) return;
-    const typed = text;
-    const names = plan.items;
-    const added = names.length === 1 ? `${names[0]} added` : `${names.length} items added`;
-    const left = plan.rest ? plan.rest.split(", ").length : 0;
-    setBusy("typed"); setError(null);
-    // The field clears as the items land, so the count is said in the notice.
-    const outcome = await feedback.run(() => onAdd(names), { kind: "commit", confirm: "notice",
-      successMessage: left ? `${added}; ${left} more left in the box.` : `${added}.`,
-      failureMessage: (cause) => cause instanceof Error ? cause.message : "Those items didn't save." });
-    setBusy(null);
-    // Only what was sent: an item typed while the add was in flight stays in the field.
-    if (outcome.ok) setText((current) => current === typed ? plan.rest : current);
-  }
-
-  const section = (title: string, items: PickItem[], empty: string) => {
-    const groups = groupByAisle(byAisle(items), (row) => row.aisle);
-    return <section aria-label={title} className="flex flex-col gap-2">
+  const section = (title: string, groups: ReturnType<typeof groupByAisle<PickItem>>, empty: string) =>
+    <section aria-label={title} className="flex flex-col gap-2">
       <h3 className="m-0 text-base font-semibold">{title}</h3>
-      {items.length === 0 ? <p className="m-0 text-tiny text-muted">{empty}</p>
+      {groups.length === 0 ? <p className="m-0 text-tiny text-muted">{empty}</p>
         : groups.map((group) => <div key={group.aisle} className="flex flex-col">
           <h4 className="m-0 pb-1 text-tiny font-medium uppercase tracking-wide text-muted">{group.label}</h4>
           <CappedList items={group.items} keyOf={(row) => row.key} label={`${group.label} ${title}`}
-            render={(row, { last }) => <PickRow item={row} last={last} busy={busy !== null}
+            render={(row, { last }) => <PickRow item={row} last={last} busy={busyKeys.has(row.key)}
               onToggle={(next) => void toggle(next)} />} />
         </div>)}
     </section>;
-  };
 
+  // The section landmark itself belongs to the caller (ShoppingView): one "Pick from your foods".
   return (
-    <section className="flex flex-col gap-4" aria-label="Pick from your foods">
-      <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void addTyped(); }}>
-        <label className="flex flex-1 flex-col gap-1 text-sm">Add something else
-          <input className="well min-h-11 w-full px-3" value={text} enterKeyHint="done" autoComplete="off"
-            placeholder="2 avocados, oat milk" onChange={(event) => setText(event.target.value)} /></label>
-        <Button type="submit" disabled={busy !== null || plan.items.length === 0}>Add</Button>
-      </form>
-      {plan.items.length === 0 && plan.duplicates > 0 && <p className="m-0 text-tiny text-muted">Already on your list.</p>}
+    <div className="flex flex-col gap-4">
       {error && <Notice tone="error" title={error} />}
       {stars.error && <Notice tone="error" title={stars.error} />}
-      {section("Favorites", favorites, "Star or favorite foods on the Foods tab to see them here.")}
+      {section("Favorites", favorites, "Star or favorite foods in Foods to see them here.")}
       {section("Often eaten", often, "Foods you log often show up here.")}
-      <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
-    </section>
+    </div>
   );
 }

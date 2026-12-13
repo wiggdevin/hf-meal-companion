@@ -5,7 +5,7 @@ import { activeProfile } from "@/lib/server/targets";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import {
-  RecipeRulesUnchecked, candidateRuleMark, loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail,
+  RecipeRulesUnchecked, acceptedSelectionRuleMarks, candidateRuleMark, loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail,
 } from "@/lib/server/recipe-candidates";
 import { adaptRecipeServing, suggestedServingFraction } from "@/lib/recipes/adapt";
 import { planShoppingPeriod, periodWindows, type KeptSlot, type PlanSlot } from "@/lib/shopping/planner";
@@ -21,9 +21,10 @@ import { authoritativeSlotTarget } from "@/lib/recipes/slot-target";
 import { loggedEntries } from "@/lib/server/day-context";
 import { scheduleFieldsFromRow } from "@/lib/plan-schedule";
 import {
-  confirmFallbacks, describeFallbacks, parseCoverage, placeCoverage, scheduleMealCount, slotClocksFor,
+  confirmFallbacks, coverageOccasionForSlot, describeFallbacks, parseCoverage, placeCoverage, scheduleMealCount, slotClocksFor,
   type CoverageFallback, type CoverageLabel, type PlanSchedule,
 } from "@/lib/shopping/coverage";
+import { normalizeMealPeople, type MealPeopleKey } from "@/lib/shopping/diners";
 import type { AcceptedRecipeSelection, RecipePreviewResult, ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import type { z } from "zod";
 import type { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
@@ -270,7 +271,9 @@ async function keptRecipe(client: SupabaseClient, userId: string,
 }
 function periodFromDraft(userId: string, id: string,
   draft: z.infer<typeof shoppingPreviewBody>["draft"]): ShoppingPeriod {
-  return { ...draft, id, userId, planRevision: 0, revision: 0 };
+  const { mealPeople: rawMealPeople, ...rest } = draft;
+  const mealPeople = normalizeMealPeople(rawMealPeople);
+  return { ...rest, ...(mealPeople ? { mealPeople } : {}), id, userId, planRevision: 0, revision: 0 };
 }
 function fingerprint(value: unknown): string {
   // Stable enough for display; SQL's state clock is the concurrency authority.
@@ -301,8 +304,14 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   if (existing && existing.period.revision !== input.expectedRevision) {
     throw new HttpError(409, "stale_revision", "This period changed. Preview again.");
   }
-  const period = existing ? { ...existing.period, ...input.draft } :
-    periodFromDraft(userId, randomUUID(), input.draft);
+  const mealPeople = normalizeMealPeople(input.draft.mealPeople);
+  const { mealPeople: _inputMealPeople, ...draftRest } = input.draft;
+  const period: ShoppingPeriod = existing
+    ? (() => {
+      const { mealPeople: _existingMealPeople, ...existingRest } = existing.period;
+      return { ...existingRest, ...draftRest, ...(mealPeople ? { mealPeople } : {}) };
+    })()
+    : periodFromDraft(userId, randomUUID(), input.draft);
   const parsed = input.draft.mealCoverage.map(parseCoverage);
   if (parsed.some((label) => label === null) || parsed.length === 0) {
     throw new HttpError(400, "bad_coverage", "Choose breakfast, lunch, dinner, snack or meal 1–6.");
@@ -352,7 +361,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       Boolean((value as { eaten_at?: string })?.eaten_at)).map(([slot]) => `${row.local_date}:${slot}`)));
   const slots: PlanSlot[] = [];
   const blockedEdits: string[] = [];
-  const keptRows: NonNullable<typeof acceptedRows.data> = [];
+  const keptRows: (NonNullable<typeof acceptedRows.data>[number] & { occasion?: PlanSlot["occasion"]; coverageKey?: MealPeopleKey })[] = [];
   const fallbacks: CoverageFallback[] = [];
   for (let date = period.startDate; date <= period.endDate; date = addDay(date, 1)) {
     const row = days.get(date);
@@ -360,7 +369,9 @@ export async function previewShopping(client: SupabaseClient, userId: string,
     const placed = placeCoverage(coverage, date,
       slotClocksFor(schedule, row?.item_overrides as Record<string, unknown> | null | undefined));
     fallbacks.push(...placed.fallbacks);
-    for (const { slotId, occasion } of placed.slots) {
+    for (const clock of placed.slots) {
+      const { slotId, occasion } = clock;
+      const coverageKey = coverageOccasionForSlot(clock, placed.fallbacks);
       // An eaten slot is final and needs nothing bought. Its tick freezes the plate as an override
       // without followPlan, which is not a user edit (browser walk 2026-12-08 E2E-3).
       if (eaten.has(`${date}:${slotId}`)) continue;
@@ -372,13 +383,13 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       // An accepted recipe is the user's choice: keep it, never re-choose it (finding S1).
       const chosen = accepted.get(`${date}:${slotId}`);
       if (chosen) {
-        keptRows.push(chosen);
+        keptRows.push({ ...chosen, occasion, ...(coverageKey ? { coverageKey } : {}) });
         continue;
       }
       const aimed = authoritativeSlotTarget(profile, date, mealCount, slotId, row ?? null,
         loggedByDate.get(date) ?? []);
       slots.push({ localDate: date, slotId, targetKcal: aimed?.kcal ?? null,
-        targetProtein: aimed?.protein ?? null, occasion });
+        targetProtein: aimed?.protein ?? null, occasion, ...(coverageKey ? { coverageKey } : {}) });
     }
   }
   if (slots.length + keptRows.length + blockedEdits.length > 186) {
@@ -399,7 +410,9 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       keptBlocked.push(`Your chosen ${label} no longer fits your food rules. Choose another recipe for that meal first.`);
     } else {
       kept.push({ localDate: row.local_date, slotId: row.slot_id, recipe,
-        servingFraction: Number(row.serving_fraction), selectionId: String(row.id) });
+        servingFraction: Number(row.serving_fraction), selectionId: String(row.id),
+        ...(row.occasion ? { occasion: row.occasion } : {}),
+        ...(row.coverageKey ? { coverageKey: row.coverageKey } : {}) });
       keptKept.push(`Keeps your chosen ${label}.`);
     }
   }
@@ -438,6 +451,7 @@ export async function previewShopping(client: SupabaseClient, userId: string,
       selection.revision, row.servingFraction,
       baseline(days.get(row.localDate) ?? null, row.slotId), selection.activeSelectionId),
     ...(keptRow ? { keptSelectionId: String(keptRow.id) } : {}),
+    ...(row.dinerKey ? { dinerKey: row.dinerKey } : {}),
     batchId: row.batchId, servingsConsumed: row.servingsConsumed,
     preparedOn: row.preparedOn, reuseLimitDays: row.reuseLimitDays,
     storageGuidance: row.storageGuidance,
@@ -460,15 +474,36 @@ export async function previewShopping(client: SupabaseClient, userId: string,
   const previewId = await storePreview(userId, "shopping", proof, startRev,
     await proofExpiry(client, userId));
   // The wire carries each choice's protein gap (audit S3); the stored proof does not need it.
-  const wire: ShoppingPreviewResult = { previewId, period, choices: choices.map((row, index) => ({ ...row,
-    id: row.keptSelectionId ?? "",
-    planRevision: row.expectedPlanRevision,
-    proteinGapGrams: preview.choices[index]?.proteinGapGrams ?? null })), lines: proposedLines,
+  const wire: ShoppingPreviewResult = { previewId, period, choices: choices.map((row, index) => {
+    const { dinerKey: _dinerKey, ...wireChoice } = row;
+    return { ...wireChoice,
+      id: row.keptSelectionId ?? "",
+      planRevision: row.expectedPlanRevision,
+      proteinGapGrams: preview.choices[index]?.proteinGapGrams ?? null };
+  }), lines: proposedLines,
     informationalIssues, blockingIssues, authority, windows: preview.windows,
     replenishment: preview.replenishment, unmetPins: preview.unmetPins,
     unfilledSlots: preview.unfilledSlots, proposedAdditions: preview.proposedAdditions,
     compromise: preview.compromise, price: preview.shopping.price };
   return withPreviewPrice(client, userId, wire, existing?.readComplete ?? true);
+}
+/**
+ * The preview's recipes judged again under the rules of THIS moment, before anything is written. The
+ * SQL accept compares the plan and catalog clocks, and a food avoided by name only moves neither, so
+ * a preview made before that mark would still be accepted. A mark that lands between this read and
+ * the write is the one case left; closing it needs the check inside the SQL accept.
+ */
+async function recheckRules(client: SupabaseClient, userId: string, proof: unknown): Promise<void> {
+  const { authorityDate, choices } = proof as { authorityDate?: string;
+    choices?: { recipeRevisionId: string; ingredientSnapshot?: unknown[] }[] };
+  if (!choices?.length) return;
+  const marks = await acceptedSelectionRuleMarks(client, userId, choices.map((row, at) =>
+    ({ id: String(at), recipeRevisionId: row.recipeRevisionId, ingredientSnapshot: row.ingredientSnapshot })), authorityDate ? day(authorityDate) : undefined);
+  const refused = [...marks.values()].find((mark) => mark !== null);
+  if (!refused) return;
+  // No flags: the rules themselves were not read, so a fresh preview would not help yet.
+  if (!marks.preferenceFlags) throw new HttpError(503, "recipe_policy_unavailable", refused.reason);
+  throw new HttpError(409, "stale_preview", "Your food rules changed. Preview again.");
 }
 /**
  * Accepts a stored preview (POST /api/recipes/[id]/plan, POST /api/shopping/accept). A retry with
@@ -484,10 +519,12 @@ export async function acceptPreview(client: SupabaseClient, userId: string,
   Promise<{ period: ShoppingPeriod | null; lines: import("@/lib/shopping/types").ShoppingLine[];
     purchaseWindows: import("@/lib/shopping/types").ShoppingPurchaseWindow[];
     selections: AcceptedRecipeSelection[] }> {
-  const stored = await client.from("recipe_plan_previews").select("kind,proof")
+  const stored = await client.from("recipe_plan_previews").select("kind,proof,accepted_request_id")
     .eq("id", previewId).eq("user_id", userId).maybeSingle();
   dbError(stored.error);
   if (!stored.data) throw new HttpError(404, "not_found", "Preview not found.");
+  // A retry of an accept that landed answers that accept, whatever the rules say now.
+  if (!stored.data.accepted_request_id) await recheckRules(client, userId, stored.data.proof);
   const result = await client.rpc("recipe_accept_preview", { p_preview_id: previewId,
     p_request_id: requestId, p_accept_approximate: acceptApproximate });
   dbError(result.error);

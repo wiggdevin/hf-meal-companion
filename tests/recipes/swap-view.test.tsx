@@ -11,6 +11,7 @@ import RecipeResultCard from "@/components/RecipeResultCard";
 import { NO_SWAP, SWAPS_CLEARED } from "@/components/recipes-hub/IngredientSwap";
 import { resetFlightsForTests } from "@/components/single-flight";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { noteRulesToken, recipeVerdictEpoch, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import type { RecipeCandidate, RecipeNutrient } from "@/lib/recipe-catalog/types";
 import { currentSwapCandidates, currentSwapOffer, parseSwapAnswer, recheckSwaps } from "@/lib/recipes/swap-client";
 import { swappedServing } from "@/lib/recipes/swap-contract";
@@ -50,7 +51,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const candidate = (food: typeof LENTILS, token = TOKEN) => ({ ...food, token });
 
 beforeEach(() => {
-  resetFlightsForTests();
+  resetFlightsForTests(); resetFoodRulesMemoryForTests();
   unbindAccount(); bindAccount(USER);
   server = { token: TOKEN, boundary: null, answers: () => ({ token: TOKEN, candidates: [candidate(LENTILS), candidate(TOFU)] }), swapCalls: 0 };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -149,6 +150,24 @@ describe("a pick is kept only when the re-check passes", () => {
     fireEvent.click(use);
     expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Ingredients" })).queryByText("Lentils")).toBeNull();
+  });
+
+  it("a kept swap goes when the token moves elsewhere, and an ask that sees the move itself still answers", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Lentils" }));
+    const list = screen.getByRole("region", { name: "Ingredients" });
+    expect(await within(list).findByText("Swapped for Black beans")).toBeTruthy();
+    const moved = { rulesVersion: 6, evidenceVersion: 5 };
+    act(() => { noteRulesToken(moved, USER); });
+    expect(screen.getByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(within(list).queryByText("Lentils")).toBeNull();
+
+    const later = { rulesVersion: 7, evidenceVersion: 5 };
+    server.token = later;
+    server.answers = () => ({ token: later, candidates: [candidate(TOFU, later)] });
+    fireEvent.click(screen.getByRole("button", { name: "Swap Black beans" }));
+    expect(await screen.findByRole("button", { name: "Use Tofu" })).toBeTruthy();
   });
 
   it("the re-check sends the whole set and needs every food back under one token", async () => {
@@ -376,7 +395,7 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     const told = vi.fn();
     render(<RecipeDetails recipe={recipe()} onSwapsActive={told} />);
     await useLentils();
-    expect(told).toHaveBeenLastCalledWith(true, expect.objectContaining({ kcal: 319 }));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith(true, expect.objectContaining({ kcal: 319 })));
     const [, swappedServing] = told.mock.lastCall!;
     expect(swappedServing.protein).toBeCloseTo(12 + (0.25 * 200 - 18) / 2);
     fireEvent.click(screen.getByRole("button", { name: "Reset swaps" }));
@@ -401,5 +420,63 @@ describe("what a swap changes on screen (Sol BLOCK 3, WARN 7, WARN 13)", () => {
     expect(screen.getByText("260 calories per serving")).toBeTruthy();
     await useLentils();
     await waitFor(() => expect(screen.queryByText(/calories per serving/)).toBeNull());
+  });
+});
+
+describe("the newest token seen decides, at the moment a swap is applied (JA-014, second review)", () => {
+  const MOVED = { rulesVersion: 4, evidenceVersion: 5 };
+
+  it("B2: a pick whose last answer is overtaken by a newer token is refused", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    const use = await screen.findByRole("button", { name: "Use Lentils" });
+    // The pick's last token read is held back, still saying v3.
+    let release!: () => void;
+    let held = false;
+    const real = globalThis.fetch as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/foods/rules-version") && ++reads === 2) {
+        const late = real(input, init);
+        held = true;
+        return new Promise<Response>((resolve) => { release = () => resolve(late); });
+      }
+      return real(input, init);
+    }));
+    fireEvent.click(use);
+    await waitFor(() => expect(held).toBe(true));
+    act(() => { noteRulesToken(MOVED, USER); });
+    await act(async () => { release(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset swaps" })).toBeNull();
+  });
+
+  it("B3: a newer token in the swap answer is noted even when the next read fails", async () => {
+    const account = bindAccount(USER);
+    noteRulesToken(TOKEN, USER);
+    const before = recipeVerdictEpoch();
+    server.answers = () => ({ token: MOVED, candidates: [candidate(LENTILS, MOVED)] });
+    server.afterSwap = () => { server.token = null; };
+    expect(await currentSwapOffer(account, recipe(), 1, [])).toBeNull();
+    // Every recipe verdict read under v3 is revoked.
+    expect(recipeVerdictEpoch()).toBe(before + 1);
+  });
+
+  it("the other offers go as soon as a newer token is seen, while a pick is still being checked", async () => {
+    render(<RecipeDetails recipe={recipe()} />);
+    await openSwap();
+    const use = await screen.findByRole("button", { name: "Use Lentils" });
+    const real = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { await held; return real(input, init); }));
+    fireEvent.click(use);
+    act(() => { noteRulesToken(MOVED, USER); });
+    expect(screen.queryByRole("button", { name: "Use Tofu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use Lentils" })).toBeNull();
+    await act(async () => { release(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(await screen.findByText(SWAPS_CLEARED)).toBeTruthy();
+    // The pick ended, so a new offer can be asked for.
+    expect(screen.getByRole("button", { name: "Swap Black beans" })).toHaveProperty("disabled", false);
   });
 });

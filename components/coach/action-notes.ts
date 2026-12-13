@@ -1,9 +1,12 @@
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import { NUTRITION_UNCHECKED_COPY } from "@/lib/nutrition-display";
 
 export type CoachActionStatus =
   | "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
 /** Reuses the server's copy for the same outcome (lib/server/coach-undo.ts, "already_undone"). */
 export const ALREADY_UNDONE_COPY = "This was already undone.";
+/** An applied card's status word: a card used before did nothing new this time (JG-012). */
+export const appliedLabel = (notices: readonly string[]) => notices.includes(USED_BEFORE) ? "Done before" : "Done";
 
 /**
  * CoachActionCard's body notes, by status: an applied save's notices plus "nutrition not fully

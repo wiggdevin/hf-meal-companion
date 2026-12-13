@@ -6,11 +6,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, resetUser, runSql } from "../helpers/supabase";
 import { BUILDERS as BASE_BUILDERS, type Fixture, type Row } from "./fixtures";
+import { healthFixtures } from "./health-fixtures";
+import { socialFixtures } from "./social-fixtures";
 import { storeFixtures } from "./store-fixtures";
 import manifest from "./table-ops.json";
 
-/** The shared builders plus the saved-store ones (kept out of fixtures.ts, which is over 400 lines). */
-const BUILDERS = { ...BASE_BUILDERS, ...storeFixtures };
+/** The shared builders plus the saved-store, Lane 4 and JADOS social ones (kept out of fixtures.ts, which is over 400 lines). */
+const BUILDERS = { ...BASE_BUILDERS, ...storeFixtures, ...healthFixtures, ...socialFixtures };
 
 export const OPS = ["select", "insert", "update", "delete"] as const;
 export type Op = (typeof OPS)[number];
@@ -124,7 +126,9 @@ export async function probe(
   await seedFixture(f);
   const before = await find(f);
   if (op === "select") {
-    const { data, error } = await client.from(f.table).select("*").match(f.match);
+    // The connector secret column is service-only. Probe the owner-readable metadata.
+    const columns = f.table === "agent_connectors" ? "id,label,endpoint" : "*";
+    const { data, error } = await client.from(f.table).select(columns).match(f.match);
     return { affected: data?.length ?? 0, error: error?.message ?? null };
   }
   const { error } = op === "update"

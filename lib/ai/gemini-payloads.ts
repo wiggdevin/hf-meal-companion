@@ -12,11 +12,16 @@ import { inspirePhotoPrompt } from "@/lib/ai/inspire";
 import {
   ONBOARDING_EXTRACT_SYSTEM, onboardingExtractUserText,
 } from "@/lib/ai/onboarding-extract-prompt";
+import {
+  SOCIAL_TEXT_MODERATION_SYSTEM, SOCIAL_VISION_MODERATION_SYSTEM,
+  socialTextModerationUserText, socialVisionModerationUserText,
+} from "@/lib/ai/social-moderation-prompt";
 import type { GeminiPayload, GeminiPurpose, Media } from "@/lib/ai/payloads";
 import type { DocumentPayloadInput } from "@/lib/ai/openrouter-payloads";
 import { PROMPTS, TRANSCRIBE_PROMPT, userPayload } from "@/lib/ai/prompts";
 import type { CapturePurpose } from "@/lib/ai/schemas";
 import { MAX_DOCUMENT_TEXT, sniffBytes } from "@/lib/plan/document-files";
+import type { ModerationTextKind } from "@/lib/social/types";
 
 /** The purpose each Gemini payload was minted for. Private: only this module's builders write it. */
 const provenance = new WeakMap<object, GeminiPurpose>();
@@ -123,6 +128,59 @@ export function onboardingExtractPayload(text: string): GeminiPayload<"onboardin
     { text: ONBOARDING_EXTRACT_SYSTEM },
     { text: onboardingExtractUserText(text) },
   ]);
+}
+
+const SOCIAL_TEXT_KINDS: readonly ModerationTextKind[] = ["post", "comment", "dm", "bio"];
+const MAX_MODERATION_TEXT = 8_000;
+const MAX_MODERATION_TOPIC = 300;
+const SUPPORTED_VISION_IMAGE = /^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i;
+
+export type SocialTextModerationInput = {
+  text: string;
+  kind: ModerationTextKind;
+  parentTopic?: string;
+};
+
+/** `social-text-moderation` (D2): strictly carries text, kind and optional parentTopic only. */
+export function socialTextModerationPayload(
+  input: SocialTextModerationInput,
+): GeminiPayload<"social-text-moderation"> {
+  assertGeminiAttested();
+  if (!SOCIAL_TEXT_KINDS.includes(input.kind)) {
+    throw new Error(`refused: social-text-moderation invalid kind '${String(input.kind)}'`);
+  }
+  const text = String(input.text ?? "").slice(0, MAX_MODERATION_TEXT);
+  const rawTopic = typeof input.parentTopic === "string" ? input.parentTopic.trim() : "";
+  const parentTopic = rawTopic ? rawTopic.slice(0, MAX_MODERATION_TOPIC) : undefined;
+  return gemini("social-text-moderation", [
+    { text: SOCIAL_TEXT_MODERATION_SYSTEM },
+    { text: socialTextModerationUserText({ kind: input.kind, text, parentTopic }) },
+  ]);
+}
+
+export type SocialVisionModerationInput = {
+  caption?: string;
+};
+
+/** `social-vision-moderation` (D2): strictly carries optional caption and one image media item. */
+export function socialVisionModerationPayload(
+  input: SocialVisionModerationInput,
+  media: Media,
+): GeminiPayload<"social-vision-moderation"> {
+  assertGeminiAttested();
+  if (!media || !(media.bytes instanceof Uint8Array) || media.bytes.byteLength === 0) {
+    throw new Error("refused: social-vision-moderation requires non-empty media");
+  }
+  if (!SUPPORTED_VISION_IMAGE.test(String(media.mimeType ?? "").trim())) {
+    throw new Error("refused: social-vision-moderation requires a supported image MIME type");
+  }
+  const caption = typeof input.caption === "string"
+    ? input.caption.trim().slice(0, MAX_MODERATION_TEXT)
+    : "";
+  return gemini("social-vision-moderation", [
+    { text: SOCIAL_VISION_MODERATION_SYSTEM },
+    { text: socialVisionModerationUserText(caption) },
+  ], media);
 }
 
 /** Fields every capture purpose's input shares. */

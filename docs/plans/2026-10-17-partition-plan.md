@@ -120,8 +120,8 @@ rehearse on a branch copy of production, apply one file at a time.
 - Key: `(user_id, seq)` already holds the partition column. `change_log_op_id` (global unique on
   `op_id`) cannot stay global on a partitioned table. Replay no longer needs it, because
   `sync_op_receipts` (W048 step 1, `20270105110000`) holds the op id. Before the cut-over, move the
-  two content readers (`write_target_revision`'s request id replay and `care_log_grew`) onto
-  snapshots, then drop the global index.
+  three content readers (`write_target_revision`'s request id replay, `care_log_grew` and the
+  request id check in `lib/server/water.ts`) onto snapshots, then drop the global index.
 - Cut-over: 16 hash partitions. Use the same copy, swap and drop-old steps as `ai_calls`. The
   `change_log_op_receipt` trigger is recreated on the partitioned parent, and `next_change_seq` is
   unchanged.

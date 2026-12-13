@@ -11,7 +11,9 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { carriedCode, failureCode } from "@/lib/coach/turn-error";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -52,6 +54,8 @@ export type ChatAction = CachedAction;
 export type ChatState = {
   threadId: string | null; messages: ChatMessage[]; suggestions: CoachSuggestion[];
   draft: CoachDraft | null; typing: boolean; error: string | null; retryable: boolean;
+  /** JA-009: typed error code for the active turn error, when any. */
+  errorCode?: string | null;
   pendingText: string; composerDisabled: boolean; actions: ChatAction[];
   /**
    * The messageId of the turn a retryable error is for. Retry sends it again, so a turn the server
@@ -60,6 +64,8 @@ export type ChatState = {
   pendingMessageId: string | null;
   /** T6 §4: the meal `compose_meal` built this turn, if any. */
   composed: SourcedMeal[];
+  /** JG-002: the rules stamp of each reply answered on this screen, for an action tapped on its cards. */
+  rulesByMessage?: Readonly<Record<string, RulesStamp>>;
 };
 
 /**
@@ -85,7 +91,7 @@ export type ChatEvent =
       messageId?: string }
   | { type: "connection"; online: boolean }
   | { type: "restore"; messages: ChatMessage[]; actions?: ChatAction[] }
-  | { type: "action_applied"; actionId: string; token: UndoToken; nutritionUnchecked?: true; notices?: string[] }
+  | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   /** `askConfirm`: the apply found the action gated after all; it goes back to the user (F-119). */
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started"; actionId: string }
@@ -106,6 +112,7 @@ export type ChatEvent =
 export function initialChatState(threadId: string | null): ChatState {
   return {
     threadId, messages: [], suggestions: [], draft: null, typing: false, error: null,
+    errorCode: null,
     retryable: false, pendingText: "", composerDisabled: false, actions: [], composed: [],
     pendingMessageId: null,
   };
@@ -139,7 +146,9 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "reset": return { ...initialChatState(null), composerDisabled: state.composerDisabled };
     case "send":
       return {
-        ...state, typing: true, error: null, retryable: false, pendingText: event.text,
+        ...state, typing: true, error: null, retryable: false,
+        errorCode: carriedCode(state.pendingMessageId, state.errorCode, event.messageId),
+        pendingText: event.text,
         pendingMessageId: event.messageId,
         messages: [...state.messages, {
           id: event.messageId, role: "user", content: event.text,
@@ -147,12 +156,14 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         }],
       };
     case "attachment_retry":
-      return { ...state, typing: true, error: null, retryable: false };
+      return { ...state, typing: true, error: null, retryable: false,
+        errorCode: carriedCode(state.pendingMessageId, state.errorCode, state.pendingMessageId) };
     case "attachment_error": {
-      const retryable = event.status === 0 || event.status === 503;
+      const retryable = (event.status === 0 || event.status === 503) && event.code !== "nous_unconfirmed";
       return {
         ...state, typing: false,
         retryable,
+        errorCode: failureCode(state.errorCode, event.code),
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
           : event.message,
@@ -168,31 +179,34 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const incoming = new Set(event.response.actions.map((action) => action.actionId));
       const prior = new Map(state.actions.map((entry) => [entry.action.actionId, entry]));
       const fresh = event.response.actions.filter((action) => !prior.has(action.actionId));
+      const { rules } = event.response;
       const actions = [
         ...supersede(state.actions.filter((entry) => !incoming.has(entry.action.actionId)), fresh),
         ...event.response.actions.map((action): ChatAction => prior.get(action.actionId)
           ?? { action, status: arrivalStatus(action), messageId,
-            ...(event.response.fastPath ? { fastPath: true } : {}) }),
+            ...(event.response.fastPath ? { fastPath: true } : {}), ...(rules ? { rules } : {}) }),
       ];
       return {
         ...state, threadId: event.response.threadId, typing: false, pendingText: "",
         pendingMessageId: null,
-        error: null, retryable: false,
+        error: null, errorCode: null, retryable: false,
         messages: [...state.messages.filter((m) => !ids.has(m.id) && !m.pending), ...fromServer],
         suggestions: event.response.suggestions, draft: event.response.draft, actions,
+        ...(rules && messageId ? { rulesByMessage: { ...state.rulesByMessage, [messageId]: rules } } : {}),
         composed: (event.response.composed == null ? []
           : Array.isArray(event.response.composed) ? event.response.composed : [event.response.composed])
           .map((meal, index): SourcedMeal => ({ ...meal, sourceMessageId: messageId, sourceIndex: index })),
       };
     }
-    case "error":
+    case "error": {
+      const retryable = (event.status === 0 || event.status === 503) && event.code !== "nous_unconfirmed";
       return {
         ...state, typing: false,
         // A timeout or network loss may follow a saved reply. Retry with the same ID so the
         // server can replay it; a new first-turn ID could create a second chat.
-        retryable: event.status === 0 || event.status === 503,
-        pendingMessageId: event.status === 0 || event.status === 503
-          ? event.messageId ?? null : null,
+        retryable,
+        errorCode: failureCode(state.errorCode, event.code),
+        pendingMessageId: retryable ? event.messageId ?? null : null,
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
           : event.message,
@@ -200,13 +214,17 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         // a ghost "sending" message and a retry doesn't stack a second copy beside it.
         messages: state.messages.filter((m) => m.id !== event.messageId),
       };
-    case "connection":
+    }
+    case "connection": {
+      const clearedOffline = event.online && state.error === COMPOSER_OFFLINE_COPY;
       return {
         ...state, composerDisabled: !event.online,
         error: event.online
-          ? (state.error === COMPOSER_OFFLINE_COPY ? null : state.error)
+          ? (clearedOffline ? null : state.error)
           : COMPOSER_OFFLINE_COPY,
+        ...(clearedOffline ? { errorCode: null } : {}),
       };
+    }
     case "restore":
       return { ...state, messages: event.messages, actions: event.actions?.map((entry): ChatAction => {
         if (entry.status === "pending") {
@@ -263,12 +281,13 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       const card = event.cardIndex === undefined ? undefined : state.composed[event.cardIndex];
       const source = card?.sourceMessageId && typeof card.sourceIndex === "number"
         ? { messageId: card.sourceMessageId, cardIndex: card.sourceIndex } : undefined;
+      const rules = event.messageId ? state.rulesByMessage?.[event.messageId] : undefined;
       return { ...state,
         composed: event.cardIndex === undefined ? state.composed
           : state.composed.filter((_, index) => index !== event.cardIndex),
         actions: [...supersede(state.actions, [event.action]),
         { action: event.action, status: arrivalStatus(event.action), messageId: event.messageId,
-          ...(source ? { source } : {}) }] };
+          ...(source ? { source } : {}), ...(rules ? { rules } : {}) }] };
     }
     case "action_undone":
       return { ...state, actions: state.actions.map((entry) => {

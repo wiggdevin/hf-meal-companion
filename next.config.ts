@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
   },
   // Keep the development toolbar away from the phone dock and the header avatar (top-right).
   devIndicators: { position: "top-left" },
+  // These development-only pages return notFound() before render. Keep their fixture
+  // data and old animation galleries out of the client chunks in a production build.
+  turbopack: process.env.NODE_ENV === "production" ? {
+    resolveAlias: { "@/app/design/*Gallery": "./app/design/unavailable.ts" },
+  } : {},
   // Snapshot v3 (Phase 18 W8) reads the W1b artifacts and the NCHS ruling from disk at run time
   // (lib/foods/universe/artifacts.ts): without them in the bundle the prior reads as neutral.
   outputFileTracingIncludes: {

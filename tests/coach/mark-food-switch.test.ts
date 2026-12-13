@@ -8,18 +8,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const prefs = vi.hoisted(() => ({
   current: vi.fn(async (_refId: string, _h?: unknown): Promise<null> => null),
   set: vi.fn(async (_name: string, _status: unknown, _opts?: unknown) => null),
+  membership: vi.fn((_userId: string, _name: string): { status: string } | undefined => undefined),
   nextIntent: 0,
 }));
+vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/foods/prefs-client", () => ({
   currentPrefStatus: (refId: string, h?: unknown) => prefs.current(refId, h),
   setFoodMembership: (name: string, status: unknown, opts?: unknown) => prefs.set(name, status, opts),
   reserveFoodMembershipIntent: () => ({ id: ++prefs.nextIntent }),
   raiseFoodMembershipIntent: (intent: unknown) => intent,
+  readFoodMembership: (userId: string, name: string) => prefs.membership(userId, name),
   readServerMembershipRev: async () => null,
   isLatestFoodMembershipIntent: (intent: { id: number }) => intent.id === prefs.nextIntent,
 }));
 
+import { STAMP } from "./fixtures/rules-stamp";
 import { markFood } from "@/components/CoachChat";
+import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
 import { applyFoodListMark } from "@/lib/coach/apply-prefs";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { defaultStore, getFoods, saveStore } from "@/lib/store";
@@ -46,6 +51,7 @@ beforeEach(() => {
   localStorage.clear();
   prefs.current.mockReset().mockResolvedValue(null);
   prefs.set.mockReset().mockResolvedValue(null);
+  prefs.membership.mockReset().mockReturnValue(undefined);
   prefs.nextIntent = 0;
   seed(B);
   seed(A);
@@ -54,14 +60,14 @@ beforeEach(() => {
 describe("markFood across a switch", () => {
   it("queues nothing for B when the account changes during the status read", async () => {
     prefs.current.mockImplementation(async () => { bindAccount(B); return null; });
-    await markFood(REF, "eats").catch(() => {});
+    await markFood(REF, "eats", STAMP).catch(() => {});
     expect(prefs.set).not.toHaveBeenCalled();
     expect(storedStatus(B)).toBe("neutral"); // B's food is untouched
   });
 
   it("writes nothing into B's store when the account changes during the membership save", async () => {
     prefs.set.mockImplementation(async () => { bindAccount(B); return null; });
-    await markFood(REF, "eats").catch(() => {});
+    await markFood(REF, "eats", STAMP).catch(() => {});
     expect(prefs.set).toHaveBeenCalledWith("Oats", "eats",
       expect.objectContaining({ account: expect.objectContaining({ userId: A }) }));
     expect(storedStatus(B)).toBe("neutral");
@@ -76,7 +82,7 @@ describe("markFood across a switch", () => {
     let release!: () => void;
     const held = new Promise<null>((resolve) => { release = () => resolve(null); });
     prefs.current.mockImplementationOnce(() => held).mockResolvedValue(null);
-    const earlier = markFood(REF, "eats");
+    const earlier = markFood(REF, "eats", STAMP);
     await markFood(REF, "avoid");
     release();
     await earlier;
@@ -101,5 +107,40 @@ describe("markFood across a switch", () => {
     expect(stale.status).toBe("failed");
     expect(prefs.set.mock.calls.map((call) => call[1])).toEqual(["avoid"]);
     expect(getFoods()[OATS.id]?.status).toBe("avoid");
+  });
+});
+
+/** JG-001: the search card's Favor follows the same Avoid and rule gate as the add_to_eats action. */
+describe("markFood never favors a food on Avoid or blocked by a rule", () => {
+  it("refuses a food the server blocked, and writes nothing", async () => {
+    await expect(markFood({ ...REF, blocked: true }, "eats", STAMP)).rejects.toThrow("goes against your food rules");
+    expect(prefs.set).not.toHaveBeenCalled();
+    expect(storedStatus(A)).toBe("neutral");
+  });
+
+  it("refuses a food whose ref is on Avoid now, and asks for a confirm", async () => {
+    prefs.current.mockResolvedValue({ status: "avoid" } as never);
+    await expect(markFood(REF, "eats", STAMP)).rejects.toBeInstanceOf(FavorNeedsConfirm);
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it("refuses a food this device put on Avoid by its name", async () => {
+    prefs.membership.mockReturnValue({ status: "avoid" });
+    await expect(markFood(REF, "eats", STAMP)).rejects.toBeInstanceOf(FavorNeedsConfirm);
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it("refuses a family match: Avoid on one rice row holds another rice row", async () => {
+    const store = defaultStore();
+    saveStore({ ...store, foods: { ...store.foods,
+      "f-rice": { id: "f-rice", name: "Rice, white", status: "avoid" } as never } });
+    await expect(markFood({ ...REF, name: "Rice, brown, cooked" }, "eats", STAMP))
+      .rejects.toBeInstanceOf(FavorNeedsConfirm);
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it("marks Avoid in one tap, for a blocked food too", async () => {
+    await markFood({ ...REF, blocked: true }, "avoid");
+    expect(prefs.set).toHaveBeenCalledWith("Oats", "avoid", expect.anything());
   });
 });

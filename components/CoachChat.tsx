@@ -8,16 +8,20 @@ import HistorySourceCards from "@/components/coach/HistorySourceCards";
 import TasteChipsCard from "@/components/coach/TasteChipsCard";
 import type { CoachShellControls } from "@/components/coach/attachments/useAttachmentTurn";
 import { renderBlock } from "@/components/coach/blocks";
-import type {
-  CoachBlockContext, FoodBlockRef, LogDraftBlockContext,
+import {
+  type CoachBlockContext, type FoodBlockRef, type LogDraftBlockContext,
 } from "@/components/coach/blocks/context";
 import { getFoodDetail, searchFoods, toCachedRevision } from "@/lib/catalog-client";
+import { favorRefusedLine } from "@/lib/coach/actions/confirm";
 import type { CaptureAttachment, CoachAttachment } from "@/lib/coach/attachments";
+import { FavorNeedsConfirm, nameOnAvoid } from "@/lib/coach/avoid-now";
+import { stampRefusal } from "@/lib/coach/plan-food-recheck";
 import type { CoachMessageView } from "@/lib/coach/message-view";
 import { readHistoryEvidence } from "@/lib/coach-client";
 import { getRevision, type CachedRevision } from "@/lib/db/catalog-cache";
 import { currentPrefStatus, isLatestFoodMembershipIntent, reserveFoodMembershipIntent,
   setFoodMembership } from "@/lib/foods/prefs-client";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { commitLogEntry } from "@/lib/log-commit-client";
 import { buildCommitRequest } from "@/lib/log-client";
@@ -52,7 +56,10 @@ async function revisionFor(ref: FoodBlockRef): Promise<CachedRevision> {
 /** Logs one serving; answers the one line the block shows beside its row when the save needs a word
  *  more ("Saved. Nutrition not fully checked."), otherwise nothing. */
 async function logFood(ref: FoodBlockRef, tz: string): Promise<string | undefined> {
+  // The account that tapped: the serving loads first, and another one may take over meanwhile.
+  const h = accountHandle();
   const revision = await revisionFor(ref);
+  assertCurrent(h);
   const portions = revision.portions
     .filter((candidate) => Number.isFinite(candidate.gramWeight) && candidate.gramWeight > 0);
   const portion = portions.find((candidate) => candidate.isDefault) ?? portions[0] ?? null;
@@ -70,14 +77,15 @@ async function logFood(ref: FoodBlockRef, tz: string): Promise<string | undefine
       unit: portion ? "portion" : "g", portionId: portion?.id ?? null }],
   });
   const result = await commitLogEntry(request, {
-    optimistic: { date: request.local_date, entry }, timingPath: "search-log",
+    optimistic: { date: request.local_date, entry }, timingPath: "search-log", account: h,
   });
   const saved = savedFrom(result);
   if (!saved.ok) throw new Error(saved.message);
   return commitNutritionUnchecked(result) ? NUTRITION_UNCHECKED_COPY : undefined;
 }
 
-export async function markFood(ref: FoodBlockRef, status: "eats" | "avoid"): Promise<void> {
+/** `rules`: the stamp of the answer the card came with; only Favored needs it. */
+export async function markFood(ref: FoodBlockRef, status: "eats" | "avoid", rules?: RulesStamp): Promise<void> {
   const normalized = normalizeFoodName(ref.name);
   const local = Object.values(getFoods())
     .find((food) => normalizeFoodName(food.name) === normalized);
@@ -87,6 +95,16 @@ export async function markFood(ref: FoodBlockRef, status: "eats" | "avoid"): Pro
   const previous = await currentPrefStatus(ref.foodRefId, h);
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) return;
+  // JG-001: the add_to_eats gate (lib/coach/apply-prefs.ts). This tap carries no Confirm.
+  if (status === "eats") {
+    // Before the Confirm is offered: it may lift only an Avoid mark, so the rules must be of now.
+    // A food search alone carries no stamp (JG-001, open), and then only the checks below count.
+    const stale = rules ? await stampRefusal(h, rules) : null;
+    if (stale) throw new Error(stale);
+    if (!isLatestFoodMembershipIntent(intent)) return;
+    if (previous?.status === "avoid" || nameOnAvoid(h, ref.name)) throw new FavorNeedsConfirm(ref.name);
+    if (ref.blocked) throw new Error(favorRefusedLine(ref.name));
+  }
   const note = previous?.note ?? local?.note ?? null;
   await setFoodMembership(ref.name, status, { note: null, account: h, intent });
   assertCurrent(h);
@@ -109,12 +127,14 @@ function labelPostedAfter(message: CoachMessageView, messages: readonly CoachMes
 }
 
 export function CoachMessageExtras({
-  message, messages, tz, onAttachment, onSearchManually, onBlockStatus,
+  message, messages, tz, rules, onAttachment, onSearchManually, onBlockStatus,
   sendText, applyAction, commitBarcode, commitCapture, deleteEntry, onOpenConversation,
 }: {
   message: CoachMessageView;
   messages: readonly CoachMessageView[];
   tz: string;
+  /** This message's rules stamp; a food search alone, or a card reopened from history, has none. */
+  rules?: RulesStamp;
   onAttachment: (attachment: CoachAttachment, optimisticText: string) => void | Promise<boolean>;
   onSearchManually: () => void;
   sendText?: CoachBlockContext["sendText"];
@@ -143,10 +163,10 @@ export function CoachMessageExtras({
           tz, messageCreatedAt: message.createdAt, onBlockStatus, onSearchManually, commitBarcode,
           commitCapture, deleteEntry,
           sendText: sendText ?? (() => {}), logFood: (ref) => logFood(ref, tz),
-          markEats: (ref) => markFood(ref, "eats"),
+          markEats: (ref) => markFood(ref, "eats", rules),
           markAvoid: (ref) => markFood(ref, "avoid"),
           applyAction: applyAction ?? (() => {}),
-          provenance: message.provenance,
+          provenance: message.provenance, message,
           isLatestAssistant: message.role === "assistant"
             && messages[messages.length - 1]?.id === message.id,
           rerunAsLabelUsed: rerunUsed,
@@ -210,8 +230,8 @@ export default function CoachChat(props: Props) {
   </>;
 
   return <CoachShell {...props} toolbar={toolbar}
-    renderExtras={(message, controls, messages, applyAction, sendText) => <CoachMessageExtras
-      message={message as CoachMessageView} messages={messages as CoachMessageView[]} tz={tz}
+    renderExtras={(message, controls, messages, applyAction, sendText, rules) => <CoachMessageExtras
+      message={message as CoachMessageView} messages={messages as CoachMessageView[]} tz={tz} rules={rules}
       onAttachment={controls.sendAttachment} onBlockStatus={controls.onBlockStatus}
       sendText={sendText} applyAction={applyAction}
       onOpenConversation={props.onOpenConversation}

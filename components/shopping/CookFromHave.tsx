@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { searchCatalogRecipes, type RecipeCatalogReader } from "@/lib/recipe-catalog-client";
-import { recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { haveCopy, haveKeys, rankByHave } from "@/lib/shopping/cook-from-have";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
@@ -36,9 +36,10 @@ export default function CookFromHave({ lines, pantry, today, active, onAddMissin
       .then((outcome) => { if (outcome.status === "failed") setError(outcome.error instanceof Error
         ? outcome.error.message : "Recipes could not load."); });
   }, [load, search, attempt, reader]);
-  const ranked = useMemo(() => recipes && !stale
-    ? rankByHave(recipes, haveKeys({ lines, pantry, today })).slice(0, SHOWN) : [],
-  [recipes, stale, lines, pantry, today]);
+  const checking = recipes !== null && (stale || !recipesJudgedNow(recipes));
+  const ranked = useMemo(() => recipes && !checking
+    ? rankByHave(recipes.filter((recipe) => !localAvoidMark(recipe.ingredients)), haveKeys({ lines, pantry, today })).slice(0, SHOWN) : [],
+  [recipes, checking, lines, pantry, today]);
   async function addMissing(recipeId: string, names: string[]) {
     setAdding(recipeId); setError(null);
     try { await onAddMissing(names); }
@@ -48,9 +49,9 @@ export default function CookFromHave({ lines, pantry, today, active, onAddMissin
   return <section className="shell" aria-label="Cook from what you have"><div className="surface flex flex-col gap-3 p-4">
     <h2 className="m-0 text-title font-semibold">Cook from what you have</h2>
     {recipes === null && !error && <p role="status" className="ground-muted m-0 text-sm">Loading recipes…</p>}
-    {recipes !== null && stale && <p role="status" className="ground-muted m-0 text-sm">
+    {checking && <p role="status" className="ground-muted m-0 text-sm">
       Checking against your updated food rules…</p>}
-    {recipes !== null && !stale && ranked.length === 0 && <p className="ground-muted m-0 text-sm">No recipes fit your rules yet.</p>}
+    {recipes !== null && !checking && ranked.length === 0 && <p className="ground-muted m-0 text-sm">No recipes fit your rules yet.</p>}
     {ranked.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{ranked.map((row) =>
       <li key={row.recipe.recipeId} className="flex flex-col gap-1">
         <span className="text-base font-medium">{row.recipe.name}</span>

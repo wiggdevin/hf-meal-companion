@@ -7,12 +7,12 @@ import {
   type MealEvidence,
 } from "@/lib/meals/snapshot";
 import { readPrefRefCache, type FoodPrefRefCache } from "@/lib/foods/prefs-client";
-import { foodRulesKey, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch, noteRulesRevision } from "@/lib/foods/rules-epoch";
+import { foodRulesKey, UNJUDGED_DIET_FLAGS, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
+import { foodRulesEpoch, isNewestRulesToken, noteRulesRevision, noteRulesToken } from "@/lib/foods/rules-epoch";
 import type { EligibleFoods, ExcludedFoodRef } from "@/lib/server/eligible-foods";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
-import { sameRulesToken } from "@/lib/foods/world/freshness";
+import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 import { openWorldInputs, type OpenWorldInputs } from "@/lib/meals/open-world";
 import { parseMealSnapshotV3, snapshotToken, snapshotV3Usable, type MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { RuleMark } from "@/lib/types";
@@ -49,12 +49,22 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
      * snapshot whose token was the server's current one when this set was made. Absent for a
      * closed account (main's set exactly).
      */
-    open?: OpenWorldInputs) {
+    open?: OpenWorldInputs,
+    /** JC-009: when a hard rule next starts or ends on its own (ms); null for none, absent when not known. */
+    readonly boundary?: number | null,
+    /** The instant (ms) it ends at: also one that only one of two rules reads named, which `boundary` leaves out. */
+    endsAt: number | null | undefined = boundary) {
     super(ids);
     this.evidence = evidence;
     this.inputsAt = accountId ? snapshotInputWrites(accountId) : 0;
     this.openInputs = open;
+    // A boundary already behind this phone's clock: the answer was built before it, so it is over as it
+    // lands. A clock that runs ahead gets no new suggestion until the server's next boundary is ahead of it.
+    this.endsAt = typeof endsAt === "number" ? endsAt : Infinity;
   }
+  readonly endsAt: number;
+  /** The stored answer of up to 7 days ago, not one of now: a Dash plan write does not go by it. */
+  offlineCopy = false;
   private readonly evidence: MealEvidence | null | undefined;
   private readonly inputsAt: number;
   private readonly openInputs: OpenWorldInputs | undefined;
@@ -124,12 +134,16 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
   /**
    * Lazy: any rules change after the request started revokes it, however long it is held, and so
    * does age: a set (online or from the offline snapshot) is never used more than 7 days after the
-   * server verified it (D2), checked on every use rather than only when IndexedDB is read.
+   * server verified it (D2), checked on every use rather than only when IndexedDB is read. So does
+   * the boundary an open set was made before (JC-009): a rule that starts then moves no token.
    */
   get revoked(): boolean {
     return this.provisional || this.withdrawn
-      || this.epoch !== foodRulesEpoch() || Date.now() - this.verifiedAt > SNAPSHOT_MAX_AGE_MS;
+      || this.epoch !== foodRulesEpoch() || Date.now() - this.verifiedAt > SNAPSHOT_MAX_AGE_MS
+      || this.ended;
   }
+  /** JC-009: the boundary passed while this set was held. No signal fires then: its holder asks again. */
+  get ended(): boolean { return Date.now() >= this.endsAt; }
   /**
    * A revoked set clears nothing, even for a caller that only asks `.has` (round 5 WARN 5, e.g.
    * the swap sheet). Iteration still lists the ids; resolveDay refuses a revoked set first.
@@ -212,14 +226,16 @@ function validEligible(body: unknown): body is EligibleFoods {
 }
 
 function stamped(foods: Record<string, Food>, refs: FoodPrefRefCache, body: EligibleFoods, startedAt: number,
-  meals?: MealEvidence | null, verifiedAt?: number, accountId?: string): StampedEligibleSet {
+  meals?: MealEvidence | null, verifiedAt?: number, accountId?: string, boundary?: number | null): StampedEligibleSet {
   const ids = eligibleLocalFoodIds(foods, refs, body);
   // Stamp with the flags the server judged under. An answer that does not say which flags it used
-  // is never current (rounds 4 and 5): its clears and its exclusion reasons are both unproven.
-  const judgedKey = Array.isArray(body.preferenceFlags)
-    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : "unjudged-diet-flags";
-  return new StampedEligibleSet(ids, eligibleLocalMarks(foods, refs, body.excluded, ids),
-    judgedKey, startedAt, meals, verifiedAt, accountId, eligibleLocalSentences(foods, refs, body.excluded, ids));
+  // is never current (rounds 4 and 5): its clears and its exclusion reasons are both unproven, so it
+  // holds no id at all, for a caller that asks the set itself (Swap meal).
+  const flags = Array.isArray(body.preferenceFlags) ? body.preferenceFlags : null;
+  const judgedKey = flags ? foodRulesKey({ dietPrefs: { flags } }) : UNJUDGED_DIET_FLAGS;
+  return new StampedEligibleSet(flags ? ids : [], eligibleLocalMarks(foods, refs, body.excluded, ids),
+    judgedKey, startedAt, meals, verifiedAt, accountId, eligibleLocalSentences(foods, refs, body.excluded, ids),
+    undefined, boundary);
 }
 
 /** The read failed only because there is no usable snapshot: the UI shows the slot copy for it. */
@@ -239,8 +255,10 @@ async function offlineEligible(account: AccountHandle, foods: Record<string, Foo
   const stored = await readMealSnapshot(account);
   if (!stored || stored.snapshot.schemaVersion !== 2) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   const refs = readPrefRefCache(account.userId);
-  return stamped(foods, refs, stored.eligible, startedAt, mealEvidence(stored.snapshot, foods, refs),
-    Date.parse(stored.snapshot.computedAt), account.userId);
+  const set = stamped(foods, refs, stored.eligible, startedAt, mealEvidence(stored.snapshot, foods, refs),
+    Date.parse(stored.snapshot.computedAt), account.userId, stored.boundary);
+  set.offlineCopy = true;
+  return set;
 }
 
 /**
@@ -249,16 +267,32 @@ async function offlineEligible(account: AccountHandle, foods: Record<string, Foo
  * the server's current one reaches here.
  */
 function openStamped(foods: Record<string, Food>, refs: FoodPrefRefCache, snapshot: MealSnapshotV3,
-  startedAt: number, accountId: string): StampedEligibleSet {
+  startedAt: number, accountId: string, boundary: number | null | undefined,
+  endsAt: number | null | undefined = boundary): StampedEligibleSet {
   const open = openWorldInputs(snapshot, foods, refs);
   const ids = Object.keys(open.foods);
   const body = snapshot.eligible;
   const judgedKey = Array.isArray(body.preferenceFlags)
-    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : "unjudged-diet-flags";
+    ? foodRulesKey({ dietPrefs: { flags: body.preferenceFlags } }) : UNJUDGED_DIET_FLAGS;
   const local = new Set(ids.filter((id) => foods[id] !== undefined));
   return new StampedEligibleSet(ids, eligibleLocalMarks(foods, refs, body.excluded, local), judgedKey, startedAt,
     open.evidence, Date.parse(snapshot.computedAt), accountId, eligibleLocalSentences(foods, refs, body.excluded, local),
-    open);
+    open, boundary, endsAt);
+}
+
+/** Admitted under the token the server just answered, and no newer one was seen meanwhile (JA-014). */
+function currentToken(account: AccountHandle, answered: RulesToken, admitted: RulesToken): boolean {
+  return sameRulesToken(answered, admitted) && isNewestRulesToken(admitted, account.userId);
+}
+
+/**
+ * JC-009: no hard rule started or ended on its own since an answer was made, which moves no token.
+ * Both clocks are asked: the server's (its next boundary is still the same one) and this phone's. A
+ * boundary that is not known holds nothing.
+ */
+function boundaryHolds(boundary: number | null | undefined, current: RulesState): boolean {
+  return boundary !== undefined && boundary === current.ruleBoundaryAt
+    && (boundary === null || Date.now() < boundary);
 }
 
 /**
@@ -277,18 +311,23 @@ async function heldOpenSet(account: AccountHandle, foods: Record<string, Food>,
   if (current === null) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   // Sol r2 BLOCK: only while the server still says this account is open (released, listed, not
   // held). Taken off the release list or put on hold: one refetch, which answers the closed body.
-  if (current.world !== "open" || !sameRulesToken(current.token, snapshotToken(stored.snapshot))) {
+  if (current.world !== "open" || !currentToken(account, current.token, snapshotToken(stored.snapshot))) {
     return { set: null, held: true, state: current };
   }
-  return { set: openStamped(foods, readPrefRefCache(account.userId), stored.snapshot, startedAt, account.userId),
-    held: true };
+  // A body kept from a server that named no diet flags vouches for nothing (`UNJUDGED_DIET_FLAGS`):
+  // read again now, not when its token moves or 7 days pass (JA-014).
+  if (!Array.isArray(stored.snapshot.eligible.preferenceFlags)) return { set: null, held: true, state: current };
+  if (!boundaryHolds(stored.boundary, current)) return { set: null, held: true, state: current };
+  return { set: openStamped(foods, readPrefRefCache(account.userId), stored.snapshot, startedAt, account.userId,
+    stored.boundary), held: true };
 }
 
 /**
  * W137: the check a held open set needs after a date change, before it seeds a meal again. The set
  * is provisional (nothing new is generated from it) from the call until the answer; a caller can
  * mark it earlier (`markProvisional`). Today never waits on it. The set is fresh only while the server still says the
- * account is open and its token is the one the set was admitted under; otherwise it is withdrawn.
+ * account is open, its token is the one the set was admitted under and no rule boundary passed
+ * (JC-009); otherwise it is withdrawn.
  * Unreachable server: it stays provisional (no new suggestion), and the next read replaces it.
  * A closed set (no open inputs) asks nothing and is `closed`.
  */
@@ -300,7 +339,8 @@ export async function recheckHeldOpenSet(account: AccountHandle, set: StampedEli
   const generation = set.markProvisional();
   const current = await readRulesState(account);
   if (current === null) return "provisional";
-  if (current.world !== "open" || !sameRulesToken(current.token, open.token)) {
+  if (current.world !== "open" || !currentToken(account, current.token, open.token)
+    || !boundaryHolds(set.boundary, current)) {
     set.settleProvisional("withdrawn", generation);
     return "withdrawn";
   }
@@ -333,7 +373,7 @@ export async function loadEligibleLocalFoodIds(
   if (second.state !== "stale") return second.set;
   const set = second.set;
   return new StampedEligibleSet(set, set.marks, set.rulesKey, set.epoch, null, set.verifiedAt, set.accountId,
-    set.sentences);
+    set.sentences, undefined, set.boundary, set.endsAt);
 }
 
 async function readEligibleOnce(account: AccountHandle, foods: Record<string, Food>):
@@ -365,7 +405,7 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
   if (!response.ok) throw new Error("Couldn’t check your food rules. Try again.");
   const raw = await accountJson<unknown>(account, response);
   const open = parseMealSnapshotV3(raw);
-  if (open) return readOpenAnswer(account, foods, open, startedAt, inputsAtStart, generation);
+  if (open) return readOpenAnswer(account, foods, open, startedAt, inputsAtStart, generation, tokenBefore);
   if ((raw as { schemaVersion?: unknown } | null)?.schemaVersion === 3) {
     // A v3 body that does not parse: nothing in it is trusted, and nothing is generated from it.
     throw new Error("Couldn’t check your food rules. Try again.");
@@ -375,21 +415,30 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
   if (!validEligible(body) || (snapshot && snapshot.accountId !== account.userId)) {
     throw new Error("Couldn’t check your food rules. Try again.");
   }
-  // A revision other than the last one seen moves the epoch, so this answer is born stale and the
-  // re-read it triggers is stamped under the new one.
-  if (typeof body.rulesRevision === "number") noteRulesRevision(body.rulesRevision, account.userId);
+  // A newer revision than the last one seen moves the epoch, so this answer is born stale and the
+  // re-read it triggers is stamped under the new one. An older one is never used.
+  if (typeof body.rulesRevision === "number" && !noteRulesRevision(body.rulesRevision, account.userId)) {
+    throw new Error("Couldn’t check your food rules. Try again.");
+  }
   const refs = readPrefRefCache(account.userId);
+  // Every set below ends at the boundary the server named before it answered (JC-009).
+  const boundary = tokenBefore?.ruleBoundaryAt;
   // The same compatibility check as a stored snapshot (account, ranking contract, not from the
   // future, not older than 7 days): an incompatible answer's ids stand, its history is not used.
   if (!snapshot || !snapshotUsable(snapshot, account.userId)) {
-    return { set: stamped(foods, refs, body, startedAt), state: "skipped" };
+    return { set: stamped(foods, refs, body, startedAt, undefined, undefined, undefined, boundary), state: "skipped" };
+  }
+  // It names no diet flags (the server could not read the rules): it never replaces the last judged
+  // answer, offline or in memory, so the next read asks again.
+  if (!Array.isArray(body.preferenceFlags)) {
+    return { set: stamped(foods, refs, body, startedAt, undefined, undefined, undefined, boundary), state: "skipped" };
   }
   // A snapshot input written in this page (or announced by another tab) while the request was in
   // flight makes the answer stale even before the persisted watermark catches up.
   const state = snapshotInputWrites(account.userId) !== inputsAtStart ? "stale" as const
-    : await saveMealSnapshot(account, snapshot, body, generation).catch(() => "skipped" as const);
+    : await saveMealSnapshot(account, snapshot, body, generation, boundary).catch(() => "skipped" as const);
   const set = stamped(foods, refs, body, startedAt, mealEvidence(snapshot, foods, refs),
-    Date.parse(snapshot.computedAt), account.userId);
+    Date.parse(snapshot.computedAt), account.userId, boundary);
   if (state === "stored") rememberClosedSet(account, set, tokenBefore, keyAtStart);
   return { set, state };
 }
@@ -461,7 +510,7 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
   const current = await readRulesState(account);
   // The server's clock decides: once its next boundary differs from the cached one (a window
   // opened or closed there, whatever this phone's clock says), the set is not reused.
-  if (!current || current.world !== "closed" || !sameRulesToken(current.token, cached.token)
+  if (!current || current.world !== "closed" || !currentToken(account, current.token, cached.token)
     || current.ruleBoundaryAt === undefined || current.ruleBoundaryAt !== cached.boundary) return false;
   // Nothing local moved while the token was read.
   return local();
@@ -470,27 +519,42 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
 /**
  * An open account's answer (W8). It is used only when the server's current token, read right
  * after it, is the one it was admitted under; otherwise no new suggestion is made from it (the
- * caller reads once more). Offline right after the answer: no new suggestion either.
+ * caller reads once more). Offline right after the answer: no new suggestion either. `before` is
+ * the state read before it: a rule boundary that differs was crossed while the answer was built
+ * (JC-009), so it is not used; one said on one side only leaves the answer good for this run, up to
+ * that boundary.
  */
 async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food>, snapshot: MealSnapshotV3,
-  startedAt: number, inputsAtStart: number, generation: number):
+  startedAt: number, inputsAtStart: number, generation: number, before: RulesState | null):
   Promise<{ set: StampedEligibleSet; state: "stored" | "stale" | "skipped" }> {
-  if (snapshot.accountId !== account.userId || !snapshotV3Usable(snapshot, account.userId)) {
+  if (snapshot.accountId !== account.userId) throw new Error("Couldn’t check your food rules. Try again.");
+  // The answer's own token is news even when the answer is of no use here (another app version's
+  // ranking, a failed read below): a recipe verdict older than it must not stand until a later read.
+  noteRulesToken(snapshotToken(snapshot), account.userId);
+  if (!snapshotV3Usable(snapshot, account.userId)) throw new Error("Couldn’t check your food rules. Try again.");
+  if (typeof snapshot.eligible.rulesRevision === "number"
+    && !noteRulesRevision(snapshot.eligible.rulesRevision, account.userId)) {
     throw new Error("Couldn’t check your food rules. Try again.");
   }
-  if (typeof snapshot.eligible.rulesRevision === "number") noteRulesRevision(snapshot.eligible.rulesRevision, account.userId);
+  // It names no diet flags (the server could not read the rules): nothing is generated from it.
+  if (!Array.isArray(snapshot.eligible.preferenceFlags)) throw new Error("Couldn’t check your food rules. Try again.");
   const current = await readRulesState(account);
   if (current === null) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   const refs = readPrefRefCache(account.userId);
-  const set = openStamped(foods, refs, snapshot, startedAt, account.userId);
+  const [was, boundary] = [before?.ruleBoundaryAt, current.ruleBoundaryAt];
+  const crossed = was !== undefined && boundary !== undefined && was !== boundary;
+  const until = was === undefined ? undefined : boundary;
+  const set = openStamped(foods, refs, snapshot, startedAt, account.userId, until, boundary ?? was);
   // The world closed (release list, hold) after this answer was built: never used either.
-  if (current.world !== "open" || !sameRulesToken(current.token, snapshotToken(snapshot))) {
-    // Admitted under an older token: never used. An empty set clears nothing and generates nothing.
+  if (current.world !== "open" || crossed || !currentToken(account, current.token, snapshotToken(snapshot))) {
+    // Admitted under an older token or before a boundary: never used. An empty set clears nothing and generates
+    // nothing. One whose boundary the server says has passed is over now, whatever this phone's clock
+    // reads, so it is asked for again (JA-015).
     return { set: new StampedEligibleSet([], new Map(), set.rulesKey, set.epoch, null, set.verifiedAt,
-      account.userId), state: "stale" };
+      account.userId, undefined, undefined, crossed ? Date.now() : until), state: "stale" };
   }
   const state = snapshotInputWrites(account.userId) !== inputsAtStart ? "stale" as const
-    : await saveMealSnapshot(account, snapshot, snapshot.eligible as EligibleFoods, generation)
+    : await saveMealSnapshot(account, snapshot, snapshot.eligible as EligibleFoods, generation, until)
       .catch(() => "skipped" as const);
   return { set, state };
 }

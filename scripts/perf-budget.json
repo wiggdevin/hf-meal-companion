@@ -1,5 +1,5 @@
 {
-  "bundle": { "firstLoadKb": 980, "totalKb": 1490 },
+  "bundle": { "firstLoadKb": 980, "totalKb": 1515 },
   "pages": {
     "paths": ["/sign-in"],
     "runs": 3,

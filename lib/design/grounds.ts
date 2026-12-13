@@ -27,7 +27,7 @@ export const GROUNDS: readonly Ground[] = [
   { id: "black", label: "Black", base: "#000000", lift: "#000000", shade: "#000000" },
 ];
 
-export const DEFAULT_GROUND: GroundId = "white";
+export const DEFAULT_GROUND: GroundId = "black";
 
 /** Stored ids from the four-ground era, and the ground each one becomes. */
 export const LEGACY_GROUNDS: Readonly<Record<string, GroundId>> = {

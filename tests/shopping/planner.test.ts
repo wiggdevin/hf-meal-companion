@@ -86,6 +86,20 @@ describe("whole-period planner", () => {
     expect(result.unfilledSlots[0].reasons).toContain("Confirmed pantry quantity is insufficient or unknown.");
   });
 
+  it("JD-005 asks about old stock under a pantry lock instead of calling it outside the pantry", () => {
+    const stock = (name: string, confirmedAt: string) => ({ id: name, userId: "account-a", name,
+      identity: identity(name), confirmedGrams: 5000, confirmedAt, revision: 1, source: "manual" as const });
+    const reasons = (lockMode: "ingredients" | "available_quantities", basket: string[], beansAt: string) =>
+      planShoppingPeriod({ period: period({ lockMode, timezone: "UTC" }), candidates: [candidate()], pins: [],
+        slots: [{ localDate: "2026-10-01", slotId: "dinner", targetKcal: null }], basket: basket.map((name) => identity(name)),
+        aggregate: { identityFor, asOf: "2026-10-01",
+          pantry: [stock("beans", beansAt), stock("salt", "2026-09-30T12:00:00Z")] } }).unfilledSlots.flatMap((slot) => slot.reasons);
+    const ask = ["Confirm you still have beans: last confirmed over 14 days ago."];
+    expect(reasons("ingredients", [], "2026-09-16T12:00:00Z")).toEqual(ask);
+    expect(reasons("available_quantities", ["beans"], "2026-09-16T12:00:00Z")).toEqual(ask);
+    expect(reasons("ingredients", [], "2026-09-17T12:00:00Z")).toEqual([]);
+  });
+
   it("does not schedule heating steps in a no-cook plan, even if mislabeled", () => {
     const result = planShoppingPeriod({ period: period({ effort: "none" }),
       slots: [{ localDate: "2026-10-01", slotId: "dinner", targetKcal: null }],

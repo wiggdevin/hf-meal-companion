@@ -13,6 +13,10 @@ export const CALLBACK_ERRORS = {
   rate_limited: "Too many tries. Wait a minute, then try again.",
   /** Anything else: the limiter store or Supabase could not be reached. */
   service_unavailable: "Could not reach the sign-in service. Check your connection and try again.",
+  /** Google OAuth could not start or returned a provider error. */
+  oauth_unavailable: "Google sign-in is not available right now. Use email or password instead.",
+  /** The user cancelled Google OAuth consent. */
+  oauth_denied: "Google sign-in was cancelled.",
 } as const;
 
 export type CallbackError = keyof typeof CALLBACK_ERRORS;

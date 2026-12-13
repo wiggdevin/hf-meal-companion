@@ -5,14 +5,14 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { FADES, MORPH } from "@/lib/design/motion";
 import dark from "@/components/AfterDarkCards.module.css";
-import { MealTargetMeters } from "@/components/ui/circle-menu";
+import DayRings from "@/components/jados/DayRings";
 import CatalogSearch from "@/components/CatalogSearch";
 import { getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
 import { dbFood } from "@/lib/food-db";
 import { componentFor, type Food } from "@/lib/foods";
 import { componentFromCatalog, type Per100g } from "@/lib/plan/catalog-component";
 import { portionForName, rememberPortion, servingOf, servingOfDbFood } from "@/lib/catalog/serving";
-import { ingredientQtyLabel, stepIngredientQty } from "@/lib/plan/ingredient-step";
+import { formatCount, ingredientQtyLabel, stepIngredientQty } from "@/lib/plan/ingredient-step";
 import { addComponent, removeComponent, replaceComponent, setComponentQty, sumComponents } from "@/lib/plan/slot-override";
 import type { FoodComponent, Macros, ResolvedSlot } from "@/lib/types";
 import AutoHeight from "@/components/ui/AutoHeight";
@@ -24,16 +24,6 @@ import { lineRuleMarks, slotRuleMark } from "@/components/SlotRuleMarks";
 import { ArrowLeftRight } from "lucide-react";
 import { ChevronIcon, SearchIcon } from "@/components/ui/icons";
 import { CARD_SECTION } from "@/lib/design/meal-type";
-
-const FRACTIONS: Record<string, string> = { "0.25": "¼", "0.5": "½", "0.75": "¾" };
-
-export function formatQty(qty: number): string {
-  const whole = Math.floor(qty);
-  const frac = Math.round((qty - whole) * 100) / 100;
-  const glyph = FRACTIONS[String(frac)];
-  if (glyph) return whole > 0 ? `${whole}${glyph}` : glyph;
-  return String(Math.round(qty * 100) / 100);
-}
 
 export type DayTotals = {
   consumed: Macros; targets: Macros | null;
@@ -213,7 +203,7 @@ function Ingredients({ id, components, editor, marked }: { id: string; component
     }
   }
 
-  return <section aria-labelledby={`${id}-ingredients`} className="space-y-1">
+  return <section aria-labelledby={`${id}-ingredients`} className="meal-ingredients space-y-1">
     <h4 id={`${id}-ingredients`} className={`m-0 ${CARD_SECTION}`}>Ingredients</h4>
     {/* A row removed, an undo offered, search results or the save button appearing: the tray grows
         and shrinks on the card's spring instead of jumping. */}
@@ -228,10 +218,10 @@ function Ingredients({ id, components, editor, marked }: { id: string; component
             <span data-ingredient-name="" className="min-w-0 flex-1 line-clamp-2 break-words text-caption leading-snug text-on-charcoal"
               title={component.name}>{component.name}</span>
             {editor ? <>
-              <div className="flex h-8 shrink-0 items-center rounded-full bg-selected-soft px-0.5 shadow-[inset_0_0_0_1px_var(--color-hairline),inset_0_1px_2px_rgb(var(--ink-rgb)/0.05)]">
+              <div className="meal-stepper flex shrink-0 items-center rounded-full">
                 <StepButton label={`Decrease ${component.name}`} disabled={saving} onClick={() => step(index, -1)}>{MINUS}</StepButton>
                 <span className="min-w-12 text-center text-tiny tabular-nums text-charcoal">{ingredientQtyLabel(component,
-                  portionForName(component.name), `${formatQty(component.qty)} ${component.unit}`)}</span>
+                  portionForName(component.name), `${formatCount(component.qty)} ${component.unit}`)}</span>
                 <StepButton label={`Increase ${component.name}`} disabled={saving} onClick={() => step(index, 1)}>{PLUS}</StepButton>
               </div>
               <button type="button" aria-label={`Remove ${component.name}`} disabled={saving}
@@ -240,8 +230,8 @@ function Ingredients({ id, components, editor, marked }: { id: string; component
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
                   strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
               </button>
-            </> : <span className="shrink-0 text-tiny tabular-nums text-muted">{ingredientQtyLabel(component,
-              portionForName(component.name), `${formatQty(component.qty)} ${component.unit}`)}</span>}
+            </> : <span className="meal-quantity shrink-0">{ingredientQtyLabel(component,
+              portionForName(component.name), `${formatCount(component.qty)} ${component.unit}`)}</span>}
           </div>
           <RuleMark mark={marks[index]} className="pb-2" />
           </div>
@@ -270,6 +260,8 @@ export function MealDetail({ id, label, components, macros, dayTotals, prepMinut
 }) {
   const reduceMotion = useReducedMotion();
   const targets = dayTotals?.targets;
+  const nutrients = (["kcal", "protein", "carbs", "fat"] as const).flatMap(nutrient =>
+    targets && targets[nutrient] > 0 ? [{ nutrient, value: macros[nutrient], target: targets[nutrient] }] : []);
   const kcalShare = targets && targets.kcal > 0 ? Math.max(0, Math.round((macros.kcal / targets.kcal) * 100)) : null;
   // Opening, the tray grows on the card's own spring (MORPH) and its content fades in once it has room.
   // Closing runs in order (2026-10-01, the client saw the photo shrink while the tray still hung
@@ -285,7 +277,7 @@ export function MealDetail({ id, label, components, macros, dayTotals, prepMinut
       : { opacity: 0, height: 0, transition: { ...MORPH.frame, opacity: { ...FADES.quick, delay: 0.25 } } }}
     transition={reduceMotion ? { duration: 0 } : { ...MORPH.frame, opacity: MORPH.contentIn }}
     className="relative z-10 flow-root w-full basis-full overflow-clip">
-    <div className="meal-detail-tray space-y-3 rounded-3xl px-4 py-3">
+    <div className="meal-detail-tray space-y-3">
       <Ingredients id={id} components={components} editor={editor} marked={marked} />
       <div>
         <Disclosure variant="row" size="sm" divider bodyClassName="" spring="gentle" title="Preparation"
@@ -296,10 +288,10 @@ export function MealDetail({ id, label, components, macros, dayTotals, prepMinut
             {onAsk && <Button size="sm" variant="tertiary" onClick={onAsk}>{`Ask ${ASSISTANT_NAME} how to make it`}</Button>}
           </div>
         </Disclosure>
-        {targets && <Disclosure variant="row" size="sm" divider bodyClassName="" spring="gentle" title="Daily share"
+        {nutrients.length > 0 && <Disclosure variant="row" size="sm" divider bodyClassName="" spring="gentle" title="Daily share"
           titleClassName={CARD_SECTION}
           aside={kcalShare != null ? <><span className="kcal font-semibold">{kcalShare}%</span> of calories</> : undefined}>
-          <div className="pb-3"><MealTargetMeters meal={macros} targets={targets} showHeading={false} /></div>
+          <div className="meal-share"><DayRings type="progress" items={nutrients} /></div>
         </Disclosure>}
       </div>
     </div>
@@ -313,9 +305,7 @@ function FoldingActions({ children, ...motionProps }: React.ComponentProps<typeo
 }
 
 /**
- * The card's action strip, below the tray (meal cards v3): one thin row of three equal icon zones —
- * eaten | swap | details — told apart by tone, each zone its whole third as a 44 px tap target. The
- * swap zone stays (empty) when the meal cannot swap, so the thirds never shift. Open, a second row above it
+ * Only available actions occupy the strip. Open, a second row above it
  * folds in with Ask (the assistant) and Ate something else (and Search foods when the card has no inline
  * editor), pills sized to their words. The details control keeps its place whether the card is open
  * or closed, so focus stays on it; a flow closing hands focus back to it (`focusOnMount`), since the
@@ -361,7 +351,7 @@ export function MealCardFooter({ label, expanded, controls, onToggle, onSearch, 
       : { opacity: 0, height: 0, transition: { ...MORPH.frame, opacity: MORPH.contentOut } },
     transition: reduceMotion ? { duration: 0 } : { ...MORPH.frame, opacity: MORPH.contentIn },
   };
-  return <div data-meal-actions="true" className="relative z-10 -mx-[18px] -mb-4 mt-0 border-t border-hairline">
+  return <div data-meal-actions="true" className="relative z-10 -mx-[18px] -mb-4 mt-0">
     <AnimatePresence initial={false}>
     {expanded && <FoldingActions key="more" className="overflow-clip" {...fold}>
       {/* Pills that size to their words and never wrap; on a very narrow phone the longest one
@@ -379,16 +369,15 @@ export function MealCardFooter({ label, expanded, controls, onToggle, onSearch, 
     </FoldingActions>}
     </AnimatePresence>
     <div data-meal-strip="" className={`${dark.strip} ${expanded ? "mt-3 border-t border-hairline" : ""}`}>
-      <div data-strip-zone="eaten" className={`${dark.zone} ${dark.zoneEaten}`}>{eatenControl}</div>
-      <div data-strip-zone="swap" className={`${dark.zone} ${dark.zoneSwap}`}>
-        {onSwap ? <button ref={swapButton} type="button" onClick={onSwap} aria-label={`Swap ${label}`}
-          className={dark.zoneButton}><ArrowLeftRight aria-hidden="true" size={20} strokeWidth={1.8} /></button>
-          : <span aria-hidden="true" className={`${dark.zoneButton} ${dark.zoneIdle}`}><ArrowLeftRight size={20} strokeWidth={1.8} /></span>}
-      </div>
-      <div data-strip-zone="details" className={`${dark.zone} ${dark.zoneDetails}`}>
+      <div data-strip-zone="eaten" className={dark.zone}>{eatenControl}</div>
+      {onSwap && <div data-strip-zone="swap" className={dark.zone}>
+        <button ref={swapButton} type="button" onClick={onSwap} aria-label={`Swap ${label}`}
+          className={dark.zoneButton}><ArrowLeftRight aria-hidden="true" size={17} strokeWidth={1.8} />Swap</button>
+      </div>}
+      <div data-strip-zone="details" className={dark.zone}>
         <button ref={toggleButton} type="button" aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
           aria-expanded={expanded} aria-controls={controls} onClick={toggle} className={dark.zoneButton}>
-          <ChevronIcon direction={expanded ? "up" : "down"} size={20} />
+          <ChevronIcon direction={expanded ? "up" : "down"} size={17} />{expanded ? "Less" : "Details"}
         </button>
       </div>
     </div>

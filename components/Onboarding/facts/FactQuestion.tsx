@@ -49,7 +49,7 @@ export const QUESTION: Partial<Record<OnboardingFactKey, string>> = {
 };
 
 function Question({ id, children }: { id?: string; children: ReactNode }) {
-  return <p id={id} className="m-0 font-display text-[28px] leading-[1.1] tracking-display-md text-charcoal">{children}</p>;
+  return <h2 id={id} className="m-0 font-display text-[28px] font-normal leading-[1.1] tracking-display-md text-charcoal">{children}</h2>;
 }
 
 function TextAnswer({ label, value, onChange, suffix, placeholder, inputMode, hint }: {
@@ -68,6 +68,8 @@ function TextAnswer({ label, value, onChange, suffix, placeholder, inputMode, hi
     <span className="relative flex items-center">
       <input id={id} type="text" inputMode={inputMode} autoComplete="off" autoCorrect="off" spellCheck={false}
         enterKeyHint="done" placeholder={placeholder} value={value} aria-describedby={hint ? hintId : undefined}
+        // The facts beat's one box: its question opens ready to type (the dock offers voice only).
+        autoFocus
         onChange={(event) => onChange(event.target.value)} className={`${FIELD_CLASS} ${showSuffix ? "pr-12" : ""}`} />
       {showSuffix && <span aria-hidden="true" className="pointer-events-none absolute right-3 text-body text-muted">{suffix}</span>}
     </span>

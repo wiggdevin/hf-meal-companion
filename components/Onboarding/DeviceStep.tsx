@@ -2,18 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
+import NativeAppleHealthCard, { useNativeHealth } from "@/components/body/NativeAppleHealthCard";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { accountHandle } from "@/lib/device/account";
 import { connectOura } from "@/lib/health-client";
 import CloseButton from "@/components/ui/CloseButton";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
+import {
+  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
+} from "@/components/Onboarding/OnboardingSignOut";
 
 export type DeviceCapability = { enabled: boolean; ouraConfigured: boolean };
 
-export default function DeviceStep({ capability, onFinish, returnTo }: {
-  capability: DeviceCapability; onFinish: () => void; returnTo: string;
+export default function DeviceStep({ capability, onFinish, returnTo, showSignOut = false }: {
+  capability: DeviceCapability; onFinish: () => void; returnTo: string; showSignOut?: boolean;
 }) {
+  const native = useNativeHealth();
+  const signOut = useOnboardingSignOut();
   const [appleOpen, setAppleOpen] = useState(false);
   const [appleStarted, setAppleStarted] = useState(false);
   const [ouraBusy, setOuraBusy] = useState(false);
@@ -39,13 +45,17 @@ export default function DeviceStep({ capability, onFinish, returnTo }: {
         <div className="surface flex flex-1 flex-col gap-5 p-4"
           style={{ background: "var(--color-surface)" }}>
           <header className="flex flex-col gap-3">
-            <div className="-mr-1 -mt-1 flex items-center justify-between gap-3">
-              <p className="m-0 uppercase tracking-[0.2em] text-text-faint text-caption">
+            <div className="-mr-1 -mt-1 flex items-center justify-between gap-2">
+              <p className="m-0 min-w-0 uppercase tracking-[0.2em] text-text-faint text-caption">
                 Plan saved · optional setup
               </p>
-              {/* The plan is already saved: closing is the same as "Skip for now". */}
-              <CloseButton onClick={onFinish} />
+              <div className="flex shrink-0 items-center gap-1">
+                {showSignOut && <OnboardingSignOutButton state={signOut} />}
+                {/* The plan is already saved: closing is the same as "Skip for now". */}
+                <CloseButton onClick={onFinish} />
+              </div>
             </div>
+            {showSignOut && <OnboardingSignOutNotice notice={signOut.notice} />}
             <h1 ref={heading} tabIndex={-1}
               className="m-0 text-display-md font-light leading-none tracking-display-md">
               Connect a device
@@ -55,7 +65,7 @@ export default function DeviceStep({ capability, onFinish, returnTo }: {
             </p>
           </header>
           <div className="flex flex-1 flex-col gap-3">
-            <section className="well flex flex-col gap-3 p-4">
+            {native ? <NativeAppleHealthCard /> : <section className="well flex flex-col gap-3 p-4">
               <h2 className="m-0 text-heading-sm font-semibold">Apple Health</h2>
               <p className="m-0 text-caption text-graphite">
                 Connect through Health Auto Export on your iPhone. It needs its own app and setup;
@@ -66,7 +76,7 @@ export default function DeviceStep({ capability, onFinish, returnTo }: {
               </Button>
               {appleStarted && <Notice tone="success"
                 title="Connection code created. Finish setup in Health Auto Export and run a manual export." />}
-            </section>
+            </section>}
             {capability.ouraConfigured && <section className="well flex flex-col gap-3 p-4">
               <h2 className="m-0 text-heading-sm font-semibold">Oura</h2>
               <p className="m-0 text-caption text-graphite">

@@ -9,6 +9,7 @@ import { AccountChanged, accountFetch, accountJson, type AccountHandle } from "@
 import {
   checkDocumentFile, MAX_DOCUMENT_PAGES, MAX_DOCUMENT_TEXT, pdfPageCount, sniffBytes, TOO_MANY_PAGES,
 } from "@/lib/plan/document-files";
+import { noteRulesAnswer } from "@/lib/foods/rules-epoch";
 import { documentResultSchema, type DocumentRequest, type DocumentResult } from "@/lib/plan/document-types";
 import { InspireError, uploadPlanPhoto } from "@/lib/plan/inspire-client";
 import type { SlotId } from "@/lib/types";
@@ -69,6 +70,9 @@ export async function readPlanDocument(h: AccountHandle, file: File, ctx: Docume
     const message = (json as { message?: unknown } | null)?.message;
     throw new InspireError(typeof message === "string" ? message : "Couldn’t read that file. Try again.");
   }
+  // Noted from the raw answer: the schema drops a match's rules when they name no boundary, and their
+  // token is news all the same.
+  noteRulesAnswer((json as { match?: { rules?: unknown } } | null)?.match?.rules, h.userId);
   const parsed = documentResultSchema.safeParse(json);
   if (!parsed.success) throw new InspireError("Couldn’t read that file. Try again.");
   return parsed.data as DocumentResult;

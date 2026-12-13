@@ -5,11 +5,18 @@ const saveRecipe = vi.hoisted(() => vi.fn(async (_input: unknown) => (
 )));
 
 vi.mock("@/lib/recipes-client", () => ({ saveRecipe }));
+// Nothing is stored under this card's recipe id yet (the replay cases: tests/coach/replay-log.test.ts).
+vi.mock("@/lib/sync/idb", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/sync/idb")>(), getRow: async () => undefined,
+}));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: () => ({ select: () => ({
+  eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }) }));
 
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
-import { applySaveRecipe } from "@/lib/coach/apply-entries";
+import { applySaveRecipe } from "@/lib/coach/apply-recipe";
 import { filterRecipeActions } from "@/lib/coach/recipe-policy";
 import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
+import { resetTestAccount } from "@/tests/helpers/account";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const REF = (suffix: string) => `3f1b1a2c-0000-4000-8000-0000000000${suffix}`;
@@ -35,7 +42,7 @@ function action(
 }
 
 describe("save_recipe persistence gate", () => {
-  beforeEach(() => saveRecipe.mockClear());
+  beforeEach(async () => { saveRecipe.mockClear(); await resetTestAccount(); });
 
   it("persists only allowed ingredients and returns every refusal on the action result", async () => {
     const refusals = [

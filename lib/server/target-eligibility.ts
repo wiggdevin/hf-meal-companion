@@ -10,6 +10,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { chunk, fetchAllRows } from "@/lib/server/paged-read";
 import { targetEligibility, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 
 type ConditionsRow = { conditions: unknown } | null;
@@ -47,4 +48,44 @@ export async function readTargetEligibility(
       source: typeof row.source === "string" ? row.source : null,
     })),
   });
+}
+
+/**
+ * The accounts among `userIds` that may show a weight figure to other people on `onDate`: not a
+ * minor and under no hold (an eating-disorder answer included). Service-role read, for the social
+ * routes. Any failed page throws; the caller then shows no weight figure at all.
+ */
+export async function readWeightSharingAllowed(
+  admin: SupabaseClient, userIds: readonly string[], onDate: string,
+): Promise<Set<string>> {
+  const ids = [...new Set(userIds)];
+  const conditions = new Map<string, string[]>();
+  const birthYears = new Map<string, number>();
+  const profiles = new Map<string, { profileId: string; source: string | null }[]>();
+  for (const batch of chunk(ids)) {
+    const [constraintRows, settingsRows, profileRows] = await Promise.all([
+      fetchAllRows<{ user_id: string; conditions: unknown }>((from, to) => admin.from("constraint_profiles")
+        .select("user_id, conditions").in("user_id", batch).order("user_id").range(from, to)),
+      fetchAllRows<{ user_id: string; birth_year: unknown }>((from, to) => admin.from("user_settings")
+        .select("user_id, birth_year").in("user_id", batch).order("user_id").range(from, to)),
+      fetchAllRows<{ user_id: string; profile_id: string; source: string | null }>((from, to) =>
+        admin.from("user_dietary_profiles").select("user_id, profile_id, source").in("user_id", batch)
+          .order("user_id").order("profile_id").range(from, to)),
+    ]);
+    for (const row of constraintRows) {
+      if (Array.isArray(row.conditions)) {
+        conditions.set(row.user_id, row.conditions.filter((c): c is string => typeof c === "string"));
+      }
+    }
+    for (const row of settingsRows) if (typeof row.birth_year === "number") birthYears.set(row.user_id, row.birth_year);
+    for (const row of profileRows) {
+      profiles.set(row.user_id, [...profiles.get(row.user_id) ?? [], { profileId: row.profile_id, source: row.source }]);
+    }
+  }
+  return new Set(ids.filter((id) => {
+    const { minor, holds } = targetEligibility({
+      conditions: conditions.get(id), birthYear: birthYears.get(id) ?? null, onDate, profiles: profiles.get(id),
+    });
+    return !minor && holds.length === 0;
+  }));
 }

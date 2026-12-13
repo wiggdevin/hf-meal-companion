@@ -31,6 +31,12 @@ export type StoredMealSnapshot = {
   eligible: EligibleFoods;
   /** The watermark the read started under. */
   epoch: number;
+  /**
+   * JC-009: the next instant (ms) a hard rule starts or ends on its own, as the server said when it
+   * answered; null for none. Left out (an older record, a server that did not say): an open answer
+   * is then never served again, because nothing says until when it holds.
+   */
+  boundary?: number | null;
 };
 
 /** The watermark a read starts under; -1 when it cannot be read (the answer is then not kept). */
@@ -57,10 +63,10 @@ onFoodRulesChanged(() => { void invalidateMealSnapshot(); });
  * not this account's), which says nothing against it.
  */
 export async function saveMealSnapshot(h: AccountHandle, snapshot: MealSnapshotV2 | MealSnapshotV3, eligible: EligibleFoods,
-  epoch: number): Promise<"stored" | "stale" | "skipped"> {
+  epoch: number, boundary?: number | null): Promise<"stored" | "stale" | "skipped"> {
   if (snapshot.accountId !== h.userId || epoch < 0) return "skipped";
   await settleSnapshotForget(h).catch(() => undefined);
-  const record: StoredMealSnapshot = { snapshot, eligible, epoch };
+  const record: StoredMealSnapshot = { snapshot, eligible, epoch, boundary };
   return (await putMealSnapshotIfCurrent(h, record, epoch)) ? "stored" : "stale";
 }
 

@@ -1,12 +1,11 @@
 "use client";
 
 /**
- * The logged-entry half of a coach action: delete one, retime one, and save a meal as a recipe —
- * T6 §3. Each goes through the path the user already uses by hand:
+ * The logged-entry half of a coach action: delete one and retime one (T6 §3). Each goes through the
+ * path the user already uses by hand:
  *
  * - delete  -> `forgetLoggedEntry`, T0's delete path, tombstone and all.
  * - retime  -> the same complete-row update `saveExtraNote` queues, with a new `eaten_at`.
- * - recipe  -> `saveRecipe`, the Foods tab's own create.
  */
 
 import {
@@ -16,10 +15,10 @@ import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
-import { saveRecipe } from "@/lib/recipes-client";
 import { addExtra, getDay, loadStore, updateExtra } from "@/lib/store";
 import { allOps, getRow, type QueuePrecondition } from "@/lib/sync/idb";
 import { enqueueWithRow } from "@/lib/sync/outbox";
@@ -84,7 +83,7 @@ function originals(entry: LoggedFood, wire: EntryWire) {
 export async function applyDeleteEntry(
   action: Extract<CoachAction, { kind: "delete_entry" }>, ctx: ApplyContext,
 ): Promise<ApplyResult> {
-  const h = accountHandle();
+  const h = ctx.account ?? accountHandle();
   const found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
@@ -228,16 +227,21 @@ function moveBaseOf(row: Record<string, unknown>, fields: readonly string[]): Re
   return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
 }
 
+/** Read in the entry's own turn: an Undo may have removed it while this write waited. */
+function entryHere(date: string, entryId: string): LoggedFood {
+  const entry = getDay(date)?.extras?.find((extra) => extra.id === entryId);
+  if (!entry) throw new Error("That entry is not on this phone.");
+  return entry;
+}
+
 export async function retime(
   h: AccountHandle,
   entryId: string, date: string, at: string, tz: string,
 ): Promise<void> {
-  const entry = getDay(date)?.extras?.find((extra) => extra.id === entryId);
-  if (!entry) throw new Error("That entry is not on this phone.");
   const eatenAt = instantAt(date, at, tz);
   if (!eatenAt) throw new Error(`${at} is not a time on ${date}.`);
-  await retryStaleRead(async () => {
-    const { row, unchanged } = await completeRow(h, entryId, entry);
+  await inEntryTurn(h, entryId, () => retryStaleRead(async () => {
+    const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId));
     if (!row) return;
     if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number;
@@ -248,7 +252,7 @@ export async function retime(
       kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(),
       note_base: noteBaseOf(row), base_fields: moveBaseOf(row, ["eaten_at", "local_date", "tz"]),
     }, Date.now(), unchanged);
-  });
+  }));
   assertCurrent(h);
   updateExtra(date, entryId, { at: eatenAt.toISOString() });
 }
@@ -256,7 +260,7 @@ export async function retime(
 export async function applyMoveEntry(
   action: Extract<CoachAction, { kind: "move_entry" }>, ctx: ApplyContext,
 ): Promise<ApplyResult> {
-  const h = accountHandle();
+  const h = ctx.account ?? accountHandle();
   const found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const previousAt = found.entry.at;
@@ -269,11 +273,9 @@ export async function undoMoveEntry(
   token: Extract<UndoToken, { kind: "move_entry" }>,
 ): Promise<void> {
   const h = accountHandle();
-  const entry = getDay(token.date)?.extras?.find((extra) => extra.id === token.entryId);
-  if (!entry) throw new Error("That entry is not on this phone.");
   const clock = new Date(token.previousAt);
-  await retryStaleRead(async () => {
-    const { row, unchanged } = await completeRow(h, token.entryId, entry);
+  await inEntryTurn(h, token.entryId, () => retryStaleRead(async () => {
+    const { row, unchanged } = await completeRow(h, token.entryId, entryHere(token.date, token.entryId));
     if (!row) return;
     if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number;
@@ -283,54 +285,7 @@ export async function undoMoveEntry(
       kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(),
       note_base: noteBaseOf(row), base_fields: moveBaseOf(row, ["eaten_at", "local_date", "tz"]),
     }, Date.now(), unchanged);
-  });
+  }));
   assertCurrent(h);
   updateExtra(token.date, token.entryId, { at: clock.toISOString() });
-}
-
-export async function applySaveRecipe(
-  action: Extract<CoachAction, { kind: "save_recipe" }>,
-): Promise<ApplyResult> {
-  const allowed = action.items.filter((item) => item.verdict === "allowed");
-  const rejected = action.items.filter((item) => item.verdict !== "allowed");
-  if (rejected.length > 0 && action.refusals === undefined) {
-    return { status: "failed", reason: "Could not verify this recipe; try again." };
-  }
-  const notices = action.refusals ?? [];
-  if (allowed.length === 0) {
-    return { status: "failed",
-      reason: notices.join(" ") || "No verified ingredients remain, so the recipe was not saved." };
-  }
-  const { recipeId, rev } = await saveRecipe({
-    name: action.name, servings: 1,
-    items: allowed.map((item, index) => ({
-      seq: index + 1, foodRefId: item.foodRefId, qty: item.grams, unit: "g",
-      grams: item.grams, state: "raw" as const,
-      foodRevisionId: item.catalogFoodRevisionId ?? null,
-      per100g: {
-        energy_kcal: item.kcalPer100g, protein: item.proteinPer100g,
-        carbohydrate: item.carbsPer100g, fat_total: item.fatPer100g,
-      } as never,
-    })),
-  });
-  return {
-    status: "applied", token: { kind: "save_recipe", recipeId, rev },
-    ...(notices.length > 0 ? { notices } : {}),
-  };
-}
-
-/** Undo a recipe by deleting the revision it created — the same soft delete the Foods tab queues. */
-export async function undoSaveRecipe(
-  token: Extract<UndoToken, { kind: "save_recipe" }>,
-): Promise<void> {
-  const h = accountHandle();
-  const { enqueue } = await import("@/lib/sync/outbox");
-  const { putRow } = await import("@/lib/sync/idb");
-  const existing = (await getRow(h, "recipes", token.recipeId)) as Record<string, unknown> | undefined;
-  await putRow(h, "recipes", token.recipeId,
-    { ...existing, deleted_at: new Date().toISOString(), rev: token.rev + 1 });
-  await enqueue(h, {
-    op_id: crypto.randomUUID(), entity: "recipes", entity_id: token.recipeId,
-    kind: "delete", base_rev: token.rev, payload: {}, client_ts: new Date().toISOString(),
-  });
 }

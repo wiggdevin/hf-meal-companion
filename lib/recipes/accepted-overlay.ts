@@ -1,3 +1,4 @@
+import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { FoodComponent, Macros, SlotId, Store, StoredDay } from "@/lib/types";
 
@@ -15,7 +16,8 @@ function baselineMutationId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 /** Projection-only fields: never part of the captured slot, so a re-projection still matches. */
-const PROJECTION_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkRulesKey", "ruleIngredients"] as const;
+const VERDICT_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkVerdictEpoch", "ruleMarkRulesKey"] as const;
+const PROJECTION_KEYS = [...VERDICT_KEYS, "ruleIngredients", "ruleAvoided"] as const;
 function withoutProjection<T extends object>(value: T): T {
   const copy = { ...value } as Record<string, unknown>;
   for (const key of PROJECTION_KEYS) delete copy[key];
@@ -32,6 +34,7 @@ function foodOverride(value: unknown): unknown {
 export function withAcceptedRecipeSelections(store: Store,
   selections: readonly AcceptedRecipeSelection[]): Store {
   const days = { ...store.days };
+  const avoids = localAvoids(store.foods);
   for (const selection of selections) {
     const slot = selection.slotId as SlotId;
     if (!/^meal-[1-6]$/.test(slot)) continue;
@@ -72,15 +75,17 @@ export function withAcceptedRecipeSelections(store: Store,
     const ruleIngredients = Array.isArray(selection.ingredientSnapshot)
       ? selection.ingredientSnapshot.map((line) => line?.name)
         .filter((name): name is string => typeof name === "string") : undefined;
+    // resolveDay reads the names alone; the shared check also knows the family of the database food
+    // and the marks with no Foods row yet (lib/recipes/local-avoid.ts).
+    const ruleAvoided = avoidedLine(selection.ingredientSnapshot, avoids);
     days[selection.localDate] = { ...original, itemOverrides: {
       ...original.itemOverrides, [slot]: { ...base,
         baseMealId: `recipe:${selection.recipeRevisionId}`, title: selection.recipeName,
         components, followPlan: false, cleared: false, removed: false,
-        ...(selection.ruleMark !== undefined ? { ruleMark: selection.ruleMark } : {}),
-        ...(selection.ruleMarkEpoch !== undefined ? { ruleMarkEpoch: selection.ruleMarkEpoch } : {}),
-        ...(selection.ruleMarkRulesKey !== undefined
-          ? { ruleMarkRulesKey: selection.ruleMarkRulesKey } : {}),
-        ...(ruleIngredients ? { ruleIngredients } : {}) },
+        ...Object.fromEntries(VERDICT_KEYS.filter((key) => selection[key] !== undefined)
+          .map((key) => [key, selection[key]])),
+        ...(ruleIngredients ? { ruleIngredients } : {}),
+        ...(ruleAvoided !== undefined ? { ruleAvoided } : {}) },
     } };
   }
   return { ...store, days };

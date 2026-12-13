@@ -30,7 +30,8 @@ export function signOutHere(auth: AuthPort, userId: string): Promise<DeparturePh
     announce: true,
     signOut: async () => {
       const before = sessionUser((await auth.getSession()).data.session);
-      if (before !== userId) return; // already signed out, or another account's session now
+      if (before !== null && before !== userId) return "another-account";
+      if (before === null) return; // already signed out
       // supabase-js removes the local session even when the revoke call fails offline; what
       // matters here is only that no session of this account is left on this phone.
       await auth.signOut();

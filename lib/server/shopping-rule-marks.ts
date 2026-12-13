@@ -5,8 +5,7 @@ import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { baseFoodName } from "@/lib/foods/base-name";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
-import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import {
   evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem, type ShoppingAvoid,
@@ -112,12 +111,14 @@ async function readEvidence(userId: string, refItems: readonly RefItem[],
 
 /**
  * The account's complete Avoid list, through the same paged read the recipe policy uses
- * (lib/server/avoid-list.ts). Any failed page throws.
+ * (lib/server/avoid-list.ts), and the family marks that have no food ref. Any failed page throws.
  */
 async function readAvoid(client: SupabaseClient, userId: string): Promise<ShoppingAvoid> {
-  const { refIds, names } = await readAvoidList(client, userId);
+  const [{ refIds, names: refNames }, marks] = await Promise.all([
+    readAvoidList(client, userId), readAvoidMarks(client, userId)]);
+  const names = [...refNames, ...marks];
   return { refIds: new Set(refIds), names: new Set(names.map(baseFoodName).filter(Boolean)),
-    foodDbIds: new Set(avoidFoodDbIds(names)) };
+    foodDbIds: new Set(avoidedFoodDbIds(names)) };
 }
 
 function logFailure(stage: "rules" | "avoid" | "evidence" | "context", error: unknown): void {

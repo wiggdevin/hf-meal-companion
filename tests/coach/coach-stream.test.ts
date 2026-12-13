@@ -32,6 +32,18 @@ describe("streamTurn (the route's stream)", () => {
   const toError = async () => ({ status: 503, body: { error: "coach_unavailable", message: "later" } });
   const timedOut = () => ({ status: 503, body: { error: "timeout", message: "late" } });
 
+  it("clears the deadline timer when the reader cancels", async () => {
+    vi.useFakeTimers();
+    try {
+      const before = vi.getTimerCount();
+      const res = streamTurn({ deadlineAt: Date.now() + 38_000, toError, timedOut,
+        run: () => new Promise(() => {}) });
+      expect(vi.getTimerCount()).toBe(before + 1);
+      await res.body!.cancel();
+      expect(vi.getTimerCount()).toBe(before);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("sends drafts as the turn writes them, then the turn", async () => {
     const res = streamTurn({ deadlineAt: Date.now() + 5_000, toError, timedOut,
       run: async (draft) => { draft("Oats"); draft("Oats and berries"); return { threadId: "t1" }; } });

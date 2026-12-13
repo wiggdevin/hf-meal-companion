@@ -24,6 +24,7 @@ import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/a
 import type { CoachAction } from "@/lib/coach/actions";
 import type { FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
+import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipIntent, readFoodMembership,
   readServerMembershipRev, reserveFoodMembershipIntent, saveFoodNoteForRef, setFoodMembership,
 } from "@/lib/foods/prefs-client";
@@ -95,6 +96,8 @@ export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext):
   const previous = await currentPrefStatus(refId, h);
   // The Undo record names this mark's revision; ask past the server's (W029, Sol review).
   intent = raiseFoodMembershipIntent(intent, await readServerMembershipRev(h, action.name));
+  // JG-015: that read can take seconds, and a rule can arrive meanwhile. Ask again, then write.
+  if (action.kind === "add_to_eats") await ctx?.recheck?.();
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) {
     return { status: "failed", reason: "A newer food choice replaced this action." };
@@ -102,7 +105,7 @@ export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext):
   // F-119: a Favored mark the user did not confirm never lifts an Avoid mark, even one made after
   // the server cleared the food (review BLOCK 3). It goes back to the user as a proposal.
   if (action.kind === "add_to_eats" && ctx?.confirmed !== true && (previous?.status === "avoid"
-    || readFoodMembership(h.userId, action.name)?.status === "avoid")) {
+    || nameOnAvoid(h, action.name))) {
     return { status: "failed", reason: `${action.name} is on your Avoid list now.`, askConfirm: true };
   }
   const notOnList = removalMismatch(action, h, previous?.status ?? null);

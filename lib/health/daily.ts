@@ -100,21 +100,39 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
   return { value: union.total, source: sourceOf(latestByEnd(named)) };
 }
 
+const HEALTHKIT_KIND = "apple_healthkit";
+
+function isHealthKit(sample: NormalizedSample): boolean {
+  return sample.source_kind === HEALTHKIT_KIND;
+}
+
+function isOuraSample(sample: NormalizedSample): boolean {
+  return sample.source_kind === "oura" || isOura(sample.device_label);
+}
+
 /**
- * Steps and active energy, one PROVIDER per day (W025, audit A010). Oura reports a whole-day
- * total; Apple sources (Health Auto Export, the Shortcut) report their own totals or intervals.
- * The interval union cannot tell two full-day totals apart — a folded HAE day spans one hour, so
- * the union added Oura's prorated total on top of it — so the two providers are never added: each
- * is rolled up alone and the more complete (larger) total wins, Apple on a tie. Within Apple the
- * Watch-preferred union still merges the watch and the phone.
+ * Steps and active energy, one PROVIDER per day (W025, audit A010; JE-001). Oura reports a
+ * whole-day total; native HealthKit (`apple_healthkit`) reports granular intervals; Apple exports
+ * (`health_auto_export`, `apple_health_shortcut`, or legacy untagged rows) report folded totals or
+ * shortcut intervals. The interval union cannot tell a folded export day (one hour long) apart from
+ * HealthKit intervals or Oura's day window, so the three providers are never summed: each non-empty
+ * provider is rolled up alone and the more complete (larger) total wins. On a tie, precedence is
+ * `apple_healthkit` > Apple export/legacy > Oura. Within a provider, the Watch-preferred union
+ * still merges the watch and the phone.
  */
 function activityAttribution(samples: NormalizedSample[]): ReturnType<typeof unionAttribution> {
-  const oura = samples.filter((s) => isOura(s.device_label));
-  const other = samples.filter((s) => !isOura(s.device_label));
-  if (oura.length === 0 || other.length === 0) return unionAttribution(samples);
-  const fromOura = unionAttribution(oura);
-  const fromOther = unionAttribution(other);
-  return fromOura.value > fromOther.value ? fromOura : fromOther;
+  const healthKit = samples.filter((s) => !isOuraSample(s) && isHealthKit(s));
+  const appleExport = samples.filter((s) => !isOuraSample(s) && !isHealthKit(s));
+  const oura = samples.filter(isOuraSample);
+  // Ordered by tie-break priority: apple_healthkit > Apple export/legacy > Oura.
+  const buckets = [healthKit, appleExport, oura].filter((b) => b.length > 0);
+  if (buckets.length <= 1) return unionAttribution(samples);
+  let best = unionAttribution(buckets[0]);
+  for (let i = 1; i < buckets.length; i += 1) {
+    const candidate = unionAttribution(buckets[i]);
+    if (candidate.value > best.value) best = candidate;
+  }
+  return best;
 }
 
 /**
@@ -161,6 +179,53 @@ function heartAndReadiness(ordered: NormalizedSample[]): {
   return { values, provenance };
 }
 
+/**
+ * Asleep minutes for a day (Lane 4). Oura's sleep period wins whenever it is present, as before.
+ * Native HealthKit sends one sample per sleep STAGE (core, deep, REM), so its night is the union
+ * of those stage intervals — adjacent stages add, overlapping stages (two writers, a re-sent
+ * stage) count once. Any other source keeps the legacy rule, the largest single sample; when a
+ * day carries both, the more complete (larger) total wins, the legacy source on a tie.
+ */
+function sleepAttribution(sleep: NormalizedSample[]): ReturnType<typeof unionAttribution> {
+  const oura = sleep.filter((s) => isOura(s.device_label));
+  if (oura.length > 0) {
+    const winner = maxValueWinner(oura);
+    return { value: winner.value, source: sourceOf(winner) };
+  }
+  const healthKit = sleep.filter(isHealthKit);
+  const legacy = sleep.filter((s) => !isHealthKit(s));
+  const legacyWinner = legacy.length > 0 ? maxValueWinner(legacy) : null;
+  const fromLegacy = legacyWinner ? { value: legacyWinner.value, source: sourceOf(legacyWinner) } : null;
+  if (healthKit.length === 0 && fromLegacy) return fromLegacy;
+  const fromHealthKit = unionAttribution(healthKit);
+  return fromLegacy && fromLegacy.value >= fromHealthKit.value ? fromLegacy : fromHealthKit;
+}
+
+/** Stages further apart than this are two sleeps (a nap and the night), not one night. */
+export const SLEEP_SESSION_GAP_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * The local day each HealthKit sleep stage belongs to. A night lands on the local day it BEGAN
+ * (the Oura and Health Auto Export rule, lib/oura/map.ts), but a stage-per-sample night crosses
+ * midnight: the stages after 00:00 would otherwise roll into the next day as a second, short
+ * night. Stages are grouped into sessions (gap ≤ SLEEP_SESSION_GAP_MS) and every stage takes its
+ * session's first start date. Samples from any other source are not in the map.
+ */
+export function healthKitSleepDates(samples: NormalizedSample[]): Map<NormalizedSample, string> {
+  const dates = new Map<NormalizedSample, string>();
+  const stages = samples.filter((s) => s.type === "sleep_asleep" && isHealthKit(s))
+    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+  let sessionDate = "";
+  let sessionEnd = Number.NEGATIVE_INFINITY;
+  for (const stage of stages) {
+    const start = Date.parse(stage.start_time);
+    if (start - sessionEnd > SLEEP_SESSION_GAP_MS) sessionDate = localDateOf(stage.start_time, stage.tz);
+    sessionEnd = Math.max(sessionEnd, Date.parse(stage.end_time));
+    dates.set(stage, sessionDate);
+  }
+  return dates;
+}
+
 export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthRow {
   if (samples.length === 0) throw new Error("rollUpDay needs at least one sample");
 
@@ -186,11 +251,9 @@ export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthR
 
   const sleep = ordered.filter((s) => s.type === "sleep_asleep");
   if (sleep.length > 0) {
-    const oura = sleep.filter((s) => isOura(s.device_label));
-    const winning = oura.length > 0 ? oura : sleep;
-    const winner = maxValueWinner(winning);
-    row.sleep_minutes = Math.round(winner.value);
-    row.provenance.sleep_asleep = sourceOf(winner);
+    const rolled = sleepAttribution(sleep);
+    row.sleep_minutes = Math.round(rolled.value);
+    row.provenance.sleep_asleep = rolled.source;
   }
 
   const weighIns = ordered.filter((s) => s.type === "body_mass");

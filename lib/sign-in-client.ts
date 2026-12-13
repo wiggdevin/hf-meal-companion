@@ -43,6 +43,10 @@ async function post(path: string, body: unknown): Promise<SignInResult> {
   return { error: { code: typeof answer?.error === "string" ? answer.error : "failed" } };
 }
 
+export function googleSignInUrl(next: string): string {
+  return new URL(`/api/auth/google?next=${encodeURIComponent(next)}`, window.location.origin).toString();
+}
+
 /** The adapter the sign-in screen, the code form and the password form share. */
 export function signInAuth() {
   return {

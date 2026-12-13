@@ -59,7 +59,7 @@ function stubBrowserGlobals(): void {
     localStorage: globalThis.localStorage,
     matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
   });
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
 }
 
 beforeEach(() => {
@@ -178,9 +178,9 @@ describe("BodyTodayCard", () => {
     expect(markup).toContain("Typed in · as of 11:12 AM");
   });
 
-  it("is a link to /body and honours the 44 px tap target", () => {
+  it("is a link to Train and honours the 44 px tap target", () => {
     const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).toContain('href="/body"');
+    expect(markup).toContain('href="/train"');
     expect(markup).toContain("tap");
   });
 
@@ -215,10 +215,10 @@ describe("BodyTodayCard", () => {
   });
 
   // Finding 6: the fallback line must not read as "still learning" when the profile read itself
-  // failed. No button here — the card is already a link to /body, where the retry lives.
+  // failed. No button here — the card is already a link to /train, where the retry lives.
   it("says the profile error — the profile could not be read — instead of 'still learning'", () => {
     const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} profileError />);
-    expect(markup).toContain("Couldn&#x27;t read your profile — open Body");
+    expect(markup).toContain("Couldn&#x27;t read your profile — open Train");
     expect(markup).not.toContain("Still learning your burn");
   });
 
@@ -275,7 +275,7 @@ describe("the body capability cache", () => {
   });
 
   it("is disabled on a 503, and neither a 401 nor a network error decides anything", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
     expect(await probeBodyCapability()).toBe("disabled");
     expect(readBodyCapability()).toBe("disabled");
 
@@ -336,7 +336,7 @@ describe("TabBar", () => {
 
   it("keeps the same four capsule destinations while capability state resolves", async () => {
     const on = hrefs(tabBar("enabled"));
-    expect(on).toEqual(["/", "/body", "/foods", "/settings"]);
+    expect(on).toEqual(["/", "/shop", "/train", "/community"]);
     expect(hrefs(tabBar("disabled"))).toEqual(on);
     expect(hrefs(tabBar("unknown"))).toEqual(on);
   });
@@ -344,7 +344,7 @@ describe("TabBar", () => {
   it("labels every tab without changing the item count", () => {
     const off = tabBar("disabled");
     expect(off).toContain(">Today</span>");
-    expect(off).toContain(">Body</span>");
+    expect(off).toContain(">Train</span>");
     expect(hrefs(off)).toHaveLength(4);
   });
 

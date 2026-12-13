@@ -79,6 +79,13 @@ export async function getCatalogRecipe(recipeId: string, signal?: AbortSignal): 
   return { ...withRecipeRuleMark(body), ruleMarkRulesKey: judgedRulesKey(body) };
 }
 
+/** A failed re-read of a recipe on screen: null when the server says it is gone; a failure that may
+ *  pass throws, so the reader tries again. */
+export function goneRecipe(cause: unknown): null {
+  if (transientRecipeReadFailure(cause)) throw cause;
+  return null;
+}
+
 export type CatalogFavoriteState = { favorite: boolean; revision: number };
 export type CatalogFavoriteRow = { recipeId: string; name: string; revision: number;
   sort: number; withdrawn: boolean };

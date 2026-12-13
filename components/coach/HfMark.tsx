@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The assistant's living mark (U21, 2026-10-04), in the High Frequency brand (2026-11-18): the HF
+ * The assistant's living mark (U21, 2026-10-04), in the JADOS brand (2026-11-18): the HF
  * monogram on a round card. At rest it breathes slowly; while a turn is in flight the same loop runs
  * three times faster. The speed changes through `playbackRate`, so the mark speeds up from where it is
  * instead of jumping to a new frame. Reduced motion: the monogram sits still. The export keeps its

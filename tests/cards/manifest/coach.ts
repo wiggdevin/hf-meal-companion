@@ -8,6 +8,10 @@
 import type { CardManifestEntry } from "../manifest";
 
 export const COACH_CARDS: CardManifestEntry[] = [
+  { path: "components/jados/MealPanel.tsx", card: "MealPanel",
+    states: ["plate", "prep"], renderTest: "tests/cards/generated.test.tsx" },
+  { path: "components/jados/DayRings.tsx", card: "DayRings",
+    states: ["over target", "selected"], renderTest: "tests/cards/generated.test.tsx" },
   { path: "app/coach/CoachScreen.tsx", card: "CoachScreen",
     states: ["unavailable", "available"],
     renderTest: "tests/cards/coach.test.tsx" },

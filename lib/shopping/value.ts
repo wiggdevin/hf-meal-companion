@@ -32,14 +32,14 @@ function proteinPerGram(foodDbId: string | null | undefined): number | null {
 
 /** D4 for one list line: fresh quote only, in the list's currency. */
 export function lineValue(input: {
-  line: Pick<ShoppingLine, "identity" | "name">; quotes: readonly PriceBookQuote[];
+  line: Pick<ShoppingLine, "identity" | "name" | "storePlaceId">; quotes: readonly PriceBookQuote[];
   currency: string | null; asOf: string; storeId?: string | null;
 }): LineValue {
   const { line, currency } = input;
   if (!currency) return UNKNOWN;
   const itemGrams = foodItemGrams(line.identity?.foodDbId);
   const { quote } = pickQuote(input.quotes, { key: quoteKeyForLine(line), currency,
-    storeId: input.storeId, asOf: input.asOf, itemGrams });
+    storeId: input.storeId ?? line.storePlaceId ?? null, asOf: input.asOf, itemGrams });
   const unit = quote ? unitPrice(quote, itemGrams) : null;
   if (unit === null) return UNKNOWN;
   const protein = proteinPerGram(line.identity?.foodDbId);
@@ -103,4 +103,17 @@ export function pantryNearExpiry(item: Pick<PantryItem, "confirmedAt" | "confirm
   if (!pantryAmountCounts(item.confirmedGrams)) return false;
   const confirmed = dateIn(item.confirmedAt, zone);
   return today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS) && today <= addDays(confirmed, NEAR_EXPIRY_TO_DAYS);
+}
+
+/**
+ * Confirmed 11 or more days before `today` (inclusive, local dates) and still counting: covers
+ * both the 11–14 day near-expiry prompt (D6) and stale stock (>14 days, JD-005) so "Still have
+ * it?" can answer a shopping line's `pantryCheck` from day 15 onward.
+ */
+export function pantryNeedsReconfirm(item: Pick<PantryItem, "confirmedAt" | "confirmedGrams">,
+  today: string, zone?: string | null): boolean {
+  if (!pantryAmountCounts(item.confirmedGrams)) return false;
+  const confirmed = dateIn(item.confirmedAt, zone);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmed)) return true;
+  return today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS);
 }

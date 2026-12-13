@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { withFragment } from "@/lib/return-fragment";
 import { safePath } from "@/lib/supabase/client";
-import { LIMITED_CODES, UNAVAILABLE_CODES, signInAuth, type SignInError } from "@/lib/sign-in-client";
+import { LIMITED_CODES, UNAVAILABLE_CODES, googleSignInUrl, signInAuth, type SignInError } from "@/lib/sign-in-client";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { PasswordSignInForm } from "@/components/PasswordSignInForm";
 import { verifyOtpCode } from "@/app/sign-in/otp";
 import { callbackErrorText } from "@/app/auth/callback/errors";
 import { APP_TAGLINE } from "@/lib/brand";
 import Button from "@/components/ui/Button";
-import HfLogo from "@/components/brand/HfLogo";
+import { Splash } from "@/components/jados/FirstRun";
 
 type Stage = "idle" | "sending" | "sent" | "error";
 type Mode = "link" | "password" | "create";
@@ -35,8 +36,10 @@ function sendErrorMessage(error: SignInError | null): string | null {
   return UNAVAILABLE_CODES.has(error.code) ? UNAVAILABLE : SEND_FAILED;
 }
 
+/** The page to return to. Its `#section` arrives on this page's own address, not in `next`. */
 function currentNext(): string {
-  return safePath(new URLSearchParams(window.location.search).get("next"));
+  const next = new URLSearchParams(window.location.search).get("next");
+  return safePath(next && withFragment(next, window.location.hash));
 }
 
 /**
@@ -82,6 +85,10 @@ function DeletedNotice() {
  */
 function leaveSignIn(): void {
   window.location.replace(currentNext());
+}
+
+function continueWithGoogle(): void {
+  window.location.assign(googleSignInUrl(currentNext()));
 }
 
 /**
@@ -138,12 +145,13 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col justify-center gap-7 px-5 py-8 text-charcoal">
+    <main className="sign-in-stage mx-auto w-full max-w-md flex min-h-dvh flex-col justify-center gap-7 px-5 py-8 text-charcoal">
       <SignInHeading creating={mode === "create"} />
       <DeletedNotice />
 
       <div className="shell">
         <div className="surface flex flex-col gap-3.5 p-6">
+          {stage !== "sent" && <GoogleSignInOption />}
           {stage === "sent" ? (
             <>
               <SentMessage creating={mode === "create"} email={email.trim()} />
@@ -181,13 +189,27 @@ export default function SignInPage() {
   );
 }
 
+function GoogleSignInOption() {
+  return (
+    <>
+      <Button type="button" variant="secondary" size="lg" block onClick={continueWithGoogle}>
+        Continue with Google
+      </Button>
+      <div className="flex items-center gap-3" aria-hidden="true">
+        <span className="h-0 flex-1 border-t border-hairline" />
+        <span className="text-tiny text-graphite">or</span>
+        <span className="h-0 flex-1 border-t border-hairline" />
+      </div>
+    </>
+  );
+}
+
 function SignInHeading({ creating }: { creating: boolean }) {
-  // The mockup's greeting pair: Instrument Serif italic for the lead words, heavy Archivo for the last.
   const [lead, last] = creating ? ["Create your", "account."] : ["Welcome", "back."];
   return (
     <div className="flex flex-col gap-3">
-      <HfLogo variant="horizontal" tone="auto" height={36} />
-      <p className="ground-muted mt-8 text-overline font-semibold uppercase tracking-[0.18em]">{APP_TAGLINE}</p>
+      <Splash compact />
+      <p className="ground-muted mt-2 text-overline font-semibold uppercase tracking-[0.18em]">{APP_TAGLINE}</p>
       <h1 className="ground m-0 flex flex-col text-display-md leading-[0.95] tracking-display-md">
         <span className="font-accent text-display-md font-normal leading-[1] tracking-normal">{lead}</span>
         {" "}
@@ -195,7 +217,7 @@ function SignInHeading({ creating }: { creating: boolean }) {
       </h1>
       <p className="ground-muted text-caption font-normal">
         {creating
-          ? "Enter your email. We send a link and a code to finish setting up."
+          ? "Enter your email. We send a link to finish setting up."
           : "Sign in once and stay signed in. Use the link in the email, or your password."}
       </p>
     </div>
@@ -206,7 +228,8 @@ function SentMessage({ creating, email }: { creating: boolean; email: string }) 
   // Sign in: neutral copy, true for both cases (PR #246 review r3, finding 2): an unknown address
   // never actually gets a link — Supabase refuses the request server-side — so the old "Check
   // your email. Tap the link…" claim was false for it. This wording holds either way.
-  // Create: every address gets an email (a known one simply gets a sign-in email).
+  // Create: every address gets an email (a known one simply gets a sign-in email). Whether it also
+  // carries a code depends on the server's mail template, so the copy never promises one (JA-010).
   // The address is the one the person typed, so a typo shows before they wait on the inbox; it says
   // nothing about whether it has an account. role="status" announces the change, since the button
   // that had focus is gone; the ref moves focus here so it does not drop to the page.
@@ -216,7 +239,7 @@ function SentMessage({ creating, email }: { creating: boolean; email: string }) 
   return (
     <p ref={ref} role="status" tabIndex={-1} className="text-body-sm font-normal text-graphite outline-none">
       {creating
-        ? <>We sent a link and a code to {address}. Check your inbox to finish.</>
+        ? <>We sent an email to {address}. Open its link to finish, or use the code if it shows one.</>
         : <>If {address} has an account, we sent a sign-in link. Check your inbox.</>}
     </p>
   );

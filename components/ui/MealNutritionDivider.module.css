@@ -1,82 +1,19 @@
-/* The meal card's nutrition (DESIGN.md Cards and Surfaces › Meal card): on the white card, between
-   the title and the inset tray. */
-.divider {
-  position: relative;
-  z-index: 2;
-  padding: 0 16px;
-}
-
-/* The ink spec panel. */
-.panel {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 10px 6px;
-  border-radius: 16px;
-  background: var(--color-primary);
-  box-shadow: var(--bevel);
-}
-
-.specs {
-  align-items: start;
-}
-
-.spec {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.spec + .spec {
-  border-left: 1px solid rgb(var(--cream-rgb) / .12);
-}
-
-.specLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px; /* KIT §14: nothing on a card under 12 px */
-  letter-spacing: .06em;
-  /* ≥ 4.5:1 on the olive panel (#b1b2a9 was 3.7:1; meal cards v2 review): cream with 8 % of the
-     olive mixed in, about #d6d1c5 (5.2:1). */
-  color: color-mix(in srgb, var(--color-on-primary) 92%, var(--color-primary));
-}
-
-.specValue {
-  /* Bold (2026-10-19): the figures read a step bigger and heavier than the labels. */
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--color-on-primary);
-}
-
 .calorie {
-  min-width: 72px;
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
 }
-
-/* The eaten zone paints its own state (no :has() needed): an olive wash at rest, solid olive once the
-   meal is ticked off, the tick cut into the cream disc in the olive under it. */
-.eatenZone {
-  background: rgb(var(--primary-rgb) / .1);
-  color: var(--color-primary);
+.kcalUnit {
+  font: 600 11px var(--dash-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.eatenZone[data-eaten="false"] {
+  background: var(--dash-hot);
+  color: var(--jados-ink);
 }
 .eatenZone[data-eaten="true"] {
-  background: var(--grad-ink);
-  color: var(--color-on-primary);
+  background: var(--jados-ink);
+  color: white;
 }
-.tick {
-  stroke: var(--color-primary);
-}
-
-.kcalUnit {
-  color: var(--color-text-muted);
-  font-size: 12px;
-  letter-spacing: .08em;
-}
-
-@media (max-width: 370px) {
-  .calorie { min-width: 68px; }
-  .specLabel { letter-spacing: .1em; }
-}
+.tick { stroke: var(--jados-ink); }

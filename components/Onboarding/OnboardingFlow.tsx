@@ -1,5 +1,7 @@
 "use client";
 
+import CompanionPicker from "@/components/dash/DashPicker";
+
 import { refusalMessage } from "@/lib/targets/refusal";
 import { accountHandle, currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
@@ -54,8 +56,17 @@ import { keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import HfLogo from "@/components/brand/HfLogo";
+import {
+  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
+} from "@/components/Onboarding/OnboardingSignOut";
+import TribeSelector from "@/components/Onboarding/TribeSelector";
+import {
+  persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice,
+} from "@/components/social/tribe-preference";
 
 const STEPS = ["Body", "Activity", "Goal", "Dietary preferences", "Foods", "Your plan"] as const;
+/** Step 2's first screen is the health round, not the goal question: its own title. */
+export const SAFETY_STEP_TITLE = "Health & allergies";
 const BODY_FIELDS = new Set(["sex", "birth year", "height", "weight"]);
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), '
   + 'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -205,7 +216,9 @@ export default function OnboardingFlow({
   const [classifying, setClassifying] = useState(false);
   const feedback = useActionFeedback();
   const saving = feedback.phase === "pending";
+  const signOut = useOnboardingSignOut(saving);
   const [completed, setCompleted] = useState(false);
+  const [tribe, setTribe] = useState<TribeChoice | null>(null);
   /** The deferred `onboarded_at` stamp of the plan write (W062), run after the foods are written. */
   const pendingStamp = useRef<(() => Promise<void>) | null>(null);
   const [constraintsSaved, setConstraintsSaved] = useState(false);
@@ -289,6 +302,7 @@ export default function OnboardingFlow({
     void loadOnboardingSettings().then((settings) => {
       if (!live) return;
       setBase(settings);
+      setTribe(readStashedTribePreference());
       const fresh = createOnboardingState(settings, initial);
       const handle = keepsDraft ? currentAccountOrNull() : null;
       draftHandle.current = handle;
@@ -307,7 +321,10 @@ export default function OnboardingFlow({
 
   // A new step (or the cuisine question) opens at its top with focus on its heading, so the
   // screen and a screen reader both start at the new step rather than part-way down the last one.
-  const stepKey = state ? `${state.step}:${cuisine.at ? "c" : ""}` : null;
+  // The health round (step 2 before its answers) is its own screen with its own title, so moving
+  // between it and the goal question resets scroll and focus as a new step does.
+  const safetyScreen = state?.step === 2 && (safetyRound === null || safetyOpen);
+  const stepKey = state ? `${state.step}:${cuisine.at ? "c" : ""}:${safetyScreen ? "s" : ""}` : null;
   const confirmSkip = confirmSkipAt !== null && confirmSkipAt === stepKey;
   const shownStep = useRef<string | null>(null);
   useEffect(() => {
@@ -463,6 +480,7 @@ export default function OnboardingFlow({
       // target revision and the weigh-in — so a retry after a failed drain only drains.
       pendingStamp.current = result.stamp ?? null;
       setCompleted(true);
+      if (tribe) void persistTribeBestEffort(tribe);
       setConstraintsSaved(result.constraintsSaved);
       if (access === "pilot") {
         foodsSatisfied = true;
@@ -604,7 +622,7 @@ export default function OnboardingFlow({
       transition={leaving ? { ...SPRINGS.smooth, visualDuration: 0.32 } : SPRINGS.smooth}
       onAnimationComplete={() => { if (leaving) settleLeave(); }}>
     {deviceShown && activeDeviceCapability
-      ? <DeviceStep capability={activeDeviceCapability} returnTo={returnTo} onFinish={finish} />
+      ? <DeviceStep capability={activeDeviceCapability} returnTo={returnTo} onFinish={finish} showSignOut={!embedded} />
       : <main ref={mainRef} className="fixed inset-0 z-50 overflow-y-auto bg-paper px-4 text-charcoal"
       style={{ paddingTop: "calc(var(--safe-top) + 16px)",
         paddingBottom: "calc(var(--safe-bottom) + 16px)" }}>
@@ -614,7 +632,11 @@ export default function OnboardingFlow({
         <div className="surface flex flex-1 flex-col gap-5 p-4"
           style={{ background: "var(--color-surface)" }}>
           <header className="flex flex-col gap-3">
-            <HfLogo variant="horizontal" tone="light" height={24} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <HfLogo variant="horizontal" tone="light" height={24} />
+              {!embedded && <OnboardingSignOutButton state={signOut} disabled={saving} />}
+            </div>
+            {!embedded && <OnboardingSignOutNotice notice={signOut.notice} />}
             <div className="-mr-1 -mt-1 flex items-center justify-between gap-3">
               <p className="m-0 uppercase text-overline text-text-faint">
                 Step {cuisine.position} of {cuisine.total(STEPS.length)}
@@ -626,7 +648,7 @@ export default function OnboardingFlow({
                 style={{ width: `${(cuisine.position / cuisine.total(STEPS.length)) * 100}%` }} />
             </div>
             <h1 ref={headingRef} tabIndex={-1} className="m-0 outline-none text-display-md font-light leading-none tracking-display-md">
-              {cuisine.at ? CUISINE_STEP_TITLE : STEPS[step]}
+              {cuisine.at ? CUISINE_STEP_TITLE : showSafety ? SAFETY_STEP_TITLE : STEPS[step]}
             </h1>
           </header>
 
@@ -638,8 +660,9 @@ export default function OnboardingFlow({
             {showSafety && <SafetyRound initial={safetyRound} onDone={({ rulesEdited, ...round }) => {
               setSafetyRound(round);
               setSafetyOpen(false);
-              // A rule or profile added in the round's editor can be a stored hold: read again.
-              if (rulesEdited) void stored.refresh();
+              // A rule or profile added in the round's editor can be a stored hold, and can change
+              // what is safe to eat: read both again, so step 4's foods are never the pre-edit set.
+              if (rulesEdited) { void stored.refresh(); starter.retry(); }
             }} />}
             {step === 2 && !minorStop && !showSafety && <div className="flex flex-col gap-3">
               <GoalStep state={currentState} dispatch={dispatch} paceHeld={!paceAllowed(pace.known)} />
@@ -658,10 +681,18 @@ export default function OnboardingFlow({
               onRulesChanged={() => { void stored.refresh(); }} />}
             {step === 4 && !minorStop && (optionalFoods
               ? <p className="m-0 text-caption text-graphite">
-                  You can discover recipes right away. Save ingredients you love in Favorites whenever you like.
+                  You can discover recipes right away. Save ingredients you love as Favored whenever you like.
                 </p>
               : foodAccess.status === "legacy" && starter.choices
-                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} />
+                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark}
+                    plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
+                    onRulesConfirmed={async () => {
+                      // A rule saved from the foods gate: the choices and the stored holds both
+                      // follow it before the food UI opens. A failed re-read keeps the gate shut.
+                      const fresh = await starter.reread();
+                      if (fresh === null) throw new Error("starter reread failed");
+                      void stored.refresh();
+                    }} />
                 : (foodAccess.status === "unavailable" || foodAccess.status === "review" || starter.error)
                   ? <Notice tone="attention" title={foodAccess.status === "review"
                       ? "Review your food rules in Foods › Avoids before continuing."
@@ -671,11 +702,18 @@ export default function OnboardingFlow({
                       action={{ label: "Retry",
                         onClick: foodAccess.status === "legacy" ? starter.retry : foodAccess.retry }} />
                   : <p role="status" className="m-0 text-caption text-graphite">Checking your food rules…</p>)}
-            {step === 5 && !minorStop && <PlanStep state={currentState} base={currentBase} dispatch={dispatch}
-              eligibility={planEligibility} paceNote={paceNote}
-              proteinAvailability={optionalFoods ? undefined : proteinAvailability}
-              starterSelectionReady={optionalFoods ? undefined : starterSelectionReady}
-              optionalFoods={optionalFoods} />}
+            {step === 5 && !minorStop && <>
+              <PlanStep state={currentState} base={currentBase} dispatch={dispatch}
+                eligibility={planEligibility} paceNote={paceNote}
+                proteinAvailability={optionalFoods ? undefined : proteinAvailability}
+                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady}
+                optionalFoods={optionalFoods} />
+              <div className="mt-4">
+                {!embedded && <div className="mb-3"><CompanionPicker /></div>}
+                <TribeSelector value={tribe} disabled={saving || completed}
+                  onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
+              </div>
+            </>}
           </div>
 
           <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
@@ -689,7 +727,9 @@ export default function OnboardingFlow({
                   Back
                 </Button>
               )}
-              {step < 5 ? (
+              {/* The health round answers with its own buttons: a held Next beside it only reads as
+                  a dead control, so it steps aside until the round is done. */}
+              {step < 5 ? !showSafety && (
                 <Button variant="primary" className="flex-1"
                   disabled={isNextDisabled(step, saving, classifying, isBodyStepComplete(currentState, today),
                     { activity: currentState.activityLevel !== null, goal: currentState.goal !== null })
@@ -722,10 +762,17 @@ export default function OnboardingFlow({
                     </Button>
                   </div>
                 </div>
-              : <Button variant="ghost" block {...feedback.controlPropsFor("skip")} disabled={saving || completed}
-                  onClick={requestSkip}>
-                  Skip for now
-                </Button>}
+              : embedded
+                // Opened over a screen, nothing in the flow is saved until "Use this plan": the
+                // footer's way out is a plain cancel, never the first-run skip (which writes a
+                // skipped onboarding for the account).
+                ? <Button variant="ghost" block disabled={saving || completed} onClick={requestClose}>
+                    Cancel
+                  </Button>
+                : <Button variant="ghost" block {...feedback.controlPropsFor("skip")} disabled={saving || completed}
+                    onClick={requestSkip}>
+                    Skip for now
+                  </Button>}
           </footer>}
         </div>
       </div>

@@ -1,0 +1,4 @@
+<svg class="sky" preserveAspectRatio="xMidYMid slice" viewBox="0 0 450 440" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="j5" x1=".4" x2=".72" y2="1"><stop offset="0" stop-color="#FFDA9E"/><stop offset="0.26" stop-color="#FD7A40"/><stop offset="0.7" stop-color="#7B444A"/><stop offset="1" stop-color="#20314A"/></linearGradient>
+ <filter id="j5cloud"><feTurbulence baseFrequency=".011 .015" numOctaves="6" seed="31"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 .93 0 0 0 0 .78 3.4 0 0 0 -1.6"/></filter></defs>
+ <rect width="450" height="440" fill="url(#j5)"/><rect width="450" height="440" filter="url(#j5cloud)" opacity=".58"/>
+ <filter id="j5noise" x="0" y="0" width="100%" height="100%"><feTurbulence baseFrequency=".7" numOctaves="3" seed="5" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#j5noise)" opacity="0.32" style="mix-blend-mode:overlay"/></svg>

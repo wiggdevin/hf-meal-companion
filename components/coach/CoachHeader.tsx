@@ -1,20 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import HfMark from "@/components/coach/HfMark";
+import CompanionFace, { StateName } from "@/components/dash/DashFace";
+import { useDockComposerState } from "./use-dock-composer-state";
 import { scopeLabel, type ChatScope } from "@/components/dock/chat-scope";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import styles from "./CoachHeader.module.css";
 
-/**
- * The chat's header, on /coach and in the dock's chat overlay (U21, 2026-10-04): the living mark,
- * the assistant's name, and a line saying where the next answer is about ("On Today", "Whole app").
- * While a turn is in flight the mark speeds up; the transcript's own thinking line is the one place
- * that says so in words (Kimi K5, 2026-10-04: the header, the transcript and the dock all said
- * "Thinking…" at once).
- * `trailing` is the screen's own control: Conversations on /coach, Open full chat and close in the
- * overlay.
- */
+/** The page and dock overlay share the current companion and the scope of the next answer. */
 export default function CoachHeader({ variant, scope, thinking, trailing }: {
   variant: "page" | "overlay";
   scope: ChatScope;
@@ -22,17 +15,19 @@ export default function CoachHeader({ variant, scope, thinking, trailing }: {
   trailing?: ReactNode;
 }) {
   const page = variant === "page";
+  const expression = useDockComposerState(true).expression ?? (thinking ? "think" : "idle");
   const label = scopeLabel(scope);
   const Title = page ? "h1" : "h2";
   return <div className={`${styles.head} ${page ? "" : styles.compact}`.trim()} data-coach-header={variant}>
-    <HfMark thinking={thinking} size={page ? 32 : 28} />
+    <CompanionFace state={expression} size={page ? 48 : 40} />
     <div className={styles.titles}>
       <Title className={`${styles.title} ${page ? "ground m-0 font-display text-heading-sm font-extrabold leading-none tracking-display-md"
         : "m-0 font-display text-title font-extrabold leading-none tracking-display-md"}`}>{ASSISTANT_NAME}</Title>
-      {/* Where the answers are about: plain metadata, not a control (Kimi audit 2026-10-04). While a
-          turn runs only its dot quickens with the mark; the transcript's own line says it in words. */}
       <span className={styles.scope} data-scope={scope.kind}>
-        <span className={styles.scopeDot} data-thinking={thinking ? "true" : undefined} aria-hidden="true" />
+        {/* The transcript already announces thinking. Keep the scope visible in the header. */}
+        {expression === "idle" || expression === "think"
+          ? <span className={styles.scopeDot} data-thinking={expression === "think" || undefined} aria-hidden="true" />
+          : <StateName state={expression} />}
         <span className={styles.scopeLabel}>{label}</span>
       </span>
     </div>

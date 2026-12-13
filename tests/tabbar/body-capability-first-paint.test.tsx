@@ -1,5 +1,5 @@
 /**
- * The dock reserves all four capsule destinations and the High Frequency bubble on every render. Body
+ * The dock reserves all four capsule destinations and the JADOS bubble on every render. Body
  * capability can change the page's content, but it must never change dock geometry during hydration.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -8,10 +8,10 @@ import TabBar from "@/components/TabBar";
 
 vi.mock("next/navigation", () => ({ usePathname: vi.fn(() => "/"), useRouter: () => ({ push: vi.fn() }) }));
 
-const LINKS = ['href="/"', 'href="/body"', 'href="/foods"', 'href="/settings"'];
+const LINKS = ['href="/"', 'href="/shop"', 'href="/train"', 'href="/community"'];
 
 describe("TabBar's first render stays geometry-stable", () => {
-  it("always renders the four fixed destinations and the High Frequency bubble", () => {
+  it("always renders the four fixed destinations and the JADOS bubble", () => {
     const markup = renderToStaticMarkup(<TabBar />);
     for (const href of LINKS) expect(markup).toContain(href);
     expect(markup.match(/<a /g)).toHaveLength(4);

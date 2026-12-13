@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { normalizeMealPeople, type MealPeople } from "./diners";
 import { readAllPages, type PageOf } from "./period-read";
 import { unknownStore } from "./saved-store-check";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
@@ -31,9 +32,11 @@ export function createFingerprint(value: unknown): string {
 }
 
 function period(row: Db): ShoppingPeriod {
+  const mealPeople = normalizeMealPeople(row.meal_people);
   return { id: String(row.id), userId: String(row.user_id),
     startDate: String(row.start_date), endDate: String(row.end_date),
     timezone: String(row.timezone), people: Number(row.people),
+    ...(mealPeople ? { mealPeople } : {}),
     mealCoverage: row.meal_coverage as string[], mode: row.mode as ShoppingPeriod["mode"],
     effort: row.effort as ShoppingPeriod["effort"],
     maxActiveMinutes: number(row.max_active_minutes),
@@ -71,9 +74,9 @@ function purchaseWindow(row: Db): ShoppingPurchaseWindow {
     note: row.note as string | null, revision: Number(row.rev) };
 }
 
-export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt">
-  & { title?: string | null };
-export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark">;
+export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt" | "mealPeople">
+  & { title?: string | null; mealPeople?: MealPeople | null };
+export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark" | "pantryCheck">;
 export type PantryDraft = Omit<PantryItem, "id" | "userId" | "confirmedAt" | "revision" | "ruleMark" | "source">;
 
 export async function listPeriods(client: SupabaseClient, userId: string,
@@ -102,6 +105,7 @@ export async function createPeriod(client: SupabaseClient, userId: string,
     effort: draft.effort, max_active_minutes: draft.maxActiveMinutes,
     variety: draft.variety, budget_amount: draft.budgetAmount,
     currency: draft.currency, locale: draft.locale, lock_mode: draft.lockMode,
+    ...(draft.mealPeople !== undefined ? { meal_people: normalizeMealPeople(draft.mealPeople) ?? null } : {}),
     ...(draft.title !== undefined ? { title: draft.title } : {}),
     request_id: requestId }).select("*").single();
   if (insert.error) {
@@ -176,7 +180,8 @@ export async function patchPurchaseWindow(client: SupabaseClient, userId: string
 
 export type PeriodPatch = Partial<Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" |
   "people" | "mealCoverage" | "mode" | "effort" | "maxActiveMinutes" | "variety" |
-  "budgetAmount" | "currency" | "locale" | "lockMode" | "planRevision" | "title">>;
+  "budgetAmount" | "currency" | "locale" | "lockMode" | "planRevision" | "title">>
+  & { mealPeople?: MealPeople | null };
 
 export async function patchPeriod(client: SupabaseClient, userId: string, id: string,
   expectedRevision: number, requestId: string, patch: PeriodPatch): Promise<ShoppingPeriod> {
@@ -186,6 +191,7 @@ export async function patchPeriod(client: SupabaseClient, userId: string, id: st
   if (patch.endDate !== undefined) p.end_date = patch.endDate;
   if (patch.timezone !== undefined) p.timezone = patch.timezone;
   if (patch.people !== undefined) p.people = patch.people;
+  if (patch.mealPeople !== undefined) p.meal_people = normalizeMealPeople(patch.mealPeople) ?? null;
   if (patch.mealCoverage !== undefined) p.meal_coverage = patch.mealCoverage;
   if (patch.mode !== undefined) p.mode = patch.mode;
   if (patch.effort !== undefined) p.effort = patch.effort;
@@ -211,7 +217,9 @@ export async function patchPeriod(client: SupabaseClient, userId: string, id: st
   if (current.data.last_request_id === requestId) {
     const stored = period(current.data as Db) as unknown as Record<string, unknown>;
     const asked = Object.entries(patch).filter(([, value]) => value !== undefined);
-    if (asked.every(([key, value]) => canonical(stored[key]) === canonical(value))) return stored as unknown as ShoppingPeriod;
+    if (asked.every(([key, value]) => key === "mealPeople"
+      ? canonical(normalizeMealPeople(stored[key]) ?? null) === canonical(normalizeMealPeople(value) ?? null)
+      : canonical(stored[key]) === canonical(value))) return stored as unknown as ShoppingPeriod;
   }
   stale();
 }
@@ -243,6 +251,13 @@ export async function deletePeriod(client: SupabaseClient, userId: string, id: s
 
 export async function createLine(client: SupabaseClient, userId: string, periodId: string,
   draft: LineDraft, requestId: string): Promise<ShoppingLine> {
+  return (await createLineOnce(client, userId, periodId, draft, requestId)).line;
+}
+
+/** `created` is false when this request id made its line before, so the answer is that stored line
+ *  (JG-004): a caller that takes back a failed add may take back only what it created. */
+export async function createLineOnce(client: SupabaseClient, userId: string, periodId: string,
+  draft: LineDraft, requestId: string): Promise<{ line: ShoppingLine; created: boolean }> {
   await getPeriod(client, userId, periodId);
   const submitted = createFingerprint({ periodId, draft });
   const prior = await client.from("shopping_lines").select("*")
@@ -250,7 +265,7 @@ export async function createLine(client: SupabaseClient, userId: string, periodI
   if (prior.error) issue(prior.error);
   if (prior.data) {
     if (prior.data.create_fingerprint !== submitted) keyConflict();
-    return line(prior.data as Db);
+    return { line: line(prior.data as Db), created: false };
   }
   const result = await client.from("shopping_lines").insert({
     period_id: periodId, user_id: userId, origin: draft.origin, name: draft.name,
@@ -268,12 +283,12 @@ export async function createLine(client: SupabaseClient, userId: string, periodI
       if (winner.error) issue(winner.error);
       if (winner.data) {
         if (winner.data.create_fingerprint !== submitted) keyConflict();
-        return line(winner.data as Db);
+        return { line: line(winner.data as Db), created: false };
       }
     }
     issue(result.error);
   }
-  return line(result.data as Db);
+  return { line: line(result.data as Db), created: true };
 }
 
 export type LinePatch = Partial<Pick<ShoppingLine, "name" | "identity" | "category" |

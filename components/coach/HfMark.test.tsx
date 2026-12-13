@@ -11,10 +11,10 @@ import HfMark from "@/components/coach/HfMark";
 
 afterEach(() => { cleanup(); motion.reduce = false; });
 
-/** U21 (2026-10-04): the living mark (the HF monogram) breathes at rest, speeds up while High Frequency works, and is a still
+/** U21 (2026-10-04): the living mark (the HF monogram) breathes at rest, speeds up while JADOS works, and is a still
  *  emblem under reduced motion. It is decoration: the transcript's thinking line announces. */
 describe("the living mark", () => {
-  it("is decorative and says when High Frequency is working", () => {
+  it("is decorative and says when JADOS is working", () => {
     const { container, rerender } = render(<HfMark />);
     const mark = container.firstElementChild!;
     expect(mark.getAttribute("aria-hidden")).toBe("true");

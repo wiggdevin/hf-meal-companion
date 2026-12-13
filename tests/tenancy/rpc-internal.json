@@ -1,4 +1,11 @@
 {
+  "_mcp_token_limit()": {
+    "class": "private_trigger",
+    "table": "api_tokens",
+    "trigger": "mcp_token_limit",
+    "definer": false,
+    "reason": "Only the existing privileged writer may insert tokens. The trigger counts active tokens under the owner's transaction lock."
+  },
   "_coach_chat_insert_guard()": {
     "class": "private_trigger",
     "table": "coach_threads",

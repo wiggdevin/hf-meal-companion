@@ -2,10 +2,14 @@
 
 import { useId, type ReactNode } from "react";
 import { BodyProfileFieldsView } from "@/components/BodyProfileFields";
+import { CommitWhileTyping } from "@/components/HeightField";
+import KcalText from "@/components/ui/KcalText";
+import { ageOn, ageOnBirthDate } from "@/lib/profile/rate-eligibility";
 import DietaryProfilePicker from "@/components/Onboarding/DietaryProfilePicker";
 import { Pill } from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import WeightField from "@/components/WeightField";
+import { Kit } from "@/components/jados/Kit";
 import Stepper from "@/components/Stepper";
 import BodyFatSourceField from "@/components/BodyFatSourceField";
 import GoalRateField, { rateClampCopy, rateSentence } from "@/components/GoalRateField";
@@ -46,11 +50,28 @@ type StepProps = {
   dispatch: (action: OnboardingAction) => void;
 };
 
+/**
+ * The age line under the body fields. A birth year alone cannot say whether the birthday has passed,
+ * so: with the full date of birth (asked in the year the birth year turns 18) the exact age today;
+ * with only the year, in that 18 year, "17 or 18" (never 18 before the birthday); otherwise the
+ * year count, as the server reads it.
+ */
+export function ageCopy(birthYearDraft: string, birthDate: string | null, today: string): string | null {
+  const year = Number(birthYearDraft.trim());
+  const thisYear = Number(today.slice(0, 4));
+  if (birthYearDraft.trim() === "" || !Number.isInteger(year) || year < 1900 || year > thisYear) return null;
+  const count = ageOn(year, today);
+  const exact = birthDate && birthDate.slice(0, 4) === String(year)
+    ? ageOnBirthDate(birthDate, today) : null;
+  if (exact !== null && exact >= 0) return `Age today: ${exact}`;
+  if (count === 18) return "Age today: 17 or 18";
+  return `Age today: ${count}`;
+}
+
 export function BodyStep({ state, dispatch }: StepProps) {
-  const year = Number(state.body.birthYear);
-  const age = Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear()
-    ? new Date().getFullYear() - year : null;
+  const age = ageCopy(state.body.birthYear, state.birthDate ?? null, todayIso());
   return (
+    <CommitWhileTyping.Provider value={true}>
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
         <BodyProfileFieldsView
@@ -64,13 +85,13 @@ export function BodyStep({ state, dispatch }: StepProps) {
           onHeightUnitChange={(value) => dispatch({ type: "set_height_unit", value })}
           onCommit={() => {}}
           onSex={(value) => {
-            if (value === "" || value === "female" || value === "male") {
+            if (value === "" || value === "female" || value === "male" || value === "unspecified") {
               dispatch({ type: "set_sex", value });
             }
           }}
           onRetry={() => {}}
         />
-        {age !== null && <p className={`m-0 ${CAPTION}`}>Age today: {age}</p>}
+        {age !== null && <p className={`m-0 ${CAPTION}`}>{age}</p>}
       </div>
       <BirthDateField state={state} dispatch={dispatch} />
       {state.body.bodyFatPct.trim() !== "" && (
@@ -90,6 +111,7 @@ export function BodyStep({ state, dispatch }: StepProps) {
           onUnitChange={(value) => dispatch({ type: "set_weight_unit", value })} />
       </div>
     </div>
+    </CommitWhileTyping.Provider>
   );
 }
 
@@ -137,6 +159,9 @@ const ACTIVITIES: { value: ActivityLevel; title: string; detail: string }[] = [
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function ActivityStep({ state, dispatch }: StepProps) {
+  const order = [1, 3, 5, 0, 2, 4, 6];
+  const next = order.find((d) => !state.trainingWeekdays.includes(d));
+  const last = state.trainingWeekdays.at(-1);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
@@ -150,17 +175,22 @@ export function ActivityStep({ state, dispatch }: StepProps) {
           </button>
         ))}
       </div>
-      <div className="flex flex-col gap-2">
-        <span className={LABEL}>Training days</span>
-        <div className="flex flex-wrap gap-2">
+      <Kit className="training-setup">
+        <h2>How often do you want to train?</h2>
+        <div className="stepNumber">
+          <button type="button" aria-label="One less training day" disabled={last === undefined}
+            onClick={() => last !== undefined && dispatch({ type: "toggle_weekday", value: last })}>−</button>
+          <div aria-live="polite"><b>{state.trainingWeekdays.length}</b><small>DAYS / WEEK</small></div>
+          <button type="button" aria-label="One more training day" disabled={next === undefined}
+            onClick={() => next !== undefined && dispatch({ type: "toggle_weekday", value: next })}>+</button>
+        </div>
+        <div className="goalGraph" role="group" aria-label="Training days">
           {WEEKDAYS.map((day, value) => (
-            <Pill key={day} active={state.trainingWeekdays.includes(value)}
-              onClick={() => dispatch({ type: "toggle_weekday", value })}>
-              {day}
-            </Pill>
+            <button type="button" key={day} aria-pressed={state.trainingWeekdays.includes(value)}
+              onClick={() => dispatch({ type: "toggle_weekday", value })}>{day}</button>
           ))}
         </div>
-      </div>
+      </Kit>
     </div>
   );
 }
@@ -314,7 +344,9 @@ function MacroPanel({ title, macros }: { title: string; macros: Macros }) {
   return (
     <section className="olive-panel flex flex-col gap-2 p-4">
       <span className="text-tiny font-normal leading-body-sm text-muted">{title}</span>
-      <strong className="text-heading font-light">{macros.kcal.toLocaleString()} kcal</strong>
+      <strong className="numeral text-numeral-md">
+        <KcalText text={`${macros.kcal.toLocaleString()} kcal`} />
+      </strong>
       <span className="text-tiny font-normal">
         {macros.protein} g protein · {macros.carbs} g carbs · {macros.fat} g fat
       </span>

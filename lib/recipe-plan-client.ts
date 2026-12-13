@@ -1,6 +1,9 @@
 "use client";
 
-import { accountFetch, accountHandle, accountJson } from "@/lib/device/account";
+import {
+  accountFetch, accountHandle, accountJson, assertCurrent,
+} from "@/lib/device/account";
+import { dayEditsSaved } from "@/lib/sync/day-edits";
 import type { AcceptedRecipeSelection, RecipePreviewResult } from "@/lib/shopping/preview-contract";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { RECIPE_UNCHECKED } from "@/lib/foods/rule-marks";
@@ -11,6 +14,11 @@ export { RecipeRulesUncheckedError };
 export async function previewRecipePlan(recipeId: string, date: string, slotId: string,
   servingFraction?: number, signal?: AbortSignal): Promise<RecipePreviewResult> {
   const h = accountHandle();
+  if (!await dayEditsSaved(h, date)) {
+    throw new Error("Your last change to this day hasn’t saved yet. Check your connection and try again.");
+  }
+  assertCurrent(h);
+  signal?.throwIfAborted();
   const response = await accountFetch(h, `/api/recipes/${encodeURIComponent(recipeId)}/preview`, {
     method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal,
     body: JSON.stringify({ date, slotId, ...(servingFraction === undefined ? {} : { servingFraction }) }),

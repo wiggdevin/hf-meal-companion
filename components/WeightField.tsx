@@ -1,7 +1,8 @@
 "use client";
 
 import Chip from "@/components/ui/Chip";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
+import { CommitWhileTyping } from "@/components/HeightField";
 import { kgToLb, lbToKg, type WeightUnit } from "@/lib/health/units";
 
 export type WeightFieldProps = {
@@ -9,6 +10,8 @@ export type WeightFieldProps = {
   unit: WeightUnit;
   onChange: (kg: number | null) => void;
   onUnitChange: (unit: WeightUnit) => void;
+  /** Commit a valid draft at once instead of on blur. Defaults to the CommitWhileTyping context. */
+  commitWhileTyping?: boolean;
 };
 
 const KG_MIN = 20;
@@ -20,27 +23,41 @@ function displayWeight(valueKg: number | null, unit: WeightUnit): string {
   return String(Math.round(value * 10) / 10);
 }
 
-export default function WeightField({ valueKg, unit, onChange, onUnitChange }: WeightFieldProps) {
+/** A parent that stores the weight in rounded lb echoes it back a hair off the emitted kg. */
+const ECHO_KG = 0.05;
+
+export default function WeightField({ valueKg, unit, onChange, onUnitChange,
+  commitWhileTyping }: WeightFieldProps) {
   const id = useId();
+  const contextLive = useContext(CommitWhileTyping);
+  const live = commitWhileTyping ?? contextLive;
   const [edited, setEdited] = useState(() => ({ valueKg, unit,
     display: displayWeight(valueKg, unit), error: null as string | null }));
-  const current = edited.valueKg === valueKg && edited.unit === unit
+  const sameValue = edited.valueKg === valueKg
+    || (live && edited.valueKg !== null && valueKg !== null
+      && Math.abs(edited.valueKg - valueKg) < ECHO_KG);
+  const current = sameValue && edited.unit === unit
     ? edited
     : { valueKg, unit, display: displayWeight(valueKg, unit), error: null };
 
   function edit(raw: string): void {
     if (raw.trim() === "") {
-      setEdited({ ...current, display: raw, error: null }); return;
+      setEdited({ ...current, display: raw, error: null, ...(live ? { valueKg: null } : {}) });
+      if (live) onChange(null);
+      return;
     }
     const value = Number(raw);
     const kg = unit === "lb" ? lbToKg(value) : value;
     if (!Number.isFinite(value) || kg < KG_MIN || kg > KG_MAX) {
-      setEdited({ ...current, display: raw,
+      setEdited({ ...current, display: raw, ...(live ? { valueKg: null } : {}),
         error: unit === "lb" ? "Enter a weight from 44 to 882 lb."
           : "Enter a weight from 20 to 400 kg." });
+      if (live && valueKg !== null) onChange(null);
       return;
     }
-    setEdited({ ...current, display: raw, error: null });
+    const committed = Math.round(kg * 1000) / 1000;
+    setEdited({ ...current, display: raw, error: null, ...(live ? { valueKg: committed } : {}) });
+    if (live) onChange(committed);
   }
 
   function commit(): void {

@@ -8,7 +8,7 @@ import { MACROS, formatMacro, type MacroValues } from "@/components/nutrition/sp
 import Thinking from "@/components/ui/Thinking";
 import { actionSpecFor, type CoachAction, type GroundedActionItem } from "@/lib/coach/actions";
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
-import { actionCardNotes, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
+import { actionCardNotes, appliedLabel, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
 import { proposalLines } from "@/lib/coach/actions/confirm";
 
@@ -110,7 +110,7 @@ export default function CoachActionCard({
           <span role="status" className="flex shrink-0 items-center gap-1.5 text-tiny font-normal text-on-charcoal-muted">
             {status === "proposed" ? "Waiting for you" : status === "dismissed" ? "Dismissed"
               : status === "pending" ? <Thinking size="compact" label="Applying…" hint="Still working…" announce={false} />
-              : status === "applied" ? "Done" : status === "undoing" ? (reason ?? "Undoing…")
+              : status === "applied" ? appliedLabel(notices) : status === "undoing" ? (reason ?? "Undoing…")
               : status === "undone" ? "Undone"
               : <>Failed<span className="sr-only">. {reason ?? "That did not save."}</span></>}
           </span>

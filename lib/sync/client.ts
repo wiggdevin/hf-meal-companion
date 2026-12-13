@@ -12,9 +12,10 @@ import {
 } from "@/lib/device/account";
 import {
   allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
-  setLastError, setLastSyncAt, type OutboxOp,
+  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp,
 } from "./idb";
 import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
+import type { Food } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { loadAccountFoodSnapshot } from "./food-refs";
 import { applyPulledPlanDay, applyReplayedPlanDay } from "./plan-days";
@@ -26,6 +27,7 @@ import { hasQueuedOp } from "@/lib/log-commit-settle";
 import { recordFor, retireExactDelete } from "@/lib/log/pending";
 import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
+import { newestQueuedMarks } from "./queued-marks";
 import { gutDayOf, projectGutDays } from "./gut-days";
 import {
   applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline,
@@ -233,46 +235,56 @@ async function refreshTargetHistory(h: AccountHandle): Promise<number> {
   return 1;
 }
 
+/**
+ * What changed on this phone since `before` goes over `foods`, field by field: the person's own last
+ * word. A food the server no longer has comes back only when its mark changed here, and a copy added
+ * here with no mark says nothing about the server's food, which may be on Avoid.
+ */
+function keepLateChanges(foods: Record<string, Food>, before: Record<string, Food>, now: Record<string, Food>): void {
+  for (const id of new Set([...Object.keys(before), ...Object.keys(now)])) {
+    if (JSON.stringify(before[id]) === JSON.stringify(now[id])) continue;
+    if (!now[id]) delete foods[id];
+    else if (!foods[id]) { if (before[id]?.status !== now[id].status) foods[id] = now[id]; }
+    else if (!before[id]) { if (now[id].status !== "neutral") foods[id] = now[id]; }
+    else {
+      const [was, is] = [before[id], now[id]] as unknown as Record<string, unknown>[];
+      const changed = [...new Set([...Object.keys(was), ...Object.keys(is)])]
+        .filter((key) => JSON.stringify(was[key]) !== JSON.stringify(is[key]));
+      foods[id] = { ...foods[id], ...Object.fromEntries(changed.map((key) => [key, is[key]])) };
+    }
+  }
+}
+
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
   // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
-  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId } = await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } =
+    await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
+  const before = loadStore().foods;
   const snapshot = await loadAccountFoodSnapshot(h);
-  const pending = await allOps(h);
-  const store = loadStore();
   // A row with no nutrition never replaces the local food it was written for, when that food has
   // some (E2E-1): matched by the row ids the phone derives from the food's own id, never by name.
   const rowIds = new Map<string, string>();
-  for (const food of Object.values(store.foods)) {
+  for (const food of Object.values(before)) {
     if (food.nutritionUnknown) continue;
     rowIds.set(await accountFoodRowId(food, h), food.id);
     rowIds.set(await legacyFoodRowId(h.userId, food.id), food.id);
   }
+  // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
+  // tap here compares with what the server holds; a queued name holds its newest queued mark.
+  const queuedNames = new Set(newestQueuedMarks(await allOps(h)).keys());
+  const adopted = (snapshot.memberships
+    ? adoptServerMemberships(h, snapshot.memberships, queuedNames, writeMark) : 0)
+    + await restoreQueuedMemberships(h);
+  // The last wait. The store is read after it and saved with no wait in between, so a food or a
+  // setting changed while this ran is never written over with an older copy (JA-015).
+  const pending = await allOps(h);
+  const store = loadStore();
   const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
     store.foods, rowIds);
-  const membership = new Map<string, { status: "eats" | "avoid" | null;
-    note: string | null; rev: number }>();
-  for (const op of pending) {
-    if (op.entity !== "food_membership" || typeof op.payload.name_norm !== "string") continue;
-    const status = op.payload.status;
-    if (status !== "eats" && status !== "avoid" && status !== null) continue;
-    const rev = typeof op.payload.rev === "number" ? op.payload.rev : -1;
-    const name = op.payload.name_norm;
-    if (rev > (membership.get(name)?.rev ?? -1)) membership.set(name, {
-      status, note: typeof op.payload.note === "string" ? op.payload.note : null, rev,
-    });
-  }
-  // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
-  // tap here compares with what the server holds; queued names keep their local mark.
-  const adopted = snapshot.memberships
-    ? adoptServerMemberships(h, snapshot.memberships, new Set(membership.keys()), writeMark) : 0;
-  for (const [id, food] of Object.entries(foods)) {
-    const pendingStatus = membership.get(normalizeFoodName(food.name));
-    if (pendingStatus) foods[id] = { ...food, status: pendingStatus.status ?? "neutral",
-      note: pendingStatus.note ?? food.note };
-  }
+  const membership = newestQueuedMarks(pending);
   for (const [id, food] of Object.entries(store.foods)) {
     const name = normalizeFoodName(food.name);
     if (!membership.has(name) || Object.values(foods).some((item) =>
@@ -291,8 +303,18 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   for (const op of pending) {
     const id = op.entity === "user_foods" ? op.entity_id
       : op.entity === "user_food_prefs" ? foodIdByRef.get(op.entity_id) : undefined;
-    if (id && op.kind !== "delete" && store.foods[id]) foods[id] = store.foods[id];
+    if (!id || op.kind === "delete" || !store.foods[id]) continue;
+    // The change waits, but another device's mark is still the mark, with its note.
+    const { status, note } = foods[id] ?? store.foods[id];
+    foods[id] = { ...store.foods[id], ...("status" in op.payload ? {} : { status }),
+      ...("note" in op.payload ? {} : { note }) };
   }
+  // After the rows: a queued role or edit shows the stored food, whose status can be older than the mark.
+  for (const [id, food] of Object.entries(foods)) {
+    const mark = membership.get(normalizeFoodName(food.name));
+    if (mark) foods[id] = { ...food, status: mark.status ?? "neutral", note: mark.note ?? food.note };
+  }
+  keepLateChanges(foods, before, store.foods);
   saveStoreFor(h, { ...store, foods }, { silent: true });
   return adopted + (JSON.stringify(foods) === JSON.stringify(store.foods) ? 0 : 1);
 }
@@ -412,7 +434,7 @@ export async function pullChanges(
   // must refresh on every sync pass, including one with an already-consumed cursor. They are
   // projections of what was pulled, not the pull: a failed read here must not keep the outbox
   // from pushing (audit 2026-10-10 A080), so it is reported, and the pass goes on.
-  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays);
+  const { failure: projectionError, changed } = await projectAfterPull(h, gutDays, !hasMore);
 
   return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
     ...(projectionError === null ? {} : { projectionError }) };
@@ -451,14 +473,22 @@ async function replayPlanDays(
 }
 
 /** The post-pull projections, each on its own; the first failure's line (or null) and how many
- *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried. */
+ *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried; `whole`
+ *  says the feed was read to its end, so "no targets" found now is the account's answer. */
 async function projectAfterPull(
-  h: AccountHandle, gutDays: ReadonlySet<string>,
+  h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean,
 ): Promise<{ failure: string | null; changed: number }> {
   let failure: string | null = null;
   let changed = 0;
   const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
-  for (const project of [refreshFoodProjection, refreshTargetHistory, projectGut]) {
+  /** The first whole read counts as a change, so a page waiting for it hears SYNCED_EVENT. */
+  const readTargets = async (x: AccountHandle) => {
+    const made = await refreshTargetHistory(x);
+    if (!whole || await getTargetsReadAt(x) !== null) return made;
+    await setTargetsReadAt(x, new Date().toISOString());
+    return made + 1;
+  };
+  for (const project of [refreshFoodProjection, readTargets, projectGut]) {
     try {
       changed += await project(h);
     } catch (e) {
@@ -472,6 +502,12 @@ async function projectAfterPull(
 
 export function lastSyncAt(h: AccountHandle): Promise<string | null> {
   return getLastSyncAt(h);
+}
+
+/** When the account's targets were first read to the end of the change feed, or null: until then "no
+ *  targets" may only mean "not here yet" (more pages to pull, or a failed projection). */
+export function targetsReadAt(h: AccountHandle): Promise<string | null> {
+  return getTargetsReadAt(h);
 }
 
 export function lastError(h: AccountHandle): Promise<string | null> {

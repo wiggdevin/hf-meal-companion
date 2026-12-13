@@ -5,12 +5,25 @@ import Disclosure from "@/components/ui/Disclosure";
 import { useEffect, useId, useRef, useState } from "react";
 import Sheet from "@/components/Sheet";
 import { connectOura, disconnectOura, issueToken, revokeToken } from "@/lib/health-client";
+import { safeReturnTo } from "@/lib/health/oura-return";
+
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { APP_NAME } from "@/lib/brand";
 import Notice from "@/components/ui/Notice";
 import Button, { buttonClasses } from "@/components/ui/Button";
+import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { lastSeen } from "@/lib/health/last-seen";
 import { useOnline } from "@/lib/use-online";
+
+/** Opened from Train (or its old address, /body), Oura brings the person back to the same view, query
+ *  and section included; elsewhere the server's default stands (unchanged for Settings and
+ *  onboarding). Read at tap time, so no router context is needed. An address the server would refuse
+ *  (too long) falls back to the bare page. */
+function ouraReturnTo(): string | undefined {
+  const { pathname, search, hash, origin } = window.location;
+  if (pathname !== "/train" && pathname !== "/body") return undefined;
+  return safeReturnTo(`${pathname}${search}${hash}`, origin) ?? pathname;
+}
 
 type CopyStatus = "idle" | "copied" | "error";
 type AppleSourceKind = "apple_health_shortcut" | "health_auto_export";
@@ -71,6 +84,14 @@ export function healthSourceLabel(source: DailyHealthResponse["sources"][number]
     : source.kind === "health_auto_export" ? "Health Auto Export"
     : source.device_label ?? source.kind;
   return `${label}${source.revoked ? " · revoked" : ""}`;
+}
+
+/** The server's answer to a failed request (a `HealthRequestError`), or null when none came back.
+ *  Matched by shape so a test that mocks `lib/health-client` keeps working. */
+function serverFailure(e: unknown): string | null {
+  if (!(e instanceof Error) || e.name !== "HealthRequestError") return null;
+  const { status, serverMessage } = e as Error & { status?: number; serverMessage?: string | null };
+  return serverMessage ?? `That did not go through (error ${status ?? "unknown"}). Try again.`;
 }
 
 /** The issued code, shown in the section whose button made it: scrolled into view and focused
@@ -273,8 +294,10 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
     try {
       await action();
       if (notify) onChanged();
-    } catch {
-      setError("That did not go through. Try again when you have a connection.");
+    } catch (e) {
+      // The server's own words when it answered; the offline copy only when nothing came back.
+      setError(serverFailure(e)
+        ?? "That did not go through. Try again when you have a connection.");
     } finally {
       running.current = false;
       setBusy(false);
@@ -287,6 +310,8 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
       onClose={onClose}>
       <div className="flex flex-col gap-4">
         {!online && <Notice tone="attention" title="These need a connection." />}
+
+        <NativeAppleHealthCard onSynced={onChanged} />
 
         <HealthSourceRecipes shortcutUrl={shortcutUrl} busy={busy} online={online} issued={issued}
           onIssue={(kind) => { void run(async () => {
@@ -321,10 +346,15 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
           // The start request goes through `run`, so it shows busy and a failure says so; success
           // leaves the page for Oura, so there is nothing to refresh.
           <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
-            onClick={() => { void run(() => connectOura(accountHandle()), false); }}>
+            onClick={() => { void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo() }), false); }}>
             Connect Oura
           </Button>
         ))}
+
+        {sources.some((s) => !s.revoked && (s.kind !== "oura" || !appleOnly)) && (
+          <p className="m-0 text-tiny text-muted">
+            Removing a connection stops new data. What it already sent stays in your history.</p>
+        )}
 
         {error && <Notice tone="error" title={error} />}
       </div>

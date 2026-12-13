@@ -14,6 +14,7 @@ import type { FocusRanking } from "@/lib/meals/plate";
 import type { Food } from "@/lib/foods";
 import { sameBaseName } from "@/lib/foods/base-name";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
+import { recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import type { FoodComponent, RuleMark, Settings, SlotOverride } from "@/lib/types";
 
@@ -39,6 +40,9 @@ export type VerifiedEligibleSet = ReadonlySet<string> & {
    */
   readonly open?: OpenWorldInputs;
 };
+
+/** The rules key of an answer that did not say which diet flags it was judged under: never current. */
+export const UNJUDGED_DIET_FLAGS = "unjudged-diet-flags";
 
 /**
  * The open-world inputs a set carries, or undefined (a closed account, a plain set, a revoked one,
@@ -122,6 +126,10 @@ export function currentEligibleView(foods: Record<string, Food>, settings: Pick<
     : { ids, marks: new Map() };
 }
 
+export function avoidMark(name: string): RuleMark {
+  return { verdict: "blocked", reason: `${name} is on your Avoid list.` };
+}
+
 /**
  * One saved line. Blocked beats unknown beats clear; a line with no checked food is unknown.
  *
@@ -134,7 +142,7 @@ export function componentRuleMark(component: Pick<FoodComponent, "name">,
   const name = component.name.trim() || "This food";
   const matches = Object.values(foods).filter((food) => sameBaseName(food.name, component.name));
   if (matches.some((food) => food.status === "avoid")) {
-    return { verdict: "blocked", reason: `${name} is on your Avoid list.` };
+    return avoidMark(name);
   }
   if (!view) {
     return { verdict: "unknown", reason: `${name} has not been checked against your current food rules.` };
@@ -176,7 +184,7 @@ function liveIngredientMark(name: string, foods: Record<string, Food>,
   const label = name.trim() || "An ingredient";
   const matches = Object.values(foods).filter((food) => sameBaseName(food.name, name));
   if (matches.some((food) => food.status === "avoid")) {
-    return { verdict: "blocked", reason: `${label} is on your Avoid list.` };
+    return avoidMark(label);
   }
   const marks = view ? matches.map((food) => view.marks.get(food.id)) : [];
   const blocked = marks.find((mark) => mark?.verdict === "blocked");
@@ -196,11 +204,12 @@ function liveIngredientMark(name: string, foods: Record<string, Food>,
  *    outbox write that moves no rules epoch) blocks the recipe at once, exactly as it blocks a
  *    saved food line.
  * 2. Otherwise the server's verdict, counted only when it was fetched in the same rules epoch as
- *    the current verified view. No verdict, no ingredient list, no view, an unstamped view or
- *    another epoch is unknown: never a pass.
+ *    the current verified view and no newer server token was seen since, the first one included
+ *    (JA-014). No verdict, no ingredient list, no view, an unstamped view or another epoch is
+ *    unknown: never a pass.
  */
 export function recipeRuleMark(override: Pick<SlotOverride, "ruleMark" | "ruleMarkEpoch"
-  | "ruleMarkRulesKey" | "ruleIngredients">, foods: Record<string, Food>,
+  | "ruleMarkVerdictEpoch" | "ruleMarkRulesKey" | "ruleIngredients" | "ruleAvoided">, foods: Record<string, Food>,
 view: EligibleView | undefined): RuleMark | null {
   // An empty list names nothing to check: the same as no list (round 3 NOTE 7).
   const ingredients = Array.isArray(override.ruleIngredients) && override.ruleIngredients.length > 0
@@ -208,6 +217,7 @@ view: EligibleView | undefined): RuleMark | null {
   const live = (ingredients ?? []).map((name) => liveIngredientMark(name, foods, view));
   const blocked = live.find((mark) => mark?.verdict === "blocked");
   if (blocked) return blocked;
+  if (override.ruleAvoided !== undefined) return avoidMark(override.ruleAvoided);
   if (override.ruleMark === undefined || ingredients === null) {
     return { verdict: "unknown", reason: RECIPE_UNCHECKED };
   }
@@ -215,6 +225,7 @@ view: EligibleView | undefined): RuleMark | null {
   // verified with (which currentEligibleView already matched to the phone's own): a clear
   // fetched before a diet change is never a pass (round 3 BLOCK).
   if (!view || view.epoch === undefined || override.ruleMarkEpoch !== view.epoch
+    || override.ruleMarkVerdictEpoch !== recipeVerdictEpoch()
     || view.rulesKey === undefined || override.ruleMarkRulesKey !== view.rulesKey) {
     return { verdict: "unknown", reason: RECIPE_RECHECK };
   }

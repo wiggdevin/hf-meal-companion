@@ -120,6 +120,17 @@ export function useShoppingExtras(owner: AccountHandle | null) {
     }
   }, [owner, mine, setOverride]);
 
+  /** Reads the price book again after a failed read: the Budget tab shows loading, then the answer. */
+  const retryPrices = useCallback(() => {
+    if (!owner) return;
+    const settle = (prices: PriceBookState) => setExtras((current) =>
+      current?.epoch === owner.epoch ? { ...current, prices } : current);
+    settle(LOADING);
+    void loadPriceBook(owner).then(settle, (cause) => {
+      if (!(cause instanceof AccountChanged)) settle({ status: "failed", quotes: [] });
+    });
+  }, [owner]);
+
   /** Saves one price under the account bound now; the meter reprices with it at once. */
   const recordQuote = useCallback(async (input: QuoteInput): Promise<PriceBookQuote> => {
     if (!owner) throw new AccountChanged();
@@ -153,6 +164,6 @@ export function useShoppingExtras(owner: AccountHandle | null) {
     });
   }, [owner, readStores]);
 
-  return { prices: mine?.prices ?? LOADING, overrides: mine?.overrides ?? NO_OVERRIDES, moveSection, recordQuote,
+  return { prices: mine?.prices ?? LOADING, retryPrices, overrides: mine?.overrides ?? NO_OVERRIDES, moveSection, recordQuote,
     removeQuote, stores: mine?.stores ?? NO_STORES, editStore };
 }

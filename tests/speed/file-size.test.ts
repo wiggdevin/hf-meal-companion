@@ -28,8 +28,9 @@ const BASELINES: Record<string, number> = {
    * tests — the empty-anchors repro and the protein-first/carb-fat-last ordering case.
    */
   "tests/coach/context.test.ts": 437,
-  /** +5 in W029: an applied membership op hands the server-assigned revision to the mark cache. */
-  "lib/sync/outbox-membership.ts": 42,
+  /** +5 in W029: an applied membership op hands the server-assigned revision to the mark cache.
+   *  +2 in W13-F5: an answered mark with a newer one queued leaves first (lib/sync/queued-marks.ts). */
+  "lib/sync/outbox-membership.ts": 44,
   /** +3 in Phase 9 slice 1: the transcript cache is filed under the account the shell was rendered
    *  for, and a write for an account that has since gone is skipped. */
   /** +3 in the 2026-10-01 audit: food-ideas taps queue onto the shell's action ledger (Undo). */
@@ -68,17 +69,20 @@ const BASELINES: Record<string, number> = {
   /** 37 in the AI-label pass (2026-10-05): blocks carry their message's provenance, so a
    *  compose_meal card inside a food_ideas block inherits it (one field, its import, its comment). */
   /** +1 (F-108): the message's saved time, the eaten time of a legacy card with no capture time. */
-  "components/coach/blocks/context.ts": 38,
+  /** +2 (JG-012): the saved message a block is in, so its cards' buttons keep one action id. */
+  "components/coach/blocks/context.ts": 40,
   // +7: Phase 13 slice 4's dietary_profile_proposal import, BLOCK_KINDS entry and dispatch arm.
   "components/coach/blocks/index.tsx": 46,
   "components/coach/blocks/log_draft.tsx": 260,
   "components/coach/blocks/chart.tsx": 86,
   "components/coach/blocks/quick_replies.tsx": 24,
-  "components/coach/blocks/food_search.tsx": 82,
+  /** +12 in JG-001: a Favor tap the add_to_eats gate holds queues a proposal or says why (favor-gate.ts). */
+  "components/coach/blocks/food_search.tsx": 94,
   /** 23 in Phase 18 W6 UI: the tap-once idea card moved to FoodIdeaCard.tsx when it grew the
    *  offered slate a "picked" signal reports; the block keeps only the list. */
   "components/coach/blocks/food_ideas.tsx": 23,
-  "components/coach/blocks/FoodIdeaCard.tsx": 34,
+  /** +4 (JG-012): the card's place in the saved reply, which names its actions. */
+  "components/coach/blocks/FoodIdeaCard.tsx": 38,
   /**
    * 196 on main; 201 after design §8.5's default arm, which is five lines of comment and one of
    * code. The card is the one place a forward-compatible action kind becomes a blank title, so the
@@ -361,6 +365,7 @@ const MODULES = [
   "lib/server/expenditure-intake.ts",
   "app/api/expenditure/route.ts",
   "components/settings/ScheduleSection.tsx",
+  "components/settings/MealCountCard.tsx",
   // The new-user run, lane W1: the readiness walkthrough runner and its helper library.
   "scripts/readiness/new-user-walk.mjs",
   "scripts/readiness/new-user-walk.lib.mjs",

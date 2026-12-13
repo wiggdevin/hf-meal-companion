@@ -8,7 +8,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount } from "@/lib/device/account";
 import { CLOSED_CACHE_MAX_MS, loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
-import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { noteFoodRulesChanged, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION } from "@/lib/meals/snapshot";
 import { putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -95,6 +95,7 @@ describe("the closed-world eligible cache (W047 d)", () => {
     await resetTestAccount(A);
     globalThis.indexedDB = new IDBFactory();
     resetEligibleCache();
+    resetFoodRulesMemoryForTests();
     server = { token: t(7, 3), world: "closed", boundary: null, ids: Object.keys(FOODS), asked: [] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       server.asked.push(url);
@@ -116,6 +117,16 @@ describe("the closed-world eligible cache (W047 d)", () => {
     return { set, asked: server.asked };
   };
   const warm = async () => { await read(); await read(); };
+
+  it("W4: an answer that names no diet flags gives no usable ids", async () => {
+    const { preferenceFlags: _none, ...eligible } = body().eligible;
+    void _none;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/foods/rules-version"
+      ? Response.json({ ...t(7, 3), world: "closed", ruleBoundaryAt: null }) : Response.json({ ...body(), eligible }))));
+    const set = await loadEligibleLocalFoodIds(bindAccount(A), FOODS);
+    expect(set.size).toBe(0);
+    for (const id of Object.keys(FOODS)) expect(set.has(id)).toBe(false);
+  });
 
   it("an unchanged key costs one token read and returns the same set", async () => {
     await warm();
@@ -184,6 +195,54 @@ describe("the closed-world eligible cache (W047 d)", () => {
     expect((await read()).asked).toEqual(["/api/foods/rules-version"]);
     vi.setSystemTime(new Date("2026-10-17T03:05:00Z"));
     expect((await read()).asked).toContain("/api/foods/eligible?v=3");
+  });
+
+  describe("a boundary the clock crosses on the way (JA-015)", () => {
+    const EGGS = Object.keys(FOODS)[0];
+    const FULL = "/api/foods/eligible?v=3";
+    let routes: typeof fetch;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-17T03:04:59Z"));
+      server.boundary = "2026-10-17T03:05:00Z";
+      routes = fetch;
+    });
+    const cross = () => vi.setSystemTime(new Date("2026-10-17T03:05:00Z"));
+    const state = (set: Awaited<ReturnType<typeof read>>["set"]) =>
+      ({ ended: set.ended, usable: !set.revoked, clears: set.has(EGGS) });
+    const OVER = { ended: true, usable: false, clears: false };
+
+    it("before the eligible answer arrives: the answer is over as it lands", async () => {
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (url === FULL) cross();
+        return routes(url);
+      }));
+      expect(state((await read()).set)).toEqual(OVER);
+    });
+
+    it("while the set is held, its history dropped by a log entry during both reads: it ends too", async () => {
+      let full = 0;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (url === FULL) await putRow(bindAccount(A), "log_entries", `entry-${full += 1}`, { id: `entry-${full}` });
+        return routes(url);
+      }));
+      const { set } = await read();
+      expect(full).toBe(2);
+      expect(state(set)).toEqual({ ended: false, usable: true, clears: true });
+      cross();
+      expect(state(set)).toEqual(OVER);
+    });
+
+    it("offline: the stored copy ends with the rule it was made under", async () => {
+      await read();
+      resetEligibleCache();
+      vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+      const { set } = await read();
+      expect(set.offlineCopy).toBe(true);
+      expect(state(set)).toEqual({ ended: false, usable: true, clears: true });
+      cross();
+      expect(state(set)).toEqual(OVER);
+    });
   });
 
   it.each([

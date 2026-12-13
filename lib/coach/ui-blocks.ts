@@ -269,6 +269,8 @@ export const foodSearchBlockV1Schema = z.object({
     kcalPer100g: z.number().optional(),
     status: z.enum(["eats", "avoid", "neutral"]),
     blocked: z.boolean().optional(),
+    /** What a Favor tap may do (lib/coach/eats-clearance.ts). Absent on a card saved before JG-001. */
+    favor: z.enum(["allowed", "avoid", "unverified", "refused"]).optional(),
   })),
   truncated: z.boolean(),
 });
@@ -413,6 +415,8 @@ const uiButtonGroup = z.object({
 const grams = z.number().finite().nonnegative().max(5000);
 const uiMeal = z.object({
   type: z.literal("meal"),
+  view: z.enum(["plate", "prep"]).optional(),
+  partialItems: z.literal(true).optional(),
   eyebrow: z.string().max(40).optional(),
   name: z.string().min(1).max(160),
   kcal: z.number().finite().nonnegative().max(10000),

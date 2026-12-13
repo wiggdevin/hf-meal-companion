@@ -32,6 +32,9 @@
 
 import { accountFetch, accountJson, accountKey, AccountChanged, isCurrent, type AccountHandle }
   from "@/lib/device/account";
+import { assertNoQueuedEdit } from "@/lib/coach/apply-log";
+import { projectServerUndo } from "@/lib/coach/undo-projection";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { UNDO_ERRORS, type CoachUndoPage, type CoachUndoView } from "@/lib/coach/undo-types";
 import { DEADLINES, DeadlineExceeded } from "@/lib/fetch-with-deadline";
 
@@ -466,30 +469,42 @@ async function decide(
 
   // Send this phone's own queued writes first, so the server compares against the latest.
   if (hasLocalToken) await flushOutbox(h);
-  const answer = await postUndo(h, record.id, opts);
-  if (answer.status === "undone"
-    || (answer.status === "refused" && answer.code === UNDO_ERRORS.alreadyUndone)) {
-    const undone = { ...record, undoneAt: record.undoneAt ?? new Date().toISOString() };
-    // "undone": this tap just did it, fresh. "refused" + alreadyUndone: another tap or device won
-    // the race between our read and our write, so this tap did not — the card says "already".
-    return done(undone, answer.status === "undone" ? undefined : true);
-  }
-  if (answer.status === "refused") {
-    // Water is additive: "not synced" also reads like a count corrected back since, so once a
-    // record exists its Undo is the server's only (review t4r7 #2).
-    if (record.kind === "log_water") throw new Error(answer.reason);
-    if (LOCAL_OK.has(answer.code)) return local(answer.reason);
-    if (answer.code === UNDO_ERRORS.conflict) throw new Error(answer.reason);
-  }
-  // A 5xx, a 429 or a lost answer: the claim and the write are one transaction, so the record
-  // says whether it happened. Not (yet) undone is still not proof — a dropped request may commit
-  // later — so the token is never used here: it is kept, and the next tap asks the server again
-  // (a committed Undo then answers already-undone).
-  const after = await readRecord(h, actionId, opts);
-  // Found undone on the re-read, but this tap's own write was never confirmed: it may have been
-  // this one committing late, so "already" (not freshly undone just now) is the honest read.
-  if (after?.undoneAt) return done(after, true);
-  throw new Error(answer.status === "refused" ? answer.reason : UNDO_UNCONFIRMED_REASON);
+  const perform = async (): Promise<UndoPlan> => {
+    const answer = await postUndo(h, record.id, opts);
+    if (answer.status === "undone"
+      || (answer.status === "refused" && answer.code === UNDO_ERRORS.alreadyUndone)) {
+      const undone = { ...record, undoneAt: record.undoneAt ?? new Date().toISOString() };
+      // "undone": this tap just did it, fresh. "refused" + alreadyUndone: another tap or device won
+      // the race between our read and our write, so this tap did not — the card says "already".
+      return done(undone, answer.status === "undone" ? undefined : true);
+    }
+    if (answer.status === "refused") {
+      // Water is additive: "not synced" also reads like a count corrected back since, so once a
+      // record exists its Undo is the server's only (review t4r7 #2).
+      if (record.kind === "log_water") throw new Error(answer.reason);
+      if (LOCAL_OK.has(answer.code)) return local(answer.reason);
+      if (answer.code === UNDO_ERRORS.conflict) throw new Error(answer.reason);
+    }
+    // A 5xx, a 429 or a lost answer: the claim and the write are one transaction, so the record
+    // says whether it happened. Not (yet) undone is still not proof — a dropped request may commit
+    // later — so the token is never used here: it is kept, and the next tap asks the server again
+    // (a committed Undo then answers already-undone).
+    const after = await readRecord(h, actionId, opts);
+    // Found undone on the re-read, but this tap's own write was never confirmed: it may have been
+    // this one committing late, so "already" (not freshly undone just now) is the honest read.
+    if (after?.undoneAt) return done(after, true);
+    throw new Error(answer.status === "refused" ? answer.reason : UNDO_UNCONFIRMED_REASON);
+  };
+  const entryId = record.kind === "log_meal" ? record.target?.entryId : undefined;
+  if (entryId === undefined) return perform();
+  // JG-020: the server has not seen an edit that waits on this phone, so ask here at the last moment,
+  // token or not. An edit saved from now on waits for the answer, and then finds the meal gone.
+  return inEntryTurn(h, entryId, async () => {
+    await assertNoQueuedEdit(h, entryId);
+    const plan = await perform();
+    if (plan.via === "server") await projectServerUndo(h, plan.record, null);
+    return plan;
+  });
 }
 
 /**

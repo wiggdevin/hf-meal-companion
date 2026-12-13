@@ -12,6 +12,7 @@ import { coachAttachmentSchema, type CoachAttachment } from "@/lib/coach/attachm
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent } from "@/lib/coach/intent-types";
 import type { CoachMessageView } from "@/lib/coach/message-view";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { planSkippedSchema, planSourceSchema, type PlanSource } from "@/lib/plan/inspire-types";
 import type { Provenance } from "@/lib/types";
 
@@ -166,6 +167,11 @@ export type CoachTurnResponse = {
    * draft). The same value as the assistant message's own `provenance`; absent when unknown.
    */
   provenance?: Provenance;
+  /**
+   * What the foods this turn offers to write were judged under (JG-002). The phone checks it at the
+   * tap; null or absent means they cannot be written from this answer.
+   */
+  rules?: RulesStamp | null;
 };
 
 export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({

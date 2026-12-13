@@ -16,7 +16,12 @@ vi.mock("@/lib/foods/signals-client", () => ({
 }));
 
 import CoachComposedCard, { fitLine, isIncompleteDraft, leftOutLine } from "@/components/CoachComposedCard";
+import { writeReceipt, type ReceiptState } from "@/lib/coach/action-receipt";
+import type { CoachAction } from "@/lib/coach/actions";
+import { groundedBaseSchema } from "@/lib/coach/actions/fields";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { accountHandle } from "@/lib/device/account";
+import { resetTestAccount } from "@/tests/helpers/account";
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -169,5 +174,134 @@ describe("leftOutLine (OD26)", () => {
   it("names capped and unmatched foods", () => {
     expect(leftOutLine({ leftOut: [{ term: "yogurt", why: "over_limit" }, { term: "zzz", why: "not_found" }] }))
       .toBe("Left out yogurt: I use up to 4 foods per meal. Left out zzz: no match you can eat.");
+  });
+});
+
+/**
+ * JG-012: one button of one card of one saved message is one action. Its id comes from the message,
+ * the card and the button, so `applyCoachAction` knows a second tap wherever the card is shown.
+ */
+describe("a card's action id (JG-012)", () => {
+  const NOON = "2026-10-06T12:00:00Z";
+  type Shown = Partial<Parameters<typeof CoachComposedCard>[0]>;
+  const onAction = vi.fn();
+  beforeEach(() => { onAction.mockReset(); });
+  const card = (over: Shown = {}, at = NOON) => <CoachComposedCard meal={meal("Oatmeal")} tz="UTC"
+    onAction={onAction} now={() => new Date(at)} {...over} />;
+  const tap = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    return onAction.mock.lastCall![0] as CoachAction;
+  };
+  /** The action of one tap on a card shown anew. */
+  const shown = (over: Shown = {}, button = "Log it") => {
+    cleanup();
+    render(card(over));
+    return tap(button);
+  };
+  const offered = { ...meal("Oatmeal"), pendingSlots: [{ slot: "meal-1", label: "Meal 1" }, { slot: "meal-2", label: "Meal 2" }] };
+
+  it("JG-012: the same button of the same card asks for the same action after the card is shown again", () => {
+    const saved = { messageId: "m1", cardIndex: 0 };
+    expect(shown(saved).actionId).toBe(shown(saved).actionId);
+  });
+
+  it("gives two messages, two cards and each button its own action", () => {
+    const at = { meal: offered, cardIndex: 0 };
+    const ids = [shown({ ...at, messageId: "m1" }), shown({ ...at, messageId: "m2" }),
+      shown({ ...at, messageId: "m1", cardIndex: 1 }), shown({ ...at, messageId: "m1" }, "Save as recipe"),
+      shown({ ...at, messageId: "m1" }, "Put it in Meal 1")].map((action) => action.actionId);
+    fireEvent.click(screen.getByRole("button", { name: "Meal 2" }));
+    ids.push(tap("Put it in Meal 2").actionId);
+    expect(new Set(ids).size).toBe(6);
+  });
+
+  it("keeps the id within what the server takes, for the longest slot", () => {
+    const id = shown({ meal: { ...meal("Cocoa"), slot: "hot-chocolate" }, cardIndex: 10,
+      messageId: "3f1b1a2c-0000-4000-8000-0000000000a1" }, "Put it in hot-chocolate").actionId;
+    expect(groundedBaseSchema.actionId.safeParse(id).success).toBe(true);
+  });
+
+  it("asks for the very same action again when a tap is repeated later, so a failed one can be retried", () => {
+    const view = render(card({ messageId: "m1", cardIndex: 0 }));
+    const first = tap("Log it");
+    view.rerender(card({ messageId: "m1", cardIndex: 0 }, "2026-10-06T12:07:00Z"));
+    expect(tap("Log it")).toEqual(first);
+  });
+
+  it("never writes to the day of the first tap when it is tapped again the next day", () => {
+    const view = render(card({ messageId: "m1", cardIndex: 0 }));
+    const first = tap("Log it");
+    view.rerender(card({ messageId: "m1", cardIndex: 0 }, "2026-10-07T08:00:00Z"));
+    expect(tap("Log it")).toMatchObject({ actionId: first.actionId, date: "2026-10-07", at: "08:00" });
+  });
+
+  describe("JG-012: put in a slot again on the next day", () => {
+    const MORNING = "2026-10-07T08:00:00Z";
+    const PLACE = "Put it in hot-chocolate";
+    const at = { meal: { ...meal("Cocoa"), slot: "hot-chocolate" }, cardIndex: 10,
+      messageId: "3f1b1a2c-0000-4000-8000-0000000000a1" as string | null };
+    beforeEach(async () => { await resetTestAccount(); });
+    /** The first tap, left with `state` as its receipt, then a tap the next morning. */
+    const nextDay = (state: ReceiptState | null, over: Shown = at) => {
+      const view = render(card(over));
+      const first = tap(PLACE);
+      if (state) writeReceipt(accountHandle(), first, state);
+      view.rerender(card(over, MORNING));
+      return { first, next: tap(PLACE) };
+    };
+
+    it("is a new action, the same on every screen, when the first try failed", () => {
+      const { first, next } = nextDay("failed");
+      expect(next).toMatchObject({ date: "2026-10-07" });
+      expect(next.actionId).not.toBe(first.actionId);
+      expect(groundedBaseSchema.actionId.safeParse(next.actionId).success).toBe(true);
+      expect(tap(PLACE)).toEqual(next);
+      cleanup();
+      expect(nextDay("failed").next.actionId).toBe(next.actionId);
+    });
+
+    it("is a new action for a card with no saved message too", () => {
+      const { first, next } = nextDay("failed", { ...at, messageId: null });
+      expect(next.actionId).not.toBe(first.actionId);
+      expect(tap(PLACE)).toEqual(next);
+    });
+
+    it.each(["pending", "applied", null] as const)("keeps its id, to be refused, when the receipt is %s", (state) => {
+      const { first, next } = nextDay(state);
+      expect(next).toMatchObject({ actionId: first.actionId, date: "2026-10-07" });
+    });
+  });
+
+  it("is one action while on screen when its message is not saved, and two cards shown are two", () => {
+    render(card());
+    const first = tap("Log it");
+    expect(tap("Log it").actionId).toBe(first.actionId);
+    expect(tap("Save as recipe").actionId).not.toBe(first.actionId);
+    expect(shown().actionId).not.toBe(first.actionId);
+  });
+
+  it("keeps the id of a tap made before its message was saved", () => {
+    const view = render(card({ messageId: null, cardIndex: 0 }));
+    const first = tap("Log it");
+    view.rerender(card({ messageId: "m1", cardIndex: 0 }));
+    expect(tap("Log it").actionId).toBe(first.actionId);
+    // A button not tapped yet is named by the message from now on.
+    expect(tap("Save as recipe").actionId).toBe(shown({ messageId: "m1", cardIndex: 0 }, "Save as recipe").actionId);
+  });
+
+  it("does not carry a tap over to another message, or to other foods, shown in its place", () => {
+    const view = render(card({ messageId: "m1", cardIndex: 0 }));
+    const first = tap("Log it");
+    view.rerender(card({ messageId: "m2", cardIndex: 0 }));
+    expect(tap("Log it").actionId).not.toBe(first.actionId);
+    cleanup();
+
+    const unsaved = render(card());
+    const oats = tap("Log it");
+    const rice = meal("Rice");
+    unsaved.rerender(card({ meal: { ...rice, items: [{ ...rice.items[0], name: "Rice", foodRefId: "ref-2" }] } }));
+    const other = tap("Log it");
+    expect(other.actionId).not.toBe(oats.actionId);
+    expect(other).toMatchObject({ items: [{ name: "Rice" }] });
   });
 });

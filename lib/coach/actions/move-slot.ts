@@ -22,7 +22,9 @@ type Types = {
   input: z.infer<typeof input>;
   action: GroundedBase & { kind: "move_slot"; date: string; slot: PlanSlot; time: string };
   token: { kind: "move_slot"; date: string; slot: SlotId; baseMealId: string | null;
-    planned: FoodComponent[]; previous: SlotOverride | null };
+    planned: FoodComponent[]; previous: SlotOverride | null;
+    /** The time this action wrote (JG-024); a record from before it has none. */
+    time?: string };
 };
 
 export const moveSlot: ActionSpec<Types> = {

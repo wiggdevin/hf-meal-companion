@@ -48,7 +48,7 @@ function useTimers() {
   };
 }
 
-function TimerRow({ timer, end, now, onStart }: { timer: StepTimer; end: number | undefined; now: number; onStart: () => void }) {
+function TimerRow({ timer, end, now, onStart, step, total, mirror }: { mirror: ReturnType<typeof useLockTimer>; step: number; total: number; timer: StepTimer; end: number | undefined; now: number; onStart: () => void }) {
   if (end === undefined) {
     return <div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" onClick={onStart}>{timerLabel(timer)}</Button>
@@ -56,8 +56,50 @@ function TimerRow({ timer, end, now, onStart }: { timer: StepTimer; end: number 
     </div>;
   }
   const left = end - now;
-  return <p role="status" className="m-0 flex min-h-11 items-center text-body font-medium tabular-nums">
-    {left > 0 ? `${timeLeft(left)} left` : `Timer done: ${timer.phrase}`}</p>;
+  return <><p role="status" className="m-0 flex min-h-11 items-center text-body font-medium tabular-nums">
+    {left > 0 ? `${timeLeft(left)} left` : `Timer done: ${timer.phrase}`}</p>
+    {left > 0 && typeof window !== "undefined" && window.jadasNative?.showCookTimer &&
+      <div className="flex flex-col gap-2">
+        <Button variant="secondary" disabled={mirror.pending} onClick={() => mirror.toggle(end, step, total)}>
+          {mirror.shown === end ? "Hide from Lock Screen" : "Show timer on Lock Screen"}
+        </Button>
+        {mirror.failed === end && <p role="status">Live Activity unavailable. The timer is still running here.</p>}
+      </div>}</>;
+}
+
+/** One activity per phone. Keep its state when moving between steps. */
+function useLockTimer() {
+  const [shown, setShown] = useState<number>();
+  const [pending, setPending] = useState<number>();
+  const [failed, setFailed] = useState<number>();
+  useEffect(() => {
+    if (pending === undefined) return;
+    function finish(ok: boolean) {
+      setPending(undefined);
+      if (ok) setShown(pending);
+      else setFailed(pending);
+    }
+    const receive = (event: Event) => {
+      const result = (event as CustomEvent<{ end: number; ok: boolean }>).detail;
+      if (result?.end === pending) finish(result.ok);
+    };
+    window.addEventListener("jados:cook-timer", receive);
+    const timeout = window.setTimeout(() => finish(false), 5000);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("jados:cook-timer", receive);
+    };
+  }, [pending]);
+  return { shown, failed, pending: pending !== undefined, toggle(end: number, step: number, total: number) {
+    setFailed(undefined);
+    if (shown === end) {
+      window.jadasNative?.hideCookTimer?.();
+      setShown(undefined);
+    } else {
+      setPending(end);
+      window.jadasNative?.showCookTimer?.(end, step, total);
+    }
+  } };
 }
 
 export default function CookMode({ title, lines, steps, note, onExit }: {
@@ -70,6 +112,7 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
   const [page, setPage] = useState(0);
   const wake = useWakeLock();
   const timers = useTimers();
+  const mirror = useLockTimer();
   const ordered = [...steps].sort((a, b) => a.seq - b.seq);
   const onExitRef = useRef(onExit);
   useLayoutEffect(() => { onExitRef.current = onExit; }, [onExit]);
@@ -141,7 +184,7 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
           </div>
           {stepTimers(step.text).map((timer, index) => {
             const key = `${step.seq}:${index}`;
-            return <TimerRow key={key} timer={timer} end={timers.end(key)} now={timers.now}
+            return <TimerRow key={key} mirror={mirror} step={page} total={ordered.length} timer={timer} end={timers.end(key)} now={timers.now}
               onStart={() => timers.start(key, timer.minutes)} />;
           })}
         </section>}

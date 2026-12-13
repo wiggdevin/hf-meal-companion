@@ -206,7 +206,7 @@ describe("Today plan sheet", () => {
     await screen.findByRole("button", { name: "Put it in Meal 2" });
     fireEvent.click(screen.getByRole("button", { name: "Use what I have" }));
     expect(await screen.findByText(/I don’t know what you have yet/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/foods#shopping");
+    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/shop");
   });
 
   it("keeps the sheet usable after a failed request from a chip and retries it", async () => {
@@ -456,10 +456,10 @@ describe("Today plan sheet", () => {
   });
 
   it("shows the server's own words for a timeout or a rate limit, with a retry", async () => {
-    postTurn.mockReset().mockRejectedValue(new CoachError(503, "timeout", "High Frequency did not answer in time. Try again."));
+    postTurn.mockReset().mockRejectedValue(new CoachError(503, "timeout", "JADOS did not answer in time. Try again."));
     open();
     await sendWish();
-    expect((await screen.findByRole("alert")).textContent).toContain("High Frequency did not answer in time.");
+    expect((await screen.findByRole("alert")).textContent).toContain("JADOS did not answer in time.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     cleanup();
     postTurn.mockReset().mockRejectedValue(new CoachError(429, "rate_limited", "You have asked a lot today. Try again in a few minutes.", 120));

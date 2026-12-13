@@ -7,10 +7,13 @@ import { AnimatePresence, useReducedMotion } from "motion/react";
 import type { BodyCapability } from "@/lib/health/capability";
 import AssistantField from "@/components/dock/AssistantField";
 import ChatOverlay from "@/components/dock/ChatOverlay";
+import { ASK_IN_PAGE_EVENT } from "@/components/dock/ask-in-page";
 import { onOverlayEntry, useChatHistory } from "@/components/dock/chat-history";
+import { useChatFocusReturn } from "@/components/dock/chat-focus";
+import { useDraftScope } from "@/components/dock/draft-scope";
 import { localIsoDate, scopeForLocation, type ChatScope } from "@/components/dock/chat-scope";
-import TabCapsule, { TABS, rememberTab } from "@/components/dock/TabCapsule";
-import { BUBBLE, COACH_HREF, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
+import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
+import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { useUnreadTracking } from "@/components/coach/unread-threads";
 import styles from "./TabBar.module.css";
@@ -77,21 +80,33 @@ export function isTypingField(node: EventTarget | null): boolean {
 /**
  * While the user types in a field outside the dock, the dock steps aside (body[data-typing]), as a
  * phone's tab bar does when the keyboard is up: it would otherwise cover a field near the bottom of
- * the screen, such as a meal card's "Ask for a different idea" (2026-10-01).
+ * the screen, such as a meal card's "Ask for a different idea" (2026-10-01). It comes back only once
+ * the mouse button or finger is up: pressing a button takes focus from the field, and a dock that
+ * returned under a press still held down took the click meant for that button (Train's "Complete
+ * set", 2026-12-13).
  */
 function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
+    let pressed = false;
     const sync = () => {
       const active = document.activeElement;
       const outside = isTypingField(active) && !dock.current?.contains(active);
       if (outside) document.body.dataset.typing = "field";
-      else delete document.body.dataset.typing;
+      else if (!pressed) delete document.body.dataset.typing;
     };
     // focusout fires before the next element takes focus; read the result a frame later.
     const later = () => requestAnimationFrame(sync);
+    const press = () => { pressed = true; };
+    // Mouse events, not pointer ones: on a tap they come after pointerup, and they move the focus.
+    // The click follows mouseup in the same task, so a frame later it has been delivered.
+    const release = () => { pressed = false; later(); };
     document.addEventListener("focusin", sync);
     document.addEventListener("focusout", later);
+    document.addEventListener("mousedown", press, true);
+    document.addEventListener("mouseup", release, true);
     return () => {
+      document.removeEventListener("mousedown", press, true);
+      document.removeEventListener("mouseup", release, true);
       document.removeEventListener("focusin", sync);
       document.removeEventListener("focusout", later);
       delete document.body.dataset.typing;
@@ -111,10 +126,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   const router = useRouter();
   const reduce = useReducedMotion() ?? false;
   const onCoach = pathname === COACH_HREF || pathname.startsWith(`${COACH_HREF}/`);
-  // /week is a page of Today, so it lights Today.
-  const activeIndex = TABS.findIndex((tab) =>
-    tab.href === "/" ? pathname === "/" || pathname === "/week" || pathname.startsWith("/week/")
-      : pathname.startsWith(tab.href));
+  const activeIndex = tabIndexFor(pathname);
   useEffect(() => { rememberTab(activeIndex); }, [activeIndex]);
   // The dock owns the unread badge, so it asks for it: on open and on each return to the app.
   useUnreadTracking();
@@ -147,15 +159,30 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   useStepAsideWhileTyping(dock);
   useDockHeight(dock);
 
-  const capsuleWidth = rowWidth > 0 ? rowWidth - SPLIT - BUBBLE : 0;
   const compact = rowWidth > 0 && tabBarLayout(rowWidth + 32, TABS.length).compact;
+  const split = compact ? COMPACT_SPLIT : SPLIT;
+  const capsuleWidth = rowWidth > 0 ? rowWidth - split - BUBBLE : 0;
 
   const closeChatNow = useCallback(() => { setChat(null); setOpen(false); }, [setOpen]);
   const dismissChat = useChatHistory(chatOpen, closeChatNow);
-  const openChat = useCallback(() => {
+  // Words typed into an open chat are about that chat; anywhere else, about the page on screen.
+  const openScope = chatOpen && chat ? chat.scope : null;
+  const { onDraft, scopeToOpen } = useDraftScope(useCallback(() =>
+    openScope ?? scopeForLocation(pathname, window.location.search, localIsoDate()), [openScope, pathname]));
+  const rememberOpener = useChatFocusReturn(chatOpen, pathname, dock);
+  const openChat = useCallback((own = false) => {
     if (onCoach) return;
-    setChat({ path: pathname, scope: scopeForLocation(pathname, window.location.search, localIsoDate()) });
-  }, [onCoach, pathname]);
+    rememberOpener();
+    setChat({ path: pathname, scope: scopeToOpen(own) });
+  }, [onCoach, pathname, rememberOpener, scopeToOpen]);
+  // "Send to Dash" on a card: the question is already parked for the next chat, so open it here, over
+  // the page it is about, instead of leaving for /coach.
+  useEffect(() => {
+    if (onCoach) return;
+    const ask = (event: Event) => { event.preventDefault(); openChat(true); };
+    window.addEventListener(ASK_IN_PAGE_EVENT, ask);
+    return () => window.removeEventListener(ASK_IN_PAGE_EVENT, ask);
+  }, [onCoach, openChat]);
   function openFullChat() {
     // Replace the overlay's own history entry, so Back from /coach returns to the page, not to it.
     if (onOverlayEntry()) router.replace(COACH_HREF);
@@ -179,20 +206,21 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   return <>
     <AnimatePresence>
       {chatOpen && chat && <ChatOverlay key="chat" scope={chat.scope} dock={dock}
-        onClose={dismissChat} onOpenFull={openFullChat} />}
+        onClose={dismissChat} onLeaveForPage={closeChatNow} onOpenFull={openFullChat} />}
     </AnimatePresence>
     <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
+      data-composing={fieldOpen || undefined}
       data-lens={lensing ? "on" : undefined}
       onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
       style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>
       {lensing && <LiquidLensFilters pillWidth={capsuleWidth} height={BUBBLE} />}
       {/* Bottom-aligned so the ask field can grow upward into its attach tray. */}
-      <div ref={row} className="flex min-h-16 items-end justify-between" style={{ gap: SPLIT }}>
+      <div ref={row} className="flex min-h-16 items-end justify-between" style={{ gap: split }}>
         <TabCapsule activeIndex={activeIndex} folded={fieldOpen} width={capsuleWidth} compact={compact}
           reduce={reduce} onUnfold={closeField} />
-        <AssistantField open={fieldOpen} width={capsuleWidth} onCoach={onCoach} reduce={reduce}
+        <AssistantField open={fieldOpen} width={capsuleWidth} split={split} onCoach={onCoach} reduce={reduce}
           onOpen={openField} onClose={() => setOpen(false)} dock={dock}
-          chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} />
+          chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} onDraft={onDraft} />
       </div>
     </nav>
   </>;

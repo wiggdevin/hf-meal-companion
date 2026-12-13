@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import CompanionPicker from "@/components/dash/DashPicker";
+
 import { useState } from "react";
 import Disclosure from "@/components/ui/Disclosure";
 import ExportCard from "@/components/ExportCard";
@@ -13,6 +16,7 @@ import DeleteAccountCard from "@/components/settings/DeleteAccountCard";
 import FeedbackCard from "@/components/settings/FeedbackCard";
 import SignOutCard from "@/components/settings/SignOutCard";
 import HealthConnectionsSection from "@/components/settings/HealthConnectionsSection";
+import AiConnectorsSection from "@/components/settings/AiConnectorsSection";
 import MacroList from "@/components/settings/MacroList";
 import ProteinLockCard from "@/components/settings/ProteinLockCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
@@ -29,6 +33,7 @@ import ProcessorsSection from "@/components/settings/ProcessorsSection";
 import WaterSection from "@/components/settings/WaterSection";
 import HowItWorksCard from "@/components/tour/HowItWorksCard";
 import { useSettingsController } from "@/components/settings/use-settings-controller";
+import { useHashSection } from "@/components/settings/use-hash-section";
 import { isExistingAccount } from "@/lib/profile/onboarding-state";
 import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
@@ -38,6 +43,7 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export default function SettingsPage() {
   const state = useSettingsController();
+  useHashSection(state !== null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   if (!state) return null;
@@ -57,12 +63,19 @@ export default function SettingsPage() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
-      <PageTitle title="Settings" />
+      <PageTitle eyebrow="Settings" title="Profile" />
+      <nav className="settings-shortcuts" aria-label="Jump to setting">
+        <a href="#health">Health</a>
+        <a href="#goals">Goals</a>
+        <a href="#schedule">Schedule</a>
+        <a href="#account">Account</a>
+        <Link href="/foods">Foods</Link>
+      </nav>
 
-      <SettingsSection title="Profile">
+      <SettingsSection title="Your details">
         <AppProfileCard settings={settings} setup={setup}
           training={trainingResolved} rest={restResolved} targetsStatus={targetsStatus}
-          onProfileSaved={retryTargets} />
+          onProfileSaved={retryTargets} onEditProfile={() => setProfileOpen(true)} />
       </SettingsSection>
 
       {/* "Body profile & units" left (owner, 2026-10-05): it repeated what Edit profile edits; the
@@ -74,6 +87,8 @@ export default function SettingsPage() {
         <HealthSourcesSheet sources={daily.response.sources}
           onClose={() => setBodySheetOpen(false)} onChanged={loadSources} />
       )}
+
+      <AiConnectorsSection />
 
       <TargetsSection settings={settings} onProfileChange={writeProfile}>
         {/* Loading, a failed first read and a profile with no targets are three different things:
@@ -160,17 +175,20 @@ export default function SettingsPage() {
 
       {COMPANION_UI_ENABLED && <CompanionSection />}
 
-      <BackgroundSection />
+      <BackgroundSection>
+        <CompanionPicker />
+      </BackgroundSection>
 
       <HowItWorksCard />
 
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes}
+        timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile}
-        onMealsPerDayChange={setMealsPerDay}
+        store={store} onMealsPerDayChange={setMealsPerDay}
         onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
 
-      {/* "Food preferences" left Settings (U17, 2026-10-04): its two links only led back to Foods,
-          which the dock already reaches. */}
+      {/* "Food preferences" left Settings (U17, 2026-10-04): its two links only led back to Foods.
+          The shortcuts above link there once, since the dock no longer does (gate 02). */}
       <DataAccountSection>
         <ExportCard />
         <SyncStatus />

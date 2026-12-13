@@ -154,14 +154,37 @@ export function shouldMountWeightTrend(
   return status !== "burn_in" && weighInCount >= MIN_WEIGH_INS_FOR_TREND;
 }
 
+function isMacros(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const m = v as Record<string, unknown>;
+  return ["kcal", "protein", "fat", "carbs"].every((k) => typeof m[k] === "number" && Number.isFinite(m[k]));
+}
+
+function isTargetsResponse(v: unknown): v is TargetsResponse {
+  if (typeof v !== "object" || v === null) return false;
+  const t = v as { id?: unknown; resolved?: { training?: unknown; rest?: unknown } | null };
+  return typeof t.id === "string" && isMacros(t.resolved?.training) && isMacros(t.resolved?.rest);
+}
+
 /** F-077: a failed request rejects instead of resolving `null` — `null` is reserved for
- *  "nothing loaded yet" (the caller's pre-fetch state), so it must never also mean "failed". */
-export async function fetchTargets(fetchFn: typeof fetch = fetch): Promise<TargetsResponse> {
+ *  "nothing loaded yet" (the caller's pre-fetch state), so it must never also mean "failed".
+ *  The server answers `{ status: "ready", target }` or `{ status: "needs_profile", target: null }`;
+ *  a bare `TargetsResponse` (the older shape) is still read. `needs_profile` resolves `null`: the
+ *  account has no target yet. Any other body rejects. */
+export async function fetchTargets(fetchFn: typeof fetch = fetch): Promise<TargetsResponse | null> {
   const h = accountHandle();
   const res = await accountFetch(h, `/api/targets?date=${targetDayFor()}`, { headers: { accept: "application/json" } },
     { fetchImpl: fetchFn });
   if (!res.ok) throw new Error(`fetch targets failed: ${res.status}`);
-  return accountJson<TargetsResponse>(h, res);
+  const body = await accountJson<unknown>(h, res);
+  if (typeof body === "object" && body !== null && "status" in body) {
+    const { status, target } = body as { status: unknown; target?: unknown };
+    if (status === "needs_profile") return null;
+    if (status === "ready" && isTargetsResponse(target)) return target;
+    throw new Error("fetch targets failed: unreadable answer");
+  }
+  if (isTargetsResponse(body)) return body;
+  throw new Error("fetch targets failed: unreadable answer");
 }
 
 export async function postTargets(

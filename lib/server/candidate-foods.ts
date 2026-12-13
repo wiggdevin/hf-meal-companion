@@ -25,9 +25,9 @@ import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { readAvoidNames } from "@/lib/server/avoid-list";
 import { EVIDENCE_UNAVAILABLE, eligibleFoods, type EligibleFoods } from "@/lib/server/eligible-foods";
-import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { fetchAllChunked } from "@/lib/server/paged-read";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { readRulesToken } from "@/lib/server/rules-clock";
 
@@ -88,16 +88,6 @@ async function readSettings(client: SupabaseClient, userId: string) {
   };
 }
 
-/** Every Avoid family: the names of avoided refs and every family-level Avoid mark. */
-async function readAvoidNames(client: SupabaseClient, userId: string): Promise<string[]> {
-  const [list, marks] = await Promise.all([
-    readAvoidList(client, userId),
-    fetchAllRows<{ name_norm: string }>((from, to) => client.from("food_membership_revisions")
-      .select("name_norm").eq("user_id", userId).eq("status", "avoid").order("name_norm").range(from, to)),
-  ]);
-  return [...list.names, ...marks.map((row) => row.name_norm)];
-}
-
 /**
  * Each verified ref's name and nutrition: this account's own food, or the catalog's active
  * revision. A ref that maps to neither (another account's food, no active revision) reads as
@@ -150,7 +140,9 @@ export async function candidateFoods(client: SupabaseClient, userId: string,
     unavailable(error);
   }
   // A failed Eats evidence read comes back as "unchecked" exclusions, not a throw: it admits nothing.
-  if (read.eligible.excluded.some((ref) => ref.reason === EVIDENCE_UNAVAILABLE)) {
+  // With nothing on Favored there is no exclusion to say so, only an answer that names no flags.
+  if (read.eligible.preferenceFlags === undefined
+    || read.eligible.excluded.some((ref) => ref.reason === EVIDENCE_UNAVAILABLE)) {
     unavailable(new Error("eats evidence unavailable"));
   }
   const families = avoidFamilies(read.avoidNames);

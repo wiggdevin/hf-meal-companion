@@ -1,7 +1,7 @@
 "use client";
 
 import Button from "@/components/ui/Button";
-import { MacroLine } from "@/components/nutrition/MacroText";
+import { MealPanel } from "@/components/jados/MealPanel";
 import AiLabel from "@/components/ui/AiLabel";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { mealProvenance } from "@/lib/coach/message-view";
@@ -27,16 +27,16 @@ export default function IdeaCard({ meal, label, busy, placing, onPlace, onSkip, 
   /** The turn's provenance, for a card that carries none of its own (PR #373). */
   provenance?: Provenance;
 }) {
-  return <section className={PLAN_CARD}>
+  return <section className={`${PLAN_CARD} generated-idea`}>
+    <MealPanel titleClass={MEAL_TITLE.standard} node={{ type: "meal", name: meal.wish,
+      eyebrow: label, items: meal.items.map(item => item.name), ...meal.totals }} />
     <div className="flex min-w-0 items-start justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className={`m-0 min-w-0 ${MEAL_TITLE.standard}`}>{meal.wish}</h3>
         {meal.sourceNote && <p className="m-0 truncate text-caption text-muted">{meal.sourceNote}</p>}
       </div>
       <AiLabel provenance={mealProvenance(meal, provenance)} className="mt-0.5" />
     </div>
-    <p className="m-0 text-caption text-graphite"><MacroLine values={meal.totals} />
-      {meal.prepMinutes !== undefined && ` · About ${meal.prepMinutes} min`}</p>
+    {meal.prepMinutes !== undefined && <p className="m-0 text-caption text-graphite">About {meal.prepMinutes} min</p>}
     <p className={`m-0 ${CARD_SUMMARY}`}>
       {meal.items.map((item) => `${item.name} ${Math.round(item.grams)} g`).join(" · ")}
     </p>

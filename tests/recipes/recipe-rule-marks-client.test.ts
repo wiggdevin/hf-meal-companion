@@ -60,6 +60,12 @@ describe("the recipe clients", () => {
     answer({ recipeId: "a", ruleMark: UNKNOWN });
     expect((await getCatalogRecipe("a")).ruleMarkRulesKey).toBe(UNJUDGED_RECIPE_RULES);
     expect(judgedRulesKey({ ruleFlags: ["vegan"], rulesFingerprint: null })).toBe(UNJUDGED_RECIPE_RULES);
+    // One flag the phone cannot read spoils the answer: the known ones beside it do not vouch for it.
+    for (const flag of [null, 7, "", "unknown_future_diet"]) {
+      expect(judgedRulesKey({ ruleFlags: ["vegan", flag] })).toBe(UNJUDGED_RECIPE_RULES);
+    }
+    // The older name of a flag the phone knows is still that flag.
+    expect(judgedRulesKey({ ruleFlags: ["no_nuts"] })).toBe(judgedRulesKey({ ruleFlags: ["no_peanuts"] }));
   });
 
   it("parses a single recipe's mark", async () => {

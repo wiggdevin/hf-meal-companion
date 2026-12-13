@@ -1,6 +1,7 @@
 import type { BarcodeDraftEdits } from "@/components/coach/editors/BarcodeDraftEditor";
 import type { CaptureDraftEdits } from "@/components/coach/editors/CaptureDraftEditor";
 import type { CoachAction } from "@/lib/coach/actions";
+import type { CoachMessageView } from "@/lib/coach/message-view";
 import type { Provenance } from "@/lib/types";
 import type { FoodSearchBlockV1, LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 
@@ -32,6 +33,7 @@ export type CoachBlockContext = LogDraftBlockContext & {
    * a block never calls applyCoachAction itself.
    */
   applyAction: (action: CoachAction) => void;
+  message?: Pick<CoachMessageView, "id" | "composed">; // the saved message: it names a card's actions (JG-012)
   isLatestAssistant: boolean;
   /** The message's own provenance (PR #373): a compose_meal card without one of its own inherits it. */
   provenance?: Provenance;

@@ -36,6 +36,7 @@ import { fetchOwnedObject } from "@/lib/server/media";
 import { MAX_INSPIRE_PHOTO_BYTES } from "@/lib/server/plan-inspire";
 import { defaultMenuSearch, readMenuProfile, screenMenu, type MenuProfile } from "@/lib/server/plan-menu";
 import { byModel } from "@/lib/provenance";
+import { stampFoods } from "@/lib/server/rules-stamp";
 
 const DOCUMENT_BUDGET_MS = 40_000;
 const DOCUMENT_PRIMARY_MS = 18_000;
@@ -148,7 +149,9 @@ async function route(admin: SupabaseClient, client: SupabaseClient, userId: stri
     const { items, left } = await groundDocumentMeal(userId, meal, profile,
       { searchFoods, ...(deps.evidence ? { evidence: deps.evidence } : {}) });
     return { kind: "meal_plan", title, days,
-      match: { ...at, title: meal.name, items, left, totals: itemTotals(items) } };
+      match: { ...at, title: meal.name, items, left, totals: itemTotals(items),
+        // Judged once more after the lookups, so a food found for the first time cannot outdate it.
+        rules: items.length === 0 ? null : await stampFoods(client, userId, items) } };
   }
   if (out.kind === "recipe") {
     // Amounts stay here: the coach plans portions to the slot, so only the names travel on.

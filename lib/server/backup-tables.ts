@@ -33,7 +33,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("favorites_foods", "user_id", "food_ref_id"), table("favorites_recipes", "user_id", "recipe_id"),
   table("favorites_meals"), table("target_profiles"), table("expenditure_estimates"),
   table("target_proposals"), table("constraint_profiles", "user_id"), table("coach_threads"),
-  table("ai_calls"), table("api_tokens"), table("health_sources"), table("ingest_events"),
+  table("ai_calls"), table("api_tokens"), table("agent_connectors"), table("health_sources"), table("ingest_events"),
   table("health_samples"), table("change_seq", "user_id"), table("change_log", "user_id", "seq"),
   // W048: one row per applied sync op id, so a replay after a restore stays a duplicate. The
   // change_log insert trigger writes them too: a table-by-table replay must insert these with
@@ -79,6 +79,17 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("client_timings"),
   // Tester feedback (A1).
   table("feedback"),
+  // Lane 4: workouts (after health_sources, which they reference), hand-logged sleep and the
+  // Liquid Dynamic Nutrition opt-in.
+  table("health_workouts"), table("manual_sleep_logs"),
+  // JADOS 05a: live and finished training sessions (sets, pauses and history are in the row).
+  table("training_sessions", "user_id", "id"),
+  table("training_import_links", "user_id", "session_id", "workout_id"),
+  table("training_import_link_requests", "user_id", "request_id"),
+  table("dynamic_nutrition_preferences", "user_id"),
+  // JADOS private social account state and per-metric consent toggles.
+  table("social_accounts", "user_id"),
+  table("social_metric_consents", "user_id", "metric"),
 ];
 
 /** Tables the dump leaves out on purpose, each with the reason. */

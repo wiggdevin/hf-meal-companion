@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import CoachShell from "@/components/coach/CoachShell";
 import type { CoachAction } from "@/lib/coach/actions";
+import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import type { ChatMessage } from "@/lib/coach/chat-state";
 
 const THREAD = "3f1b1a2c-0000-4000-8000-000000000001";
@@ -37,8 +38,11 @@ vi.mock("@/lib/coach/apply-client", async (importOriginal) => ({
 
 afterEach(() => { cleanup(); mocks.getThread.mockReset(); mocks.applyCoachAction.mockReset(); });
 
-it("shows a save's notices on its action card once it applies", async () => {
-  const notices = ["Left out Brie: not verified."];
+it.each([
+  ["Done", "Left out Brie: not verified."],
+  ["Done before", USED_BEFORE], // JG-012: a recalled result is no new success
+])("says %s, with a save's notices, on its action card once it applies", async (chip, notice) => {
+  const notices = [notice];
   mocks.applyCoachAction.mockResolvedValue({ status: "applied", token: { kind: "save_recipe", recipeId: "r1", rev: 1 },
     notices });
   // A restored pending entry turns failed; Retry applies it again, and this time it lands.
@@ -50,5 +54,5 @@ it("shows a save's notices on its action card once it applies", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
 
   expect(await screen.findByText(notices[0])).toBeTruthy();
-  expect(screen.getByText("Done")).toBeTruthy();
+  expect(screen.getByText(chip)).toBeTruthy();
 });

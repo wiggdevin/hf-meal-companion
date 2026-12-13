@@ -19,7 +19,7 @@ import { spring } from "@/lib/design/motion";
 
 export type NoticeTone = "info" | "attention" | "error" | "success" | "neutral";
 
-export type NoticeAction = { label: string; onClick: () => void; disabled?: boolean };
+export type NoticeAction = { label: string; ariaLabel?: string; onClick: () => void; disabled?: boolean };
 
 const ICON = {
   width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
@@ -63,6 +63,7 @@ export default function Notice({ tone = "info", title, children, action, onDismi
       {title && <p className="notice-title m-0 text-caption font-semibold">{title}</p>}
       {children && <p className="m-0 text-caption text-graphite">{children}</p>}
       {action && <button type="button" onClick={action.onClick} disabled={action.disabled}
+        aria-label={action.ariaLabel}
         className="btn-ink tap mt-2 min-h-11 px-4 text-caption disabled:opacity-40">{action.label}</button>}
     </div>
     {onDismiss && <button type="button" onClick={onDismiss} aria-label="Dismiss"

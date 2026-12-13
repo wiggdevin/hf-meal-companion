@@ -3,10 +3,7 @@
 /**
  * One transcript bubble. Plain text only — never HTML, never a markdown link. A URL in the text
  * renders as inert characters (spec "Client changes"), so a planted link cannot be tapped.
- *
- * The user's bubble is flat ink (`--grad-ink`, painted by the module's `.mine`) with white text; the
- * assistant's is the mist tile on white and a basalt card on the black ground
- * (components/CoachMessage.module.css). Body is 14 px/300, the DESIGN.md body-md token.
+ * A prompt is highlighted. Replies and their provenance read inline.
  */
 
 import { motion, useReducedMotion } from "motion/react";
@@ -37,11 +34,11 @@ export default function CoachMessage({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduceMotion ? 0 : 0.35, ease: RISE_EASE }}
     >
-      <div className={styles.bubble} data-pending={pending ? "true" : undefined} style={{ maxWidth: "82%" }}>
+      <div data-chat-role={role} className={styles.bubble} data-pending={pending ? "true" : undefined} style={{ maxWidth: mine ? "84%" : "100%" }}>
         <p
           className={`m-0 whitespace-pre-wrap break-words px-4 py-3 text-caption font-normal leading-label-md ${
             pendingMine ? `${styles.mine} ${styles.pending} text-charcoal`
-              : mine ? `${styles.mine} text-on-primary` : `${styles.theirs} text-charcoal`
+              : mine ? styles.mine : `${styles.theirs} text-charcoal`
           }`}
         >
           {content}

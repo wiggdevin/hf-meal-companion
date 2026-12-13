@@ -175,13 +175,15 @@ export async function settleConflict(
     if (gut !== undefined) return gut;
   }
   if (isRoleDelta(op)) {
-    // A role delta stays a delta at the server's rev (P15); a role stored meanwhile wins.
-    if (hasStoredRole(server)) {
+    // A role delta stays a delta at the server's rev (P15); a role stored meanwhile wins, except over
+    // one the person chose while the food's mark was queued (`after`): it had no revision to aim at.
+    if (op.after === undefined && hasStoredRole(server)) {
       await putRow(h, op.entity, op.entity_id, { ...server, rev: result.current_rev });
       await deleteOp(h, op.op_id);
       return null;
     }
-    return { op: rebaseOp(wireOp(op), { role: op.payload.role }, result.current_rev), retire: [], seen,
+    const next = rebaseOp(wireOp(op), { role: op.payload.role }, result.current_rev);
+    return { op: op.after === undefined ? next : { ...next, after: op.after }, retire: [], seen,
       mirror: { ...server, role: op.payload.role, rev: result.current_rev } };
   }
   const serverTs = serverTimestampOf(server, new Date(now()).toISOString(), result.at);

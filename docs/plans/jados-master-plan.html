@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="design-source" content="JADOS Round 3 Wildtype · app/dash.css, app/jados-kit.css, public/jados/runner-c.svg and stamp-c.svg">
+<title>JADOS · Master plan</title>
+<style>
+
+*{box-sizing:border-box}
+:root{--hot:#ff6244;--sun:#fac65d;--paper:#0b0c0e;--light:#fffdf2;--muted:#bcbcc2;--rule:#ffffff26;--panel:#17181b;--mono:500 12px/1.35 "IBM Plex Mono",ui-monospace,monospace}
+html{color-scheme:dark}
+body{background:var(--paper);color:var(--light);margin:0;font:450 16px/1.4 "Bricolage Grotesque",system-ui,sans-serif}
+main{margin:auto;width:min(100%,980px);padding:22px 26px 48px;container-type:inline-size}
+header,.eyebrow,footer,summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:16px}
+header b{display:flex;gap:6px;align-items:center;letter-spacing:-.06em;font-size:26px;font-weight:800}
+.stamp{width:31px;color:var(--hot)}
+header span,.eyebrow,small,.num,footer{font:var(--mono);text-transform:uppercase;letter-spacing:.04em}
+header span,footer{color:var(--muted)}
+.hero{position:relative;overflow:hidden;isolation:isolate;padding:4.5cqi;background:var(--hot);color:var(--paper);border-radius:clamp(20px,4cqi,34px)}
+h1,h2,p,figure{margin:0}
+h1{width:38%;margin-top:.8cqi}h1 svg{display:block;width:100%}
+.hero p{font-size:clamp(15px,2.3cqi,22px);font-weight:700;max-width:53%;line-height:1.17;letter-spacing:-.035em;margin-top:2.5cqi}
+.jumper{position:absolute;width:48%;height:auto;right:-.8%;top:-3%;z-index:-1}
+.hero:before{content:"";width:47%;aspect-ratio:1;position:absolute;right:-2%;top:4%;z-index:-2;border:1px solid #1116;border-radius:50%;background:repeating-conic-gradient(#1119 0 .38deg,transparent .38deg 5deg);mask:radial-gradient(closest-side,transparent 95%,black 96%)}
+.eyebrow{color:var(--muted);margin-top:26px;margin-bottom:12px}
+.eyebrow span:first-child{color:var(--hot)}
+figure{padding:19px;border-radius:24px;background:var(--panel)}
+figure svg{width:100%;display:block}
+text{font:700 20px system-ui,sans-serif;fill:var(--light);letter-spacing:-.5px}
+.time{font:500 14px ui-monospace,monospace;fill:var(--muted)}
+.link{stroke:#818186;stroke-width:1.5;fill:none}
+.major{fill:var(--hot)}
+figcaption{font-size:15px;color:var(--muted);border-top:1px solid var(--rule);padding-top:12px;margin-top:10px}
+h2{font-size:clamp(26px,5.2cqi,44px);line-height:1.04;letter-spacing:-.055em;font-weight:800;margin:30px 0 8px}
+.intro{color:var(--muted);margin-bottom:18px}
+details{border-top:1px solid var(--rule)}
+summary{cursor:pointer;list-style:none;padding-block:15px;min-height:60px}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:2px solid var(--hot);outline-offset:4px;border-radius:5px}
+summary strong{flex:1;letter-spacing:-.035em;font-size:clamp(18px,3cqi,26px);line-height:1.1}
+.num{color:var(--hot);width:26px}
+summary:after{content:"+";width:32px;height:32px;text-align:center;border-radius:50%;background:var(--panel);font:500 21px/31px Head}
+details[open] summary:after{content:"−";color:var(--paper);background:var(--hot)}
+details p{margin:0 36px 13px 38px;max-width:68ch;color:#d0d0d6}
+details p:last-child{padding-bottom:10px;color:var(--light)}
+p b{color:var(--sun)}
+footer{margin-top:18px;border-top:1px solid var(--rule);padding-top:18px;flex-wrap:wrap}
+@media(max-width:560px){
+main{padding:14px 12px 24px}
+header span,.eyebrow,footer{font-size:10px}
+.hero{padding:6cqi 5cqi}
+.hero p{max-width:52%;font-size:14px}
+.jumper{top:6%;right:-3%;width:50%}
+figure{padding:12px;border-radius:16px}
+.time{font-size:20px}
+text{font-size:23px}
+details p{margin-inline:0 5px}
+summary{gap:6px}
+}
+@media print{body{print-color-adjust:exact}details{break-inside:avoid}details>p{display:block}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<header><b><svg class="stamp" preserveAspectRatio="xMidYMid meet" viewBox="0 0 54 46" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M0 40Q15 31 16 18Q15 12 2 13Q17 7 27 9L42 0 41 8 54 12 46 17 34 17 27 25 51 30 32 33 19 28 12 42Z"/></svg> JADOS</b><span>Master plan &nbsp; / &nbsp; 12 Dec 2026</span></header>
+<section class="hero"><h1 aria-label="One day in JADOS"><svg aria-hidden="true" viewBox="0 -34 6614 3800" fill="currentColor"><path d="M498 1776Q287 1776 175.5 1648.5Q64 1521 64 1280V444Q64 218 174.5 101.0Q285 -16 498 -16Q711 -16 821.5 101.0Q932 218 932 444V1280Q932 1521 820.5 1648.5Q709 1776 498 1776ZM501 1452Q581 1452 581 1297V438Q581 308 503 308Q415 308 415 441V1299Q415 1381 435.0 1416.5Q455 1452 501 1452ZM1039 1760V0H1401L1563 843V0H1903V1760H1559L1383 880V1760ZM2024 1760V0H2728V340H2382V683H2714V1014H2382V1417H2751V1760ZM3277 1760V0H3761Q3951 0 4047.0 105.5Q4143 211 4143 414V1238Q4143 1488 4055.5 1624.0Q3968 1760 3749 1760ZM3631 1449H3692Q3789 1449 3789 1355V447Q3789 359 3765.5 333.5Q3742 308 3670 308H3631ZM4204 1760 4374 0H4971L5138 1760H4805L4780 1476H4568L4546 1760ZM4593 1195H4753L4676 300H4660ZM5424 1760V1181L5143 0H5492L5590 596L5688 0H6036L5756 1181V1760ZM62 3731V1971H402V3731ZM507 3731V1971H869L1031 2814V1971H1371V3731H1027L851 2851V3731ZM2327 3747Q2208 3747 2110.0 3701.0Q2012 3655 1954.5 3564.5Q1897 3474 1897 3342V2901H2245V3321Q2245 3367 2263.5 3395.0Q2282 3423 2323 3423Q2402 3423 2402 3326V1971H2757V3291Q2757 3431 2702.0 3533.5Q2647 3636 2550.0 3691.5Q2453 3747 2327 3747ZM2809 3731 2979 1971H3576L3743 3731H3410L3385 3447H3173L3151 3731ZM3198 3166H3358L3281 2271H3265ZM3816 3731V1971H4300Q4490 1971 4586.0 2076.5Q4682 2182 4682 2385V3209Q4682 3459 4594.5 3595.0Q4507 3731 4288 3731ZM4170 3420H4231Q4328 3420 4328 3326V2418Q4328 2330 4304.5 2304.5Q4281 2279 4209 2279H4170ZM5211 3747Q5000 3747 4888.5 3619.5Q4777 3492 4777 3251V2415Q4777 2189 4887.5 2072.0Q4998 1955 5211 1955Q5424 1955 5534.5 2072.0Q5645 2189 5645 2415V3251Q5645 3492 5533.5 3619.5Q5422 3747 5211 3747ZM5214 3423Q5294 3423 5294 3268V2409Q5294 2279 5216 2279Q5128 2279 5128 2412V3270Q5128 3352 5148.0 3387.5Q5168 3423 5214 3423ZM6170 3747Q5929 3747 5822.5 3627.0Q5716 3507 5716 3245V3073H6064V3293Q6064 3354 6082.5 3388.5Q6101 3423 6147 3423Q6195 3423 6213.5 3395.0Q6232 3367 6232 3303Q6232 3222 6216.0 3167.5Q6200 3113 6160.5 3063.5Q6121 3014 6051 2948L5893 2798Q5716 2631 5716 2416Q5716 2191 5820.5 2073.0Q5925 1955 6123 1955Q6365 1955 6466.5 2084.0Q6568 2213 6568 2476H6210V2355Q6210 2319 6189.5 2299.0Q6169 2279 6134 2279Q6092 2279 6072.5 2302.5Q6053 2326 6053 2363Q6053 2400 6073.0 2443.0Q6093 2486 6152 2542L6355 2737Q6416 2795 6467.0 2859.5Q6518 2924 6549.0 3009.5Q6580 3095 6580 3218Q6580 3466 6488.5 3606.5Q6397 3747 6170 3747Z"/></svg></h1><p>Lift before work.<br>Plan dinner. Shop once.</p><svg class="jumper" preserveAspectRatio="xMidYMid meet" viewBox="0 0 450 440" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><defs>
+ <linearGradient id="j6skin" x2=".7" y2=".8"><stop stop-color="#FFC08A"/><stop offset=".2" stop-color="#ad5832"/><stop offset=".65" stop-color="#52281e"/><stop offset="1" stop-color="#25191b"/></linearGradient>
+ <linearGradient id="j6silk" x1=".1" x2=".6" y2="1"><stop stop-color="#fffae9"/><stop offset=".36" stop-color="#eeeade"/><stop offset=".72" stop-color="#939896"/><stop offset="1" stop-color="#252D30"/></linearGradient>
+ <linearGradient id="j6shoe" x2="1" y2=".7"><stop stop-color="#46464A"/><stop offset=".5" stop-color="#10161b"/><stop offset="1" stop-color="#020610"/></linearGradient>
+ </defs>
+ <g transform="rotate(9 220 220)">
+ <g fill="#141319"><circle cx="190" cy="91" r="5"/><circle cx="173.33533571810082" cy="81.6696661406947" r="6"/><circle cx="177.40225562331625" cy="65.286015219592" r="7"/><circle cx="197.14133031635106" cy="62.231038293785616" r="8"/><circle cx="207.99627220256804" cy="76.30526264997525" r="9"/><circle cx="196.46305037239904" cy="89.99972668095883" r="5"/><circle cx="176.8895061790313" cy="86.27790752895976" r="6"/><circle cx="173.62599990699655" cy="69.76991389425905" r="7"/><circle cx="190.73247863229756" cy="61.01242470472932" r="8"/><circle cx="206.92772133304612" cy="70.90014634804642" r="9"/><circle cx="202.06412516518074" cy="87.13231295220675" r="5"/><circle cx="182.19222026243756" cy="89.51538669365272" r="6"/><circle cx="172.03354091321134" cy="75.08471775651304" r="7"/><circle cx="184.2259364372234" cy="61.79270067367033" r="8"/><circle cx="203.60152406330957" cy="66.17519638465953" r="9"/><circle cx="206.05621028858866" cy="82.78018514008014" r="5"/><circle cx="188.53625617950178" cy="90.95032176418773" r="6"/><circle cx="172.83726454104738" cy="80.52159260644055" r="7"/><circle cx="178.4894798053883" cy="64.46780096951257" r="8"/><circle cx="198.4612945777297" cy="62.760578277438434" r="9"/><circle cx="207.9068822444513" cy="77.52378555544932" r="5"/><circle cx="195.07551128184008" cy="90.3913357718164" r="6"/><circle cx="175.929978350397" cy="85.355423663862" r="7"/><circle cx="174.2881786720805" cy="68.680948065364" r="8"/><circle cx="192.19258413072967" cy="61.111698878032335" r="9"/><circle cx="207.36931732880248" cy="72.0641590328112" r="5"/>
+ <path fill="url(#j6skin)" d="M180 98Q192 91 194 82L211 89 215 111 197 128 176 111ZM189 72Q203 57 213 73L220 86 216 88Q218 108 192 96Q179 87 189 72"/>
+ <path d="M180 75Q190 59 212 66L211 72 180 83" fill="#FF6244"/>
+ <path d="M204 78 213 79M208 92 214 91" stroke="#170f10" stroke-width="2.4"/>
+ <path class="reach" d="M210 119Q237 114 259 85L284 45 292 35 295 20 301 15 299 30 313 16 318 18 305 34 323 25 325 30 308 43 293 54Q288 88 266 115L224 153Z" fill="url(#j6skin)"/>
+ <path class="swing" d="M193 111Q171 95 153 113L107 170 50 146 37 131 25 127 14 136 30 142 14 143 15 150 28 155 9 159 12 164 50 166Q94 209 119 198L171 154Z" fill="url(#j6skin)"/>
+ <path fill="url(#j6silk)" d="M190 97Q206 116 218 101L243 106 264 134 244 146 269 184 255 211 178 229 165 181 159 143 135 142 146 113 172 98Z"/>
+ <path d="M157 135 202 147 175 145 193 183 175 163 184 201 224 170 205 193 255 175 210 208 175 212Z" fill="#20222b" opacity=".39"/>
+ <path fill="#FF6244" d="M170 115 185 113 191 124 176 127ZM218 160 244 139 249 149 225 168Z"/>
+ <path fill="url(#j6skin)" d="M251 211Q299 177 341 196Q368 211 346 234L291 286 262 261 300 223 270 244Z"/><path class="knee" fill="url(#j6skin)" d="M198 244 244 264 176 359 135 338Z"/>
+ <path fill="#10151C" d="M176 194Q217 202 257 174L278 182 312 173 330 235 286 251 271 241 251 288 163 258 181 228Z"/>
+ <path fill="#373942" d="M176 202 224 201 265 183 227 214 291 193 261 221 223 216 200 249 209 216Z"/>
+ <path d="M184 245 251 270M311 180 322 223" stroke="#FF6244" stroke-width="5"/>
+ <g class="knee"><path fill="url(#j6silk)" d="M157 300 197 324 165 368 119 347Z"/>
+ <path d="M150 308 188 330M145 315 183 337" stroke="#12141a" stroke-width="4"/></g>
+ <path fill="#ddd9c9" d="M266 255 288 279 361 238 382 249 374 266 282 300 251 277Z"/>
+ <path fill="#0b1115" d="M267 275Q310 280 346 249Q396 225 389 260Q376 284 298 301Q266 304 255 281Z"/>
+ <path d="M285 291 370 262M350 252 369 267" stroke="#53504b" stroke-width="4"/>
+ <g class="knee"><g transform="rotate(-32 120 370)">
+ <path fill="#f4edda" d="M72 316Q98 295 131 315L165 364 166 403Q136 433 84 405L59 366Z"/>
+ <path d="M85 311Q124 298 141 338L160 397Q134 433 93 401L66 358Q61 336 85 311Z" fill="url(#j6shoe)"/>
+ <path d="M92 322Q120 319 126 348L93 367 82 346Z" fill="#22292e"/>
+ <path d="M74 339l57 -15" stroke="#515557" stroke-width="3"/><path d="M77 348l57 -15" stroke="#515557" stroke-width="3"/><path d="M80 357l57 -15" stroke="#515557" stroke-width="3"/><path d="M83 366l57 -15" stroke="#515557" stroke-width="3"/><path d="M86 375l57 -15" stroke="#515557" stroke-width="3"/><path d="M89 384l57 -15" stroke="#515557" stroke-width="3"/>
+ <path d="M103 387 150 377 145 397 114 402Z" fill="#FF6244"/>
+ </g></g></g></g></svg></section>
+<div class="eyebrow"><span>Today · sample day</span><span>Tap or ask Dash</span></div>
+<figure>
+<svg viewBox="0 0 680 112" role="img" aria-labelledby="jados-master-plan-title jados-master-plan-desc">
+<title id="jados-master-plan-title">What Today shows throughout a training day</title>
+<desc id="jados-master-plan-desc">A workout leads to a recap, a meal choice and an updated shopping list, with each completed task saved to history.</desc>
+<path d="M26 50 H654" class="link"/>
+<path d="M142 45l6 5-6 5m173-10 6 5-6 5m171-10 6 5-6 5" class="link"/>
+<g transform="translate(26 0)"><text y="21" class="time">06:15</text><circle cy="50" r="10" class="major"/><text y="92">Lift</text></g>
+<g transform="translate(198 0)"><text y="21" class="time">07:10</text><circle cy="50" r="7" fill="#fffdf2"/><text y="92">Recap</text></g>
+<g transform="translate(370 0)"><text y="21" class="time">07:15</text><circle cy="50" r="7" fill="#fffdf2"/><text y="92">Next meal</text></g>
+<g transform="translate(540 0)"><text y="21" class="time">17:30</text><circle cy="50" r="7" fill="#fffdf2"/><text y="92">Shop</text></g>
+</svg>
+<figcaption>Today keeps an active session in reach. Completed tasks move into history. The next suggestion explains why it appeared.</figcaption>
+</figure>
+<h2>The release plan</h2>
+<p class="intro">The first pilot covers stages 01–06 with export, lifting and manual or imported runs. Live GPS and retailer checkout have separate tests.</p>
+<details open><summary><span class="num">01</span><strong>Audit and repair</strong></summary><p>Walk every page with test accounts. Repeat the same tasks through Dash. Review Playwright screenshots, saved results, failed taps and the time each journey takes.</p><p><b>Release check</b> &nbsp;Every available step has a result. Missing steps have an owner and a release test.</p></details>
+<details><summary><span class="num">02</span><strong>Simplify navigation</strong></summary><p>Today, Shop, Train and Community stay put. Settings moves to the profile. Pin the widgets you need and dismiss the ones you don’t.</p><p><b>Release check</b> &nbsp;Every previous destination remains reachable. No input loses focus or gets covered by the dock.</p></details>
+<details><summary><span class="num">03</span><strong>Give Dash reliable actions</strong></summary><p>Ask for a reminder, a nearby lunch under budget or five meals instead of three. Review the impact before a wider change.</p><p><b>Release check</b> &nbsp;Tap and agent actions agree. Recommendations respect food rules and permission changes. Repeated requests do not create duplicates.</p></details>
+<details><summary><span class="num">04</span><strong>Shop and compare</strong></summary><p>Build a live list, account for pantry uncertainty and compare full baskets. Start with export. Add retailer handoff, in-app checkout and authorized reorders as each partner qualifies.</p><p><b>Release check</b> &nbsp;An incomplete basket cannot win on price. Test changed fees, missing items, cancellations and duplicate submissions.</p></details>
+<details><summary><span class="num">05</span><strong>Run and lift</strong></summary><p>Log a run, resume a paused lift or record the next set. Enable live GPS after physical iPhone tests. Pick a routine, follow a program or ask for one that fits the week.</p><p><b>Release check</b> &nbsp;A phone lock, network loss and a late Health import must leave one workout and one energy contribution.</p></details>
+<details><summary><span class="num">06</span><strong>Adapt meals and charts</strong></summary><p>Explain how activity affected today’s plan. Explore sleep, pace and lifting trends. Pin charts or review the week.</p><p><b>Release check</b> &nbsp;A complete day works both ways. The numbers reconcile to account data. Missing data remains visible.</p></details>
+<details><summary><span class="num">07</span><strong>Community and learning</strong></summary><p>Discover recipes, clubs, challenges, training plans and podcasts. Adapt a creator’s published work to your own goals and budget.</p><p><b>Release check</b> &nbsp;Verify adult status, consent, rights and moderation before publication. Private messages and comments come later.</p></details>
+<details><summary><span class="num">08</span><strong>Membership and rewards</strong></summary><p>Test Free, $49.99 individual and $79.99 household plans. Offer badges, points and partner benefits.</p><p><b>Release check</b> &nbsp;Verify household boundaries, costs, refunds, redemption and the separation of health data from offers.</p></details>
+<footer><span>20 decisions · 8 stages · 9 test journeys</span><span>Web + iPhone</span></footer>
+</main>
+</body>
+</html>

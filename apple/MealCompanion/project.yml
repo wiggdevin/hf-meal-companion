@@ -1,0 +1,176 @@
+# XcodeGen spec for the three Apple apps (macOS, iOS, watchOS). Generate:
+#   xcodegen generate --spec apple/MealCompanion/project.yml   (writes the gitignored MealCompanion.xcodeproj here)
+# Generate it next to this file: XcodeGen writes the local package path as ".", relative to the project.
+# The Mac app also builds without Xcode through ./build.sh (Swift Package Manager).
+name: MealCompanion
+options:
+  bundleIdPrefix: com.zerosum.mealcompanion
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+    watchOS: "11.0"
+  createIntermediateGroups: true
+
+packages:
+  MealCompanion:
+    path: .
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 95537YH484
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_CFBundleDisplayName: JADOS
+    INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
+    # App code runs on the main actor unless it says otherwise (BAMA rule). Package libraries
+    # keep their own isolation from Package.swift.
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+targets:
+  MealCompanionMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/MealCompanionApp
+    dependencies:
+      - package: MealCompanion
+        product: MealCore
+      - package: MealCompanion
+        product: MealAPI
+      - package: MealCompanion
+        product: MealPersistence
+      - package: MealCompanion
+        product: HealthKitBridge
+      - package: MealCompanion
+        product: HarvestUI
+      - sdk: AuthenticationServices.framework
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zerosum.mealcompanion.auth
+            CFBundleURLSchemes:
+              - mealcompanion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.mac
+        PRODUCT_NAME: MealCompanion
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        # Direct distribution, as in BAMA: no App Sandbox, so the agent socket and CLI work.
+        ENABLE_HARDENED_RUNTIME: YES
+
+  MealCompanionIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Apps/Live
+      - path: Apps/iOS
+        excludes:
+          - "*.entitlements"
+          - "Info.plist"
+    dependencies:
+      - package: MealCompanion
+        product: MealCore
+      - package: MealCompanion
+        product: MealAPI
+      - package: MealCompanion
+        product: MealPersistence
+      - package: MealCompanion
+        product: HealthKitBridge
+      - package: MealCompanion
+        product: HarvestUI
+      - target: MealCompanionWatch
+      - target: JadosCookActivity
+        embed: true
+      - sdk: HealthKit.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: WebKit.framework
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSSupportsLiveActivities: true
+        UILaunchScreen:
+          UIColorName: LaunchGround
+          UIImageName: Wordmark
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zerosum.mealcompanion.auth
+            CFBundleURLSchemes:
+              - mealcompanion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.ios
+        PRODUCT_NAME: MealCompanion
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: Apps/iOS/MealCompanion.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSHealthShareUsageDescription: >-
+          JADOS reads your workouts, sleep, active and resting energy, steps, weight, resting
+          heart rate and heart rate variability, and sends them to the server you set up so it can
+          adjust your day.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: >-
+          JADOS writes the water you log to Apple Health.
+        INFOPLIST_KEY_NSCameraUsageDescription: >-
+          Record selfie videos and meal photos for your JADOS profile.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: >-
+          Record audio with your selfie videos on JADOS.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: >-
+          Choose meal photos and videos to post on JADOS.
+
+  JadosCookActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/Live
+      - path: Apps/CookActivity
+        excludes:
+          - Info.plist
+    info:
+      path: Apps/CookActivity/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.ios.cook
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  MealCompanionWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Apps/watchOS
+        excludes:
+          - "*.entitlements"
+    dependencies:
+      - package: MealCompanion
+        product: MealCore
+      - package: MealCompanion
+        product: MealPersistence
+      - package: MealCompanion
+        product: HealthKitBridge
+      - sdk: HealthKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.ios.watchkitapp
+        PRODUCT_NAME: MealCompanionWatch
+        CODE_SIGN_ENTITLEMENTS: Apps/watchOS/MealCompanionWatch.entitlements
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.zerosum.mealcompanion.ios
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        INFOPLIST_KEY_NSHealthShareUsageDescription: >-
+          JADOS reads your workouts and activity from Apple Health to show today's training.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: >-
+          JADOS writes the water you log to Apple Health.

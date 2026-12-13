@@ -3,12 +3,14 @@
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
+import { normalizeMealPeople } from "@/lib/shopping/diners";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { withRuleMark, withRuleMarks } from "@/lib/shopping/rule-mark-wire";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
+import { dayEditsSaved } from "@/lib/sync/day-edits";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 
 export type ShoppingSnapshot = { period: ShoppingPeriod | null; lines: ShoppingLine[];
@@ -87,16 +89,21 @@ export async function listShoppingPeriods(startDate?: string, endDate?: string,
 }
 /** The preview's draft is strict and carries no title (a list's name is saved on the period). */
 function previewDraft(draft: ShoppingDraft): Omit<ShoppingDraft, "title"> {
-  const { title: _title, ...rest } = draft;
-  return rest;
+  const { title: _title, mealPeople, ...rest } = draft;
+  const cleaned = normalizeMealPeople(mealPeople);
+  return cleaned ? { ...rest, mealPeople: cleaned } : rest;
 }
 export async function previewShopping(input: ShoppingPreviewInput,
   period: ShoppingPeriod | null, account?: AccountHandle): Promise<ShoppingPreviewResult> {
+  const h = account ?? accountHandle();
+  if (!await dayEditsSaved(h, input.draft.startDate, input.draft.endDate)) {
+    throw new Error("Your last change to these days hasn’t saved yet. Check your connection and try again.");
+  }
   const result = await shoppingRequest<ShoppingPreviewResult>("/api/shopping/preview", {
     method: "POST", ...body({ ...(period ? { periodId: period.id,
       expectedRevision: period.revision } : {}), draft: previewDraft(input.draft), basket: input.basket,
       ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}) }),
-  }, "commit", account);
+  }, "commit", h);
   return { ...result, lines: withRuleMarks(result.lines) };
 }
 export async function acceptShopping(previewId: string, requestId: string,
@@ -105,9 +112,9 @@ export async function acceptShopping(previewId: string, requestId: string,
     method: "POST", ...body({ previewId, requestId }),
   }, "commit", account));
 }
-export async function getShoppingPeriod(periodId: string): Promise<ShoppingSnapshot> {
+export async function getShoppingPeriod(periodId: string, account?: AccountHandle): Promise<ShoppingSnapshot> {
   // `partial=1`: this phone reads `readComplete` and says when part of a list did not load.
-  return markSnapshot(await shoppingRequest<ShoppingSnapshot>(`${periodPath(periodId)}?partial=1`, {}, "search"));
+  return markSnapshot(await shoppingRequest<ShoppingSnapshot>(`${periodPath(periodId)}?partial=1`, {}, "search", account));
 }
 export async function patchShoppingPurchaseWindow(window: ShoppingPurchaseWindow,
   patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>): Promise<ShoppingPurchaseWindow> {
@@ -136,15 +143,21 @@ export async function patchShoppingLine(line: ShoppingLine, patch: ShoppingLineP
 }
 export async function addManualShoppingLine(periodId: string, name: string, requestId: string,
   account?: AccountHandle): Promise<ShoppingLine> {
+  return (await postManualLine(periodId, name, requestId, account)).line;
+}
+/** `created`: this request made the line; false when the server answered with the line the same
+ *  request id made before (or does not say). */
+async function postManualLine(periodId: string, name: string, requestId: string,
+  account?: AccountHandle): Promise<{ line: ShoppingLine; created: boolean }> {
   const line: Omit<ShoppingLine, "id" | "periodId" | "revision"> = {
     origin: "manual", name, identity: null, category: "manual", needGrams: null,
     confirmedStockGrams: null, buyGrams: null, packageGrams: null,
     purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: false, note: null,
   };
-  const result = await shoppingRequest<{ line: ShoppingLine }>(`${periodPath(periodId)}/lines`, {
+  const result = await shoppingRequest<{ line: ShoppingLine; created?: boolean }>(`${periodPath(periodId)}/lines`, {
     method: "POST", ...body({ requestId, line }),
   }, "commit", account);
-  return withRuleMark(result.line);
+  return { line: withRuleMark(result.line), created: result.created === true };
 }
 /** Removes one line, plan or manual; the route keeps the row and marks it deleted. */
 export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHandle): Promise<void> {
@@ -196,11 +209,12 @@ export async function confirmPantryForLine(line: ShoppingLine, grams: number): P
  * (2026-10-02): the assistant and the Today card add to "my list" without opening Shopping.
  * Every step runs as one account (`account`, else the one bound when the call starts): a switch
  * part-way throws `AccountChanged`, never a list read as one account and written as another.
+ * `created`: the id of each line this call itself made, with the name it was asked for (JG-004).
  */
 export async function addToCurrentShoppingList(names: readonly string[], today: string,
   timezone: string, requestIds: readonly string[] = names.map(() => crypto.randomUUID()),
   account: AccountHandle = accountHandle(),
-): Promise<{ lines: ShoppingLine[]; failed: string[]; uncertain: string[] }> {
+): Promise<{ lines: ShoppingLine[]; created: Map<string, string>; failed: string[]; uncertain: string[] }> {
   // Only the lists that cover today: an unbounded read keeps 52, and future lists could crowd it out.
   const periods = await listShoppingPeriods(today, today, account);
   const covering = currentShoppingPeriod(periods, today);
@@ -211,13 +225,15 @@ export async function addToCurrentShoppingList(names: readonly string[], today: 
   // A caller that retries passes the same ids (DeepSeek audit round 9): an add that saved but
   // whose answer was lost then returns its own row instead of a second one.
   const results = await Promise.allSettled(names.map((name, index) =>
-    addManualShoppingLine(period.id, name, requestIds[index] ?? crypto.randomUUID(), account)));
+    postManualLine(period.id, name, requestIds[index] ?? crypto.randomUUID(), account)));
   // A line that failed because the account changed is not a "failed item" to retry: the whole
   // add belongs to an account that is no longer bound.
   const changed = results.find((result) => result.status === "rejected" && result.reason instanceof AccountChanged);
   if (changed) throw new AccountChanged();
   return {
-    lines: results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []),
+    lines: results.flatMap((result) => result.status === "fulfilled" ? [result.value.line] : []),
+    created: new Map(results.flatMap((result, index) =>
+      result.status === "fulfilled" && result.value.created ? [[result.value.line.id, names[index]]] : [])),
     failed: names.filter((_, index) => results[index].status === "rejected"),
     // W020: a failed add the route never refused (lost answer, deadline, 5xx) may still have saved.
     uncertain: names.filter((_, index) => {

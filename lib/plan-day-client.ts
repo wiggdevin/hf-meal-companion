@@ -16,9 +16,9 @@ import { getDay, loadStore, saveStoreFor } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import { enqueueWithRow } from "@/lib/sync/outbox";
 import { PLAN_DAY_EMPTY } from "@/lib/sync/merge";
-import { legacyPatch, projectOnlineEatenRow, type PlanDayPatch } from "@/lib/plan-day-projection";
+import { legacyPatch, projectOnlineEatenRow, type PlanDayPatch, type PlanWriteOpts } from "@/lib/plan-day-projection";
 
-export type { PlanDayPatch };
+export type { PlanDayPatch, PlanWriteOpts };
 import type { DayTypeChoice } from "@/lib/plan-day";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
@@ -66,18 +66,27 @@ const pendingRecipeUndos = new Map<string, string>();
  */
 /** Construct the patch only after earlier local writes or remote projections have settled. */
 function patchPlanDay(
-  date: string, makePatch: (day: StoredDay | undefined) => PlanDayPatch,
+  date: string, makePatch: (day: StoredDay | undefined) => PlanDayPatch, opts: PlanWriteOpts = {},
 ): Promise<StoredDay> {
-  const h = accountHandle();
-  return serializePlanDay(date, () => writePlanDay(h, date, makePatch(getDay(date))));
+  const h = opts.account ?? accountHandle();
+  const write = async () => {
+    const day = getDay(date);
+    const patch = makePatch(day);
+    const check = opts.guard && (() => opts.guard?.(day, patch));
+    check?.();
+    return writePlanDay(h, date, patch, check);
+  };
+  return opts.held ? write() : serializePlanDay(date, write);
 }
 
-export function savePlanDay(date: string, patch: PlanDayPatch): Promise<StoredDay> {
-  return patchPlanDay(date, () => patch);
+export function savePlanDay(date: string, patch: PlanDayPatch, opts?: PlanWriteOpts): Promise<StoredDay> {
+  return patchPlanDay(date, () => patch, opts);
 }
 
 /** Called only while patchPlanDay owns this date; helpers must not reacquire its queue. */
-async function writePlanDay(h: AccountHandle, date: string, patch: PlanDayPatch): Promise<StoredDay> {
+async function writePlanDay(
+  h: AccountHandle, date: string, patch: PlanDayPatch, check?: () => void,
+): Promise<StoredDay> {
   const legacyDay = getDay(date) ?? { date };
   const prospective: StoredDay = { ...legacyDay, ...legacyPatch(patch) };
   const mirror = (await getRow(h, "plan_days", date)) as PlanDayRow | undefined;
@@ -117,7 +126,7 @@ async function writePlanDay(h: AccountHandle, date: string, patch: PlanDayPatch)
     payload,
     client_ts: new Date().toISOString(),
     base_fields: baseFields,
-  });
+  }, Date.now(), check);
 
   // Normalized plan changes have their own revision. Advancing the legacy whole-day timestamp
   // here would hide an independent remote food log older than this plan edit.
@@ -171,7 +180,7 @@ export function saveSwap(date: string, slot: SlotId, mealId: string | null): Pro
  * date; making it the usual choice is a separate, deliberate act.
  */
 export function saveItemOverride(
-  date: string, slot: SlotId, override: SlotOverride | null
+  date: string, slot: SlotId, override: SlotOverride | null, opts?: PlanWriteOpts,
 ): Promise<StoredDay> {
   const mutationId = crypto.randomUUID();
   return patchPlanDay(date, (day) => {
@@ -180,7 +189,7 @@ export function saveItemOverride(
     else current[slot] = !override.followPlan || override.cleared || override.removed || override.added
       ? { ...override, mutationId } : override;
     return { itemOverrides: current };
-  });
+  }, opts);
 }
 
 /** Persist a tick or untick tombstone through the account-owned plan row. */
@@ -332,6 +341,7 @@ export function saveMealEdit(
   date: string, slot: SlotId, baseMealId: string | null,
   edit: { components?: FoodComponent[] | null; planned: FoodComponent[]; note?: string;
     time?: string | null; title?: string | null },
+  opts?: PlanWriteOpts,
 ): Promise<StoredDay> {
   if (edit.time !== undefined && edit.time !== null
     && !/^([01]\d|2[0-3]):[0-5]\d$/.test(edit.time)) {
@@ -382,5 +392,5 @@ export function saveMealEdit(
       patch.notes = notes;
     }
     return patch;
-  });
+  }, opts);
 }

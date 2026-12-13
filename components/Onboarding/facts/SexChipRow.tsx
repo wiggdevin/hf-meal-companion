@@ -30,9 +30,9 @@ export function SexChipRow({
 }) {
   return (
     <div className="flex w-full flex-col gap-3">
-      <p className={question ? "m-0 font-display text-[28px] leading-[1.1] tracking-display-md text-charcoal" : "m-0 text-body text-charcoal"}>
+      <h2 className={question ? "m-0 font-display text-[28px] font-normal leading-[1.1] tracking-display-md text-charcoal" : "m-0 text-body font-normal text-charcoal"}>
         {question ?? "Now the boring part, for the math — are you male or female?"}
-      </p>
+      </h2>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Sex">
         {OPTIONS.map((option) => (
           <button

@@ -14,7 +14,7 @@ import { resetPlanDayQueue } from "@/lib/sync/plan-day-queue";
 import { resetSyncPasses } from "@/lib/sync/client";
 import { resetApplyState } from "@/lib/coach/apply-client";
 import { resetLiveCommits } from "@/lib/log/live-commits";
-import { resetNoteSaves } from "@/lib/log-note-client";
+import { resetEntryTurns } from "@/lib/log/entry-turn";
 import { resetWeighInDrains } from "@/lib/health/weigh-in-client";
 import { resetPrefsState } from "@/lib/foods/prefs-client";
 import { resetCapabilityCache } from "@/lib/health/capability";
@@ -28,7 +28,7 @@ export function resetAccountMemory(): void {
   resetSyncPasses();
   resetApplyState();
   resetLiveCommits();
-  resetNoteSaves();
+  resetEntryTurns();
   resetWeighInDrains();
   resetPrefsState();
   resetCapabilityCache();

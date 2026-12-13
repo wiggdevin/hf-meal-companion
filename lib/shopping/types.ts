@@ -1,4 +1,5 @@
 import type { RuleMark } from "@/lib/types";
+import type { MealPeople } from "@/lib/shopping/diners";
 
 /** Account-owned period and basket state. Derived requirements pin source revisions. */
 export type ShoppingPeriod = {
@@ -8,6 +9,8 @@ export type ShoppingPeriod = {
   endDate: string;
   timezone: string;
   people: number;
+  /** Optional diners override per meal slot or occasion (JD-009). Absent means `people`. */
+  mealPeople?: MealPeople;
   mealCoverage: string[];
   mode: "simple" | "balanced";
   effort: "none" | "minimal" | "standard";
@@ -41,6 +44,8 @@ export type ShoppingSource = {
   ingredientSeq: number;
   batchId: string | null;
   requiredGrams: number | null;
+  /** Recipe ingredient name when it differs from the line's purchase name (JD-012). */
+  ingredientName?: string;
 };
 export type ShoppingLine = {
   id: string;
@@ -66,6 +71,15 @@ export type ShoppingLine = {
    * (lib/shopping/rule-marks.ts). Null when it fits or names nothing a rule matches.
    */
   ruleMark?: RuleMark | null;
+  /**
+   * Response/preview only, never stored (JD-005): matching pantry stock confirmed more than
+   * 14 days ago was not subtracted silently; asks the user to confirm before subtracting.
+   */
+  pantryCheck?: {
+    staleGrams: number;
+    confirmedAt: string;
+    prompt: string;
+  } | null;
 };
 export type PantryItem = {
   id: string;

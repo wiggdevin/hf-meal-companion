@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), profile: vi.fn(), evidence: vi.fn(), createLine: vi.fn(), patchLine: vi.fn(),
+  auth: vi.fn(), profile: vi.fn(), evidence: vi.fn(), createLineOnce: vi.fn(), patchLine: vi.fn(),
   putPantry: vi.fn(), preview: vi.fn(), accept: vi.fn(),
 }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: vi.fn() }));
@@ -17,7 +17,7 @@ vi.mock("@/lib/coach/suggest-policy", async (original) => ({
 }));
 vi.mock("@/lib/shopping/repository", async (original) => ({
   ...(await original<typeof import("@/lib/shopping/repository")>()),
-  createLine: mocks.createLine, patchLine: mocks.patchLine, putPantry: mocks.putPantry,
+  createLineOnce: mocks.createLineOnce, patchLine: mocks.patchLine, putPantry: mocks.putPantry,
 }));
 
 import { GET as getPeriodRoute } from "@/app/api/shopping/periods/[id]/route";
@@ -80,7 +80,7 @@ beforeEach(() => {
     [`ref:${riceRef}`]: facts({ foodName: "Rice, white, cooked",
       allergenEvidence: { peanut: { level: "not_listed", labelComplete: true } } }),
   } });
-  for (const mock of [mocks.createLine, mocks.patchLine, mocks.putPantry, mocks.preview,
+  for (const mock of [mocks.createLineOnce, mocks.patchLine, mocks.putPantry, mocks.preview,
     mocks.accept]) mock.mockReset();
 });
 
@@ -130,23 +130,24 @@ describe("shopping routes attach current-rule marks", () => {
     const draft = { origin: "manual", name: "peanut butter", identity: null, category: "manual",
       needGrams: null, confirmedStockGrams: null, buyGrams: null, packageGrams: null,
       purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: false, note: null };
-    mocks.createLine.mockImplementation(async (_client, _user, period, line) => ({
-      ...line, id: "00000000-0000-4000-8000-0000000000c1", periodId: period, revision: 1 }));
+    mocks.createLineOnce.mockImplementation(async (_client, _user, period, line) => ({ created: true,
+      line: { ...line, id: "00000000-0000-4000-8000-0000000000c1", periodId: period, revision: 1 } }));
     const response = await postLine(new Request("http://test", { method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ requestId: crypto.randomUUID(), line: draft }) }),
     { params: Promise.resolve({ id: periodId }) });
     expect(response.status).toBe(201);
-    expect(mocks.createLine).toHaveBeenCalledWith(client, userId, periodId,
+    expect(mocks.createLineOnce).toHaveBeenCalledWith(client, userId, periodId,
       expect.objectContaining({ name: "peanut butter" }), expect.any(String));
-    const body = await response.json() as { line: { ruleMark: unknown } };
+    const body = await response.json() as { line: { ruleMark: unknown }; created: boolean };
     expect(body.line.ruleMark).toMatchObject({ verdict: "blocked" });
+    expect(body.created).toBe(true);
   });
 
   it("accepts a non-food manual line with no mark", async () => {
     mocks.auth.mockResolvedValue({ client: recordingClient({}, calls), userId });
-    mocks.createLine.mockImplementation(async (_client, _user, period, line) => ({
-      ...line, id: "00000000-0000-4000-8000-0000000000c2", periodId: period, revision: 1 }));
+    mocks.createLineOnce.mockImplementation(async (_client, _user, period, line) => ({ created: true,
+      line: { ...line, id: "00000000-0000-4000-8000-0000000000c2", periodId: period, revision: 1 } }));
     const response = await postLine(new Request("http://test", { method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ requestId: crypto.randomUUID(), line: { origin: "manual",
@@ -315,6 +316,23 @@ describe("shopping routes attach current-rule marks", () => {
       .toEqual(["blocked", null]);
   });
 
+  it("marks a line under an Avoid family that has no food ref, and never reads a failed page as none", async () => {
+    mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
+    // The grouped line is named after the purchase; only its sources say which rice was avoided.
+    const items = [{ name: "Rice", identity: null, sources: [{ ingredientName: "cooked rice" }, { ingredientName: "white rice" }] },
+      { name: "paper towels", identity: null }];
+    const marks = async (rows: unknown[] | Error) => {
+      const client = recordingClient({ user_food_prefs: [], food_membership_revisions: rows }, calls);
+      const context = await loadShoppingRuleContext(client, userId, items);
+      return { context, verdicts: withShoppingRuleMarks(items, context).map((item) => item.ruleMark?.verdict ?? null) };
+    };
+    expect((await marks([{ name_norm: "cooked rice" }])).verdicts).toEqual(["blocked", null]);
+    expect(calls.filter((call) => call.table === "food_membership_revisions" && call.method === "eq")
+      .map((call) => call.args)).toEqual([["user_id", userId], ["status", "avoid"]]);
+    expect((await marks([])).verdicts).toEqual([null, null]);
+    expect((await marks(new Error("page failed"))).context.avoid).toBeNull();
+  });
+
   it("pages a full Avoid page and reads catalog Avoid names", async () => {
     mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
     const full = Array.from({ length: 1000 }, (_, index) => ({
@@ -329,7 +347,7 @@ describe("shopping routes attach current-rule marks", () => {
       if (table !== "user_food_prefs") return base.from(table);
       const rows = page++ === 0 ? full : [];
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "order", "range"]) {
+      for (const method of ["select", "eq", "gt", "order", "range"]) {
         query[method] = (...args: unknown[]) => {
           calls.push({ table, method, args }); return query;
         };
@@ -340,8 +358,9 @@ describe("shopping routes attach current-rule marks", () => {
     } } as unknown as SupabaseClient;
     const items = [{ name: "granola", identity: null }, { name: "paper towels", identity: null }];
     const context = await loadShoppingRuleContext(client, userId, items);
-    expect(calls.filter((call) => call.table === "user_food_prefs" && call.method === "range")
-      .map((call) => call.args)).toEqual([[0, 999], [1000, 1999]]);
+    expect(calls.filter((call) => call.table === "user_food_prefs" && call.method === "gt")
+      .map((call) => call.args)).toEqual([["food_ref_id", full[999].food_ref_id]]);
+    expect(page).toBe(2);
     expect(context.avoid?.refIds.size).toBe(1000);
     expect(withShoppingRuleMarks(items, context).map((item) => item.ruleMark?.verdict ?? null))
       .toEqual(["blocked", null]);

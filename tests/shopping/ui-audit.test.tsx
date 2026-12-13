@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { unbindAccount } from "@/lib/device/account";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingList from "@/components/ShoppingList";
-import PickList from "@/components/shopping/PickList";
+import QuickAddBar from "@/components/shopping/QuickAddBar";
 import ShoppingPreview from "@/components/ShoppingPreview";
 import { defaultShoppingDraft, draftProblem } from "@/components/ShoppingControls";
 import { MAX_QUICK_ITEMS, planQuickAdd } from "@/lib/shopping/quick-add";
@@ -46,7 +46,7 @@ describe("quick add", () => {
 
   it("puts the unsent items back in the field and says so", async () => {
     const onAdd = vi.fn().mockResolvedValue(undefined);
-    render(<PickList lines={[]} onAdd={onAdd} onRemove={vi.fn()} />);
+    render(<QuickAddBar lines={[]} onAdd={onAdd} />);
     const field = screen.getByLabelText("Add something else") as HTMLInputElement;
     fireEvent.change(field, { target: { value: Array.from({ length: 22 }, (_, index) => `food ${index}`).join(", ") } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -56,7 +56,7 @@ describe("quick add", () => {
   });
 
   it("says why Add is off when every name is already on the list", () => {
-    render(<PickList lines={[line({ origin: "manual", category: "manual" })]} onAdd={vi.fn()} onRemove={vi.fn()} />);
+    render(<QuickAddBar lines={[line({ origin: "manual", category: "manual" })]} onAdd={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Add something else"), { target: { value: "beans" } });
     expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Already on your list.")).toBeTruthy();

@@ -52,6 +52,8 @@ describe("the lane table (Phase 13 §3)", () => {
       "coach-transcribe": "gemini-3.8-flash", lookup: "gemini-3.8-flash",
       "photoToIdeas-gemini": "gemini-3.8-flash", "documentToPlan-gemini": "gemini-3.8-flash",
       "onboarding-extract": "gemini-3.8-flash",
+      "social-text-moderation": "gemini-3.8-flash",
+      "social-vision-moderation": "gemini-3.8-flash",
     });
   });
 
@@ -107,10 +109,12 @@ describe("the lane table (Phase 13 §3)", () => {
     // These are protocol, path, time-zone and MIME strings, not provider/model slugs.
     const nonModels = new Set([
       "America/Denver", "America/Los_Angeles", "America/New_York", "n/a",
-      "docs/evals", "docs/features.md", "supabase/migrations", "tools/call",
+      "docs/evals", "docs/features.md", "supabase/migrations", "tools/call", "tools/list",
       "application/json", "application/pdf", "application/x-ndjson", "application/x-www-form-urlencoded",
       "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav",
-      "image/gif", "image/jpeg", "image/png", "text/calendar", "text/csv", "text/plain",
+      "image/gif", "image/jpeg", "image/png", "image/webp",
+      "text/calendar", "text/csv", "text/event-stream", "text/plain",
+      "video/mp4", "video/quicktime", "video/webm",
     ]);
     // facet-thresholds.ts is generated: it records the Jev version the thresholds were calibrated
     // against, which is evidence, not a pin.
