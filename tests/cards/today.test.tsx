@@ -359,7 +359,7 @@ describe("Today, the page", () => {
     navigation.push.mockClear();
     await renderToday({ day: { slots: [EMPTY_SLOT] } });
     fireEvent.click(screen.getByRole("button", { name: "Plan with JADOS" }));
-    expect(screen.getByRole("region", { name: /Plan Meal 1 · 8:00 am/ })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: /Plan Meal 1 · 8:00 am/ }, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Today's plan" })).toBeTruthy();
     expect(navigation.push).not.toHaveBeenCalled();
   });

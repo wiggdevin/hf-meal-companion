@@ -11,7 +11,6 @@ import {
 import DayTypeToggle from "@/components/DayTypeToggle";
 import { formatMacro } from "@/components/nutrition/spec";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import LogNowButton from "@/components/today/LogNowButton";
 import TodaySurface from "@/components/jados/Today";
 import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
@@ -22,7 +21,6 @@ import {
 } from "@/lib/log-commit-client";
 import { savingElsewhere } from "@/lib/log/today-state";
 import { readDeferred, retryDeferred } from "@/lib/log/picked-deferred";
-import MealSwapSheet from "@/components/MealSwapSheet";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
 import { slotIsReplaced, swapBaseMealId } from "@/lib/today/swap-base";
 import LogFoodSheet from "@/components/LogFoodSheet";
@@ -46,10 +44,10 @@ import { todayPageTitle } from "@/lib/today/page-title";
 import DayNutrients from "@/components/DayNutrients";
 import InstallPrompt from "@/components/InstallPrompt";
 import Notice from "@/components/ui/Notice";
+import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import SlotCard, { SlotCardEnter, type SlotVariant } from "@/components/SlotCard";
 import { useMealFavorites } from "@/components/today/useMealFavorites";
 import SwapSheet from "@/components/SwapSheet";
-import PlanSheet from "@/components/PlanSheet";
 import type { TimingRun } from "@/lib/timing";
 import BarcodeScanSheet from "@/components/BarcodeScanSheet";
 import ScanConfirmSheet from "@/components/ScanConfirmSheet";
@@ -104,7 +102,11 @@ import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import SlotCook from "@/components/today/SlotCook";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
-const EditSlotSheet = dynamic(() => import("@/components/EditSlotSheet"));
+// Sheets most visits never open: their code is fetched once the page has settled.
+const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edit meal");
+const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
+const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
+const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet];
 
 // ------------------------------------------------------------- date glue
 //
@@ -183,6 +185,7 @@ function ShellSkeleton() {
 // -------------------------------------------------------------- the page
 
 export default function Today() {
+  useIdlePreload(LAZY_SHEETS);
   const recipeAccess = useRecipeAccess();
   const [mounted, setMounted] = useState(false);
   const [viewedDate, setViewedDate] = useState("");
