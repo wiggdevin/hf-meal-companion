@@ -17,6 +17,16 @@ Cross-lane defect register and gate scorecard for [the master plan](../../plans/
 | E | Claude Opus 5.5, high | Session continuity, energy, time zones | `docs/audit/jados-health/`, `tests/health/jados-*` | merged `b78170f`; lead reran 458 pass + 13 `it.fails` (each fails on its intended assertion); tests and docs only | `c3eb351` `8860c68` `b3da619` |
 | F | Gemini 4 Neon (ran `gemini-4-neon-high`) | Community access boundaries | `docs/audit/jados-social/`, `tests/social/jados-*` | merged `5e1e97d`; lead reran 100 pass + 16 `it.fails` (each fails on its intended assertion), tsc clean; Opus review done: one BLOCK and one WARN, both patched by the lead in `32292b4` | `e606447` `2e0a30c` `9ac4801` `f4fe213` `995f3be` `18196c4` `8c16b6b` |
 
+## Lanes, wave 3 (started 2026-12-13)
+
+The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane A's signed-in baseline of the current dock. These slices do not touch those screens.
+
+| Lane | Model | Scope | Status |
+| --- | --- | --- | --- |
+| W3-D1 | Gemini 4 Neon, high | 04a: strict store comparison (JD-007), pantry question on the list (JD-005 UI) | running |
+| W3-E1 | Claude Opus 5.5, high | 05a: shared session record and lifting data layer, no screen (GAP-01, GAP-02); migration `20270116090000` | running |
+| W3-G1 | Gemini 4 Neon, high | 03: action inventory and parity checks | running |
+
 Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> …")` tests, so CI stays green and the defect cannot be forgotten. A fix turns the `it.fails` into a normal test.
 
 ## Findings
