@@ -126,5 +126,5 @@ function Node({ node, ctx }: { node: UiNode; ctx: CoachBlockContext }) {
 }
 
 export default function UiBlock({ block, ctx }: { block: UiBlockV1; ctx: CoachBlockContext }) {
-  return <Node node={block.root} ctx={ctx} />;
+  return <div className="dash-answer"><Node node={block.root} ctx={ctx} /></div>;
 }

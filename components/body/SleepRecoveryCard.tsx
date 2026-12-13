@@ -78,7 +78,7 @@ export default function SleepRecoveryCard({ nights, recovery, offline, loading, 
   const badge = RECOVERY_BADGE[recovery ?? "unknown"];
   const minutes = last ? last.minutes ?? last.manual?.minutes ?? null : null;
   return (
-    <CardFrame as="section" size="md" title="Sleep & recovery" aside={<Tag tone={badge.tone}>{badge.label}</Tag>}
+    <CardFrame as="section" className="jados-sleep" size="md" title="Sleep & recovery" aside={<Tag tone={badge.tone}>{badge.label}</Tag>}
       meta={offline ? "Offline — last synced copy" : last ? `Last night · ${sourceText(last)}` : undefined}>
       {loading && nights === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your nights…</p>}
       {nights !== null && last === null && (

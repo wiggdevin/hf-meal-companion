@@ -64,6 +64,12 @@ export default function SettingsPage() {
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
       <PageTitle title="Settings" />
+      <nav className="settings-shortcuts" aria-label="Jump to setting">
+        <a href="#health">Health</a>
+        <a href="#goals">Goals</a>
+        <a href="#schedule">Schedule</a>
+        <a href="#account">Account</a>
+      </nav>
 
       <div className="flex flex-col gap-1">
         <CompanionPicker />

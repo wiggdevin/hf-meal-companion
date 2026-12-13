@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Meal cards v3 (owner round, 2026-10-08; docs/design/meal-cards-v2.md "v3"): smaller cards, no macro
- * bar, a thin strip of three equal icon zones (eaten | swap | details), and a heart that saves the
+ * bar, a strip of three equal labelled zones (eaten | swap | details), and a heart that saves the
  * plate as a favorite meal when the page supplies one.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -48,9 +48,8 @@ describe("the three-zone icon strip", () => {
     const eaten = screen.getByRole("button", { name: "Mark eaten, Meal 2" });
     const swap = screen.getByRole("button", { name: "Swap Meal 2" });
     const details = screen.getByRole("button", { name: "Expand Meal 2" });
-    // Icons, not words: nothing visible but the glyph.
+    expect([eaten, swap, details].map((button) => button.textContent?.trim())).toEqual(["Log", "Swap", "Details"]);
     for (const button of [eaten, swap, details]) {
-      expect(button.textContent?.trim()).toBe("");
       expect(button.querySelector("svg")).not.toBeNull();
       expect(button.closest("[data-strip-zone]")).not.toBeNull();
     }

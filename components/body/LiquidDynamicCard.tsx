@@ -172,7 +172,7 @@ export default function LiquidDynamicCard(props: LiquidDynamicCardProps) {
   const pill = showResult && result.status === "active" ? <Tag tone="olive">{MODE_LABELS[result.mode]}</Tag>
     : showResult && result.status === "off" ? <Tag>Preview</Tag> : null;
   return (
-    <CardFrame as="section" size="md" title="Liquid Dynamic Nutrition" aside={pill}
+    <CardFrame as="section" className="jados-liquid" size="md" title="Liquid Dynamic Nutrition" aside={pill}
       meta={showResult && offline && fetchedAt ? `Offline — from ${lastSeen(fetchedAt)}` : undefined}>
       {!showResult && status === "loading" && (
         <p role="status" className={`m-0 ${MUTED}`}>Reading today&apos;s activity…</p>

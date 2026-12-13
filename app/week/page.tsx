@@ -202,7 +202,7 @@ export default function WeekPage() {
       className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
       style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
     >
-      <header className="flex flex-col gap-2.5 px-1">
+      <header className="jados-week flex flex-col gap-2.5 px-1">
         <PageTitle title="Week" back={{ href: "/", label: "Today" }} />
 
         <div className="flex items-center justify-between gap-2">

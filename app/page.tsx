@@ -1126,7 +1126,10 @@ export default function Today() {
             and the page is already titled with the day. A counter that read "Nothing logged yet"
             directly above a just-logged food was the last thing left saying otherwise. */}
         <section className="flex flex-col gap-3 pb-8" aria-label="Today's plan">
-          <h2 className="section-title m-0 px-1 text-heading-sm leading-heading-sm">Your suggested meal plan</h2>
+          <div className="plan-title">
+            <h2 className="section-title m-0 px-1 text-heading-sm leading-heading-sm">Your suggested meal plan</h2>
+            {recipeAccess.enabled && <Link href="/foods#shopping" prefetch={false}>Shopping</Link>}
+          </div>
           {recipeAccess.enabled && acceptedError && <Notice tone="error" title={acceptedError}
             action={{ label: "Retry", onClick: () => window.dispatchEvent(new Event("recipe-plan-accepted")) }} />}
           {starterGate === null && <p role="status" className="surface m-0 px-4 py-3 text-caption text-graphite">

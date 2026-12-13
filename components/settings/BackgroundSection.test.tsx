@@ -21,7 +21,7 @@ describe("Settings › Background", () => {
     expect(screen.getByRole("radio", { name: "Black" }).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("paints and keeps the choice for this account only", () => {
+  it("paints and keeps the choice for this account only with White on", () => {
     render(<BackgroundSection />);
     fireEvent.click(screen.getByRole("radio", { name: "White" }));
     expect(document.documentElement.dataset.ground).toBe("white");

@@ -60,3 +60,27 @@ describe("a shopping tick", () => {
     expect(setChecked.mock.calls.map((call) => call[1])).toEqual([true, true]);
   });
 });
+
+describe("finding items in the add field", () => {
+  it("puts a partial match in the cart once without creating a duplicate", async () => {
+    const a = actions();
+    const add = vi.fn();
+    render(<ShoppingList title="This week" lines={[line()]} actions={a} onAddItems={add} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "mi" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Put Milk in cart" })); });
+    expect(add).not.toHaveBeenCalled();
+    expect(a.setChecked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("img", { name: "1 of 1 items collected" })).toBeTruthy();
+    expect((input as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps warnings in view by excluding marked and recalled rows from shortcuts", () => {
+    const lines = [line({ ruleMark: { verdict: "blocked", reason: "Dairy" } }),
+      line({ id: "oat", name: "Oat milk" })];
+    render(<ShoppingList title="This week" lines={lines} actions={actions()} onAddItems={vi.fn()}
+      recalls={new Map([["oat", []]])} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "milk" } });
+    expect(screen.queryByRole("group", { name: "On your list" })).toBeNull();
+  });
+});

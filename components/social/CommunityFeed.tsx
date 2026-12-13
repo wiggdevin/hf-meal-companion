@@ -5,6 +5,7 @@ import { Flag, Pause, Play, ShieldBan, Volume2, VolumeX } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { Kit, Icon, Avatar, Art, Runner } from "@/components/jados/Kit";
 import AskDash from "@/components/jados/AskDash";
+import PostLike from "@/components/jados/PostLike";
 import EmptyState from "@/components/ui/EmptyState";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
@@ -154,8 +155,7 @@ function FeedPostCard({
           </div>
         </div>
         <div className="postActions">
-          <button type="button" aria-pressed={post.viewerLiked} aria-label={`Like post (${post.likeCount})`}
-            onClick={() => onLike(post)}><Icon name="heart" />{post.likeCount}</button>
+          <PostLike liked={post.viewerLiked} count={post.likeCount} toggle={() => onLike(post)} />
           <button type="button" aria-label={`Comment (${post.commentCount})`}
             onClick={() => onOpenComments(post)}><Icon name="coach" />{post.commentCount}</button>
           <button type="button" aria-label="Share via DM" onClick={() => onShareDm(post)}><Icon name="send" /></button>

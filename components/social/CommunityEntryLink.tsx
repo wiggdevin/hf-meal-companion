@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Icon } from "@/components/jados/Kit";
 
 /** Compact 1-tap entry link from Today, Body, and Settings to the JADOS Community feed. */
 export default function CommunityEntryLink({ compact = false }: { compact?: boolean }) {
@@ -9,7 +9,7 @@ export default function CommunityEntryLink({ compact = false }: { compact?: bool
     <Link
       href="/community"
       aria-label="Open JADOS Community"
-      className="shell tap block w-full rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      className="jados-community-link shell tap block w-full rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
       <span
         className={`surface flex min-h-11 w-full items-center justify-between gap-3 rounded-[24px] px-4 ${
@@ -21,7 +21,7 @@ export default function CommunityEntryLink({ compact = false }: { compact?: bool
             aria-hidden="true"
             className="flex size-9 shrink-0 items-center justify-center rounded-full bg-fog text-charcoal"
           >
-            <Sparkles size={16} strokeWidth={1.8} />
+            <Icon name="group" size={20} />
           </span>
           <span className="flex min-w-0 flex-col text-left">
             <span className="truncate text-caption font-semibold text-charcoal">
@@ -32,7 +32,7 @@ export default function CommunityEntryLink({ compact = false }: { compact?: bool
             </span>
           </span>
         </span>
-        <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" className="shrink-0 text-link" />
+        <Icon name="arrow" size={18} />
       </span>
     </Link>
   );

@@ -9,6 +9,7 @@ import type { TodayLive } from "@/lib/today/resolve-inputs";
 import type { WaterRead } from "@/lib/water-client";
 import { useAppearance } from "@/components/dash/use-appearance";
 import AskDash from "./AskDash";
+import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 import { nextMeal } from "@/lib/today/board";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { shiftCalendarDay } from "@/lib/today/calendar";
@@ -68,6 +69,7 @@ export default function Today(props: Props) {
   const [copied, setCopied] = useState("");
   function show(title: NonNullable<typeof section>) {
     setCopied("");
+    tapFeedback("select");
     setSection(title);
   }
   useEffect(() => {
@@ -119,9 +121,9 @@ export default function Today(props: Props) {
       <MealRows {...props} />
     </div>
     <dialog ref={panel} aria-label={section ?? "Day details"} className="pass-sheet" onClose={() => setSection(null)}
-      onClick={(event) => { if (event.target === panel.current) close(); }}>
+      onClick={(event) => { if (event.target === panel.current) dismissSheet(panel.current); }}>
       <div className={"sheet" + (section === "Live widgets" ? " widget-sheet" : "")}>
-        <div className="sheetTitle">{section}<button type="button" aria-label="Close" onClick={close}><Icon name="x" /></button></div>
+        <div className="sheetTitle" onPointerDown={pullSheet}>{section}<button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
         {section === "Meal details" && <>
           <h3>{next?.name ?? "Day plan"}</h3>
           <div className="row"><span>{day.date}</span><span>{next?.time}</span></div>

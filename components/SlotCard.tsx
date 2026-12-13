@@ -339,30 +339,28 @@ export default function SlotCard({
   // Eaten keeps full colour and contrast: the chip and the eaten button carry the state (meal cards v2).
   const surfaceClass = slot.eaten ? "meal-card-in meal-card-complete" : "surface";
   const illustrativeImage = illustrativeMealImage(slot.meal.name, slot.components);
-  // v3: an open card takes the compact header too, so its ingredients sit near the top; a focus card
-  // grows back to its featured form once the tray has folded.
   const compact = variant !== "focus" || meal.expanded || folding || attached;
-  // Opening a card is one shape becoming another (2026-10-01): the photo grows from the left into the
-  // top, the title, calories and time glide to their new places, and the card's height springs, so
-  // the cards below slide rather than jump. Reduced motion: MotionConfig drops the layout moves.
   const morph = reduceMotion ? { duration: 0 } : SPRINGS.gentle;
   const glide = { layout: "position" as const, layoutDependency: compact, transition: morph };
 
   return withActions(
     <div className={`${shellClass} min-w-0 w-full max-w-full ${styles.card} ${mealProps.className} ${compact ? dark.compact : ""}`}
-      {...cardProps} data-after-dark-meal="true"
+      {...cardProps} data-after-dark-meal="true" data-meal-logged={slot.eaten || undefined}
       data-card-density={compact ? "compact" : "featured"}>
       {editSurface}
       <div className={`${surfaceClass} flex flex-col gap-0 ${dark.mealSurface}`}>
-        {/* Every size change inside springs in its own box (the hero here, the macro panel and the
-            tray in theirs), so the card's own height is plain layout and follows them in the same
-            frame. A second spring around them all chased their moving total and lagged, then caught
-            up with a lurch (owner, 2026-10-04: the cards below shot up while the card still folded). */}
+        {/* Each section animates its own height so the stack follows the changing total. */}
         <AutoHeight spring="gentle">
           <div data-meal-header="true" data-after-dark-hero="true" className={dark.hero}>
             <MealPhoto src={illustrativeImage} className={dark.heroPhoto} compact={compact} transition={morph} />
             <div className={dark.heroFooter}>
-              <motion.h3 className={dark.heroTitle} {...glide}>{slot.meal.name}</motion.h3>
+              <div className="meal-identity">
+                <motion.h3 className={dark.heroTitle} {...glide}>{slot.meal.name}</motion.h3>
+                {!compact && slot.components.length > 0 && <p className="meal-ingredients">
+                  {slot.components.slice(0, 3).map((item) => item.name).join(" · ")}
+                  {slot.components.length > 3 && " +" + (slot.components.length - 3)}
+                </p>}
+              </div>
               <motion.div data-meal-figures="" className={dark.figures} {...glide}
                 role={compact ? "img" : undefined} aria-label={compact ? macroLabel(shownMacros) : undefined}>
                 <MealCalories kcal={shownMacros.kcal} />

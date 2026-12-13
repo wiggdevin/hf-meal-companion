@@ -136,7 +136,8 @@ describe("CoachMessage", () => {
     expect(pending).toContain("text-charcoal");
     expect(pending).not.toContain("opacity-60");
     expect(settled).not.toContain("data-pending");
-    expect(settled).toContain("text-on-primary");
+    expect(settled).toContain('data-chat-role="user"');
+    expect(settled).not.toContain("opacity-60");
   });
 });
 

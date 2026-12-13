@@ -78,7 +78,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
         }}
       >
         {/* 16 px gutters (DESIGN.md §Layout): bubbles and cards never run to the screen edge. */}
-        <div ref={follow.content} className="flex flex-col gap-3 px-4 py-3">
+        <div ref={follow.content} className="jados-transcript flex flex-col gap-3 px-4 py-3">
           {historyError && <Notice tone="error" title={historyError}
             action={{ label: "Retry", onClick: () => onRetryHistory?.() }} />}
           {messages.map((message) => (

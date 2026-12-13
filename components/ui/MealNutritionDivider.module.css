@@ -1,73 +1,46 @@
-/* The meal card's nutrition (DESIGN.md Cards and Surfaces › Meal card): on the white card, between
-   the title and the inset tray. */
 .divider {
   position: relative;
   z-index: 2;
-  padding: 0 16px;
+  padding: 0 12px;
 }
-
-/* The ink spec panel. */
-.panel {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 10px 6px;
-  border-radius: 16px;
-  background: var(--color-primary);
-  box-shadow: var(--bevel);
-}
-
-.specs {
-  align-items: start;
-}
-
+.panel { padding-bottom: 12px; }
+.specs { gap: 6px; }
 .spec {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   min-width: 0;
+  padding: 10px 0;
+  border-radius: 14px;
+  background: rgb(255 255 255 / .08);
+  color: white;
 }
-.spec + .spec {
-  border-left: 1px solid rgb(var(--cream-rgb) / .12);
-}
-
 .specLabel {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px; /* KIT §14: nothing on a card under 12 px */
-  letter-spacing: .06em;
-  /* ≥ 4.5:1 on the olive panel (#b1b2a9 was 3.7:1; meal cards v2 review): cream with 8 % of the
-     olive mixed in, about #d6d1c5 (5.2:1). */
-  color: color-mix(in srgb, var(--color-on-primary) 92%, var(--color-primary));
+  gap: 5px;
+  font: 500 12px/1.2 var(--dash-mono);
+  letter-spacing: 0;
+  color: inherit;
 }
-
-.specValue {
-  /* Bold (2026-10-19): the figures read a step bigger and heavier than the labels. */
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--color-on-primary);
-}
+.specValue { font: var(--dash-weight) 21px/1 var(--dash-head); letter-spacing: -.04em; }
 
 .calorie {
   min-width: 72px;
 }
 
-/* The eaten zone paints its own state (no :has() needed): an olive wash at rest, solid olive once the
-   meal is ticked off, the tick cut into the cream disc in the olive under it. */
+/* Bright is ready to log. Ink is logged. */
 .eatenZone {
-  background: rgb(var(--primary-rgb) / .1);
-  color: var(--color-primary);
+  background: var(--dash-hot);
+  color: var(--jados-ink);
 }
 .eatenZone[data-eaten="true"] {
-  background: var(--grad-ink);
-  color: var(--color-on-primary);
+  background: var(--jados-ink);
+  color: white;
 }
 .tick {
-  stroke: var(--color-primary);
+  stroke: var(--jados-ink);
 }
 
 .kcalUnit {

@@ -22,7 +22,7 @@ export default function PageTitle({ eyebrow, title, trailing, back }: {
   trailing?: ReactNode;
   back?: PageTitleBack;
 }) {
-  return <header className="flex min-h-11 items-end justify-between gap-3 px-1">
+  return <header className="jados-title flex min-h-11 items-end justify-between gap-3 px-1">
     <div className="flex min-w-0 flex-col">
       {back && <Link href={back.href} onClick={back.onClick}
         className="tap -ml-1 inline-flex min-h-11 items-center gap-1 self-start px-1 text-caption font-medium text-primary">

@@ -182,6 +182,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
         onClose={dismissChat} onOpenFull={openFullChat} />}
     </AnimatePresence>
     <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
+      data-composing={fieldOpen || undefined}
       data-lens={lensing ? "on" : undefined}
       onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
       style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>

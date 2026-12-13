@@ -64,7 +64,7 @@ export default function Coach({ tz, send, disabled }: { tz: string; send: (text:
         </div>
       </div>
       <div className="request">{prompts[question][1]}</div>
-      <div className="tasks"><CompanionFace size={37} /><div>{prompts.map(([label], i) =>
+      <div className="tasks"><Icon name="tiles" size={26} /><div>{prompts.map(([label], i) =>
         <button type="button" key={label} onClick={() => setQuestion(i)}
           aria-pressed={question === i}>{label}</button>)}</div><div className="chips"><i>Preview</i></div></div>
       <p className="reply">What caught your eye? Ask about a meal or send a photo.</p>

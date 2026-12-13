@@ -10,7 +10,7 @@ import {
   AnimatePresence, animate, motion, useMotionValue, useTransform, type PanInfo,
 } from "motion/react";
 import {
-  Camera, ChevronDown, ImagePlus, MessageCircle, Plus, Weight, X, type LucideIcon,
+  Camera, ChevronDown, ImagePlus, MessageCircle, Plus, Sparkles, Weight, X, type LucideIcon,
 } from "lucide-react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import CoachMic from "@/components/CoachMic";
@@ -391,7 +391,8 @@ export default function AssistantField({ open, width, onCoach, reduce, onOpen, o
             animate={{ opacity: 1, rotate: 0, scale: 1 }}
             exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, rotate: 90, scale: 0.6, transition: { duration: 0.12 } }}
             transition={reduce ? INSTANT : PRESS}>
-            {leading === "chat" ? <CompanionFace size={36} state={dockState.expression} />
+            {leading === "chat" ? (!dockState.expression || dockState.expression === "idle" ? <Sparkles size={22} aria-hidden="true" />
+              : <CompanionFace size={28} state={dockState.expression} />)
               : <Leading size={22} strokeWidth={1.6} aria-hidden="true" />}
           </motion.span>
         </AnimatePresence>

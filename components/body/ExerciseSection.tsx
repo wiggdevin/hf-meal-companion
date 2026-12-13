@@ -136,7 +136,7 @@ export type ExerciseSectionProps = {
 export default function ExerciseSection({ workouts, offline, loading, onLog, onDelete, onRpe }: ExerciseSectionProps) {
   const recent = [...(workouts ?? [])].sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
   return (
-    <CardFrame as="section" size="md" title="Exercise" meta={offline ? "Offline — last synced copy" : "Last 7 days"}>
+    <CardFrame as="section" className="jados-exercise" size="md" title="Exercise" meta={offline ? "Offline — last synced copy" : "Last 7 days"}>
       {loading && workouts === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your sessions…</p>}
       {workouts !== null && workouts.length === 0 && (
         <EmptyState title="No sessions this week" body="Log one below, or sync workouts from Apple Health." />

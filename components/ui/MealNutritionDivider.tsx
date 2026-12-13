@@ -69,7 +69,7 @@ export function MealEatenButton({ eaten, label, feedback, onToggleEaten, classNa
     data-eaten={eaten ? "true" : "false"} data-consume-control="tick"
     aria-label={eaten ? `Eaten, ${label}. Undo` : `Mark eaten, ${label}`}
     className={`${eatenProps.className} ${styles.eatenZone} ${className}`}>
-    <CheckIcon filled={eaten} />
+    <CheckIcon filled={eaten} />{eaten ? "Eaten" : "Log"}
   </button>;
 }
 

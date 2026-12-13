@@ -30,7 +30,7 @@ export default function HealthMetricCard({ eyebrow, value, points, stroke, footn
   eyebrow: string; value: string; points: (number | null)[]; stroke: string; footnote: string;
 }) {
   return (
-    <CardFrame as="section" size="sm" aria-label={eyebrow} className="h-full">
+    <CardFrame as="section" size="sm" aria-label={eyebrow} className="jados-metric h-full">
       <p className="m-0 text-caption font-medium text-muted">{eyebrow}</p>
       <Figure value={value} />
       <span className="mt-auto flex flex-col gap-2 pt-1">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { inPhone, tapFeedback } from "./phone-motion";
 import { loggedRange, macroShares, type Range } from "@/lib/today/jados";
 import { formatWater } from "@/lib/water-units";
 import type { WaterRead } from "@/lib/water-client";
@@ -25,7 +26,7 @@ export function MacroRing({ shares, label, kcal }: { shares: number[]; label: st
         </g>;
       })}
     </svg>
-    <small>{label}</small><b>{kcal}</b>
+    <small>{label}</small><b key={kcal}>{kcal}</b>
   </div>;
 }
 
@@ -37,7 +38,7 @@ export default function Nutrition({ day, store, live, water, onWater }: {
   const amount = (n: number) => count ? (partial ? "≥" : "") + Math.round(n).toLocaleString("en-US") : "—";
   return <div className="nutrition light">
     <div className="macros" aria-live="polite">
-      <MacroRing key={range} shares={macroShares(macros)} label={range === "Day" ? "Kcal logged" : "Avg kcal"} kcal={amount(macros.kcal)} />
+      <MacroRing key={inPhone() ? "live" : range} shares={macroShares(macros)} label={range === "Day" ? "Kcal logged" : "Avg kcal"} kcal={amount(macros.kcal)} />
       <div className="tiles">
         {(["protein", "carbs", "fat"] as const).map((key, i) => <div key={key}>
           <small>{["Protein", "Carbs", "Fat"][i]}</small><b>{amount(macros[key])}{count ? " g" : ""}</b>
@@ -49,7 +50,7 @@ export default function Nutrition({ day, store, live, water, onWater }: {
     </div>
     <div className="range" role="group" aria-label="Nutrition range">{(["Day", "Week", "Month"] as const).map((value) =>
       <button key={value} type="button" aria-pressed={value === range} className={value === range ? "selected" : ""}
-        onClick={() => setRange(value)}>{value}</button>)}</div>
+        onClick={() => { if (range !== value) tapFeedback("select"); setRange(value); }}>{value}</button>)}</div>
     {range !== "Day" && <p className="period-note">Average of {count} logged {count === 1 ? "day" : "days"} in the last {range === "Week" ? 7 : 30} days.</p>}
   </div>;
 }

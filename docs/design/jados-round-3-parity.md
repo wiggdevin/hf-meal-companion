@@ -45,6 +45,17 @@ Wildtype is the default. Alloy and Voltage have their own palettes, marks and fo
 
 From Settings, **Try Ask Dash** opens the practice area. The four guides contain local sample data. The guide controls do not change live records, start Health access or call the coach.
 
+## Phone build 3 and the shared product screens
+
+- Both clients use the same meal cards. The cover shows the actual ingredients and portion figures. Opening a meal folds the photograph into a thumbnail. Log, Swap and Details retain their existing handlers. An unknown dish uses the selected JADOS mark.
+- The meal plan links to Shopping where available. A single field accepts new items or finds existing items for checkoff. A shortcut skips rows with rule marks, recalls or week-specific controls. The cart ring counts the same pending and saved checks as the list.
+- Ask is part of the dock. A contextual Ask label opens the source sheet. The companion still appears in the conversation and during live input. Replies render inline with the original structured meal, progress, note, approval and action components.
+- Settings has direct links to Health, Goals, Schedule and Account. The shared page and card headings, tabs, fields, health readings and Week controls use the selected look. An explicit White background choice remains available.
+- iOS adds a native launch transition, safe-area layout, title-driven pull to dismiss, a sliding range selection, and like feedback. The phone bridge accepts feedback only on the main frame at the configured origin. Reduced motion disables the spring and haptic effects. The platform still controls permissions, sign-in and the system status bar.
+- Motion studies from 60fps informed the [sheet](https://60fps.design/shots/apple-music-player-controls-collapse-interaction), [chart](https://60fps.design/shots/harvee-tab-switch-graph-morph-interaction) and [like](https://60fps.design/shots/threads-likes-count-up-animation) transitions. No footage is bundled.
+
+Build 3 checks covered the meal stack, cart, conversation, Body and Today in Wildtype and Alloy in isolated fixtures. Browser widths were 320, 390 and 1440. The iPhone 17e simulator used a separate QA app with sample data. These are component checks, so the surrounding screens, sample values and navigation in the fixtures can differ from a signed-in account. The web suite ran 7,009 targeted tests with 109 skipped. Lint, TypeScript, the production build, client size limits and simulator and device compilation passed. Installation on the paired iPhone was verified separately. Physical gestures, frame rate, private data, live sync and all signed-in workflows remain unverified.
+
 ## Verification boundary
 
 The local review compares 14 views in Wildtype and Alloy at 390 and 1440 browser widths against the reference boards and an iPhone 17e simulator at phone width. These include two companion views, six main screens, welcome, the prompt sheet and four practice pages. The web captures use isolated production components with sample data and navigation adapters. The simulator uses the shared iOS web shell with a test bundle ID and an offline fixture in place of normal bootstrap. The recipe image isolates the hero and nutrition label. These captures omit app-wide navigation and do not verify the complete signed-in routes. The production iPhone target was built separately with signing disabled.

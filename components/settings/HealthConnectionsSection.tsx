@@ -95,7 +95,7 @@ export default function HealthConnectionsSection({
   const cannotManage = unavailable || daily === null || daily.response === null || daily.offline;
   const apple = appleHealthConnectionState(sources, unavailable);
   return (
-    <SettingsSection title="Health connections">
+    <SettingsSection anchor="health" title="Health connections">
       <div className="shell">
         <div className="surface flex flex-col">
           <ConnectionRow

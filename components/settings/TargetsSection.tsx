@@ -65,7 +65,7 @@ export default function TargetsSection({
 }) {
   const { feedback, write } = useSettingsWrite(onProfileChange);
   return (
-    <SettingsSection title="Goals & targets">
+    <SettingsSection anchor="goals" title="Goals & targets">
       <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
       <Card feedback={feedback.phase}>
         <label className="flex flex-col gap-1.5">

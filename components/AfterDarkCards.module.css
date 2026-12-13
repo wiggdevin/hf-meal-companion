@@ -1,11 +1,5 @@
-/* The Porcelain meal card (DESIGN.md Cards and Surfaces › Meal card): a white card with an 8 % ink
-   hairline, true-colour food photography with a sweeping curve, an ink Newsreader title, the ink spec
-   panel (components/ui/MealNutritionDivider) and a light inset tray. No `matte` scope: every text role
-   inside reads ink. */
-
+/* A full-bleed meal folds into a thumbnail while the tray stays in the document flow. */
 .mealSurface.mealSurface {
-  /* How far a compact card's tray rises over the foot of its photo: its own corner radius. */
-  --tray-overlap: 20px;
   position: relative;
   z-index: 2;
   /* The card-wide tap target (data-card-edit) sits under this surface, eaten or not; taps fall
@@ -13,8 +7,7 @@
   pointer-events: none;
   border-radius: 28px;
   overflow: clip; /* clip, not hidden: a hidden box can be scrolled by focus and shift the card */
-  background: var(--grad-card);
-  /* Porcelain: an 8 % ink hairline and the soft card shadow; the white card stands on the ground. */
+  background: var(--jados-panel);
   border: 1px solid var(--hairline-card);
   box-shadow: var(--shadow-card);
 }
@@ -23,8 +16,9 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  /* The photo fills the top 120 px; the title and calories sit under it on white. */
-  padding: 130px 16px 2px;
+  padding: 132px 17px 16px;
+  min-height: 226px;
+  color: white;
   isolation: isolate;
 }
 
@@ -33,17 +27,20 @@
   pointer-events: auto;
 }
 
-/* The photo's clip (components/ui/MealPhoto.tsx): the top 120 px of a featured card. Its sweeping
-   corner is animated by the component so it stays round while the clip changes shape; an unknown
-   dish shows the app-owned olive art, never a stranger's photo. */
 .heroPhoto {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   z-index: 1;
   width: 100%;
-  height: 120px;
+  height: 100%;
 }
+.heroPhoto::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 16%, rgb(0 0 0 / .55) 49%, var(--jados-panel) 100%);
+}
+.compact .heroPhoto::after { content: none; }
 
 .heroFooter {
   position: relative;
@@ -62,19 +59,11 @@
   flex: 1;
   max-width: 100%;
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 20px;
-  /* The meal title role (lib/design/meal-type.ts MEAL_TITLE.hero): Newsreader 500, the 20 px step. */
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -.015em;
-  color: var(--color-text-primary);
+  font: var(--dash-weight) 30px/1.01 var(--dash-head);
+  letter-spacing: -.045em;
+  color: white;
   overflow-wrap: anywhere;
 }
-
-/* The calorie count is the card's one big figure (Bold, 2026-10-19): the display numeral
-   (`numeral text-numeral-md`, set by MealCalories), the unit in tracked capitals under it. Its colour
-   is the shared `.kcal` (tomato ink on white). */
 
 .heroTime {
   position: absolute;
@@ -83,57 +72,24 @@
   z-index: 2;
 }
 
-/* The time chip on the photo: white glass, tracked capitals in ink. */
 .slotPill {
   display: inline-flex;
   align-items: center;
   height: 28px;
   padding: 0 12px;
   gap: 6px;
-  border-radius: 9999px;
-  background: rgb(var(--cream-rgb) / .92);
-  box-shadow: 0 4px 12px -6px rgb(var(--charcoal-deep-rgb) / .35);
-  backdrop-filter: blur(8px);
-  color: var(--color-text-secondary);
-  /* The eyebrow role: nothing on a card is under 12 px (KIT §14). */
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .08em;
-  line-height: 1;
+  border-radius: 30px;
+  background: var(--jados-panel);
+  color: white;
+  font: 500 12px/1 var(--dash-mono);
+  text-transform: uppercase;
 }
-
-/* Meal cards v2: the chip leads with a word (Now, Next, Eaten, or the slot's own name), then the time. */
-.slotPillStatus {
-  color: var(--color-text-primary);
-  font-weight: 700;
-}
-
-.slotPillDot {
-  margin: 0 -2px;
-  color: var(--color-text-secondary);
-  opacity: .7;
-}
-
-.slotPillTime {
-  color: var(--color-text-secondary);
-}
-
-/* The focus card's chip is the one ink object on the photo, so "Next" reads before anything else. */
-.slotPillFocus {
-  background: rgb(var(--charcoal-deep-rgb) / .92);
-  box-shadow: 0 6px 14px -8px rgb(var(--charcoal-deep-rgb) / .6);
-}
-.slotPillFocus .slotPillStatus,
-.slotPillFocus .slotPillTime,
-.slotPillFocus .slotPillDot {
-  color: var(--color-on-primary);
-}
-
-/* Eaten: the chip stays white with an ink rim; the photo and the words keep their full colour. */
-.slotPillEaten {
-  background: rgb(var(--cream-rgb) / .96);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / .16);
-}
+.slotPillStatus { color: var(--dash-hot); }
+.slotPillDot { opacity: .7; }
+.slotPillTime { white-space: nowrap; }
+.slotPillFocus { background: var(--dash-hot); color: var(--jados-ink); }
+.slotPillEaten { background: var(--dash-soft); color: var(--jados-ink); }
+:is(.slotPillFocus, .slotPillEaten) .slotPillStatus { color: inherit; }
 
 /* The figures beside the title: calories, and on a compact card the protein under them. */
 .figures {
@@ -179,23 +135,12 @@
   margin-left: 6px;
 }
 
-/* The inset tray: the card's bottom bar, its upper corners curved alike (2026-10-01: a curve on
-   the left and a square corner on the right read as a mistake). It holds one face at a time
-   (components/MealCardTray.tsx): the card's detail, or a flow the card started, which takes the
-   detail's place inside the card (2026-10-04, owner: "one card with what's currently selected at the
-   top"). The faces carry the padding, so the footer's full-width rule is never clipped. */
 .details {
   position: relative;
   z-index: 2;
-  margin-top: 12px;
-  border-top-left-radius: 24px;
-  border-top-right-radius: 24px;
-  background: var(--grad-card-inset);
-  box-shadow: inset 0 1px 0 var(--hairline-card);
-  /* The strip's solid eaten zone follows the tray's curved corners (v3 review). */
+  border-radius: 18px 18px 0 0;
+  background: var(--grad-card);
   overflow: clip;
-  /* The compact tray rises over the photo's foot; the gap and the corners change on the container
-     spring, never in a cut. */
   transition: margin-top var(--dur-spring-smooth) var(--ease-spring-smooth),
     border-radius var(--dur-spring-smooth) var(--ease-spring-smooth);
 }
@@ -245,20 +190,17 @@
   text-overflow: ellipsis;
 }
 
-/* Compact (other collapsed meals, and every card with a flow open): the photo fills the card's whole
-   left side, its upper-right corner swept; the title, calories and the macro split sit beside it. The
-   tray rises 24 px over the photo's foot, so its curved corner closes over the food rather than over
-   a band of white (U9, 2026-10-04, owner: the image "used to take up more space and fill the
-   bottom section"). */
 .compact .hero {
-  min-height: 108px;
+  min-height: 116px;
   align-items: flex-start;
-  padding: 40px 14px calc(var(--tray-overlap) + 10px) calc(34% + 14px);
+  padding: 43px 14px 15px 35%;
 }
 
 .compact .heroPhoto {
-  width: 34%;
-  height: 100%;
+  inset: 12px auto 12px 12px;
+  width: calc(35% - 24px);
+  border-radius: 17px;
+  height: calc(100% - 24px);
 }
 
 .compact .heroFooter {
@@ -270,8 +212,8 @@
 
 .compact .heroTitle {
   flex: none;
-  font-size: 16px;
-  line-height: 1.2;
+  font-size: 18px;
+  line-height: 1.12;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -307,7 +249,7 @@
    run onto the title and the status word shows at every width. */
 .compact .heroTime {
   top: 10px;
-  left: calc(34% + 14px);
+  left: 35%;
 }
 
 .compact .slotPill {
@@ -318,7 +260,6 @@
 }
 
 .compact .details {
-  margin-top: calc(var(--tray-overlap) * -1);
   border-top-left-radius: 16px;
   border-top-right-radius: 16px;
 }
@@ -340,8 +281,7 @@
   flex: none;
   align-self: stretch;
   border-radius: 12px;
-  border-top-right-radius: 24px;
-  background: var(--grad-produce);
+  background: var(--jados-art);
   overflow: hidden;
 }
 
@@ -353,12 +293,11 @@
   min-height: 70px;
 }
 
-/* Meal cards v3: the strip is one thin row of three equal zones — eaten | swap | details — each its
-   whole third as the tap target (44 px tall), told apart by tone on the inset tray, never pills. */
+/* Equal targets for Log, Swap and Details. */
 .strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  height: 44px;
+  min-height: 50px;
 }
 
 .zone {
@@ -392,6 +331,8 @@
   height: 100%;
   color: inherit;
   background: transparent;
+  font: 650 13px/1 var(--dash-text);
+  gap: 5px;
   transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy);
   -webkit-tap-highlight-color: transparent;
 }
@@ -448,8 +389,8 @@
 .compact .heart {
   top: auto;
   right: auto;
-  bottom: calc(var(--tray-overlap) + 6px);
-  left: calc(34% - 40px);
+  bottom: 16px;
+  left: calc(35% - 46px);
   width: 30px;
   height: 30px;
 }
@@ -459,7 +400,7 @@
 
 @media (max-width: 370px) {
   .hero { padding-top: 118px; }
-  .heroPhoto { height: 108px; }
+  .heroTitle { font-size: 25px; }
   .snackArt { width: 44px; }
 }
 

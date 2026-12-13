@@ -14,7 +14,7 @@ const key = (name: string) => name.trim().toLocaleLowerCase().replace(/\s+/g, " 
  * that puts it back on the list instead of dead-ending.
  */
 export default function QuickAddBar({ lines, onAdd, label = "Add something else", placeholder = "2 avocados, oat milk",
-  isChecked, onUncheck, compact = false }: {
+  isChecked, onUncheck, onPick, compact = false }: {
   lines: readonly ShoppingLine[];
   onAdd: (names: string[]) => Promise<void>;
   /** The accessible label of the box; the list and Shop mode each use their own. */
@@ -23,6 +23,7 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
   /** Whether a line is bought; with `onUncheck`, a typed bought item can go back on the list. */
   isChecked?: (line: ShoppingLine) => boolean;
   onUncheck?: (line: ShoppingLine) => void;
+  onPick?: (line: ShoppingLine) => (() => void) | undefined;
   compact?: boolean;
 }) {
   const [text, setText] = useState("");
@@ -33,6 +34,15 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
   /** Typed names that are on the list already ticked: each can be put back. */
   const bought = isChecked && onUncheck
     ? lines.filter((line) => typed.has(key(line.name)) && isChecked(line)) : [];
+
+  // Use the same text field to retrieve a line without creating a second shopping entry.
+  const query = key(text);
+  const matches = onPick && query.length >= 2 && !/[,;\n]/.test(text) && !bought.length
+    ? lines.flatMap((line) => {
+      if (!key(line.name).includes(query) || line.ruleMark || isChecked?.(line)) return [];
+      const pick = onPick(line);
+      return pick ? [{ line, pick }] : [];
+    }).slice(0, 4) : [];
 
   async function addTyped() {
     if (busy || plan.items.length === 0) return;
@@ -55,13 +65,19 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
     setText((current) => current.split(/[,;\n]+/).filter((part) => key(part) !== gone).join(", "));
   }
 
-  return <div className="flex flex-col gap-2">
+  return <div className="shop-add flex flex-col gap-2">
     <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void addTyped(); }}>
       <label className={`flex flex-1 flex-col gap-1 ${compact ? "text-tiny" : "text-sm"}`}>{label}
         <input className="well min-h-11 w-full px-3" value={text} enterKeyHint="done" autoComplete="off"
           placeholder={placeholder} onChange={(event) => setText(event.target.value)} /></label>
       <Button type="submit" disabled={busy || plan.items.length === 0}>Add</Button>
     </form>
+    {matches.length > 0 && <div className="shop-matches" role="group" aria-label="On your list">
+      {matches.map(({ line, pick }) => <button type="button" key={line.id} disabled={busy}
+        aria-label={`Put ${line.name} in cart`} onClick={() => { pick(); setText(""); }}>
+        <span>{line.name}</span><b>Into cart</b>
+      </button>)}
+    </div>}
     {bought.length > 0 && <div className="flex flex-wrap items-center gap-2">
       <p className="m-0 text-tiny text-muted">Already bought.</p>
       {bought.map((line) => <Button key={line.id} variant="quiet" size="sm"

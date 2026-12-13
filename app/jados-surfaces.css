@@ -1,0 +1,207 @@
+/* Extend the Round 3 kit to controls and screens outside the prototype. */
+:root {
+  --jados-ink:#0b0c0e;
+  --jados-panel:#17181b;
+  --jados-mark:url(/jados/stamp-c.svg);
+}
+html[data-look=b] { --jados-mark:url(/jados/stamp-b.svg) }
+html[data-look=a] { --jados-mark:url(/jados/stamp-a.svg) }
+html[data-look] {
+  --jados-art:var(--jados-mark) center/contain no-repeat,
+    radial-gradient(ellipse at 10% 0,var(--dash-warm),transparent 70%),var(--dash-hot);
+  --jados-glow:color-mix(in srgb,var(--dash-hot) 24%,transparent);
+  --grad-produce:var(--jados-art);
+  --grad-recess:linear-gradient(#eff0f3,#eff0f3);
+  --shadow-card:0 3px 14px #0001;
+  --hairline-card:#0b0c0e12;
+  --color-hairline:#71717c33;
+  --color-gauge-protein-end:#3977ff;
+  --color-gauge-carbs-end:#ffae0e;
+  --color-gauge-fat-end:#946df8;
+  --color-gauge-calories-end:var(--dash-hot);
+}
+html[data-look] .jados-title { padding-block:6px 2px;align-items:center }
+html[data-look] .jados-title h1 {
+  font:var(--dash-weight) clamp(30px,9vw,40px)/1.03 var(--dash-head);
+  letter-spacing:-.06em;overflow-wrap:anywhere;
+}
+.jados-title h1:after {
+  content:"";display:inline-block;width:.19em;height:.19em;border-radius:50%;
+  background:var(--dash-hot);margin-left:.06em;
+}
+html[data-look] :is(.surface,.sheet-surface,.card-ink,.card-olive) :is(h2,h3).text-title {
+  font:700 21px/1.12 var(--dash-text);letter-spacing:-.045em;
+}
+html[data-look] .surface:not(.matte,.card-ink,.card-olive) { color:var(--color-charcoal) }
+html[data-look] .sheet-surface { border-radius:28px 28px 0 0;box-shadow:0 -12px 48px #0003 }
+html[data-look] .well:not(.rounded-full) { border-radius:16px;background:var(--grad-recess);box-shadow:none }
+html[data-look] :is(.well,.field):focus-visible { outline:2px solid var(--color-charcoal);outline-offset:2px }
+html[data-look] :is(.btn-primary,.btn-secondary) {
+  font-family:var(--dash-text);font-weight:700;letter-spacing:-.025em;box-shadow:none;
+}
+html[data-look] .btn-primary:not(:disabled) { background:var(--dash-hot);color:var(--jados-ink) }
+html[data-look] .card-ink[role=tablist] { border:1px solid #ffffff1c;background:var(--jados-panel) }
+html[data-look] [role=tablist] [role=tab] .segment-label { font-family:var(--dash-text);letter-spacing:-.025em;color:#e1e1e6 }
+html[data-look] [role=tablist] [role=tab][aria-selected=true] .segment-label { color:var(--jados-ink) }
+html[data-look] [role=tablist] [role=tab]>.matte-reset { background:var(--dash-hot);box-shadow:none }
+
+/* The photo is illustrative. The ingredient list and all figures belong to the actual portion. */
+html[data-look] [data-after-dark-meal] :is(.surface,.meal-card-in):has(>[data-card-tray]) {
+  background:var(--jados-panel);border:1px solid #ffffff18;
+}
+html[data-look] [data-meal-photo=art] { background:var(--jados-art) }
+.meal-identity { flex:1;min-width:0 }
+.meal-ingredients { color:#e1e1e4;margin:7px 0 0;font:500 13px/1.35 var(--dash-text);overflow-wrap:anywhere }
+html[data-look] :is([data-meal-figures],[data-ui-meal]) {
+  --color-text-primary:white;--color-text-secondary:#dedee4;--color-muted:#dedee4;
+  --color-charcoal:white;--color-graphite:#dedee4;--color-text-muted:#dedee4;color:white;
+}
+html[data-look] :is([data-meal-figures],[data-ui-meal]) .kcal {
+  font-family:var(--dash-head);font-weight:var(--dash-weight);color:var(--dash-hot);letter-spacing:-.04em;
+}
+html[data-look] [data-card-density=featured] .kcal { font-size:34px;line-height:1 }
+html[data-look] :is(.logged-card-in,.meal-detail-tray):not(.matte) {
+  --color-charcoal:var(--jados-ink);--color-graphite:#33343b;--color-text-secondary:#33343b;
+  --color-muted:#5a5b60;--color-primary:var(--jados-ink);--color-on-primary:white;color:var(--jados-ink);
+}
+
+/* Shopping and the full-screen in-store view share counts, motion and row semantics. */
+html[data-look] .jados-trip { background:var(--color-surface);color:var(--jados-ink) }
+html[data-look] .jados-trip>div { padding-block:max(16px,var(--safe-top)) calc(32px + var(--safe-bottom)) }
+html[data-look] .jados-trip {
+  --color-charcoal:var(--jados-ink);--color-muted:#5a5b60;--color-text-secondary:#353539;
+  --color-primary:var(--jados-ink);--color-graphite:#353539;--color-on-primary:white;
+}
+.cart-progress {
+  display:flex;align-items:center;gap:12px;padding:18px;border-radius:23px;color:white;
+  background:radial-gradient(ellipse at 100% 0,var(--jados-glow),transparent 76%),var(--jados-panel);
+}
+.jados-cart .cart-progress { margin:-10px -10px 4px }
+.cart-stamp {
+  display:grid;place-items:center;border-radius:15px;width:42px;height:48px;flex:none;
+  color:var(--jados-ink);background:var(--dash-hot);transform:rotate(-8deg);
+}
+.cart-progress small { display:block;font:500 11px/1.5 var(--dash-mono);color:#dedee2;text-transform:uppercase }
+.cart-progress strong {
+  display:block;font:var(--dash-weight) clamp(23px,7.6vw,33px)/1.07 var(--dash-head);
+  letter-spacing:-.055em;overflow-wrap:anywhere;
+}
+.cart-ring { width:64px;flex:none;fill:none;stroke:#ffffff24;stroke-width:5;stroke-linecap:round }
+.cart-ring circle+circle { stroke:var(--dash-hot) }
+.cart-ring text { fill:white;stroke:none;font:500 15px var(--dash-mono) }
+.cart-progress[data-full=true] .cart-stamp { transform:rotate(0);background:var(--dash-soft) }
+.shop-add label { min-width:0;font:600 14px/1.4 var(--dash-text) }
+.shop-add input { font:500 16px var(--dash-text);color:var(--jados-ink) }
+.shop-matches { display:grid;gap:4px }
+.shop-matches button {
+  min-height:46px;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  padding:8px 14px;border-radius:14px;background:var(--jados-panel);color:white;text-align:left;overflow-wrap:anywhere;
+}
+.shop-matches b { flex:none;color:var(--dash-hot);font:500 12px var(--dash-mono) }
+:is(.jados-cart,.jados-trip) li:has([role=checkbox]) { border-bottom:1px solid #0b0c0e14 }
+:is(.jados-cart,.jados-trip) [role=checkbox] { min-height:56px }
+:is(.jados-cart,.jados-trip) [role=checkbox]>span:first-child {
+  background:transparent;color:var(--jados-ink);box-shadow:inset 0 0 0 2px #0b0c0e44;border-radius:9px;
+}
+:is(.jados-cart,.jados-trip) [role=checkbox][aria-checked=true]>span:first-child {
+  background:var(--dash-hot);box-shadow:none;
+}
+:is(.jados-cart,.jados-trip) h3.text-overline { padding-block:10px 4px;font-size:12px;letter-spacing:.06em }
+
+/* Structured assistant replies remain real interactive components, in the transcript flow. */
+html[data-look] [data-coach-header] :is(h1,h2) { font:var(--dash-weight) 25px/1 var(--dash-head);letter-spacing:-.045em }
+.jados-transcript { overflow-wrap:anywhere;gap:16px }
+.jados-transcript [data-chat-role] { min-width:0 }
+.dash-answer { width:100%;min-width:0 }
+.dash-answer>.shell>.surface { gap:14px;padding:16px;border-radius:24px }
+html[data-look] .dash-answer h3.section-title {
+  display:flex;align-items:center;gap:9px;font:var(--dash-weight) 23px/1.08 var(--dash-head);
+}
+.dash-answer h3.section-title:before {
+  content:"";width:24px;height:24px;flex:none;background:var(--jados-mark) center/contain no-repeat;
+}
+.dash-answer [data-ui-meal] { padding:15px;background:var(--jados-panel);border-radius:18px }
+.dash-answer [data-ui-meal] h4 { font:var(--dash-weight) 21px/1.1 var(--dash-head);letter-spacing:-.04em }
+.dash-answer [data-after-dark-nutrition] { padding:0 }
+.dash-answer [data-macro-legend] { padding-bottom:0 }
+.dash-answer dl.grid>div { padding:10px;border-radius:14px;background:var(--grad-recess) }
+.dash-answer [data-ui-progress] [role=progressbar] { height:8px;background:#8080872e }
+.dash-answer [data-ui-progress] dd { font-weight:700 }
+@media (max-width:360px) {
+  .cart-progress { padding:14px 10px;gap:8px }
+  .cart-stamp { width:34px;height:40px }
+  .cart-ring { width:56px }
+  [data-strip-zone] button { gap:3px;font-size:12px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cart-ring circle+circle { transition:stroke-dashoffset var(--dash-speed) var(--dash-ease) }
+  .cart-stamp { transition:transform .32s var(--dash-ease) }
+  :is(.jados-trip,.jados-cart) [role=checkbox]>span:first-child { transition:background-color .18s,transform .22s var(--dash-ease) }
+  :is(.jados-trip,.jados-cart) [role=checkbox]:active>span:first-child { transform:scale(.82) }
+}
+
+/* Product navigation. Keep the prompt on the item, with no second floating face. */
+.jados .kit button.ask-trigger {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;
+  min-width:54px;padding:0 9px;width:auto;border:0;box-shadow:none;border-radius:0;
+  background:transparent;color:inherit;font:700 14px var(--dash-text);
+}
+.jados .kit button.ask-trigger svg { fill:currentColor }
+.plan-title { display:flex;align-items:center;justify-content:space-between;gap:8px }
+.plan-title>a { display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:24px;background:var(--dash-hot);color:var(--jados-ink);font:650 14px var(--dash-text) }
+html[data-look] .jados-community-link>.surface {
+  border:0;background:var(--jados-panel);color:white;border-radius:20px;
+  --color-charcoal:white;--color-muted:#ccced5;
+}
+.jados-community-link .surface>span>span[aria-hidden] { background:var(--dash-soft);color:var(--jados-ink);border-radius:14px }
+.jados-community-link .surface>svg { color:var(--dash-hot) }
+html[data-look] .jados-card-head :is(h2,h3) { font:700 19px/1.14 var(--dash-text);letter-spacing:-.045em }
+.jados-setting { scroll-margin-top:calc(var(--safe-top) + 16px) }
+html[data-look] .jados-setting>h2 { margin-top:8px;font:var(--dash-weight) 25px/1.1 var(--dash-head);letter-spacing:-.05em }
+.settings-shortcuts,.jados-week>div {
+  display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px;
+  background:var(--jados-panel);border-radius:30px;color:white;
+}
+.settings-shortcuts a {
+  display:flex;align-items:center;justify-content:center;flex:1;min-height:44px;text-decoration:none;
+  font:650 14px var(--dash-text);color:white;border-radius:24px;
+}
+.settings-shortcuts a:is(:active,:focus-visible,:hover) { color:var(--jados-ink);background:var(--dash-hot) }
+.jados-week>div>button { background:var(--dash-hot);color:var(--jados-ink) }
+.jados-week>div>span { color:white;font:600 15px var(--dash-text) }
+html[data-look] .jados-week~.grid .numeral,html[data-look] .jados-week~.grid .text-heading,
+html[data-look] .jados-metric .numeral { font-family:var(--dash-head);font-weight:var(--dash-weight);letter-spacing:-.045em }
+html[data-look] .jados-metric>.surface {
+  background:linear-gradient(145deg,var(--jados-glow),transparent 76%),var(--color-surface);
+  border:0;box-shadow:none;border-radius:23px;
+}
+.jados-metric:nth-child(even) { --jados-glow:color-mix(in srgb,var(--dash-soft) 42%,transparent) }
+.jados-metric>.surface>p:first-child { font:500 12px var(--dash-mono);text-transform:uppercase }
+.jados-health { --tile:var(--dash-hot) }
+.jados-liquid { --tile:#9adbff }
+.jados-exercise { --tile:var(--dash-warm) }
+.jados-sleep { --tile:var(--dash-soft) }
+:is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep)>.surface>.jados-card-head {
+  padding:14px;border-radius:20px;align-items:center;gap:8px;
+  background:linear-gradient(110deg,var(--tile),color-mix(in srgb,var(--tile) 53%,white));
+}
+html[data-look] :is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep)>.surface>.jados-card-head h2 {
+  font:var(--dash-weight) 22px/1.02 var(--dash-head);color:var(--jados-ink);overflow-wrap:anywhere;
+}
+:is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep) .jados-card-head .truncate { color:var(--jados-ink) }
+.jados-health .jados-card-head:after {
+  content:"";width:44px;height:38px;background:var(--jados-mark) center/contain no-repeat;
+}
+html[data-look] [data-macro-legend] .macro-protein,.dash-answer [role=progressbar] .macro-protein { color:#5087ff }
+html[data-look] [data-macro-legend] .macro-carbs,.dash-answer [role=progressbar] .macro-carbs { color:#ffae0e }
+html[data-look] [data-macro-legend] .macro-fat,.dash-answer [role=progressbar] .macro-fat { color:#976cfa }
+html[data-look] [data-chat-overlay]>section {
+  background:var(--jados-panel);border-color:#ffffff20;
+  --color-charcoal:white;--color-graphite:#dedee4;--color-text-primary:white;--color-muted:#dedee4;
+  --color-text-secondary:#dedee4;--color-link:var(--dash-hot);color:white;
+}
+html[data-look] [data-chat-overlay] [data-coach-header] { color:white }
+@media (max-width:360px) {
+  .settings-shortcuts a { font-size:12px }
+  .jados .kit button.ask-trigger { padding:0 5px }
+}

@@ -167,7 +167,7 @@ export default function ScheduleSection({
   const layout = { mealsPerDay, activeTargetProfile };
   const count = mealCountFor(layout);
   return (
-    <SettingsSection title="Schedule & reminders">
+    <SettingsSection anchor="schedule" title="Schedule & reminders">
       <section className="shell" aria-label="Meals per day">
         <div className="surface flex items-center justify-between gap-4 p-4">
           <div><h3 className={`m-0 ${ROW_TITLE}`}>Meals per day</h3>

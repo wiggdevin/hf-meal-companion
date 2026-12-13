@@ -199,7 +199,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const windowed = monthly && purchaseWindows.length > 0;
   /** A plan item's tick for the current purchase week; the List and Budget panels both read it. */
   const weekChecked = (line: ShoppingLine) => currentWindowChecked(line.id, purchaseWindows, today);
-  return <div ref={topRef} className="flex flex-col gap-4" aria-label="Shopping">
+  return <div ref={topRef} className="jados-shopping flex flex-col gap-4" aria-label="Shopping">
     {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
     <Basket pantry={pantry} lines={lines} add={async (names) => { await actions.addItems(names); setPreview(null); selectTab("list"); }} />
     {buildSlot === undefined ? <BuildListSlot periodId={period?.id ?? null} /> : buildSlot}

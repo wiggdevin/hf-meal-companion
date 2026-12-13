@@ -5,6 +5,8 @@ import "./globals.css";
 import "./dash.css";
 import "./jados-kit.css";
 import "./jados.css";
+import "./jados-ios.css";
+import "./jados-surfaces.css";
 import DashTheme from "@/components/dash/DashTheme";
 import AppChrome from "@/components/AppChrome";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
@@ -90,7 +92,7 @@ export default async function RootLayout({
     // §Elevation): a `.surface` inside a `.surface` takes the inset face. Remove it to revert them all.
     <html lang="en" data-look="c" data-ground={DEFAULT_GROUND} suppressHydrationWarning data-card-step="" className={`${display.variable} ${sans.variable} ${accent.variable}`}>
       <body className="bg-paper text-charcoal antialiased">
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: GROUND_BOOT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'if(window.jadasNative?.isNativeIOS)document.documentElement.dataset.ios="true";' + GROUND_BOOT_SCRIPT }} />
         <ZodJitless />
         <ClientErrorHook />
         <DevFreshnessBanner />

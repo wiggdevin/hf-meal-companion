@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import { queueCoachDockText } from "@/components/coach/use-dock-submit";
-import CompanionFace from "@/components/dash/DashFace";
 import { Icon } from "./Kit";
 import Training from "./Training";
+import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 
 export const questions = {
   swap: "What could I swap in this recipe? Compare portions and macro changes.",
@@ -34,10 +34,11 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
       setQuestion(questions[flow]);
       setAttached(true);
       dialog.current?.showModal();
-    }}><CompanionFace size={31} /></button>
+      tapFeedback("select");
+    }}><Icon name="star" size={17} /><span>Ask</span></button>
     <dialog ref={dialog} className="pass-sheet" aria-label={label}>
       <div className="sheet">
-        <div className="sheetTitle">Ask Dash<button type="button" aria-label="Close" onClick={() => dialog.current?.close()}><Icon name="x" /></button></div>
+        <div className="sheetTitle" onPointerDown={pullSheet}>Ask Dash<button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
         {attached && <div className="attached-post">
           <details><summary>{title}</summary><p>{context}</p></details>
           <button type="button" aria-label="Remove source" onClick={() => setAttached(false)}><Icon name="x" size={16} /></button>

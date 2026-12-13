@@ -136,7 +136,7 @@ export default function CardFrame({
   ].filter(Boolean).join(" ");
 
   const head = title !== undefined || meta !== undefined || aside !== undefined ? (
-    <div className="flex min-w-0 items-start justify-between gap-3">
+    <div className="jados-card-head flex min-w-0 items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-0.5">
         {title !== undefined && (
           <Title id={titleId} className={`m-0 ${SIZE[size].title} ${ink}`}>{title}</Title>

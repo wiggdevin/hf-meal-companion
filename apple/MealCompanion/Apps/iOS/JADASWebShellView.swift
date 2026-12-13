@@ -21,6 +21,7 @@ struct JADASWebShellView: View {
     @Bindable var model: CompanionModel
     @State private var bridge = JADASWebBridgeState()
     @State private var showNativeTools = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -34,8 +35,8 @@ struct JADASWebShellView: View {
             .ignoresSafeArea()
 
             if bridge.isInitialLoading && bridge.loadError == nil {
-                launchOverlay
-                    .transition(.opacity)
+                JadosLaunch(tint: bridge.tint)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.045)))
             }
 
             if bridge.isAuthenticatingGoogle {
@@ -64,22 +65,9 @@ struct JADASWebShellView: View {
             )
             .preferredColorScheme(.dark)
             .tint(bridge.tint)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(34)
         }
-    }
-
-    private var launchOverlay: some View {
-        VStack(spacing: HarvestTheme.S.md) {
-            Image("Wordmark")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 264)
-                .accessibilityLabel("JADOS")
-            ProgressView()
-                .tint(.white)
-                .padding(.top, HarvestTheme.S.xs)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color("LaunchGround").ignoresSafeArea())
     }
 
     private var googleAuthOverlay: some View {
@@ -222,6 +210,7 @@ private struct JADASWebViewRepresentable: UIViewRepresentable {
         getHealthStatus: function() { post('getHealthStatus'); },
         showCookTimer: function(end, step, total) { post('showCookTimer', {end:end,step:step,total:total}); },
         hideCookTimer: function() { post('hideCookTimer'); },
+        feedback: function(kind) { post('feedback', {kind:kind}); },
         setLook: function(look) { post('look', {look:look}); },
         openNativeTools: function() { post('openNativeTools'); }
       };
@@ -244,6 +233,7 @@ extension JADASWebViewRepresentable {
         private var lastSyncedCookieFingerprint: String?
         private var cookieSyncTask: Task<Void, Never>?
         private var isSyncingHealth = false
+        private var lastTouch = Date.distantPast
 
         init(model: CompanionModel, bridge: JADASWebBridgeState, onOpenNativeTools: @escaping () -> Void) {
             self.model = model
@@ -506,6 +496,15 @@ extension JADASWebViewRepresentable {
             guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
                   ServerOrigin.normalize(url) == serverOrigin else { return }
             switch action {
+            case "feedback":
+                guard !UIAccessibility.isReduceMotionEnabled,
+                      Date().timeIntervalSince(lastTouch) >= 0.09 else { return }
+                switch body["kind"] as? String {
+                case "select": UISelectionFeedbackGenerator().selectionChanged()
+                case "light": UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.72)
+                default: return
+                }
+                lastTouch = Date()
             case "look":
                 switch body["look"] as? String {
                 case "b": bridge.tint = Color(red: 0.525, green: 0.929, blue: 1)

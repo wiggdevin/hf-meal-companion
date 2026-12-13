@@ -14,6 +14,7 @@ type NativeHealthDetail = {
 
 type JadasNativeBridge = {
   isNativeIOS?: boolean;
+  feedback?: (kind: "select" | "light") => void;
   showCookTimer?: (end: number, step: number, total: number) => void;
   hideCookTimer?: () => void;
   setLook?: (look: string) => void;
@@ -68,8 +69,8 @@ export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => v
     : detail.status || "Connect Apple Health to sync workouts, sleep, steps and weight automatically.";
 
   return (
-    <CardFrame as="section" size="sm" title="Apple Health" meta={detail.authorized ? "Connected" : "iPhone"}>
-      <p className="m-0 text-body-sm text-secondary">{statusLine}</p>
+    <CardFrame as="section" className="jados-health" size="sm" title="Apple Health" meta={detail.authorized ? "Connected" : "iPhone"}>
+      <p className="m-0 text-body-sm text-graphite">{statusLine}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           variant="primary"

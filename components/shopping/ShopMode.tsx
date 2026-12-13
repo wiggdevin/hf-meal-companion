@@ -24,6 +24,7 @@ import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type P
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import CartProgress from "@/components/jados/CartProgress";
 import QuickAddBar from "@/components/shopping/QuickAddBar";
 import RecallReport from "@/components/shopping/RecallReport";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
@@ -268,7 +269,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   // `fixed` relative to it, and the page and dock would show around the overlay.
   return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
     onKeyDown={(event) => { if (event.key === "Escape") leave(); }}
-    className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
+    className="jados-trip fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -277,6 +278,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
         </div>
         <Button variant="secondary" onClick={leave}>Exit</Button>
       </header>
+      <CartProgress done={doneCount} total={lines.length} />
       {stores.length > 0 && <GlassSelect aria-label="Store you're shopping at" value={walk.key}
         onChange={walk.choose}
         options={[{ value: NO_STORE, label: "No store" },
@@ -286,6 +288,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
       {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={adoptFor(walk.store.placeId)} />}
       {onAddItems && <QuickAddBar lines={lines} onAdd={onAddItems} label="Add to this trip" compact
         placeholder="Forgot something? Type it here"
+        onPick={(line) => windowFor(line) || recalls?.has(line.id) || isDone(line) ? undefined : () => void toggle(line)}
         isChecked={(line) => isDone(line) && !windowFor(line)} onUncheck={(line) => void toggle(line)} />}
       {meter && <p role="status" className="m-0 text-caption font-medium">{meter}</p>}
       {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you shop.</p>}

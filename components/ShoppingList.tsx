@@ -5,6 +5,7 @@ import { Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
+import CartProgress from "@/components/jados/CartProgress";
 import ShoppingRow from "@/components/ShoppingRow";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
@@ -200,8 +201,9 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   const groups = groupByAisle(open, aisleFor);
   const storeGroups = byStore ? groupByStore(open, stores, aisleFor) : [];
   const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
-  return <section className="shell" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
-    <div className="flex items-start justify-between gap-2">
+  return <section className="shell jados-cart" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
+    <CartProgress done={done.length} total={shown.length} />
+    <div className="shop-heading flex items-start justify-between gap-2">
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
         <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title
           : `${done.length} of ${shown.length} in cart · ${title}`}</p></div>
@@ -211,11 +213,9 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
         <Button variant="icon" aria-label="Share or copy this list" onClick={() => void share()}>
           <Share size={18} aria-hidden="true" /></Button></div>}
     </div>
-    {shown.length > 0 && <div className="pill-in h-2.5 overflow-hidden" aria-hidden="true">
-      <div className="h-full rounded-full bg-selected transition-[width] duration-300"
-        style={{ width: `${Math.round((done.length / shown.length) * 100)}%` }} /></div>}
     {switcher}
     {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
+      onPick={(line) => byWeek(line) || recalls?.has(line.id) || isDone(line) ? undefined : () => void toggle(line)}
       isChecked={(line) => isDone(line) && !byWeek(line)} onUncheck={(line) => void toggle(line)} />}
     {error && <Notice tone="error" title={error} />}
     {shown.length === 0 ? empty : <>
