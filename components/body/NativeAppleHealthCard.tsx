@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, CardFrame } from "@/components/ui";
+import type { MealReminderMessage } from "@/components/settings/use-meal-reminders";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 type NativeHealthDetail = {
@@ -22,6 +23,9 @@ type JadasNativeBridge = {
   syncHealth?: () => void;
   getHealthStatus?: () => void;
   openNativeTools?: () => void;
+  getMealReminders?: (message: MealReminderMessage) => void;
+  setMealReminders?: (message: MealReminderMessage) => void;
+  clearMealReminders?: (message: MealReminderMessage) => void;
 };
 
 declare global {

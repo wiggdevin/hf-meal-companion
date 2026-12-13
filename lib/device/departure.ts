@@ -159,7 +159,12 @@ async function settle(): Promise<DeparturePhase> {
     if (d.userId !== null) {
       await within(settleAccountDb(d.userId, { close: true }), deps.settleMs ?? SETTLE_BUDGET_MS);
     }
-    if (d.signOut) await d.signOut();
+    if (d.signOut) {
+      await d.signOut();
+      // JA-008: the iPhone app holds meal reminders. Only a sign-out clears them here: the other
+      // departures also run for a signed-in person, for example offline with an expired token.
+      window.jadasNative?.clearMealReminders?.({ request: "sign-out", account: "" });
+    }
   } catch {
     setPhase("blocked");
     return "blocked";
