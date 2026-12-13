@@ -127,6 +127,16 @@ describe("Settings › iPhone reminders", () => {
     expect(row()!.textContent).not.toContain("iOS Settings");
   });
 
+  it("denied, and a clear that left some: says how many are there, and can turn them off again", () => {
+    turnOn();
+    press("Turn off");
+    answer(clear, { ...OFF, ok: false, permission: "denied", pending: 2 });
+    expect(row()!.textContent).toContain("2 reminders are still on this iPhone. Your iPhone does not let this app show reminders.");
+    expect(row()!.textContent).not.toContain("Off.");
+    press("Turn off");
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
+
   it("denied wins over reminders iOS still holds but will not show", () => {
     render(section());
     answer(get, { ...on([{ number: 1, time: "08:00" }]), permission: "denied" });

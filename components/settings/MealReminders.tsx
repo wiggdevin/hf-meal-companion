@@ -27,11 +27,12 @@ function ReminderRow({ plan }: { plan: Plan }) {
   const denied = answer?.permission === "denied";
   const failed = answer !== null && !answer.ok && !denied && tapped === null ? answer.action : null;
   /** The message failed and iOS still holds some: never "off" and never "none were set". */
-  const left = failed !== null && answer !== null ? answer.pending : 0;
+  const left = answer !== null && !answer.ok && tapped === null ? answer.pending : 0;
+  const still = `${left === 1 ? "1 reminder is" : `${left} reminders are`} still on this iPhone.`;
   const status = silent ? "Not known."
     : tapped !== null || answer === null ? "Waiting for your iPhone…"
-    : denied ? "Off. Your iPhone does not let this app show reminders."
-    : left > 0 ? `${left === 1 ? "1 reminder is" : `${left} reminders are`} still on this iPhone.`
+    : denied ? `${left > 0 ? still : "Off."} Your iPhone does not let this app show reminders.`
+    : left > 0 ? still
     : failed === "get" ? "Not known."
     : on ? `On, every day. Time zone: ${answer.zone}.`
     : "Off. Get a reminder on this iPhone at each meal time. It names the meal only.";
@@ -68,7 +69,7 @@ function ReminderRow({ plan }: { plan: Plan }) {
             <Notice tone="error" title="Your iPhone did not answer">
               Nothing is confirmed. Try again, or close the app and look here again.
             </Notice>
-          ) : left > 0 ? (
+          ) : left > 0 && !denied ? (
             <Notice tone="error" title="Reminders are still on"
               action={failed === "set" ? { label: "Try again", onClick: turnOn } : undefined}>
               {failed === "set" ? "Your iPhone did not take all the new times. Turn the reminders off, or try again."

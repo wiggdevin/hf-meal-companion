@@ -40,6 +40,22 @@ it("signing out offline clears them, with Settings closed, before the page reloa
   expect(clear.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0]!);
 });
 
+it("a sign-out that finds another account's session leaves that person's reminders", async () => {
+  bindAccount(A);
+  const signOut = vi.fn(async () => ({ error: null }));
+  await signOutHere({ signOut, getSession: async () => ({ data: { session: { user: { id: "someone-else" } } } }) }, A);
+  expect(signOut).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("a fault in the app's bridge does not hold back someone already signed out", async () => {
+  bindAccount(A);
+  clear.mockImplementationOnce(() => { throw new Error("bridge"); });
+  expect(await signOutHere(offline, A)).toBe("leaving");
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
 it("deleting the account clears them", async () => {
   bindAccount(A);
   await eraseDeletedAccountHere(offline, A);

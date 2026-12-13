@@ -50,11 +50,14 @@ function within<T>(p: Promise<T>, ms: number): Promise<T> {
 
 export type DeparturePhase = "none" | "leaving" | "blocked";
 
+/** `another-account`: the session was someone else's by then, so nothing was signed out. */
+type SignOut = () => Promise<void | "another-account">;
+
 type Departing = {
   userId: string | null;
   frozen: boolean;
   store: Store | null;
-  signOut: (() => Promise<void>) | null;
+  signOut: SignOut | null;
   /** Where the page goes once it has left (account deletion: the sign-in page). */
   reloadTo: string | null;
 };
@@ -150,6 +153,13 @@ function freeze(d: Departing): void {
   d.frozen = true;
 }
 
+/** The session is already gone here, so a fault in the app's bridge must not hold the page back. */
+function clearPhoneReminders(): void {
+  try {
+    window.jadasNative?.clearMealReminders?.({ request: "sign-out", account: "" });
+  } catch { /* the next account's first read removes them */ }
+}
+
 async function settle(): Promise<DeparturePhase> {
   const d = departing as Departing;
   if (!d.frozen && d.userId !== null) await waitForQuiet(d.userId);
@@ -160,10 +170,9 @@ async function settle(): Promise<DeparturePhase> {
       await within(settleAccountDb(d.userId, { close: true }), deps.settleMs ?? SETTLE_BUDGET_MS);
     }
     if (d.signOut) {
-      await d.signOut();
       // JA-008: the iPhone app holds meal reminders. Only a sign-out clears them here: the other
       // departures also run for a signed-in person, for example offline with an expired token.
-      window.jadasNative?.clearMealReminders?.({ request: "sign-out", account: "" });
+      if (await d.signOut() !== "another-account") clearPhoneReminders();
     }
   } catch {
     setPhase("blocked");
@@ -185,7 +194,7 @@ async function settle(): Promise<DeparturePhase> {
  * same page (account deletion lands on the sign-in page).
  */
 export function beginDeparture(opts: {
-  signOut?: () => Promise<void>; announce?: boolean; reloadTo?: string;
+  signOut?: SignOut; announce?: boolean; reloadTo?: string;
 } = {}): Promise<DeparturePhase> {
   if (departing === null) {
     const bound = currentAccountOrNull();
