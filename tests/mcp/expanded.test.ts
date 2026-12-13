@@ -32,6 +32,7 @@ function harness(userId = A) {
       { local_date: date, nutrient_code: "energy_kcal", amount: 50, items_with_value: 1 }],
     water_log: [{ local_date: date, rev: 2, cups: 4 }],
     change_log: [],
+    plan_days: [],
     log_entries: [{ local_date: date, id: "meal", slot: "meal-1", eaten_at: date, log_items: [] }],
     target_profiles: [{ id: "active", rev: 2, effective_from: date, training_macros: macros,
       rest_macros: macros, target_source: "derived", input_weight_source: "manual",

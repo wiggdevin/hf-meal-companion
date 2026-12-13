@@ -1,8 +1,8 @@
 /**
  * GET /api/today — JWT, 120/min/user.
  *
- * Returns the same payload shape as MCP `get_today` (`{ date, zone, status, target, totals, water, meals }`)
- * using the caller's RLS-scoped Supabase client.
+ * Returns `{ date, zone, status, target, totals, water, meals }` using the caller's RLS-scoped Supabase
+ * client. `meals` is the food log only: MCP `get_today` also lists eaten planned meals (JA-001).
  */
 import { todaySummary } from "@/lib/mcp/meals-tools";
 import { HttpError, requireUser } from "@/lib/server/auth";

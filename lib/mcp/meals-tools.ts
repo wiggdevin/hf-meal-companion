@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accountDay, addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
+import { eatenDay, plannedTotals } from "@/lib/server/eaten-meals";
 import { loggedEntries } from "@/lib/server/day-context";
 import { readDailyEnergy } from "@/lib/server/day-energy";
 import { dayTotalsCaveats, entryDaysInWindow } from "@/lib/server/log-recipe-coverage";
@@ -36,35 +37,42 @@ export async function todaySummary(
 }
 
 export function registerMealsTools(server: McpServer, ctx: ToolContext) {
-  tool(server, "get_today", "Today's (or an optional YYYY-MM-DD date's) effective targets, logged meals and items, water and measured totals.",
+  tool(server, "get_today", "Today's (or an optional YYYY-MM-DD date's) effective targets, eaten meals, water and totals. Each meal is source 'logged' or 'planned' (a planned meal marked eaten). `intake` adds both and counts each meal once; `totals` is the food log only. Null is unknown, never 0; `partial` is a lower bound.",
     { date: z.iso.date().optional() }, async ({ date }) => {
       const summary = await todaySummary(ctx, new Date(), date);
-      return { ...summary, meals: await loggedEntries(ctx.admin, ctx.userId, summary.date) };
+      const logged = await loggedEntries(ctx.admin, ctx.userId, summary.date);
+      return { ...summary, ...await eatenDay(ctx.admin, ctx.userId, summary.date, logged) };
     });
 
-  tool(server, "get_nutrition_totals", "Inclusive dates, at most 31 days. Unknown amounts are null. Keep coverage caveats.",
+  tool(server, "get_nutrition_totals", "Inclusive dates, at most 31 days. Logged food plus planned meals marked eaten (`planned_meals` is that part). Unknown amounts are null. Keep coverage caveats.",
     { from: z.iso.date(), to: z.iso.date() }, async ({ from, to }) => {
       const span = (Date.parse(to) - Date.parse(from)) / 86_400_000;
       if (span < 0 || span >= 31 || from.startsWith("0000") || to.startsWith("9999")) {
         throw new HttpError(400, "invalid_range", "Choose 1 to 31 days in a supported calendar year.");
       }
       // At most 93 macro rows. Read the whole window instead of issuing two RPCs per day.
-      const [energy, macros, check] = await Promise.all([
+      const [energy, macros, check, planned] = await Promise.all([
         readDailyEnergy(ctx.admin, ctx.userId, from, to),
         ctx.admin.from("daily_totals").select("local_date,nutrient_code,amount,items_with_value")
           .eq("user_id", ctx.userId).gte("local_date", from).lte("local_date", to)
           .in("nutrient_code", ["protein", "carbohydrate", "fat_total"]),
         entryDaysInWindow(ctx.admin, ctx.userId, from, to, "mark"),
+        plannedTotals(ctx.admin, ctx.userId, from, to),
       ]);
       if (macros.error) throw macros.error;
       return Array.from({ length: span + 1 }, (_, i) => {
         const date = addIsoDays(from, i);
         const day = energy.get(date);
-        const amount = (code: string) => macros.data?.find(row => row.local_date === date
-          && row.nutrient_code === code && row.items_with_value > 0)?.amount ?? null;
-        return { local_date: date, kcal: day?.kcal ?? null, energyCoverage: day?.coverage ?? null,
-          protein: amount("protein"), carbs: amount("carbohydrate"), fat: amount("fat_total"),
-          ...dayTotalsCaveats(check.days.get(date)) };
+        const macro = (code: string) => {
+          const row = macros.data?.find(r => r.local_date === date && r.nutrient_code === code);
+          return { value: row && row.items_with_value > 0 ? Number(row.amount) : null, measured: row?.items_with_value ?? 0 };
+        };
+        const entries = check.days.get(date);
+        return { local_date: date, energyCoverage: day?.coverage ?? null, ...dayTotalsCaveats(entries),
+          ...planned(date, entries !== undefined, entries?.items ?? 0, {
+            kcal: { value: day?.kcal ?? null, measured: day?.itemsWithValue ?? 0 },
+            protein: macro("protein"), carbs: macro("carbohydrate"), fat: macro("fat_total"),
+          }) };
       });
     });
 
