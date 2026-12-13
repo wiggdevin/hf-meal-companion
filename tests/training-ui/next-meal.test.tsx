@@ -134,6 +134,33 @@ describe("the next meal after a session", () => {
     expect(screen.queryByText("Bean stew")).toBeNull();
   });
 
+  it("the clock alone moves the row on, asks the server nothing, and ends the row at midnight", async () => {
+    const timers = vi.spyOn(window, "setInterval");
+    const minute = async () => { await act(async () => {
+      timers.mock.calls.filter(([, every]) => every === 60_000).forEach(([run]) => (run as () => void)()); }); };
+    plan({ eaten: ["meal-1"] });
+    await finish();
+    expect((await settled()).textContent).toContain("Rice bowl");
+    const asked = reads.eligible.mock.calls.length;
+    clock(3 * 60);
+    await minute();
+    expect((await row()).textContent).toContain("Bean stew");
+    expect(reads.eligible.mock.calls.length).toBe(asked);
+    clock(12 * 60);
+    await minute();
+    expect(screen.queryByRole("region", { name: "Next meal" })).toBeNull();
+    timers.mockRestore();
+  });
+
+  it("coming back into view reads the day and the rules again", async () => {
+    plan();
+    await finish();
+    await settled();
+    const asked = reads.eligible.mock.calls.length;
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(reads.eligible.mock.calls.length).toBe(asked + 1));
+  });
+
   it("an account with no target asks for nothing and shows nothing", async () => {
     plan({ kcal: null });
     await finish();
