@@ -61,12 +61,18 @@ describe("duplicate active energy (JE-001)", () => {
     expect(dedupeKey(again)).toBe(dedupeKey(first));
   });
 
-  it("pins today's value: HealthKit plus a Health Auto Export daily total of the same energy is 1200", () => {
-    expect(rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE).active_kcal).toBe(1200);
+  it("JE-001 HealthKit + Health Auto Export of the same Apple Health energy counts it once", () => {
+    const day = rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE);
+    expect(day.active_kcal).toBeLessThanOrEqual(600);
+    expect(day.active_kcal).toBe(600);
+    expect(day.provenance.active_energy?.kind).toBe("apple_healthkit");
   });
 
-  it.fails("JE-001 HealthKit + Health Auto Export of the same Apple Health energy counts it once", () => {
-    expect(rollUpDay([...healthKitDay(), ...healthAutoExportDay()], ZONE).active_kcal).toBeLessThanOrEqual(600);
+  it("JE-001 keeps the more complete provider total when HealthKit and Health Auto Export differ, never summing", () => {
+    const partialHk = healthKitDay().slice(0, 1); // partial day (< 600)
+    const day = rollUpDay([...partialHk, ...healthAutoExportDay()], ZONE);
+    expect(day.active_kcal).toBe(600);
+    expect(day.provenance.active_energy?.kind).toBe("health_auto_export");
   });
 });
 

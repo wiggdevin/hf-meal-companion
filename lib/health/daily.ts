@@ -100,21 +100,39 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
   return { value: union.total, source: sourceOf(latestByEnd(named)) };
 }
 
+const HEALTHKIT_KIND = "apple_healthkit";
+
+function isHealthKit(sample: NormalizedSample): boolean {
+  return sample.source_kind === HEALTHKIT_KIND;
+}
+
+function isOuraSample(sample: NormalizedSample): boolean {
+  return sample.source_kind === "oura" || isOura(sample.device_label);
+}
+
 /**
- * Steps and active energy, one PROVIDER per day (W025, audit A010). Oura reports a whole-day
- * total; Apple sources (Health Auto Export, the Shortcut) report their own totals or intervals.
- * The interval union cannot tell two full-day totals apart — a folded HAE day spans one hour, so
- * the union added Oura's prorated total on top of it — so the two providers are never added: each
- * is rolled up alone and the more complete (larger) total wins, Apple on a tie. Within Apple the
- * Watch-preferred union still merges the watch and the phone.
+ * Steps and active energy, one PROVIDER per day (W025, audit A010; JE-001). Oura reports a
+ * whole-day total; native HealthKit (`apple_healthkit`) reports granular intervals; Apple exports
+ * (`health_auto_export`, `apple_health_shortcut`, or legacy untagged rows) report folded totals or
+ * shortcut intervals. The interval union cannot tell a folded export day (one hour long) apart from
+ * HealthKit intervals or Oura's day window, so the three providers are never summed: each non-empty
+ * provider is rolled up alone and the more complete (larger) total wins. On a tie, precedence is
+ * `apple_healthkit` > Apple export/legacy > Oura. Within a provider, the Watch-preferred union
+ * still merges the watch and the phone.
  */
 function activityAttribution(samples: NormalizedSample[]): ReturnType<typeof unionAttribution> {
-  const oura = samples.filter((s) => isOura(s.device_label));
-  const other = samples.filter((s) => !isOura(s.device_label));
-  if (oura.length === 0 || other.length === 0) return unionAttribution(samples);
-  const fromOura = unionAttribution(oura);
-  const fromOther = unionAttribution(other);
-  return fromOura.value > fromOther.value ? fromOura : fromOther;
+  const healthKit = samples.filter((s) => !isOuraSample(s) && isHealthKit(s));
+  const appleExport = samples.filter((s) => !isOuraSample(s) && !isHealthKit(s));
+  const oura = samples.filter(isOuraSample);
+  // Ordered by tie-break priority: apple_healthkit > Apple export/legacy > Oura.
+  const buckets = [healthKit, appleExport, oura].filter((b) => b.length > 0);
+  if (buckets.length <= 1) return unionAttribution(samples);
+  let best = unionAttribution(buckets[0]);
+  for (let i = 1; i < buckets.length; i += 1) {
+    const candidate = unionAttribution(buckets[i]);
+    if (candidate.value > best.value) best = candidate;
+  }
+  return best;
 }
 
 /**
@@ -159,12 +177,6 @@ function heartAndReadiness(ordered: NormalizedSample[]): {
     provenance.readiness_score = sourceOf(winner);
   }
   return { values, provenance };
-}
-
-const HEALTHKIT_KIND = "apple_healthkit";
-
-function isHealthKit(sample: NormalizedSample): boolean {
-  return sample.source_kind === HEALTHKIT_KIND;
 }
 
 /**
