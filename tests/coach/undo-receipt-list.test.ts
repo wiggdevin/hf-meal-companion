@@ -21,6 +21,26 @@ vi.mock("@/lib/capabilities", async (original) => ({
   ...(await original<typeof import("@/lib/capabilities")>()), coachEnabled: () => true,
 }));
 
+// What the food search and the evidence read answer for the rules check of a returning meal: each
+// food is its own name's, with the allergens `listed` gives it.
+const listed: Record<string, string[]> = {};
+let evidenceDown = false;
+vi.mock("@/lib/server/admin", () => ({ adminClient: () => ({}) }));
+vi.mock("@/lib/server/coach-ports", () => ({ defaultPorts: () => ({
+  searchFoods: async (_userId: string, name: string) =>
+    name === "Stew of the house" ? [] : [{ foodRefId: name, catalogFoodRevisionId: 7, name }],
+}) }));
+vi.mock("@/lib/coach/suggest-policy", async (original) => ({
+  ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
+  loadSuggestionEvidence: async (_userId: string, items: { foodRefId: string }[]) => evidenceDown
+    ? { status: "unavailable", byIdentity: {}, preferenceFlags: [] }
+    : { status: "ready", preferenceFlags: [], byIdentity: Object.fromEntries(items.map(({ foodRefId }) =>
+      [`ref:${foodRefId}`, { allergenTags: listed[foodRefId] ?? [], checkedAllergens: [], ingredientsText: null,
+        allergenEvidence: foodRefId === "Mystery bar" ? {} : { peanut: { level: "not_listed", labelComplete: true } },
+        foodName: foodRefId, foodBrand: null, packaged: false, policyCategories: [], facets: {}, noCook: null,
+        onEatsList: false, onAvoidList: false, role: null }])) },
+}));
+
 const { requireUser } = await import("@/lib/server/auth");
 const { GET: listRoute } = await import("@/app/api/coach/undo/route");
 const { POST: undoRoute } = await import("@/app/api/coach/undo/[id]/route");
@@ -232,6 +252,8 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
     ["a whole-meal swap", () => swap(1, shows(rice, egg), shows(egg))],
     ["a skip", () => skip(2, "skip_slot", shows(rice), cleared)],
     ["a restore", () => skip(3, "restore_slot", shows(rice), shows(egg))],
+    ["a larger amount", () => swap(9, shows({ ...rice, qty: 200 }), shows(rice))],
+    ["a second copy", () => swap(10, shows(rice, rice), shows(rice))],
   ])("refuses %s with the reason, before the database runs it", async (_name, make) => {
     const res = await undoRoute(...undoReq(make()));
     expect(res.status).toBe(409);
@@ -243,6 +265,7 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
   it.each<[string, () => string]>([
     ["takes the avoided food away", () => swap(4, shows(egg), shows(rice))],
     ["leaves a line that is there already", () => swap(5, shows(rice, egg), shows(rice))],
+    ["makes it smaller", () => swap(11, shows({ ...rice, qty: 20 }), shows(rice))],
     ["puts a skip back", () => skip(6, "restore_slot", cleared, shows(rice))],
     ["follows the plan again", () => skip(7, "skip_slot", null, cleared)],
   ])("lets an Undo through that %s", async (_name, make) => {
@@ -257,5 +280,50 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toMatchObject({ error: "undo_store_failed" });
     expect(a.rpc).not.toHaveBeenCalled();
+  });
+
+  describe("and the hard rules and allergies of now", () => {
+    const line = (name: string) => ({ name, qty: 50, unit: "g" });
+    const undo = async (id: string) => {
+      const res = await undoRoute(...undoReq(id));
+      return [res.status, res.status === 200 ? "undone" : (await res.json() as Row).message];
+    };
+    const allergic = () => { db.constraint_profiles = [{ user_id: A, rev: 1, avoid_allergens: ["peanut"],
+      banned_categories: [], avoid_food_ref_ids: [], custom_rules: [], conditions: [], notes: null }]; };
+    beforeEach(() => { listed["Crunchy bar"] = ["peanut"]; evidenceDown = false; });
+
+    it.each<[string, () => string, string]>([
+      ["by its evidence", () => skip(20, "skip_slot", shows(line("Crunchy bar")), cleared),
+        "Crunchy bar goes against your food rules now, so Undo left that meal alone."],
+      ["by its own words", () => swap(21, shows(line("Peanut butter")), shows(egg)),
+        "Peanut butter goes against your food rules now, so Undo left that meal alone."],
+      ["in a larger amount", () => swap(22, shows({ ...line("Crunchy bar"), qty: 90 }), shows(line("Crunchy bar"))),
+        "Crunchy bar goes against your food rules now, so Undo left that meal alone."],
+      ["when its evidence clears nothing", () => swap(23, shows(line("Mystery bar")), shows(egg)),
+        "I can’t check Mystery bar against your food rules, so Undo left that meal alone."],
+      ["when no food has its name", () => swap(24, shows(line("Stew of the house")), shows(egg)),
+        "I can’t check Stew of the house against your food rules, so Undo left that meal alone."],
+      ["when it is a recipe", () => swap(25, { ...shows(line("Green bowl")), baseMealId: "recipe:r1" }, shows(egg)),
+        "I can’t check Green bowl against your food rules, so Undo left that meal alone."],
+    ])("keeps a food away %s", async (_name, make, message) => {
+      allergic();
+      expect(await undo(make())).toEqual([409, message]);
+      expect(a.rpc).not.toHaveBeenCalled();
+    });
+
+    it("brings back a food the rules clear, and any food on an account with no rules", async () => {
+      expect(await undo(swap(26, shows(line("Crunchy bar"), line("Stew of the house")), shows(egg)))).toEqual([200, "undone"]);
+      allergic();
+      expect(await undo(swap(27, shows(line("Brown rice")), shows(egg)))).toEqual([200, "undone"]);
+    });
+
+    it.each([["the rules", () => { a.failing.add("constraint_profiles"); }], ["the evidence", () => { evidenceDown = true; }]])(
+      "refuses when %s cannot be read", async (_name, fail) => {
+        allergic();
+        fail();
+        expect(await undo(swap(28, shows(line("Brown rice")), shows(egg))))
+          .toEqual([500, "Could not check your food rules. Try again."]);
+        expect(a.rpc).not.toHaveBeenCalled();
+      });
   });
 });
