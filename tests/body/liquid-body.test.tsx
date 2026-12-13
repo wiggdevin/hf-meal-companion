@@ -54,7 +54,7 @@ const NIGHT: SleepNight = { date: "2026-09-14", minutes: 444, source: "oura", hr
   manual: null };
 
 function sleep(props: Partial<SleepRecoveryCardProps> = {}): string {
-  return renderToStaticMarkup(<SleepRecoveryCard nights={[NIGHT]} recovery="primed" offline={false}
+  return renderToStaticMarkup(<SleepRecoveryCard nights={[NIGHT]} today="2026-09-15" recovery="primed" offline={false}
     loading={false} onLog={async () => true} {...props} />);
 }
 
@@ -176,6 +176,14 @@ describe("SleepRecoveryCard", () => {
     expect(html).toContain("48 bpm");
     expect(html).toContain("Primed");
     expect(html).toContain("never lowers what you eat");
+  });
+
+  it("only calls a night last night when it began yesterday or today (JE-019)", () => {
+    expect(sleep()).toContain("Last night · Oura");
+    expect(sleep({ today: "2026-09-14" })).toContain("Last night · Oura");
+    const old = sleep({ today: "2026-09-16" });
+    expect(old).toContain("Night of Mon, Sep 14 · Oura");
+    expect(old).not.toContain("Last night ·");
   });
 
   it("offline: the cached nights without the hand log", () => {

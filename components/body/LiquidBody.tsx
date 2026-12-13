@@ -7,7 +7,7 @@
 import ExerciseSection from "@/components/body/ExerciseSection";
 import LiquidDynamicCard from "@/components/body/LiquidDynamicCard";
 import SleepRecoveryCard from "@/components/body/SleepRecoveryCard";
-import { useLiquidBody } from "@/components/body/useLiquidBody";
+import { localDate, useLiquidBody } from "@/components/body/useLiquidBody";
 
 export default function LiquidBody() {
   const data = useLiquidBody();
@@ -21,7 +21,7 @@ export default function LiquidBody() {
       <ExerciseSection workouts={data.workouts?.value ?? null} offline={data.workouts?.offline ?? false}
         loading={data.workouts === null} onLog={data.logWorkout} onDelete={data.removeWorkout}
         onRpe={data.setWorkoutRpe} />
-      <SleepRecoveryCard nights={data.sleep?.value ?? null} recovery={result?.recoveryState ?? null}
+      <SleepRecoveryCard nights={data.sleep?.value ?? null} today={localDate()} recovery={result?.recoveryState ?? null}
         offline={data.sleep?.offline ?? false} loading={data.sleep === null} onLog={data.logSleep} />
     </>
   );

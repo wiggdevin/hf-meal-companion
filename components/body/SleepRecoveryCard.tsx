@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Sleep and recovery on `/body` (Lane 4). Props only. Last night from the ring or the phone, its
+ * Sleep and recovery on `/body` (Lane 4). Props only. The newest night from the ring or the phone, its
  * HRV, resting heart rate and readiness, and a hand log for a night no device saw. The badge is
  * context for the day: a short or poor night never lowers what the plan says to eat.
  */
@@ -9,7 +9,9 @@ import { useState } from "react";
 import { Button, CardFrame, Chip } from "@/components/ui";
 import Tag from "@/components/ui/Tag";
 import { SLEEP_QUALITIES, type SleepNight } from "@/lib/health/workouts";
+import { dayLabel } from "@/lib/coach/actions/copy";
 import type { RecoveryState } from "@/lib/nutrition/liquid-dynamic-types";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
 
 const MUTED = "text-tiny font-normal text-muted";
 export const SLEEP_HOUR_PRESETS = [5, 6, 7, 8, 9] as const;
@@ -32,6 +34,11 @@ function sourceText(night: SleepNight): string {
   if (night.source === "apple_healthkit") return "Apple Health";
   if (night.source === "manual" || (night.source === null && night.manual)) return "Logged here";
   return night.source ? "Device" : "No source";
+}
+
+/** A night is filed under the date it began, so last night is yesterday's or today's. An older one gets its date. */
+export function nightLabel(date: string, today: string): string {
+  return date >= addDays(today, -1) ? "Last night" : `Night of ${dayLabel(date)}`;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -68,18 +75,18 @@ function SleepLogger({ onLog }: { onLog: (hours: number, quality: number | null)
 }
 
 export type SleepRecoveryCardProps = {
-  nights: SleepNight[] | null; recovery: RecoveryState | null; offline: boolean; loading: boolean;
+  nights: SleepNight[] | null; /** The phone's own date. */ today: string; recovery: RecoveryState | null; offline: boolean; loading: boolean;
   onLog: (hours: number, quality: number | null) => Promise<boolean>;
 };
 
-export default function SleepRecoveryCard({ nights, recovery, offline, loading, onLog }: SleepRecoveryCardProps) {
+export default function SleepRecoveryCard({ nights, today, recovery, offline, loading, onLog }: SleepRecoveryCardProps) {
   // Newest first from the server; a night is filed under the date it began.
   const last = nights?.find((n) => n.minutes !== null || n.manual !== null) ?? null;
   const badge = RECOVERY_BADGE[recovery ?? "unknown"];
   const minutes = last ? last.minutes ?? last.manual?.minutes ?? null : null;
   return (
     <CardFrame as="section" className="jados-sleep" size="md" title="Sleep & recovery" aside={<Tag tone={badge.tone}>{badge.label}</Tag>}
-      meta={offline ? "Offline — last synced copy" : last ? `Last night · ${sourceText(last)}` : undefined}>
+      meta={offline ? "Offline — last synced copy" : last ? `${nightLabel(last.date, today)} · ${sourceText(last)}` : undefined}>
       {loading && nights === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your nights…</p>}
       {nights !== null && last === null && (
         <p className={`m-0 ${MUTED}`}>No sleep recorded this week. Sync a ring or the Health app, or log a night below.</p>
