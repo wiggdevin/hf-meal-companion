@@ -2,7 +2,7 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "ca5ad6f",
+  "commit": "346f851",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
