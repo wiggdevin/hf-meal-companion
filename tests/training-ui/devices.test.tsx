@@ -127,6 +127,10 @@ describe("a session of another device", () => {
     await wait(21);
     await sees(words);
     await button("Start lift");
+    // The live form is gone from under the person, so the view goes to the line that says why.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toContain(words);
+    expect(document.activeElement?.textContent).not.toContain("Start lift");
     if (type === "finish") {
       await tap("See what was recorded");
       await button("Correct details");

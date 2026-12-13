@@ -43,6 +43,17 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen);
   const live = shown !== null && isLive(shown.session);
+  const liveId = live ? shown.session.id : null;
+  // A session that ends elsewhere takes its long form, the keyboard and the scroll place with it, so
+  // the person goes to the line that says why instead of staying at whatever moved up under them.
+  const ended = useRef<HTMLDivElement>(null);
+  const lastLive = useRef<string | null>(null);
+  useEffect(() => {
+    if (liveId !== null) { lastLive.current = liveId; return; }
+    if (lastLive.current === null || !view.ended.includes(lastLive.current)) return;
+    lastLive.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) ended.current?.focus();
+  }, [liveId, view.ended]);
 
   const open = async (id: string) => {
     const failedToOpen = await store.open(id);
@@ -58,8 +69,9 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
   return <section aria-label="Training sessions" className="flex flex-col gap-4">
     <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
     {refusal && <Notice tone="error" title={refusal} onDismiss={() => setRefusal(null)} />}
-    {view.ended.map((id) => <EndedElsewhere key={id} view={view} id={id} shown={shown?.session.id === id}
-      onOpen={() => { void open(id); }} onDismiss={() => store.dismissEnded(id)} />)}
+    {view.ended.length > 0 && <div ref={ended} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      {view.ended.map((id) => <EndedElsewhere key={id} view={view} id={id} shown={shown?.session.id === id}
+        onOpen={() => { void open(id); }} onDismiss={() => store.dismissEnded(id)} />)}</div>}
     {sessions.filter((s) => isLive(s.session) && s !== shown).map(({ session }) => <Notice key={session.id} tone="info"
       title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
       action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
