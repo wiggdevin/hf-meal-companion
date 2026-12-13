@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "9af9660",
+  "commit": "013800d",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (15 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "6862f28c2e35cac6",
+  "digest": "5c859d91933093ea",
   "summary": {
     "A1/human": {
       "PASS": 8,
@@ -23,10 +23,10 @@
       "BLOCKED": 0
     },
     "A2/human": {
-      "PASS": 4,
+      "PASS": 5,
       "FAIL": 0,
       "GAP": 0,
-      "BLOCKED": 1
+      "BLOCKED": 0
     },
     "A2/agent": {
       "PASS": 1,
@@ -35,9 +35,9 @@
       "BLOCKED": 0
     },
     "A3/human": {
-      "PASS": 5,
+      "PASS": 6,
       "FAIL": 0,
-      "GAP": 1,
+      "GAP": 0,
       "BLOCKED": 0
     },
     "A3/agent": {
@@ -75,7 +75,6 @@
     "MCP has no tool to swap a dish",
     "MCP has no tool to switch profile",
     "MCP has no tool to undo a log",
-    "No screen compares stores: the comparison code (JD-007) has no caller",
     "No server-side reminder exists: Calendar reminders is a one-way .ics export, with no stored schedule to confirm or cancel",
     "The shopping list leaves the app as text only; there is no file export"
   ],
@@ -563,17 +562,6 @@
     },
     {
       "case": "A2",
-      "path": "human",
-      "id": "A2-H5",
-      "title": "Pinned foods kept",
-      "status": "BLOCKED",
-      "expected": "A pinned food survives the change to five meals and the swap",
-      "actual": "not exercised: a pin needs an accepted shopping list, which this replay does not build",
-      "persisted": null,
-      "afterReload": null
-    },
-    {
-      "case": "A2",
       "path": "agent",
       "id": "A2-G1",
       "title": "Read the seeded day",
@@ -660,7 +648,7 @@
       "title": "Plan dinner for two",
       "status": "PASS",
       "expected": "Nothing is saved before Accept; the list then holds the planned ingredients and the hand-added item",
-      "actual": "before Accept 0 planned line(s); preview no counts; saved 8 planned line(s); paper towels kept: true; people 2",
+      "actual": "before Accept 0 planned line(s); preview Add 8 Change 0 Remove 0; saved 8 planned line(s); paper towels kept: true; people 2",
       "persisted": {
         "lines": [
           {
@@ -669,6 +657,7 @@
             "name": "carrots",
             "need": 918.876,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -677,6 +666,7 @@
             "name": "cooked broccoli",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -685,6 +675,7 @@
             "name": "cooked quinoa",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -693,6 +684,7 @@
             "name": "lemon",
             "need": 31.145,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -701,6 +693,7 @@
             "name": "olive oil",
             "need": 48.03,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -709,6 +702,7 @@
             "name": "paper towels",
             "need": null,
             "origin": "manual",
+            "pinned": false,
             "stock": null
           },
           {
@@ -717,6 +711,7 @@
             "name": "roasted chicken breast",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -725,6 +720,7 @@
             "name": "sirloin steak",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -733,6 +729,7 @@
             "name": "water",
             "need": 84.348,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           }
         ],
@@ -756,7 +753,7 @@
       "title": "Scale dinner from two to four",
       "status": "PASS",
       "expected": "Every known amount doubles, no line is added or lost, the hand-added item stays, still one list",
-      "actual": "preview no counts; 8 planned line(s), not doubled: none; paper towels kept: true",
+      "actual": "preview Add 0 Change 4 Remove 0; 8 planned line(s), not doubled: none; paper towels kept: true",
       "persisted": {
         "lines": [
           {
@@ -765,6 +762,7 @@
             "name": "carrots",
             "need": 1837.752,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -773,6 +771,7 @@
             "name": "cooked broccoli",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -781,6 +780,7 @@
             "name": "cooked quinoa",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -789,6 +789,7 @@
             "name": "lemon",
             "need": 62.29,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -797,6 +798,7 @@
             "name": "olive oil",
             "need": 96.06,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -805,6 +807,7 @@
             "name": "paper towels",
             "need": null,
             "origin": "manual",
+            "pinned": false,
             "stock": null
           },
           {
@@ -813,6 +816,7 @@
             "name": "roasted chicken breast",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -821,6 +825,7 @@
             "name": "sirloin steak",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -829,6 +834,7 @@
             "name": "water",
             "need": 168.696,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           }
         ],
@@ -873,6 +879,7 @@
           "name": "carrots",
           "need": 1837.752,
           "origin": "plan",
+          "pinned": false,
           "stock": 0
         },
         "prices": [
@@ -892,10 +899,12 @@
       "path": "human",
       "id": "A3-H5",
       "title": "Compare stores",
-      "status": "GAP",
-      "expected": "Two stores can be compared, with unknown prices left out of the saving",
-      "actual": "no store comparison on any Shop tab",
-      "persisted": null,
+      "status": "PASS",
+      "expected": "Each store shows a lower bound and how many lines it prices, no store is named cheapest for the whole list, and only the tap assigns a store",
+      "actual": "2 of 2 lower bounds shown; \"No whole-list winner\": true; a store named cheapest: false; lines with a store before the tap {}, after {\"South Market\":8}, open lines 8",
+      "persisted": {
+        "South Market": 8
+      },
       "afterReload": null
     },
     {
@@ -904,8 +913,8 @@
       "id": "A3-H6",
       "title": "Take the list out of the app",
       "status": "PASS",
-      "expected": "The shared text names every line once, the hand-added item included",
-      "actual": "9 row(s) for 9 line(s); missing or repeated: none",
+      "expected": "Nothing leaves before the second tap; the shared text is the text shown and names every line once, the hand-added item included",
+      "actual": "shared before the second tap: false; shared text is the shown text: true; 9 row(s) for 9 line(s); missing or repeated: none",
       "persisted": null,
       "afterReload": null
     },
@@ -925,6 +934,7 @@
             "name": "carrots",
             "need": 1579.236,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -933,6 +943,7 @@
             "name": "cooked broccoli",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -941,6 +952,7 @@
             "name": "cooked quinoa",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -949,6 +961,7 @@
             "name": "olive oil",
             "need": 86.333,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -957,6 +970,7 @@
             "name": "roasted chicken breast",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -965,6 +979,7 @@
             "name": "sirloin steak",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -973,6 +988,7 @@
             "name": "tomatoes",
             "need": 440.22,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -981,6 +997,7 @@
             "name": "water",
             "need": 213.95,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           }
         ],
@@ -1013,6 +1030,7 @@
             "name": "carrots",
             "need": 1579.236,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -1021,6 +1039,7 @@
             "name": "cooked broccoli",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -1029,6 +1048,7 @@
             "name": "cooked quinoa",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -1037,6 +1057,7 @@
             "name": "olive oil",
             "need": 86.333,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -1045,6 +1066,7 @@
             "name": "paper towels",
             "need": null,
             "origin": "manual",
+            "pinned": false,
             "stock": null
           },
           {
@@ -1053,6 +1075,7 @@
             "name": "roasted chicken breast",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -1061,6 +1084,7 @@
             "name": "sirloin steak",
             "need": null,
             "origin": "plan",
+            "pinned": false,
             "stock": null
           },
           {
@@ -1069,6 +1093,7 @@
             "name": "tomatoes",
             "need": 440.22,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           },
           {
@@ -1077,6 +1102,7 @@
             "name": "water",
             "need": 213.95,
             "origin": "plan",
+            "pinned": false,
             "stock": 0
           }
         ],
@@ -1137,6 +1163,133 @@
       "expected": "Agent can do what the person did",
       "actual": "tools/list has no tool to compare stores",
       "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
+      "path": "human",
+      "id": "A2-H5",
+      "title": "Pinned foods kept",
+      "status": "PASS",
+      "expected": "The pinned ingredient is still in the plan and still pinned after the meal count and one dish changed",
+      "actual": "pinned lemon; preview Add 0 Change 4 Remove 0; afterwards lemon: 224.93 g, pinned true",
+      "persisted": {
+        "lines": [
+          {
+            "buy": null,
+            "checked": true,
+            "name": "carrots",
+            "need": 1505.064,
+            "origin": "plan",
+            "pinned": false,
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked broccoli",
+            "need": null,
+            "origin": "plan",
+            "pinned": false,
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "cooked quinoa",
+            "need": null,
+            "origin": "plan",
+            "pinned": false,
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "lemon",
+            "need": 224.93,
+            "origin": "plan",
+            "pinned": true,
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "olive oil",
+            "need": 116.66,
+            "origin": "plan",
+            "pinned": false,
+            "stock": 0
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "paper towels",
+            "need": null,
+            "origin": "manual",
+            "pinned": false,
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "roasted chicken breast",
+            "need": null,
+            "origin": "plan",
+            "pinned": false,
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "sirloin steak",
+            "need": null,
+            "origin": "plan",
+            "pinned": false,
+            "stock": null
+          },
+          {
+            "buy": null,
+            "checked": false,
+            "name": "water",
+            "need": 215.112,
+            "origin": "plan",
+            "pinned": false,
+            "stock": 0
+          }
+        ],
+        "pantry": [],
+        "periods": [
+          {
+            "currency": "USD",
+            "end_date": "D+6",
+            "people": 4,
+            "start_date": "D0"
+          }
+        ],
+        "prices": [
+          {
+            "amount": 3,
+            "basis": "package",
+            "currency": "USD",
+            "grams": 907,
+            "name": "carrots"
+          },
+          {
+            "amount": 6,
+            "basis": "each",
+            "currency": "USD",
+            "grams": null,
+            "name": "paper towels"
+          },
+          {
+            "amount": 4.5,
+            "basis": "each",
+            "currency": "USD",
+            "grams": null,
+            "name": "paper towels"
+          }
+        ]
+      },
       "afterReload": null
     },
     {
@@ -1362,7 +1515,14 @@
         "consumed_requests",
         "plan_days[0].marked[1]",
         "selections[1].recipe_name",
+        "selections[10]",
+        "selections[11]",
+        "selections[12]",
+        "selections[13]",
+        "selections[14]",
+        "selections[15]",
         "selections[2].local_date",
+        "selections[2].recipe_name",
         "selections[2].slot_id",
         "selections[3].local_date",
         "selections[3].slot_id",
@@ -1370,6 +1530,7 @@
         "selections[4].recipe_name",
         "selections[4].slot_id",
         "selections[5].local_date",
+        "selections[5].recipe_name",
         "selections[5].slot_id",
         "selections[6].local_date",
         "selections[6].slot_id",
@@ -1377,6 +1538,7 @@
         "selections[7].recipe_name",
         "selections[7].slot_id",
         "selections[8]",
+        "selections[9]",
         "settings.meals_per_day",
         "settings.shift_minutes",
         "undo_requests",
