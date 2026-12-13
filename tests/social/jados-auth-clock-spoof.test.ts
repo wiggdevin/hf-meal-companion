@@ -234,9 +234,31 @@ describe("JF-006: pre-birthday teen cannot spoof 18+ age check via ?date= query 
     expect(earlyRes.status).toBe(403);
     expect(state.adminCalls).toBe(0);
 
-    // At 2026-12-12T10:00Z it is 2026-12-12 02:00 PST in America/Los_Angeles (exact 18th birthday!)
-    vi.setSystemTime(new Date("2026-12-12T10:00:00.000Z"));
+    // The age check is dated by UTC-12, so the 18th birthday opens at 2026-12-12T12:00Z everywhere.
+    vi.setSystemTime(new Date("2026-12-12T11:59:00.000Z"));
+    const stillEarly = await feedRoute.GET(req("http://localhost/api/social/feed"));
+    expect(stillEarly.status).toBe(403);
+    vi.setSystemTime(new Date("2026-12-12T12:00:00.000Z"));
     const birthdayRes = await feedRoute.GET(req("http://localhost/api/social/feed"));
     expect(birthdayRes.status).toBe(200);
+  });
+  it("JF-006c: a client-set zone ahead of UTC cannot open the gate before the 18th birthday", async () => {
+    // The stored zone is written by the phone through sync, so it is client input too.
+    state.db!.tables["public.user_settings"][0].time_zone = "Pacific/Kiritimati";
+    state.db!.tables["public.social_accounts"].push({
+      user_id: TEEN_USER,
+      public_profile_id: TEEN_PROF,
+      adult_verified: true,
+      adult_birth_date: "2008-12-13",
+      adult_verified_at: "2026-12-12T00:00:00Z",
+      tribe: "sweet",
+      social_opted_in: true,
+      updated_at: "2026-12-12T00:00:00Z",
+    });
+    // 2026-12-12T12:00Z is already 2026-12-13 02:00 in Kiritimati, but 04:00 on the eve in Los Angeles.
+    vi.setSystemTime(new Date("2026-12-12T12:00:00.000Z"));
+    const res = await feedRoute.GET(req("http://localhost/api/social/feed"));
+    expect(res.status).toBe(403);
+    expect(state.adminCalls).toBe(0);
   });
 });

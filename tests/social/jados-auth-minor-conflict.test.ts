@@ -441,6 +441,15 @@ describe("JF-003: minor_under_18 profile and birth_year conflict enforcement in 
     expect(state.adminCalls).toBe(0);
   });
 
+  it("JF-003e: allows an adult whose birth_year came from a typed age (one year high before the birthday)", async () => {
+    // Onboarding stores a typed age as currentYear - age, which is the true birth year + 1 before
+    // the birthday (born 1992-04-10, typed in January: stored 1993).
+    state.db!.tables["public.user_settings"][0].birth_year = 1993;
+
+    const res = await feedRoute.GET(req("http://localhost/api/social/feed"));
+    expect(res.status).toBe(200);
+  });
+
   it("JF-003d: fails closed with 503 when user_dietary_profiles read fails", async () => {
     state.failDietaryProfilesRead = true;
 

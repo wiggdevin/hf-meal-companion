@@ -2,12 +2,13 @@
  * JADOS Social server authorization boundary.
  *
  * Always invokes `requireUser(req)` FIRST (enforcing JWT + `x-smc-account`) before any query or
- * `adminClient()` call, then verifies 18+ adult status using `public.social_accounts` (falling back
- * to `user_settings` DOB if present) against the caller's `accountDay`. Only after adult status is
- * verified does it load `adminClient()` and read `social.profiles`.
+ * `adminClient()` call, then verifies 18+ adult status from the explicit affirmation in
+ * `public.social_accounts`, dated by the earliest calendar day on Earth (UTC-12) so no client-set
+ * date or zone can advance it. Only after adult status is verified does it load `adminClient()`
+ * and read `social.profiles`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountDay } from "@/lib/server/account-day";
+import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import type { EligibilityProfile } from "@/lib/profile/rate-eligibility";
@@ -214,15 +215,13 @@ export async function requireAdultSocialUser(
   preAuth?: { userId: string; client: SupabaseClient },
 ): Promise<AdultSocialContext> {
   const { userId, client } = preAuth ?? (await requireUser(req));
-  // Never let an untrusted `?date=` query parameter advance the reference date used for 18+ checks.
   const day = await accountDay(client, userId, {
     purpose: "requireAdultSocialUser",
   });
-  const requestedDay = clientDayFromRequest(req);
-  const ageCheckDate =
-    requestedDay && /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) && requestedDay < day.date
-      ? requestedDay
-      : day.date;
+  // The 18+ check is dated by the earliest calendar day on Earth (UTC-12), never by a day the
+  // client can move: `?date=` and the synced `user_settings.time_zone` are both client-written.
+  // An adult is denied on their 18th birthday until 12:00 UTC; a teen is never early.
+  const ageCheckDate = isoDateIn("Etc/GMT+12");
   const { account } = await resolveVerifiedAdultBirthDate(client, userId, ageCheckDate);
   if (account.social_opted_in !== true) {
     throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);

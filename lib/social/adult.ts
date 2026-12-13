@@ -72,7 +72,8 @@ export function evaluateStrictAdultEligibility(
     if (
       typeof input.birthYear !== "number"
       || !Number.isInteger(input.birthYear)
-      || input.birthYear !== birthDateYear
+      // Onboarding stores a typed age as `currentYear - age`, one year high before the birthday.
+      || (input.birthYear !== birthDateYear && input.birthYear !== birthDateYear + 1)
       || isMinorOn(input.birthYear, input.onDate, input.birthDate)
       || isMinorOn(input.birthYear, input.onDate)
     ) {
