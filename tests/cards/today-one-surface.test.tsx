@@ -10,7 +10,7 @@ import { resetTestAccount } from "@/tests/helpers/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 const saveEaten = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({})));
-const lastSync = vi.hoisted(() => ({ at: null as string | null }));
+const lastSync = vi.hoisted(() => ({ at: null as string | null, targets: null as string | null }));
 const pinned = vi.hoisted(() => ({ store: null as unknown as Store, day: null as unknown as ResolvedDay }));
 
 vi.mock("next/navigation", () => ({
@@ -24,7 +24,8 @@ vi.mock("@/lib/store", async (original) => ({ ...(await original<object>()),
 vi.mock("@/lib/resolve", async (original) => ({ ...(await original<object>()),
   resolveDay: (_store: Store, date: string) => ({ ...pinned.day, date }) }));
 vi.mock("@/lib/plan-day-client", async (original) => ({ ...(await original<object>()), saveEatenSlot: saveEaten }));
-vi.mock("@/lib/sync/client", async (original) => ({ ...(await original<object>()), lastSyncAt: async () => lastSync.at }));
+vi.mock("@/lib/sync/client", async (original) => ({ ...(await original<object>()), 
+  lastSyncAt: async () => lastSync.at, targetsReadAt: async () => lastSync.targets }));
 vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
   loadEligibleLocalFoodIds: async (_account: unknown, foods: Record<string, unknown>) => new Set(Object.keys(foods)) }));
 vi.mock("@/lib/foods/today-starter", () => ({ refreshStarterGate: async () => "ready" }));
@@ -65,6 +66,7 @@ beforeEach(async () => {
   HTMLElement.prototype.scrollTo = () => {};
   vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   lastSync.at = null;
+  lastSync.targets = null;
   saveEaten.mockClear();
   window.history.replaceState(null, "", "/");
   await resetTestAccount();
@@ -161,10 +163,14 @@ describe("Today, one surface", () => {
       });
   });
 
-  it("JA-006: offers setup once a sync has shown there are no targets, never before", async () => {
+  it("JA-006: offers setup once the account's targets were read and there are none, never before", async () => {
     await renderToday([EMPTY_SLOT]);
     expect(screen.queryByRole("link", { name: "Set up your targets" })).toBeNull();
+    // A pass ended, but with pages left or a failed projection: the targets may still be on the way.
     lastSync.at = "2026-12-12T10:00:00.000Z";
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect(screen.queryByRole("link", { name: "Set up your targets" })).toBeNull();
+    lastSync.targets = "2026-12-12T10:00:05.000Z";
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     expect((await screen.findByRole("link", { name: "Set up your targets" })).getAttribute("href")).toBe("/settings#goals");
 

@@ -16,7 +16,7 @@ import LogNowButton from "@/components/today/LogNowButton";
 import TodaySurface from "@/components/jados/Today";
 import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
 import { dayHasPartialNutrition, entryMacros, generatedNotesForDay, planningSlotTarget, resolveDay, scaledSlotTarget } from "@/lib/resolve";
-import { SYNCED_EVENT, lastSyncAt } from "@/lib/sync/client";
+import { SYNCED_EVENT, targetsReadAt } from "@/lib/sync/client";
 import {
   forgetLoggedEntry, LOG_QUEUED_EVENT, logEntryStates, retryUnsavedCommit,
 } from "@/lib/log-commit-client";
@@ -440,14 +440,14 @@ export default function Today() {
     };
   }, []);
 
-  // Until a first sync pass has finished, a phone with no targets may only be one that has not
-  // pulled them yet: setup is offered after that pass, never before it.
-  const [everSynced, setEverSynced] = useState(false);
+  // Until the account's targets have been read to the end, a phone with none may only be one that has
+  // not pulled them yet: setup is offered after that read, never before it.
+  const [targetsRead, setTargetsRead] = useState(false);
   useEffect(() => {
     let live = true;
     const read = () => {
       const account = currentAccountOrNull();
-      if (account) void lastSyncAt(account).then((at) => { if (live) setEverSynced(at !== null); }, () => undefined);
+      if (account) void targetsReadAt(account).then((at) => { if (live) setTargetsRead(at !== null); }, () => undefined);
     };
     read();
     window.addEventListener(SYNCED_EVENT, read);
@@ -1038,7 +1038,7 @@ export default function Today() {
           health={bodyRead} bodyEnabled={bodyCapability === "enabled"} water={water} minutes={isToday ? nowM : null}
           onDate={selectDate} onEntry={setOpenEntry}
           title={title} eyebrow={eyebrow} onToday={isToday ? undefined : () => selectDate(todayIso)}
-          needsTargets={everSynced && targetRevisionOn(store.settings, undefined) === null}
+          needsTargets={targetsRead && targetRevisionOn(store.settings, undefined) === null}
           onLogMeal={logPlanned}
           logMealControl={(slot) => todayFeedback.controlPropsFor(`eaten:${slot}`)}
           logButton={(wide) => <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
