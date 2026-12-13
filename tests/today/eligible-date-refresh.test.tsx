@@ -190,4 +190,16 @@ describe("JC-009: a hard rule starts or ends on its own while Today stays open",
     await tick();
     expect(eligible).toHaveBeenCalledTimes(2);
   });
+
+  it("an answer that is already over when it lands is asked for once per clock tick, never in a loop", async () => {
+    const over = () => new StampedEligibleSet(["tofu"], new Map(), "k", foodRulesEpoch(),
+      undefined, Date.now(), undefined, new Map(), undefined, Date.now() - 1);
+    eligible.mockImplementation(async () => over());
+    await renderToday();
+    await act(() => wait(100));
+    // The read on open, and one more for the answer that landed already over.
+    expect(eligible).toHaveBeenCalledTimes(2);
+    await act(async () => { window.dispatchEvent(new Event("focus")); await wait(100); });
+    expect(eligible).toHaveBeenCalledTimes(3);
+  });
 });

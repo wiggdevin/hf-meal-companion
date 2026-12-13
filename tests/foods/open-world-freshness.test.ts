@@ -399,12 +399,30 @@ describe("JC-009: a held open answer ends when a hard rule starts or ends on its
     expect(await recheckHeldOpenSet(bindAccount(A), set)).toBe("withdrawn");
   });
 
-  it("a phone clock that runs ahead still gets a usable answer, read fresh each time", async () => {
+  it("an answer built just before the boundary and delivered just after it is already over", async () => {
+    const routes = fetch;
+    // The check after the body still named DAWN; the clock passed it before the set was made.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const answer = await routes(url);
+      if (server.asked.filter((asked) => asked.endsWith("rules-version")).length > 1) vi.setSystemTime(new Date(DAWN));
+      return answer;
+    }));
+    const set = (await pool()).set as StampedEligibleSet;
+    expect(Date.now()).toBe(new Date(DAWN).getTime());
+    expect(openWorldOf(set)).toBeUndefined();
+    expect(set.has(CHICKEN)).toBe(false);
+    expect(set.ended).toBe(true);
+  });
+
+  it("a phone clock that runs ahead of the boundary holds too, and reads again each time", async () => {
     vi.setSystemTime(new Date(LATER));
     server.body = body(7, 3);
-    expect((await pool()).ids).toContain(CHICKEN);
-    expect((await next()).ids).toContain(CHICKEN);
+    expect(openWorldOf((await pool()).set)).toBeUndefined();
+    expect(openWorldOf((await next()).set)).toBeUndefined();
     expect(server.asked).toContain(FULL);
+    // The server's next boundary is ahead of this clock again: suggestions are back.
+    server.boundary = new Date(Date.now() + 60_000).toISOString();
+    expect((await next()).ids).toContain(CHICKEN);
   });
 });
 
