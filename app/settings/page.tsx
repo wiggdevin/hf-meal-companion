@@ -188,7 +188,7 @@ export default function SettingsPage() {
 
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile}
-        onMealsPerDayChange={setMealsPerDay}
+        store={store} onMealsPerDayChange={setMealsPerDay}
         onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
 
       {/* "Food preferences" left Settings (U17, 2026-10-04): its two links only led back to Foods,
