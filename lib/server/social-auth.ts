@@ -15,6 +15,8 @@ import type { FlexChip, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 export const ADULT_REQUIRED_MESSAGE =
   "JADOS community is strictly 18+ with a verified birth date.";
+export const SOCIAL_OPT_IN_REQUIRED_MESSAGE =
+  "JADOS community requires an active social opt-in.";
 
 export type SocialAccountRow = {
   user_id: string;
@@ -153,6 +155,9 @@ export async function requireAdultSocialUser(
     clientDay: clientDayFromRequest(req),
   });
   const { account } = await resolveVerifiedAdultBirthDate(client, userId, day.date);
+  if (account.social_opted_in !== true) {
+    throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
+  }
 
   const admin = adminClient();
 
