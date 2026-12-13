@@ -158,7 +158,7 @@ describe("travel and a delayed import (JE-005, needs owner ruling)", () => {
       end_time: recorded.end_time, vendor_sample_id: "FIXTURE-AE-TRAVEL", device_label: "Watch" }],
     workouts: [recorded] };
 
-  type IngestRow = { start_time: string; end_time: string; tz: string };
+  type IngestRow = { start_time: string; end_time: string; tz: string; vendor_updated_at?: string };
   async function ingestDelayed(): Promise<{ workout: IngestRow; sample: IngestRow }> {
     const { client, calls } = fakeClient((table) => table === "rpc:health_ingest_record_v2"
       ? { data: [{ event_id: "e1", is_new: true, accepted: 1, updated: 0, skipped: 0,
@@ -175,6 +175,11 @@ describe("travel and a delayed import (JE-005, needs owner ruling)", () => {
   it("pins today's value: applyIngest stamps the workout and its sample with the payload's sync-time zone", async () => {
     const { workout, sample } = await ingestDelayed();
     expect([workout.tz, sample.tz]).toEqual([LA, LA]);
+  });
+
+  it("pins today's value: with no vendor timestamp, both records take sent_at, so every re-send reads as newer", async () => {
+    const { workout, sample } = await ingestDelayed();
+    expect([workout.vendor_updated_at, sample.vendor_updated_at]).toEqual([delayedBody.sent_at, delayedBody.sent_at]);
   });
 
   it("pins today's value: the delayed workout is filed under 2027-03-10, the day before it happened", async () => {
