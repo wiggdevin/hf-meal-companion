@@ -2040,9 +2040,36 @@ export async function listConversationMessages(
     throw new HttpError(404, "conversation_not_found", "Conversation not found.");
   }
 
+  const peerIds = memberIds.filter((id) => id !== viewerProfileId);
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
-  if (memberIds.some((id) => id !== viewerProfileId && blockedIds.has(id))) {
+  if (peerIds.some((id) => blockedIds.has(id))) {
     throw new HttpError(403, "blocked", "Messaging is unavailable with this account.");
+  }
+
+  if (peerIds.length === 0) {
+    throw new HttpError(403, "social_profile_inactive", "Messaging is unavailable with this account.");
+  }
+  const { data: peerProfiles, error: peerErr } = await admin
+    .schema("social")
+    .from("profiles")
+    .select("public_profile_id, is_active, is_adult")
+    .in("public_profile_id", peerIds);
+  if (peerErr) {
+    throw new HttpError(503, "social_unavailable", "Could not verify conversation participants.");
+  }
+  const peerById = new Map(
+    ((peerProfiles ?? []) as { public_profile_id: string; is_active: boolean; is_adult: boolean }[]).map(
+      (p) => [p.public_profile_id, p],
+    ),
+  );
+  for (const peerId of peerIds) {
+    const peer = peerById.get(peerId);
+    if (!peer || peer.is_active !== true) {
+      throw new HttpError(403, "social_profile_inactive", "Messaging is unavailable with this account.");
+    }
+    if (peer.is_adult !== true) {
+      throw new HttpError(403, "adult_required", "Messaging is strictly limited to verified 18+ accounts.");
+    }
   }
 
   let msgQuery = admin

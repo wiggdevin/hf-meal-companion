@@ -592,10 +592,13 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-010b: GET /api/social/messages?conversationId= must not return messages from a deactivated peer (is_active=false)", async () => {
+  it("JF-010b: GET /api/social/messages?conversationId= must not return messages from a deactivated peer (is_active=false)", async () => {
     vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     state.db!.tables["social.profiles"][1].is_active = false;
     const res = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_12}`));
     expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe("social_profile_inactive");
+    expect(JSON.stringify(body)).not.toContain("Message from deactivated peer");
   });
 });
