@@ -63,7 +63,8 @@ export async function signUp(page, origin, email) {
   const since = Date.now();
   await tap(page, "Create account");
   const mail = await magicLink(email, since);
-  const promisesCode = /\bcode\b/i.test(await page.locator("body").innerText());
+  // A promise, not the optional "Use the code instead" control the page always offers.
+  const promisesCode = /link and a code/i.test(await page.locator("body").innerText());
   await page.goto(mail.url, { waitUntil: "domcontentloaded" });
   await page.waitForURL((u) => !u.pathname.startsWith("/auth"), { timeout: 30_000 });
   await sleep(2_000);

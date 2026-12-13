@@ -100,13 +100,15 @@ describe("create an account", () => {
     expect(screen.queryByRole("button", { name: "Use a password instead" })).toBeNull();
   });
 
-  it("matches the link-only sign-up email on the sent screen while keeping code entry available (JA-010)", async () => {
+  it("is true for a sign-up email with or without a code, and keeps code entry available (JA-010)", async () => {
     render(<SignInPage />);
     openCreateMode();
     await submit("new-person@example.com");
     const status = await screen.findByRole("status");
-    expect(status.textContent).toBe("We sent a link to new-person@example.com. Check your inbox to finish.");
-    expect(status.textContent).not.toMatch(/code/i);
+    expect(status.textContent).toBe(
+      "We sent an email to new-person@example.com. Open its link to finish, or use the code if it shows one.",
+    );
+    expect(screen.getByRole("button", { name: "Use the code instead" })).toBeTruthy();
   });
 
   it("keeps code entry working on the existing sign-in flow", async () => {

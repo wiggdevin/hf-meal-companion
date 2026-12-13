@@ -225,7 +225,8 @@ function SentMessage({ creating, email }: { creating: boolean; email: string }) 
   // Sign in: neutral copy, true for both cases (PR #246 review r3, finding 2): an unknown address
   // never actually gets a link — Supabase refuses the request server-side — so the old "Check
   // your email. Tap the link…" claim was false for it. This wording holds either way.
-  // Create: every address gets an email (a known one simply gets a sign-in email).
+  // Create: every address gets an email (a known one simply gets a sign-in email). Whether it also
+  // carries a code depends on the server's mail template, so the copy never promises one (JA-010).
   // The address is the one the person typed, so a typo shows before they wait on the inbox; it says
   // nothing about whether it has an account. role="status" announces the change, since the button
   // that had focus is gone; the ref moves focus here so it does not drop to the page.
@@ -235,7 +236,7 @@ function SentMessage({ creating, email }: { creating: boolean; email: string }) 
   return (
     <p ref={ref} role="status" tabIndex={-1} className="text-body-sm font-normal text-graphite outline-none">
       {creating
-        ? <>We sent a link to {address}. Check your inbox to finish.</>
+        ? <>We sent an email to {address}. Open its link to finish, or use the code if it shows one.</>
         : <>If {address} has an account, we sent a sign-in link. Check your inbox.</>}
     </p>
   );
