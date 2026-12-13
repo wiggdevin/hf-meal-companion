@@ -32,8 +32,8 @@ export default function LogNowButton({ onOpen, opensDialog = false, panelOpen = 
       onClick={() => { openedInset.current = !opensDialog; onOpen(); }}
       {...(opensDialog ? { "aria-haspopup": "dialog" as const } : {})}
       className="tap flex h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-        strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      <span><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+        strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
       Log
     </button>
   );

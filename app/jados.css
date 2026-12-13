@@ -1,0 +1,228 @@
+/* Product bindings for the Round 3 phone kit. Native status bars and the system keyboard own their insets. */
+.jados .kit { min-width:0; --safe:max(0px,var(--safe-top,0px)); }
+.jados .scene>img { position:absolute;inset:0;width:100%;height:100%;object-fit:cover }
+.jados .scene>.jumper { object-fit:contain }
+.jados .kit :focus-visible { outline:3px solid var(--hot);outline-offset:2px }
+.jados .kit .light :focus-visible { outline-color:var(--dash-ink) }
+.jados .kit .row { min-width:0 }
+.jados .kit h2,.jados .kit h3 { font:700 32px/1.05 var(--body);letter-spacing:-.055em }
+.jados .kit h3 { font-size:25px }
+.jados .kit button:disabled { opacity:.45;cursor:default }
+.jados button svg { flex:none }
+.jados .kit .bell::after { display:none }
+.jados .kit .stats>div:nth-child(1) { --tone:#ff7c29 }
+.jados .kit .stats>div:nth-child(2) { --tone:#b9d347 }
+.jados .kit .stats>div:nth-child(3) { --tone:#af93ff }
+.jados .kit .stats>div:nth-child(4) { --tone:#80dbf6 }
+.jados .kit .macroRing svg>g:nth-child(1)>circle { stroke:#3977ff }
+.jados .kit .macroRing svg>g:nth-child(2)>circle { stroke:#ffae0e }
+.jados .kit .macroRing svg>g:nth-child(3)>circle { stroke:#7449e9 }
+.jados .macroRing svg rect { fill:white }
+.jados .macroRing svg text { fill:#131316 }
+.jados .macroRing .empty-arc { stroke:#ededf1 }
+.jados .kit .tiles button { display:block;min-height:0;text-align:left;width:100% }
+.jados .kit .tiles>div:last-child small:before { background:#1ebe8f }
+.jados .kit .period-note { font-size:12px;text-align:center;margin-bottom:12px }
+.jados .mealList button>span:nth-child(2) { text-align:left;overflow-wrap:anywhere }
+.jados .mealList button>b:last-child,.jados .foodIcon { flex:none }
+.jados .todayScroll { padding-bottom:0 }
+.jados .roundActions>a { flex-direction:column;font-size:13px;gap:5px;width:61px }
+.jados .kit .roundActions span { width:46px }
+.jados .kit .nextMeal { display:flex;align-items:center;gap:0;padding-right:0 }
+.jados .kit .nextMeal>button:first-child { flex:1;min-width:0;justify-content:space-between;text-align:right }
+.jados .kit .nextMeal>button>span:first-child { flex:none }
+.jados .kit .nextMeal b { overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+.jados .kit .balance { width:max-content }
+.jados .kit .passArea { margin-top:max(0px,calc(var(--safe) - 47px)) }
+.jados .kit .pass .stamp { height:auto }
+.jados .kit .pass-sheet { background:transparent;border:0;padding:0;max-height:90dvh;max-width:448px;width:100%;color:white;position:fixed;inset:auto 0 0;margin:0 auto;overflow:visible;height:fit-content }
+.jados .kit .pass-sheet .sheet { max-height:90dvh;padding-bottom:max(32px,calc(var(--safe-bottom,0px) + 16px)) }
+.jados .kit .pass-sheet .primary { display:flex;width:100%;justify-content:center }
+.jados .kit .pass-sheet::backdrop { background:#0007;backdrop-filter:blur(10px) }
+html:has(.pass-sheet[open]) { overflow:hidden }
+@media(prefers-reduced-motion:no-preference) {
+  .jados .kit .pass-sheet[open]::backdrop { animation:jados-veil .25s .15s both }
+  .jados .kit .pass-sheet[open] { animation:jados-liftSheet var(--speed) var(--ease) .21s both }
+}
+main:has(.today-surface) { padding:0 15px var(--safe-bottom);max-width:448px }
+:root[data-ground="black"]:has(.today-surface) { --color-paper:#070708;--color-background:#070708 }
+[data-ground="white"] .today-surface { margin:0 -15px;padding:0 15px 15px;background:#070708;border-radius:0 0 28px 28px }
+#day-controls { scroll-margin-top:calc(var(--safe-top) + 12px) }
+@media(max-width:365px) {
+  .jados .kit .score { padding-inline:12px;grid-template-columns:37% 63% }
+  .jados .kit .scoreSide small,.jados .kit .stats small { font-size:10px }
+  .jados .kit .stats>div { gap:5px }
+  .jados .kit .stats b,.jados .kit .tiles b { font-size:14px }
+  .jados .kit .macroRing b { font-size:18px }
+  .jados .kit .macroRing small { font-size:10px }
+  .jados .kit .tiles { gap:3px }
+  .jados .kit .tiles>div { padding-inline:4px }
+}
+#day-controls summary { display:flex;justify-content:space-between;align-items:center;min-height:50px;cursor:pointer;list-style:none;font:600 15px var(--dash-text);padding:0 16px;border-radius:26px;background:var(--dash-paper);color:white }
+#day-controls summary::after { content:"+";color:var(--dash-hot);font-size:24px }
+#day-controls[open] summary::after { content:"−" }
+#day-controls[open] summary { margin-bottom:14px }
+html:has(.pass-sheet[open]) .morphing-dock { visibility:hidden }
+
+.jados .kit .sheet .attached-post { display:flex;align-items:flex-start;padding:6px 12px;gap:8px;background:#292a2c;border-radius:18px }
+.jados .kit .attached-post details { flex:1;min-width:0;text-align:left;overflow-wrap:anywhere }
+.jados .kit .attached-post summary { cursor:pointer;padding:12px 0 }
+.jados .kit .attached-post p { white-space:pre-wrap;max-height:22dvh;overflow:auto }
+.jados .kit .sheet textarea,.jados .socialTop input { padding:14px;width:100%;border-radius:18px;background:#101113;color:white;font-size:16px }
+.jados .kit .dash-prompts { display:flex;flex-wrap:wrap;padding:10px 0;gap:5px;scrollbar-width:none }
+.jados .dash-prompts button { padding:0 8px;background:#2c2c2f;border-radius:24px;font-size:14px }
+.jados .dash-prompts [aria-pressed=true] { background:var(--hot);color:#080809 }
+main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(100px + var(--safe-bottom));background:var(--dash-paper);color:white }
+main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1),.feed-meta,#feed-filters { margin:0 15px 16px }
+#feed-filters { padding-top:16px;scroll-margin-top:var(--safe-top) }
+#feed-filters [role=tablist] { overflow:auto;scrollbar-width:none }
+#feed-filters [role=tablist]>button { flex:none }
+main:has(.community-top) [data-testid=community-feed] { overflow:visible }
+body:has(.community-top) .morphing-dock { display:none }
+.jados .kit .dock { position:fixed;z-index:29;width:min(314px,96vw);bottom:max(24px,var(--safe-bottom)) }
+.jados .dock a { border-radius:50%;color:#c9cacc }
+.jados .dock button:nth-child(4):after { display:none }
+.jados .following { min-height:50px }
+.jados .socialTop>.row button:first-child { color:white }
+.jados .kit .byline>div { display:flex;align-items:center;gap:7px;padding:3px 10px 3px 3px;color:white;background:#0006;border-radius:26px;min-width:0;overflow:hidden;white-space:nowrap }
+.jados .kit .byline button { font-size:14px;padding-inline:10px }
+.jados .reel-player { width:100%;height:100% }
+.jados .reel-player .transport input { min-width:0;flex:1;accent-color:white }
+.jados .story .caption { max-height:43%;overflow:auto;overflow-wrap:anywhere;scrollbar-width:none }
+.jados .story .caption b { white-space:pre-line }
+.jados .story .fallback-art,.jados .masonry .cat { width:100%;height:100%;object-fit:contain;background:linear-gradient(150deg,var(--hot),var(--warm));padding:12% }
+.jados .postActions { gap:clamp(4px,2.5vw,14px);flex-wrap:wrap }
+.jados .postActions button[aria-pressed=true] { color:var(--hot) }
+.jados .discover label { border-radius:16px;background:#1c1d1f;padding-left:12px;font-size:13px }
+.jados .discover input { font-size:16px;width:64px;padding:8px 7px }
+.jados .masonry button>span { display:flex;align-items:center;gap:3px;position:absolute;bottom:7px;left:7px;background:#111d;color:white;border-radius:12px;padding:4px 8px;font-size:13px }
+
+
+[data-testid=coach-shell]:has(.live-coach),.live-coach { background:black }
+.jados .coach .coachContent { padding:12px 0;gap:12px }
+.jados .coach .tasks button { display:block;color:#b4b7bc;min-height:44px;text-align:left;font-size:14px }
+.jados .coach .tasks [aria-pressed=true] { color:white;font-weight:700 }
+.jados .coach .tasks { gap:10px;padding-block:4px }
+.jados .coach .bars div i { background:#69696e }
+.jados .coach .bars div:last-child i { background:var(--hot) }
+@media(max-width:375px) { .jados .coach .tasks .chips { display:none } }
+
+
+.today-surface .todayScroll { padding-inline:0 }
+.feed-meta>div:first-child>span,#feed-filters>span { background:#28282d;color:white }
+#feed-filters>span { align-self:flex-start }
+
+
+.recipe-print,.recipe-print .kit,.recipe-print .recipeArt { display:block;width:100%;container-type:inline-size }
+.recipe-print .kit .recipeArt { height:min(119cqw,463px);border-radius:18px }
+.recipe-print .kit .recipeArt .foodArt { object-fit:cover }
+.recipe-print .kit .recipeArt .bigType { font-size:52.3cqw }
+.recipe-print .kit .recipeArt .bigType.medium { font-size:32cqw }
+.recipe-print .kit .recipeArt .bigType.long { font-size:22cqw }
+.recipe-panel .kit { container-type:inline-size }
+.recipe-panel .kit .label .logo { font:400 min(18cqw,66px)/.94 'Archivo Black',Arial;transform:none;letter-spacing:-.095em }
+.recipe-panel .kit .specText,.recipe-panel .kit .labelSticker { font-size:min(3.35cqw,12px) }
+.recipe-panel .printed { background:white }
+.recipe-panel .recipeActions { margin-top:8px;gap:10px;border-radius:24px;padding:0 4px;background:#090909 }
+.recipe-panel .kit .basket-link { border-radius:23px;padding-inline:16px;color:#090909;background:white;font-weight:650 }
+.recipe-panel .kit .ask-trigger { margin-left:auto }
+.recipe-split { gap:1px;border-radius:28px;overflow:hidden;background:#aaa }
+.recipe-split>button { border-radius:0;background:white;color:#0b0b0c;box-shadow:none }
+.shopping-basket .kit .sheet { max-height:none;border-radius:24px;padding:18px }
+.shopping-basket .kit .row { min-height:50px;gap:10px;overflow-wrap:anywhere }
+.shopping-basket .row input { flex:none;width:20px;height:20px;accent-color:var(--hot) }
+.shopping-basket .kit .primary { width:100%;margin-top:10px }
+
+
+/* Shared component roles for food, plan, health, shopping, settings, privacy and sheets. */
+html[data-look] {
+  --color-surface:#fbfbfc;--color-fog:#f0f0f3;--color-field:#f0f0f3;
+  --color-graphite:#323235;--color-primary:#151516;
+  --grad-card:linear-gradient(#fbfbfc,#fbfbfc);--grad-card-inset:linear-gradient(#f0f0f3,#f0f0f3);
+  --grad-sheet:linear-gradient(#fbfbfc,#fbfbfc);--grad-panel:linear-gradient(#161719,#101114);
+  --card-radius-lg:27px;--card-radius-md:24px;--card-radius-sm:18px;
+  --bevel:none;--shadow-card:0 10px 19px #0002;--font-accent:var(--dash-head);
+}
+html[data-look][data-ground=black] { --color-primary:var(--dash-hot);--color-graphite:#d5d5d8;--color-text-muted:#c2c4c8;--color-text-faint:#a5a6a9 }
+html[data-look] :is(.surface,.well,.sheet-surface,.matte-reset,.field,.bg-surface,.bg-fog):not(.matte,.card-ink,.card-olive) {
+  --color-primary:#141416;--color-text-primary:#0b0b0c;--color-charcoal:#0b0b0c;--color-graphite:#353539;
+  --color-muted:#56565a;--color-selected:#0b0b0c;--color-on-selected:white;--color-text-secondary:#353539;
+  --color-link:#27272b;--color-text-muted:#56565a;--color-surface:#fbfbfc;--color-fog:#f0f0f3;
+  --grad-ink:linear-gradient(#0b0b0c,#0b0b0c);--color-on-primary:white;
+}
+html[data-look] :is(.card-ink,.matte,.card-olive) {
+  --color-charcoal:white;--color-primary:var(--dash-hot);--color-on-primary:#090909;--color-muted:#c8c8cc;
+  --color-text-primary:white;--color-text-secondary:#d4d4d6;--color-graphite:#e4e4e7;--color-link:var(--dash-hot);
+}
+html[data-look] :is(.card-ink,.card-olive,.meal-card-in.matte) { background:#141414;color:white;box-shadow:0 10px 19px #0002 }
+html[data-look] .morphing-dock.matte {
+  --grad-matte:linear-gradient(114deg,#20242eeb,#161719f5);
+  --color-primary:#101114;--color-charcoal:var(--dash-hot);--color-text-muted:#c9cacc;
+  --shadow-float:0 8px 30px #0005;
+}
+.jados .passButton .pass,.jados .passButton .pass:before { pointer-events:none }
+html[data-look] .section-title { font-family:var(--dash-text);font-weight:700;letter-spacing:-.04em }
+html[data-look] .text-overline { font-family:var(--dash-mono);letter-spacing:.046em }
+html[data-look] .jados .roundActions button { height:auto;border:none }
+.first-run { position:fixed;z-index:55;inset:0;background:#090a0b;color:white;overflow:auto }
+.first-run>.jados { max-width:430px;margin:auto }
+.first-run .setupStep { height:100dvh;padding-bottom:max(28px,var(--safe-bottom));padding-top:max(47px,var(--safe-top)) }
+.first-run .setupStep.s0 { padding-top:0 }
+.first-run .splash { height:min(507px,61dvh) }
+.first-run .splashFoot { z-index:1 }
+.first-run .kit .splashFoot h2 { font-size:43px }
+.first-run .setupBottom small { color:#b5b6ba }
+.first-run .setupScroll { scroll-padding-top:var(--safe-top) }
+.compact-splash .splash { height:clamp(170px,28dvh,270px);border-radius:26px }
+.compact-splash .splash .wordArt { top:14%;left:18%;width:64% }
+.compact-splash .splash .jumper { transform:translateY(22%) scale(1.12) rotate(-6deg) }
+.sign-in-stage { padding-top:max(32px,var(--safe-top)) }
+.sign-in-stage h1>span { font:var(--dash-weight) 42px/.97 var(--dash-head);letter-spacing:-.06em }
+.jados-setup main>div.shell>.surface { border:0;border-radius:0;box-shadow:none }
+.jados-setup main h1 { font:700 34px/1.04 var(--dash-text);letter-spacing:-.055em }
+.jados-setup main>div.shell>.surface>header .bg-primary { background:var(--dash-hot) }
+.jados-setup main>div.shell>.surface>footer button:first-of-type:last-of-type { border-radius:32px }
+@media (prefers-reduced-motion:no-preference) {
+  .first-run .stepContent { animation:jados-liftSheet var(--speed) var(--ease) both }
+}
+
+
+.jados .kit .sheet .widgetTitle { padding-top:12px;gap:10px }
+.jados .kit .widget-sheet { padding-inline:0;background:#dfe0e1;color:#101113 }
+.jados .widget-sheet .sheetTitle { margin:0 14px }
+.jados .kit .widget-sheet .sheetTitle button { color:white }
+.jados .kit .widget-sheet .pill .row { min-height:0;border:none }
+.jados .kit .widget-sheet .track { display:block }
+.jados .kit .widget-sheet .heart small { margin-left:auto }
+.jados .kit .widget-sheet .pill.timer { text-align:left }
+.jados .kit .widget-sheet .lockwall { padding:30px 0;min-height:min(62dvh,560px);text-align:center }
+.jados .kit .widget-sheet .lockset { position:static;margin:24px 14px 0;text-align:left }
+.jados .kit .widget-sheet .lockwall .privacySwitch { position:static;transform:none;background:#141416;color:white;border-radius:26px;padding:0 14px;margin-top:24px }
+.jados .kit .widget-sheet .score { color:white }
+.jados .kit .shopping-basket input[type=checkbox],.shopping-basket .kit .sheet input[type=checkbox] { width:22px;height:22px;padding:0 }
+
+
+[data-testid="community-feed"]>.feed-post:first-of-type { order:-1 }
+.guide-entry { min-height:64px;padding:10px 17px;display:flex;align-items:center;justify-content:space-between;background:#191a1c;color:white;border-radius:20px;text-decoration:none;font:500 15px var(--dash-text) }
+.guide-entry small { display:block;margin-top:4px;font-size:13px;color:#c9c9cc }
+.guide-entry>span+span { color:var(--dash-hot);font-size:22px }
+
+
+.training-calendar .kit,.training-setup .kit { background:#111214;padding:12px 16px;border-radius:22px }
+.training-calendar .kit summary { min-height:44px;display:flex;align-items:center;gap:11px;list-style:none;cursor:pointer;overflow-wrap:anywhere }
+.training-calendar .kit summary svg:last-child { margin-left:auto }
+.training-calendar .kit summary svg:first-child { color:var(--hot) }
+.training-calendar .kit label { display:block;font-size:13px;color:#cdced3;margin:10px 0 }
+.training-calendar .kit label input { display:block;width:100%;border-radius:13px;padding:10px 12px;min-height:44px;background:#292a2d;color:white;color-scheme:dark;font-size:16px }
+.training-calendar .kit .row { gap:8px }
+.training-calendar .kit .row button.mainAction { flex:1;min-height:46px }
+.training-calendar .kit .weekStrip { display:flex;gap:4px;text-align:center }
+.training-calendar .kit .weekStrip div { background:#282a2d;border-radius:9px }
+.training-calendar .weekStrip .lit,.training-setup .goalGraph [aria-pressed=true] { background:var(--hot);color:#101112 }
+.training-calendar .kit p { font-size:13px;color:#c1c2c6;margin:12px 0 }
+.training-setup .kit { padding:24px 12px }
+.training-setup .kit .stepNumber { margin:22px 0 }
+.training-setup .kit .stepNumber b { font-size:90px }
+.training-setup .kit .goalGraph { flex-wrap:wrap }
+.training-setup .kit .goalGraph button { flex:1;font-size:13px;background:#28292a;border-radius:10px }
+.training-setup .kit .goalGraph button[aria-pressed=true] { background:var(--hot) }

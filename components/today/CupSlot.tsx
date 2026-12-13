@@ -155,7 +155,7 @@ export default function CupSlot({ water, onAddCup, onSetCups }: Props) {
   return <>
     <motion.button ref={pillRef} type="button" className={`tap ${styles.pill}`} disabled={!water || !onAddCup}
       data-keyed={keyed !== 0 || undefined}
-      aria-label={cupName(water)} aria-describedby={canScrub ? hintId : undefined}
+      data-cup-control="" aria-label={cupName(water)} aria-describedby={canScrub ? hintId : undefined}
       whileTap={reduce ? undefined : { scale: 0.96 }} transition={SPRINGS.snappy}
       onPointerDown={(e) => {
         suppressClick.current = false;

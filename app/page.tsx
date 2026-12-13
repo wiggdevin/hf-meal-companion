@@ -11,7 +11,9 @@ import {
 import DayTypeToggle from "@/components/DayTypeToggle";
 import { formatMacro } from "@/components/nutrition/spec";
 import Link from "next/link";
-import HeaderAvatar from "@/components/HeaderAvatar";
+import dynamic from "next/dynamic";
+import LogNowButton from "@/components/today/LogNowButton";
+import TodaySurface from "@/components/jados/Today";
 import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
 import { dayHasPartialNutrition, entryMacros, generatedNotesForDay, planningSlotTarget, resolveDay, scaledSlotTarget } from "@/lib/resolve";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -48,7 +50,7 @@ import Notice from "@/components/ui/Notice";
 import SlotCard, { SlotCardEnter, type SlotVariant } from "@/components/SlotCard";
 import { useMealFavorites } from "@/components/today/useMealFavorites";
 import SwapSheet from "@/components/SwapSheet";
-import EditSlotSheet from "@/components/EditSlotSheet";
+import PlanSheet from "@/components/PlanSheet";
 import type { TimingRun } from "@/lib/timing";
 import BarcodeScanSheet from "@/components/BarcodeScanSheet";
 import ScanConfirmSheet from "@/components/ScanConfirmSheet";
@@ -59,7 +61,7 @@ import { captureActions, captureOverlayProps } from "@/lib/capture-client";
 import { publicFeatureScan } from "@/lib/capture/public-flags";
 import { LogIntentWatcher, type LogRequest } from "@/components/today/useLogIntent";
 import { slotOnDay } from "@/lib/log/log-intent";
-import LogNowButton from "@/components/today/LogNowButton";
+
 import type { CaptureMethod } from "@/lib/capture/flags";
 import { addCups, setCups } from "@/lib/water-client";
 import { latestWins } from "@/lib/today/latest-wins";
@@ -84,7 +86,7 @@ import { refreshStarterGate, type StarterGate } from "@/lib/foods/today-starter"
 import { loadEligibleLocalFoodIds, needsConnection, recheckHeldOpenSet, StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
 import { proteinShortfall, slotNote } from "@/lib/today/slot-notes";
-import PlanSheet from "@/components/PlanSheet";
+
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import DayCompleteControl from "@/components/today/DayCompleteControl";
 import { outcomeFor } from "@/lib/log/outcome";
@@ -100,6 +102,8 @@ import { addedMealTime, clearMeal, nextMealSlot, removeMeal, restoreAddedMeal } 
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import SlotCook from "@/components/today/SlotCook";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
+
+const EditSlotSheet = dynamic(() => import("@/components/EditSlotSheet"));
 
 // ------------------------------------------------------------- date glue
 //
@@ -1002,61 +1006,73 @@ export default function Today() {
     <MotionConfig reducedMotion="user">
       <main
         className="mx-auto flex w-full max-w-md flex-col gap-5 px-4"
-        style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
       >
         <Suspense fallback={null}>
           <LogIntentWatcher enabled={{ methods: captureActions().map((a) => a.method), scan: publicFeatureScan() }}
             onOpen={openLogRequest} />
         </Suspense>
-        <TodayHeader eyebrow={eyebrow} title={title} greeting={isToday ? greetingFor(nowM) : undefined}
-          back={isToday ? undefined : { href: "/", label: "Back to today",
-            onClick: (event) => { event.preventDefault(); selectDate(todayIso); } }}
-          trailing={<>
-            <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
-              opensDialog={!focusSlotId} panelOpen={logOpen !== null} />
-            <DayTypeToggle
-              key={viewedDate}
-              date={viewedDate}
-              quickMeals={resolved.isFloorDay}
-              dayType={resolved.dayType}
-              override={getDay(viewedDate)?.dayTypeOverride}
-              onSaved={refresh}
-            />
-            {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
-            <Link href="/week" aria-label="Open the Week screen"
-              className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
-              Week
-            </Link>
-            <HeaderAvatar />
-          </>} />
-
-        <CommunityEntryLink compact />
-
-        {/* The strip's `store` is the raw store, not planStore: the strip now projects each day
-            itself through resolveStripDay (lib/today/resolve-strip-day.ts), so planStore would
-            project the viewed day's overlay and readiness twice. */}
-        <DayCard
-          calendar={<TodayDayStrip date={viewedDate} today={todayIso} store={store} onSelect={selectDate} live={live} />}
-          overview={{
-            date: viewedDate, today: todayIso,
-            when: isToday ? "today" : viewedDate < todayIso ? "past" : "future",
-            dayType: resolved.dayType,
-            targets: resolved.targets, consumed: resolved.consumed,
-            partial: dayHasPartialNutrition(resolved),
-            water,
-            onAddCup: () => void logWater(), onSetCups: (cups) => void setWater(cups),
-            rebalance: rebalancePanel, onOpenSlot: openSlotCard,
-            next: nextMeal(resolved.slots, isToday ? nowM : null),
-            planned: resolved.slots.filter((slot) => slot.meal !== null).length,
-            eaten: resolved.slots.filter((slot) => slot.meal !== null && slot.eaten).length,
-            onMarkEaten: (slot) => void toggleEaten(slot),
-            markEatenControl: (slot) => todayFeedback.controlPropsFor(`eaten:${slot}`),
-            store: planStore,
-            eligibleIds: eligibleFoodIds ?? undefined,
-            onSelectDate: selectDate,
-            body: { ...bodyRead, capability: bodyCapability },
+        <TodaySurface key={viewedDate} day={resolved} store={store} live={live} today={todayIso}
+          health={bodyRead} bodyEnabled={bodyCapability === "enabled"} water={water} minutes={isToday ? nowM : null}
+          onDate={selectDate} onEntry={setOpenEntry}
+          logButton={<LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
+            opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
+          onScan={publicFeatureScan() ? () => { setHandoffSlot(null); setScanReady(true); } : undefined}
+          onWater={() => {
+            const controls = document.querySelector<HTMLDetailsElement>("#day-controls");
+            if (!controls) return;
+            controls.open = true;
+            controls.scrollIntoView({ block: "start" });
+            controls.querySelector<HTMLButtonElement>("[data-cup-control]")?.focus({ preventScroll: true });
           }} />
+        <details id="day-controls" open={!isToday || undefined}>
+          <summary>Calendar, water and day settings</summary>
+          <div className="flex flex-col gap-4">
+            <TodayHeader eyebrow={eyebrow} title={title} greeting={isToday ? greetingFor(nowM) : undefined}
+              back={isToday ? undefined : { href: "/", label: "Back to today",
+                onClick: (event) => { event.preventDefault(); selectDate(todayIso); } }}
+              trailing={<>
+                <DayTypeToggle
+                  key={viewedDate}
+                  date={viewedDate}
+                  quickMeals={resolved.isFloorDay}
+                  dayType={resolved.dayType}
+                  override={getDay(viewedDate)?.dayTypeOverride}
+                  onSaved={refresh}
+                />
+                {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
+                <Link href="/week" aria-label="Open the Week screen"
+                  className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
+                  Week
+                </Link>
+              </>} />
 
+            {/* The strip's `store` is the raw store, not planStore: the strip now projects each day
+                itself through resolveStripDay (lib/today/resolve-strip-day.ts), so planStore would
+                project the viewed day's overlay and readiness twice. */}
+            <DayCard
+              calendar={<TodayDayStrip date={viewedDate} today={todayIso} store={store} onSelect={selectDate} live={live} />}
+              overview={{
+                date: viewedDate, today: todayIso,
+                when: isToday ? "today" : viewedDate < todayIso ? "past" : "future",
+                dayType: resolved.dayType,
+                targets: resolved.targets, consumed: resolved.consumed,
+                partial: dayHasPartialNutrition(resolved),
+                water,
+                onAddCup: () => void logWater(), onSetCups: (cups) => void setWater(cups),
+                rebalance: rebalancePanel, onOpenSlot: openSlotCard,
+                next: nextMeal(resolved.slots, isToday ? nowM : null),
+                planned: resolved.slots.filter((slot) => slot.meal !== null).length,
+                eaten: resolved.slots.filter((slot) => slot.meal !== null && slot.eaten).length,
+                onMarkEaten: (slot) => void toggleEaten(slot),
+                markEatenControl: (slot) => todayFeedback.controlPropsFor(`eaten:${slot}`),
+                store: planStore,
+                eligibleIds: eligibleFoodIds ?? undefined,
+                onSelectDate: selectDate,
+                body: { ...bodyRead, capability: bodyCapability },
+              }} />
+          </div>
+        </details>
+        <CommunityEntryLink compact />
         <DuplicateEntryCard date={viewedDate} extras={resolved.extras} feedback={todayFeedback} />
 
         <DayNutrients day={resolved} accountId={currentAccountOrNull()?.userId ?? null} />

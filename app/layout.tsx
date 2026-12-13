@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 import "./dash.css";
+import "./jados-kit.css";
+import "./jados.css";
 import DashTheme from "@/components/dash/DashTheme";
 import AppChrome from "@/components/AppChrome";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";

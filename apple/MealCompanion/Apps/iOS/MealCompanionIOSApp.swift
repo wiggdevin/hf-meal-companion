@@ -18,11 +18,12 @@ struct MealCompanionIOSApp: App {
         WindowGroup {
             JADASWebShellView(model: delegate.model)
                 .preferredColorScheme(.dark)
-                .tint(HarvestTheme.ink)
+                .tint(Color(red: 1, green: 0.384, blue: 0.267))
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, delegate.model.isSignedIn else { return }
             Task {
+                await CookLiveActivity.clear(expiredOnly: true)
                 await delegate.model.startHealthObserving()
                 await delegate.model.syncHealth()
             }

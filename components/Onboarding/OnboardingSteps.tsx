@@ -9,6 +9,7 @@ import DietaryProfilePicker from "@/components/Onboarding/DietaryProfilePicker";
 import { Pill } from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import WeightField from "@/components/WeightField";
+import { Kit } from "@/components/jados/Kit";
 import Stepper from "@/components/Stepper";
 import BodyFatSourceField from "@/components/BodyFatSourceField";
 import GoalRateField, { rateClampCopy, rateSentence } from "@/components/GoalRateField";
@@ -158,6 +159,9 @@ const ACTIVITIES: { value: ActivityLevel; title: string; detail: string }[] = [
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function ActivityStep({ state, dispatch }: StepProps) {
+  const order = [1, 3, 5, 0, 2, 4, 6];
+  const next = order.find((d) => !state.trainingWeekdays.includes(d));
+  const last = state.trainingWeekdays.at(-1);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
@@ -171,17 +175,22 @@ export function ActivityStep({ state, dispatch }: StepProps) {
           </button>
         ))}
       </div>
-      <div className="flex flex-col gap-2">
-        <span className={LABEL}>Training days</span>
-        <div className="flex flex-wrap gap-2">
+      <Kit className="training-setup">
+        <h2>How often do you want to train?</h2>
+        <div className="stepNumber">
+          <button type="button" aria-label="One less training day" disabled={last === undefined}
+            onClick={() => last !== undefined && dispatch({ type: "toggle_weekday", value: last })}>−</button>
+          <div aria-live="polite"><b>{state.trainingWeekdays.length}</b><small>DAYS / WEEK</small></div>
+          <button type="button" aria-label="One more training day" disabled={next === undefined}
+            onClick={() => next !== undefined && dispatch({ type: "toggle_weekday", value: next })}>+</button>
+        </div>
+        <div className="goalGraph" role="group" aria-label="Training days">
           {WEEKDAYS.map((day, value) => (
-            <Pill key={day} active={state.trainingWeekdays.includes(value)}
-              onClick={() => dispatch({ type: "toggle_weekday", value })}>
-              {day}
-            </Pill>
+            <button type="button" key={day} aria-pressed={state.trainingWeekdays.includes(value)}
+              onClick={() => dispatch({ type: "toggle_weekday", value })}>{day}</button>
           ))}
         </div>
-      </div>
+      </Kit>
     </div>
   );
 }

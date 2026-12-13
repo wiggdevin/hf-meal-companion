@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import PageTitle from "@/components/ui/PageTitle";
 import CardFrame from "@/components/ui/CardFrame";
+import { ProteinChart } from "@/components/jados/Coach";
+import { Kit } from "@/components/jados/Kit";
+import { dayHasPartialNutrition } from "@/lib/resolve";
 import WeekGrid from "@/components/week/WeekGrid";
 import ShareButton from "@/components/ShareButton";
 import { computeWeekStats } from "@/lib/summary";
@@ -228,6 +231,14 @@ export default function WeekPage() {
       {weekDays.length === 0
         ? <p role="status" className={`m-0 px-1 ${STAT_CAPTION}`}>Loading your week…</p>
         : <WeekGrid days={weekDays} today={today} />}
+      {weekDays.length === 7 && <Kit screen="coach">
+        <ProteinChart week={weekDays.map((day) => ({
+          date: day.date,
+          label: "SMTWTFS"[new Date(day.date + "T12:00:00").getDay()],
+          value: day.date > today || dayHasPartialNutrition(day) || (!day.extras.length && !day.slots.some((s) => s.eaten))
+            ? null : Math.round(day.consumed.protein),
+        }))} />
+      </Kit>}
 
       {/* The two numbers that matter — PRD §6.2, deliberately not a wall of
           stats. Glass cards (`.shell` + `.surface`) with an eyebrow label and

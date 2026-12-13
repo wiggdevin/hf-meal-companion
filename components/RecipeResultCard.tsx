@@ -6,6 +6,7 @@
  * it in a meal (components/recipes-hub/PutInMeal.tsx), Save recipe and Adjust portion.
  */
 import Image from "next/image";
+import { RecipeArt } from "@/components/jados/Recipe";
 import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Button from "@/components/ui/Button";
@@ -109,8 +110,8 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
         // The button fills its clipped card, so its keyboard ring is drawn inside the card's edge.
         className={`tap flex min-h-11 w-full rounded-[inherit] text-left focus-visible:-outline-offset-4! ${expanded ? "flex-col gap-3 p-4 pb-0" : "items-center gap-3 p-3"}`}>
         <motion.span layout={reduce ? false : "position"} transition={move}
-          className={`block shrink-0 overflow-hidden rounded-2xl ${expanded ? "h-44 w-full" : "size-16"}`}>
-          {photoSrc ? <Image src={photoSrc} alt="" width={736} height={352} sizes={expanded ? "400px" : "64px"}
+          className={`block shrink-0 overflow-hidden rounded-2xl ${expanded ? "w-full" : "size-16"}`}>
+          {expanded ? <RecipeArt name={recipe.name} photo={photoSrc} /> : photoSrc ? <Image src={photoSrc} alt="" width={736} height={352} sizes="64px"
             className="size-full object-cover" /> : <span aria-hidden="true" className={`block size-full ${photoArt.clip}`} />}
         </motion.span>
         <span className="flex min-w-0 flex-1 items-start gap-3">
@@ -149,7 +150,7 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
           showRuleMark={!alertStatesMark(recipe, ruleMark)} actions={hasActions ? <div role="group" aria-label={`${recipe.name} actions`}
           className="flex flex-col gap-2">
           {placement && <PutInMeal recipe={recipe} disabled={!plannable} {...placement} />}
-          {(actions.onFavorite || actions.onFit) && <div className="flex flex-wrap gap-2">
+          {(actions.onFavorite || actions.onFit) && <div className="recipe-split flex flex-wrap gap-2">
             {/* Basis auto, so two labels that do not fit side by side wrap to two full rows rather
                 than squeezing (a Button's label never wraps). */}
             {actions.onFavorite && <Button aria-pressed={favorite} disabled={busy !== null} className="flex-auto"

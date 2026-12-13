@@ -119,6 +119,33 @@ describe("Cook mode dialog", () => {
     expect(screen.getByRole("status").textContent).toBe("Timer done: 8 minutes");
   });
 
+  it("only shares a deadline on request and remembers it across steps", () => {
+    vi.useFakeTimers();
+    const showCookTimer = vi.fn();
+    const hideCookTimer = vi.fn();
+    vi.stubGlobal("jadasNative", { showCookTimer, hideCookTimer });
+    open();
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Start cooking");
+    click("Next");
+    click("Start 8 min timer");
+    expect(showCookTimer).not.toHaveBeenCalled();
+    const end = Date.now() + 8 * 60_000;
+    click("Show timer on Lock Screen");
+    expect(showCookTimer).toHaveBeenCalledWith(end, 2, 3);
+    act(() => { window.dispatchEvent(new CustomEvent("jados:cook-timer", { detail: { ok: true, end } })); });
+    click("Next");
+    click("Back");
+    click("Hide from Lock Screen");
+    expect(hideCookTimer).toHaveBeenCalledOnce();
+    click("Show timer on Lock Screen");
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByText(/Live Activity unavailable/)).toBeTruthy();
+    expect(screen.getByText("7:55 left")).toBeTruthy();
+    click("Show timer on Lock Screen");
+    expect(showCookTimer).toHaveBeenCalledTimes(3);
+  });
+
   it("Escape and Close leave, and the page scrolls again", () => {
     const onExit = open();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });

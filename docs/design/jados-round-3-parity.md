@@ -27,18 +27,29 @@ Baseline is the upgrade branch at 316752b and the approved Round 3 folder from 2
 - Checked the picker and detail in Wildtype and Alloy at 390 and 1440 web widths and in an iPhone 17e simulator. The simulator used a separate bundle ID and an offline component fixture in the web shell. The native app also compiled against its normal configuration. Screenshots show a sample choice and isolated components, without a signed-in production session. The original board shows Wildtype only. The preview uses the device status bar and a return button in place of the demo link. The desktop picker is phone-sized.
 - The component test covers every combination of 12 bodies, 9 expressions and 3 looks. The native package tests and web build do not establish live HealthKit sync, signed-in chat, or physical-device behavior.
 
-## Remaining differences from the intake list
+## Round 3 implementation and remaining differences
 
-The picker and expression preview are new product surfaces. The global type and accent roles, native launch and app icon are updated. The following parts still differ from the boards.
+Wildtype is the default. Alloy and Voltage have their own palettes, marks and fonts. The same React UI runs on web and in the iOS web view. The source for the shared CSS, local vector assets and examples is the approved Round 3 kit. The app scopes the kit selectors and animations so they can coexist with the existing sheets, forms and navigation.
 
-| Surface | Remaining difference and reason |
-| --- | --- |
-| Shared kit and existing product screens | The internal layout of Today, recipes, community, Health, settings, coach, food, shopping and log screens still uses existing components. Shared tokens alone do not reproduce the Round 3 layouts. |
-| First run | The picker is present in both completion flows. The earlier steps retain real profile, consent and eligibility checks. The scripted tour is not connected. |
-| Animated identity | The web launch artwork covers three selected marks. The complete logo gallery, tap reactions and other six studies remain on the reference board. |
-| Ask Dash | Five scripted examples, post context, routine planning, source-backed research and price sorting still need product actions tied to real records. No demo success is treated as an applied change. |
-| Platform surfaces | Live Activities, island interactions, remaining native device tools and lock-screen controls are outside the shared web component. They require native implementation. |
-| Verification | Only companion views have side-by-sides. The remaining screens need comparison once implemented. |
+| Surface | In the draft | Difference from the board |
+| --- | --- | --- |
+| Compare, look boards, components | Product screens use the kit. The appearance picker switches looks. | The comparison and component catalogs are design references. The product does not ship the review workspace. |
+| First run and sign-in | Runner splash, guide, training frequency and days, device step and companion selection. | Both real flows still collect profile, consent and safety inputs. The exact sample sequence is in the practice guide. An iPhone requests Health access through the native bridge. |
+| Identity and Dash | Three launch marks, eleven new bodies and Dash, nine expressions, logo studies and tap reactions. | iOS uses static launch artwork. The other motion studies are interactive examples. The status bar belongs to the device. |
+| Today | Pass, log, scan when enabled, cook, share, score, next meal, macro chart, day, week, month and logged meals. | The server owns targets. A missing score stays blank. The calendar and detailed controls expand below. A trailing week or 30-day view counts logged dates and indicates partial data. |
+| Community | Following rail, invitation, feed with video controls, Discover with price limits, posting, messages, profile and save actions. | The rail links to existing posts. No separate ephemeral story service. Actual media, consent and available conversations determine the content. |
+| Coach and Ask Dash | Opening orb, protein chart, five editable prompts, source review and removal, optional handoff to chat. | Live replies use the existing coach, approvals and tools. A prompt does not guarantee a research result, a verified price or a successful action. The exact five canned interactions are examples. |
+| Recipes, shopping and training | Recipe artwork and foil label. Review the basket and amounts before adding selected lines. The four-week schedule in Body or Ask Dash supports save and undo on this device. | The product keeps source rights, swaps, eligibility, real serving numbers and cooking controls. A schedule never records a completed workout or changes the server target. |
+| Widgets and Lock Screen | In-app widgets, hidden-by-default readings and an opt-in native cooking timer with a Live Activity and Dynamic Island view. | Only the timer leaves the app. No live friend location, audio playback, or continuous pulse stream is available to mirror. The phone may decline Live Activities. |
+| Other screens | The shared style roles cover existing forms, sheets, cards, food, privacy, quick log and account controls. Body keeps Apple Health and Liquid Dynamic Nutrition. | These screens have no equivalent Round 3 full-screen design. Existing actions and layout hierarchy remain, including the native device tools. The development galleries remain development-only. |
+
+From Settings, **Try Ask Dash** opens the practice area. The four guides contain local sample data. The guide controls do not change live records, start Health access or call the coach.
+
+## Verification boundary
+
+The local review compares 14 views in Wildtype and Alloy at 390 and 1440 browser widths against the reference boards and an iPhone 17e simulator at phone width. These include two companion views, six main screens, welcome, the prompt sheet and four practice pages. The web captures use isolated production components with sample data and navigation adapters. The simulator uses the shared iOS web shell with a test bundle ID and an offline fixture in place of normal bootstrap. The recipe image isolates the hero and nutrition label. These captures omit app-wide navigation and do not verify the complete signed-in routes. The production iPhone target was built separately with signing disabled.
+
+Local checks passed for lint and docs, TypeScript, the production web build and the client bundle budget. The larger targeted web run passed 1,717 tests with 35 skipped. The focused design, timer and Round 3 rerun passed 195 tests. The Swift package passed 89 tests and the iOS simulator build succeeded. The native timer request still needs a signed-device check, as do live Health access, production sign-in and remote coach responses. No production data, migration or deployment was used for this pass.
 
 ## Original companion art
 

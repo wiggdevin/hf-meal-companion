@@ -1,0 +1,10 @@
+<svg class="portrait" preserveAspectRatio="xMidYMid slice" viewBox="0 0 96 96" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="j9"><stop stop-color="#f7e4b3"/><stop offset=".38" stop-color="#9c5635"/><stop offset="1" stop-color="#301b1a"/></linearGradient></defs>
+ <rect width="96" height="96" fill="#A1C4D1"/>
+ <g transform=" rotate(-4 48 48)">
+ <path fill="url(#j9)" d="M31 61 26 43 30 18 56 13 69 23 71 36 78 48 73 50Q75 70 57 67L56 74 78 82 85 104 4 104 14 81 32 75Z"/>
+ <g fill="#121214"><path d="M30 65Q9 50 19 27Q18 8 43 7Q68 2 74 20L55 22 44 43 38 43Z"/>
+ <circle cx="57" cy="25" r="4"/><circle cx="56.98934582281712" cy="25.495576238271248" r="4"/><circle cx="56.95739664556159" cy="25.990531305124833" r="4"/><circle cx="56.90419251437403" cy="26.484244807739593" r="4"/><circle cx="56.829800117047455" cy="26.97609790951148" r="4"/><circle cx="56.73431269943859" cy="27.465474105723523" r="4"/><circle cx="56.617849948590475" cy="27.95175999629296" r="4"/><circle cx="56.48055784271286" cy="28.434346054626882" r="4"/><circle cx="56.32260846820831" cy="28.91262739162277" r="4"/><circle cx="56.14419980397351" cy="29.38600451385619" r="4"/><circle cx="55.945555473246074" cy="29.853884075005432" r="4"/><circle cx="55.72692446330789" cy="30.31567961957111" r="4"/><circle cx="55.48858081339631" cy="30.770812317958633" r="4"/><circle cx="55.230823271214454" cy="31.218711692002074" r="4"/><circle cx="54.95397491847111" cy="31.658816330020123" r="4"/>
+ <path d="M9 87 34 69Q41 80 57 71L86 86 96 103H-5Z" fill="#181719"/></g>
+ <path d="M51 35 68 33M57 39 65 38M60 55 71 54" stroke="#21110d" stroke-width="2.4"/>
+ <path fill="#161619" d="M29 33 75 29 69 44 55 45 47 36 29 37Z"/><path stroke="#e2ede1" d="M48 34 72 32"/>
+ </g><filter id="j9noise" x="0" y="0" width="100%" height="100%"><feTurbulence baseFrequency=".7" numOctaves="3" seed="5" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#j9noise)" opacity="0.25" style="mix-blend-mode:overlay"/></svg>

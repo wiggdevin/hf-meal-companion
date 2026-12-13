@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
+import NativeAppleHealthCard, { useNativeHealth } from "@/components/body/NativeAppleHealthCard";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { accountHandle } from "@/lib/device/account";
 import { connectOura } from "@/lib/health-client";
@@ -14,6 +15,7 @@ export type DeviceCapability = { enabled: boolean; ouraConfigured: boolean };
 export default function DeviceStep({ capability, onFinish, returnTo }: {
   capability: DeviceCapability; onFinish: () => void; returnTo: string;
 }) {
+  const native = useNativeHealth();
   const [appleOpen, setAppleOpen] = useState(false);
   const [appleStarted, setAppleStarted] = useState(false);
   const [ouraBusy, setOuraBusy] = useState(false);
@@ -55,7 +57,7 @@ export default function DeviceStep({ capability, onFinish, returnTo }: {
             </p>
           </header>
           <div className="flex flex-1 flex-col gap-3">
-            <section className="well flex flex-col gap-3 p-4">
+            {native ? <NativeAppleHealthCard /> : <section className="well flex flex-col gap-3 p-4">
               <h2 className="m-0 text-heading-sm font-semibold">Apple Health</h2>
               <p className="m-0 text-caption text-graphite">
                 Connect through Health Auto Export on your iPhone. It needs its own app and setup;
@@ -66,7 +68,7 @@ export default function DeviceStep({ capability, onFinish, returnTo }: {
               </Button>
               {appleStarted && <Notice tone="success"
                 title="Connection code created. Finish setup in Health Auto Export and run a manual export." />}
-            </section>
+            </section>}
             {capability.ouraConfigured && <section className="well flex flex-col gap-3 p-4">
               <h2 className="m-0 text-heading-sm font-semibold">Oura</h2>
               <p className="m-0 text-caption text-graphite">

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Bookmark, Flag, Heart, MessageCircle, Pause, Play, Send, ShieldBan, Volume2, VolumeX } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Flag, Pause, Play, ShieldBan, Volume2, VolumeX } from "lucide-react";
 import Button from "@/components/ui/Button";
-import CardFrame from "@/components/ui/CardFrame";
+import { Kit, Icon, Avatar, Art, Runner } from "@/components/jados/Kit";
+import AskDash from "@/components/jados/AskDash";
 import EmptyState from "@/components/ui/EmptyState";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
@@ -22,6 +23,8 @@ function FeedVideoPlayer({
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [muted, setMuted] = useState(true);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -38,18 +41,20 @@ function FeedVideoPlayer({
   if (!post.mediaUrl) return null;
 
   return (
-    <div className="relative overflow-hidden rounded-[16px] bg-well-dark">
+    <div className="reel-player">
       {active ? (
         <video
           ref={videoRef}
           src={post.mediaUrl}
           poster={post.posterUrl ?? undefined}
+          onDurationChange={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+          onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
           autoPlay
           muted={muted}
           loop
           playsInline
           aria-label={`Video post by @${post.author.handle}`}
-          className="aspect-[3/4] w-full object-cover"
+          className="portrait"
         />
       ) : (
         <div
@@ -69,23 +74,26 @@ function FeedVideoPlayer({
         </div>
       )}
       {active && (
-        <div className="absolute bottom-3 right-3 flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
+        <div className="transport">
+          <button
+            type="button"
             aria-label={paused ? "Play video" : "Pause video"}
             onClick={() => setPaused((prev) => !prev)}
           >
             {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
+          </button>
+          <time>{Math.floor(time / 60)}:{String(Math.floor(time % 60)).padStart(2, "0")}</time>
+          <input type="range" aria-label="Scrub story" min={0} max={duration} step={0.1} value={time}
+            disabled={!duration} onChange={(event) => {
+              if (videoRef.current) videoRef.current.currentTime = event.currentTarget.valueAsNumber;
+            }} />
+          <button
+            type="button"
             aria-label={muted ? "Unmute video" : "Mute video"}
             onClick={() => setMuted((prev) => !prev)}
           >
             {muted ? <VolumeX size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
-          </Button>
+          </button>
         </div>
       )}
     </div>
@@ -124,58 +132,49 @@ function FeedPostCard({
   const tribeLabel = post.tribe === "sweet" ? "Sugar" : "Salt";
   const hasIngredients = Boolean(post.recipePayload?.ingredients?.length);
 
+  const source = [post.caption, post.recipePayload?.ingredients?.map((ingredient) =>
+    ingredient.name + (ingredient.grams == null ? "" : " " + ingredient.grams + " g")).join(", "),
+    post.mealCostCents === null ? null : formatCostCents(post.mealCostCents)].filter(Boolean).join("\n");
   return (
-    <div ref={registerRef} data-post-id={post.id} className="snap-start pb-4">
-      <CardFrame as="article" size="md" className="gap-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-caption font-semibold text-charcoal">
-                {post.author.displayName}
-              </span>
-              <span className="truncate text-tiny text-muted">@{post.author.handle}</span>
-              <Tag tone={post.tribe === "sweet" ? "yellow" : "olive"}>{tribeLabel}</Tag>
-              {post.city && <Tag tone="neutral">{post.city}</Tag>}
-            </div>
-            {post.author.badges.length > 0 && (
-              <div className="flex flex-wrap gap-1.5" aria-label="Verified badges">
-                {post.author.badges.map((badge) => (
-                  <Tag key={badge.metric} tone="sage" size="md">
-                    {badge.displayValue}
-                  </Tag>
-                ))}
-              </div>
-            )}
+    <article ref={registerRef} data-post-id={post.id} id={"post-" + post.id} className="feed-post snap-start">
+      <Kit screen="community">
+        <div className="story">
+          {post.kind === "video" && post.mediaUrl ? <FeedVideoPlayer post={post} active={active} /> : post.mediaUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- signed post media
+            <img className="portrait" alt="" src={post.mediaUrl} />
+          ) : post.kind === "routine" ? <Runner /> : <Art name="cat" className="fallback-art" />}
+          <div className="byline">
+            <div><Avatar seed={post.author.publicProfileId} /><div><b>@{post.author.handle}</b><small>{post.author.displayName}</small></div></div>
+            {!isSelf && <button type="button" aria-pressed={Boolean(post.author.isFollowing)}
+              onClick={() => onToggleFollow(post)}>{post.author.isFollowing ? "Following" : "Follow"}</button>}
           </div>
-          {!isSelf && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onToggleFollow(post)}
-              aria-pressed={Boolean(post.author.isFollowing)}
-            >
-              {post.author.isFollowing ? "Following" : "Follow"}
-            </Button>
-          )}
+          <div className="caption">
+            <b>{post.caption}</b>
+            {post.author.badges.map((badge) => <span key={badge.metric}>{badge.displayValue}</span>)}
+          </div>
         </div>
-
-        {post.kind === "video" && post.mediaUrl && (
-          <FeedVideoPlayer post={post} active={active} />
-        )}
-
-        {post.kind !== "video" && post.mediaUrl && (
-          <div className="overflow-hidden rounded-[16px] bg-fog">
-            {/* eslint-disable-next-line @next/next/no-img-element -- dynamic signed media URL */}
-            <img
-              src={post.mediaUrl}
-              alt={post.caption}
-              className="aspect-[4/3] w-full object-cover"
-            />
-          </div>
-        )}
-
-        <p className="m-0 text-body-md text-charcoal">{post.caption}</p>
-
+        <div className="postActions">
+          <button type="button" aria-pressed={post.viewerLiked} aria-label={`Like post (${post.likeCount})`}
+            onClick={() => onLike(post)}><Icon name="heart" />{post.likeCount}</button>
+          <button type="button" aria-label={`Comment (${post.commentCount})`}
+            onClick={() => onOpenComments(post)}><Icon name="coach" />{post.commentCount}</button>
+          <button type="button" aria-label="Share via DM" onClick={() => onShareDm(post)}><Icon name="send" /></button>
+          <AskDash title={post.recipePayload?.title ?? "Community post"} context={source}
+            flow={post.kind === "routine" || post.kind === "video" ? "plan" : "swap"} />
+          <button type="button" disabled={!hasIngredients} aria-pressed={post.viewerSaved}
+            aria-label={hasIngredients ? `Save recipe (${post.saveCount})` : "Save recipe unavailable: missing verified ingredients"}
+            onClick={() => onSaveRecipe(post)}><Icon name="save" />{post.saveCount || null}</button>
+        </div>
+      </Kit>
+      <div className="feed-meta flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Tag tone={post.tribe === "sweet" ? "yellow" : "olive"}>{tribeLabel}</Tag>
+          {post.city && <Tag tone="neutral">{post.city}</Tag>}
+          {!isSelf && <Button variant="ghost" size="sm" className="ml-auto"
+            aria-label={`Report or block @${post.author.handle}`} onClick={() => setConfirmSafety((prev) => !prev)}>
+            <Flag size={14} aria-hidden="true" />
+          </Button>}
+        </div>
         {(post.recipePayload || post.mealCostCents !== null) && (
           <div className="flex flex-col gap-1.5 rounded-[16px] bg-fog p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -238,69 +237,6 @@ function FeedPostCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant={post.viewerLiked ? "primary" : "tertiary"}
-              size="sm"
-              aria-pressed={post.viewerLiked}
-              aria-label={`Like post (${post.likeCount})`}
-              leading={<Heart size={15} aria-hidden="true" />}
-              onClick={() => onLike(post)}
-            >
-              {post.likeCount}
-            </Button>
-            <Button
-              variant={post.viewerSaved ? "secondary" : "tertiary"}
-              size="sm"
-              disabled={!hasIngredients}
-              title={
-                hasIngredients
-                  ? undefined
-                  : "Verified recipe ingredients required to save"
-              }
-              aria-pressed={post.viewerSaved}
-              aria-label={
-                hasIngredients
-                  ? `Save recipe (${post.saveCount})`
-                  : `Save recipe unavailable: missing verified ingredients`
-              }
-              leading={<Bookmark size={15} aria-hidden="true" />}
-              onClick={() => onSaveRecipe(post)}
-            >
-              Save {post.saveCount > 0 ? `(${post.saveCount})` : ""}
-            </Button>
-            <Button
-              variant="tertiary"
-              size="sm"
-              aria-label={`Comment (${post.commentCount})`}
-              leading={<MessageCircle size={15} aria-hidden="true" />}
-              onClick={() => onOpenComments(post)}
-            >
-              {post.commentCount}
-            </Button>
-            <Button
-              variant="tertiary"
-              size="sm"
-              aria-label="Share via DM"
-              leading={<Send size={15} aria-hidden="true" />}
-              onClick={() => onShareDm(post)}
-            >
-              DM
-            </Button>
-          </div>
-          {!isSelf && (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Report or block @${post.author.handle}`}
-              onClick={() => setConfirmSafety((prev) => !prev)}
-            >
-              <Flag size={14} aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-
         {confirmSafety && !isSelf && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-fog p-3">
             <span className="text-tiny text-graphite">Safety actions for @{post.author.handle}</span>
@@ -330,14 +266,14 @@ function FeedPostCard({
             </div>
           </div>
         )}
-      </CardFrame>
-    </div>
+      </div>
+    </article>
   );
 }
 
 /** Vertical scroll-snap feed mounting only the currently visible video. */
 export default function CommunityFeed({
-  posts,
+  posts, afterFirst,
   loading,
   viewerProfileId,
   onLike,
@@ -351,6 +287,7 @@ export default function CommunityFeed({
   onCreatePost,
 }: {
   posts: SocialPostView[];
+  afterFirst?: ReactNode;
   loading: boolean;
   viewerProfileId: string | null;
   onLike: (post: SocialPostView) => void;
@@ -390,17 +327,12 @@ export default function CommunityFeed({
     return () => observer.disconnect();
   }, [posts]);
 
-  if (loading && posts.length === 0) {
-    return (
+  const empty = loading ? (
       <div className="flex flex-col gap-3" role="status">
         <div className="shell"><div className="surface h-64 rounded-[24px] bg-fog" /></div>
         <div className="shell"><div className="surface h-64 rounded-[24px] bg-fog" /></div>
       </div>
-    );
-  }
-
-  if (posts.length === 0) {
-    return (
+    ) : (
       <EmptyState
         title="No posts in this view yet"
         body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
@@ -411,7 +343,6 @@ export default function CommunityFeed({
         }
       />
     );
-  }
 
   return (
     <div
@@ -419,9 +350,11 @@ export default function CommunityFeed({
       data-testid="community-feed"
       aria-label="JADOS Community feed"
     >
+      {/* Keep filters mounted through every search response so typing retains focus. */}
+      {afterFirst}
+      {posts.length === 0 && empty}
       {posts.map((post) => (
-        <FeedPostCard
-          key={post.id}
+        <FeedPostCard key={post.id}
           post={post}
           active={post.id === effectiveActiveId}
           viewerProfileId={viewerProfileId}

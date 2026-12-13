@@ -62,8 +62,8 @@ struct JADASWebShellView: View {
                     bridge.serverReloadRequested += 1
                 }
             )
-            .preferredColorScheme(.light)
-            .tint(HarvestTheme.ink)
+            .preferredColorScheme(.dark)
+            .tint(bridge.tint)
         }
     }
 
@@ -103,28 +103,29 @@ struct JADASWebShellView: View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
             Spacer()
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
-                Eyebrow("Connection issue")
+                Text("CONNECTION ISSUE").font(.caption.monospaced()).foregroundStyle(bridge.tint)
                 SwiftUI.Text("Could not load JADOS")
                     .typeStyle(HarvestTokens.Typography.headingSm)
-                    .foregroundStyle(HarvestTheme.ink)
+                    .foregroundStyle(.white)
                 SwiftUI.Text(message)
                     .typeStyle(HarvestTokens.Typography.bodyMd)
-                    .foregroundStyle(HarvestTheme.textSecondary)
+                    .foregroundStyle(.secondary)
                 HStack(spacing: HarvestTheme.S.sm) {
                     Button("Try again") {
                         bridge.loadError = nil
                         bridge.isInitialLoading = true
                         bridge.reloadRequested += 1
                     }
-                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .buttonStyle(.borderedProminent).tint(bridge.tint).foregroundStyle(.black)
 
                     Button("Apple Health & Tools") {
                         showNativeTools = true
                     }
-                    .buttonStyle(PillButtonStyle(prominent: false))
+                    .buttonStyle(.bordered).tint(.white)
                 }
             }
-            .harvestCard()
+            .padding(20)
+            .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 27, style: .continuous))
             Spacer()
         }
         .padding(HarvestTheme.S.xl)
@@ -136,6 +137,7 @@ struct JADASWebShellView: View {
 @MainActor
 @Observable
 final class JADASWebBridgeState {
+    var tint = Color(red: 1, green: 0.384, blue: 0.267)
     var isInitialLoading = true
     var isAuthenticatingGoogle = false
     var loadError: String?
@@ -218,6 +220,9 @@ private struct JADASWebViewRepresentable: UIViewRepresentable {
         authorizeHealth: function() { post('authorizeHealth'); },
         syncHealth: function() { post('syncHealth'); },
         getHealthStatus: function() { post('getHealthStatus'); },
+        showCookTimer: function(end, step, total) { post('showCookTimer', {end:end,step:step,total:total}); },
+        hideCookTimer: function() { post('hideCookTimer'); },
+        setLook: function(look) { post('look', {look:look}); },
         openNativeTools: function() { post('openNativeTools'); }
       };
     })();
@@ -484,6 +489,7 @@ extension JADASWebViewRepresentable {
                currentURL.path.hasPrefix("/sign-in"),
                model.isSignedIn {
                 lastSyncedCookieFingerprint = nil
+                await CookLiveActivity.clear()
                 model.signOut()
             }
         }
@@ -497,7 +503,25 @@ extension JADASWebViewRepresentable {
                 return
             }
 
+            guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+                  ServerOrigin.normalize(url) == serverOrigin else { return }
             switch action {
+            case "look":
+                switch body["look"] as? String {
+                case "b": bridge.tint = Color(red: 0.525, green: 0.929, blue: 1)
+                case "a": bridge.tint = Color(red: 0.949, green: 1, blue: 0.086)
+                default: bridge.tint = Color(red: 1, green: 0.384, blue: 0.267)
+                }
+            case "showCookTimer":
+                guard let end = body["end"] as? Double, let step = body["step"] as? Int,
+                      let total = body["total"] as? Int else { return }
+                Task { @MainActor [weak self] in
+                    let ok = await CookLiveActivity.show(end: end, step: step, total: total)
+                    let js = "window.dispatchEvent(new CustomEvent('jados:cook-timer', {detail: {ok: \(ok), end: \(end)}}))"
+                    _ = try? await self?.webView?.evaluateJavaScript(js)
+                }
+            case "hideCookTimer":
+                Task { await CookLiveActivity.clear() }
             case "authorizeHealth":
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -709,13 +733,13 @@ private struct NativeDeviceToolsSheet: View {
                         .disabled(busyHealth)
                     } else {
                         SwiftUI.Text("Apple Health is unavailable on this device.")
-                            .foregroundStyle(HarvestTheme.textMuted)
+                            .foregroundStyle(.secondary)
                     }
 
                     if let status = model.healthStatus, !status.isEmpty {
                         SwiftUI.Text(status)
                             .typeStyle(HarvestTokens.Typography.bodySm)
-                            .foregroundStyle(HarvestTheme.textSecondary)
+                            .foregroundStyle(.secondary)
                     }
 
                     if let last = model.settings.lastHealthSync {
@@ -749,6 +773,8 @@ private struct NativeDeviceToolsSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color("LaunchGround").ignoresSafeArea())
             .navigationTitle("Apple Health & Device")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

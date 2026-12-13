@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { MessageSquare, Plus, User } from "lucide-react";
+import CommunityTop from "@/components/jados/CommunityTop";
+import Discover from "@/components/jados/Discover";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
@@ -105,6 +106,8 @@ export default function CommunityWorkspace() {
   const [minorLocked, setMinorLocked] = useState(false);
 
   // Panels / Sheets
+  const [savedOnly, setSavedOnly] = useState(false);
+  const visiblePosts = savedOnly ? posts.filter((post) => post.viewerSaved) : posts;
   const [showProfile, setShowProfile] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [commentPost, setCommentPost] = useState<SocialPostView | null>(null);
@@ -175,6 +178,7 @@ export default function CommunityWorkspace() {
       setCircles([]);
       setSettledFeedKey(null);
       setShowProfile(false);
+      setSavedOnly(false);
       setComposerOpen(false);
       setCommentPost(null);
       setDmOpen(false);
@@ -429,10 +433,10 @@ export default function CommunityWorkspace() {
         className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12"
         style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
       >
-        <PageTitle
+        {isMember ? <h1 className="sr-only">JADOS Community</h1> : <PageTitle
           eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt"
           title="JADOS Community"
-        />
+        />}
 
         {meError && (
           <Notice
@@ -535,42 +539,16 @@ export default function CommunityWorkspace() {
 
         {isMember && me && (
           <>
-            <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Community actions">
-              <Button
-                variant="primary"
-                size="sm"
-                leading={<Plus size={16} aria-hidden="true" />}
-                onClick={() => setComposerOpen(true)}
-              >
-                Post
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                leading={<MessageSquare size={15} aria-hidden="true" />}
-                onClick={() => {
-                  setDmPost(null);
-                  setDmRecipient(null);
-                  setDmOpen(true);
-                }}
-              >
-                DMs
-              </Button>
-              <Button
-                variant={showProfile ? "secondary" : "tertiary"}
-                size="sm"
-                leading={<User size={15} aria-hidden="true" />}
-                onClick={() => setShowProfile((prev) => !prev)}
-              >
-                Profile &amp; Flex Chips
-              </Button>
-              {me.profile && (
-                <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
-                  {me.profile.tribe === "sweet" ? "Sugar" : "Salt"}
-                </Tag>
-              )}
-            </div>
-
+            <CommunityTop
+              posts={visiblePosts} me={me.profile} saved={savedOnly}
+              messages={() => { setDmPost(null); setDmRecipient(null); setDmOpen(true); }}
+              create={() => setComposerOpen(true)}
+              profile={() => { setShowProfile((prev) => !prev); window.scrollTo({ top: 0 }); }}
+              discover={() => document.getElementById("feed-filters")?.scrollIntoView({ block: "start" })}
+              following={() => { if (tab !== "following") { resetFeedState(); setTab("following"); } }}
+              showSaved={() => { setSavedOnly((prev) => !prev); window.scrollTo({ top: 0 }); }}
+            />
+            {savedOnly && <Button variant="secondary" onClick={() => setSavedOnly(false)}>Saved in this feed · Show all</Button>}
             {showProfile && (
               <ProfilePanel
                 me={me}
@@ -584,56 +562,6 @@ export default function CommunityWorkspace() {
                 onClose={() => setShowProfile(false)}
               />
             )}
-
-            <div className="flex flex-col gap-2">
-              <div role="tablist" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
-                {([
-                  { id: "for_you", label: "For You" },
-                  { id: "sweet", label: "Sweet (Sugar)" },
-                  { id: "salty", label: "Salty (Salt)" },
-                  { id: "following", label: "Following" },
-                ] as const).map((item) => (
-                  <Chip
-                    key={item.id}
-                    selected={tab === item.id}
-                    onClick={() => {
-                      if (item.id !== tab) {
-                        resetFeedState();
-                        setTab(item.id);
-                      }
-                    }}
-                  >
-                    {item.label}
-                  </Chip>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Circles">
-                {circleChips.map((circle) => (
-                  <Chip
-                    key={circle.slug}
-                    selected={activeCircle === circle.slug}
-                    onClick={() => {
-                      resetFeedState();
-                      setActiveCircle((prev) => (prev === circle.slug ? null : circle.slug));
-                    }}
-                  >
-                    {circle.label}
-                  </Chip>
-                ))}
-              </div>
-
-              <SearchField
-                id="community-search"
-                label="Search city or tag"
-                value={searchQuery}
-                onValueChange={(value) => {
-                  resetFeedState();
-                  setSearchQuery(value);
-                }}
-                placeholder='Search city or tag (e.g. "LA", "under $8")'
-              />
-            </div>
 
             {actionError && (
               <Notice
@@ -652,7 +580,62 @@ export default function CommunityWorkspace() {
             )}
 
             <CommunityFeed
-              posts={posts}
+              posts={visiblePosts}
+              afterFirst={<>
+                {visiblePosts.length > 0 && <Discover posts={visiblePosts} />}
+                <div className="flex flex-col gap-2" id="feed-filters">
+                  {me.profile && <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
+                    {me.profile.tribe === "sweet" ? "Sugar" : "Salt"}
+                  </Tag>}
+                  <div role="tablist" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
+                    {([
+                      { id: "for_you", label: "For You" },
+                      { id: "sweet", label: "Sweet (Sugar)" },
+                      { id: "salty", label: "Salty (Salt)" },
+                      { id: "following", label: "Following" },
+                    ] as const).map((item) => (
+                      <Chip
+                        key={item.id}
+                        selected={tab === item.id}
+                        onClick={() => {
+                          if (item.id !== tab) {
+                            resetFeedState();
+                            setTab(item.id);
+                          }
+                        }}
+                      >
+                        {item.label}
+                      </Chip>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Circles">
+                    {circleChips.map((circle) => (
+                      <Chip
+                        key={circle.slug}
+                        selected={activeCircle === circle.slug}
+                        onClick={() => {
+                          resetFeedState();
+                          setActiveCircle((prev) => (prev === circle.slug ? null : circle.slug));
+                        }}
+                      >
+                        {circle.label}
+                      </Chip>
+                    ))}
+                  </div>
+
+                  <SearchField
+                    id="community-search"
+                    label="Search city or tag"
+                    value={searchQuery}
+                    onValueChange={(value) => {
+                      resetFeedState();
+                      setSearchQuery(value);
+                    }}
+                    placeholder='Search city or tag (e.g. "LA", "under $8")'
+                  />
+                </div>
+              </>}
               loading={feedLoading}
               viewerProfileId={me.profile?.publicProfileId ?? null}
               onLike={(post) => { void handleLike(post); }}

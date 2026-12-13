@@ -1,0 +1,62 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
+import { queueCoachDockText } from "@/components/coach/use-dock-submit";
+import CompanionFace from "@/components/dash/DashFace";
+import { Icon } from "./Kit";
+import Training from "./Training";
+
+export const questions = {
+  swap: "What could I swap in this recipe? Compare portions and macro changes.",
+  plan: "Adapt this workout to my week. Show me a plan to review first.",
+  basket: "Make a shopping list from these ingredients. Let me review it before saving.",
+  research: "Compare these meals for after my run. Which fits my time and budget?",
+  today: "What could I have instead for dinner tonight? Show the impact on my day.",
+};
+
+/** A post never travels with a chat until the person sees and sends the exact text. */
+export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
+  title: string; context: string; flow: keyof typeof questions; label?: string;
+}) {
+  const { coach } = useCapabilities();
+  const [intent, setIntent] = useState(flow);
+  const [question, setQuestion] = useState("");
+  const [attached, setAttached] = useState(false);
+  const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const text = question.trim() + (attached ? "\n\nSource · " + title + "\n" + context : "");
+  return <>
+    <button type="button" className="ask-trigger" aria-label={label} onClick={() => {
+      setError("");
+      setIntent(flow);
+      setQuestion(questions[flow]);
+      setAttached(true);
+      dialog.current?.showModal();
+    }}><CompanionFace size={31} /></button>
+    <dialog ref={dialog} className="pass-sheet" aria-label={label}>
+      <div className="sheet">
+        <div className="sheetTitle">Ask Dash<button type="button" aria-label="Close" onClick={() => dialog.current?.close()}><Icon name="x" /></button></div>
+        {attached && <div className="attached-post">
+          <details><summary>{title}</summary><p>{context}</p></details>
+          <button type="button" aria-label="Remove source" onClick={() => setAttached(false)}><Icon name="x" size={16} /></button>
+        </div>}
+        <div className="dash-prompts">{(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) =>
+          <button type="button" key={key} aria-pressed={intent === key} onClick={() => { setIntent(key); setQuestion(questions[key]); }}>
+            {["Swap", "Workout", "Basket", "Compare", "Tonight"][i]}</button>)}</div>
+        {intent === "plan" && <Training key={String(attached)} source={attached && flow === "plan" ? context.split("\n")[0] : undefined} />}
+        <textarea rows={3} maxLength={2000} value={question} onChange={(event) => setQuestion(event.target.value)}
+          aria-label="Question for Dash" />
+        <p>Only your question{attached && " and the displayed source text"} will be added to your chat.</p>
+        {(!coach || text.length > 2000 || error) && <p role="alert">{!coach ? "Chat is unavailable." :
+          text.length > 2000 ? "Shorten the question or remove the source." : error}</p>}
+        {coach && question.trim() && text.length <= 2000 && <Link className="primary" href="/coach" prefetch={false}
+          onNavigate={(event) => {
+            if (!queueCoachDockText(text)) { event.preventDefault(); setError("Finish the pending question first."); }
+            else dialog.current?.close();
+          }}>Send to Dash <Icon name="send" size={16} /></Link>}
+      </div>
+    </dialog>
+  </>;
+}

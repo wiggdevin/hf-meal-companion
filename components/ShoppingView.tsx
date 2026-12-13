@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import Basket from "@/components/jados/Basket";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
@@ -200,6 +201,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const weekChecked = (line: ShoppingLine) => currentWindowChecked(line.id, purchaseWindows, today);
   return <div ref={topRef} className="flex flex-col gap-4" aria-label="Shopping">
     {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
+    <Basket pantry={pantry} lines={lines} add={async (names) => { await actions.addItems(names); setPreview(null); selectTab("list"); }} />
     {buildSlot === undefined ? <BuildListSlot periodId={period?.id ?? null} /> : buildSlot}
     {switcher}
     <Segmented label="Shopping" options={SHOP_TABS} value={tab} onChange={selectTab} panel={PANEL_ID} />

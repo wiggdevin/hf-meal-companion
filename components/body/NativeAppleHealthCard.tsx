@@ -14,6 +14,9 @@ type NativeHealthDetail = {
 
 type JadasNativeBridge = {
   isNativeIOS?: boolean;
+  showCookTimer?: (end: number, step: number, total: number) => void;
+  hideCookTimer?: () => void;
+  setLook?: (look: string) => void;
   authorizeHealth?: () => void;
   syncHealth?: () => void;
   getHealthStatus?: () => void;
@@ -30,8 +33,12 @@ const subscribeNoop = () => () => {};
 const getClientNativeIOS = () => typeof window !== "undefined" && Boolean(window.jadasNative?.isNativeIOS);
 const getServerNativeIOS = () => false;
 
+export function useNativeHealth() {
+  return useSyncExternalStore(subscribeNoop, getClientNativeIOS, getServerNativeIOS);
+}
+
 export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => void }) {
-  const nativeReady = useSyncExternalStore(subscribeNoop, getClientNativeIOS, getServerNativeIOS);
+  const nativeReady = useNativeHealth();
   const [detail, setDetail] = useState<NativeHealthDetail>({});
 
   useEffect(() => {

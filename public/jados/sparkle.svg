@@ -1,0 +1,3 @@
+<svg class="sparkle" preserveAspectRatio="xMidYMid meet" viewBox="0 0 120 120" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="j7" cx=".38" cy=".38" r=".62"><stop stop-color="#fff"/><stop offset=".19" stop-color="#797a7c"/><stop offset=".38" stop-color="#08090c"/><stop offset=".68" stop-color="#1f2022"/><stop offset=".81" stop-color="#dbddd9"/><stop offset="1" stop-color="#0a0c0e"/></radialGradient></defs>
+ <path fill="url(#j7)" stroke="#ffffff63" stroke-width="1.4" d="M2 10Q49 57 108 0Q66 58 116 110Q56 63 5 119Q49 57 2 10Z"/>
+ <path d="M10 20Q48 59 93 16M14 106Q45 63 89 94" stroke="#fff" opacity=".64" stroke-width="1.6"/></svg>

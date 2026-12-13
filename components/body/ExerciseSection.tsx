@@ -8,6 +8,7 @@
  */
 import { useState } from "react";
 import { Button, CardFrame, Chip, Disclosure, EmptyState } from "@/components/ui";
+import Training from "@/components/jados/Training";
 import Field from "@/components/ui/Field";
 import Tag from "@/components/ui/Tag";
 import { WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
@@ -141,6 +142,7 @@ export default function ExerciseSection({ workouts, offline, loading, onLog, onD
         <EmptyState title="No sessions this week" body="Log one below, or sync workouts from Apple Health." />
       )}
       {recent.length > 0 && <WeekSummary workouts={recent} />}
+      <Training />
       {!offline && <Logger onLog={onLog} />}
       {recent.length > 0 && (
         <ul className="m-0 flex list-none flex-col p-0" aria-label="Recent sessions">

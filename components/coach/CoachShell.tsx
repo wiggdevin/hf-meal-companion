@@ -1,7 +1,7 @@
 "use client";
 
 import { coachExpression } from "@/components/dash/coach-expression";
-import CompanionFace from "@/components/dash/DashFace";
+import Coach from "@/components/jados/Coach";
 
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
@@ -278,11 +278,7 @@ export default function CoachShell({
     sendFeedbackClassName: sendFeedback.controlProps.className });
   const transcriptFooter = <>
     {!restoring && !restoreError && !messages.length && !state.error && !shownActions.length && (
-      <div className="dash-welcome">
-        <div className="dash-orbit"><CompanionFace size={146} /></div>
-        <strong>What caught your eye?</strong>
-        <p>Ask about a meal or send a photo.</p>
-      </div>
+      <Coach send={send} disabled={composerOff} tz={tz} />
     )}
     {restoring && <p role="status">Loading saved messages…</p>}
     {restoreError && (restoreError === "denied"
