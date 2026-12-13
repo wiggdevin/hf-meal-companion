@@ -44,13 +44,16 @@ describe("Settings input wells", () => {
     expect(shift.className).toContain("well");
   });
 
-  it("passes a chosen meal count from the labeled stepper", () => {
+  it("passes a chosen meal count from the labeled stepper after confirmation", () => {
     const onMealsPerDayChange = vi.fn();
     render(<ScheduleSection shiftMinutes={0} slotTimes={{}} mealsPerDay={4}
       onMealsPerDayChange={onMealsPerDayChange}
       onShiftChange={() => {}} onSlotTimeChange={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "More meals" }));
+    expect(onMealsPerDayChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Change to 5 meals" }));
     fireEvent.click(screen.getByRole("button", { name: "Fewer meals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change to 3 meals" }));
     expect(onMealsPerDayChange.mock.calls).toEqual([[5], [3]]);
   });
 });
