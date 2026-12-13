@@ -122,9 +122,15 @@ describe("water client", () => {
   });
 
   it("JG-013: an answer that comes after another drain settled the add changes nothing", async () => {
-    const { set, add } = await setThenReplay();
-    for (const op of [set, add]) await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
-    await setCups(day, 3);
+    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f6");
+    const [add] = await allOps(h);
+    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
+    await addCups(day, 1);
+    const [next] = await allOps(h);
+    await applyResult(h, { op_id: next.op_id, status: "applied", rev: 2 }, next);
+    await addCups(day, 1);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 4 });
     const later = [await allOps(h), await getRow(h, "water_log", day)];
     await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
     expect([await allOps(h), await getRow(h, "water_log", day)]).toEqual(later);
