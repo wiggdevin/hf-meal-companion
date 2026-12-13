@@ -11,6 +11,7 @@
  */
 
 import type { CoachAction } from "@/lib/coach/actions";
+import { acrossTabs } from "@/lib/coach/action-lock";
 import { alreadyDone, dateInZone, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken }
   from "@/lib/coach/apply-shared";
 import { replayId } from "@/lib/coach/replay";
@@ -95,6 +96,25 @@ function writeRetries(key: string, retries: Record<string, number>): void {
   catch { /* Without it a Retry finds the deleted line and says so; it never adds one twice. */ }
 }
 
+/** The names an earlier try of this card may have left on the list: a later answer that saves one
+ *  settles it, and a refusal does not (a 429 says nothing about the add whose answer was lost). */
+const maybeKey = (h: AccountHandle, action: ShoppingAction) =>
+  accountKey(h, `coach-shopping-maybe:${action.actionId}`);
+
+function readMaybe(key: string): string[] {
+  try {
+    const held = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown;
+    return Array.isArray(held) ? held.filter((name): name is string => typeof name === "string") : [];
+  } catch { return []; }
+}
+
+function writeMaybe(key: string, names: readonly string[]): void {
+  try {
+    if (names.length > 0) localStorage.setItem(key, JSON.stringify(names));
+    else localStorage.removeItem(key);
+  } catch { /* Without it the next try of this card speaks for itself only. */ }
+}
+
 /** JG-004: the server answers an id it has seen with that same row, also when the person removed
  *  it since. A new line is revision 1, so only a changed one is looked up on its list. */
 async function splitRemoved(lines: ShoppingLine[], account: AccountHandle,
@@ -117,13 +137,24 @@ function today(ctx: Pick<ApplyContext, "tz" | "now">): string | null {
   return dateInZone(ctx.now ?? new Date(), tz);
 }
 
+/**
+ * One shopping add at a time for the account, its rollback included, in every tab: a line one run
+ * takes back is then never a line another run has just been given.
+ */
 export async function applyAddToShoppingList(
   action: ShoppingAction, ctx: ApplyContext,
+): Promise<ApplyResult | AlreadyDone> {
+  const account = ctx.account ?? accountHandle();
+  return acrossTabs(accountKey(account, "coach-shopping:lock"), (exclusive) =>
+    addInTurn(action, ctx, account, exclusive));
+}
+
+async function addInTurn(
+  action: ShoppingAction, ctx: ApplyContext, account: AccountHandle, exclusive: boolean,
 ): Promise<ApplyResult | AlreadyDone> {
   // One account for the whole apply (audit 2026-10-08 §4): the gate, both tries and the rollback
   // all run as the account bound when the apply started. A switch part-way throws AccountChanged
   // (the apply path's existing contract) instead of writing to the new account's list.
-  const account = ctx.account ?? accountHandle();
   const enabled = await recipeAccessForCurrentAccount(account);
   if (!enabled) return { status: "failed", reason: SHOPPING_UNAVAILABLE_REASON };
   const date = today(ctx);
@@ -137,25 +168,30 @@ export async function applyAddToShoppingList(
   const saved: ShoppingLine[] = [];
   /** The lines this run itself made, with the item each is for: the only ones it may take back. */
   const created = new Map<string, string>();
-  const keep = (add: Awaited<ReturnType<typeof addToCurrentShoppingList>>) => {
+  // Names a try failed for without the route refusing it: that add may still have saved, whatever a
+  // later try says, until one answers with the line.
+  const held = maybeKey(account, action);
+  let uncertain = readMaybe(held);
+  const keep = (asked: readonly string[], add: Awaited<ReturnType<typeof addToCurrentShoppingList>>) => {
     saved.push(...add.lines);
     for (const [id, name] of add.created) created.set(id, name);
-    uncertain = add.uncertain;
+    const landed = new Set([...asked.filter((name) => !add.failed.includes(name)), ...add.lines.map((line) => line.name)]);
+    uncertain = unique([...uncertain, ...add.uncertain]).filter((name) => !landed.has(name));
   };
-  // Names whose latest try failed without the route refusing it: that add may still have saved.
-  let uncertain: string[] = [];
   try {
+    // Held before the first add leaves, so a run that is cut off is still owned up to.
+    writeMaybe(held, unique([...uncertain, ...action.names]));
     // From here on a switch can leave lines behind; before here (the gate) it wrote nothing.
     const first = await addToCurrentShoppingList(action.names, date, ctx.tz,
       await idsOf(action.names), account);
-    keep(first);
+    keep(action.names, first);
     // One retry for what failed; if anything still did not save, the card says so and the saved
     // part is taken back, so the list never holds half of an add the card calls failed (DeepSeek
     // audit round 8: a partial-add notice reached no screen).
     if (first.failed.length > 0) {
       const retry = await addToCurrentShoppingList(first.failed, date, ctx.tz,
         await idsOf(first.failed), account);
-      keep(retry);
+      keep(first.failed, retry);
       if (retry.failed.length > 0) throw new Error("partial add");
     }
   } catch (error) {
@@ -168,7 +204,9 @@ export async function applyAddToShoppingList(
     // JG-004: a line the server had already is from an earlier run of this card, or from a try
     // whose answer was lost. It is not certainly this run's, so it stays and the card names it.
     const all = uniqueLines(saved);
-    const taken = all.filter((line) => created.has(line.id));
+    // Without the cross-tab lock no line is certainly this run's alone, so every one stays.
+    const taken = exclusive ? all.filter((line) => created.has(line.id)) : [];
+    const left = all.filter((line) => !taken.includes(line));
     const rollback = await Promise.allSettled(taken.map((line) => deleteShoppingLine(line, account)));
     // A switch during the rollback: never name this account's items to the one that took over.
     if (!isCurrent(account)
@@ -184,10 +222,12 @@ export async function applyAddToShoppingList(
     const namesWhere = (outcome: "kept" | "maybe") =>
       taken.filter((_, index) => outcomes[index] === outcome).map((line) => line.name);
     const kept = unique(namesWhere("kept"));
-    const earlier = all.filter((line) => !created.has(line.id)).map((line) => line.name);
-    const maybe = unique([...namesWhere("maybe"), ...earlier, ...uncertain]).filter((name) => !kept.includes(name));
+    const maybe = unique([...namesWhere("maybe"), ...left.map((line) => line.name), ...uncertain])
+      .filter((name) => !kept.includes(name));
+    writeMaybe(held, [...kept, ...maybe]);
     return { status: "failed", reason: leftBehindReason(kept, maybe) };
   }
+  writeMaybe(held, uncertain);
   let split: Awaited<ReturnType<typeof splitRemoved>>;
   try { split = await splitRemoved(uniqueLines(saved), account); }
   catch (error) {

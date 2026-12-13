@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccountChanged, ACCOUNT_HEADER, bindAccount, unbindAccount } from "@/lib/device/account";
 import { applyAddToShoppingList, SHOPPING_SWITCH_PARTIAL_REASON } from "@/lib/coach/apply-shopping";
 import { TEST_USER } from "@/tests/helpers/account";
+import { withWebLocks } from "./fixtures/web-locks";
 
 type Call = { url: string; method: string; account: string | null };
 
@@ -53,7 +54,7 @@ function stubRoutes(switchOn: (call: Call, index: number) => boolean,
   return calls;
 }
 
-beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); });
+beforeEach(() => { localStorage.clear(); unbindAccount(); bindAccount(TEST_USER); withWebLocks(); });
 afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); });
 
 it("rejects with no write when the account switches during the access check", async () => {
@@ -113,4 +114,33 @@ it("never says a line is still on the list when its rollback delete committed bu
     reason: "Not every item saved. eggs and oat milk may still be on your list, and this card can't "
       + "undo them. Check Shopping and remove them there." });
   expect((result as { reason: string }).reason).not.toMatch(/is still|are still/);
+});
+
+it("never takes back a line another tab's run of the card was given", async () => {
+  const live = new Map<string, string>();
+  let refused = 0;
+  stubRoutes(() => false, () => false, live);
+  const routes = fetch;
+  // The server turns oat milk away twice (the first tab's two tries), then takes it.
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (String(init.body ?? "").includes("oat milk") && refused < 2) {
+      refused += 1;
+      if (refused === 2) await new Promise((resolve) => setTimeout(resolve, 100));
+      return json({ error: "too_many_requests" }, 429);
+    }
+    return routes(url, init);
+  }));
+  const openTab = async () => {
+    vi.resetModules();
+    (await import("@/lib/device/account")).bindAccount(TEST_USER);
+    return (await import("@/lib/coach/apply-shopping")).applyAddToShoppingList;
+  };
+  const [one, two] = [await openTab(), await openTab()];
+  const first = one(action, ctx);
+  await vi.waitFor(() => expect(refused).toBe(2), { interval: 5 }); // its second answer is still on the way
+  const results = await Promise.all([first, two(action, ctx)]);
+  expect(results.map((result) => result.status)).toEqual(["failed", "applied"]);
+  // Every line the second tab calls saved is on the list.
+  const token = results[1].status === "applied" ? results[1].token as { lines: { id: string; name: string }[] } : null;
+  expect(token?.lines.map((line) => live.get(line.id))).toEqual(["eggs", "oat milk"]);
 });
