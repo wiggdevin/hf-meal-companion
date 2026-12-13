@@ -197,6 +197,54 @@ describe("the closed-world eligible cache (W047 d)", () => {
     expect((await read()).asked).toContain("/api/foods/eligible?v=3");
   });
 
+  describe("a boundary the clock crosses on the way (JA-015)", () => {
+    const EGGS = Object.keys(FOODS)[0];
+    const FULL = "/api/foods/eligible?v=3";
+    let routes: typeof fetch;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-17T03:04:59Z"));
+      server.boundary = "2026-10-17T03:05:00Z";
+      routes = fetch;
+    });
+    const cross = () => vi.setSystemTime(new Date("2026-10-17T03:05:00Z"));
+    const state = (set: Awaited<ReturnType<typeof read>>["set"]) =>
+      ({ ended: set.ended, usable: !set.revoked, clears: set.has(EGGS) });
+    const OVER = { ended: true, usable: false, clears: false };
+
+    it("before the eligible answer arrives: the answer is over as it lands", async () => {
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (url === FULL) cross();
+        return routes(url);
+      }));
+      expect(state((await read()).set)).toEqual(OVER);
+    });
+
+    it("while the set is held, its history dropped by a log entry during both reads: it ends too", async () => {
+      let full = 0;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (url === FULL) await putRow(bindAccount(A), "log_entries", `entry-${full += 1}`, { id: `entry-${full}` });
+        return routes(url);
+      }));
+      const { set } = await read();
+      expect(full).toBe(2);
+      expect(state(set)).toEqual({ ended: false, usable: true, clears: true });
+      cross();
+      expect(state(set)).toEqual(OVER);
+    });
+
+    it("offline: the stored copy ends with the rule it was made under", async () => {
+      await read();
+      resetEligibleCache();
+      vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+      const { set } = await read();
+      expect(set.offlineCopy).toBe(true);
+      expect(state(set)).toEqual({ ended: false, usable: true, clears: true });
+      cross();
+      expect(state(set)).toEqual(OVER);
+    });
+  });
+
   it.each([
     ["to a later one", "2026-10-17T09:00:00Z"],
     ["to none", null],

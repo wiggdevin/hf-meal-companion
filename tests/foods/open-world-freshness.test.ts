@@ -26,7 +26,7 @@ import { livePool } from "@/lib/meals/open-world";
 import { RANKING_VERSION, SNAPSHOT_SCHEMA_VERSION, SUGGESTIONS_NEED_CONNECTION } from "@/lib/meals/snapshot";
 import type { MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { EligibleFoods } from "@/lib/server/eligible-foods";
-import { deleteMeta, putMeta } from "@/lib/sync/idb";
+import { deleteMeta, putMeta, putRow } from "@/lib/sync/idb";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { resolveDay } from "@/lib/resolve";
@@ -413,6 +413,29 @@ describe("JC-009: a held open answer ends when a hard rule starts or ends on its
     expect(set.has(CHICKEN)).toBe(false);
     expect(set.ended).toBe(true);
   });
+
+  // JA-015: a log entry lands during both permitted reads, so the second answer's history is dropped.
+  it.each([["after the check named it", DAWN], ["and the check names the next one", LATER]])(
+    "a boundary crossed in the second of two overtaken reads (%s): the set is over, and it is not read a third time",
+    async (_name, checked) => {
+      const routes = fetch;
+      let full = 0;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        const answer = await routes(url);
+        if (url !== FULL) return answer;
+        full += 1;
+        await putRow(bindAccount(A), "log_entries", `entry-${full}`, { id: `entry-${full}` });
+        if (full === 2) {
+          vi.setSystemTime(new Date(DAWN));
+          server.boundary = checked;
+        }
+        return answer;
+      }));
+      const set = (await pool()).set as StampedEligibleSet;
+      expect({ ended: set.ended, usable: !set.revoked }).toEqual({ ended: true, usable: false });
+      expect(set.has(CHICKEN)).toBe(false);
+      expect(full).toBe(2);
+    });
 
   it("a phone clock that runs ahead of the boundary holds too, and reads again each time", async () => {
     vi.setSystemTime(new Date(LATER));
