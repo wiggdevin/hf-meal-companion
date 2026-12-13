@@ -10,6 +10,10 @@ import { nextRuleBoundary } from "@/lib/policy/profiles/rule-boundary";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Reads per minute for one person. Dash asks again before each date it writes, so a 31-day swap and
+ *  its Undo are 65 reads (JG-017); this fits them twice, with room for the rest of the app. */
+const READS_PER_MINUTE = 150;
+
 /**
  * Phase 18 D11, W2b: `{ rulesVersion, evidenceVersion, world }`, the two freshness counters and the
  * account's effective food world, read on the caller's own RLS client. The phone asks before any
@@ -27,7 +31,7 @@ export async function GET(req: Request): Promise<Response> {
   try {
     await enforceRateLimit(`rules-version:pre:ip:${requestIp(req)}`, 300, 60);
     const { userId, client } = await requireUser(req);
-    await enforceRateLimit(`rules-version:${userId}`, 60, 60);
+    await enforceRateLimit(`rules-version:${userId}`, READS_PER_MINUTE, 60);
     const [token, settings, profiles] = await Promise.all([
       readRulesToken(client, userId),
       client.from("user_settings").select("food_world").eq("user_id", userId).maybeSingle(),
