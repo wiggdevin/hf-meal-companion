@@ -5,12 +5,12 @@
  * The "right day" for a past record is the local date where it happened (stated assumption).
  */
 import { describe, expect, it } from "vitest";
-import { healthIngestBodySchema } from "@/lib/health/contract";
 import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import { normalizeHealthKit, normalizeWorkouts } from "@/lib/health/normalize";
 import { workoutMinutes } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
 import { dayProgress } from "@/lib/server/dynamic-nutrition";
+import { applyIngest } from "@/lib/server/health-ingest";
 import { listWorkouts } from "@/lib/server/workouts";
 import {
   HEALTHKIT_V2_STRENGTH_SESSION, USER_ID, callMcpTool, fakeClient, liquidInput, migrationText, workoutRow,
@@ -148,47 +148,64 @@ describe("a session across local midnight", () => {
   });
 });
 
-describe("travel and a delayed import (JE-005)", () => {
+describe("travel and a delayed import (JE-005, needs owner ruling)", () => {
   // Recorded at 00:30 EST on 2027-03-11 in New York; the phone next syncs after landing in LA.
+  // The raw body goes through applyIngest, the real server entry; its RPC arguments are recorded.
   const recorded = { vendor_workout_id: "FIXTURE-WK-TRAVEL", modality: "endurance" as const,
     start_time: "2027-03-11T05:30:00.000Z", end_time: "2027-03-11T06:15:00.000Z", active_kcal: 280 };
-  const delayed = healthIngestBodySchema.parse({ ...HEALTHKIT_V2_STRENGTH_SESSION, tz: LA,
-    sent_at: "2027-03-11T23:00:00.000Z", samples: [{ type: "active_energy", value: 280, unit: "kcal",
-      start_time: recorded.start_time, end_time: recorded.end_time, vendor_sample_id: "FIXTURE-AE-TRAVEL",
-      device_label: "Watch" }], workouts: [recorded] });
+  const delayedBody = { ...HEALTHKIT_V2_STRENGTH_SESSION, tz: LA, sent_at: "2027-03-11T23:00:00.000Z",
+    samples: [{ type: "active_energy", value: 280, unit: "kcal", start_time: recorded.start_time,
+      end_time: recorded.end_time, vendor_sample_id: "FIXTURE-AE-TRAVEL", device_label: "Watch" }],
+    workouts: [recorded] };
 
-  it("pins today's value: the payload's sync-time zone stamps the workout and its samples", () => {
-    expect(normalizeWorkouts(delayed.workouts ?? [], delayed.tz, delayed.sent_at)[0].tz).toBe(LA);
-    expect(normalizeHealthKit(delayed, delayed.tz).samples[0].tz).toBe(LA);
+  type IngestRow = { start_time: string; end_time: string; tz: string };
+  async function ingestDelayed(): Promise<{ workout: IngestRow; sample: IngestRow }> {
+    const { client, calls } = fakeClient((table) => table === "rpc:health_ingest_record_v2"
+      ? { data: [{ event_id: "e1", is_new: true, accepted: 1, updated: 0, skipped: 0,
+          workouts_written: 1, workouts_skipped: 0, deleted: 0 }], error: null }
+      : { data: null, error: null });
+    const result = await applyIngest(client, { id: "src-hk", userId: USER_ID, kind: "apple_healthkit" },
+      delayedBody, new Date(delayedBody.sent_at));
+    expect(result.status).toBe("applied");
+    const call = calls.find((c) => c.table === "rpc:health_ingest_record_v2");
+    const params = call?.args[0] as { p_workouts: IngestRow[]; p_samples: IngestRow[] };
+    return { workout: params.p_workouts[0], sample: params.p_samples[0] };
+  }
+
+  it("pins today's value: applyIngest stamps the workout and its sample with the payload's sync-time zone", async () => {
+    const { workout, sample } = await ingestDelayed();
+    expect([workout.tz, sample.tz]).toEqual([LA, LA]);
   });
 
   it("pins today's value: the delayed workout is filed under 2027-03-10, the day before it happened", async () => {
-    const [w] = normalizeWorkouts(delayed.workouts ?? [], delayed.tz, delayed.sent_at);
+    const { workout: w } = await ingestDelayed();
     const client = workoutsClient(workoutRow({ id: "w-travel", start_time: w.start_time, end_time: w.end_time, tz: w.tz }));
     expect((await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10")).map((x) => x.id)).toEqual(["w-travel"]);
   });
 
   it.fails("JE-005 a workout imported after travel stays on the local day it was recorded (2027-03-11)", async () => {
-    const [w] = normalizeWorkouts(delayed.workouts ?? [], delayed.tz, delayed.sent_at);
+    const { workout: w } = await ingestDelayed();
     const client = workoutsClient(workoutRow({ id: "w-travel", start_time: w.start_time, end_time: w.end_time, tz: w.tz }));
     expect((await listWorkouts(client, USER_ID, "2027-03-11", "2027-03-11")).map((x) => x.id)).toEqual(["w-travel"]);
   });
 
-  it.fails("JE-005 energy imported after travel stays on the local day it was recorded (2027-03-11)", () => {
-    const [s] = normalizeHealthKit(delayed, delayed.tz).samples;
+  it.fails("JE-005 energy imported after travel stays on the local day it was recorded (2027-03-11)", async () => {
+    const { sample: s } = await ingestDelayed();
     expect(localDateOf(s.start_time, s.tz)).toBe("2027-03-11");
   });
 
-  it("static (not executed against Postgres): a re-sent workout overwrites its stored zone, a re-sent sample does not", () => {
+  it("static (not executed against Postgres): a newer re-send overwrites the stored zone of a workout and of a sample", () => {
     const workoutUpsert = migrationText("20270113090100_health_ingest_v2.sql");
     expect(workoutUpsert).toMatch(/do update\s+set[^;]*\btz = excluded\.tz/);
     // normalizeWorkouts falls back to sent_at, so every re-send reads as newer and passes the gate.
     expect(normalizeWorkouts([{ ...recorded }], LA, "2027-03-12T00:00:00.000Z")[0].vendor_updated_at)
       .toBe("2027-03-12T00:00:00.000Z");
-    const sampleUpsert = migrationText("20261013090200_fix_health_dedupe_key.sql");
-    const set = /do update\s+set([\s\S]*?)where/i.exec(sampleUpsert)?.[1] ?? "";
+    // The live health_ingest_apply is the 20261230091000 redefinition (A095), not 20261013090200.
+    const sampleUpsert = migrationText("20261230091000_health_ingest_record.sql");
+    const set = /on conflict \(user_id, source_id, dedupe_key\) do update\s+set([\s\S]*?)where/i.exec(sampleUpsert)?.[1] ?? "";
     expect(set).toMatch(/value = excluded\.value/);
-    expect(set).not.toMatch(/\btz\b/);
+    expect(set).toMatch(/start_time = excluded\.start_time/);
+    expect(set).toMatch(/\btz = excluded\.tz/);
   });
 });
 

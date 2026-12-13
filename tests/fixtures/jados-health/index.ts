@@ -51,7 +51,7 @@ export function workoutRow(over: Partial<WorkoutRow> & Pick<WorkoutRow, "id" | "
 export type Call = { table: string; op: string; args: unknown[] };
 
 /**
- * A PostgREST-shaped client whose every query answers `answer(table, calls)`. Filters are recorded,
+ * A PostgREST-shaped client whose every query and RPC answers `answer(table, calls)`. Filters are recorded,
  * not applied: the rows handed in are the rows the query is meant to match. Enough for readers that
  * page by a short page (fewer than 1,000 rows ends the walk).
  */
@@ -75,7 +75,14 @@ export function fakeClient(answer: (table: string, calls: Call[]) => { data: unk
     q.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => settle().then(resolve, reject);
     return q;
   };
-  return { client: { from, rpc: () => Promise.resolve({ data: null, error: null }) } as unknown as SupabaseClient, calls };
+  // An RPC is recorded as table `rpc:<name>` and answered the same way, so a test can read the
+  // arguments a server function handed to Postgres without re-implementing the function.
+  const rpc = (name: string, params: unknown) => {
+    const call = { table: `rpc:${name}`, op: "rpc", args: [params] };
+    calls.push(call);
+    return Promise.resolve(answer(call.table, [call]));
+  };
+  return { client: { from, rpc } as unknown as SupabaseClient, calls };
 }
 
 // ---------------------------------------------------------------------------------------------

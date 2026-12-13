@@ -149,7 +149,7 @@ describe("late samples and corrections reconcile by source and vendor id", () =>
   });
 
   it("static: the sample upsert updates value only when the incoming copy is newer", () => {
-    const sql = migrationText("20261013090200_fix_health_dedupe_key.sql");
+    const sql = migrationText("20261230091000_health_ingest_record.sql");
     expect(sql).toMatch(/on conflict \(user_id, source_id, dedupe_key\) do update\s+set value = excluded\.value/);
     expect(sql).toMatch(/excluded\.vendor_updated_at > health_samples\.vendor_updated_at/);
   });
