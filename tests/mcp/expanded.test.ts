@@ -186,6 +186,7 @@ it.each<[string, Row]>([
   ["get_nutrition_totals", { from: "2026-01-01", to: "2026-02-01" }],
   ["list_shopping_lists", { userId: B }], ["get_shopping_list", { periodId: "bad" }],
   ["add_shopping_item", { ...add, name: " " }], ["set_shopping_checked", { ...check, checked: "yes" }],
+  ["set_constraints", { baseRev: 0, userId: B }],
 ])("rejects bad input to %s before a database read", async (name, args) => {
   const { call, calls } = harness();
   expect(await call(name, args)).toHaveProperty("error");

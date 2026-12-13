@@ -7,8 +7,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { constraintsPutSchema } from "@/lib/coach/types";
+import { HttpError } from "@/lib/server/auth";
 import { getProfile, putProfile } from "@/lib/server/constraints";
 import { recomputeAfterHoldChange } from "@/lib/server/target-recompute";
+import type { McpServer } from "./expenditure-tools";
+import { tool } from "./tool";
 
 export const COACH_TOOL_SCOPES = {
   get_constraints: "read",
@@ -20,15 +23,17 @@ export const COACH_TOOL_SCOPES = {
 /** Lower bound for a message read with no `sinceIso`: well before any turn, so it filters nothing. */
 export const MESSAGES_FROM_FLOOR = "1970-01-01T00:00:00.000Z";
 
-type Content = { content: { type: "text"; text: string }[] };
+type Content = { isError?: boolean; content: { type: "text"; text: string }[] };
 
 export type McpServerLike = {
   registerTool(
     name: string,
-    config: { title: string; description: string; inputSchema: z.ZodType },
+    config: { title?: string; description: string; inputSchema: z.ZodType },
     handler: (args: never) => Promise<Content>,
   ): void;
 };
+
+const constraintsPutFields = (constraintsPutSchema as z.ZodObject<z.ZodRawShape>).shape;
 
 const json = (v: unknown): Content =>
   ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
@@ -46,22 +51,24 @@ export function registerCoachTools(
     async () => json(await getProfile(ctx.admin, ctx.userId)),
   );
 
-  server.registerTool(
+  tool(
+    server as unknown as McpServer,
     "set_constraints",
-    {
-      title: "Change your constraint profile",
-      description: "Compare-and-swap on baseRev for this account's rules.",
-      inputSchema: constraintsPutSchema,
-    },
-    async (args: never) => {
-      const body = args as Parameters<typeof putProfile>[2];
+    "Compare-and-swap on baseRev for this account's rules.",
+    constraintsPutFields,
+    async (args) => {
+      const parsed = constraintsPutSchema.safeParse(args);
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_arguments", "Invalid constraints.");
+      }
+      const body = parsed.data;
       const result = await putProfile(ctx.admin, ctx.userId, body);
       // The same pace-hold recompute as PUT /api/constraints (audit 2026-10-10 A103): a condition
       // saved here holds the pace now, and a removed one restores the stored preset.
       if (result.status === "ok" && body.conditions !== undefined) {
         await recomputeAfterHoldChange(ctx.admin, ctx.userId, "mcp set_constraints");
       }
-      return json(result);
+      return result;
     },
   );
 

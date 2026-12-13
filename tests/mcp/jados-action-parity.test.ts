@@ -32,6 +32,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
   const changeLog: Row[] = [];
   const workouts: Row[] = [];
   const sleepRows: Row[] = [];
+  const constraintWrites: Row[] = [];
   const shoppingLines: Row[] = [
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -154,6 +155,10 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
               { status: 500 },
             );
           }
+          if (method === "POST" || method === "PATCH") {
+            constraintWrites.push(body);
+            return Response.json(body);
+          }
           return Response.json(null);
         }
 
@@ -182,6 +187,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
     workouts,
     sleepRows,
     waterOps,
+    constraintWrites,
     schemas,
     handlers,
     async call(name: string, rawArgs: Row = {}): Promise<ToolResult> {
@@ -332,16 +338,38 @@ describe("JG-008 (S3) — MCP set_constraints bypasses tool() error wrapping and
     expect(JSON.parse(result.content[0].text)).toHaveProperty("error");
   });
 
-  it.fails("JG-008: set_constraints catches HttpError and returns structured isError instead of rejecting uncaught", async () => {
-    const h = createMcpHarness({ constraintsFail: true });
+  it("JG-008: set_constraints catches HttpError, rejects unknown keys, and never mutates on refusal", async () => {
+    const failing = createMcpHarness({ constraintsFail: true });
 
-    // Expected: like every tool()-wrapped MCP handler (lib/mcp/tool.ts:6-22), set_constraints
-    // catches HttpError and returns { isError: true, content } rather than rejecting uncaught.
-    const result = await h.call("set_constraints", {
+    // Like every tool()-wrapped MCP handler (lib/mcp/tool.ts:6-22), set_constraints catches
+    // HttpError and returns { isError: true, content } without leaking raw database errors.
+    const result = await failing.call("set_constraints", {
       baseRev: 0,
       avoidAllergens: ["peanut"],
     });
     expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "unavailable" });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: "internal",
+      message: "Could not read the constraint profile.",
+    });
+    expect(result.content[0].text).not.toContain("database connection reset");
+
+    // Unknown keys are refused at both schema parse and direct handler invocation, with zero writes.
+    const h = createMcpHarness();
+    const withUnknown = { baseRev: 0, avoidAllergens: ["peanut"], userId: "other-user" };
+    await expect(h.call("set_constraints", withUnknown)).rejects.toThrow();
+    const directUnknown = await h.handlers.get("set_constraints")!(withUnknown);
+    expect(directUnknown.isError).toBe(true);
+    expect(JSON.parse(directUnknown.content[0].text)).toEqual({ error: "invalid_arguments" });
+    expect(h.constraintWrites).toHaveLength(0);
+
+    // Existing allergen/rule validation (one-line rule names) still refuses bad input as isError without writing.
+    const badName = await h.call("set_constraints", {
+      baseRev: 0,
+      avoidAllergens: ["peanut\ninjected"],
+    });
+    expect(badName.isError).toBe(true);
+    expect(JSON.parse(badName.content[0].text)).toMatchObject({ error: "invalid_rule_name" });
+    expect(h.constraintWrites).toHaveLength(0);
   });
 });
