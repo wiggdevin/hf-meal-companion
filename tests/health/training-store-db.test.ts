@@ -1,0 +1,112 @@
+/**
+ * The training session store (JADOS 05a) against a real PostgREST and Postgres, signed in as the
+ * person: tests/health/training-server.test.ts runs the same code over a stand-in. Skips itself
+ * without a test database.
+ */
+import { randomUUID } from "node:crypto";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { applySessionOps, createSession, getSession, listSessions, priorPerformance } from "@/lib/server/training-sessions";
+import { trainingOpSchema, type TrainingOp, type TrainingStart } from "@/lib/training/schema";
+import { createTestUsers, HAS_BRANCH, resetUser } from "../helpers/supabase";
+
+const BASE = Date.parse("2027-03-08T15:00:00.000Z");
+const at = (minutes: number) => new Date(BASE + minutes * 60_000).toISOString();
+const NOW = new Date(BASE + 24 * 3_600_000);
+const op = (type: string, minutes: number, rest: Record<string, unknown> = {}): TrainingOp =>
+  trainingOpSchema.parse({ opId: randomUUID(), type, at: at(minutes), ...rest });
+const start = (minutes = 0): TrainingStart =>
+  ({ id: randomUUID(), kind: "lift", origin: "web", tz: "America/New_York", startedAt: at(minutes) });
+
+describe.skipIf(!HAS_BRANCH)("the training session store on a real database", () => {
+  let a: { client: SupabaseClient; userId: string };
+  let b: { client: SupabaseClient; userId: string };
+
+  beforeAll(async () => { ({ a, b } = await createTestUsers()); });
+  beforeEach(async () => { await Promise.all([resetUser(a.userId), resetUser(b.userId)]); });
+
+  async function workouts(who = a) {
+    const { data, error } = await who.client.from("health_workouts")
+      .select("request_id, start_time, end_time, active_kcal, rpe, title, rev, deleted_at").eq("user_id", who.userId);
+    if (error) throw error;
+    return data;
+  }
+
+  it("lands one workout for start, pause, resume, finish and a full retry", async () => {
+    const s = start();
+    const setId = randomUUID();
+    const ops = [
+      op("set_add", 1, { setId, exercise: "Back squat", fields: { load: 60, unit: "kg", reps: 5 } }),
+      op("set_complete", 3, { setId, baseRev: 1, restSeconds: 90 }),
+      op("pause", 10), op("resume", 15), op("finish", 40),
+    ];
+    await createSession(a.client, a.userId, s, [], NOW);
+    const first = await applySessionOps(a.client, a.userId, s.id, ops, NOW);
+    expect(first).toMatchObject({ applied: 5, session: { status: "finished", endedAt: at(40) } });
+
+    const again = await createSession(a.client, a.userId, s, ops, NOW);
+    expect(again.session).toEqual(first.session);
+    const rows = await workouts();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ request_id: `training:${s.id}`, active_kcal: null, rpe: null, rev: 1 });
+    expect(Date.parse(rows[0].start_time)).toBe(BASE);
+    expect(await listSessions(a.client, a.userId)).toMatchObject({ active: null, recent: [{ id: s.id }] });
+  });
+
+  it("lets one of two simultaneous starts win and tells the other device", async () => {
+    const results = await Promise.allSettled(
+      [start(), start(1)].map((s) => createSession(a.client, a.userId, s, [], NOW)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { status: 409, code: "active_session" } });
+  });
+
+  it("keeps every set when two devices write at the same moment, and lands a double finish once", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [], NOW);
+    await Promise.all(["Row", "Press", "Deadlift"].map((exercise, i) => applySessionOps(a.client, a.userId, s.id,
+      [op("set_add", i + 1, { setId: randomUUID(), exercise })], NOW)));
+    const merged = await getSession(a.client, a.userId, s.id);
+    expect(merged.sets.map((x) => x.exercise).sort()).toEqual(["Deadlift", "Press", "Row"]);
+    expect(merged.rev).toBe(4);
+
+    const finish = op("finish", 30);
+    await Promise.all([1, 2, 3].map(() => applySessionOps(a.client, a.userId, s.id, [finish], NOW)));
+    expect(await workouts()).toHaveLength(1);
+  });
+
+  it("carries a correction of a finished session to its workout", async () => {
+    const s = start();
+    const { session } = await createSession(a.client, a.userId, s, [op("finish", 30)], NOW);
+    await applySessionOps(a.client, a.userId, s.id,
+      [op("details", 60, { baseRev: session.detailsRev, patch: { rpe: 7, endedAt: at(45) } })], NOW);
+    const rows = await workouts();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ rpe: 7, rev: 2, active_kcal: null });
+    expect(Date.parse(rows[0].end_time)).toBe(BASE + 45 * 60_000);
+  });
+
+  it.each(["Press, overhead", 'Row "strict"', "Curl {21s}", "Pull\\over"])(
+    "finds the last performance of %s by its exact name", async (exercise) => {
+      const setId = randomUUID();
+      const s = start();
+      await createSession(a.client, a.userId, s, [
+        op("set_add", 1, { setId, exercise, fields: { load: 20, unit: "kg", reps: 8 } }),
+        op("set_complete", 2, { setId, baseRev: 1 }), op("finish", 20),
+      ], NOW);
+      expect(await priorPerformance(a.client, a.userId, exercise, null))
+        .toMatchObject({ sessionId: s.id, sets: [{ load: 20, reps: 8 }] });
+      expect(await priorPerformance(a.client, a.userId, "Press", null)).toBeNull();
+      expect(await priorPerformance(a.client, a.userId, exercise, s.id)).toBeNull();
+    });
+
+  it("hides one account's session from another, even when its id is asked for", async () => {
+    const s = start();
+    await createSession(a.client, a.userId, s, [], NOW);
+    for (const owner of [b.userId, a.userId]) {
+      await expect(getSession(b.client, owner, s.id)).rejects.toMatchObject({ status: 404 });
+      await expect(applySessionOps(b.client, owner, s.id, [op("finish", 9)], NOW)).rejects.toMatchObject({ status: 404 });
+    }
+    expect((await getSession(a.client, a.userId, s.id)).status).toBe("active");
+    expect(await workouts(b)).toEqual([]);
+  });
+});
