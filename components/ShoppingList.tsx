@@ -42,7 +42,8 @@ export type ShoppingListActions = {
  * roll back if the save fails.
  */
 export default function ShoppingList({ title, lines, actions, switcher, empty,
-  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls, onAddItems }: {
+  selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls, onAddItems,
+  pantryCheckAction }: {
   title: string; lines: ShoppingLine[]; actions: ShoppingListActions;
   /** The saved-list picker, shown in the card's header. */
   switcher?: ReactNode;
@@ -64,6 +65,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
   /** Present: the quick-add box sits at the top of the list, and Shop mode has one too. */
   onAddItems?: (names: string[]) => Promise<void>;
+  /** JD-005: returns a handler to open the existing pantry confirm flow for a line with stale stock. */
+  pantryCheckAction?: (line: ShoppingLine) => (() => void) | undefined;
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
@@ -192,6 +195,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     onToggle={() => void toggle(line)} byWeek={byWeek(line)}
     onDelete={line.origin === "manual" ? () => void remove([line]) : undefined}
     onPatch={actions.patchLine} onConfirmPantry={actions.confirmPantry}
+    onCheckPantry={pantryCheckAction?.(line)}
     selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
     recalls={recalls?.get(line.id)}
     section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined}

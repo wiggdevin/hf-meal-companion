@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { PriceBookQuote } from "@/lib/shopping/pricing";
 import type { ShoppingLine } from "@/lib/shopping/types";
-import { pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
+import { pantryNearExpiry, pantryNeedsReconfirm, pantrySavings } from "@/lib/shopping/value";
 import { identity } from "./fixture";
 
 const ASOF = "2026-12-11";
@@ -62,5 +62,24 @@ describe("pantryNearExpiry (D6)", () => {
   it("skips a row used up (0 g) but keeps one with no amount", () => {
     expect(pantryNearExpiry(item("2026-11-30T12:00:00Z", 0), ASOF, "UTC")).toBe(false);
     expect(pantryNearExpiry(item("2026-11-30T12:00:00Z", null), ASOF, "UTC")).toBe(true);
+  });
+});
+
+describe("pantryNeedsReconfirm (D6 + JD-005)", () => {
+  const item = (confirmedAt: string, confirmedGrams: number | null = 200) => ({ confirmedAt, confirmedGrams });
+  it.each([
+    ["2026-12-01", false], // 10 days
+    ["2026-11-30", true], // 11 days
+    ["2026-11-27", true], // 14 days
+    ["2026-11-26", true], // 15 days
+    ["2026-11-11", true], // 30 days
+  ])("confirmed %s needs reconfirmation on 2026-12-11: %s", (date, due) => {
+    expect(pantryNeedsReconfirm(item(`${date}T18:00:00Z`), ASOF, "UTC")).toBe(due);
+  });
+  it("uses the local date of the confirmation and skips 0 g rows", () => {
+    expect(pantryNeedsReconfirm(item("2026-12-01T03:00:00Z"), ASOF, "America/Denver")).toBe(true);
+    expect(pantryNeedsReconfirm(item("2026-12-01T03:00:00Z"), ASOF, "UTC")).toBe(false);
+    expect(pantryNeedsReconfirm(item("2026-11-26T12:00:00Z", 0), ASOF, "UTC")).toBe(false);
+    expect(pantryNeedsReconfirm(item("2026-11-26T12:00:00Z", null), ASOF, "UTC")).toBe(true);
   });
 });

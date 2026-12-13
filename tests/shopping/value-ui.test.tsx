@@ -75,7 +75,7 @@ describe("Pantry savings and Still have it? (B4)", () => {
     expect(screen.getByText("Your stock saved about $6.00 on this list.")).toBeTruthy();
   });
 
-  it("asks only about rows 11 to 14 days old and re-confirms one as it is", async () => {
+  it("asks about rows 11+ days old (including day 14 and day 15) and re-confirms one as it is", async () => {
     const reconfirmPantry = vi.fn().mockResolvedValue(undefined);
     const rows = [item(10), item(11), item(14), item(15)];
     render(<ShoppingView period={period} lines={[]} pantry={rows} initialDraft={draft}
@@ -83,9 +83,32 @@ describe("Pantry savings and Still have it? (B4)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Pantry" }));
     const buttons = screen.getAllByRole("button", { name: /Yes, I still have/ });
     expect(buttons.map((button) => button.getAttribute("aria-label")))
-      .toEqual(["Yes, I still have Rice 11", "Yes, I still have Rice 14"]);
-    fireEvent.click(buttons[0]);
-    await waitFor(() => expect(reconfirmPantry).toHaveBeenCalledWith(rows[1]));
+      .toEqual(["Yes, I still have Rice 11", "Yes, I still have Rice 14", "Yes, I still have Rice 15"]);
+    fireEvent.click(buttons[2]);
+    await waitFor(() => expect(reconfirmPantry).toHaveBeenCalledWith(rows[3]));
+  });
+
+  it("JD-005 shows line.pantryCheck on the list and opens the day-15 Still have it? control", async () => {
+    const reconfirmPantry = vi.fn().mockResolvedValue(undefined);
+    const staleDate = `${addDays(today, -15)}T12:00:00`;
+    const chickpeasId = identity("chickpeas");
+    const staleRow = item(15, { id: "pi-chickpeas", name: "Chickpeas", identity: chickpeasId, confirmedGrams: 300,
+      confirmedAt: staleDate });
+    const prompt = "Still have Chickpeas? Pantry stock (300 g) is over 14 days old and was not subtracted.";
+    const staleLine = line({
+      id: "l-chickpeas", name: "Chickpeas", identity: chickpeasId, needGrams: 400, confirmedStockGrams: 0,
+      pantryCheck: { staleGrams: 300, confirmedAt: staleDate, prompt },
+    });
+    render(<ShoppingView period={period} lines={[staleLine]} pantry={[staleRow]} initialDraft={draft}
+      actions={actions({ reconfirmPantry })} />);
+    expect(screen.getByText(prompt)).toBeTruthy();
+    const checkBtn = screen.getByRole("button", { name: "Confirm or update pantry stock for Chickpeas" });
+    expect(checkBtn.className).toContain("min-h-11");
+    fireEvent.click(checkBtn);
+    const confirmBtn = screen.getByRole("button", { name: "Yes, I still have Chickpeas" });
+    expect(document.activeElement).toBe(confirmBtn);
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(reconfirmPantry).toHaveBeenCalledWith(staleRow));
   });
 
   it("says so when the re-confirm fails", async () => {

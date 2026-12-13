@@ -29,6 +29,7 @@ import { currentWindowChecked, localToday, shoppingDate, shoppingRange } from "@
 import type { Aisle } from "@/lib/foods/aisle";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
+import { pantryNeedsReconfirm } from "@/lib/shopping/value";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
 import type { RecipeCatalogReader } from "@/lib/recipe-catalog-client";
@@ -148,6 +149,17 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
   const [pantryError, setPantryError] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  const pantryRef = useRef<HTMLDivElement>(null);
+  const pantryFocusId = useRef<string | null>(null);
+  const [pantryFocusSerial, setPantryFocusSerial] = useState(0);
+  useEffect(() => {
+    const id = pantryFocusId.current;
+    if (tab !== "pantry" || !id || !pantryRef.current) return;
+    pantryFocusId.current = null;
+    const target = [...pantryRef.current.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")]
+      .find((element) => element.dataset.pantryReconfirm === id) ?? pantryRef.current;
+    reveal(target);
+  }, [tab, pantryFocusSerial]);
   /** Set when a preview run ends, so its card or error is brought into view once it renders. */
   const [revealSerial, setRevealSerial] = useState(0);
   const feedback = useActionFeedback();
@@ -195,6 +207,17 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     finally { setRemoving((current) => { const next = new Set(current); next.delete(item.id); return next; }); }
   }
   const today = localToday();
+  const pantryCheckAction = (line: ShoppingLine): (() => void) | undefined => {
+    if (!actions.reconfirmPantry || !line.identity) return undefined;
+    const key = identityKey(line.identity);
+    const match = pantry.find((item) => identityKey(item.identity) === key && pantryNeedsReconfirm(item, today));
+    if (!match) return undefined;
+    return () => {
+      pantryFocusId.current = match.id;
+      setPantryFocusSerial((count) => count + 1);
+      selectTab("pantry");
+    };
+  };
   const planLines = lines.filter((line) => line.origin === "plan");
   const windowed = monthly && purchaseWindows.length > 0;
   /** A plan item's tick for the current purchase week; the List and Budget panels both read it. */
@@ -209,6 +232,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <div hidden={tab !== "list"} className="flex flex-col gap-4">
     <ShoppingList title={period ? dateRange(period) : "This week"} lines={lines} recalls={recalls.lines}
       onAddItems={async (names) => { await actions.addItems(names); setPreview(null); }}
+      pantryCheckAction={pantryCheckAction}
       empty={emptyList} showChecks={!windowed}
       weekChecked={weekChecked}
       overrides={extras?.overrides}
@@ -293,7 +317,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     <BatchPrep lines={lines} pantry={pantry} today={today} active={tab === "plan"}
       onAddMissing={actions.addItems} search={recipeSearch} />
     </div>
-    <div hidden={tab !== "pantry"} className="flex flex-col gap-4">
+    <div ref={pantryRef} hidden={tab !== "pantry"} className="flex flex-col gap-4">
       <PantryPanel pantry={pantry} removing={removing} error={pantryError} recalls={recalls.pantry}
         onRemove={actions.removePantry ? (item) => void removePantry(item) : undefined}
         capture={onPantryPhoto && <PantryPhotoCapture onConfirmed={onPantryPhoto} />}>

@@ -5,7 +5,7 @@ import Notice from "@/components/ui/Notice";
 import { formatMoney } from "@/lib/shopping/labels";
 import type { PriceBookState } from "@/lib/shopping/price-book-client";
 import type { PantryItem, ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
-import { pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
+import { pantryNeedsReconfirm, pantrySavings } from "@/lib/shopping/value";
 
 /** B4 (D5): what confirmed stock saved on this list; only while the price book is ready. */
 export function PantrySavingsLine({ lines, windows, prices, currency, asOf }: {
@@ -22,14 +22,15 @@ export function PantrySavingsLine({ lines, windows, prices, currency, asOf }: {
   return <p className="m-0 text-sm">{`${lead}${unpriced}`.trim()}</p>;
 }
 
-/** B4 (D6): "Still have it?" for rows confirmed 11 to 14 days ago, re-confirmed as they are. */
+/** B4 (D6) + JD-005: "Still have it?" for rows confirmed 11+ days ago (11–14 near expiry and
+ *  >14 stale), re-confirmed as they are. */
 export function StillHaveIt({ pantry, today, onReconfirm }: {
   pantry: readonly PantryItem[]; today: string; onReconfirm?: (item: PantryItem) => Promise<void>;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!onReconfirm) return null;
-  const due = pantry.filter((item) => pantryNearExpiry(item, today));
+  const due = pantry.filter((item) => pantryNeedsReconfirm(item, today));
   // A conflict refresh can clear the last due row; the notice stays so its explanation is not lost.
   if (due.length === 0 && !error) return null;
   async function reconfirm(item: PantryItem) {
@@ -45,6 +46,7 @@ export function StillHaveIt({ pantry, today, onReconfirm }: {
         className="flex min-h-11 items-center justify-between gap-2">
         <span>{item.name}{item.confirmedGrams === null ? "" : ` · ${item.confirmedGrams} g`}</span>
         <button type="button" className="tap min-h-11 rounded-full px-4 text-sm font-medium"
+          data-pantry-reconfirm={item.id}
           disabled={busy !== null} aria-busy={busy === item.id || undefined}
           aria-label={`Yes, I still have ${item.name}`} onClick={() => void reconfirm(item)}>Yes, still have it</button>
       </li>)}</ul>
