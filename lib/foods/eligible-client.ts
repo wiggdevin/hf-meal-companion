@@ -384,9 +384,11 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
   if (!validEligible(body) || (snapshot && snapshot.accountId !== account.userId)) {
     throw new Error("Couldn’t check your food rules. Try again.");
   }
-  // A revision other than the last one seen moves the epoch, so this answer is born stale and the
-  // re-read it triggers is stamped under the new one.
-  if (typeof body.rulesRevision === "number") noteRulesRevision(body.rulesRevision, account.userId);
+  // A newer revision than the last one seen moves the epoch, so this answer is born stale and the
+  // re-read it triggers is stamped under the new one. An older one is never used.
+  if (typeof body.rulesRevision === "number" && !noteRulesRevision(body.rulesRevision, account.userId)) {
+    throw new Error("Couldn’t check your food rules. Try again.");
+  }
   const refs = readPrefRefCache(account.userId);
   // The same compatibility check as a stored snapshot (account, ranking contract, not from the
   // future, not older than 7 days): an incompatible answer's ids stand, its history is not used.
@@ -492,7 +494,10 @@ async function readOpenAnswer(account: AccountHandle, foods: Record<string, Food
   // ranking, a failed read below): a recipe verdict older than it must not stand until a later read.
   noteRulesToken(snapshotToken(snapshot), account.userId);
   if (!snapshotV3Usable(snapshot, account.userId)) throw new Error("Couldn’t check your food rules. Try again.");
-  if (typeof snapshot.eligible.rulesRevision === "number") noteRulesRevision(snapshot.eligible.rulesRevision, account.userId);
+  if (typeof snapshot.eligible.rulesRevision === "number"
+    && !noteRulesRevision(snapshot.eligible.rulesRevision, account.userId)) {
+    throw new Error("Couldn’t check your food rules. Try again.");
+  }
   // It names no diet flags (the server could not read the rules): nothing is generated from it.
   if (!Array.isArray(snapshot.eligible.preferenceFlags)) throw new Error("Couldn’t check your food rules. Try again.");
   const current = await readRulesState(account);
