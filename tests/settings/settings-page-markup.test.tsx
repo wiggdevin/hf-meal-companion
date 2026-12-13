@@ -27,7 +27,8 @@
  * left for the profile card's details, Goals & targets became one card, and the daily targets show
  * each macro's amount and short name once. On 2026-10-07 (owner: "Choose a mascot"): one insertion,
  * the Your companion section (off the UI since 2026-11-17, lib/today/companion-ui.ts); next/image is pinned to a plain img (its module reads
- * `document` when it loads, which this server render has not got).
+ * `document` when it loads, which this server render has not got). On 2026-12-13 (gate 02): the page is
+ * titled Profile, so its first section, which held that name, is "Your details".
  */
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -162,7 +163,7 @@ describe("the settings page's structure is fixed by its state", () => {
   it("renders the settings sections in user order", async () => {
     const markup = await markupFor(DEFAULT_STORE);
     const headings = [
-      "Profile",
+      "Your details",
       "Health connections",
       "Goals &amp; targets",
       "Schedule &amp; reminders",
@@ -219,7 +220,7 @@ describe("the settings page's structure is fixed by its state", () => {
 
 /** The page's labelled sections, top to bottom: the groups and the cards inside them. */
 const SECTION_ORDER = [
-  "Profile",
+  "Your details",
   "Health connections",
   "AI Connectors &amp; MCP",
   "Goals &amp; targets",
@@ -240,7 +241,7 @@ const SECTION_ORDER = [
 
 /** The group headings (h2), in order. Every one opens the labelled section of the same name. */
 const GROUP_HEADINGS = [
-  "Profile",
+  "Your details",
   "Health connections",
   "AI Connectors &amp; MCP",
   "Goals &amp; targets",
@@ -283,7 +284,7 @@ function buttonsOf(markup: string): string[] {
 }
 
 function expectStructure(markup: string): void {
-  expect(headingsOf(markup, "h1")).toEqual(["Settings"]);
+  expect(headingsOf(markup, "h1")).toEqual(["Profile"]);
   expect(sectionLabelsOf(markup)).toEqual(SECTION_ORDER);
   expect(headingsOf(markup, "h2")).toEqual(GROUP_HEADINGS);
   expect(headingsOf(markup, "h3")).toEqual(CARD_HEADINGS);

@@ -327,7 +327,7 @@ describe("the JADOS bubble on /coach", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show all tabs" }));
     expect(form().hasAttribute("inert")).toBe(true);
     expect(screen.getByRole("button", { name: "Ask JADOS" })).toBeTruthy();
-    for (const label of ["Body", "Foods", "Settings"]) {
+    for (const label of ["Shop", "Train", "Community"]) {
       expect(screen.getByRole("link", { name: label })).toBeTruthy();
     }
   });
@@ -366,7 +366,7 @@ describe("the JADOS bubble on every other screen", () => {
     nav.path = "/";
     render(<TabBar />);
     expect(form().hasAttribute("inert")).toBe(true);
-    expect(screen.getByRole("link", { name: "Body" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Train" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
     expect(form().hasAttribute("inert")).toBe(false);

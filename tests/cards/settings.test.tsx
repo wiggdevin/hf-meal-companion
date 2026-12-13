@@ -164,9 +164,9 @@ describe("the health connection rows", () => {
     expect(healthConnectionStatus("oura", [{ ...OURA, revoked: true }], false)).toBe("Not linked");
   });
 
-  it("keeps the body dashboard reachable from the section", () => {
+  it("keeps the body dashboard, now Train, reachable from the section", () => {
     expect(section({ response: RESPONSE, fetchedAt: null, offline: false, disabled: false }))
-      .toContain('href="/body"');
+      .toContain('href="/train"');
   });
 });
 

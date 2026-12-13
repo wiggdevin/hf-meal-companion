@@ -118,7 +118,7 @@ describe("Round 3 live actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next training week" }));
     expect(screen.getByText("Week 2 of 4")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
-    expect(screen.getByText("Saved in Body on this device")).toBeTruthy();
+    expect(screen.getByText("Saved in Train on this device")).toBeTruthy();
     fireEvent.click(screen.getByText("Undo"));
     expect(screen.getByText("Save schedule")).toBeTruthy();
   });
