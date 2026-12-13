@@ -11,12 +11,15 @@ import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
-import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
+import { RECIPE_RECHECK, RECIPE_UNCHECKED } from "@/lib/foods/rule-marks";
+import { phoneRulesKey } from "@/lib/recipes/recipe-freshness";
 import type { RuleMark } from "@/lib/types";
 
-const mocks = vi.hoisted(() => ({ saveEaten: vi.fn(), read: vi.fn() }));
+const mocks = vi.hoisted(() => ({ saveEaten: vi.fn(), read: vi.fn(), recipe: vi.fn() }));
 vi.mock("@/lib/plan-day-client", () => ({ saveRecipeEatenSlot: mocks.saveEaten }));
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: mocks.read }));
+vi.mock("@/lib/recipe-catalog-client", async (original) => ({
+  ...(await original<typeof import("@/lib/recipe-catalog-client")>()), getCatalogRecipe: mocks.recipe }));
 
 const selection = { id: "accepted", localDate: "2026-10-05", slotId: "meal-2",
   recipeId: "recipe", recipeRevisionId: "recipe-v1", recipeName: "Satay bowl", servingFraction: 1,
@@ -39,6 +42,7 @@ function sheet(ruleMark?: RuleMark | null) {
 beforeEach(() => {
   unbindAccount(); markAccountReady(bindAccount("11111111-1111-4111-8111-111111111111"));
   mocks.read.mockResolvedValue([selection]);
+  mocks.recipe.mockReturnValue(new Promise(() => undefined));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); unbindAccount(); });
 
@@ -121,6 +125,38 @@ describe("RecipeEatenConfirm rule marks", () => {
     expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(`Check: ${RECIPE_RECHECK}`);
     expect(onLogged).not.toHaveBeenCalled();
     expect(mocks.saveEaten).toHaveBeenCalledOnce();
+  });
+
+  for (const [name, ruleMark, says] of [
+    ["clear", null, ""], ["blocked", BLOCKED, `Off your rules: ${BLOCKED.reason}`]] as const) {
+    it(`reads the recipe again after a rule change during the save and shows it ${name}, with one write`, async () => {
+      mocks.saveEaten.mockImplementation(async () => {
+        noteRulesToken({ rulesVersion: 900 + says.length, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111");
+        return { day: {}, ruleMark: null };
+      });
+      mocks.recipe.mockImplementation(async () => ({ revisionId: "recipe-v1", ruleMark, ruleMarkRulesKey: phoneRulesKey() }));
+      const { onLogged } = sheet(null);
+      fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+      await screen.findByRole("button", { name: "Done" });
+      await waitFor(() => expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(says));
+      expect(mocks.recipe).toHaveBeenCalledOnce();
+      expect(mocks.recipe.mock.calls[0][0]).toBe("recipe");
+      expect(mocks.saveEaten).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(onLogged).toHaveBeenCalledOnce();
+    });
+  }
+
+  it("never vouches for another version of the recipe than the one eaten", async () => {
+    mocks.saveEaten.mockImplementation(async () => {
+      noteRulesToken({ rulesVersion: 2000, evidenceVersion: 3 }, "11111111-1111-4111-8111-111111111111");
+      return { day: {}, ruleMark: null };
+    });
+    mocks.recipe.mockImplementation(async () => ({ revisionId: "recipe-v2", ruleMark: null, ruleMarkRulesKey: phoneRulesKey() }));
+    sheet(null);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm eaten amount" }));
+    await screen.findByRole("button", { name: "Done" });
+    await waitFor(() => expect(document.querySelector("[data-recipe-rule-status]")?.textContent).toBe(`Check: ${RECIPE_UNCHECKED}`));
   });
 
   it("never passes a clear answer over an Avoid made on this phone (B4b)", async () => {

@@ -5,6 +5,7 @@
  * build time as `server`, and `card-visible` closed by the sheet once the cards render.
  */
 import { AccountChanged, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
+import { noteRulesAnswer } from "@/lib/foods/rules-epoch";
 import type { PlanChip, PlanIdeasRequest, PlanIdeasResponse } from "@/lib/plan/chips";
 import { beginRun, mark, markMs, measure, type TimingPath, type TimingRun } from "@/lib/timing";
 
@@ -54,6 +55,7 @@ export async function requestPlanIdeas(h: AccountHandle, body: PlanIdeasRequest,
     throw new PlanIdeasError(json?.message ?? "Couldn’t find meal ideas. Try again.",
       res.status === 0 || res.status >= 500 || res.status === 429);
   }
+  noteRulesAnswer(json.rules, h.userId);
   if (timing) mark(chipPath(body.chip), "card-visible", timing.run);
   return json;
 }

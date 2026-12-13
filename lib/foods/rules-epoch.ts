@@ -18,6 +18,8 @@
  * The epoch is per tab; another tab catches up through its own next constraint read or sync.
  * Revisions and signatures are remembered per account, and a newly seen account moves the epoch.
  */
+import { parseRulesToken } from "@/lib/foods/world/freshness";
+
 // lib/sync/client.ts's SYNCED_EVENT, spelled here so lib/store.ts can import this module without a
 // cycle (tests/today/current-rule-marks.test.ts pins the two strings equal).
 export const SYNCED_EVENT = "meal-companion:synced";
@@ -89,6 +91,12 @@ export function noteRulesToken(token: Token, account: string): void {
   });
   verdictEpoch += 1;
   globalThis.dispatchEvent?.(new Event(RECIPE_SELECTIONS_EVENT));
+}
+
+/** Reports the token an answer carries for another purpose (a coach turn, a Plan answer), if any. */
+export function noteRulesAnswer(raw: unknown, account: string): void {
+  const token = parseRulesToken(raw);
+  if (token) noteRulesToken(token, account);
 }
 
 /** Whether `token` is still the newest seen for `account`: ask when a judged answer is applied. */

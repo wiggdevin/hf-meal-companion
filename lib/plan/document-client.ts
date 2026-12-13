@@ -9,6 +9,7 @@ import { AccountChanged, accountFetch, accountJson, type AccountHandle } from "@
 import {
   checkDocumentFile, MAX_DOCUMENT_PAGES, MAX_DOCUMENT_TEXT, pdfPageCount, sniffBytes, TOO_MANY_PAGES,
 } from "@/lib/plan/document-files";
+import { noteRulesAnswer } from "@/lib/foods/rules-epoch";
 import { documentResultSchema, type DocumentRequest, type DocumentResult } from "@/lib/plan/document-types";
 import { InspireError, uploadPlanPhoto } from "@/lib/plan/inspire-client";
 import type { SlotId } from "@/lib/types";
@@ -71,5 +72,7 @@ export async function readPlanDocument(h: AccountHandle, file: File, ctx: Docume
   }
   const parsed = documentResultSchema.safeParse(json);
   if (!parsed.success) throw new InspireError("Couldn’t read that file. Try again.");
-  return parsed.data as DocumentResult;
+  const result = parsed.data as DocumentResult;
+  if (result.kind === "meal_plan") noteRulesAnswer(result.match?.rules, h.userId);
+  return result;
 }

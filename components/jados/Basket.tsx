@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import { getCatalogRecipe, transientRecipeReadFailure } from "@/lib/recipe-catalog-client";
+import { getCatalogRecipe, goneRecipe } from "@/lib/recipe-catalog-client";
 import { RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import { localAvoidMark, phoneRulesKey, recipeRuleInputs, useRecipeReader, useRecipeRuleInputs,
   useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
@@ -88,10 +88,7 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   const { recipeId } = recipe;
   useEffect(() => {
     // The first move asks; from then on the reader follows every later one itself.
-    if (stale) void reader.read((signal) => getCatalogRecipe(recipeId, signal).catch((error: unknown) => {
-      if (transientRecipeReadFailure(error)) throw error;
-      return null;
-    }));
+    if (stale) void reader.read((signal) => getCatalogRecipe(recipeId, signal).catch(goneRecipe));
   }, [stale, recipeId, reader]);
   const stopped = refused || avoided || localAvoidMark(recipe.ingredients) !== null;
   const rows = recipe.ingredients.map((item) => {
