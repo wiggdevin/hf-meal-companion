@@ -36,6 +36,15 @@ export class SocialApiError extends Error {
   }
 }
 
+export const LAUNCH_RESTRICTED_COPY = "Comments and messages aren’t open yet.";
+
+const REVOCATION_ERROR_CODES = new Set([
+  "adult_required",
+  "adult_only",
+  "social_opt_in_required",
+  "social_profile_inactive",
+]);
+
 export function isQualityGateError(error: unknown): error is SocialApiError {
   return error instanceof SocialApiError && error.code === "jadas_quality_gate";
 }
@@ -45,6 +54,42 @@ export function isAdultRequiredError(error: unknown): boolean {
     error instanceof SocialApiError
     && (error.code === "adult_required" || error.code === "adult_only")
   );
+}
+
+export function isSocialRevocationError(error: unknown): error is SocialApiError {
+  return (
+    error instanceof SocialApiError
+    && error.status === 403
+    && REVOCATION_ERROR_CODES.has(error.code)
+  );
+}
+
+export function isLaunchRestrictedError(error: unknown): error is SocialApiError {
+  return (
+    error instanceof SocialApiError
+    && error.status === 403
+    && error.code === "launch_restricted"
+  );
+}
+
+type SocialRevocationListener = (error: SocialApiError) => void;
+const revocationListeners = new Set<SocialRevocationListener>();
+
+export function onSocialRevocation(listener: SocialRevocationListener): () => void {
+  revocationListeners.add(listener);
+  return () => {
+    revocationListeners.delete(listener);
+  };
+}
+
+function notifySocialRevocation(error: SocialApiError): void {
+  for (const listener of revocationListeners) {
+    try {
+      listener(error);
+    } catch {
+      // Never let a listener failure suppress the API error.
+    }
+  }
 }
 
 export type SocialMeResponse = {
@@ -165,19 +210,28 @@ async function parseSocialResponse<T>(h: AccountHandle, res: Response): Promise<
       Array.isArray(payload?.reasonCodes) ? payload.reasonCodes : [],
     );
   }
+  if (res.status === 403 && code === "launch_restricted") {
+    throw new SocialApiError(403, "launch_restricted", LAUNCH_RESTRICTED_COPY);
+  }
+  let err: SocialApiError;
   if (res.status === 403 && (code === "adult_required" || code === "adult_only")) {
-    throw new SocialApiError(
+    err = new SocialApiError(
       403,
       code,
       payload?.message || "JADOS Community requires 18+ verification.",
     );
+  } else {
+    err = new SocialApiError(
+      res.status,
+      code,
+      payload?.message || "Something went wrong. Please try again.",
+      Array.isArray(payload?.reasonCodes) ? payload.reasonCodes : [],
+    );
   }
-  throw new SocialApiError(
-    res.status,
-    code,
-    payload?.message || "Something went wrong. Please try again.",
-    Array.isArray(payload?.reasonCodes) ? payload.reasonCodes : [],
-  );
+  if (isSocialRevocationError(err)) {
+    notifySocialRevocation(err);
+  }
+  throw err;
 }
 
 export async function getSocialMe(): Promise<SocialMeResponse> {
