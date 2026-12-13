@@ -112,6 +112,7 @@ function FeedPostCard({
   onToggleFollow,
   onBlock,
   onReport,
+  onWithdraw,
   onTagClick,
   registerRef,
 }: {
@@ -125,10 +126,12 @@ function FeedPostCard({
   onToggleFollow: (post: SocialPostView) => void;
   onBlock: (post: SocialPostView) => void;
   onReport: (post: SocialPostView) => void;
+  onWithdraw: (post: SocialPostView) => void;
   onTagClick?: (tag: string) => void;
   registerRef: (el: HTMLElement | null) => void;
 }) {
   const [confirmSafety, setConfirmSafety] = useState(false);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const isSelf = viewerProfileId !== null && viewerProfileId === post.author.publicProfileId;
   const tribeLabel = post.tribe === "sweet" ? "Sugar" : "Salt";
   const hasIngredients = Boolean(post.recipePayload?.ingredients?.length);
@@ -174,6 +177,17 @@ function FeedPostCard({
             aria-label={`Report or block @${post.author.handle}`} onClick={() => setConfirmSafety((prev) => !prev)}>
             <Flag size={14} aria-hidden="true" />
           </Button>}
+          {isSelf && (
+            <Button
+              variant="ghost"
+              size="md"
+              className="ml-auto"
+              aria-expanded={confirmWithdraw}
+              onClick={() => setConfirmWithdraw((prev) => !prev)}
+            >
+              Withdraw post
+            </Button>
+          )}
         </div>
         {(post.recipePayload || post.mealCostCents !== null) && (
           <div className="flex flex-col gap-1.5 rounded-[16px] bg-fog p-3">
@@ -266,6 +280,34 @@ function FeedPostCard({
             </div>
           </div>
         )}
+
+        {confirmWithdraw && isSelf && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-fog p-3">
+            <span className="text-tiny text-graphite">
+              Withdraw this post? Everyone stops seeing it.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="tertiary"
+                size="md"
+                onClick={() => setConfirmWithdraw(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                data-armed="true"
+                onClick={() => {
+                  setConfirmWithdraw(false);
+                  onWithdraw(post);
+                }}
+              >
+                Withdraw now
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </article>
   );
@@ -283,6 +325,7 @@ export default function CommunityFeed({
   onToggleFollow,
   onBlock,
   onReport,
+  onWithdraw,
   onTagClick,
   onCreatePost,
 }: {
@@ -297,6 +340,7 @@ export default function CommunityFeed({
   onToggleFollow: (post: SocialPostView) => void;
   onBlock: (post: SocialPostView) => void;
   onReport: (post: SocialPostView) => void;
+  onWithdraw: (post: SocialPostView) => void;
   onTagClick?: (tag: string) => void;
   onCreatePost: () => void;
 }) {
@@ -365,6 +409,7 @@ export default function CommunityFeed({
           onToggleFollow={onToggleFollow}
           onBlock={onBlock}
           onReport={onReport}
+          onWithdraw={onWithdraw}
           onTagClick={onTagClick}
           registerRef={(el) => {
             if (el) itemRefs.current.set(post.id, el);
