@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
+import { withWebLocks } from "./fixtures/web-locks";
 
 const access = vi.hoisted(() => ({ enabled: vi.fn(async (_account?: unknown) => true) }));
 vi.mock("@/lib/recipe-access-client", () => ({
@@ -63,8 +64,9 @@ beforeEach(() => {
   client.del.mockReset().mockResolvedValue(undefined);
   client.list.mockReset().mockResolvedValue({ period: null, lines: [] });
   localStorage.clear();
+  withWebLocks();
 });
-afterEach(() => { unbindAccount(); });
+afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); });
 
 describe("applyAddToShoppingList", () => {
   it("fails with a clear reason, and writes nothing, when Shopping is not available", async () => {
@@ -226,7 +228,7 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
     client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: ["oat milk"] })
       .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: ["oat milk"] });
     expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual({ status: "failed",
-      reason: "Not every item saved. oat milk may still be on your list, and this card can't undo it. "
+      reason: "I couldn't confirm that every item saved. oat milk may still be on your list, and this card can't undo it. "
         + "Check Shopping and remove it there." });
     expect(client.del).toHaveBeenCalledWith(LINES[0], bound);
   });
@@ -235,8 +237,34 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
     client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: ["oat milk"] })
       .mockRejectedValueOnce(new Error("offline"));
     expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual({ status: "failed",
-      reason: "Not every item saved. oat milk may still be on your list, and this card can't undo it. "
+      reason: "I couldn't confirm that every item saved. oat milk may still be on your list, and this card can't undo it. "
         + "Check Shopping and remove it there." });
+  });
+
+  it("keeps a lost answer uncertain when the retry is turned away, until a try saves the item", async () => {
+    const maybe = { status: "failed", reason: "I couldn't confirm that every item saved. oat milk may still be on your list, "
+      + "and this card can't undo it. Check Shopping and remove it there." };
+    client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: ["oat milk"] })
+      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] }); // a 429
+    expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual(maybe);
+    // The next tap of the card is turned away altogether: the first answer is still unknown.
+    client.add.mockResolvedValue({ lines: [], failed: ["eggs", "oat milk"], uncertain: [] });
+    expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual(maybe);
+    client.add.mockResolvedValue({ lines: LINES, failed: [], uncertain: [] });
+    expect((await applyAddToShoppingList(action, { tz: "America/Denver" })).status).toBe("applied");
+    client.add.mockResolvedValue({ lines: [], failed: ["eggs", "oat milk"], uncertain: [] });
+    expect(await applyAddToShoppingList(action, { tz: "America/Denver" }))
+      .toEqual({ status: "failed", reason: "Those items did not save. Try again." });
+  });
+
+  it("leaves a saved line alone, and names it, where the browser has no Web Locks", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    client.add.mockResolvedValueOnce({ lines: [LINES[0]], failed: ["oat milk"], uncertain: [] })
+      .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
+    expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual({ status: "failed",
+      reason: "I couldn't confirm that every item saved. eggs may still be on your list, and this card can't undo it. "
+        + "Check Shopping and remove it there." });
+    expect(client.del).not.toHaveBeenCalled();
   });
 
   it("says a line may still be on the list when its rollback delete read no answer", async () => {
@@ -244,7 +272,7 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
       .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
     client.del.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual({ status: "failed",
-      reason: "Not every item saved. eggs may still be on your list, and this card can't undo it. "
+      reason: "I couldn't confirm that every item saved. eggs may still be on your list, and this card can't undo it. "
         + "Check Shopping and remove it there." });
   });
 
@@ -253,7 +281,7 @@ describe("applyAddToShoppingList: a rollback that cannot take every line back (W
       .mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: ["oat milk"] });
     client.del.mockRejectedValueOnce(new ShoppingRequestFailed("Too many requests", 429));
     expect(await applyAddToShoppingList(action, { tz: "America/Denver" })).toEqual({ status: "failed",
-      reason: "Not every item saved. eggs is still on your list, and oat milk may be too. "
+      reason: "I couldn't confirm that every item saved. eggs is still on your list, and oat milk may be too. "
         + "This card can't undo them. Check Shopping and remove them there." });
   });
 
@@ -355,7 +383,7 @@ describe("applyAddToShoppingList: the same card applied again (JG-004)", () => {
       created: new Map() }).mockResolvedValueOnce({ lines: [], failed: ["oat milk"], uncertain: [] });
     const result = await applyAddToShoppingList(action, ctx);
     expect(client.del).not.toHaveBeenCalled();
-    expect(result).toEqual({ status: "failed", reason: "Not every item saved. eggs may still be on your list, "
+    expect(result).toEqual({ status: "failed", reason: "I couldn't confirm that every item saved. eggs may still be on your list, "
       + "and this card can't undo it. Check Shopping and remove it there." });
   });
 

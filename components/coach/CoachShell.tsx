@@ -31,6 +31,7 @@ import {
 import { useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import { loadStore } from "@/lib/store";
 import type { CoachAction } from "@/lib/coach/actions";
+import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { CoachDraft, CoachTurnRequest } from "@/lib/coach/types";
 import Button from "@/components/ui/Button";
 export { CoachComposedCards, CoachErrorNotice, threadRestoreFailure } from "./CoachShellCards";
@@ -44,7 +45,7 @@ export type CoachShellProps = {
   /** `sendText` answers whether the chat took the message, so a tapped reply can stay when it did not. */
   renderExtras?: (message: ChatMessage, controls: CoachShellControls,
     messages: readonly ChatMessage[], applyAction: (action: CoachAction) => void,
-    sendText: (text: string) => boolean) => ReactNode;
+    sendText: (text: string) => boolean, rules: RulesStamp | undefined) => ReactNode;
   historySourceThreadId?: string | null;
   historySourceTitle?: string | null;
   onOpenHistorySource?: () => void;
@@ -307,7 +308,7 @@ export default function CoachShell({
       historyError={olderError} onRetryHistory={() => void loadOlder()}
       renderExtras={renderExtras ? (message) => renderExtras(message, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: message.id }),
-        (text) => send(text)) : undefined}>
+        (text) => send(text), state.rulesByMessage?.[message.id]) : undefined}>
       {transcriptFooter}</Transcript>}
     composer={<div className="flex flex-col gap-2 px-4 pb-2">
       {onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">

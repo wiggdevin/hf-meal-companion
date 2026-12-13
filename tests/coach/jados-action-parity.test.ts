@@ -28,6 +28,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
+vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
+  ...(await import("./fixtures/rules-stamp")).allVerified }));
+vi.mock("@/lib/foods/rule-marks", async (original) =>
+  (await import("./fixtures/rules-stamp")).everyLineClear(original as never));
 vi.mock("@/lib/store", () => ({
   addExtra: mocks.addExtra,
   getFoods: mocks.getFoods,
@@ -136,6 +140,7 @@ function fakeDay(components: FoodComponent[] = [chicken], time = "12:30"): Resol
         slot: "meal-1",
         time,
         meal: { id: "meal-1-id", name: "Lunch", components },
+        components,
       },
     ],
   } as unknown as ResolvedDay;

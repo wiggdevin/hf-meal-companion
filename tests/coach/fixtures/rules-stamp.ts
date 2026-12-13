@@ -6,3 +6,14 @@ export const unmovedRules = {
   readRulesState: async () => ({ token: { rulesVersion: 4, evidenceVersion: 9 }, world: "open" as const,
     ruleBoundaryAt: null }),
 };
+
+/**
+ * For `vi.mock("@/lib/foods/eligible-client", …)` and `vi.mock("@/lib/foods/rule-marks", …)`: the
+ * account's verified foods can be read and clear every line, so a test about something else never
+ * meets the rules check of lib/coach/plan-write.ts. That check is tested in plan-write.test.ts.
+ */
+export const allVerified = {
+  loadEligibleLocalFoodIds: async () => new Set<string>(),
+};
+export const everyLineClear = async (original: () => Promise<typeof import("@/lib/foods/rule-marks")>) =>
+  ({ ...(await original()), componentRuleMark: () => null, recipeRuleMark: () => null });

@@ -25,7 +25,9 @@ export type SlotUndoState = { date: string; slot: SlotId; baseMealId: string | n
    * exactly these; otherwise a later edit exists and must survive. Absent on a token minted before
    * this existed — undo then restores `previous` as it always did.
    */
-  applied?: FoodComponent[] };
+  applied?: FoodComponent[];
+  /** The id and the dish name of that write, so a later rename or meal is never read as this one's. */
+  mutationId?: string; title?: string | null };
 
 /** The one line a slot-item action changed, so Undo can invert just that line. */
 export type SlotItemEdit =

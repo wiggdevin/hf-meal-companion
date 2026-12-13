@@ -10,7 +10,7 @@
  */
 
 import type { z } from "zod";
-import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome, UndoWriteContext } from "@/lib/coach/apply-shared";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { IntentArgInput, IntentArgOutput } from "@/lib/coach/intent-args";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -154,7 +154,7 @@ export interface ActionSpec<D extends SpecTypes> {
  */
 export interface ApplyBinding<D extends SpecTypes> {
   apply(action: D["action"], ctx: ApplyContext): Promise<ApplyResult | AlreadyDone>;
-  undo(token: D["token"]): Promise<UndoOutcome>;
+  undo(token: D["token"], ctx?: UndoWriteContext): Promise<UndoOutcome>;
 }
 
 export type TypesOf<S> = S extends ActionSpec<infer D> ? D : never;

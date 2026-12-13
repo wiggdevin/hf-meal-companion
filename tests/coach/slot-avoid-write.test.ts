@@ -73,7 +73,7 @@ let n = 0;
 const slotAction = (kind: string, rest: object): CoachAction =>
   ({ kind, actionId: `card-${n += 1}`, date: DATE, slot: SLOT, flagged: [], ...rest }) as unknown as CoachAction;
 const resize = (name: string, grams: number) => slotAction("set_slot_item", { name, grams,
-  foodRefId: "22222222-2222-4222-8222-222222222222" });
+  verdict: "allowed", foodRefId: "22222222-2222-4222-8222-222222222222" });
 const remove = (name: string) => slotAction("remove_slot_item", { name });
 const add = () => slotAction("add_slot_item", { item: chicken });
 const swap = (dates?: string[]) => slotAction("set_slot_meal", { items: [chicken], ...(dates ? { dates } : {}) });
@@ -164,18 +164,19 @@ describe("an Undo that would bring back a food that is on Avoid now", () => {
 
 describe("a mark made while the apply is running (JG-002)", () => {
   it("stops a two-date series at the next date and puts the first one back", async () => {
+    // One read before the queue, then one for each date in its turn.
     rules.read = async () => {
-      if (rules.reads === 2) avoid("Chicken breast, cooked");
+      if (rules.reads === 3) avoid("Chicken breast, cooked");
       return NOW_RULES;
     };
     const result = await apply(swap([DATE, NEXT]));
-    expect(rules.reads).toBe(2);
+    expect(rules.reads).toBe(3);
     expect(result).toMatchObject({ status: "failed", reason: expect.stringContaining("Avoid list") });
     expect([...shown(DATE), ...shown(NEXT)]).toEqual([]);
   });
 
   it("stops a two-date series when the rules move between its dates", async () => {
-    rules.read = async () => rules.reads === 1 ? NOW_RULES
+    rules.read = async () => rules.reads <= 2 ? NOW_RULES
       : { ...NOW_RULES, token: { rulesVersion: 5, evidenceVersion: 9 } };
     const result = await apply(swap([DATE, NEXT]));
     expect(result).toMatchObject({ status: "failed", reason: expect.stringMatching(/changed since/) });

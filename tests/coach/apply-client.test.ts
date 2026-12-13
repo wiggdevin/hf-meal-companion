@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
-import type { FoodComponent, ResolvedDay, Store } from "@/lib/types";
+import type { FoodComponent, ResolvedDay, Store, StoredDay } from "@/lib/types";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
 
@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
+vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
+  ...(await import("./fixtures/rules-stamp")).allVerified }));
+vi.mock("@/lib/foods/rule-marks", async (original) =>
+  (await import("./fixtures/rules-stamp")).everyLineClear(original as never));
 vi.mock("@/lib/store", () => ({
   addExtra: mocks.addExtra,
   getFoods: () => ({}),
@@ -49,6 +53,7 @@ import {
   ACTION_PENDING_REASON, UNDO_PENDING_REASON, applyCoachAction, undoCoachAction,
 } from "@/lib/coach/apply-client";
 import { applySetSlotMeal } from "@/lib/coach/apply-slot";
+import { resetPlanDayQueue } from "@/lib/sync/plan-day-queue";
 import { buffered, resetTimings } from "@/lib/timing";
 
 // These tests drive the phone's own token path with no server: the phone is offline, so no
@@ -89,6 +94,18 @@ function storeWithOverride(override?: Store["days"][string]["itemOverrides"]): S
   return { days: { [DATE]: { date: DATE, itemOverrides: override } } } as unknown as Store;
 }
 
+/** The store keeps what each write gave it, under a write id, as the real one does. */
+function savesInto(days: Store["days"]): (...args: unknown[]) => Promise<StoredDay> {
+  mocks.loadStore.mockReturnValue({ days } as unknown as Store);
+  let writes = 0;
+  return async (...args) => {
+    const [date, slot, baseMealId, edit] = args as [string, "meal-1", string, { components: FoodComponent[] | null; title?: string }];
+    const override = { baseMealId, components: edit.components ?? [], title: edit.title, mutationId: `w-${writes += 1}` };
+    days[date] = { date, itemOverrides: { [slot]: override } } as unknown as StoredDay;
+    return days[date];
+  };
+}
+
 function groundedNamed(name: string) {
   const { grams: _grams, ...named } = grounded({ name });
   return named;
@@ -111,6 +128,7 @@ let h: AccountHandle;
 beforeEach(async () => {
   vi.clearAllMocks();
   h = await resetTestAccount();
+  resetPlanDayQueue(); // a test that leaves a write stalled must not hold the next one's date
   storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -414,8 +432,8 @@ describe("applyCoachAction", () => {
   });
 
   it("rolls back every completed date when a later series write fails", async () => {
-    mocks.saveMealEdit.mockResolvedValueOnce({ date: DATE })
-      .mockResolvedValueOnce({ date: "2026-09-17" })
+    const save = savesInto({});
+    mocks.saveMealEdit.mockImplementationOnce(save).mockImplementationOnce(save)
       .mockRejectedValueOnce(new Error("Disk unavailable"));
     const result = await applyCoachAction({
       actionId: "a-series-fails", kind: "set_slot_meal", from: DATE,
@@ -435,7 +453,7 @@ describe("applyCoachAction", () => {
   it("keeps the original apply error when rollback also fails and names unrestored dates", async () => {
     const applyError = new Error("Disk unavailable");
     const restoreError = new Error("Restore unavailable");
-    mocks.saveMealEdit.mockResolvedValueOnce({ date: DATE })
+    mocks.saveMealEdit.mockImplementationOnce(savesInto({}))
       .mockRejectedValueOnce(applyError)
       .mockRejectedValueOnce(restoreError);
     const action = {
@@ -534,9 +552,9 @@ describe("undoCoachAction", () => {
     await undoCoachAction("a-move-two", { kind: "move_slot", date: DATE, slot: "meal-1",
       baseMealId: "breakfast", planned: [chicken, rice], previous: null });
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(1, DATE, "meal-1", "breakfast",
-      { planned: [chicken, rice], time: "08:00" });
+      { planned: [chicken, rice], time: "08:00" }, FOR_ACCOUNT);
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(2, DATE, "meal-1", "breakfast",
-      { planned: [chicken, rice], time: null });
+      { planned: [chicken, rice], time: null }, FOR_ACCOUNT);
   });
 
   it("rejects a stalled undo at the action timeout with a plain reason", async () => {

@@ -69,18 +69,18 @@ function patchPlanDay(
   date: string, makePatch: (day: StoredDay | undefined) => PlanDayPatch, opts: PlanWriteOpts = {},
 ): Promise<StoredDay> {
   const h = opts.account ?? accountHandle();
-  return serializePlanDay(date, async () => {
-    if (opts.ready) await opts.ready();
+  const write = async () => {
     const day = getDay(date);
     const patch = makePatch(day);
     const check = opts.guard && (() => opts.guard?.(day, patch));
     check?.();
     return writePlanDay(h, date, patch, check);
-  });
+  };
+  return opts.held ? write() : serializePlanDay(date, write);
 }
 
-export function savePlanDay(date: string, patch: PlanDayPatch): Promise<StoredDay> {
-  return patchPlanDay(date, () => patch);
+export function savePlanDay(date: string, patch: PlanDayPatch, opts?: PlanWriteOpts): Promise<StoredDay> {
+  return patchPlanDay(date, () => patch, opts);
 }
 
 /** Called only while patchPlanDay owns this date; helpers must not reacquire its queue. */

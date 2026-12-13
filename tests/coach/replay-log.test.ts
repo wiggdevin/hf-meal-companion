@@ -11,7 +11,7 @@
  */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import type { AccountHandle } from "@/lib/device/account";
@@ -53,6 +53,7 @@ vi.mock("@/lib/supabase/client", () => ({
 import { applyCoachAction, undoCoachAction } from "@/lib/coach/apply-client";
 import { undoLog } from "@/lib/coach/apply-log";
 import { forgetLoggedEntry } from "@/lib/log-commit-client";
+import { saveExtraNote } from "@/lib/log-note-client";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { deleteRecipe, listRecipes, saveRecipe } from "@/lib/recipes-client";
 import { toMessageView } from "@/lib/coach/message-view";
@@ -356,6 +357,33 @@ describe("an Undo never takes back what the person did since (JG-004, review 10)
     await expect(undo("card-1", held)).rejects.toThrow(/changed this meal since/i);
     expect(await getRow(h, "log_entries", id)).toMatchObject({ rev: 2, deleted_at: null });
     expect(cards()).toHaveLength(1);
+  });
+
+  describe("a meal logged offline", () => {
+    let offline: { mockRestore: () => void };
+    beforeEach(() => { online = false; offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false); });
+    afterEach(() => { offline.mockRestore(); });
+
+    it("stays when its note was written since, also while that note waits to be sent", async () => {
+      const held = await token(logAction);
+      const [{ id }] = cards();
+      // The queue sent the meal later; the phone then holds the server's first version of it.
+      const [create] = await allOps(h);
+      await deleteOp(h, create.op_id);
+      await putRow(h, "log_entries", id, { ...create.payload, id, rev: 1, deleted_at: null,
+        items: [{ id: REF_2, food_ref_id: REF, seq: 1, grams: 150, qty: 150, unit: "g", snapshot: {} }] });
+      await saveExtraNote(DATE, id, "ate half");
+      await expect(undo("card-1", held)).rejects.toThrow("You changed this meal since, so Undo left it alone.");
+      expect((await allOps(h)).map((op) => op.kind)).toEqual(["update"]);
+      expect(cards()).toMatchObject([{ id, note: "ate half" }]);
+    });
+
+    it("is taken back when nobody changed it", async () => {
+      const held = await token(logAction);
+      await undo("card-1", held);
+      expect((await allOps(h)).at(-1)).toMatchObject({ kind: "delete", base_rev: 1 });
+      expect(cards()).toEqual([]);
+    });
   });
 
   it("leaves a recipe that was edited, and takes back one that was not", async () => {

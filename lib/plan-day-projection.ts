@@ -36,8 +36,8 @@ export type PlanDayPatch = {
 export type PlanWriteOpts = {
   /** The account the edit was made for. Default: the one bound at the call. */
   account?: AccountHandle;
-  /** Awaited once this date's earlier writes have settled; a throw writes nothing. */
-  ready?: () => Promise<void>;
+  /** The caller already holds this date's queue (`serializePlanDay`), which is not re-entrant. */
+  held?: true;
   /** Sees the day and the final patch, and again inside the write's transaction; a throw writes nothing. */
   guard?: (day: StoredDay | undefined, patch: PlanDayPatch) => void;
 };
