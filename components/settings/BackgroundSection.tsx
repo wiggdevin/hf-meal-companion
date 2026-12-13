@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { currentAccountOrNull, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { currentGround, GROUND_EVENT, saveGround } from "@/lib/design/ground-pref";
 import { GROUNDS, type GroundId } from "@/lib/design/grounds";
@@ -12,7 +12,7 @@ import { CAPTION } from "./settings-styles";
  * Settings › Background: two grounds, White and Black, for the page behind the cards. The choice is kept on this
  * phone for this account and painted at once; cards, the meal card and the dock do not change.
  */
-export default function BackgroundSection() {
+export default function BackgroundSection({ children }: { children?: ReactNode } = {}) {
   const [value, setValue] = useState<GroundId>(currentGround);
   useEffect(() => {
     const sync = () => setValue(currentGround());
@@ -37,6 +37,7 @@ export default function BackgroundSection() {
     document.getElementById(`ground-${next.id}`)?.focus();
   };
   return <SettingsSection title="Background">
+    {children}
     <Card>
       <p className={`m-0 ${CAPTION}`}>The colour behind your cards. It stays on this phone.</p>
       <div role="radiogroup" aria-label="Background" className="grid grid-cols-2 gap-3">

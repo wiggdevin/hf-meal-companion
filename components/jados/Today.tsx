@@ -174,7 +174,7 @@ export default function Today(props: Props) {
           <button className="row" type="button" onClick={() => show("Meals logged")}>Meals logged <Icon name="history" /></button>
           <button className="row" type="button" onClick={() => leaveFor(onWater)}>Log water <Icon name="water" /></button>
           <button className="row" type="button" onClick={openDayControls}>Calendar and day settings <Icon name="settings" /></button>
-          <Link className="row" href="/week">Week <Icon name="week" /></Link>
+          <Link className="row" href={day.date === props.today ? "/week" : `/week?d=${day.date}`}>Week <Icon name="week" /></Link>
           <button className="row" type="button" onClick={() => show("Daily score")}>Daily score <Icon name="heart" /></button>
           <button className="row" type="button" onClick={() => show("Live widgets")}>Live widgets <Icon name="bell" /></button>
           <button className="row" type="button" onClick={() => show("Share")}>Share <Icon name="send" /></button>

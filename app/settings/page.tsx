@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useAppearance } from "@/components/dash/use-appearance";
 import CompanionPicker from "@/components/dash/DashPicker";
 
 import { useState } from "react";
@@ -28,8 +27,6 @@ import TargetsSection from "@/components/settings/TargetsSection";
 import CuisinesSection from "@/components/settings/CuisinesSection";
 import FoodWorldSection from "@/components/settings/FoodWorldSection";
 import BackgroundSection from "@/components/settings/BackgroundSection";
-import CompanionSection from "@/components/settings/CompanionSection";
-import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
 import ProcessorsSection from "@/components/settings/ProcessorsSection";
 import WaterSection from "@/components/settings/WaterSection";
 import HowItWorksCard from "@/components/tour/HowItWorksCard";
@@ -45,7 +42,6 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 export default function SettingsPage() {
   const state = useSettingsController();
   useHashSection(state !== null);
-  const { look } = useAppearance();
   const [confirmReset, setConfirmReset] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   if (!state) return null;
@@ -74,17 +70,10 @@ export default function SettingsPage() {
         <Link href="/foods">Foods</Link>
       </nav>
 
-      <div className="flex flex-col gap-1">
-        <CompanionPicker />
-        <a className="guide-entry" href={"/jados/guide/demos.html?" + look}>
-          <span><b>Try Ask Dash</b><small>Five examples with sample data</small></span><span aria-hidden="true">↗</span>
-        </a>
-      </div>
-
       <SettingsSection title="Your details">
         <AppProfileCard settings={settings} setup={setup}
           training={trainingResolved} rest={restResolved} targetsStatus={targetsStatus}
-          onProfileSaved={retryTargets} />
+          onProfileSaved={retryTargets} onEditProfile={() => setProfileOpen(true)} />
       </SettingsSection>
 
       {/* "Body profile & units" left (owner, 2026-10-05): it repeated what Edit profile edits; the
@@ -182,9 +171,9 @@ export default function SettingsPage() {
 
       <FoodWorldSection />
 
-      {COMPANION_UI_ENABLED && <CompanionSection />}
-
-      <BackgroundSection />
+      <BackgroundSection>
+        <CompanionPicker />
+      </BackgroundSection>
 
       <HowItWorksCard />
 

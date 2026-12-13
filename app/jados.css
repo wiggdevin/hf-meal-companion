@@ -45,6 +45,9 @@
 .jados .kit .todayPrimary .mealMark [data-rule-mark]>:last-child { color:#c1c1c1 }
 .jados .kit .balance { width:max-content }
 .jados .kit .passArea { margin-top:max(0px,calc(var(--safe) - 47px)) }
+/* The pass hangs from the top edge; a taller inset makes it longer, so no gap opens above it. */
+html:not([data-ios]) .jados .kit .passButton { top:calc(-5px - max(0px,var(--safe) - 47px));height:calc(134px + max(0px,var(--safe) - 47px)) }
+html:not([data-ios]) .jados .kit .pass small { top:calc(51px + max(0px,var(--safe) - 47px)) }
 .jados .kit .pass .stamp { height:auto }
 .jados .kit .pass-sheet { background:transparent;border:0;padding:0;max-height:90dvh;max-width:448px;width:100%;color:white;position:fixed;inset:auto 0 0;margin:0 auto;overflow:visible;height:fit-content }
 .jados .kit .pass-sheet .sheet { max-height:90dvh;padding-bottom:max(32px,calc(var(--safe-bottom,0px) + 16px)) }
@@ -85,7 +88,7 @@ html:has(:is(.pass-sheet,.dash-dialog)[open]) .morphing-dock { visibility:hidden
 .jados .dash-prompts button { padding:0 8px;background:#2c2c2f;border-radius:24px;font-size:14px }
 .jados .dash-prompts [aria-pressed=true] { background:var(--hot);color:#080809 }
 main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(136px + var(--safe-bottom));background:var(--dash-paper);color:white }
-main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1),.feed-meta,#feed-filters { margin:0 15px 16px }
+main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1,.sheet-popover-root),.feed-meta,#feed-filters { margin:0 15px 16px }
 #feed-filters { padding-top:16px;scroll-margin-top:var(--safe-top) }
 #feed-filters [role=group] { overflow:auto;scrollbar-width:none }
 #feed-filters [role=group]>button { flex:none }
