@@ -99,22 +99,44 @@ describe("saved-meal swap rows", () => {
     expect(eligible.map((food) => food.id)).not.toContain("shrimp");
   });
 
-  function savedRow(kcal: number) {
+  function savedBowl(kcal: number, mealItems = items) {
     const foods = PANTRY.filter((food) => ["chicken", "rice", "broccoli"].includes(food.id));
     const rows = swapAlternatives({ slot: SLOT.id, target: { kcal, protein: 45, carbs: 50, fat: 12 },
       foods: Object.fromEntries(foods.map((food) => [food.id, food])), refs: refs(foods),
-      savedMeals: [{ id: "bowl", name: "Chicken rice bowl", items }], evidence: undefined });
-    const row = rows.find((entry) => entry.id === "saved:bowl")!;
-    return row.components.find((part) => part.role === "protein")!;
+      savedMeals: [{ id: "bowl", name: "Chicken rice bowl", items: mealItems }], evidence: undefined });
+    return rows.find((entry) => entry.id === "saved:bowl");
   }
 
-  it("control (current behaviour): the saved row's chicken portion follows the slot's calories", () => {
-    // Protein target fixed at 45 g; only the calories move.
-    expect([500, 600, 700].map((kcal) => savedRow(kcal).qty)).toEqual([143.68, 172.41, 201.15]);
+  function savedRow(kcal: number) {
+    return savedBowl(kcal)!.components.find((part) => part.role === "protein")!;
+  }
+
+  it("scales only carb/fat portions when the slot's calories move", () => {
+    const targets = [500, 600, 700];
+    const rows = targets.map((kcal) => savedBowl(kcal)!);
+    expect(rows.map((row) => row.components.find((part) => part.role === "protein")!.qty))
+      .toEqual([150, 150, 150]);
+    const riceQtys = rows.map((row) => row.components.find((part) => part.name === "Rice, white, cooked")!.qty);
+    expect(riceQtys[0]).toBeLessThan(riceQtys[1]);
+    expect(riceQtys[1]).toBeLessThan(riceQtys[2]);
+    rows.forEach((row, i) => {
+      expect(Math.abs(row.macros.kcal - targets[i])).toBeLessThanOrEqual(targets[i] * 0.1);
+    });
   });
 
-  it.fails("JC-003 a saved-meal swap keeps the protein portion when only the calories move", () => {
+  it("JC-003 a saved-meal swap keeps the protein portion when only the calories move", () => {
     expect(savedRow(700).qty).toBe(savedRow(500).qty);
+    expect(savedRow(700).macros.protein).toBe(savedRow(500).macros.protein);
+  });
+
+  it("omits a saved meal instead of moving protein when calories cannot be met within the carb/fat band", () => {
+    // Low target (below chicken + minimum carb/fat) and high target (above chicken + 2.5x carb/fat):
+    expect(savedBowl(250)).toBeUndefined();
+    expect(savedBowl(1200)).toBeUndefined();
+    // Protein-only meal: offered when its fixed calories fit, omitted when they do not.
+    const chickenOnly = [{ food_ref_id: "ref-chicken", grams: 150 }];
+    expect(savedBowl(240, chickenOnly)?.components[0].qty).toBe(150);
+    expect(savedBowl(500, chickenOnly)).toBeUndefined();
   });
 });
 
