@@ -57,21 +57,27 @@ const orderKey = (slot: ReplaySlot) => slot.top.map((row) => row.key).join(" > "
 const where = (slot: ReplaySlot) => `${slot.account}/${slot.world}/${slot.date}/${slot.slot}`;
 
 export type ReplaySummary = {
-  accounts: number; slotDays: number; rankedRows: number; emptySlots: number; hardRuleBreaches: number;
+  accounts: number; slotDays: number; rankedRows: number; emptySlots: number; hardRuleBreaches: number; avoidHits: number;
   goldenDiffs: number | "no golden"; proposedDiffs: number; proposedTop1Changes: number;
 };
 
 /** Counts for the report. A diff is a slot-day whose ordered top three differs. */
 export function summarize(current: ReplaySet, proposed: ReplaySet, golden: ReplaySet | null): ReplaySummary {
   const oracle = new Map(COHORTS.map((row) => [row.id, row.oracle]));
+  // An Avoid mark covers its family: the first comma segment of the marked name ("Chicken breast", "Rice").
+  const family = (name: string) => name.split(",")[0]!.trim().toLowerCase();
+  const avoided = new Map(COHORTS.map((row) => [row.id, new Set(row.avoidNames.map(family))]));
   const goldenOrder = golden ? new Map(golden.slots.map((slot) => [where(slot), JSON.stringify(slot.top)])) : null;
   const proposedBy = new Map(proposed.slots.map((slot) => [where(slot), slot]));
   let goldenDiffs = 0;
   let proposedDiffs = 0;
   let top1 = 0;
   let hard = 0;
+  let avoidHits = 0;
   for (const slot of current.slots) {
-    hard += breaches(oracle.get(slot.account) ?? [], slot.top.flatMap((row) => row.foods)).length;
+    const names = slot.top.flatMap((row) => row.foods);
+    hard += breaches(oracle.get(slot.account) ?? [], names).length;
+    avoidHits += names.filter((name) => avoided.get(slot.account)?.has(family(name))).length;
     if (goldenOrder && goldenOrder.get(where(slot)) !== JSON.stringify(slot.top)) goldenDiffs += 1;
     const other = proposedBy.get(where(slot));
     if (!other || orderKey(other) !== orderKey(slot)) proposedDiffs += 1;
@@ -84,6 +90,7 @@ export function summarize(current: ReplaySet, proposed: ReplaySet, golden: Repla
     rankedRows: current.slots.reduce((sum, slot) => sum + slot.top.length, 0),
     emptySlots: current.slots.filter((slot) => slot.top.length === 0).length,
     hardRuleBreaches: hard,
+    avoidHits,
     goldenDiffs: golden ? goldenDiffs : "no golden",
     proposedDiffs, proposedTop1Changes: top1,
   };
@@ -97,6 +104,7 @@ export function formatSummary(summary: ReplaySummary, meta: ReplaySet["meta"]): 
     `  ranked rows (top 3)        ${summary.rankedRows}`,
     `  slots with no plate        ${summary.emptySlots}`,
     `  hard-rule breaches         ${summary.hardRuleBreaches}`,
+    `  Avoid-family hits          ${summary.avoidHits}`,
     `  diffs vs golden            ${summary.goldenDiffs}`,
     `  current vs proposed diffs  ${summary.proposedDiffs} (top-1 changes ${summary.proposedTop1Changes})`,
   ].join("\n");

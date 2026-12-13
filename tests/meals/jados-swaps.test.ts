@@ -12,6 +12,8 @@ import type { Food } from "@/lib/foods";
 import type { FoodPrefRefCache } from "@/lib/foods/prefs-client";
 import { foodRulesKey, type VerifiedEligibleSet } from "@/lib/foods/rule-marks";
 import { livePool, type OpenWorldInputs } from "@/lib/meals/open-world";
+import { isUntimed, occasionAt } from "@/lib/meals/occasion";
+import { rankPinnedPlates } from "@/lib/meals/plate";
 import { scaleComponents } from "@/lib/scaling";
 import { swapAlternatives } from "@/lib/today/swap-alternatives";
 import type { FoodComponent } from "@/lib/types";
@@ -126,5 +128,41 @@ describe("the day-level calorie scale", () => {
     const scaled = scaleComponents(parts, factor);
     expect(scaled[0]).toEqual(parts[0]);
     expect(scaled[1].qty).not.toBe(parts[1].qty);
+  });
+});
+
+/**
+ * Pins. `swapAlternatives` takes no pin; a named food is pinned through the coach's direct-wish path
+ * (`lib/coach/compose-pinned.ts` → `rankPinnedPlates`), the same plate search the layout uses. A
+ * pinned food is kept in every plate, and every other part comes from the admitted pool only.
+ */
+describe("pinned plates keep the pin and fill only from the admitted pool", () => {
+  const CASES: [string, RegExp][] = [["vegan", /^tofu/i], ["gluten", /^chicken breast/i],
+    ["pescatarian-gluten-peanut", /^cod\b/i], ["vegetarian-treenut-shellfish", /^lentils/i]];
+  it.each(CASES)("%s, closed and open world, 14 dates", (id, pin) => {
+    const rules = cohort(id);
+    const closed = Object.fromEntries(closedEligible(rules, PANTRY).eligible.map((food) => [food.id, food]));
+    const open = openInputsFor(rules);
+    const pools: [Record<string, Food>, OpenWorldInputs | undefined][] = [[closed, undefined], [livePool(open, {}), open]];
+    const occasion = occasionAt(SLOT.clock, { slot: SLOT.id });
+    let plates = 0;
+    for (const [pool, world] of pools) {
+      const pinned = Object.values(pool).find((food) => pin.test(food.name));
+      expect(pinned, `${id}: an admitted ${pin} exists`).toBeDefined();
+      for (let day = 0; day < 14; day++) {
+        const date = `2026-12-${String(2 + day).padStart(2, "0")}`;
+        const ranking = rankPinnedPlates({ date, slot: SLOT.id, occasion, untimed: isUntimed(occasion, SLOT.clock),
+          target: SLOT.target, foods: pool, ...(world ? { evidence: world.evidence, taste: world.taste, open: world.ranking } : {}) },
+        [pinned!]);
+        for (const plate of ranking.plates) {
+          plates += 1;
+          const ids = plate.rows.map((row) => row.food.id);
+          expect(ids).toContain(pinned!.id);
+          for (const food of ids) expect(pool[food]).toBeDefined();
+          expect(breaches(rules.oracle, plate.components.map((part) => part.name))).toEqual([]);
+        }
+      }
+    }
+    expect(plates).toBeGreaterThan(0);
   });
 });

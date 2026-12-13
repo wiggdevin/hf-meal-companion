@@ -27,7 +27,7 @@ function pass(golden: ReplaySet | null): { text: string; set: ReplaySet; failed:
   const current = buildReplay();
   const proposed = buildReplay(PROPOSED);
   const summary = summarize(current, proposed, golden);
-  const failed = summary.hardRuleBreaches > 0 || (summary.goldenDiffs !== "no golden" && summary.goldenDiffs > 0);
+  const failed = summary.hardRuleBreaches > 0 || summary.avoidHits > 0 || (summary.goldenDiffs !== "no golden" && summary.goldenDiffs > 0);
   return { text: formatSummary(summary, current.meta), set: current, failed };
 }
 
