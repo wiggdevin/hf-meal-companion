@@ -12,20 +12,22 @@ import { HttpError } from "@/lib/server/auth";
 import { addIsoDays } from "@/lib/server/account-day";
 import { localDateOf } from "@/lib/health/daily";
 import {
-  VENDOR_EDITABLE_FIELDS, type ManualSleep, type SleepCreate, type Workout, type WorkoutCreate,
-  type WorkoutPatch,
+  MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, type ManualSleep, type SleepCreate, type Workout,
+  type WorkoutCreate, type WorkoutPatch,
 } from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 
 export const MAX_RANGE_DAYS = 92;
-const WORKOUT_COLUMNS = "id, source_id, modality, title, start_time, end_time, tz, active_kcal, "
+const WORKOUT_COLUMNS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, "
   + "distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
 const SLEEP_COLUMNS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev";
+const TRAINING_REQ_PREFIX = "training:";
 
-type WorkoutRow = { id: string; source_id: string | null; modality: string; title: string | null;
-  start_time: string; end_time: string; tz: string; active_kcal: number | string | null;
+type WorkoutRow = { id: string; source_id: string | null; request_id?: string | null; modality: string;
+  title: string | null; start_time: string; end_time: string; tz: string; active_kcal: number | string | null;
   distance_m: number | string | null; avg_hr_bpm: number | string | null; rpe: number | null;
   notes: string | null; rev: number; health_sources: { kind: string } | null };
+type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
 type SleepRow = { id: string; local_date: string; start_time: string; end_time: string;
   duration_minutes: number; quality: number | null; notes: string | null; rev: number };
 
@@ -78,6 +80,45 @@ export function checkRange(from: string, to: string): void {
   }
 }
 
+const sessionIdOf = (row: Pick<WorkoutRow, "source_id" | "request_id">): string | null =>
+  row.source_id === null && typeof row.request_id === "string" && row.request_id.startsWith(TRAINING_REQ_PREFIX)
+    ? row.request_id.slice(TRAINING_REQ_PREFIX.length) : null;
+
+const isLinkRow = (r: unknown): r is LinkRow => typeof r === "object" && r !== null
+  && typeof (r as Record<string, unknown>).session_id === "string"
+  && typeof (r as Record<string, unknown>).workout_id === "string"
+  && ((r as Record<string, unknown>).status === "linked" || (r as Record<string, unknown>).status === "unlinked");
+
+function chunksOf<T>(items: T[], size = 150): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+async function readImportLinks(client: SupabaseClient, userId: string, rows: WorkoutRow[]): Promise<LinkRow[]> {
+  const sessionIds = [...new Set(rows.map(sessionIdOf).filter((id): id is string => id !== null))];
+  const importIds = [...new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id))];
+  if (sessionIds.length === 0 && importIds.length === 0) return [];
+  const queries = [
+    ...chunksOf(sessionIds).map((ids) => client.from("training_import_links")
+      .select("session_id, workout_id, status").eq("user_id", userId).in("session_id", ids)),
+    ...chunksOf(importIds).map((ids) => client.from("training_import_links")
+      .select("session_id, workout_id, status").eq("user_id", userId).in("workout_id", ids)),
+  ];
+  const results = await Promise.all(queries);
+  const seen = new Map<string, LinkRow>();
+  for (const { data, error } of results) {
+    if (error) {
+      if (error.code === "42P01" || error.code === "PGRST205") return [];
+      failed("training_import_links read", error);
+    }
+    for (const item of data ?? []) {
+      if (isLinkRow(item)) seen.set(`${item.session_id}:${item.workout_id}`, item);
+    }
+  }
+  return [...seen.values()];
+}
+
 /** Live workouts whose start falls on a local date in [from, to] (each row's own zone). */
 export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string):
     Promise<Workout[]> {
@@ -86,9 +127,81 @@ export async function listWorkouts(client: SupabaseClient, userId: string, from:
     .gte("start_time", `${addIsoDays(from, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(to, 2)}T00:00:00Z`)
     .order("start_time", { ascending: false }).limit(1000);
   if (error) failed("health_workouts read", error);
-  return ((data ?? []) as unknown as WorkoutRow[]).map(toWorkout).filter((w) => {
-    const date = localDateOf(w.start, w.tz);
-    return date >= from && date <= to;
+  const rows = (data ?? []) as unknown as WorkoutRow[];
+  const links = await readImportLinks(client, userId, rows);
+  if (links.length === 0) {
+    return rows.map(toWorkout).filter((w) => {
+      const date = localDateOf(w.start, w.tz);
+      return date >= from && date <= to;
+    });
+  }
+
+  const liveImportIds = new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id));
+  const manualBySession = new Map<string, Pick<WorkoutRow, "rpe" | "active_kcal">>();
+  for (const r of rows) {
+    const sid = sessionIdOf(r);
+    if (sid !== null) manualBySession.set(sid, r);
+  }
+  const activeLinks = links.filter((l) => l.status === "linked");
+  const missingImports = [...new Set(activeLinks.map((l) => l.workout_id).filter((id) => !liveImportIds.has(id)))];
+  if (missingImports.length > 0) {
+    for (const ids of chunksOf(missingImports)) {
+      const extra = await client.from("health_workouts").select("id, source_id")
+        .eq("user_id", userId).in("id", ids).is("deleted_at", null);
+      if (extra.error) failed("health_workouts link check", extra.error);
+      for (const r of (extra.data ?? []) as { id: string; source_id: string | null }[]) {
+        if (r.source_id !== null) liveImportIds.add(r.id);
+      }
+    }
+  }
+  const missingManuals = [...new Set(activeLinks
+    .filter((l) => liveImportIds.has(l.workout_id) && !manualBySession.has(l.session_id))
+    .map((l) => `${TRAINING_REQ_PREFIX}${l.session_id}`))];
+  if (missingManuals.length > 0) {
+    for (const reqIds of chunksOf(missingManuals)) {
+      const extra = await client.from("health_workouts").select("request_id, source_id, rpe, active_kcal")
+        .eq("user_id", userId).in("request_id", reqIds).is("deleted_at", null);
+      if (extra.error) failed("health_workouts manual fallback", extra.error);
+      for (const r of (extra.data ?? []) as Pick<WorkoutRow, "request_id" | "source_id" | "rpe" | "active_kcal">[]) {
+        const sid = sessionIdOf(r);
+        if (sid !== null) manualBySession.set(sid, r);
+      }
+    }
+  }
+
+  const suppressedSessions = new Set<string>();
+  const linkedSessionByWorkout = new Map<string, string>();
+  for (const l of activeLinks) {
+    if (!liveImportIds.has(l.workout_id)) continue;
+    suppressedSessions.add(l.session_id);
+    linkedSessionByWorkout.set(l.workout_id, l.session_id);
+  }
+  const unlinkedBySession = new Map<string, string[]>();
+  for (const l of links) {
+    if (l.status !== "unlinked") continue;
+    const list = unlinkedBySession.get(l.session_id) ?? [];
+    list.push(l.workout_id);
+    unlinkedBySession.set(l.session_id, list);
+  }
+
+  return rows.flatMap((row) => {
+    const sid = sessionIdOf(row);
+    if (sid !== null && suppressedSessions.has(sid)) return [];
+    const workout = toWorkout(row);
+    const linkedSession = row.source_id !== null ? linkedSessionByWorkout.get(row.id) : undefined;
+    if (linkedSession !== undefined) {
+      const manual = manualBySession.get(linkedSession);
+      if (manual) {
+        workout.rpe = workout.rpe ?? manual.rpe;
+        workout.activeKcal = workout.activeKcal ?? num(manual.active_kcal);
+      }
+    }
+    if (sid !== null) {
+      const unlinked = unlinkedBySession.get(sid);
+      if (unlinked && unlinked.length > 0) workout.unlinkedWorkoutIds = unlinked;
+    }
+    const date = localDateOf(workout.start, workout.tz);
+    return date >= from && date <= to ? [workout] : [];
   });
 }
 
@@ -132,6 +245,10 @@ export async function updateWorkout(client: SupabaseClient, userId: string, id: 
   const start = fields.start ?? row.start_time;
   const end = fields.end ?? row.end_time;
   if (!(Date.parse(end) > Date.parse(start))) throw new HttpError(422, "invalid", "End must be after start.");
+  if ((fields.start !== undefined || fields.end !== undefined)
+    && Date.parse(end) - Date.parse(start) > MAX_WORKOUT_MINUTES * 60_000) {
+    throw new HttpError(422, "invalid", "Workout length must be 1,440 minutes or less.");
+  }
   const update: Record<string, unknown> = { rev: row.rev + 1, updated_at: new Date().toISOString() };
   if (fields.modality !== undefined) update.modality = fields.modality;
   if (fields.title !== undefined) update.title = fields.title;

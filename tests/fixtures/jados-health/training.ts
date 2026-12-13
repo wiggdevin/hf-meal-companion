@@ -23,8 +23,9 @@ export const start = (over: Partial<TrainingStart> = {}): TrainingStart => train
 export const liquid = (workouts: Workout[], date = DAY, baselineActivityKcal = 500) => computeLiquidDynamicNutrition(liquidInput({
   date, baselineActivityKcal,
   asOf: new Date(Date.parse(`${date}T23:59:00.000Z`) + 8 * 3_600_000).toISOString(),
-  todayWorkouts: workouts.map((w) => ({ modality: w.modality, start: w.start, end: w.end,
-    activeKcal: w.activeKcal, rpe: w.rpe, source: w.source })) }));
+  todayWorkouts: workouts.map((w) => ({ id: w.id, modality: w.modality, start: w.start, end: w.end,
+    activeKcal: w.activeKcal, rpe: w.rpe, source: w.source,
+    ...(w.unlinkedWorkoutIds ? { unlinkedWorkoutIds: w.unlinkedWorkoutIds } : {}) })) }));
 
 export async function refusal(p: Promise<unknown>): Promise<[number, string]> {
   try { await p; } catch (e) { if (e instanceof HttpError) return [e.status, e.code]; throw e; }

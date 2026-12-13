@@ -31,6 +31,8 @@ export type Workout = {
   /** The source kind (`apple_healthkit`, …) or `manual` for a session logged here. */
   source: string;
   rev: number;
+  /** Imported workout ids the person explicitly unlinked from this manual session's workout. */
+  unlinkedWorkoutIds?: readonly string[];
 };
 
 export type ManualSleep = {
@@ -121,16 +123,20 @@ function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start"
   return shared > 0 && shared >= Math.min(aEnd - aStart, bEnd - bStart) / 2;
 }
 
-type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & { source?: string };
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe">
+  & { id?: string; source?: string; unlinkedWorkoutIds?: readonly string[] };
 
 /**
  * Drops a hand-logged copy of a synced session of the same modality (JE-002), for the week summary and
  * for Liquid. The synced record's figures win; the copy's energy and effort are kept only where the
  * synced record has none. A copy that spans several synced sessions shares its energy over their length.
+ * An explicit unlink chosen by the person (`unlinkedWorkoutIds`) is never overridden here.
  */
 export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
   const copyOf = (manual: T, synced: T) => manual.source === "manual" && synced.source !== undefined
-    && synced.source !== "manual" && manual.modality === synced.modality && sameSession(manual, synced);
+    && synced.source !== "manual"
+    && !(synced.id !== undefined && manual.unlinkedWorkoutIds?.includes(synced.id))
+    && manual.modality === synced.modality && sameSession(manual, synced);
   const length = (w: T) => Date.parse(w.end) - Date.parse(w.start);
   return workouts.filter((w) => !workouts.some((other) => copyOf(w, other))).map((w) => {
     const copies = workouts.filter((other) => copyOf(other, w));
