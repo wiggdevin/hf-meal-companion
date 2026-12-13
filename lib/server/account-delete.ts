@@ -66,6 +66,8 @@ async function listObjects(
   depth = 0,
 ): Promise<string[]> {
   const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: PAGE, offset: 0 });
+  // A deployment without the community migrations has no `social-media` bucket, so no files in it.
+  if (error && bucket === SOCIAL_MEDIA_BUCKET && /bucket not found/i.test(error.message)) return [];
   if (error) throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
   const paths: string[] = [];
   for (const entry of data ?? []) {
@@ -107,6 +109,21 @@ function isMissingSocialSchemaOrTable(error: { code?: string } | null): boolean 
 }
 
 /**
+ * `social_accounts.public_profile_id` is written by the signed-in user, so it can name somebody
+ * else's profile. That folder is never this account's to delete.
+ */
+async function ownedByAnotherAccount(admin: SupabaseClient, profileId: string, userId: string): Promise<boolean> {
+  if (typeof (admin as Partial<SupabaseClient>).schema !== "function") return false;
+  const { data, error } = await admin.schema("social").from("profiles")
+    .select("user_id").eq("public_profile_id", profileId).maybeSingle();
+  if (error && !isMissingSocialSchemaOrTable(error)) {
+    throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
+  }
+  const owner = (data as { user_id?: unknown } | null)?.user_id;
+  return typeof owner === "string" && owner !== userId;
+}
+
+/**
  * Looks up any `public_profile_id` owned by `userId` in `social.profiles` and
  * `public.social_accounts` so `social-media/<publicProfileId>/...` objects are removed before the
  * database rows cascade away.
@@ -141,7 +158,8 @@ async function readAccountSocialProfileIds(admin: SupabaseClient, userId: string
       throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
     }
     const id = (data as { public_profile_id?: unknown } | null)?.public_profile_id;
-    if (typeof id === "string" && FOLDER_SEGMENT.test(id)) {
+    if (typeof id === "string" && FOLDER_SEGMENT.test(id) && !ids.has(id)
+      && !await ownedByAnotherAccount(admin, id, userId)) {
       ids.add(id);
     }
   }

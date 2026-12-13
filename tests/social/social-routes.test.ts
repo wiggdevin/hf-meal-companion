@@ -680,7 +680,8 @@ describe("JADOS social end-to-end route behavior", () => {
         expect.objectContaining({ metric: "active_streak", displayValue: "3-day active streak" }),
       ]),
     );
-    const serialized = JSON.stringify(enabledJson);
+    // The raw weigh-ins must not appear. Random ids are stripped: one can hold these digits by chance.
+    const serialized = JSON.stringify(enabledJson).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "");
     expect(serialized).not.toContain("180");
     expect(serialized).not.toContain("164");
 

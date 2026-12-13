@@ -454,6 +454,10 @@
     "test": "tests/tenancy/admin-shopping-focus.test.ts",
     "via": "@/app/api/shopping/focus/route"
   },
+  "lib/server/target-eligibility.ts": {
+    "test": "tests/tenancy/admin-social.test.ts",
+    "via": "@/app/api/social/profiles/[handle]/route"
+  },
   "lib/server/target-writes.ts": {
     "test": "tests/tenancy/admin-targets.test.ts",
     "via": "@/lib/server/targets"

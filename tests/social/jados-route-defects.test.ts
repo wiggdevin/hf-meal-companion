@@ -261,6 +261,7 @@ import * as commentsRoute from "@/app/api/social/posts/[id]/comments/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
 import * as feedRoute from "@/app/api/social/feed/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { moderateSocialText } from "@/lib/social/moderation";
 
 function req(url: string, method = "GET", body?: unknown) {
   return new NextRequest(url, {
@@ -569,6 +570,32 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe("adult_required");
     expect(state.db!.tables["social.profiles"][0].is_adult).toBe(false);
+  });
+
+  it.each([
+    ["is_active", "suspended"],
+    ["is_adult", "marked not adult"],
+  ])("JF-005f: a profile %s = false set while the text check runs (%s) survives the save", async (flag) => {
+    const row = state.db!.tables["social.profiles"][0];
+    vi.mocked(moderateSocialText).mockImplementationOnce(async () => {
+      state.db!.tables["social.profiles"][0] = { ...row, [flag]: false };
+      return { passed: true, spectrumScore: 84, domainOk: true, visualOk: true, reasonCodes: ["ok"] };
+    });
+    const res = await profileRoute.PUT(req("http://localhost/api/social/profile", "PUT", {
+      handle: "adult_one", displayName: "Raced", bio: "Back online", tribe: "sweet",
+    }));
+    expect(res.status).toBe(403);
+    expect(state.db!.tables["social.profiles"][0]).toMatchObject({ [flag]: false, display_name: "Adult One" });
+  });
+
+  it("JF-005g: a first save creates an adult, active profile", async () => {
+    state.db!.tables["social.profiles"] = state.db!.tables["social.profiles"].slice(1);
+    const res = await profileRoute.PUT(req("http://localhost/api/social/profile", "PUT", {
+      handle: "adult_one", displayName: "First save", bio: "", tribe: "sweet", birthDate: "1992-04-10",
+    }));
+    expect(res.status).toBe(200);
+    expect(state.db!.tables["social.profiles"].find((r) => r.user_id === USER_1))
+      .toMatchObject({ public_profile_id: PROF_1, display_name: "First save", is_adult: true, is_active: true });
   });
 
   it("JF-005d: PUT /api/social/profile must deny 403 when pre-birthday teen (2008-12-13) spoofs ?date=2026-12-13 or stored time_zone", async () => {

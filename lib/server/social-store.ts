@@ -8,12 +8,14 @@ import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { evaluatePolicy } from "@/lib/policy/constraints";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { macroKcal } from "@/lib/scaling";
+import { isoDateIn } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidList } from "@/lib/server/avoid-list";
 import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { chunk, fetchAllRows, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { readWeightSharingAllowed } from "@/lib/server/target-eligibility";
 import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
 import {
@@ -83,6 +85,7 @@ export type SocialPostDbRow = {
 
 type ProfileRow = {
   public_profile_id: string;
+  user_id: string;
   handle: string;
   display_name: string;
   bio: string;
@@ -350,6 +353,26 @@ export async function getViewerFollowedIds(
   );
 }
 
+/**
+ * The profiles whose stored weight badge may still be shown. The badge is written only when its
+ * owner opens their own profile, so a hold saved since (an eating-disorder answer, a minor profile)
+ * is checked again on every read. A failed check hides the figure; it never shows it.
+ */
+async function weightSharingProfiles(
+  admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
+): Promise<Set<string>> {
+  const withWeight = new Set(badges.filter((b) => b.metric === "weight_milestone").map((b) => b.public_profile_id));
+  const owners = profiles.filter((row) => withWeight.has(row.public_profile_id));
+  if (owners.length === 0) return new Set();
+  try {
+    const allowed = await readWeightSharingAllowed(admin, owners.map((row) => row.user_id), isoDateIn("Etc/GMT+12"));
+    return new Set(owners.filter((row) => allowed.has(row.user_id)).map((row) => row.public_profile_id));
+  } catch (error) {
+    console.error("weight badge check failed; hidden", { error: error instanceof Error ? error.message : "unknown" });
+    return new Set();
+  }
+}
+
 export async function hydrateProfiles(
   admin: SupabaseClient,
   profileIds: readonly string[],
@@ -367,7 +390,7 @@ export async function hydrateProfiles(
           admin
             .schema("social")
             .from("profiles")
-            .select("public_profile_id, handle, display_name, bio, avatar_path, tribe, city, is_adult, is_active")
+            .select("public_profile_id, user_id, handle, display_name, bio, avatar_path, tribe, city, is_adult, is_active")
             .in("public_profile_id", batch),
         ),
       ),
@@ -415,8 +438,10 @@ export async function hydrateProfiles(
     (res) => (res.data ?? []) as { follower_profile_id: string }[],
   );
 
+  const weightAllowed = await weightSharingProfiles(admin, profileRows, badgeRows);
   const badgesByProfile = new Map<string, FlexChip[]>();
   for (const row of badgeRows) {
+    if (row.metric === "weight_milestone" && !weightAllowed.has(row.public_profile_id)) continue;
     const list = badgesByProfile.get(row.public_profile_id) ?? [];
     list.push({
       metric: row.metric,

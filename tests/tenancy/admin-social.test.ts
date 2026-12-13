@@ -735,6 +735,31 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     }
   });
 
+  it("reads B's health answers only to hide B's weight badge, and never shows them to A", async () => {
+    const badge = (public_profile_id: string) => ({
+      public_profile_id, metric: "weight_milestone", label: "Weight milestone", display_value: "Lost 30 lbs",
+      window_label: "Since November", as_of: "2026-12-12", consent_version: 1,
+    });
+    mocks.db!.tables["social.profile_badges"].push(badge(PROF_B));
+    const view = async () => {
+      const res = await handleRoute.GET(makeReq("http://localhost/api/social/profiles/canary_salty"),
+        { params: Promise.resolve({ handle: "canary_salty" }) });
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+    // A's own hold has no effect on B's badge.
+    mocks.db!.tables["public.constraint_profiles"].push({ user_id: USER_A, conditions: ["Eating disorder recovery"] });
+    expect(await view()).toContain("Lost 30 lbs");
+
+    mocks.db!.tables["public.constraint_profiles"].push({
+      user_id: USER_B, conditions: ["Eating disorder recovery canary-note"],
+    });
+    const held = await view();
+    expect(held).not.toContain("Lost 30 lbs");
+    expect(held).not.toContain("canary-note");
+    expect(held).not.toContain(USER_B);
+  });
+
   it("keeps Flex Chips strictly user-scoped and ignores HealthKit rows", async () => {
     mocks.db!.tables["public.social_metric_consents"].push(
       { user_id: USER_A, metric: "weight_milestone", enabled: true, consent_version: 1 },

@@ -119,7 +119,8 @@ function extractSettingsBirthDate(row: Record<string, unknown> | null): string |
   return null;
 }
 
-async function readAccountAgeSignals(
+/** The stored age evidence the 18+ check weighs. Throws 503 when either read fails. */
+export async function readAccountAgeSignals(
   client: SupabaseClient,
   userId: string,
 ): Promise<AccountAgeSignals> {

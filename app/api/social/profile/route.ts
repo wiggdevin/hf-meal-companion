@@ -8,6 +8,7 @@ import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import {
   ADULT_REQUIRED_MESSAGE,
+  readAccountAgeSignals,
   readSocialAccount,
 } from "@/lib/server/social-auth";
 import { socialError, socialJson } from "@/lib/server/social-http";
@@ -17,7 +18,6 @@ import {
   signSocialMediaUrl,
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
-import type { EligibilityProfile } from "@/lib/profile/rate-eligibility";
 import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
 import type { FlexChip, FlexMetric } from "@/lib/social/types";
 
@@ -87,54 +87,6 @@ async function readConsentMap(
   return { flags, versions };
 }
 
-type ProfileAgeSignals = {
-  birthYear: unknown;
-  fallbackBirthDate: string | null;
-  dietaryProfiles: EligibilityProfile[];
-};
-
-function extractSettingsBirthDate(row: Record<string, unknown> | null): string | null {
-  if (!row) return null;
-  for (const key of ["adult_birth_date", "birth_date", "dob"] as const) {
-    const val = row[key];
-    if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
-  }
-  const inputs = row.profile_inputs;
-  if (inputs && typeof inputs === "object") {
-    const raw = (inputs as Record<string, unknown>).birthDate;
-    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  }
-  return null;
-}
-
-async function readProfileAgeSignals(
-  client: Awaited<ReturnType<typeof requireUser>>["client"],
-  userId: string,
-): Promise<ProfileAgeSignals> {
-  const [settingsRes, profilesRes] = await Promise.all([
-    client.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
-    client.from("user_dietary_profiles").select("profile_id, source").eq("user_id", userId),
-  ]);
-  if (settingsRes.error || profilesRes.error) {
-    throw new HttpError(503, "social_unavailable", "Could not verify account eligibility.");
-  }
-  const settingsRow = (settingsRes.data ?? null) as Record<string, unknown> | null;
-  const rawProfiles = Array.isArray(profilesRes.data)
-    ? (profilesRes.data as { profile_id?: unknown; source?: unknown }[])
-    : [];
-  const dietaryProfiles: EligibilityProfile[] = rawProfiles
-    .filter((row): row is { profile_id: string; source?: unknown } => typeof row.profile_id === "string")
-    .map((row) => ({
-      profileId: row.profile_id,
-      source: typeof row.source === "string" ? row.source : null,
-    }));
-  return {
-    birthYear: settingsRow ? settingsRow.birth_year : undefined,
-    fallbackBirthDate: extractSettingsBirthDate(settingsRow),
-    dietaryProfiles,
-  };
-}
-
 /** Westernmost IANA offset (UTC-12): neither `?date=` nor a stored zone can advance an 18+ birthday check. */
 const AGE_CHECK_TIME_ZONE = "Etc/GMT+12";
 
@@ -150,7 +102,7 @@ export async function GET(req: Request): Promise<Response> {
 
     const [account, signals, consents] = await Promise.all([
       readSocialAccount(client, userId),
-      readProfileAgeSignals(client, userId),
+      readAccountAgeSignals(client, userId),
       readConsentMap(client, userId),
     ]);
 
@@ -268,7 +220,7 @@ export async function PUT(req: Request): Promise<Response> {
 
     const [account, signals, existingConsents] = await Promise.all([
       readSocialAccount(client, userId),
-      readProfileAgeSignals(client, userId),
+      readAccountAgeSignals(client, userId),
       readConsentMap(client, userId),
     ]);
 
@@ -359,26 +311,42 @@ export async function PUT(req: Request): Promise<Response> {
       throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
     }
 
-    const { error: profileUpsertErr } = await admin
-      .schema("social")
-      .from("profiles")
-      .upsert(
-        {
-          public_profile_id: publicProfileId,
-          user_id: userId,
-          handle: input.handle,
-          display_name: input.displayName,
-          bio: input.bio,
-          tribe: input.tribe,
-          city: cleanCity,
-          is_adult: true,
-          is_active: true,
-          updated_at: nowIso,
-        },
-        { onConflict: "public_profile_id" },
-      );
-    if (profileUpsertErr) {
-      throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+    const profileFields = {
+      handle: input.handle,
+      display_name: input.displayName,
+      bio: input.bio,
+      tribe: input.tribe,
+      city: cleanCity,
+      updated_at: nowIso,
+    };
+    const profiles = admin.schema("social").from("profiles");
+    if (existingProfile) {
+      // A moderator can suspend the profile while the text check above runs, so the save never
+      // writes either flag and lands only while both still hold.
+      const { data: saved, error: saveErr } = await profiles
+        .update(profileFields)
+        .eq("public_profile_id", publicProfileId)
+        .eq("user_id", userId)
+        .eq("is_adult", true)
+        .eq("is_active", true)
+        .select("public_profile_id");
+      if (saveErr) {
+        throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+      }
+      if ((saved ?? []).length === 0) {
+        throw new HttpError(403, "social_profile_inactive", "This social profile is inactive.");
+      }
+    } else {
+      const { error: insertErr } = await profiles.insert({
+        public_profile_id: publicProfileId,
+        user_id: userId,
+        ...profileFields,
+        is_adult: true,
+        is_active: true,
+      });
+      if (insertErr) {
+        throw new HttpError(503, "social_unavailable", "Could not save social profile.");
+      }
     }
 
     if (input.consents) {
