@@ -9,7 +9,7 @@ import {
 import { McpClient, missingIntents, mintToken, requestIdFor, revokeToken, todaySummary } from "./jados-journey.agent.mjs";
 
 const RECIPE_A = "Black bean and pepper rice bowls";
-const RECIPE_B = "Banana yogurt overnight oats";
+export const RECIPE_B = "Banana yogurt overnight oats";
 const RECIPE_C = "Beef and tomato vegetable stew";
 /** Two gates: the data-terms flag (lib/ai/attestation.ts) is off here, and the model behind it needs a paid key. */
 const NL_GAP = "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here";
@@ -219,9 +219,6 @@ export async function humanA2(h) {
       persisted: { plan_days: snap.plan_days, consumed: snap.consumed, consumed_requests: snap.consumed_requests, undo_requests: snap.undo_requests },
       afterReload: facts, before, after: await h.shot(page, "a2-h4-after") };
   });
-  await h.step(A("A2-H5", "human", "Pinned foods kept", "(not driven: the only pin control is \"Keep this ingredient in my plan\" on a shopping line)",
-    "A pinned food survives the change to five meals and the swap"), async () => ({
-    actual: "not exercised: a pin needs an accepted shopping list, which this replay does not build", blocked: true }));
 }
 
 export async function agentA2(h) {

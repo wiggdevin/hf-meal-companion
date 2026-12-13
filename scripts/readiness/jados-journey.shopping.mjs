@@ -6,7 +6,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { missingIntents, requestIdFor } from "./jados-journey.agent.mjs";
 import { sqlJson } from "./jados-journey.stack.mjs";
-import { tap } from "./jados-journey.ui.mjs";
+import { openSettings, planRecipe, tap, todayFacts } from "./jados-journey.ui.mjs";
 
 const MANUAL = "paper towels";
 const PACKAGE_GRAMS = 907;
@@ -22,7 +22,7 @@ function shopping(h, userId) {
     'periods', (select coalesce(json_agg(json_build_object('start_date', start_date, 'end_date', end_date, 'people', people,
       'currency', currency) order by start_date), '[]') from shopping_periods where user_id = ${u} and deleted_at is null),
     'lines', (select coalesce(json_agg(json_build_object('name', name, 'origin', origin, 'need', need_grams,
-      'stock', confirmed_stock_grams, 'buy', buy_grams, 'checked', checked) order by name), '[]')
+      'stock', confirmed_stock_grams, 'buy', buy_grams, 'checked', checked, 'pinned', pinned) order by name), '[]')
       from shopping_lines where user_id = ${u} and deleted_at is null),
     'pantry', (select coalesce(json_agg(json_build_object('name', name, 'grams', confirmed_grams) order by name), '[]')
       from shopping_pantry where user_id = ${u} and deleted_at is null),
@@ -158,6 +158,42 @@ export async function humanA3(h) {
     h.gapNote("The shopping list leaves the app as text only; there is no file export");
     return { actual: `${rows.length} row(s) for ${lines.length} line(s); missing or repeated: ${missing.join(", ") || "none"}`,
       pass: lines.length > 0 && rows.length === lines.length && missing.length === 0, after: await h.shot(page, "a3-h6-after") };
+  });
+}
+
+/** The last human step of A2. It runs after A3 because the only pin control is on an accepted list. */
+export async function humanPinned(h, swapTo) {
+  const { page } = h.phones.human;
+  const read = () => shopping(h, h.accounts.H.id);
+  const meals = async (button, count) => {
+    await openSettings(page, h.origin);
+    await tap(page, button, { settle: 800 });
+    await tap(page, `Change to ${count} meals`, { settle: 2_000 });
+  };
+  await h.step({ ...step("A2-H5", "human", "Pinned foods kept", `Shop → Details → Keep this ingredient in my plan; Meals per day 5 → 4; Meal 3 → ${swapTo}; Plan → Preview changes → Accept plan and list`,
+    "The pinned ingredient is still in the plan and still pinned after the meal count and one dish changed"), case: "A2" }, async () => {
+    // A line ticked in A3 sits under "In cart", without its details.
+    const line = planLines(read()).find((l) => l.need > 0 && !l.checked && l.name !== "water");
+    if (!line) return { actual: "blocked: no open planned line with an amount", blocked: true };
+    await openShop(page, h.origin);
+    await tab(page, "List");
+    const details = page.getByRole("button", { name: `Details for ${line.name}`, exact: true });
+    if (await details.getAttribute("aria-expanded") !== "true") { await details.click(); await sleep(800); }
+    await page.getByRole("checkbox", { name: "Keep this ingredient in my plan" }).first().click();
+    await sleep(2_500);
+    const pinned = read().lines.filter((l) => l.pinned).map((l) => l.name);
+    const before = await h.shot(page, "a2-h5-before");
+    await meals("Fewer meals", 4);
+    await todayFacts(page, h.origin);
+    await planRecipe(page, swapTo, "Meal 3");
+    await openShop(page, h.origin);
+    const counts = await planFor(page, 4);
+    const now = read();
+    const kept = now.lines.find((l) => l.name === line.name) ?? null;
+    const after = await h.shot(page, "a2-h5-after");
+    await meals("More meals", 5);
+    return { actual: `pinned ${pinned.join(", ") || "nothing"}; preview ${counts}; afterwards ${line.name}: ${kept ? `${kept.need} g, pinned ${kept.pinned}` : "not on the list"}`,
+      pass: pinned.length === 1 && pinned[0] === line.name && Boolean(kept?.pinned) && kept.need > 0, persisted: now, before, after };
   });
 }
 

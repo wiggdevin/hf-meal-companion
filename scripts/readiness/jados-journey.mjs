@@ -18,8 +18,8 @@ import {
   cleanupFixtures, loadPlaywright, localStack, snapshot, startServer, stopServer, userIdFor,
 } from "./jados-journey.stack.mjs";
 import { newPhone, ZONE } from "./jados-journey.ui.mjs";
-import { agentA1, agentA2, agentA6, humanA1, humanA2, humanA6, seedA2, seedAgentAccount } from "./jados-journey.cases.mjs";
-import { agentA3, humanA3 } from "./jados-journey.shopping.mjs";
+import { agentA1, agentA2, agentA6, humanA1, humanA2, humanA6, RECIPE_B, seedA2, seedAgentAccount } from "./jados-journey.cases.mjs";
+import { agentA3, humanA3, humanPinned } from "./jados-journey.shopping.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHOTS = join(homedir(), "Inbox/screenshots/jados-2026-12-12/lane-a");
@@ -98,6 +98,7 @@ async function runOnce({ args, stack, origin, run, browser }) {
     await agentA2(h);
     await humanA3(h);
     await agentA3(h);
+    await humanPinned(h, RECIPE_B);
     await humanA6(h);
     await agentA6(h);
   } catch (error) {
