@@ -182,6 +182,7 @@ export function aggregateShopping(
       line.pinned = old.pinned;
       line.note = old.note;
       line.revision = old.revision;
+      if (old.storePlaceId !== undefined) line.storePlaceId = old.storePlaceId;
       // A previously checked purchase cannot hide newly increased need.
       line.checked = old.checked && additionalNeedGrams === 0;
     }
