@@ -32,15 +32,10 @@ export function fingerprintSource(input: FingerprintInput): string {
   return `${input.localDate}|${input.slot}|${bucket}|${items.join(",")}`;
 }
 
-/** Web Crypto where present (browsers, and Node ≥ 19 so vitest too); node:crypto only as a fallback for older runtimes. */
+/** Web Crypto, as in lib/foods/uuid5.ts. A `node:crypto` fallback here put a 124 KB browser copy of it in the build. */
 async function sha256Hex(text: string): Promise<string> {
-  const subtle = globalThis.crypto?.subtle;
-  if (subtle) {
-    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  const { createHash } = await import("node:crypto");
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function entryFingerprint(input: FingerprintInput): Promise<string> {
