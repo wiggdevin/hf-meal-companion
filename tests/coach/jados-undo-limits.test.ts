@@ -155,6 +155,14 @@ describe("server Undo: which food a name stands for", () => {
       failing = { table, from: first };
       expect(await undoSkip(shows("Oat bar"))).toBe("Could not check your food rules. Try again.");
     });
+  it("JG-019: a failed second page refuses an account with no food rules too", async () => {
+    manyNamed("Oat bar", MAX_ROWS + 1);
+    expect(await undoSkip(shows("Oat bar"))).toBe("undone"); // control: every page was read
+    rpc.mockClear();
+    failing = { table: "catalog_food_revisions", from: MAX_ROWS };
+    expect(await undoSkip(shows("Oat bar"))).toBe("Could not check your food rules. Try again.");
+    expect(rpc).not.toHaveBeenCalled();
+  });
   it("JG-019: the signs % and _ in a name are only signs", async () => {
     allergic();
     for (const [name, near] of [["100% bar", "100 oat bar"], ["Bar_one", "Bar-one"], ["Bar\\one", "Barone"]]) {

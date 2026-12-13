@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { allOps, getLastError, getRow, putRow } from "@/lib/sync/idb";
+import { allOps, getLastError, getRow, putRow, wireOp } from "@/lib/sync/idb";
 import { addCups, addCupsWithRev, getWater, readWaterSettings, setCups, setGoal, setWaterPrefs, undoAddedCups }
   from "@/lib/water-client";
 import { applyResult } from "@/lib/sync/outbox";
@@ -142,6 +142,42 @@ describe("water client", () => {
     const [add] = await allOps(h);
     await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
     expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 1, rev: 1 });
+  });
+
+  /** 2 cups, with a card from another phone already in them; the card is replayed here, then `then` runs
+   *  before sync, and the replay answers `duplicate`. Answers the changes still to be sent. */
+  const replayThen = async (then: () => Promise<unknown>) => {
+    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
+    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f6");
+    const [card] = await allOps(h);
+    await then();
+    await applyResult(h, { op_id: card.op_id, status: "duplicate" }, card);
+    return allOps(h);
+  };
+
+  it("JG-004: a tap behind a replayed card adds to the server's count, not to the card's", async () => {
+    const [tap] = await replayThen(() => addCups(day, 1));
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 3, rev: 2 });
+    // Another phone wrote the day meanwhile: the rebased op sends the same count.
+    await applyResult(h, { op_id: tap.op_id, status: "conflict", current: { local_date: day, cups: 2, rev: 2 },
+      current_rev: 2 } as never, tap);
+    const sent = await allOps(h);
+    expect(sent.map((op) => [op.payload.cups, op.base_rev])).toEqual([[3, 2]]);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 3 });
+  });
+
+  it("JG-004: every change behind a replayed card follows, and a count set to a number stays", async () => {
+    const sent = await replayThen(async () => { await addCups(day, 1); await setCups(day, 6); await addCups(day, -1); });
+    expect(sent.map((op) => [op.payload.cups, op.base_rev])).toEqual([[3, 1], [6, 2], [5, 3]]);
+    expect(wireOp(sent[0])).not.toHaveProperty("added");
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 4 });
+  });
+
+  it("JG-004: a second replayed card behind the first goes back to the server's count too", async () => {
+    const [second] = await replayThen(() => addCupsWithRev(day, 1, h, "aaaaaaaa-0000-4000-8000-0000000000f7"));
+    await applyResult(h, { op_id: second.op_id, status: "duplicate" }, second);
+    expect(await allOps(h)).toEqual([]);
+    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 2, rev: 1 });
   });
 
   it("JG-013: a change made here since the replay is kept", async () => {

@@ -109,6 +109,18 @@ describe("the food a card names, when the rules move on the way", () => {
       expect(shown()).toEqual(["Oats, dry 50"]);
     }
   });
+  // The server's counters as this phone knows them have not moved yet.
+  it("JG-017: it is not written when a rule is changed on this phone after the last check", async () => {
+    for (const action of [act("add_slot_item", { item: bar }), act("set_slot_meal", { date: undefined, dates: [DATE], items: [bar], title: "Bar" })]) {
+      await meal(DATE, line("Oats, dry"));
+      beforeTheWrite(() => {
+        server.verdicts = { ...server.verdicts, [BAR]: "blocked" };
+        noteFoodRulesChanged(2, TEST_USER);
+      });
+      expect(await apply(action, STAMP)).toMatchObject({ status: "failed", reason: expect.stringContaining("food rules") });
+      expect(shown()).toEqual(["Oats, dry 50"]);
+    }
+  });
   it("JG-017: it is not written when a dated rule starts after the last check", async () => {
     await meal(DATE, line("Oats, dry"));
     server.boundary = SOON;

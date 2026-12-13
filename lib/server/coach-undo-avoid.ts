@@ -9,7 +9,7 @@
  * catalog food of exactly that name, else the food search's first answer (JG-019). All of them must pass, on their
  * evidence and on the line's own words; a food nobody can clear stays away. A recipe is judged by its
  * ingredients, and stays away from an account with an Avoid list when nothing says what is in it. An
- * account with no hard rule needs the Avoid list only.
+ * account with no hard rule needs the Avoid list only, but a lookup that failed refuses there too.
  *
  * Read just before `perform_coach_undo`, not inside it: a rule saved between the two is not seen.
  */
@@ -77,9 +77,9 @@ async function ruleRefusal(client: SupabaseClient, userId: string, names: readon
   const lines = found.flatMap((line) => line.status === "fulfilled" ? [line.value] : []);
   const context = await loadShoppingRuleContext(client, userId, lines.flatMap((line) => line.items));
   if (!context.profile || !context.avoid || context.evidence.status !== "ready") throw unread("rules");
-  if (!hasActiveRules(context.profile, NO_AVOID, context.evidence.preferenceFlags)) return null;
   const failed = found.find((line) => line.status === "rejected");
   if (failed) throw unread(failed.reason);
+  if (!hasActiveRules(context.profile, NO_AVOID, context.evidence.preferenceFlags)) return null;
   for (const { name, items } of lines) {
     const marks = [{ name, identity: null }, ...items].map((item) => shoppingRuleMark(item, context));
     if (marks.some((mark) => mark?.verdict === "blocked")) {
