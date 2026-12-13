@@ -7,7 +7,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptedRecipe, act, ahead, applied, apply, chicken, CHICKEN, DATE, freshPhone, held, line, meal, NEXT, onToday,
-  openWorld, own, server, shown, SLOT, stockedKitchen, undo, undoSays } from "./fixtures/jados-phone";
+  openWorld, own, plateToday, server, shown, SLOT, stockedKitchen, undo, undoSays } from "./fixtures/jados-phone";
 import { STAMP } from "./fixtures/rules-stamp";
 import { storedRecipe } from "./fixtures/skip-undo-meals";
 import { findReceipt, readReceipt, writeReceipt } from "@/lib/coach/action-receipt";
@@ -17,9 +17,10 @@ import { AccountChanged, bindAccount, type AccountHandle } from "@/lib/device/ac
 import { saveMealSnapshot, snapshotEpoch } from "@/lib/foods/meal-snapshot-store";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, noteFoodRulesChanged, noteRulesToken, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import * as planDay from "@/lib/plan-day-client";
 import { saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
-import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
+import { loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
 import { parseMealSnapshot } from "@/lib/meals/snapshot";
 import { shiftTime } from "@/lib/plan";
 import { resolveDay } from "@/lib/resolve";
@@ -32,11 +33,17 @@ import type { SlotId, SlotOverride } from "@/lib/types";
 import { TEST_USER } from "@/tests/helpers/account";
 
 const BAR = "Peanut bar";
+const realSave = planDay.saveMealEdit;
 const berries = { ...chicken, name: "Blueberries, raw", foodRefId: "22222222-2222-4222-8222-222222222222" };
 const swap = (...dates: string[]) => act("set_slot_meal", { date: undefined, dates, items: [chicken], title: "Chicken" });
 const bars = (): void => own({ [BAR]: "allowed" });
 /** A rule saved elsewhere: the server blocks the bar from now on. */
 const barBlocked = (): void => { server.rulesVersion = 5; server.verdicts = { ...server.verdicts, [BAR]: "blocked" }; };
+
+/** `then` runs after the write's last check and before its own transaction. */
+const beforeTheWrite = (then: () => void): void => {
+  vi.spyOn(planDay, "saveMealEdit").mockImplementationOnce((...args) => { then(); return realSave(...args); });
+};
 
 let h: AccountHandle;
 beforeEach(async () => { h = await freshPhone(); });
@@ -75,6 +82,77 @@ describe("the rule that came after the foods were read", () => {
     await release();
     await undone;
     expect(shown(DATE)).toEqual([`${CHICKEN} 150`]);
+  });
+});
+
+describe("the food a card names, when the rules move on the way", () => {
+  const SOON = "2026-12-31T00:00:00.000Z";
+  const bar = { ...chicken, name: BAR, foodRefId: "33333333-3333-4333-8333-333333333333" };
+  it("JG-017: it is not added when a rule blocks it while the meal's foods are read", async () => {
+    stockedKitchen();
+    own({ [BAR]: "allowed" });
+    server.onEligible = () => { server.onEligible = null; barBlocked(); };
+    expect(await apply(act("add_slot_item", { item: bar }), STAMP))
+      .toMatchObject({ status: "failed", reason: expect.stringContaining("food rules") });
+    expect(held()).toBeUndefined();
+  });
+  it("JG-017: it is not written when this phone hears of newer rules after the last check", async () => {
+    for (const action of [act("add_slot_item", { item: bar }), act("set_slot_meal", { date: undefined, dates: [DATE], items: [bar], title: "Bar" })]) {
+      await meal(DATE, line("Oats, dry"));
+      const stamp = { ...STAMP, rulesVersion: server.rulesVersion };
+      beforeTheWrite(() => {
+        server.rulesVersion += 1;
+        noteRulesToken({ rulesVersion: server.rulesVersion, evidenceVersion: 9 }, TEST_USER);
+      });
+      expect(await apply(action, stamp)).toMatchObject({ status: "failed", reason: expect.stringContaining("food rules") });
+      expect(shown()).toEqual(["Oats, dry 50"]);
+    }
+  });
+  it("JG-017: it is not written when a dated rule starts after the last check", async () => {
+    await meal(DATE, line("Oats, dry"));
+    server.boundary = SOON;
+    beforeTheWrite(() => { vi.spyOn(Date, "now").mockReturnValue(Date.parse(SOON)); });
+    expect(await apply(act("add_slot_item", { item: bar }), { ...STAMP, ruleBoundaryAt: SOON })).toMatchObject({ status: "failed" });
+    expect(shown()).toEqual(["Oats, dry 50"]);
+  });
+  it("control: it is written while its stamp still stands", async () => {
+    await meal(DATE, line("Oats, dry"));
+    server.boundary = SOON;
+    await applied(act("add_slot_item", { item: bar }), { ...STAMP, ruleBoundaryAt: SOON });
+    expect(shown()).toEqual(["Oats, dry 50", `${BAR} 150`]);
+  });
+});
+
+describe("the verified foods stop counting on the way", () => {
+  const SOON = "2026-12-31T00:00:00.000Z";
+  // The set is revoked as it arrives: nothing the server counts has moved.
+  it("JG-022: a meal is read again, never written as the added food alone", async () => {
+    stockedKitchen();
+    const before = await onToday(h);
+    resetEligibleCache();
+    let asked = 0;
+    server.onEligible = () => { asked += 1; if (asked === 1) noteFoodRulesChanged(); };
+    await applied(act("add_slot_item", { item: berries }), STAMP);
+    expect(asked).toBeGreaterThan(1);
+    expect(await onToday(h)).toEqual([...before, "Blueberries, raw"]);
+  });
+  it("JG-022: foods that are revoked on every read change nothing", async () => {
+    stockedKitchen();
+    server.onEligible = () => noteFoodRulesChanged();
+    expect(await apply(act("add_slot_item", { item: berries }), STAMP))
+      .toMatchObject({ status: "failed", reason: expect.stringContaining("can’t check your food rules") });
+    expect(held()).toBeUndefined();
+  });
+  it.each([
+    ["a rule changed on this phone", () => noteFoodRulesChanged()],
+    ["a dated rule starts", () => { vi.spyOn(Date, "now").mockReturnValue(Date.parse(SOON)); }],
+  ])("JG-022: a generated meal is left alone when %s just before the write", async (_what, then) => {
+    stockedKitchen();
+    server.boundary = SOON;
+    const [first] = await onToday(h);
+    beforeTheWrite(then);
+    expect(await apply(act("remove_slot_item", { name: first }), STAMP)).toMatchObject({ status: "failed" });
+    expect(held()).toBeUndefined();
   });
 });
 
@@ -304,6 +382,46 @@ describe("the meals Dash can change", () => {
     expect(held()).toBeUndefined();
     server.recipes = [];
     await applied(add, STAMP); // a later tap
+  });
+  const plate = (rows: { name: string; qty: number }[]) => rows.map(({ name, qty }) => `${name} ${qty}`);
+  // The plan sizes a meal by the clock and by the rest of the day, so both count for the lines that stay.
+  it("JG-022: a food added to a generated meal at another time keeps the meal of that time", async () => {
+    stockedKitchen();
+    const usual = plate(await plateToday(h));
+    await saveMealEdit(DATE, SLOT, null, { planned: [], time: "20:00" });
+    const before = plate(await plateToday(h));
+    expect(before).not.toEqual(usual);
+    const add = act("add_slot_item", { item: berries });
+    const token = await applied(add, STAMP);
+    expect(shown()).toEqual([...before, "Blueberries, raw 150"]);
+    expect(held()?.time).toBe("20:00");
+    expect(await undoSays(add, token)).toBe("undone");
+    expect(plate(await plateToday(h))).toEqual(before);
+    expect(held()?.time).toBe("20:00");
+  });
+  it("JG-022: a food added to a generated meal keeps its amounts beside a recipe accepted for another meal", async () => {
+    stockedKitchen();
+    const usual = plate(await plateToday(h));
+    const recipes = [{ ...acceptedRecipe("Green bowl", "Spinach, raw"), slotId: "meal-2" as SlotId }];
+    const before = plate(await plateToday(h, recipes));
+    expect(before).not.toEqual(usual);
+    server.recipes = recipes;
+    await applied(act("add_slot_item", { item: berries }), STAMP);
+    expect(shown()).toEqual([...before, "Blueberries, raw 150"]);
+  });
+  it("JG-022: a recipe answer whose body never comes frees the date again", async () => {
+    await meal(DATE, line("Oats, dry"));
+    server.recipes = "stalled";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      const add = apply(act("add_slot_item", { item: berries }), STAMP);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/recipes/plan"), expect.anything()));
+      const theirs = meal(DATE, line("My own soup"));
+      await vi.advanceTimersByTimeAsync(7_000);
+      await vi.waitFor(() => expect(shown()).toEqual(["My own soup 50"]));
+      await Promise.all([add, theirs]);
+      expect(shown()).toEqual(["My own soup 50"]);
+    } finally { vi.useRealTimers(); }
   });
   it("a line is removed from a meal of the person's own while offline", async () => {
     await meal(DATE, line("Oats, dry"), line(BAR));

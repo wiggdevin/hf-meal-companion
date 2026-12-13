@@ -92,12 +92,12 @@ function grounded(overrides: Partial<GroundedActionItem> = {}): GroundedActionIt
 }
 
 function storeWithOverride(override?: Store["days"][string]["itemOverrides"]): Store {
-  return { days: { [DATE]: { date: DATE, itemOverrides: override } } } as unknown as Store;
+  return { settings: {}, days: { [DATE]: { date: DATE, itemOverrides: override } } } as unknown as Store;
 }
 
 /** The store keeps what each write gave it, under a write id, as the real one does. */
 function savesInto(days: Store["days"]): (...args: unknown[]) => Promise<StoredDay> {
-  mocks.loadStore.mockReturnValue({ days } as unknown as Store);
+  mocks.loadStore.mockReturnValue({ settings: {}, days } as unknown as Store);
   let writes = 0;
   return async (...args) => {
     const [date, slot, baseMealId, edit] = args as [string, "meal-1", string, { components: FoodComponent[] | null; title?: string }];
@@ -464,7 +464,7 @@ describe("applyCoachAction", () => {
     } as CoachAction;
 
     let caught: unknown;
-    try { await applySetSlotMeal(action as Extract<CoachAction, { kind: "set_slot_meal" }>); }
+    try { await applySetSlotMeal(action as Extract<CoachAction, { kind: "set_slot_meal" }>, { rules: STAMP }); }
     catch (error) { caught = error; }
 
     expect(caught).toBe(applyError);
@@ -492,7 +492,7 @@ describe("applyCoachAction", () => {
 describe("undoCoachAction", () => {
   it("undoes a materialized meal series with one composite token", async () => {
     const previous = { baseMealId: "breakfast", components: [rice], title: "Rice bowl" };
-    mocks.loadStore.mockReturnValue({ days: {
+    mocks.loadStore.mockReturnValue({ settings: {}, days: {
       [DATE]: { date: DATE, itemOverrides: { "meal-1": previous } },
       "2026-09-17": { date: "2026-09-17" },
     } } as unknown as Store);
@@ -504,7 +504,7 @@ describe("undoCoachAction", () => {
     if (applied.status !== "applied") throw new Error("expected applied series");
     // The store now holds what the series wrote; Undo only restores a slot still in that state.
     const written = (applied.token as { dates: { date: string; applied?: FoodComponent[] }[] }).dates;
-    mocks.loadStore.mockReturnValue({ days: Object.fromEntries(written.map((row) => [row.date, {
+    mocks.loadStore.mockReturnValue({ settings: {}, days: Object.fromEntries(written.map((row) => [row.date, {
       date: row.date, itemOverrides: { "meal-1": { baseMealId: "breakfast",
         components: row.applied, title: "Chicken and rice" } } }])) } as unknown as Store);
     mocks.saveMealEdit.mockClear();

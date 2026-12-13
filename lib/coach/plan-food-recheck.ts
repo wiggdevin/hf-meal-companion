@@ -16,6 +16,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { withinBudget } from "@/lib/fetch-with-deadline";
 import { freshness } from "@/lib/foods/world/freshness";
 import { parseRulesStamp, pastBoundary, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
@@ -57,6 +58,10 @@ export async function avoidRefusal(h: AccountHandle, foods: readonly WrittenFood
   return held ? onAvoid(held.name) : null;
 }
 
+/** The server's rules now, or null. Bounded, its body too: a plan write asks while its date's queue waits. */
+export const readRules = (h: AccountHandle): Promise<RulesState | null> =>
+  withinBudget(readRulesState(h), "prefs", null);
+
 /** Why a stamp no longer stands for the rules the server has now, or null when it does. Pure. */
 export function rulesRefusal(stamp: RulesStamp, now: RulesState | null): string | null {
   if (pastBoundary(stamp)) return REFUSED.stale;
@@ -74,7 +79,7 @@ export async function stampRefusal(h: AccountHandle, rules: unknown): Promise<st
   const stamp = parseRulesStamp(rules);
   if (stamp === null) return REFUSED.unstamped;
   if (pastBoundary(stamp)) return REFUSED.stale;
-  const now = await readRulesState(h);
+  const now = await readRules(h);
   assertCurrent(h);
   return rulesRefusal(stamp, now);
 }

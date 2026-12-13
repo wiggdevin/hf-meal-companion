@@ -12,6 +12,7 @@ import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { applyCoachAction, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
 import type { AccountHandle } from "@/lib/device/account";
 import { saveItemOverride, saveMealEdit, saveSlotNote } from "@/lib/plan-day-client";
+import { resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { FOOD_PREF_REFS_KEY } from "@/lib/foods/prefs-client";
 import { defaultStore, loadStore, saveStore, __resetStoreCache } from "@/lib/store";
 import { allOps, putRow } from "@/lib/sync/idb";
@@ -102,6 +103,7 @@ const soon = () => new Promise((resolve) => setTimeout(resolve, 30));
 beforeEach(async () => {
   h = await resetTestAccount();
   resetApplyState();
+  resetFoodRulesMemoryForTests();
   globalThis.indexedDB = new IDBFactory();
   localStorage.clear();
   __resetStoreCache();

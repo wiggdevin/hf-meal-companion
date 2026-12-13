@@ -13,9 +13,10 @@
  *    marks by name family, read again inside the write's own transaction;
  *  - a line added, brought back or made larger must also pass the hard rules and allergies of now.
  *    The foods the action itself names were judged in the turn, so `recheck` asks for those whether
- *    the rules moved. Any other line needs the account's verified foods (lib/foods/rule-marks.ts),
- *    read in the same turn with the same rules before and after them. Rules that cannot be read, or
- *    that keep moving, refuse;
+ *    the rules moved, and the answer's stamp must also match the last rules read and whatever this
+ *    phone knows at the write itself. Any other line needs the account's verified foods
+ *    (lib/foods/rule-marks.ts), read in the same turn with the same rules before and after them and
+ *    still good at the write. Rules that cannot be read, or that keep moving, refuse;
  *  - an Undo under the very rules its action was applied under may bring back a line those foods
  *    say nothing about: the line was on the meal a moment ago under the same rules. A skip keeps no
  *    record of its rules, and it took the meal away without judging it, so its Undo does the same
@@ -25,18 +26,18 @@
  * Taking a food away needs no check and works offline, and so does a meal that follows the plan
  * again: the planner only uses admitted foods.
  */
-import { mealName, slotContext, type ApplyResult, type SlotContext, type UndoToken } from "@/lib/coach/apply-shared";
+import { mealName, slotContext, type ApplyResult, type DayFacts, type SlotContext, type UndoToken } from "@/lib/coach/apply-shared";
 import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import { newLines } from "@/lib/coach/line-diff";
-import { onAvoid, REFUSED, rulesRefusal } from "@/lib/coach/plan-food-recheck";
+import { onAvoid, readRules, REFUSED, rulesRefusal } from "@/lib/coach/plan-food-recheck";
 import { AccountChanged, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withinBudget } from "@/lib/fetch-with-deadline";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { componentRuleMark, currentEligibleView, isVerifiedEligibleSet, openWorldOf, recipeRuleMark } from "@/lib/foods/rule-marks";
-import { recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import { isNewestRulesToken, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { sameRulesToken } from "@/lib/foods/world/freshness";
-import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
-import { readRulesState, type RulesState } from "@/lib/foods/world/rules-version-client";
+import { pastBoundary, type RulesStamp } from "@/lib/foods/world/rules-stamp";
+import type { RulesState } from "@/lib/foods/world/rules-version-client";
 import { livePool } from "@/lib/meals/open-world";
 import { componentsForSlot } from "@/lib/plan/slot-override";
 import { slotState } from "@/lib/plan/override-state";
@@ -85,10 +86,14 @@ const undoing = (slot: SlotId): Say => {
 };
 
 /** `seen`: the rules watermark of this phone when the rules were last read (lib/foods/rules-epoch.ts). */
-type Evidence = { set: ReadonlySet<string>; sameRules: boolean; seen: number };
+type Evidence = { set: ReadonlySet<string>; state: RulesState; sameRules: boolean; seen: number };
 
 const sameState = (a: RulesState, b: RulesState): boolean =>
   sameRulesToken(a.token, b.token) && a.ruleBoundaryAt === b.ruleBoundaryAt;
+
+/** Read foods stop counting when their set is revoked and when the next dated rule starts. */
+const stillGood = (set: ReadonlySet<string>, state: RulesState): boolean =>
+  !(isVerifiedEligibleSet(set) && set.revoked) && Date.now() < (state.ruleBoundaryAt ?? Infinity);
 
 /**
  * The verified foods and the rules of now, asked in each date's own turn; null when they cannot be
@@ -100,17 +105,17 @@ const sameState = (a: RulesState, b: RulesState): boolean =>
 export function evidenceFor(h: AccountHandle, appliedUnder: RulesStamp | "unstamped" | null): () => Promise<Evidence | null> {
   let held: { set: ReadonlySet<string>; state: RulesState } | null = null;
   const rules = async (): Promise<RulesState | null> => {
-    const state = await readRulesState(h);
+    const state = await readRules(h);
     assertCurrent(h);
     return state;
   };
-  const evidence = (set: ReadonlySet<string>, state: RulesState): Evidence => ({ set, seen: recipeVerdictEpoch(),
+  const evidence = (set: ReadonlySet<string>, state: RulesState): Evidence => ({ set, state, seen: recipeVerdictEpoch(),
     sameRules: appliedUnder === "unstamped" || (appliedUnder !== null && rulesRefusal(appliedUnder, state) === null) });
   return async () => {
     let before = await rules();
     // A server that names no next rule date cannot vouch for foods read earlier.
     if (held && before?.ruleBoundaryAt !== undefined && sameState(held.state, before)
-      && !(isVerifiedEligibleSet(held.set) && held.set.revoked)) return evidence(held.set, before);
+      && stillGood(held.set, before)) return evidence(held.set, before);
     for (let reads = 0; before !== null && reads < 2; reads += 1) {
       const set = await withinBudget(loadEligibleLocalFoodIds(h, getFoods()).catch((error: unknown) => {
         rethrowAccountChanged(error);
@@ -119,7 +124,7 @@ export function evidenceFor(h: AccountHandle, appliedUnder: RulesStamp | "unstam
       assertCurrent(h);
       if (set === null || set.offlineCopy) return null;
       const after = await rules();
-      if (after !== null && sameState(before, after)) {
+      if (after !== null && sameState(before, after) && stillGood(set, after)) {
         held = { set, state: after };
         return evidence(set, after);
       }
@@ -129,15 +134,22 @@ export function evidenceFor(h: AccountHandle, appliedUnder: RulesStamp | "unstam
   };
 }
 
-/** The recipe the person accepted for the slot, which lies over the day on Today only; null: not known. */
-async function acceptedRecipe(h: AccountHandle, date: string, slot: SlotId): Promise<boolean | null> {
-  const rows = await loadAcceptedRecipeSelections(date, date).catch((error: unknown) => {
+/**
+ * The recipes the person accepted for the date, which lie over the day on Today only; null: not
+ * known. The whole read is bounded, its body too: it runs while the date's queue waits.
+ */
+async function acceptedRecipes(h: AccountHandle, date: string): Promise<DayFacts["recipes"] | null> {
+  const rows = await withinBudget(loadAcceptedRecipeSelections(date, date).catch((error: unknown) => {
     if (error instanceof AccountChanged) throw error;
     // 404: recipes are not on for this account (lib/server/recipe-access.ts).
     return error instanceof Error && error.cause === 404 ? [] : null;
-  });
+  }), "prefs", null);
   assertCurrent(h);
-  if (rows === null) return null;
+  return rows;
+}
+
+/** Whether one of them is what Today shows for this slot. */
+function recipeLiesOver(rows: DayFacts["recipes"], date: string, slot: SlotId): boolean {
   const store = loadStore();
   return withAcceptedRecipeSelections(store, rows).days[date]?.itemOverrides?.[slot]
     !== store.days[date]?.itemOverrides?.[slot];
@@ -148,7 +160,7 @@ export type PlanEdit = {
   shows: FoodComponent[] | "plan" | "same";
   /** The override itself when it may be an accepted recipe, which its ingredients decide. */
   recipe?: SlotOverride | null;
-  /** The lines whose food the turn judged, so `recheck` speaks for them. */
+  /** The lines whose food the turn judged, so `recheck` and the answer's stamp speak for them. */
   judged?: readonly FoodComponent[];
   write: (opts: PlanWriteOpts) => Promise<StoredDay>;
 };
@@ -203,6 +215,8 @@ export async function writeSlot(input: {
   mode: "save" | "undo";
   /** The foods the action names, asked again in this turn; set by the dispatcher. */
   recheck?: () => Promise<void>;
+  /** The stamp the named foods were judged under. Without one they are checked like any other line. */
+  rules?: RulesStamp | null;
   evidence: () => Promise<Evidence | null>;
   /** For a write that may bring back a deleted meal, which the day itself does not show. */
   hidden?: true;
@@ -210,25 +224,25 @@ export async function writeSlot(input: {
   lines?: true;
   edit: (now: SlotContext) => PlanEdit;
 }): Promise<StoredDay> {
-  const { account: h, date, slot } = input;
+  const { account: h, date, slot, rules: stamp } = input;
   const say = input.mode === "undo" ? undoing(slot) : SAVING;
   return serializePlanDay(date, async () => {
     assertCurrent(h);
+    // Before `recheck`, so the rules are the last thing asked about a meal of the person's own.
+    const recipes = input.lines ? await acceptedRecipes(h, date) : null;
     await input.recheck?.();
     assertCurrent(h);
     let now = slotContext(date, slot) ?? (input.hidden ? hiddenSlot(date, slot) : null);
     if (!now) throw new Refused(`No ${mealName(slot)} was found on ${date}.`);
     let evidence: Evidence | null = null;
     if (input.lines) {
-      const ownLines = now.previous !== null && !now.previous.followPlan;
-      const recipeHere = await acceptedRecipe(h, date, slot);
-      if (recipeHere) {
+      if (recipes && recipeLiesOver(recipes, date, slot)) {
         throw new Refused(`${mealName(slot)} is a recipe you planned, so I left it as it is. Change it on the meal card.`);
       }
-      if (!ownLines) {
-        evidence = recipeHere === null ? null : await input.evidence();
-        if (evidence === null) throw new Refused(say.offline);
-        now = slotContext(date, slot, evidence.set) ?? now;
+      if (now.previous === null || now.previous.followPlan) {
+        evidence = recipes && await input.evidence();
+        if (recipes === null || evidence === null) throw new Refused(say.offline);
+        now = slotContext(date, slot, { eligible: evidence.set, recipes }) ?? now;
       }
     }
     const { shows, recipe, judged = [], write } = input.edit(now);
@@ -241,17 +255,25 @@ export async function writeSlot(input: {
     };
     avoided(); // needs no network, so it also answers offline
     const asks = shows === "plan" ? []
-      : fresh.filter(({ line, more }) => more && !judged.includes(line)).map(({ line }) => line);
+      : fresh.filter(({ line, more }) => more && !(stamp && judged.includes(line))).map(({ line }) => line);
     if (asks.length > 0) evidence ??= await input.evidence();
     if (asks.length > 0 && evidence === null) throw new Refused(say.offline);
+    const judgedUnder = judged.length > 0 ? stamp : null;
+    const moved = judgedUnder && evidence && rulesRefusal(judgedUnder, evidence.state);
+    if (moved) throw new Refused(moved);
     const was = slotState(now.previous);
     return write({ account: h, held: true, guard: (day) => {
       if (slotState(day?.itemOverrides?.[slot]) !== was) {
         throw new Refused(`${mealName(slot)} changed just now, so nothing was saved. Try again.`);
       }
       avoided();
-      // Newer rules reached this phone while the write was on its way.
-      if (evidence && evidence.seen !== recipeVerdictEpoch()) throw new Refused(say.offline);
+      // Newer rules reached this phone, or a dated rule started, while the write was on its way.
+      if (judgedUnder && (pastBoundary(judgedUnder) || !isNewestRulesToken(judgedUnder, h.userId))) {
+        throw new Refused(REFUSED.stale);
+      }
+      if (evidence && (evidence.seen !== recipeVerdictEpoch() || !stillGood(evidence.set, evidence.state))) {
+        throw new Refused(say.offline);
+      }
       for (const line of asks) {
         const refusal = evidence && ruleRefusal(line, isRecipe(recipe) ? recipe : null, evidence, say);
         if (refusal) throw new Refused(refusal);

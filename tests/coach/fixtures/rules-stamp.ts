@@ -1,10 +1,16 @@
+import type { AccountHandle } from "@/lib/device/account";
+import { noteRulesToken } from "@/lib/foods/rules-epoch";
+
 /** JG-002: a stamp, and a server whose rules still are what it says. For tests about other things. */
 export const STAMP = { rulesVersion: 4, evidenceVersion: 9, ruleBoundaryAt: null } as const;
 
-/** For `vi.mock("@/lib/foods/world/rules-version-client", …)`. */
+/** For `vi.mock("@/lib/foods/world/rules-version-client", …)`. Like the real one it notes the token it read. */
 export const unmovedRules = {
-  readRulesState: async () => ({ token: { rulesVersion: 4, evidenceVersion: 9 }, world: "open" as const,
-    ruleBoundaryAt: null }),
+  readRulesState: async (h: AccountHandle) => {
+    const token = { rulesVersion: 4, evidenceVersion: 9 };
+    noteRulesToken(token, h.userId);
+    return { token, world: "open" as const, ruleBoundaryAt: null };
+  },
 };
 
 /**

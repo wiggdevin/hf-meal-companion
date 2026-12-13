@@ -34,11 +34,12 @@ const DAY = { kcal: 2000, protein: 150, carbs: 200, fat: 66 };
 type Verdict = "allowed" | "blocked" | "unknown";
 /** The server's answers now. `onRules` and `onEligible` run before each of the two answers. */
 export const server = {
-  rulesVersion: 4, flags: [] as string[], verdicts: {} as Record<string, Verdict>,
+  rulesVersion: 4, boundary: null as string | null, flags: [] as string[], verdicts: {} as Record<string, Verdict>,
   onRules: null as null | (() => void), onEligible: null as null | (() => void),
   open: null as MealSnapshotV3 | null,
-  /** The recipes accepted for a meal; null: recipes are off for the account; "down": the read fails. */
-  recipes: null as AcceptedRecipeSelection[] | "down" | null,
+  /** The recipes accepted for a meal; null: recipes are off for the account; "down": the read fails;
+   *  "stalled": the answer starts and its body never comes. */
+  recipes: null as AcceptedRecipeSelection[] | "down" | "stalled" | null,
 };
 export const openWorld = (options: OpenOptions = {}): void => {
   server.open = openSnapshot({ accountId: TEST_USER, rulesVersion: 4, evidenceVersion: 9, ...options });
@@ -107,12 +108,15 @@ export function stockedKitchen(): void {
   saveStore({ ...store, foods: { ...store.foods, ...Object.fromEntries(foods.map(([name, role, protein, carbs, fat]) =>
     [`own-${name}`, { ...store.foods[`own-${name}`], role, perUnit: { protein, carbs, fat } }])) } as Store["foods"] });
 }
-/** The meal as Today shows it: the plan built from the server's answer, accepted recipes on top. */
-export async function onToday(h: AccountHandle, recipes: AcceptedRecipeSelection[] = [], date = DATE): Promise<string[]> {
+/** The meal's lines as Today shows them: the plan built from the server's answer, accepted recipes on top. */
+export async function plateToday(h: AccountHandle, recipes: AcceptedRecipeSelection[] = [], date = DATE): Promise<FoodComponent[]> {
   const set = await loadEligibleLocalFoodIds(h, loadStore().foods);
   return resolveDay(withAcceptedRecipeSelections(loadStore(), recipes), date, 0, set).slots
-    .find((row) => row.slot === SLOT)?.components.map((row) => row.name) ?? [];
+    .find((row) => row.slot === SLOT)?.components ?? [];
 }
+/** Their names. */
+export const onToday = async (...args: Parameters<typeof plateToday>): Promise<string[]> =>
+  (await plateToday(...args)).map((row) => row.name);
 /** A recipe the person accepted for the meal. It lives in its own server row; the phone lays it over the day. */
 export const acceptedRecipe = (name: string, ...ingredients: string[]): AcceptedRecipeSelection => {
   const amount = (value: number) => ({ value, status: "estimated", sourceRevisionId: null });
@@ -135,7 +139,7 @@ async function answer(input: unknown): Promise<Response> {
   if (url.startsWith("/api/foods/rules-version")) {
     server.onRules?.();
     return Response.json({ rulesVersion: server.rulesVersion, evidenceVersion: 9, world: server.open ? "open" : "closed",
-      ruleBoundaryAt: null });
+      ruleBoundaryAt: server.boundary });
   }
   if (url.startsWith("/api/foods/eligible")) {
     if (server.open) return Response.json(server.open);
@@ -146,6 +150,10 @@ async function answer(input: unknown): Promise<Response> {
         verdict, reason: "holds an allergen" })) };
     server.onEligible?.(); // after the body is made: what changes here is newer than this answer
     return Response.json(body);
+  }
+  if (url.startsWith("/api/recipes/plan") && server.recipes === "stalled") {
+    // Frozen, so no earlier layer can put a deadline on the body reader.
+    return Object.freeze({ ok: true, status: 200, json: () => new Promise(() => {}) }) as unknown as Response;
   }
   if (url.startsWith("/api/recipes/plan") && server.recipes !== null) {
     return server.recipes === "down" ? Response.json({}, { status: 503 }) : Response.json({ selections: server.recipes });
@@ -168,7 +176,7 @@ export async function freshPhone(): Promise<AccountHandle> {
   saveStore({ ...store, foods: {}, days: {}, settings: { ...store.settings, trainingWeekdays: [],
     dietPrefs: { flags: [] }, ruleReviewReady: true, activeTargetProfile: { revision: 1, training: DAY, rest: DAY,
       pins: { trainingKcal: null, restKcal: null, proteinG: null } } } as unknown as Store["settings"] });
-  Object.assign(server, { rulesVersion: 4, flags: [], verdicts: {}, onRules: null, onEligible: null, open: null, recipes: null });
+  Object.assign(server, { rulesVersion: 4, boundary: null, flags: [], verdicts: {}, onRules: null, onEligible: null, open: null, recipes: null });
   vi.stubGlobal("fetch", vi.fn(answer));
   vi.spyOn(console, "warn").mockImplementation(() => {});
   return h;

@@ -87,7 +87,7 @@ export function applySlot(action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: Omit<SlotUndoState, "mutationId" | "title"> & { edit: SlotItemEdit };
-    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, lines: true,
+    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules, lines: true,
       evidence: evidenceFor(account, null), edit: (now) => {
         const { components, edit, judged } = changedLines(action, now.components);
         token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
@@ -123,7 +123,7 @@ export async function applySetSlotMeal(
   try {
     for (const date of dates) {
       let token!: SlotUndoState;
-      const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
+      const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules,
         evidence: evidenceFor(account, null), edit: (now) => {
           token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
             applied: components };

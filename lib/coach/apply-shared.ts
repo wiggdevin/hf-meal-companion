@@ -14,7 +14,9 @@ import { componentsForSlot } from "@/lib/plan/slot-override";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { sameComponent } from "@/lib/coach/line-diff";
 import { resolveDay } from "@/lib/resolve";
+import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { loadStore } from "@/lib/store";
+import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { FoodComponent, SlotId, SlotOverride, Store } from "@/lib/types";
 
 export type SlotActionKind = "add_slot_item" | "remove_slot_item" | "set_slot_item";
@@ -107,27 +109,36 @@ function cloneOverride(override: SlotOverride | undefined): SlotOverride | null 
   })) };
 }
 
+/** The day with the slot back on the plan. Its own time stays, for the plan sizes the meals by the clock. */
 function plannedStore(store: Store, date: string, slot: SlotId): Store {
   const day = store.days[date] ?? { date };
   const itemOverrides = { ...(day.itemOverrides ?? {}) };
+  const time = itemOverrides[slot]?.time;
   delete itemOverrides[slot];
+  if (time) itemOverrides[slot] = { baseMealId: null, components: [], followPlan: true, time };
   return { ...store, days: { ...store.days, [date]: { ...day, itemOverrides } } };
 }
 
-/** `eligible`: the account's verified foods. Without them a meal the plan makes has no lines here. */
-export function slotContext(date: string, slot: SlotId, eligible?: ReadonlySet<string>): SlotContext | null {
+/** What Today reads from the server to show a day: the verified foods and the accepted recipes. */
+export type DayFacts = { eligible: ReadonlySet<string>; recipes: readonly AcceptedRecipeSelection[] };
+
+/**
+ * One slot of the day as Today resolves it (JG-022). Without `today` a meal the plan makes has no
+ * lines here. The slot's own accepted recipe is left out: a write that meets one is refused before.
+ */
+export function slotContext(date: string, slot: SlotId, today?: DayFacts): SlotContext | null {
   const store = loadStore();
-  const currentSlot = resolveDay(store, date, 0, eligible).slots.find((row) => row.slot === slot);
-  const plannedSlot = resolveDay(plannedStore(store, date, slot), date, 0, eligible).slots
-    .find((row) => row.slot === slot);
+  const rows = (today?.recipes ?? []).filter((row) => row.slotId !== slot);
+  const slotOf = (from: Store) => resolveDay(...todayResolveInputs(from, date, { eligibleFoodIds: today?.eligible,
+    accepted: { date, rows }, recipeAccessEnabled: true, ruleReviewReady: store.settings.ruleReviewReady === true }).args)
+    .slots.find((row) => row.slot === slot);
+  const currentSlot = slotOf(store);
+  const plannedSlot = slotOf(plannedStore(store, date, slot));
   if (!currentSlot || !plannedSlot) return null;
   const previous = cloneOverride(store.days[date]?.itemOverrides?.[slot]);
-  return {
-    baseMealId: currentSlot.meal?.id ?? null,
-    components: componentsForSlot(plannedSlot.components, previous ?? undefined),
-    planned: plannedSlot.components,
-    previous,
-  };
+  const planned = (!previous || previous.followPlan ? currentSlot : plannedSlot).components;
+  return { baseMealId: currentSlot.meal?.id ?? null, components: componentsForSlot(planned, previous ?? undefined),
+    planned, previous };
 }
 
 export function per100g(item: Pick<GroundedActionItem, "kcalPer100g" | "proteinPer100g" |
