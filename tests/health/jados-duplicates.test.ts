@@ -96,13 +96,21 @@ describe("one workout from HealthKit and a hand log (JE-002)", () => {
     expect(out.exercise.addedKcal).toBe(340);
   });
 
-  it("pins today's value: the weekly summary counts 2 sessions, 116 min and 690 kcal", () => {
+  it("JE-002 the weekly summary counts the HealthKit session and its hand-logged copy as one session", () => {
     const week = summarizeWorkouts([asWorkout("w-hk", healthKit), asWorkout("w-manual", manual)]);
-    expect(week).toMatchObject({ sessions: 2, minutes: 116, kcal: 690 });
+    expect(week).toMatchObject({ sessions: 1, minutes: 60, kcal: 350 });
+    expect(summarizeWorkouts([asWorkout("w-manual", manual), asWorkout("w-hk", healthKit)]))
+      .toMatchObject({ sessions: 1, minutes: 60, kcal: 350 });
   });
 
-  it.fails("JE-002 the weekly summary counts the HealthKit session and its hand-logged copy as one session", () => {
-    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), asWorkout("w-manual", manual)]).sessions).toBe(1);
+  it("JE-002 keeps distinct sessions (different modality or non-overlapping time) in the weekly summary", () => {
+    const later = asWorkout("w-manual-later", { ...manual,
+      start: "2027-03-10T19:00:00.000Z", end: "2027-03-10T19:30:00.000Z", activeKcal: 150 });
+    const otherModality = asWorkout("w-manual-run", { ...manual, modality: "endurance", activeKcal: 200 });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), later]))
+      .toMatchObject({ sessions: 2, minutes: 90, kcal: 500 });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), otherModality]))
+      .toMatchObject({ sessions: 2, minutes: 116, kcal: 550 });
   });
 
   it("pins today's value: Liquid reports 2 sessions and 116 minutes for the one session", () => {

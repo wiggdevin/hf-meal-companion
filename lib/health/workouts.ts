@@ -111,15 +111,35 @@ export type WorkoutWeek = {
   modalities: { modality: WorkoutModality; sessions: number; minutes: number }[];
 };
 
+function workoutsOverlap(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
+  const aStart = Date.parse(a.start);
+  const aEnd = Date.parse(a.end);
+  const bStart = Date.parse(b.start);
+  const bEnd = Date.parse(b.end);
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/**
+ * Drops a hand-logged copy when a synced session of the same modality overlaps its time window,
+ * preferring the synced record's figures (JE-002).
+ */
+function deduplicateForSummary(workouts: Workout[]): Workout[] {
+  const synced = workouts.filter((w) => w.source !== "manual");
+  if (synced.length === 0) return workouts;
+  return workouts.filter((w) => w.source !== "manual"
+    || !synced.some((s) => s.modality === w.modality && workoutsOverlap(w, s)));
+}
+
 export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
+  const unique = deduplicateForSummary(workouts);
   const modalities = WORKOUT_MODALITIES.map((modality) => {
-    const of = workouts.filter((w) => w.modality === modality);
+    const of = unique.filter((w) => w.modality === modality);
     return { modality, sessions: of.length, minutes: of.reduce((a, w) => a + workoutMinutes(w), 0) };
   }).filter((m) => m.sessions > 0).sort((a, b) => b.minutes - a.minutes);
   return {
-    sessions: workouts.length,
-    minutes: workouts.reduce((a, w) => a + workoutMinutes(w), 0),
-    kcal: Math.round(workouts.reduce((a, w) => a + (w.activeKcal ?? 0), 0)),
+    sessions: unique.length,
+    minutes: unique.reduce((a, w) => a + workoutMinutes(w), 0),
+    kcal: Math.round(unique.reduce((a, w) => a + (w.activeKcal ?? 0), 0)),
     modalities,
   };
 }
