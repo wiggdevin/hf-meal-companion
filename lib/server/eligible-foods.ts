@@ -88,7 +88,6 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
   const names = new Map<string, string>();
   const unchecked = (ids: readonly string[], reason: string): ExcludedFoodRef[] =>
     ids.map((refId) => excludedRef(refId, "unknown", reason, names.get(refId)));
-  if (refIds.length === 0) return empty(rulesRevision);
   // W038: every `.in()` list is chunked (one active revision per food); a failed chunk rejects,
   // never a shorter set.
   const refs = await fetchByKeyChunks<string, Ref>(refIds, (batch) => client.from("food_refs")
@@ -119,7 +118,7 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
   const candidateIds = new Set(candidates.map(({ ref }) => ref.id));
   const uncheckable = unchecked(refIds.filter((id) => !candidateIds.has(id)),
     "could not be checked against your food rules.");
-  if (candidates.length === 0) return { ...empty(rulesRevision), excluded: uncheckable };
+  // Read even with nothing to judge: the phone trusts no answer that does not name its diet flags.
   const evidence = await loadSuggestionEvidence(userId, candidates.map(({ item }) => item), {
     needsNoCook: false, facets: profileRuleFacets(policy.profile.profileRules),
   });

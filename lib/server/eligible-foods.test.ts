@@ -87,6 +87,29 @@ describe("server food eligibility", () => {
         reason: "Peanut butter could not be checked against your food rules right now." } }]);
   });
 
+  // The phone trusts an answer only when it names the diet flags it was judged under. Without them
+  // every planned recipe of an account with no Eats food said "Checking…" for good.
+  it("names the diet flags it was judged under when no food is on Eats", async () => {
+    mocks.evidence.mockResolvedValue({ status: "ready", preferenceFlags: ["vegan"], byIdentity: {} });
+    const result = await eligibleFoods(client({}), "account");
+    expect(result).toEqual({ eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [],
+      excluded: [], rulesRevision: 1, preferenceFlags: ["vegan"] });
+  });
+
+  it("names the diet flags when no Eats food can be checked, and still says why", async () => {
+    mocks.evidence.mockResolvedValue({ status: "ready", preferenceFlags: ["vegan"], byIdentity: {} });
+    const result = await eligibleFoods(client({
+      user_food_prefs: { data: [prefs[1]], error: null }, food_refs: { data: [other], error: null },
+    }), "account");
+    expect(result.preferenceFlags).toEqual(["vegan"]);
+    expect(result.excluded.map((row) => [row.refId, row.verdict])).toEqual([["other", "unknown"]]);
+  });
+
+  it("names no flags when they could not be read, even with no food on Eats", async () => {
+    mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
+    expect((await eligibleFoods(client({}), "account")).preferenceFlags).toBeUndefined();
+  });
+
   it("says why a current allergen rule excludes an Eats food saved before it (F1)", async () => {
     mocks.profile.mockResolvedValue({ profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] },
       rev: 3, instances: [] });
