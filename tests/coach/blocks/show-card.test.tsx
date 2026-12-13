@@ -47,6 +47,23 @@ describe("show_card hydration", () => {
       protein: 52, eyebrow: "Meal 2 · 12:30 PM", items: ["150 g Chicken breast", "1 cup Brown rice"] });
   });
 
+  it("lets Dash open prep without letting it supply ingredients or quantities", () => {
+    const args = showCardArgsSchema.parse({ parts: [
+      { part: "meal", slot: "meal-2", view: "prep", items: ["Invented food"], protein: 999 },
+    ] });
+    expect(children(args)?.[0]).toMatchObject({ view: "prep", protein: 52,
+      items: ["150 g Chicken breast", "1 cup Brown rice"] });
+    expect(showCardArgsSchema.safeParse({ parts: [{ part: "meal", slot: "meal-2", view: "html" }] }).success).toBe(false);
+    expect(children({ parts: [{ part: "meal", slot: "meal-3", view: "prep" }] })).toBeNull();
+  });
+
+  it("labels capped prep lists instead of implying all ingredients are shown", () => {
+    const slot = { ...context.day.slots[0], items: Array.from({ length: 9 }, (_, i) => `Food ${i}`) };
+    const ctx = { ...context, day: { ...context.day, slots: [slot] } };
+    const meal = children({ parts: [{ part: "meal", slot: "meal-2", view: "prep" }] }, ctx)?.[0];
+    expect(meal).toMatchObject({ type: "meal", partialItems: true, items: slot.items.slice(0, 8) });
+  });
+
   it("drops a part with nothing true to show, and the card when none is left", () => {
     expect(children({ parts: [{ part: "meal", slot: "meal-3" }] })).toBeNull();
     expect(children({ parts: [{ part: "progress" }] }, null)).toBeNull();

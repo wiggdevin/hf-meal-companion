@@ -413,6 +413,8 @@ const uiButtonGroup = z.object({
 const grams = z.number().finite().nonnegative().max(5000);
 const uiMeal = z.object({
   type: z.literal("meal"),
+  view: z.enum(["plate", "prep"]).optional(),
+  partialItems: z.literal(true).optional(),
   eyebrow: z.string().max(40).optional(),
   name: z.string().min(1).max(160),
   kcal: z.number().finite().nonnegative().max(10000),

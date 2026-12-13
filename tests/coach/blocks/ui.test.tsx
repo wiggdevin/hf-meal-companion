@@ -71,11 +71,11 @@ describe("the ui block renderer", () => {
     expect(element).not.toBeNull();
     const markup = renderToStaticMarkup(element!);
     expect(markup).toContain("Lunch adjustment");
-    expect(markup).toContain('class="shell');
+    expect(markup).toContain('class="gen-card');
     expect(markup).toContain('<span class="kcal font-semibold tabular-nums">450</span> kcal');
     expect(markup).toContain("Grilled chicken salad");
-    expect(markup).toContain("list-row");
-    expect(markup).toContain("btn-primary");
+    expect(markup).toContain("gen-list");
+    expect(markup).toContain('data-variant="primary"');
     expect(markup).toContain("Keep current");
   });
 });

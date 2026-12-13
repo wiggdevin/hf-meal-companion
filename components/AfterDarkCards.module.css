@@ -1,4 +1,4 @@
-/* A full-bleed meal folds into a thumbnail while the tray stays in the document flow. */
+/* Only controls intercept the tap target beneath the meal. */
 .mealSurface.mealSurface {
   position: relative;
   z-index: 2;
@@ -12,94 +12,6 @@
   box-shadow: var(--shadow-card);
 }
 
-.hero {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  padding: 132px 17px 16px;
-  min-height: 226px;
-  color: white;
-  isolation: isolate;
-}
-
-.hero button,
-.details {
-  pointer-events: auto;
-}
-
-.heroPhoto {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-}
-.heroPhoto::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 16%, rgb(0 0 0 / .55) 49%, var(--jados-panel) 100%);
-}
-.compact .heroPhoto::after { content: none; }
-
-.heroFooter {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-}
-
-.heroTitle {
-  position: relative;
-  z-index: 2;
-  min-width: 0;
-  flex: 1;
-  max-width: 100%;
-  margin: 0;
-  font: var(--dash-weight) 30px/1.01 var(--dash-head);
-  letter-spacing: -.045em;
-  color: white;
-  overflow-wrap: anywhere;
-}
-
-.heroTime {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 2;
-}
-
-.slotPill {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 12px;
-  gap: 6px;
-  border-radius: 30px;
-  background: var(--jados-panel);
-  color: white;
-  font: 500 12px/1 var(--dash-mono);
-  text-transform: uppercase;
-}
-.slotPillStatus { color: var(--dash-hot); }
-.slotPillDot { opacity: .7; }
-.slotPillTime { white-space: nowrap; }
-.slotPillFocus { background: var(--dash-hot); color: var(--jados-ink); }
-.slotPillEaten { background: var(--dash-soft); color: var(--jados-ink); }
-:is(.slotPillFocus, .slotPillEaten) .slotPillStatus { color: inherit; }
-
-/* The figures beside the title: calories, and on a compact card the protein under them. */
-.figures {
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-
 .protein {
   display: inline-flex;
   flex-wrap: wrap;
@@ -108,7 +20,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1;
-  color: var(--color-text-secondary);
+  color: inherit;
   font-variant-numeric: tabular-nums;
 }
 /* The macro dots in their gauge hues (dots, never text: DESIGN.md §Colors). */
@@ -136,9 +48,10 @@
 }
 
 .details {
+  pointer-events: auto;
   position: relative;
   z-index: 2;
-  border-radius: 18px 18px 0 0;
+  border-radius: 0;
   background: var(--grad-card);
   overflow: clip;
   transition: margin-top var(--dur-spring-smooth) var(--ease-spring-smooth),
@@ -166,11 +79,6 @@
   margin-block: 16px;
 }
 
-/* Inside the inset tray the recessed meter tray lifts to white. */
-.details :global(.meal-detail-tray) {
-  background: var(--grad-card);
-}
-
 /* The open card's footer pills size to their words and share one row; on a very narrow phone they
    shrink and the label ellipsises rather than wrapping (components/ui/Button labels never wrap). */
 .footerButton {
@@ -188,80 +96,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.compact .hero {
-  min-height: 116px;
-  align-items: flex-start;
-  padding: 43px 14px 15px 35%;
-}
-
-.compact .heroPhoto {
-  inset: 12px auto 12px 12px;
-  width: calc(35% - 24px);
-  border-radius: 17px;
-  height: calc(100% - 24px);
-}
-
-.compact .heroFooter {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
-}
-
-.compact .heroTitle {
-  flex: none;
-  font-size: 18px;
-  line-height: 1.12;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-/* Beside a compact title the calories run inline: numeral, then unit. */
-.compact .figures {
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.compact .heroFooter :global([data-meal-calories]) {
-  min-height: 0;
-  justify-content: flex-start;
-  text-align: left;
-}
-.compact .heroFooter :global([data-meal-calories] .flex-col) {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 6px;
-}
-.compact .heroFooter :global([data-meal-calories] .flex-col > span) {
-  margin-top: 0;
-}
-.compact .heroFooter :global(.kcal) {
-  font-size: 20px;
-  line-height: 1;
-}
-
-/* Compact (v3), the chip leaves the narrow photo for the top of the text column, so its words never
-   run onto the title and the status word shows at every width. */
-.compact .heroTime {
-  top: 10px;
-  left: 35%;
-}
-
-.compact .slotPill {
-  height: 24px;
-  padding: 0 9px;
-  gap: 5px;
-  letter-spacing: .06em;
-}
-
-.compact .details {
-  border-top-left-radius: 16px;
-  border-top-right-radius: 16px;
 }
 
 .snackTicket :global(.logged-card-in) {
@@ -293,116 +127,54 @@
   min-height: 70px;
 }
 
-/* Equal targets for Log, Swap and Details. */
 .strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  min-height: 50px;
+  display: flex;
+  padding: 10px;
+  gap: 4px;
+  background: var(--jados-panel);
+  color: white;
 }
-
 .zone {
   display: flex;
+  flex: 1;
   min-width: 0;
 }
-.zone + .zone {
-  box-shadow: inset 1px 0 0 var(--color-hairline);
-}
-
-/* The eaten zone's tone is painted by its button (MealNutritionDivider.module.css .eatenZone). */
-.zoneEaten {
-  color: var(--color-primary);
-}
-
-.zoneSwap {
-  color: var(--color-text-secondary);
-}
-
-.zoneDetails {
-  background: rgb(var(--ink-rgb) / .04);
-  color: var(--color-text-muted);
-}
-
+.zone:first-child { flex: 1.2; }
 .zoneButton {
   display: flex;
   flex: 1;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  height: 100%;
+  min-height: 46px;
+  border-radius: 100px;
   color: inherit;
   background: transparent;
-  font: 650 13px/1 var(--dash-text);
+  font: 650 14px/1 var(--dash-text);
   gap: 5px;
   transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy);
-  -webkit-tap-highlight-color: transparent;
 }
-@media (hover: hover) {
-  .zoneButton:hover:not([aria-disabled="true"]):not(.zoneIdle) {
-    background-color: rgb(var(--ink-rgb) / .04);
-  }
-}
-.zoneButton:active:not(.zoneIdle) {
-  background-color: rgb(var(--ink-rgb) / .07);
-}
-.zoneButton[aria-disabled="true"] {
-  opacity: .4;
-}
-/* An eaten meal cannot swap: its third keeps a faint glyph so the strip stays balanced. */
-.zoneIdle {
-  opacity: .25;
-}
-.zoneButton:focus-visible {
-  outline: 2px solid var(--color-primary);
+.zoneButton:active { opacity: .75; }
+.zoneButton:focus-visible, .heart:focus-visible {
+  outline: 2px solid currentColor;
   outline-offset: -4px;
-  border-radius: 12px;
 }
-
-/* The favorite heart: a small ink disc on the photo's upper right, its 44 px target around it. */
 .heart {
+  display: grid;
+  place-items: center;
   position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: flex;
-  width: 32px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: rgb(var(--charcoal-deep-rgb) / .72);
-  box-shadow: inset 0 0 0 1px rgb(var(--cream-rgb) / .22);
-  color: var(--color-on-primary);
-  backdrop-filter: blur(6px);
+  right: 6px;
+  top: 5px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  pointer-events: auto;
+  background: var(--jados-ink);
+  color: white;
+  border-radius: 50%;
 }
-.heart::before {
-  content: "";
-  position: absolute;
-  inset: -6px;
-}
-.heart[data-meal-favorite="on"] {
-  color: var(--color-gauge-calories-end);
-}
-.heart[aria-disabled="true"] {
-  opacity: .6;
-}
-/* Compact, the heart sits at the photo's lower right, clear of the chip and above the tray's edge. */
-.compact .heart {
-  top: auto;
-  right: auto;
-  bottom: 16px;
-  left: calc(35% - 46px);
-  width: 30px;
-  height: 30px;
-}
-.compact .heart::before {
-  inset: -7px;
-}
-
-@media (max-width: 370px) {
-  .hero { padding-top: 118px; }
-  .heroTitle { font-size: 25px; }
-  .snackArt { width: 44px; }
-}
+.heart[data-meal-favorite="on"] { color: var(--dash-hot); }
+.heart[aria-disabled="true"] { opacity: .7; }
 
 /* A logged entry's row (components/LoggedExtras.tsx): the text column keeps a 10rem basis, and the
    Nutrients / note pills wrap to their own line, right-aligned, when the card is too narrow for both. */

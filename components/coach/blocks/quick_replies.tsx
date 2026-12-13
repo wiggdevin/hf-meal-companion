@@ -11,12 +11,11 @@ export default function QuickRepliesBlock({ block, ctx }: {
   const [hidden, setHidden] = useState(false);
   if (hidden || !ctx.isLatestAssistant) return null;
   return (
-    <div className="flex flex-wrap justify-end gap-2 pl-8" aria-label="Suggested replies">
+    <div className="gen-replies justify-end" aria-label="Suggested replies">
       {block.options.map((option) => (
-        <button key={option} type="button" className="tap pill shrink-0" style={{ minHeight: 44 }}
+        <button key={option} type="button" style={{ minHeight: 44 }}
           onClick={() => { if (ctx.sendText(option) !== false) setHidden(true); }}>
-          <span className="pill-in flex h-full min-h-[42px] items-center px-4 text-caption text-charcoal">
-            {option}</span>
+          {option}
         </button>
       ))}
     </div>

@@ -50,16 +50,6 @@ html[data-look] [data-after-dark-meal] :is(.surface,.meal-card-in):has(>[data-ca
   background:var(--jados-panel);border:1px solid #ffffff18;
 }
 html[data-look] [data-meal-photo=art] { background:var(--jados-art) }
-.meal-identity { flex:1;min-width:0 }
-.meal-ingredients { color:#e1e1e4;margin:7px 0 0;font:500 13px/1.35 var(--dash-text);overflow-wrap:anywhere }
-html[data-look] :is([data-meal-figures],[data-ui-meal]) {
-  --color-text-primary:white;--color-text-secondary:#dedee4;--color-muted:#dedee4;
-  --color-charcoal:white;--color-graphite:#dedee4;--color-text-muted:#dedee4;color:white;
-}
-html[data-look] :is([data-meal-figures],[data-ui-meal]) .kcal {
-  font-family:var(--dash-head);font-weight:var(--dash-weight);color:var(--dash-hot);letter-spacing:-.04em;
-}
-html[data-look] [data-card-density=featured] .kcal { font-size:34px;line-height:1 }
 html[data-look] :is(.logged-card-in,.meal-detail-tray):not(.matte) {
   --color-charcoal:var(--jados-ink);--color-graphite:#33343b;--color-text-secondary:#33343b;
   --color-muted:#5a5b60;--color-primary:var(--jados-ink);--color-on-primary:white;color:var(--jados-ink);
@@ -112,21 +102,6 @@ html[data-look] .jados-trip {
 html[data-look] [data-coach-header] :is(h1,h2) { font:var(--dash-weight) 25px/1 var(--dash-head);letter-spacing:-.045em }
 .jados-transcript { overflow-wrap:anywhere;gap:16px }
 .jados-transcript [data-chat-role] { min-width:0 }
-.dash-answer { width:100%;min-width:0 }
-.dash-answer>.shell>.surface { gap:14px;padding:16px;border-radius:24px }
-html[data-look] .dash-answer h3.section-title {
-  display:flex;align-items:center;gap:9px;font:var(--dash-weight) 23px/1.08 var(--dash-head);
-}
-.dash-answer h3.section-title:before {
-  content:"";width:24px;height:24px;flex:none;background:var(--jados-mark) center/contain no-repeat;
-}
-.dash-answer [data-ui-meal] { padding:15px;background:var(--jados-panel);border-radius:18px }
-.dash-answer [data-ui-meal] h4 { font:var(--dash-weight) 21px/1.1 var(--dash-head);letter-spacing:-.04em }
-.dash-answer [data-after-dark-nutrition] { padding:0 }
-.dash-answer [data-macro-legend] { padding-bottom:0 }
-.dash-answer dl.grid>div { padding:10px;border-radius:14px;background:var(--grad-recess) }
-.dash-answer [data-ui-progress] [role=progressbar] { height:8px;background:#8080872e }
-.dash-answer [data-ui-progress] dd { font-weight:700 }
 @media (max-width:360px) {
   .cart-progress { padding:14px 10px;gap:8px }
   .cart-stamp { width:34px;height:40px }
@@ -192,9 +167,6 @@ html[data-look] :is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep)>.s
 .jados-health .jados-card-head:after {
   content:"";width:44px;height:38px;background:var(--jados-mark) center/contain no-repeat;
 }
-html[data-look] [data-macro-legend] .macro-protein,.dash-answer [role=progressbar] .macro-protein { color:#5087ff }
-html[data-look] [data-macro-legend] .macro-carbs,.dash-answer [role=progressbar] .macro-carbs { color:#ffae0e }
-html[data-look] [data-macro-legend] .macro-fat,.dash-answer [role=progressbar] .macro-fat { color:#976cfa }
 html[data-look] [data-chat-overlay]>section {
   background:var(--jados-panel);border-color:#ffffff20;
   --color-charcoal:white;--color-graphite:#dedee4;--color-text-primary:white;--color-muted:#dedee4;

@@ -52,7 +52,7 @@ export function stepIngredientQty(component: Pick<FoodComponent, "unit" | "qty">
 const COUNT = /^(\d+(?:\.\d+)?)\s+([a-z]+)/i;
 const FRACTIONS: Record<string, string> = { "0.25": "¼", "0.5": "½", "0.75": "¾" };
 
-function formatCount(value: number): string {
+export function formatCount(value: number): string {
   const whole = Math.floor(value);
   const glyph = FRACTIONS[String(Math.round((value - whole) * 100) / 100)];
   if (glyph) return whole > 0 ? `${whole}${glyph}` : glyph;

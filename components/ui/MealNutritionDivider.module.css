@@ -1,37 +1,14 @@
-.divider {
-  position: relative;
-  z-index: 2;
-  padding: 0 12px;
-}
-.panel { padding-bottom: 12px; }
-.specs { gap: 6px; }
-.spec {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 10px 0;
-  border-radius: 14px;
-  background: rgb(255 255 255 / .08);
-  color: white;
-}
-.specLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font: 500 12px/1.2 var(--dash-mono);
-  letter-spacing: 0;
-  color: inherit;
-}
-.specValue { font: var(--dash-weight) 21px/1 var(--dash-head); letter-spacing: -.04em; }
-
 .calorie {
-  min-width: 72px;
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
 }
-
-/* Bright is ready to log. Ink is logged. */
-.eatenZone {
+.kcalUnit {
+  font: 600 11px var(--dash-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.eatenZone[data-eaten="false"] {
   background: var(--dash-hot);
   color: var(--jados-ink);
 }
@@ -39,17 +16,4 @@
   background: var(--jados-ink);
   color: white;
 }
-.tick {
-  stroke: var(--jados-ink);
-}
-
-.kcalUnit {
-  color: var(--color-text-muted);
-  font-size: 12px;
-  letter-spacing: .08em;
-}
-
-@media (max-width: 370px) {
-  .calorie { min-width: 68px; }
-  .specLabel { letter-spacing: .1em; }
-}
+.tick { stroke: var(--jados-ink); }

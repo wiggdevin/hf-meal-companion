@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Meal cards v3 (owner round, 2026-10-08; docs/design/meal-cards-v2.md "v3"): smaller cards, no macro
- * bar, a strip of three equal labelled zones (eaten | swap | details), and a heart that saves the
+ * bar, a strip of available labelled actions (eaten | swap | details), and a heart that saves the
  * plate as a favorite meal when the page supplies one.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -69,9 +69,9 @@ describe("the three-zone icon strip", () => {
     expect(done.querySelector("[data-tick]")).not.toBeNull();
   });
 
-  it("keeps three equal zones when the meal cannot swap", () => {
+  it("removes the empty zone when the meal cannot swap", () => {
     render(<Card slot={{ ...lunch, eaten: true }} />);
-    expect(zones()).toHaveLength(3);
+    expect(zones().map(zone => zone.dataset.stripZone)).toEqual(["eaten", "details"]);
     expect(screen.queryByRole("button", { name: "Swap Meal 2" })).toBeNull();
   });
 

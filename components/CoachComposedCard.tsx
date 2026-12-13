@@ -18,7 +18,7 @@ import type { ComposedMeal } from "@/lib/coach/compose";
 import { MAX_TERMS } from "@/lib/coach/compose-terms";
 import { mealProvenance } from "@/lib/coach/message-view";
 import type { SlotId } from "@/lib/types";
-import { MacroLine } from "@/components/nutrition/MacroText";
+import { MealPanel } from "@/components/jados/MealPanel";
 import KcalText from "@/components/ui/KcalText";
 import AiLabel from "@/components/ui/AiLabel";
 import type { Provenance } from "@/lib/types";
@@ -174,9 +174,11 @@ export default function CoachComposedCard({
   return (
     // The small card frame (UI makeover §3.3: card-sm, 12 px padding, 16 px corners).
     <div className="shell">
-      <div className="surface card-sm card-ivory flex flex-col">
-        {/* Every meal card names its meal (KIT §14); a composed plate has no name of its own. */}
-        <h3 className={`m-0 ${MEAL_TITLE.compact}`}>Your meal</h3>
+      <div className="surface card-sm card-ivory flex flex-col generated-idea">
+        {incomplete ? <h3 className={`m-0 ${MEAL_TITLE.compact}`}>Your meal</h3> :
+          <MealPanel titleClass={MEAL_TITLE.compact} node={{ type: "meal", eyebrow: "Your meal",
+            name: meal.items.slice(0, 2).map(item => item.name).join(" + "),
+            items: meal.items.map(item => item.name), ...meal.totals }} />}
         {/* W099: why these foods (open food world only), shown on a complete and an incomplete card alike. */}
         <ReasonChips reasons={meal.reasons} className="self-start" />
         <ul className="m-0 list-none p-0">
@@ -196,8 +198,8 @@ export default function CoachComposedCard({
         {/* Nothing here was ever sized (incomplete, or every item at 0 g): a 0/0/0/0 line would
             read as measured nutrition rather than what it is -- nothing built (Sol r1 WARN). */}
         {!incomplete && (
-          <div className="olive-panel px-3 py-2 tabular-nums text-tiny font-normal">
-            <MacroLine values={meal.totals} /> · <KcalText text={
+          <div className="text-caption text-graphite">
+            <KcalText text={
               meal.fitsTarget ? "fits what is left" : `target ${Math.round(meal.target.kcal)} kcal`} />
           </div>
         )}

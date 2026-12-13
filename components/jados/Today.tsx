@@ -8,6 +8,9 @@ import type { TodayBodyState } from "@/lib/health/today-card";
 import type { TodayLive } from "@/lib/today/resolve-inputs";
 import type { WaterRead } from "@/lib/water-client";
 import { useAppearance } from "@/components/dash/use-appearance";
+import { formatCount } from "@/lib/plan/ingredient-step";
+import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
+import GeneratedMeal from "./MealPanel";
 import AskDash from "./AskDash";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 import { nextMeal } from "@/lib/today/board";
@@ -59,6 +62,7 @@ export default function Today(props: Props) {
   const { look } = useAppearance();
   const minutes = useTraining(day.date, bodyEnabled);
   const next = nextMeal(day.slots, props.minutes);
+  const planned = next && day.slots.find(slot => slot.slot === next.slot);
   const partial = dayHasPartialNutrition(day);
   const left = day.targets ? day.targets.kcal - day.consumed.kcal : null;
   const [whole, decimal] = Math.abs(left ?? day.consumed.kcal).toLocaleString("en-US", {
@@ -125,9 +129,13 @@ export default function Today(props: Props) {
       <div className={"sheet" + (section === "Live widgets" ? " widget-sheet" : "")}>
         <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>{section}<button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
         {section === "Meal details" && <>
-          <h3>{next?.name ?? "Day plan"}</h3>
-          <div className="row"><span>{day.date}</span><span>{next?.time}</span></div>
-          {next && <><div className="row">Calories<b>{n(next.kcal)} kcal</b></div><div className="row">Protein<b>{n(next.protein)} g</b></div></>}
+          {next && planned ? <>
+            <SlotRuleMarkLine mark={planned.ruleMark ?? null} />
+            <GeneratedMeal node={{
+              type: "meal", name: next.name, eyebrow: day.date + " · " + next.time, ...planned.macros,
+              items: planned.ruleMark ? undefined : planned.components.map(item => `${formatCount(item.qty)} ${item.unit} ${item.name}`),
+            }} />
+          </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}
           <button className="primary" type="button" onClick={openPlan}>Open {next ? "meal" : "plan"}</button>
           <button className="row" type="button" onClick={() => { close(); onWater(); }}>Log water <Icon name="water" /></button>
           <Link className="row" href="/week">Week <Icon name="week" /></Link>

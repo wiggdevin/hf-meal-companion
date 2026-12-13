@@ -264,7 +264,7 @@ describe("CoachComposedCard", () => {
     const markup = renderToStaticMarkup(
       <CoachComposedCard meal={MEAL} tz="UTC" onAction={() => {}} />);
     expect(markup).toContain("fits what is left");
-    expect(markup).toContain('<span aria-hidden="true" class="font-semibold kcal">620</span>');
+    expect(markup).toContain('<strong class="kcal numeral text-numeral-md leading-none">620</strong>');
     expect(markup).not.toContain(FIT_FALLBACK);
   });
 

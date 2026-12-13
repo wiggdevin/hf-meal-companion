@@ -7,6 +7,7 @@ import "./jados-kit.css";
 import "./jados.css";
 import "./jados-ios.css";
 import "./jados-surfaces.css";
+import "./jados-meals.css";
 import DashTheme from "@/components/dash/DashTheme";
 import AppChrome from "@/components/AppChrome";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";

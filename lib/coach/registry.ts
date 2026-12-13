@@ -279,7 +279,7 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     name: "show_card",
     description:
       "Show a card built from parts you pick, in your order: progress (today's calories and macros "
-      + "against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY), "
+      + "against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), "
       + "note (one short line you write, with an optional eyebrow) and replies (1-3 short choices "
       + "that send their text as the person's next message). Never supply numbers, foods or "
       + "macros: the server fills them. The card writes nothing.",

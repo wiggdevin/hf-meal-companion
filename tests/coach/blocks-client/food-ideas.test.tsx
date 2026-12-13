@@ -49,7 +49,7 @@ describe("food ideas block", () => {
     expect(applyAction).toHaveBeenCalledOnce();
     expect(screen.queryByText("Rice bowl")).toBeNull();
     expect(screen.getAllByRole("button", { name: "Log it" })).toHaveLength(1);
-    expect(screen.getByText("Chicken plate")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Chicken plate" })).toBeTruthy();
   });
 
   it("does not apply a second choice from the same idea after the first tap", () => {

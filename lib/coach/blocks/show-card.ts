@@ -32,7 +32,7 @@ export const showCardArgsSchema = z.object({
   title: z.string().max(60).optional(),
   parts: z.array(z.discriminatedUnion("part", [
     z.object({ part: z.literal("progress"), nutrients: z.array(z.enum(UI_NUTRIENTS)).min(1).max(4).optional() }),
-    z.object({ part: z.literal("meal"), slot: z.enum(SLOT_IDS) }),
+    z.object({ part: z.literal("meal"), slot: z.enum(SLOT_IDS), view: z.enum(["plate", "prep"]).optional() }),
     z.object({ part: z.literal("note"), eyebrow: z.string().max(40).optional(), text: z.string().min(1).max(280) }),
     z.object({ part: z.literal("replies"), options: z.array(z.string().min(1).max(160)).min(1).max(3) }),
   ])).min(1).max(5),
@@ -79,9 +79,11 @@ function partNode(part: Part, context: CardContext | null, index: number): UiNod
       // A planned meal only: an eaten slot's own numbers can read 0 when its log carries them (review s1 #5).
       if (!slot || slot.state !== "pending" || slot.totals.kcal <= 0) return null;
       return {
-        type: "meal", eyebrow: `${slot.label} · ${clock(slot.time)}`.slice(0, 40), name: slot.title.slice(0, 160),
+        type: "meal", ...(part.view === "prep" ? { view: "prep" as const } : {}),
+        eyebrow: `${slot.label} · ${clock(slot.time)}`.slice(0, 40), name: slot.title.slice(0, 160),
         kcal: slot.totals.kcal, protein: slot.totals.protein, carbs: slot.totals.carbs, fat: slot.totals.fat,
         // "120 g Chicken breast - 198 kcal 37P 0C 4F" -> "120 g Chicken breast" (the panel has the numbers).
+        ...(slot.items.length > 8 ? { partialItems: true as const } : {}),
         items: slot.items.slice(0, 8).map((line) => line.split(" - ")[0].slice(0, 120)).filter(Boolean),
       };
     }

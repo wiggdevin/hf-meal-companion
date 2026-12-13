@@ -1,0 +1,174 @@
+/* One plate for a scheduled slot, a generated idea and a Dash answer. */
+.meal-print {
+  position:relative;isolation:isolate;overflow:clip;container-type:inline-size;
+  background:var(--dash-hot);color:var(--jados-ink);text-align:left;
+}
+[data-look=b] .meal-print {
+  background:linear-gradient(123deg,#9298a4 0%,#fff 26%,#b6bbc0 60%,#f3f5fb 87%,#adb3c0);
+}
+.meal-copy {
+  position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;
+  padding:5cqi 0 4cqi 5cqi;min-height:61cqi;justify-content:center;width:53%;
+}
+html[data-look] .meal-print .meal-copy :is(h3,h4) {
+  margin:0;font:var(--dash-weight) clamp(24px,10cqi,54px)/.97 var(--dash-head);
+  letter-spacing:-.065em;overflow-wrap:anywhere;max-width:100%;text-wrap:balance;color:inherit;
+}
+.meal-time {
+  order:-1;font:600 clamp(10px,3.2cqi,14px)/1.3 var(--dash-mono);text-transform:uppercase;
+  margin-bottom:3.5cqi;overflow-wrap:anywhere;max-width:100%;
+}
+.meal-time:empty { display:none }
+.meal-schedule { display:flex;align-items:center;gap:.5em;flex-wrap:wrap }
+.meal-schedule:before { content:"";width:.65em;height:.65em;background:currentColor;border-radius:50% }
+.meal-energy { display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:4cqi }
+html[data-look] .meal-print .kcal { font:400 12cqi/1 Anton,sans-serif;letter-spacing:-.02em;color:inherit }
+.meal-disc {
+  position:absolute;width:55%;aspect-ratio:1;top:50%;right:-11%;translate:0 -59%;
+  border-radius:50%;background:var(--jados-ink);padding:1.3%;
+  box-shadow:0 12px 18px #0004,0 2px 3px #0004,inset 0 0 0 1px #fff5;
+}
+.meal-disc:before {
+  content:"";position:absolute;inset:-5%;border-radius:50%;opacity:.72;
+  background:repeating-conic-gradient(currentColor 0 1deg,transparent 1deg 6deg);
+  mask:radial-gradient(closest-side,transparent 94%,black 95%);
+}
+.meal-cutout { position:relative;width:100%;height:100%;border-radius:50% }
+.meal-seal {
+  display:grid;place-items:center;position:absolute;left:3%;bottom:7%;
+  border-radius:50%;width:23%;aspect-ratio:1;rotate:-14deg;
+  background:var(--jados-ink);box-shadow:0 2px 5px #0004;
+}
+.meal-seal:before { content:"";width:68%;height:68%;background:white;mask:var(--jados-mark) center/contain no-repeat }
+.meal-cutout[data-meal-photo=art]+.meal-seal { display:none }
+.meal-data dl {
+  display:flex;position:relative;justify-content:space-between;align-items:center;gap:4px;
+  margin:0 5cqi;padding:3.5cqi 0 4.5cqi;border-top:1px solid #0004;
+}
+.meal-data dl>div { display:flex;align-items:baseline;gap:1cqi;flex-wrap:wrap }
+.meal-data dt { text-transform:uppercase;font:600 clamp(10px,3.15cqi,14px)/1.2 var(--dash-mono) }
+.meal-data dd { margin:0;font:var(--dash-weight) 5.5cqi/1 var(--dash-head);letter-spacing:-.05em }
+html[data-look] .meal-print[data-print=small] { background:var(--jados-panel);color:white }
+[data-print=small] .meal-copy { width:66%;min-height:35cqi;padding-block:4.5cqi }
+html[data-look] [data-print=small] .meal-copy h3 { font-size:clamp(20px,7cqi,36px);line-height:1.03 }
+[data-print=small] .meal-disc { width:30%;right:1%;translate:0 -50%;color:#fff8 }
+[data-print=small] .meal-seal { display:none }
+[data-print=small] .meal-time { color:var(--dash-hot);margin-bottom:2cqi }
+[data-print=small] .meal-energy { margin-top:2.5cqi }
+html[data-look] [data-print=small] .meal-energy .kcal { font-size:6.5cqi;color:var(--dash-hot) }
+.generated-idea .meal-print { border-radius:18px }
+@container (width < 315px) {
+  .meal-data dl>div { flex-direction:column;gap:3px }
+  .meal-data dd { font-size:18px }
+  .meal-schedule:before { display:none }
+}
+
+/* All surfaces below render validated UI nodes. They can also stand alone outside a card. */
+.dash-answer {
+  --color-charcoal:white;--color-muted:#c3c4ca;color:white;
+  width:100%;min-width:0;overflow-wrap:anywhere;font:500 15px/1.4 var(--dash-text);
+}
+.gen-card {
+  display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid #ffffff14;
+  background:var(--jados-panel);border-radius:26px;
+}
+.gen-card h3 {
+  display:flex;align-items:center;gap:9px;margin:0;color:white;
+  font:var(--dash-weight) 23px/1.1 var(--dash-head);letter-spacing:-.05em;
+}
+.gen-card h3:before {
+  content:"";width:29px;height:26px;flex:none;
+  background:var(--dash-hot);mask:var(--jados-mark) center/contain no-repeat;
+}
+.dash-answer [data-copy] { margin:0 }
+.dash-answer [data-copy=caption],.gen-list small,.gen-metrics small { color:#c3c4ca;font-size:13px }
+.dash-answer [data-copy=eyebrow],.gen-metrics dt { font:500 12px/1.3 var(--dash-mono);text-transform:uppercase }
+.generated-meal { border-radius:18px;background:var(--jados-ink);overflow:clip }
+.meal-prep { padding:0 14px }
+.meal-prep summary,.meal-prep label {
+  display:flex;align-items:center;gap:9px;min-height:46px;cursor:pointer;line-height:1.25;
+}
+.meal-prep summary { list-style:none;font-weight:700 }
+.meal-prep summary::-webkit-details-marker { display:none }
+.meal-prep summary span { margin-left:auto;color:var(--dash-hot);font:500 12px var(--dash-mono) }
+.meal-prep[open] summary svg { rotate:180deg }
+.meal-prep ul,.gen-list { padding:0;list-style:none;margin:0 }
+.meal-prep label { position:relative;border-top:1px solid #ffffff20;font-size:14px }
+.meal-prep input { position:absolute;width:24px;height:24px;opacity:0;cursor:pointer }
+.meal-prep label span {
+  display:grid;place-items:center;flex:none;width:22px;height:22px;border:1px solid #ffffff70;
+  border-radius:50%;color:transparent;
+}
+.meal-prep input:focus-visible+span { outline:2px solid white;outline-offset:2px }
+.meal-prep input:checked+span { background:var(--dash-hot);border-color:transparent;color:var(--jados-ink) }
+.meal-prep label:has(:checked) { color:#bcbec5;text-decoration:line-through }
+.gen-progress { display:grid;align-items:center;grid-template-columns:41% 1fr;gap:5%;container-type:inline-size }
+.gen-dial { position:relative;display:grid;place-items:center }
+.gen-dial svg { width:100%;height:auto }
+.gen-dial strong { position:absolute;font:400 6cqi/1 Anton,sans-serif }
+[data-nutrient=kcal] { --arc:var(--dash-hot) }
+[data-nutrient=protein] { --arc:#609bff }
+[data-nutrient=carbs] { --arc:#ffb633 }
+[data-nutrient=fat] { --arc:#bb91ff }
+.gen-dial g { color:var(--arc) }
+.gen-goals button {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  text-align:left;gap:2px 7px;width:100%;min-height:44px;padding:5px 0;
+  border-bottom:1px solid #ffffff20;font-weight:650;font-size:14px;color:white;
+}
+.gen-goals button[aria-pressed=true] { color:var(--arc);border-color:var(--arc) }
+.gen-goals span { font:500 12px var(--dash-mono);color:#dedee4 }
+.gen-metrics { display:flex;flex-wrap:wrap;gap:15px;margin:0 }
+.gen-metrics div { flex:1 1 95px }
+.gen-metrics dd { margin:5px 0 0;font:var(--dash-weight) 22px/1.1 var(--dash-head);letter-spacing:-.04em }
+.gen-list li { display:flex;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #ffffff20 }
+.gen-list small { display:block }
+.gen-list strong { color:var(--dash-hot) }
+.gen-note { border-inline-start:3px solid var(--dash-hot);padding-inline-start:12px }
+.gen-replies { display:flex;gap:8px;flex-wrap:wrap }
+.gen-replies button {
+  background:var(--jados-panel);color:white;min-height:44px;padding:8px 16px;
+  font:600 14px/1.3 var(--dash-text);border-radius:24px;overflow-wrap:anywhere;border:1px solid #ffffff40;
+}
+.gen-replies button[data-variant=primary] { background:var(--dash-hot);color:var(--jados-ink);border-color:transparent }
+@media (prefers-reduced-motion:no-preference) {
+  .gen-dial g { transition:stroke-width var(--dur-spring-snappy) var(--ease-spring-snappy) }
+  .meal-prep input+span,.gen-replies button { transition:transform var(--dur-spring-snappy) var(--ease-spring-snappy) }
+  .meal-prep input:active+span,.gen-replies button:active { transform:scale(.94) }
+}
+
+/* Full-width readout between the cover and its actions. Editor and warning controls
+   keep their own high-contrast light surface. */
+html[data-look] [data-long=true] .meal-copy :is(h3,h4) { font-size:clamp(20px,7.5cqi,40px) }
+html[data-look] [data-long=true][data-print=small] .meal-copy h3 { font-size:clamp(18px,6cqi,30px) }
+[data-card-tray] [data-ui-note] {
+  background:var(--jados-panel);color:#e0e0e7;margin-inline:-18px;
+  padding:14px 18px 10px;font:500 14px/1.4 var(--dash-text);
+}
+[data-card-tray] [data-ui-note] p:first-child {
+  font:600 11px var(--dash-mono);color:var(--dash-hot);letter-spacing:.06em;
+}
+html[data-look] [data-card-tray] .meal-detail-tray {
+  border:0;box-shadow:none;background:transparent;
+}
+.meal-ingredients h4,.meal-detail-tray .disclosure-summary>span:first-child {
+  font:var(--dash-weight) 19px/1.2 var(--dash-head);letter-spacing:-.04em;
+}
+.meal-ingredients [data-ingredient-name] { font:550 15px/1.3 var(--dash-text);color:var(--jados-ink) }
+.meal-ingredients [data-ingredient-line] { counter-increment:part }
+.meal-ingredients { counter-reset:part }
+.meal-ingredients [data-ingredient-line]>div:first-child:before {
+  content:counter(part, decimal-leading-zero);font:500 11px var(--dash-mono);color:#62626a;
+}
+.meal-stepper { background:#ededf2;min-height:40px }
+.meal-stepper button { width:38px;height:38px }
+.meal-quantity { font:500 13px var(--dash-mono) }
+.meal-share { padding:14px;background:var(--jados-panel);color:white;border-radius:18px }
+.gen-goals b { display:flex;align-items:center;gap:6px;font-weight:inherit }
+.gen-goals b:before { content:"";display:block;width:7px;height:7px;border-radius:50%;background:var(--arc) }
+.dash-answer>.gen-progress,.dash-answer>:is(p,ol,dl,.gen-note) {
+  background:var(--jados-panel);padding:16px;border-radius:16px;
+}
+@media (max-width:380px) {
+  .meal-ingredients [data-ingredient-line]>div:first-child:before { display:none }
+}
