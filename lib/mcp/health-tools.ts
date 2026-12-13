@@ -151,8 +151,9 @@ export function registerHealthTools(server: McpServerLike,
       title: "Log a workout",
       description:
         "Record a manual workout session (strength, endurance, hiit, recovery, or other) with ISO " +
-        "start/end timestamps and optional active kcal, RPE (1-10) and notes.",
+        "start/end timestamps and optional requestId, active kcal, RPE (1-10) and notes.",
       inputSchema: z.object({
+        requestId: z.string().min(1).max(100).optional(),
         modality: z.enum(WORKOUT_MODALITIES),
         title: z.string().trim().min(1).max(120).nullable().optional(),
         start: z.iso.datetime({ offset: true }),

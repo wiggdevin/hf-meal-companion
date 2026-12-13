@@ -183,19 +183,11 @@ describe("a retried manual log (JE-003, JE-004)", () => {
     expect(b.id).toBe(a.id);
   });
 
-  it("pins today's value: the MCP log_workout schema strips a requestId, so the insert has none", async () => {
+  it("JE-004 the MCP log_workout tool passes a requestId through to the insert", async () => {
     const db = insertingClient();
     const out = await callMcpTool(db.client, "log_workout", { requestId: "fixture-request-2", modality: "strength",
       start: "2027-03-10T18:15:00.000Z", end: "2027-03-10T19:00:00.000Z", tz: ZONE });
     expect(out.isError).toBeUndefined();
-    const insert = db.calls.find((c) => c.op === "insert")!.args[0] as Record<string, unknown>;
-    expect(insert).not.toHaveProperty("request_id");
-  });
-
-  it.fails("JE-004 the MCP log_workout tool passes a requestId through to the insert", async () => {
-    const db = insertingClient();
-    await callMcpTool(db.client, "log_workout", { requestId: "fixture-request-2", modality: "strength",
-      start: "2027-03-10T18:15:00.000Z", end: "2027-03-10T19:00:00.000Z", tz: ZONE });
     expect(db.calls.find((c) => c.op === "insert")!.args[0]).toHaveProperty("request_id", "fixture-request-2");
   });
 });
