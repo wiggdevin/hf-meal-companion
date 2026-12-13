@@ -10,7 +10,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountDay } from "@/lib/server/account-day";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError, requireUser } from "@/lib/server/auth";
-import { isVerifiedAdult } from "@/lib/social/adult";
+import type { EligibilityProfile } from "@/lib/profile/rate-eligibility";
+import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
 import type { FlexChip, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 export const ADULT_REQUIRED_MESSAGE =
@@ -97,11 +98,60 @@ export async function readSocialAccount(
   return (data ?? null) as SocialAccountRow | null;
 }
 
+type AccountAgeSignals = {
+  birthYear: unknown;
+  fallbackBirthDate: string | null;
+  dietaryProfiles: EligibilityProfile[];
+};
+
+function extractSettingsBirthDate(row: Record<string, unknown> | null): string | null {
+  if (!row) return null;
+  for (const key of ["adult_birth_date", "birth_date", "dob"] as const) {
+    const val = row[key];
+    if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  }
+  const inputs = row.profile_inputs;
+  if (inputs && typeof inputs === "object") {
+    const raw = (inputs as Record<string, unknown>).birthDate;
+    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  }
+  return null;
+}
+
+async function readAccountAgeSignals(
+  client: SupabaseClient,
+  userId: string,
+): Promise<AccountAgeSignals> {
+  const [settingsRes, profilesRes] = await Promise.all([
+    client.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
+    client.from("user_dietary_profiles").select("profile_id, source").eq("user_id", userId),
+  ]);
+  if (settingsRes.error || profilesRes.error) {
+    throw new HttpError(503, "social_unavailable", "Could not verify account eligibility.");
+  }
+  const settingsRow = (settingsRes.data ?? null) as Record<string, unknown> | null;
+  const rawProfiles = Array.isArray(profilesRes.data)
+    ? (profilesRes.data as { profile_id?: unknown; source?: unknown }[])
+    : [];
+  const dietaryProfiles: EligibilityProfile[] = rawProfiles
+    .filter((row): row is { profile_id: string; source?: unknown } => typeof row.profile_id === "string")
+    .map((row) => ({
+      profileId: row.profile_id,
+      source: typeof row.source === "string" ? row.source : null,
+    }));
+  return {
+    birthYear: settingsRow ? settingsRow.birth_year : undefined,
+    fallbackBirthDate: extractSettingsBirthDate(settingsRow),
+    dietaryProfiles,
+  };
+}
+
 /**
  * Resolves the verified 18+ birth date from `social_accounts`.
- * Requires explicit 18+ affirmation (`adult_verified === true`) and a valid exact birth date
- * establishing adulthood on `today`. Fails closed with 403 `adult_required` when absent,
- * unverified, or under 18 on `today`.
+ * Requires explicit 18+ affirmation (`adult_verified === true`), a valid exact birth date
+ * establishing adulthood on `today`, no `minor_under_18` dietary profile, and no conflicting
+ * `user_settings.birth_year` or fallback DOB. Fails closed with 403 `adult_required` when
+ * absent, unverified, conflicting, or under 18 on `today`.
  */
 export async function resolveVerifiedAdultBirthDate(
   client: SupabaseClient,
@@ -109,17 +159,31 @@ export async function resolveVerifiedAdultBirthDate(
   today: string,
   existingAccount?: SocialAccountRow | null,
 ): Promise<{ account: SocialAccountRow; birthDate: string }> {
-  const account = existingAccount === undefined
-    ? await readSocialAccount(client, userId)
-    : existingAccount;
-  if (!account || account.adult_verified !== true) {
+  const [account, signals] = await Promise.all([
+    existingAccount === undefined
+      ? readSocialAccount(client, userId)
+      : Promise.resolve(existingAccount),
+    readAccountAgeSignals(client, userId),
+  ]);
+
+  if (!account) {
     throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
   }
-  const birthDate = typeof account.adult_birth_date === "string" ? account.adult_birth_date : null;
-  if (!birthDate || !isVerifiedAdult(birthDate, today)) {
+
+  const verdict = evaluateStrictAdultEligibility({
+    birthDate: account.adult_birth_date,
+    onDate: today,
+    birthYear: signals.birthYear,
+    fallbackBirthDate: signals.fallbackBirthDate,
+    adultVerified: account.adult_verified === true,
+    socialOptedIn: true,
+    dietaryProfiles: signals.dietaryProfiles,
+  });
+
+  if (!verdict.allowed) {
     throw new HttpError(403, "adult_required", ADULT_REQUIRED_MESSAGE);
   }
-  return { account, birthDate };
+  return { account, birthDate: verdict.birthDate };
 }
 
 function toPublicProfileShell(
