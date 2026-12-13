@@ -50,6 +50,7 @@ describe("ShoppingList", () => {
     render(<ShoppingList title="Month" lines={[plan]} actions={listActions()} showChecks={false}
       weekChecked={() => true} />);
     fireEvent.click(screen.getByRole("button", { name: "Share or copy this list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Share" }));
     await waitFor(() => expect(share).toHaveBeenCalled());
     expect(share.mock.calls[0][0].text).toContain("☑ Beans");
     expect(share.mock.calls[0][0].text).not.toContain("☐ Beans");

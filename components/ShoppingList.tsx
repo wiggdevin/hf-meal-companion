@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Share, ShoppingCart } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Scale, Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
-import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import CartProgress from "@/components/jados/CartProgress";
 import ShoppingRow from "@/components/ShoppingRow";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
-import { listAsText } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
@@ -20,9 +19,15 @@ import StoreGroups from "@/components/shopping/StoreGroups";
 import Segmented, { tabId } from "@/components/Segmented";
 import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 
-/** What Shop mode needs beyond the list itself (ShoppingView fills it). */
+const StoreCompareSheet = dynamic(() => import("@/components/shopping/StoreCompareSheet"), { ssr: false });
+const SharePreviewSheet = dynamic(() => import("@/components/shopping/SharePreviewSheet"), { ssr: false });
+
+/** What Shop mode and Compare stores need beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
-  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit" | "tickError" | "onAddItems">;
+  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit" | "tickError" | "onAddItems"> & {
+  /** Reads the price book again after a failed read (Compare stores' Retry). */
+  retryPrices?: () => void;
+};
 
 export type ShoppingListActions = {
   /** Answers the saved line when it can, so a tick queued behind this one is sent on its revision. */
@@ -32,6 +37,8 @@ export type ShoppingListActions = {
    *  Absent: each line goes through `removeLine`. */
   removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
+  /** Sets `storePlaceId` on several lines with one refresh; answers the lines that failed. */
+  setStoreForLines?: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
 };
 
@@ -70,6 +77,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   /** S8: the list by aisle (default) or by saved store; only offered while a store is saved. */
   const [view, setView] = useState<"aisle" | "store">("aisle");
   const stores = shop?.stores ?? [];
@@ -86,7 +95,6 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   useEffect(() => { latest.current = new Map(lines.map((line) => [line.id, line])); }, [lines]);
   const [gone, setGone] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const feedback = useActionFeedback();
   const shown = lines.filter((line) => !gone.has(line.id));
   const isChecked = (line: ShoppingLine) => {
     const tick = ticks[line.id];
@@ -182,14 +190,22 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     try { await actions.patchLine(line, { storePlaceId: placeId }); }
     catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
   }
-  async function share() {
-    const body = listAsText(title, shown.map((line) => ({ ...line, checked: isDone(line) })), { stores });
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try { await navigator.share({ title, text: body }); return; }
-      catch (cause) { if ((cause as { name?: string })?.name === "AbortError") return; }
+  async function chooseStore(placeId: string) {
+    const targets = open.filter((line) => line.storePlaceId !== placeId);
+    if (targets.length === 0) return;
+    setError(null);
+    let failed: ShoppingLine[];
+    if (actions.setStoreForLines && targets.length > 1) {
+      failed = [...await actions.setStoreForLines(targets, placeId)];
+    } else {
+      const results = await Promise.allSettled(targets.map((line) => actions.patchLine(line, { storePlaceId: placeId })));
+      failed = targets.filter((_, index) => results[index].status === "rejected");
     }
-    await feedback.run(() => navigator.clipboard.writeText(body), { kind: "commit", confirm: "notice",
-      successMessage: "List copied.", failureMessage: () => "Could not copy the list." });
+    if (failed.length) {
+      throw new Error(failed.length === 1
+        ? `${failed[0].name} could not be moved to that store. Try again.`
+        : `${failed.length} items could not be moved to that store. Try again.`);
+    }
   }
   const row = (line: ShoppingLine) => <ShoppingRow key={line.id} line={line} checked={isDone(line)}
     onToggle={() => void toggle(line)} byWeek={byWeek(line)}
@@ -207,14 +223,16 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
   return <section className="shell jados-cart" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
     <CartProgress done={done.length} total={shown.length} />
-    <div className="shop-heading flex items-start justify-between gap-2">
+    <div className="shop-heading flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
         <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title
           : `${done.length} of ${shown.length} in cart · ${title}`}</p></div>
-      {shown.length > 0 && <div className="flex shrink-0 items-center gap-2">
+      {shown.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {shop && <Button variant="secondary" leading={<Scale size={18} aria-hidden="true" />}
+          onClick={() => setCompareOpen(true)}>Compare stores</Button>}
         {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
           onClick={() => setShopping(true)}>Shop</Button>}
-        <Button variant="icon" aria-label="Share or copy this list" onClick={() => void share()}>
+        <Button variant="icon" aria-label="Share or copy this list" onClick={() => setShareOpen(true)}>
           <Share size={18} aria-hidden="true" /></Button></div>}
     </div>
     {switcher}
@@ -243,8 +261,28 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
           onClick={() => void remove(clearable)}>Clear {clearable.length} bought item{clearable.length === 1 ? "" : "s"}</Button>}
       </Disclosure>}
     </>}
-    <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
-    {shop && shopping && <ShopMode {...shop} title={title} lines={shown} lineChecked={isChecked}
-      onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} tickError={error} onAddItems={onAddItems} onExit={() => setShopping(false)} />}
+    {shop && shopping && (() => {
+      const { retryPrices: _retry, ...shopModeProps } = shop;
+      return <ShopMode {...shopModeProps} title={title} lines={shown} lineChecked={isChecked}
+        onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} tickError={error} onAddItems={onAddItems} onExit={() => setShopping(false)} />;
+    })()}
+    {shop && compareOpen && <StoreCompareSheet
+      openLines={open}
+      windows={shop.windows}
+      period={shop.period}
+      stores={stores}
+      prices={shop.prices}
+      today={shop.today}
+      readComplete={shop.readComplete}
+      onRetryPrices={shop.retryPrices}
+      onChooseStore={chooseStore}
+      onClose={() => setCompareOpen(false)}
+    />}
+    {shareOpen && <SharePreviewSheet
+      title={title}
+      lines={shown.map((line) => ({ ...line, checked: isDone(line) }))}
+      stores={stores}
+      onClose={() => setShareOpen(false)}
+    />}
   </div></section>;
 }

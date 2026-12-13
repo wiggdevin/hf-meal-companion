@@ -526,6 +526,28 @@ export default function ShoppingRoot() {
         setError("Item saved. The latest shopping list could not refresh yet."); }
       return saved;
     },
+    setStoreForLines: async (lines: ShoppingLine[], placeId: string): Promise<ShoppingLine[]> => {
+      const account = accountHandle();
+      const results = await Promise.allSettled(lines.map((line) => patchShoppingLine(line, { storePlaceId: placeId })));
+      assertCurrent(account);
+      const savedById = new Map<string, ShoppingLine>();
+      const failed: ShoppingLine[] = [];
+      lines.forEach((line, index) => {
+        const result = results[index];
+        if (result.status === "fulfilled") savedById.set(result.value.id, result.value);
+        else failed.push(line);
+      });
+      if (savedById.size) {
+        setSnapshot((current) => ({
+          ...current,
+          lines: current.lines.map((row) => savedById.get(row.id) ?? row),
+        }));
+      }
+      try { await update(); }
+      catch { if (currentAccountOrNull()?.epoch === account.epoch)
+        setError("Store saved. The latest shopping list could not refresh yet."); }
+      return failed;
+    },
     patchWindow: async (window, patch) => {
       const account = accountHandle();
       const saved = await patchShoppingPurchaseWindow(window, patch).catch((cause) => recoverStaleEdit(account, cause));
