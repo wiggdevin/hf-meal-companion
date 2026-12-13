@@ -11,7 +11,7 @@ import { healthIngestBodySchema } from "@/lib/health/contract";
 import { rollUpDay } from "@/lib/health/daily";
 import { dedupeKey } from "@/lib/health/dedupe";
 import { normalizeHealthAutoExport, normalizeHealthKit, normalizeWorkouts } from "@/lib/health/normalize";
-import { presetWorkout, summarizeWorkouts, type Workout } from "@/lib/health/workouts";
+import { presetWorkout, quickLogBody, summarizeWorkouts, type Workout } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
 import { createWorkout } from "@/lib/server/workouts";
 import {
@@ -76,6 +76,18 @@ describe("duplicate active energy (JE-001)", () => {
   });
 });
 
+describe("a day split between two Apple providers (JE-001, accepted limit)", () => {
+  it("keeps the larger provider only: two half days that never overlap are under-counted, never summed", () => {
+    // Overlap cannot be told apart from a split, and a double count raises food targets. A first
+    // HealthKit sync reads the whole day, so a true split needs a phone with no restored Health data.
+    const day = healthKitDay();
+    const split = day.map((s) => s.vendor_sample_id === "FIXTURE-AE-0003"
+      ? { ...s, source_kind: "health_auto_export" } : s);
+    expect(rollUpDay(day, ZONE).active_kcal).toBe(600);
+    expect(rollUpDay(split, ZONE).active_kcal).toBe(350);
+  });
+});
+
 describe("one workout from HealthKit and a hand log (JE-002)", () => {
   const healthKit = fixtureHealthKitWorkout();
   const manual = manualCopyOfFixtureWorkout();
@@ -111,6 +123,22 @@ describe("one workout from HealthKit and a hand log (JE-002)", () => {
       .toMatchObject({ sessions: 2, minutes: 90, kcal: 500 });
     expect(summarizeWorkouts([asWorkout("w-hk", healthKit), otherModality]))
       .toMatchObject({ sessions: 2, minutes: 116, kcal: 550 });
+  });
+
+  it("JE-002 two real sessions whose edges touch stay two: a copy must share half of the shorter one", () => {
+    // The synced session ends at `end`; a 45-minute hand log starts one minute before that.
+    const end = Date.parse(healthKit.end);
+    const at = (startMin: number, endMin: number) => asWorkout("w-manual-next", { ...manual, activeKcal: 200,
+      start: new Date(end + startMin * 60_000).toISOString(), end: new Date(end + endMin * 60_000).toISOString() });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), at(-1, 44)]))
+      .toMatchObject({ sessions: 2, minutes: 105, kcal: 550 });
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), at(-22, 23)]).sessions).toBe(2);
+    expect(summarizeWorkouts([asWorkout("w-hk", healthKit), at(-23, 22)]).sessions).toBe(1);
+  });
+
+  it("JE-002 the copy's energy is kept when the synced session has none", () => {
+    expect(summarizeWorkouts([asWorkout("w-hk", { ...healthKit, activeKcal: null }), asWorkout("w-manual", manual)]))
+      .toMatchObject({ sessions: 1, minutes: 60, kcal: 340 });
   });
 
   it("pins today's value: Liquid reports 2 sessions and 116 minutes for the one session", () => {
@@ -181,6 +209,18 @@ describe("a retried manual log (JE-003, JE-004)", () => {
     const a = await createWorkout(client, USER_ID, first);
     const b = await createWorkout(client, USER_ID, first);
     expect(b.id).toBe(a.id);
+  });
+
+  it("JE-003 the tap after a failed save sends the same session again, until it changes or could be a new one", () => {
+    const input = { modality: "strength" as const, minutes: 45, activeKcal: null, rpe: 7 };
+    const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    const failed = quickLogBody(null, input, NOW, ZONE);
+    expect(quickLogBody(failed, input, later(5), ZONE)).toEqual(failed);
+    expect(quickLogBody(failed, input, later(44), ZONE).requestId).toBe(failed.requestId);
+    expect(quickLogBody(failed, input, later(45), ZONE).requestId).not.toBe(failed.requestId);
+    for (const changed of [{ rpe: 8 }, { minutes: 30 }, { activeKcal: 200 }, { modality: "hiit" as const }]) {
+      expect(quickLogBody(failed, { ...input, ...changed }, later(5), ZONE).requestId).not.toBe(failed.requestId);
+    }
   });
 
   it("JE-004 the MCP log_workout tool passes a requestId through to the insert", async () => {

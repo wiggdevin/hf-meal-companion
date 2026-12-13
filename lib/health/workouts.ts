@@ -111,23 +111,26 @@ export type WorkoutWeek = {
   modalities: { modality: WorkoutModality; sessions: number; minutes: number }[];
 };
 
-function workoutsOverlap(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
-  const aStart = Date.parse(a.start);
-  const aEnd = Date.parse(a.end);
-  const bStart = Date.parse(b.start);
-  const bEnd = Date.parse(b.end);
-  return aStart < bEnd && bStart < aEnd;
+/** True when the two windows share at least half of the shorter one: a hand copy of one session,
+ *  not two sessions whose edges touch because a quick log always ends "now". */
+function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
+  const [aStart, aEnd, bStart, bEnd] = [a.start, a.end, b.start, b.end].map((iso) => Date.parse(iso));
+  const shared = Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
+  return shared > 0 && shared >= Math.min(aEnd - aStart, bEnd - bStart) / 2;
 }
 
 /**
- * Drops a hand-logged copy when a synced session of the same modality overlaps its time window,
- * preferring the synced record's figures (JE-002).
+ * Drops a hand-logged copy of a synced session of the same modality (JE-002). The synced record's
+ * figures win; the hand log's energy is kept only where the synced record has none.
  */
 function deduplicateForSummary(workouts: Workout[]): Workout[] {
-  const synced = workouts.filter((w) => w.source !== "manual");
-  if (synced.length === 0) return workouts;
-  return workouts.filter((w) => w.source !== "manual"
-    || !synced.some((s) => s.modality === w.modality && workoutsOverlap(w, s)));
+  const copyOf = (manual: Workout, synced: Workout) => manual.source === "manual"
+    && synced.source !== "manual" && manual.modality === synced.modality && sameSession(manual, synced);
+  return workouts.filter((w) => !workouts.some((other) => copyOf(w, other))).map((w) => {
+    if (w.source === "manual" || w.activeKcal !== null) return w;
+    const known = workouts.find((other) => copyOf(other, w) && other.activeKcal !== null);
+    return known ? { ...w, activeKcal: known.activeKcal } : w;
+  });
 }
 
 export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
@@ -167,6 +170,22 @@ export function presetWorkout(modality: WorkoutModality, minutes: number, now: D
     activeKcal: extra.activeKcal ?? null,
     rpe: extra.rpe ?? null,
   };
+}
+
+/**
+ * The body for a quick log, given the one whose save last failed. A tap after "Couldn't save" may
+ * follow a save whose answer was lost, so the same session is sent again under its own requestId and
+ * times and the server replays it (JE-003). It is the same session while the choices match and fewer
+ * than `minutes` have passed: a second session of that length could not have ended yet.
+ */
+export function quickLogBody(failed: WorkoutCreate | null, input: { modality: WorkoutModality;
+  minutes: number; activeKcal: number | null; rpe: number | null }, now: Date, tz: string): WorkoutCreate {
+  const fresh = presetWorkout(input.modality, input.minutes, now, tz, { activeKcal: input.activeKcal, rpe: input.rpe });
+  if (failed === null) return fresh;
+  const same = failed.modality === fresh.modality && failed.activeKcal === fresh.activeKcal
+    && failed.rpe === fresh.rpe && workoutMinutes(failed) === input.minutes;
+  const age = now.getTime() - Date.parse(failed.end);
+  return same && age >= 0 && age < input.minutes * 60_000 ? failed : fresh;
 }
 
 function localWallParts(instant: Date, tz: string): {

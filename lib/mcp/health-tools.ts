@@ -8,7 +8,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
 import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
-import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay } from "@/lib/server/account-day";
+import {
+  ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay, readAccountZoneStrict, resolveAccountDay,
+} from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
@@ -151,7 +153,8 @@ export function registerHealthTools(server: McpServerLike,
       title: "Log a workout",
       description:
         "Record a manual workout session (strength, endurance, hiit, recovery, or other) with ISO " +
-        "start/end timestamps and optional requestId, active kcal, RPE (1-10) and notes.",
+        "start/end timestamps and optional active kcal, RPE (1-10) and notes. requestId is optional: " +
+        "use a new one for each workout, and repeat it only to retry the same workout.",
       inputSchema: z.object({
         requestId: z.string().min(1).max(100).optional(),
         modality: z.enum(WORKOUT_MODALITIES),
@@ -165,8 +168,10 @@ export function registerHealthTools(server: McpServerLike,
       }),
     },
     safeTool(async (args) => {
-      const tz = args.tz ?? (await accountDay(ctx.admin, ctx.userId, { purpose: "mcp log_workout" })).zone
-        ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
+      // A failed zone read fails the call (safe to retry): saving under UTC would file an evening
+      // session on the next day and report success. UTC is only for an account with no stored zone.
+      const tz = args.tz ?? resolveAccountDay({ purpose: "mcp log_workout",
+        storedZone: await readAccountZoneStrict(ctx.admin, ctx.userId) }).zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
       const parsed = workoutCreateSchema.safeParse({ ...args, tz });
       if (!parsed.success) {
         throw new HttpError(400, "invalid_arguments", parsed.error.issues[0]?.message ?? "Invalid workout.");

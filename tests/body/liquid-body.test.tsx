@@ -227,6 +227,32 @@ describe("useLiquidBody refresh failures", () => {
     expect(result.current.dynamic).toBeNull();
   });
 
+  it("JE-003 a second tap after a lost answer re-sends the same workout, and the next log is a new one", async () => {
+    bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
+      { status, headers: { "content-type": "application/json" } });
+    const posts: { requestId: string; start: string; end: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/health/workouts") && init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        if (posts.length === 1) throw new TypeError("the answer was lost");
+        return json({ workout: WORKOUT });
+      }
+      if (url.includes("/api/health/workouts")) return json({ workouts: [] });
+      if (url.includes("/api/health/sleep")) return json({ nights: [] });
+      return json(url.includes("preferences") ? PREFS : RESULT);
+    });
+    const { result } = renderHook(() => useLiquidBody());
+    await waitFor(() => expect(result.current.dynamicStatus).toBe("ready"));
+    const log = () => result.current.logWorkout({ modality: "strength", minutes: 45, activeKcal: null, rpe: 7 });
+    let saved: boolean[] = [];
+    await act(async () => { saved = [await log(), await log(), await log()]; });
+    expect(saved).toEqual([false, true, true]);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(posts[2].requestId).not.toBe(posts[0].requestId);
+  });
+
   it("NativeAppleHealthCard hidden on web renders nothing without the iOS bridge", () => {
     const { container } = render(<NativeAppleHealthCard />);
     expect(container.firstChild).toBeNull();

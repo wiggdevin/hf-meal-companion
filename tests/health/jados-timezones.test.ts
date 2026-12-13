@@ -232,6 +232,14 @@ describe("the MCP log_workout zone (JE-006)", () => {
     expect(localDateOf(insert.start_time, insert.tz)).toBe("2027-03-10");
   });
 
+  it("JE-006 a failed zone read saves nothing and reports an error instead of filing under UTC", async () => {
+    const db = fakeClient((table) => table === "user_settings"
+      ? { data: null, error: { message: "timeout" } } : { data: workoutRow({ id: "w-mcp" }), error: null });
+    const out = await callMcpTool(db.client, "log_workout", args);
+    expect(out.isError).toBe(true);
+    expect(db.calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
   it("JE-006 falls back to UTC with a warning only when the account has no stored zone", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

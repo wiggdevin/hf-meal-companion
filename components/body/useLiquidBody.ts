@@ -12,7 +12,7 @@ import type { CachedRead } from "@/lib/health/cached-read";
 import { deleteWorkout, editWorkout, fetchSleep, fetchWorkouts, logSleep, logWorkout }
   from "@/lib/health/workouts-client";
 import {
-  lastNightWake, presetWorkout, sleepFromHours, type SleepNight, type Workout,
+  lastNightWake, quickLogBody, sleepFromHours, type SleepNight, type Workout, type WorkoutCreate,
 } from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
@@ -64,6 +64,8 @@ export function useLiquidBody(): LiquidBodyData {
   const [workouts, setWorkouts] = useState<CachedRead<Workout[]> | null>(null);
   const [sleep, setSleep] = useState<CachedRead<SleepNight[]> | null>(null);
   const handle = useRef<AccountHandle | null>(null);
+  /** The quick log whose save last failed; the next tap sends it again (`quickLogBody`). */
+  const failedLog = useRef<WorkoutCreate | null>(null);
   /** Only the newest read of each kind may land. */
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
@@ -135,8 +137,10 @@ export function useLiquidBody(): LiquidBodyData {
   return {
     dynamic, dynamicStatus, preferences, savingPreferences, workouts, sleep, setPreferences,
     logWorkout: (input) => withHandle(async (h) => {
-      await logWorkout(h, presetWorkout(input.modality, input.minutes, new Date(), localZone(),
-        { activeKcal: input.activeKcal, rpe: input.rpe }));
+      const body = quickLogBody(failedLog.current, input, new Date(), localZone());
+      failedLog.current = body;
+      await logWorkout(h, body);
+      failedLog.current = null;
       await afterWorkoutChange(h);
     }),
     removeWorkout: (workout) => withHandle(async (h) => {
