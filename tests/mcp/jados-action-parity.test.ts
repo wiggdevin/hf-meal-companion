@@ -100,7 +100,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
                 { status: 409 },
               );
             }
-            const inserted = { id: crypto.randomUUID(), ...body };
+            const inserted = { id: crypto.randomUUID(), rev: 1, ...body };
             workouts.push(inserted);
             return Response.json(inserted);
           }
@@ -120,7 +120,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
                 { status: 409 },
               );
             }
-            const inserted = { id: crypto.randomUUID(), ...body };
+            const inserted = { id: crypto.randomUUID(), rev: 1, ...body };
             sleepRows.push(inserted);
             return Response.json(inserted);
           }
@@ -250,6 +250,39 @@ describe("JG-005 (S2) — MCP log_workout allows omitting requestId and duplicat
     expect(direct.isError).toBe(true);
     expect(JSON.parse(direct.content[0].text)).toMatchObject({ error: "invalid_arguments" });
     expect(h.workouts).toHaveLength(0);
+  });
+});
+
+describe("JG-011 (S3) — a reused request id with another entry", () => {
+  const CASES = [
+    ["log_workout", "workouts", { modality: "strength" }],
+    ["log_sleep", "sleepRows", {}],
+  ] as const;
+  it.each(CASES)("JG-011: %s refuses it and keeps the first entry", async (tool, rows, extra) => {
+    const h = createMcpHarness();
+    const first = { ...extra, requestId: "reused", start: "2026-10-10T17:00:00Z", end: "2026-10-10T18:00:00Z" };
+    const changed = [
+      { ...first, start: "2026-10-11T07:00:00Z", end: "2026-10-11T08:00:00Z" },
+      ...(tool === "log_workout" ? [{ ...first, modality: "endurance" }] : []),
+    ];
+    expect((await h.call(tool, first)).isError).toBeUndefined();
+    for (const args of changed) {
+      const out = await h.call(tool, args);
+      expect(out.isError).toBe(true);
+      expect(JSON.parse(out.content[0].text)).toMatchObject({ error: "idempotency_conflict" });
+    }
+    // The same moment in another offset is still a retry.
+    expect((await h.call(tool, { ...first, start: "2026-10-10T10:00:00-07:00" })).isError).toBeUndefined();
+    expect(h[rows]).toHaveLength(1);
+  });
+
+  it("JG-011: a retry of a workout that was corrected since then still replays", async () => {
+    const h = createMcpHarness();
+    const args = { modality: "strength", requestId: "edited", start: "2026-10-10T17:00:00Z", end: "2026-10-10T18:00:00Z" };
+    await h.call("log_workout", args);
+    Object.assign(h.workouts[0], { rev: 2, end_time: "2026-10-10T18:30:00Z" });
+    expect((await h.call("log_workout", args)).isError).toBeUndefined();
+    expect(h.workouts).toHaveLength(1);
   });
 });
 

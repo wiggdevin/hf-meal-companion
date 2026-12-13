@@ -20,14 +20,28 @@ import type { WorkoutModality } from "@/lib/health/contract";
 export const MAX_RANGE_DAYS = 92;
 const WORKOUT_COLUMNS = "id, source_id, modality, title, start_time, end_time, tz, active_kcal, "
   + "distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
-const SLEEP_COLUMNS = "id, local_date, start_time, end_time, duration_minutes, quality, notes";
+const SLEEP_COLUMNS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev";
 
 type WorkoutRow = { id: string; source_id: string | null; modality: string; title: string | null;
   start_time: string; end_time: string; tz: string; active_kcal: number | string | null;
   distance_m: number | string | null; avg_hr_bpm: number | string | null; rpe: number | null;
   notes: string | null; rev: number; health_sources: { kind: string } | null };
 type SleepRow = { id: string; local_date: string; start_time: string; end_time: string;
-  duration_minutes: number; quality: number | null; notes: string | null };
+  duration_minutes: number; quality: number | null; notes: string | null; rev: number };
+
+/**
+ * JG-011: a request id belongs to one entry. A retry gets the stored row back; another entry under
+ * the same id is refused, because answering with the first one would lose the second silently. A row
+ * changed since it was saved (`rev` above 1) no longer shows what was asked, so it replays.
+ */
+function refuseReusedId(row: { start_time: string; end_time: string; rev: number },
+  input: { start: string; end: string }, sameKind: boolean): void {
+  const same = sameKind && Date.parse(row.start_time) === Date.parse(input.start)
+    && Date.parse(row.end_time) === Date.parse(input.end);
+  if (row.rev === 1 && !same) {
+    throw new HttpError(409, "idempotency_conflict", "This request id was already used for another entry. Use a new one.");
+  }
+}
 
 const num = (v: number | string | null): number | null => {
   if (v === null) return null;
@@ -90,7 +104,9 @@ export async function createWorkout(client: SupabaseClient, userId: string, inpu
     const again = await client.from("health_workouts").select(WORKOUT_COLUMNS)
       .eq("user_id", userId).eq("request_id", input.requestId).maybeSingle();
     if (again.error || !again.data) failed("health_workouts replay", again.error ?? { message: "no row" });
-    return toWorkout(again.data as unknown as WorkoutRow);
+    const stored = again.data as unknown as WorkoutRow;
+    refuseReusedId(stored, input, stored.modality === input.modality);
+    return toWorkout(stored);
   }
   if (error) failed("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);
@@ -167,6 +183,7 @@ export async function createManualSleep(client: SupabaseClient, userId: string, 
     const again = await client.from("manual_sleep_logs").select(SLEEP_COLUMNS)
       .eq("user_id", userId).eq("request_id", input.requestId).maybeSingle();
     if (again.error || !again.data) failed("manual_sleep_logs replay", again.error ?? { message: "no row" });
+    refuseReusedId(again.data as SleepRow, input, true);
     return toSleep(again.data as SleepRow);
   }
   if (error) failed("manual_sleep_logs insert", error);

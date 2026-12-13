@@ -51,6 +51,8 @@ it("runs the real governed PAT turn, including the pre-model deflection and owne
 // coach_save_turn and spends Dash quota. Blocked on a dedicated `coach:write` scope migration on
 // `api_tokens_scopes_known`: no existing scope in TOKEN_SCOPES covers a coach write without
 // privilege escalation (`constraints:write` grants set_constraints; `log:write` grants log_water).
+// It also needs an owner ruling: Settings and plugin/README.md offer `read` as "Ask the coach" today,
+// so tokens people already hold would stop working.
 it.fails("JG-010: a read-only connector token is refused before writing a coach turn or spending quota", async () => {
   vi.stubEnv("COACH_ENABLED", "true");
   const user = crypto.randomUUID();
