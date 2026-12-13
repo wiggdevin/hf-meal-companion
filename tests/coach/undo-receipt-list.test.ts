@@ -207,3 +207,55 @@ describe("receipt record refusals", () => {
       { status: 409, code: "undo_receipt_record" });
   });
 });
+
+describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
+  const rice = { name: "Rice, white, cooked", qty: 50, unit: "g" };
+  const egg = { name: "Egg, boiled", qty: 50, unit: "g" };
+  const shows = (...components: Row[]) => ({ baseMealId: null, components });
+  const swap = (n: number, before: unknown, after: unknown) => {
+    db.coach_action_undos.push(undoRow(n, { kind: "set_slot_meal" }));
+    db.coach_action_receipts.push({ ...receiptRow(n), kind: "set_slot_meal",
+      applied: { date: "2026-10-05", slot: "meal-1", before, after } });
+    return uuid(n);
+  };
+  const skip = (n: number, kind: string, previous: unknown, applied: unknown) => {
+    db.coach_action_undos.push(undoRow(n, { kind, record_mode: "legacy", expires_at: "2999-01-01T00:00:00Z",
+      inverse: { date: "2026-10-05", slot: "meal-1", previous, applied } }));
+    return uuid(n);
+  };
+  const cleared = { baseMealId: null, components: [], cleared: true };
+  beforeEach(() => {
+    db.food_membership_revisions = [{ user_id: A, name_norm: "rice, white, cooked", status: "avoid" }];
+  });
+
+  it.each<[string, () => string]>([
+    ["a whole-meal swap", () => swap(1, shows(rice, egg), shows(egg))],
+    ["a skip", () => skip(2, "skip_slot", shows(rice), cleared)],
+    ["a restore", () => skip(3, "restore_slot", shows(rice), shows(egg))],
+  ])("refuses %s with the reason, before the database runs it", async (_name, make) => {
+    const res = await undoRoute(...undoReq(make()));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "undo_avoid",
+      message: "Rice, white, cooked is on your Avoid list now, so Undo left that meal alone." });
+    expect(a.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => string]>([
+    ["takes the avoided food away", () => swap(4, shows(egg), shows(rice))],
+    ["leaves a line that is there already", () => swap(5, shows(rice, egg), shows(rice))],
+    ["puts a skip back", () => skip(6, "restore_slot", cleared, shows(rice))],
+    ["follows the plan again", () => skip(7, "skip_slot", null, cleared)],
+  ])("lets an Undo through that %s", async (_name, make) => {
+    expect((await undoRoute(...undoReq(make()))).status).toBe(200);
+    expect(a.rpc).toHaveBeenCalledWith("perform_coach_undo", expect.anything());
+  });
+
+  it("refuses when the Avoid list cannot be read: an unread list is not a clear one", async () => {
+    const id = swap(8, shows(rice), shows(egg));
+    a.failing.add("user_food_prefs");
+    const res = await undoRoute(...undoReq(id));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "undo_store_failed" });
+    expect(a.rpc).not.toHaveBeenCalled();
+  });
+});

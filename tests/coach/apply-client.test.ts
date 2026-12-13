@@ -130,6 +130,9 @@ beforeEach(async () => {
 
 afterEach(() => { vi.useRealTimers(); resetTimings(); });
 
+/** JG-003: every plan write names the account the action was made for. */
+const FOR_ACCOUNT = expect.objectContaining({ account: expect.objectContaining({ userId: TEST_USER }) });
+
 describe("applyCoachAction", () => {
   it("logs one grounded meal at the slot time and mirrors it into Today", async () => {
     const action: CoachAction = {
@@ -302,7 +305,7 @@ describe("applyCoachAction", () => {
     const result = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     const edit = mocks.saveMealEdit.mock.calls[0][3];
     expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
-      expect.objectContaining({ planned: [chicken, rice] }));
+      expect.objectContaining({ planned: [chicken, rice] }), FOR_ACCOUNT);
     expect(edit.components).toEqual([
       chicken, rice,
       { name: "Avocado", qty: 50, unit: "g", role: "free",
@@ -378,7 +381,7 @@ describe("applyCoachAction", () => {
       time: "19:30", flagged: [],
     }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
-      { planned: [chicken, rice], time: "19:30" });
+      { planned: [chicken, rice], time: "19:30" }, FOR_ACCOUNT);
     expect(result.status).toBe("applied");
   });
 
@@ -487,9 +490,9 @@ describe("undoCoachAction", () => {
     mocks.saveMealEdit.mockClear();
     await undoCoachAction("a-series-undo", applied.token);
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(1, "2026-09-17", "meal-1", "breakfast",
-      { planned: [chicken, rice], components: null, title: null });
+      { planned: [chicken, rice], components: null, title: null }, FOR_ACCOUNT);
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(2, DATE, "meal-1", "breakfast",
-      { planned: [chicken, rice], components: [rice], title: "Rice bowl" });
+      { planned: [chicken, rice], components: [rice], title: "Rice bowl" }, FOR_ACCOUNT);
   });
 
   it("removes the logged extra and queues a normalized log-entry tombstone", async () => {
@@ -512,14 +515,14 @@ describe("undoCoachAction", () => {
       await undoCoachAction(`a-${kind}`, { kind, date: DATE, slot: "meal-1", baseMealId: "breakfast",
         planned: [chicken, rice], previous: { baseMealId: "breakfast", components: [rice] } });
       expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
-        { planned: [chicken, rice], components: [rice] });
+        { planned: [chicken, rice], components: [rice] }, FOR_ACCOUNT);
     });
 
   it("returns a first-time component edit to the plan", async () => {
     await undoCoachAction("a-first-edit", { kind: "add_slot_item", date: DATE, slot: "meal-1",
       baseMealId: "breakfast", planned: [chicken, rice], previous: null });
     expect(mocks.saveMealEdit).toHaveBeenCalledWith(DATE, "meal-1", "breakfast",
-      { planned: [chicken, rice], components: null });
+      { planned: [chicken, rice], components: null }, FOR_ACCOUNT);
   });
 
   it("restores a prior move time or removes a first-time time override", async () => {

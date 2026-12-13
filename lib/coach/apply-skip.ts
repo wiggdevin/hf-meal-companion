@@ -8,7 +8,10 @@
 
 import type { CoachAction } from "@/lib/coach/actions";
 import type { SkipUndoToken } from "@/lib/coach/actions/skip-slot";
-import type { ApplyResult } from "@/lib/coach/apply-shared";
+import type { ApplyContext, ApplyResult } from "@/lib/coach/apply-shared";
+import { onAvoid } from "@/lib/coach/plan-food-recheck";
+import { slotWrite, undoHeld } from "@/lib/coach/slot-guard";
+import { accountHandle } from "@/lib/device/account";
 import { SLOT_LABELS } from "@/lib/meals";
 import { slotState } from "@/lib/plan/override-state";
 import { clearMeal, isSkipped, restoreMealMarked } from "@/lib/plan/skip-override";
@@ -20,6 +23,7 @@ import type { SlotOverride } from "@/lib/types";
 
 type SkipAction = Extract<CoachAction, { kind: "skip_slot" }>;
 type RestoreAction = Extract<CoachAction, { kind: "restore_slot" }>;
+type Ctx = Pick<ApplyContext, "account">;
 
 const copy = (override: SlotOverride | undefined | null): SlotOverride | null =>
   override ? structuredClone(override) : null;
@@ -27,7 +31,8 @@ const copy = (override: SlotOverride | undefined | null): SlotOverride | null =>
 /** What the slot holds, for Undo's "has it changed since?" — shared with the server's coach Undo. */
 export { slotState };
 
-export async function applySkipSlot(action: SkipAction): Promise<ApplyResult> {
+export async function applySkipSlot(action: SkipAction, ctx: Ctx = {}): Promise<ApplyResult> {
+  const account = ctx.account ?? accountHandle();
   const store = loadStore();
   const check = previewSkip(store, action.date, action.slot);
   if (!check.ok) return { status: "failed", reason: check.reason };
@@ -36,18 +41,19 @@ export async function applySkipSlot(action: SkipAction): Promise<ApplyResult> {
   const baseMealId = resolveDay(store, action.date).slots
     .find((row) => row.slot === action.slot)?.meal?.id ?? null;
   const saved = await saveItemOverride(action.date, action.slot,
-    clearMeal(copy(previous) ?? undefined, baseMealId));
+    clearMeal(copy(previous) ?? undefined, baseMealId), { account });
   return { status: "applied", token: { kind: "skip_slot", date: action.date, slot: action.slot,
     previous, applied: copy(saved.itemOverrides?.[action.slot]) } };
 }
 
-export async function applyRestoreSlot(action: RestoreAction): Promise<ApplyResult> {
+export async function applyRestoreSlot(action: RestoreAction, ctx: Ctx = {}): Promise<ApplyResult> {
   const previous = copy(loadStore().days[action.date]?.itemOverrides?.[action.slot]);
   if (!isSkipped(previous ?? undefined)) {
     return { status: "failed", reason: `${SLOT_LABELS[action.slot]} is not skipped on that date.` };
   }
   const saved = await saveItemOverride(action.date, action.slot,
-    restoreMealMarked(copy(previous) ?? undefined));
+    restoreMealMarked(copy(previous) ?? undefined),
+    slotWrite(ctx.account ?? accountHandle(), action.date, action.slot, onAvoid));
   return { status: "applied", token: { kind: "restore_slot", date: action.date, slot: action.slot,
     previous, applied: copy(saved.itemOverrides?.[action.slot]) } };
 }
@@ -57,5 +63,6 @@ export async function undoSkipSlot(token: SkipUndoToken<"skip_slot" | "restore_s
   if (slotState(current) !== slotState(token.applied)) {
     throw new Error(`${SLOT_LABELS[token.slot]} has changed since, so Undo left it alone.`);
   }
-  await saveItemOverride(token.date, token.slot, token.previous);
+  await saveItemOverride(token.date, token.slot, token.previous,
+    slotWrite(accountHandle(), token.date, token.slot, undoHeld(token.slot)));
 }

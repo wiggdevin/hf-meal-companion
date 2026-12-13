@@ -8,6 +8,7 @@
 
 import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
+import type { AccountHandle } from "@/lib/device/account";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
 import { componentsForSlot } from "@/lib/plan/slot-override";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
@@ -53,6 +54,10 @@ export type ApplyContext = {
    * its `composed` list, so the server can record an action whose id was minted at the tap.
    */
   source?: { messageId: string; cardIndex: number };
+  /** Set by the dispatcher (JG-003): the account every write of this apply is for. */
+  account?: AccountHandle;
+  /** Set by the dispatcher (JG-002): the whole food check again, for an apply of several writes. */
+  recheck?: () => Promise<void>;
   /** The user tapped Confirm; required for a gated kind (lib/coach/actions/confirm.ts). */
   confirmed?: boolean;
 };

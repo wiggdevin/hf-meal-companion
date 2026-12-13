@@ -21,7 +21,8 @@ import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import type { ApplyActionContext, ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-import { accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { undoRefusal } from "@/lib/coach/slot-guard";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import {
   isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer,
@@ -149,9 +150,13 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
   let timedOut = false;
   const work = (async (): Promise<ApplyResult> => {
     try {
-      const refusal = await foodRefusal(h, action, ctx.rules); // JG-002
-      if (refusal) return { status: "failed", reason: refusal };
-      const result = await runApply(action, ctx);
+      const recheck = async () => { // JG-002
+        const refusal = await foodRefusal(h, action, ctx.rules);
+        if (refusal) throw new Error(refusal);
+      };
+      await recheck();
+      assertCurrent(h);
+      const result = await runApply(action, { ...ctx, account: h, recheck });
       remember(h, action.actionId, result);
       if (result.status === "applied" && h !== null && isCurrent(h)) {
         void startRecording(h, action, result.token,
@@ -205,6 +210,9 @@ async function undoWork(
     if (!token) throw new Error("Undo is not available here.");
     return performUndo(token);
   }
+  // JG-002: neither the server nor this phone brings back a food that is on Avoid now.
+  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
+  if (held) throw new Error(held);
   const plan = await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
   if (plan.via === "server") {
     projectServerUndo(h, plan.record, token);
@@ -215,6 +223,7 @@ async function undoWork(
   if (!token) return;
   // Another tab of this phone may have undone it while the server was asked.
   if (isUndoneHere(h, actionId)) return { already: true };
+  assertCurrent(h);
   const outcome = await performUndo(token);
   // Inside the lock: the record is undone (or created undone) before another Undo can start.
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
