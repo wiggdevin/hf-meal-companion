@@ -28,7 +28,8 @@
  * each macro's amount and short name once. On 2026-10-07 (owner: "Choose a mascot"): one insertion,
  * the Your companion section (off the UI since 2026-11-17, lib/today/companion-ui.ts); next/image is pinned to a plain img (its module reads
  * `document` when it loads, which this server render has not got). On 2026-12-13 (gate 02): the page is
- * titled Profile, so its first section, which held that name, is "Your details".
+ * titled Profile, so its first section, which held that name, is "Your details"; the meal-times card names
+ * the saved time zone (JA-007).
  */
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -201,6 +202,20 @@ describe("the settings page's structure is fixed by its state", () => {
     expect(markup.match(/aria-label="Goals &amp; targets"/g)).toHaveLength(1);
   });
 
+  it("JA-007: names the account's saved time zone, and says so when none is saved or read yet", async () => {
+    const zoned = (timeZone?: string | null): Store => ({ ...DEFAULT_STORE,
+      settings: { ...BASE_SETTINGS, ...(timeZone === undefined ? {} : { timeZone }) } });
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const saved = here === "Pacific/Auckland" ? "America/Denver" : "Pacific/Auckland";
+    expect(await markupFor(zoned(saved))).toContain(`>${saved}</span>`);
+    for (const [value, words] of [[null, "No time zone saved yet"], ["  ", "No time zone saved yet"],
+      [undefined, "Not loaded yet"]] as const) {
+      const markup = await markupFor(zoned(value));
+      expect(markup).toContain(`>${words}</span>`);
+      expect(markup).not.toContain(here); // this device's own zone is never offered as the saved one
+    }
+  });
+
   it("renders the coach's plan, unpinned: one h1, the sections in order, their headings", async () => {
     const markup = await markupFor(DEFAULT_STORE);
     expectStructure(markup);
@@ -260,6 +275,7 @@ const CARD_HEADINGS = [
   "Meals per day",
   "Shift the whole day",
   "One slot’s own time",
+  "Time zone",
   "Calendar reminders",
   "Export",
 ];

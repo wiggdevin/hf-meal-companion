@@ -36,7 +36,7 @@ export const SETTINGS_CARDS: CardManifestEntry[] = [
     states: ["requires consent again"],
     renderTest: "tests/connectors/settings.test.tsx" },
   { path: "components/settings/ScheduleSection.tsx", card: "ScheduleSection",
-    states: ["on schedule", "shifted", "slot override cleared", "calendar share"],
+    states: ["on schedule", "shifted", "slot override cleared", "calendar share", "time zone saved", "no time zone saved", "time zone not loaded"],
     renderTest: "tests/cards/settings.test.tsx" },
   { path: "components/settings/FeedbackCard.tsx", card: "FeedbackCard",
     states: ["closed", "idle", "sent", "failed"],

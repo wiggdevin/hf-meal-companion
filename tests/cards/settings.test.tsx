@@ -207,6 +207,13 @@ describe("the schedule cards", () => {
     expect(markup).toContain("Reset to on schedule");
   });
 
+  it.each([["America/Denver", "America/Denver"], [null, "No time zone saved yet"], [undefined, "Not loaded yet"]])(
+    "with %s as the saved zone, reads time zone saved, no time zone saved or time zone not loaded", (timeZone, words) => {
+      const markup = renderToStaticMarkup(<ScheduleSection shiftMinutes={0} slotTimes={{}} timeZone={timeZone}
+        onShiftChange={() => {}} onSlotTimeChange={() => {}} />);
+      expect(markup).toContain(`>${words}</span>`);
+    });
+
   it("offers the control that gets a slot override cleared, only where one is set", () => {
     const markup = schedule(0, { "meal-1": "12:30" });
     expect(markup).toContain('aria-label="Clear Meal 1 override"');
