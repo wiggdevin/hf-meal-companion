@@ -224,6 +224,9 @@ export function parseListText(text: string): { title: string; items: ExportedLis
       packs = amtMatch[3] ? Number(amtMatch[3]) : null;
       packageGrams = amtMatch[4] ? Number(amtMatch[4]) : null;
       body = body.slice(0, amtMatch.index);
+    } else if (body.endsWith(RAW_WEIGHT_UNKNOWN)) {
+      // Our own share note, never part of the food: a pasted "broccoli" must still meet its Avoid mark.
+      body = body.slice(0, -RAW_WEIGHT_UNKNOWN.length);
     }
     items.push({ name: body, checked, grams, unit, packs, packageGrams, store: currentStore });
   }

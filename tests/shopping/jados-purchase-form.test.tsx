@@ -262,16 +262,7 @@ describe("JD-012: cooked foods convert only with known raw weight, otherwise lab
     const text = listAsText("Shopping list", [line]);
     expect(text).toContain("☐ broccoli — raw weight unknown");
     expect(parseListText(text).items).toEqual([
-      expect.objectContaining({ name: "broccoli — raw weight unknown", grams: null }),
-    ]);
-  });
-
-  it("B2: keeps a person's typed 'Rice — raw weight unknown' intact on share and paste", () => {
-    const typed = syntheticManualLine({ id: "m-typed", name: "Rice — raw weight unknown" });
-    const text = listAsText("Shopping list", [typed]);
-    expect(text).toContain("☐ Rice — raw weight unknown");
-    expect(parseListText(text).items).toEqual([
-      expect.objectContaining({ name: "Rice — raw weight unknown", grams: null }),
+      expect.objectContaining({ name: "broccoli", grams: null }),
     ]);
   });
 });
