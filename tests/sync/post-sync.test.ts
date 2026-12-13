@@ -18,6 +18,7 @@ const syncOnce = vi.fn();
 const retryPendingReconciles = vi.fn();
 const drainDeferredPicks = vi.fn();
 const drainWorldOpen = vi.fn();
+const drainTraining = vi.fn();
 vi.mock("@/lib/foods/prefs-client", () => ({
   backfillFoodPrefs: (_h: unknown, f: unknown) => backfill(f),
 }));
@@ -26,6 +27,8 @@ vi.mock("@/lib/sync/client", () => ({ syncOnce: () => syncOnce() }));
 vi.mock("@/lib/log/reconcile", () => ({ retryPendingReconciles: () => retryPendingReconciles() }));
 vi.mock("@/lib/log/picked-deferred", () => ({ drainDeferredPicks: () => drainDeferredPicks() }));
 vi.mock("@/lib/foods/world-open-client", () => ({ drainWorldOpenPending: () => drainWorldOpen() }));
+
+vi.mock("@/lib/training/sessions-client", () => ({ drainTrainingSessions: () => drainTraining() }));
 
 const { catchUpAfterSync, syncThenCatchUp } = await import("@/lib/sync/post-sync");
 
@@ -41,6 +44,7 @@ beforeEach(async () => {
   retryPendingReconciles.mockReset().mockResolvedValue(undefined);
   drainDeferredPicks.mockReset().mockResolvedValue({ committed: [], waiting: [] });
   drainWorldOpen.mockReset().mockResolvedValue("none");
+  drainTraining.mockReset().mockResolvedValue(undefined);
 });
 
 describe("the sync pass the app runs on open, on focus and when signal returns", () => {
@@ -53,6 +57,8 @@ describe("the sync pass the app runs on open, on focus and when signal returns",
     expect(drainDeferredPicks).toHaveBeenCalledTimes(1);
     // W13 (Sol round 2 BLOCK): the onboarding open-world intent is retried on the same licence.
     expect(drainWorldOpen).toHaveBeenCalledTimes(1);
+    // JADOS 05a: training changes recorded offline go up on the same licence.
+    expect(drainTraining).toHaveBeenCalledTimes(1);
   });
 
   /** A failed sync licenses nothing: there is no evidence the route can be reached as her. */

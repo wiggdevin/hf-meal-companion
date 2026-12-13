@@ -25,6 +25,7 @@ import { drainDeferredPicks } from "@/lib/log/picked-deferred";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import { retryPendingReconciles } from "@/lib/log/reconcile";
 import { syncOnce } from "@/lib/sync/client";
+import { drainTrainingSessions } from "@/lib/training/sessions-client";
 
 /**
  * One sync pass, and the catch-up a successful one licenses. `components/SyncBootstrap.tsx` calls
@@ -52,6 +53,8 @@ export async function catchUpAfterSync(h: AccountHandle, foods: Record<string, F
     // so a second account signing in on this phone never posts the first one's weight under its
     // JWT. It has its own deadline, so this one cannot hang either.
     drainWeighIns(h),
+    // JADOS 05a: starts, sets and finishes recorded while the phone had no signal.
+    drainTrainingSessions(h),
     // Entries the server has taken but this phone could not read back yet. One read each, no
     // post: their ops are already gone, and the mark is what keeps Today honest until the row
     // arrives (Grok pass 4, HIGH 2).
