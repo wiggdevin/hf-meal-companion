@@ -186,4 +186,10 @@ describe("accounts and the routes", () => {
     expect([ok.status, await ok.json()]).toEqual([200, { prior: null }]);
     expect(db.tables.training_sessions).toEqual([]);
   });
+
+  it("JE-017: GET /api/training/prior refuses a NUL character in exercise with 400", async () => {
+    const res = await getPrior(new Request("http://app.test/api/training/prior?exercise=Squat%00"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "bad_request" });
+  });
 });

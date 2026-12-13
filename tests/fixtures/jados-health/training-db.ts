@@ -13,6 +13,7 @@ export type DbRow = Record<string, unknown>;
 type Err = { code: string; message: string };
 type Answer = { data: unknown; error: Err | null };
 type StoreArgs = { p_session: DbRow; p_base_rev?: number; p_workout?: DbRow; p_correction?: DbRow };
+type LinkArgs = { p_session_id: string; p_workout_id: string; p_action: string; p_request_id: string };
 
 /** Postgres answers a timestamptz with a numeric offset, not with `Z`. */
 const pgTime = (v: unknown) => (typeof v === "string" ? v.replace(/Z$/, "+00:00") : v);
@@ -20,7 +21,9 @@ const TIMES = ["started_at", "ended_at", "start_time", "end_time"];
 const LIVE = ["active", "paused"];
 
 export class TrainingDb {
-  readonly tables: Record<string, DbRow[]> = { training_sessions: [], health_workouts: [] };
+  readonly tables: Record<string, DbRow[]> = {
+    training_sessions: [], health_workouts: [], training_import_links: [], training_import_link_requests: [],
+  };
   /** Answers these errors, in order, to the next writes of a table. */
   readonly failNextWrite: { table: string; error: Err }[] = [];
   /** How many more write requests arrive before the connection is gone. A transaction is one. */
@@ -41,21 +44,29 @@ export class TrainingDb {
    * sent again replaces its figures unless the row was removed (20270113090100_health_ingest_v2.sql).
    */
   importWorkout(userId: string,
-    w: { vendorId: string; modality: string; start: string; end: string; activeKcal: number; tz?: string }) {
+    w: { vendorId: string; modality: string; start: string; end: string; activeKcal: number | null; tz?: string;
+      title?: string | null }): string {
     const record = { modality: w.modality, start_time: w.start, end_time: w.end, tz: w.tz ?? "America/New_York",
-      active_kcal: w.activeKcal };
+      active_kcal: w.activeKcal, ...(w.title !== undefined ? { title: w.title } : {}) };
     const seen = this.tables.health_workouts.find((r) => r.user_id === userId && r.vendor_workout_id === w.vendorId);
     if (seen?.deleted_at === null) Object.assign(seen, record, { rev: (seen.rev as number) + 1 });
-    if (seen) return;
-    this.tables.health_workouts.push({ ...this.workoutDefaults(), user_id: userId, source_id: "source-watch",
-      vendor_workout_id: w.vendorId, ...record, health_sources: { kind: "apple_healthkit" } });
+    if (seen) return seen.id as string;
+    const row: DbRow = { ...this.workoutDefaults(), user_id: userId, source_id: "source-watch",
+      vendor_workout_id: w.vendorId, ...record, health_sources: { kind: "apple_healthkit" } };
+    this.tables.health_workouts.push(row);
+    return row.id as string;
   }
 
   client(userId: string): SupabaseClient {
     return { from: (table: string) => new Query(this, table, userId),
-      rpc: (name: string, args: StoreArgs) => {
-        if (name !== "store_training_session") throw new Error(`no stand-in for ${name}`);
-        return this.store(userId, JSON.parse(JSON.stringify(args)) as StoreArgs);
+      rpc: (name: string, args: Record<string, unknown>) => {
+        if (name === "store_training_session") {
+          return this.store(userId, JSON.parse(JSON.stringify(args)) as StoreArgs);
+        }
+        if (name === "set_training_import_link") {
+          return this.setImportLink(userId, JSON.parse(JSON.stringify(args)) as LinkArgs);
+        }
+        throw new Error(`no stand-in for ${name}`);
       } } as unknown as SupabaseClient;
   }
 
@@ -151,8 +162,58 @@ export class TrainingDb {
     return Date.parse(row.end_time as string) > Date.parse(row.start_time as string) ? null : check;
   }
 
+  private async setImportLink(userId: string, args: LinkArgs): Promise<Answer> {
+    await Promise.resolve();
+    const gone = this.send() ?? this.lost("training_import_links");
+    if (gone) return { data: null, error: gone };
+    const no = (message: string, code = "P0001"): Answer => ({ data: null, error: { code, message } });
+    const { p_session_id, p_workout_id, p_action, p_request_id } = args;
+    if (!p_session_id || !p_workout_id || (p_action !== "link" && p_action !== "unlink")
+      || !p_request_id || p_request_id.length > 100) {
+      return no("invalid link request", "22023");
+    }
+    const prev = this.tables.training_import_link_requests
+      .find((r) => r.user_id === userId && r.request_id === p_request_id);
+    if (prev) {
+      if (prev.session_id === p_session_id && prev.workout_id === p_workout_id && prev.action === p_action) {
+        return { data: "replayed", error: null };
+      }
+      return no("idempotency_conflict");
+    }
+    const session = this.tables.training_sessions.find((r) => r.user_id === userId && r.id === p_session_id);
+    if (!session) return no("session_not_found");
+    if (session.status !== "finished") return no("session_not_finished");
+    const workout = this.tables.health_workouts.find((r) => r.user_id === userId && r.id === p_workout_id);
+    if (!workout) return no("workout_not_found");
+    if (workout.source_id === null) return no("not_an_import");
+    if (p_action === "link" && workout.deleted_at !== null) return no("workout_not_found");
+
+    const links = this.tables.training_import_links;
+    if (p_action === "link") {
+      if (links.some((l) => l.user_id === userId && l.workout_id === p_workout_id
+        && l.status === "linked" && l.session_id !== p_session_id)) {
+        return no("import_already_linked");
+      }
+      if (links.some((l) => l.user_id === userId && l.session_id === p_session_id
+        && l.status === "linked" && l.workout_id !== p_workout_id)) {
+        return no("session_already_linked");
+      }
+    }
+    const existing = links.find((l) => l.user_id === userId && l.session_id === p_session_id && l.workout_id === p_workout_id);
+    const status = p_action === "link" ? "linked" : "unlinked";
+    const now = new Date().toISOString();
+    if (existing) Object.assign(existing, { status, request_id: p_request_id, updated_at: now });
+    else links.push({ user_id: userId, session_id: p_session_id, workout_id: p_workout_id, status,
+      request_id: p_request_id, created_at: now, updated_at: now });
+    this.tables.training_import_link_requests.push({ user_id: userId, request_id: p_request_id,
+      session_id: p_session_id, workout_id: p_workout_id, action: p_action, created_at: now });
+    await this.committed("training_import_links");
+    return { data: "applied", error: null };
+  }
+
   private workoutDefaults(): DbRow {
-    return { id: `workout-${this.nextId++}`, source_id: null, vendor_workout_id: null, title: null, active_kcal: null,
+    const id = `00000000-0000-4000-8000-${String(this.nextId++).padStart(12, "0")}`;
+    return { id, source_id: null, vendor_workout_id: null, title: null, active_kcal: null,
       distance_m: null, avg_hr_bpm: null, rpe: null, notes: null, request_id: null, rev: 1, deleted_at: null,
       health_sources: null };
   }

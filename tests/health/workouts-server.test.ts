@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWorkout } from "@/lib/server/workouts";
+import { createWorkout, updateWorkout } from "@/lib/server/workouts";
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const WORKOUT_INPUT = {
@@ -80,5 +80,52 @@ describe("createWorkout idempotency", () => {
     const created = await createWorkout({ from } as never, USER_ID, withoutReqId);
     expect("request_id" in inserted[0]).toBe(false);
     expect(created.id).toBe("w-1");
+  });
+});
+
+describe("JE-016: updateWorkout keeps the 1,440-minute limit", () => {
+  function mockUpdateClient(stored: typeof ROW) {
+    let updated: Record<string, unknown> | null = null;
+    const from = vi.fn(() => ({
+      select: () => {
+        const q = {
+          eq: () => q,
+          is: () => q,
+          maybeSingle: async () => ({ data: stored, error: null }),
+        };
+        return q;
+      },
+      update: (payload: Record<string, unknown>) => {
+        updated = payload;
+        const q = {
+          eq: () => q,
+          is: () => q,
+          select: () => ({
+            maybeSingle: async () => ({
+              data: { ...stored, ...payload },
+              error: null,
+            }),
+          }),
+        };
+        return q;
+      },
+    }));
+    return { client: { from } as never, getUpdated: () => updated };
+  }
+
+  it("refuses an edit that makes the workout longer than 1,440 minutes and allows 1,440 minutes", async () => {
+    const tooLong = mockUpdateClient(ROW);
+    await expect(updateWorkout(tooLong.client, USER_ID, ROW.id, {
+      rev: 1,
+      end: "2026-09-16T17:01:00.000Z", // 1,441 minutes after 2026-09-15T17:00:00Z
+    })).rejects.toMatchObject({ status: 422, code: "invalid" });
+    expect(tooLong.getUpdated()).toBeNull();
+
+    const exactDay = mockUpdateClient(ROW);
+    const saved = await updateWorkout(exactDay.client, USER_ID, ROW.id, {
+      rev: 1,
+      end: "2026-09-16T17:00:00.000Z", // exactly 1,440 minutes
+    });
+    expect(saved.end).toBe("2026-09-16T17:00:00.000Z");
   });
 });

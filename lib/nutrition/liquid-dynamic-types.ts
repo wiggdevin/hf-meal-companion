@@ -26,6 +26,7 @@ export type LiquidBaseline = {
 };
 
 export type LiquidWorkout = {
+  id?: string;
   modality: WorkoutModality;
   start: string;
   end: string;
@@ -34,6 +35,8 @@ export type LiquidWorkout = {
   rpe: number | null;
   /** The source kind (`apple_healthkit`, `manual`, …); omitted for legacy callers. */
   source?: string;
+  /** Imported workout ids the person explicitly unlinked from this manual session's workout. */
+  unlinkedWorkoutIds?: readonly string[];
 };
 
 /**

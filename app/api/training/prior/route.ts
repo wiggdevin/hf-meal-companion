@@ -19,8 +19,8 @@ export async function GET(req: Request): Promise<Response> {
     await enforceRateLimit(`training:user:${userId}`, 120, 60);
     const params = new URL(req.url).searchParams;
     const exercise = (params.get("exercise") ?? "").trim();
-    if (exercise.length === 0 || exercise.length > 120) {
-      throw new HttpError(400, "bad_request", "exercise must be 1 to 120 characters.");
+    if (exercise.length === 0 || exercise.length > 120 || /[\0\p{Cs}]/u.test(exercise)) {
+      throw new HttpError(400, "bad_request", "exercise must be 1 to 120 valid characters.");
     }
     const except = params.get("except");
     const prior = await priorPerformance(client, userId, exercise,

@@ -8,6 +8,7 @@ import { dayText, distanceText, kindText, lengthText, timeText, titleText, UNKNO
 import type { TrainingSession } from "@/lib/training/schema";
 import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
 import DetailsForm from "./DetailsForm";
+import ImportLinkRow from "./ImportLinkRow";
 import { setsByExercise } from "./set-draft";
 import SetRow from "./SetRow";
 import type { TrainingStore } from "./store";
@@ -21,8 +22,8 @@ function Figure({ label, value }: { label: string; value: string }) {
 }
 
 /** What was recorded, as it was recorded. A figure nobody gave reads "Unknown"; nothing is worked out for it. */
-export default function SessionReview({ store, session, readOnly, onClose }: {
-  store: TrainingStore; session: TrainingSession; readOnly: boolean;
+export default function SessionReview({ store, session, readOnly, synced = true, onClose }: {
+  store: TrainingStore; session: TrainingSession; readOnly: boolean; synced?: boolean;
   /** Absent for a session that stays on the screen until it is removed. */
   onClose?: () => void;
 }) {
@@ -57,6 +58,7 @@ export default function SessionReview({ store, session, readOnly, onClose }: {
           <DetailsForm store={store} session={session} onDone={() => setEditing(false)} />
         </DisclosurePanel>
       </div>}
+      {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h} session={session} synced={synced} />}
     </CardFrame>
     {groups.map(({ name, sets: rows }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
       <ol className="m-0 flex list-none flex-col divide-y divide-hairline p-0">

@@ -8,6 +8,9 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, vi } from "vitest";
 import { GET as getPrior } from "@/app/api/training/prior/route";
+import {
+  DELETE as deleteImportLink, GET as getImportLink, POST as postImportLink,
+} from "@/app/api/training/sessions/[id]/import-link/route";
 import { GET as getOne } from "@/app/api/training/sessions/[id]/route";
 import { POST as postOps } from "@/app/api/training/sessions/[id]/ops/route";
 import { GET as getList, POST as postStart } from "@/app/api/training/sessions/route";
@@ -32,7 +35,7 @@ vi.mock("@/lib/server/ratelimit", async (original) => ({
 }));
 
 /** The real handlers. Take them from here: a test that imports them itself can load them before the mocks above. */
-export const routes = { getOne, getPrior, postOps, postStart };
+export const routes = { deleteImportLink, getImportLink, getOne, getPrior, postImportLink, postOps, postStart };
 export let db: TrainingDb;
 export let h: AccountHandle;
 export const net = {
@@ -55,10 +58,13 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
   net.sizes.push(Buffer.byteLength(String(init?.body ?? "")));
   const { signal: _abort, ...rest } = init ?? {};
   const req = new Request(`http://app.test${path}`, rest);
-  const [, id, ops] = /^\/api\/training\/sessions(?:\/([^/]+)(\/ops)?)?$/.exec(path) ?? [];
+  const [, id, sub] = /^\/api\/training\/sessions(?:\/([^/]+)(\/ops|\/import-link)?)?$/.exec(path) ?? [];
   const route = { params: Promise.resolve({ id: id ?? "" }) };
   const res = !id ? await (req.method === "POST" ? postStart(req) : getList(req))
-    : ops ? await postOps(req, route) : await getOne(req, route);
+    : sub === "/ops" ? await postOps(req, route)
+    : sub === "/import-link" ? await (req.method === "POST" ? postImportLink(req, route)
+      : req.method === "DELETE" ? deleteImportLink(req, route) : getImportLink(req, route))
+    : await getOne(req, route);
   if (net.signal === "lost") throw new TypeError("Failed to fetch");
   const meanwhile = net.inTransit;
   net.inTransit = null;
