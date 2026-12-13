@@ -150,6 +150,7 @@ function req(url: string, method = "GET", body?: unknown) {
 
 describe("JF-007: revoked social.profiles (is_adult=false or is_active=false) fail closed", () => {
   beforeEach(() => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-12T18:00:00.000Z"));
     resetRateLimits();
@@ -173,6 +174,7 @@ describe("JF-007: revoked social.profiles (is_adult=false or is_active=false) fa
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 

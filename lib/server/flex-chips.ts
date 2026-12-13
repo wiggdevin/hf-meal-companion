@@ -17,6 +17,7 @@ import { kgToLb, toCanonical } from "@/lib/health/units";
 import { addIsoDays } from "@/lib/server/account-day";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { foodItemGrams, pickQuote, type PriceBookQuote } from "@/lib/shopping/pricing";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
 import type { FlexChip, FlexMetric } from "@/lib/social/types";
@@ -592,13 +593,18 @@ export async function recomputeFlexChips(
 
     let computed: BadgeUpsertRow | null = null;
     if (metric === "weight_milestone") {
-      computed = await computeWeightMilestone(
-        admin,
-        userId,
-        publicProfileId,
-        today,
-        consent.consent_version,
-      );
+      // Never publish a weight milestone badge for minors or accounts under a RATE_HOLDS hold
+      // (including eating_disorder). Setting computed = null deletes any previously stored badge.
+      const eligibility = await readTargetEligibility(admin, userId, today);
+      if (!eligibility.minor && eligibility.holds.length === 0) {
+        computed = await computeWeightMilestone(
+          admin,
+          userId,
+          publicProfileId,
+          today,
+          consent.consent_version,
+        );
+      }
     } else if (metric === "avg_meal_cost") {
       computed = await computeAvgMealCost(
         admin,

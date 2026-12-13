@@ -423,14 +423,20 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
   it("denies cross-account DM conversation read, foreign mediaPath attach, and x-smc-account mismatch", async () => {
     // Another account's DM conversation
-    const foreignConv = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_23}`));
-    expect(foreignConv.status).toBe(404);
-    expect(await foreignConv.text()).not.toContain("Private between 2 and 3");
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
+    try {
+      const foreignConv = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_23}`));
+      expect(foreignConv.status).toBe(404);
+      expect(await foreignConv.text()).not.toContain("Private between 2 and 3");
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     // Foreign mediaPath
     const foreignMedia = await postsRoute.POST(
@@ -453,16 +459,19 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004a: GET /api/social/profile must not report adultVerified=true or sign avatarUrl when adult_verified is false", async () => {
+  it("JF-004a: GET /api/social/profile must not report adultVerified=true or sign avatarUrl when adult_verified is false", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.social_accounts"][0].adult_verified = false;
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
     expect(body.adultVerified).toBe(false);
     expect(body.profile).toBeNull();
     expect(body.avatarUrl).toBeNull();
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004b: GET /api/social/profile must not hydrate social profile, sign avatarUrl, or write badges when social_opted_in is false", async () => {
+  it("JF-004b: GET /api/social/profile must not hydrate social profile, sign avatarUrl, or write badges when social_opted_in is false", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.social_accounts"][0].social_opted_in = false;
     state.db!.tables["public.social_metric_consents"].push({
       user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1,
@@ -471,12 +480,15 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
 
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
+    expect(body.adultVerified).toBe(false);
     expect(body.profile).toBeNull();
     expect(body.avatarUrl).toBeNull();
     expect(state.db!.tables["social.profile_badges"]).toHaveLength(0);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-004c: GET /api/social/profile must report adultVerified=false and skip Flex Chips when minor_under_18 is set", async () => {
+  it("JF-004c: GET /api/social/profile must report adultVerified=false and skip Flex Chips when minor_under_18 is set", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.user_dietary_profiles"].push({ user_id: USER_1, profile_id: "minor_under_18" });
     state.db!.tables["public.social_metric_consents"].push({
       user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1,
@@ -486,10 +498,14 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
     const res = await profileRoute.GET(req("http://localhost/api/social/profile"));
     const body = await res.json();
     expect(body.adultVerified).toBe(false);
+    expect(body.profile).toBeNull();
+    expect(body.avatarUrl).toBeNull();
     expect(state.db!.tables["social.profile_badges"]).toHaveLength(0);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-005a: PUT /api/social/profile must deny 403 when minor_under_18 dietary profile is set despite adult birthDate in body", async () => {
+  it("JF-005a: PUT /api/social/profile must deny 403 when minor_under_18 dietary profile is set despite adult birthDate in body", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.user_dietary_profiles"].push({ user_id: USER_1, profile_id: "minor_under_18" });
 
     const res = await profileRoute.PUT(
@@ -502,9 +518,11 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
       }),
     );
     expect(res.status).toBe(403);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-005b: PUT /api/social/profile must deny 403 when user_settings.birth_year is minor despite adult birthDate in body", async () => {
+  it("JF-005b: PUT /api/social/profile must deny 403 when user_settings.birth_year is minor despite adult birthDate in body", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.user_settings"][0].birth_year = 2011;
 
     const res = await profileRoute.PUT(
@@ -517,9 +535,10 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
       }),
     );
     expect(res.status).toBe(403);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-005c: PUT /api/social/profile must deny 403 when social.profiles.is_active is false instead of self-reactivating", async () => {
+  it("JF-005c: PUT /api/social/profile must deny 403 when social.profiles.is_active is false instead of self-reactivating", async () => {
     state.db!.tables["social.profiles"][0].is_active = false;
 
     const res = await profileRoute.PUT(
@@ -531,11 +550,31 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
       }),
     );
     expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("social_profile_inactive");
     expect(state.db!.tables["social.profiles"][0].is_active).toBe(false);
   });
 
-  it.fails("JF-005d: PUT /api/social/profile must deny 403 when pre-birthday teen (2008-12-13) spoofs ?date=2026-12-13", async () => {
+  it("JF-005e: PUT /api/social/profile must deny 403 when social.profiles.is_adult is false instead of flipping it back to true", async () => {
+    state.db!.tables["social.profiles"][0].is_adult = false;
+
+    const res = await profileRoute.PUT(
+      req("http://localhost/api/social/profile", "PUT", {
+        handle: "adult_one",
+        displayName: "Self Restored Adult",
+        bio: "Back online",
+        tribe: "sweet",
+        birthDate: "1992-04-10",
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("adult_required");
+    expect(state.db!.tables["social.profiles"][0].is_adult).toBe(false);
+  });
+
+  it("JF-005d: PUT /api/social/profile must deny 403 when pre-birthday teen (2008-12-13) spoofs ?date=2026-12-13 or stored time_zone", async () => {
+    state.adminCalls = 0;
     state.db!.tables["public.user_settings"][0].birth_year = 2008;
+    state.db!.tables["public.user_settings"][0].time_zone = "Pacific/Kiritimati";
     state.db!.tables["public.social_accounts"] = [];
     state.db!.tables["social.profiles"] = [];
 
@@ -549,29 +588,51 @@ describe("Cross-account isolation & executable route defect register (JF-004, JF
       }),
     );
     expect(res.status).toBe(403);
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-008a: POST /api/social/posts/[id]/comments must remain launch-restricted (403) under 07b", async () => {
-    const res = await commentsRoute.POST(
+  it("JF-008a: GET and POST /api/social/posts/[id]/comments must remain launch-restricted (403) under 07b", async () => {
+    state.adminCalls = 0;
+    const getRes = await commentsRoute.GET(
+      req(`http://localhost/api/social/posts/${POST_2}/comments`),
+      { params: Promise.resolve({ id: POST_2 }) },
+    );
+    expect(getRes.status).toBe(403);
+    expect((await getRes.json()).error).toBe("launch_restricted");
+
+    const postRes = await commentsRoute.POST(
       req(`http://localhost/api/social/posts/${POST_2}/comments`, "POST", { body: "Free text comment at launch" }),
       { params: Promise.resolve({ id: POST_2 }) },
     );
-    expect(res.status).toBe(403);
+    expect(postRes.status).toBe(403);
+    expect((await postRes.json()).error).toBe("launch_restricted");
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-008b: POST /api/social/messages must remain launch-restricted (403) under 07b", async () => {
-    const res = await messagesRoute.POST(
+  it("JF-008b: GET and POST /api/social/messages must remain launch-restricted (403) under 07b", async () => {
+    state.adminCalls = 0;
+    const getRes = await messagesRoute.GET(req("http://localhost/api/social/messages"));
+    expect(getRes.status).toBe(403);
+    expect((await getRes.json()).error).toBe("launch_restricted");
+
+    const postRes = await messagesRoute.POST(
       req("http://localhost/api/social/messages", "POST", {
         recipientProfileId: PROF_2,
         body: "Unsolicited direct message at launch",
       }),
     );
-    expect(res.status).toBe(403);
+    expect(postRes.status).toBe(403);
+    expect((await postRes.json()).error).toBe("launch_restricted");
+    expect(state.adminCalls).toBe(0);
   });
 
-  it.fails("JF-010b: GET /api/social/messages?conversationId= must not return messages from a deactivated peer (is_active=false)", async () => {
+  it("JF-010b: GET /api/social/messages?conversationId= must not return messages from a deactivated peer (is_active=false)", async () => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     state.db!.tables["social.profiles"][1].is_active = false;
     const res = await messagesRoute.GET(req(`http://localhost/api/social/messages?conversationId=${CONV_12}`));
     expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe("social_profile_inactive");
+    expect(JSON.stringify(body)).not.toContain("Message from deactivated peer");
   });
 });

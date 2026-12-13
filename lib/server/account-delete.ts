@@ -32,6 +32,8 @@ const REMOVE_BATCH = 100;
 /** At most this many list-and-remove passes (50,000 objects) before the request gives up. */
 const MAX_PASSES = 50;
 const MAX_DEPTH = 3;
+const SOCIAL_MEDIA_BUCKET = "social-media";
+const FOLDER_SEGMENT = /^[0-9A-Za-z-]+$/;
 
 export type AccountDeleteResult = { status: "deleted" | "already_gone" };
 
@@ -56,9 +58,14 @@ export async function requireRecentSignIn(client: SupabaseClient, now: number = 
   }
 }
 
-/** Every object path under `prefix` (one level of folders per depth). */
-async function listObjects(admin: SupabaseClient, prefix: string, depth = 0): Promise<string[]> {
-  const { data, error } = await admin.storage.from(MEDIA_BUCKET).list(prefix, { limit: PAGE, offset: 0 });
+/** Every object path under `prefix` in `bucket` (one level of folders per depth). */
+async function listObjects(
+  admin: SupabaseClient,
+  bucket: string,
+  prefix: string,
+  depth = 0,
+): Promise<string[]> {
+  const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: PAGE, offset: 0 });
   if (error) throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
   const paths: string[] = [];
   for (const entry of data ?? []) {
@@ -67,7 +74,7 @@ async function listObjects(admin: SupabaseClient, prefix: string, depth = 0): Pr
     if (entry.id === null || entry.id === undefined) {
       // Never report the account deleted with files left behind.
       if (depth >= MAX_DEPTH) throw new HttpError(503, "storage_unavailable", "Could not remove your files. Try again.");
-      paths.push(...await listObjects(admin, path, depth + 1));
+      paths.push(...await listObjects(admin, bucket, path, depth + 1));
     } else {
       paths.push(path);
     }
@@ -75,19 +82,81 @@ async function listObjects(admin: SupabaseClient, prefix: string, depth = 0): Pr
   return paths;
 }
 
-/** Removes every `media/<userId>/` object. Lists again after each pass until nothing is left. */
-export async function removeAccountMedia(admin: SupabaseClient, userId: string): Promise<number> {
+/** Removes every object under `<bucket>/<prefix>/`. Lists again after each pass until nothing is left. */
+async function removeBucketPrefix(
+  admin: SupabaseClient,
+  bucket: string,
+  prefix: string,
+): Promise<number> {
   let removed = 0;
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    const paths = await listObjects(admin, userId);
+    const paths = await listObjects(admin, bucket, prefix);
     if (paths.length === 0) return removed;
     for (let i = 0; i < paths.length; i += REMOVE_BATCH) {
-      const { error } = await admin.storage.from(MEDIA_BUCKET).remove(paths.slice(i, i + REMOVE_BATCH));
+      const { error } = await admin.storage.from(bucket).remove(paths.slice(i, i + REMOVE_BATCH));
       if (error) throw new HttpError(503, "storage_unavailable", "Could not remove your files. Try again.", { cause: error });
     }
     removed += paths.length;
   }
   throw new HttpError(503, "storage_unavailable", "Too many files to remove at once. Try again.");
+}
+
+function isMissingSocialSchemaOrTable(error: { code?: string } | null): boolean {
+  const code = error?.code;
+  return code === "42P01" || code === "3F000" || code === "PGRST205" || code === "PGRST106";
+}
+
+/**
+ * Looks up any `public_profile_id` owned by `userId` in `social.profiles` and
+ * `public.social_accounts` so `social-media/<publicProfileId>/...` objects are removed before the
+ * database rows cascade away.
+ */
+async function readAccountSocialProfileIds(admin: SupabaseClient, userId: string): Promise<string[]> {
+  const ids = new Set<string>();
+  const client = admin as Partial<Pick<SupabaseClient, "schema" | "from">>;
+
+  if (typeof client.schema === "function") {
+    const { data, error } = await client
+      .schema("social")
+      .from("profiles")
+      .select("public_profile_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error && !isMissingSocialSchemaOrTable(error)) {
+      throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
+    }
+    const id = (data as { public_profile_id?: unknown } | null)?.public_profile_id;
+    if (typeof id === "string" && FOLDER_SEGMENT.test(id)) {
+      ids.add(id);
+    }
+  }
+
+  if (typeof client.from === "function") {
+    const { data, error } = await client
+      .from("social_accounts")
+      .select("public_profile_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error && !isMissingSocialSchemaOrTable(error)) {
+      throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
+    }
+    const id = (data as { public_profile_id?: unknown } | null)?.public_profile_id;
+    if (typeof id === "string" && FOLDER_SEGMENT.test(id)) {
+      ids.add(id);
+    }
+  }
+
+  return [...ids];
+}
+
+/** Removes every `media/<userId>/` and `social-media/<publicProfileId>/` object. */
+export async function removeAccountMedia(admin: SupabaseClient, userId: string): Promise<number> {
+  let removed = await removeBucketPrefix(admin, MEDIA_BUCKET, userId);
+  const socialProfileIds = await readAccountSocialProfileIds(admin, userId);
+  for (const profileId of socialProfileIds) {
+    removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
+  }
+  return removed;
 }
 
 /** PostgREST's "no such function" (PGRST202) and Postgres' undefined_function (42883). */

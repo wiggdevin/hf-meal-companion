@@ -4,20 +4,30 @@ import { NextRequest } from "next/server";
 type Row = Record<string, unknown>;
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
+  | { kind: "in"; col: string; val: unknown[] }
   | { kind: "is"; col: string; val: unknown }
+  | { kind: "not"; col: string; op: string; val: unknown }
   | { kind: "gte"; col: string; val: unknown }
-  | { kind: "lte"; col: string; val: unknown };
+  | { kind: "lte"; col: string; val: unknown }
+  | { kind: "lt"; col: string; val: unknown }
+  | { kind: "gt"; col: string; val: unknown };
 
 function matchesFilters(row: Row, filters: Filter[]): boolean {
   for (const f of filters) {
     const v = row[f.col];
     if (f.kind === "eq" && v !== f.val) return false;
+    if (f.kind === "in" && !f.val.includes(v)) return false;
     if (f.kind === "is") {
       if (f.val === null && v !== null && v !== undefined) return false;
       if (f.val !== null && v !== f.val) return false;
     }
+    if (f.kind === "not" && f.op === "is") {
+      if (f.val === null && (v === null || v === undefined)) return false;
+    }
     if (f.kind === "gte" && !(String(v ?? "") >= String(f.val))) return false;
     if (f.kind === "lte" && !(String(v ?? "") <= String(f.val))) return false;
+    if (f.kind === "lt" && !(String(v ?? "") < String(f.val))) return false;
+    if (f.kind === "gt" && !(String(v ?? "") > String(f.val))) return false;
   }
   return true;
 }
@@ -33,18 +43,23 @@ function createMockDb() {
     "public.care_accolades": [],
     "public.media_objects": [],
     "social.profiles": [],
+    "social.posts": [],
     "social.profile_badges": [],
   };
   const buckets: Record<string, Set<string>> = {
     media: new Set<string>(),
     "social-media": new Set<string>(),
   };
+  const bucketCreatedAt = new Map<string, string>();
+  const failRemoveBuckets = new Set<string>();
+  const rpcCalls: string[] = [];
 
   function makeBuilder(schema: string, table: string) {
     const key = `${schema}.${table}`;
     const filters: Filter[] = [];
     let mode: "select" | "upsert" | "delete" = "select";
     let payload: unknown = null;
+    let rangeBounds: [number, number] | null = null;
 
     const execute = async (singleMode: "many" | "maybe") => {
       const store = tables[key] ?? (tables[key] = []);
@@ -66,6 +81,7 @@ function createMockDb() {
         }
         tables[key] = kept;
       }
+      if (rangeBounds) outRows = outRows.slice(rangeBounds[0], rangeBounds[1] + 1);
       if (singleMode === "maybe") return { data: outRows[0] ?? null, error: null };
       return { data: outRows, error: null };
     };
@@ -75,11 +91,16 @@ function createMockDb() {
       upsert(val: unknown) { mode = "upsert"; payload = val; return builder; },
       delete() { mode = "delete"; return builder; },
       eq(col: string, val: unknown) { filters.push({ kind: "eq", col, val }); return builder; },
+      in(col: string, val: unknown[]) { filters.push({ kind: "in", col, val }); return builder; },
       is(col: string, val: unknown) { filters.push({ kind: "is", col, val }); return builder; },
+      not(col: string, op: string, val: unknown) { filters.push({ kind: "not", col, op, val }); return builder; },
       gte(col: string, val: unknown) { filters.push({ kind: "gte", col, val }); return builder; },
       lte(col: string, val: unknown) { filters.push({ kind: "lte", col, val }); return builder; },
+      lt(col: string, val: unknown) { filters.push({ kind: "lt", col, val }); return builder; },
+      gt(col: string, val: unknown) { filters.push({ kind: "gt", col, val }); return builder; },
       order() { return builder; },
       limit() { return builder; },
+      range(from: number, to: number) { rangeBounds = [from, to]; return builder; },
       maybeSingle() { return execute("maybe"); },
       then(onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
         return execute("many").then(onFulfilled, onRejected);
@@ -91,10 +112,14 @@ function createMockDb() {
   return {
     tables,
     buckets,
+    bucketCreatedAt,
+    failRemoveBuckets,
+    rpcCalls,
     client: {
       schema(schemaName: string) { return { from: (table: string) => makeBuilder(schemaName, table) }; },
       from(table: string) { return makeBuilder("public", table); },
       async rpc(fn: string) {
+        rpcCalls.push(fn);
         if (fn === "care_accolades_sync") return { data: { granted: [] }, error: null };
         if (fn === "care_accolades_seen") return { data: 1, error: null };
         if (fn === "delete_account") return { data: { status: "deleted" }, error: null };
@@ -112,16 +137,32 @@ function createMockDb() {
         from(bucketName: string) {
           const set = buckets[bucketName] ?? (buckets[bucketName] = new Set<string>());
           return {
-            async list(prefix: string) {
-              const out: Array<{ id: string; name: string }> = [];
+            async list(prefix: string, opts?: { limit?: number; offset?: number }) {
+              const offset = opts?.offset ?? 0;
+              const limit = opts?.limit ?? 1000;
+              if (prefix === "") {
+                const folders = [...new Set([...set].map((full) => full.split("/")[0]).filter(Boolean))];
+                return {
+                  data: folders.slice(offset, offset + limit).map((name) => ({ id: null, name })),
+                  error: null,
+                };
+              }
+              const out: Array<{ id: string; name: string; created_at: string }> = [];
               for (const full of set) {
                 if (full.startsWith(`${prefix}/`)) {
-                  out.push({ id: full, name: full.slice(prefix.length + 1) });
+                  out.push({
+                    id: full,
+                    name: full.slice(prefix.length + 1),
+                    created_at: bucketCreatedAt.get(`${bucketName}:${full}`) ?? "2026-12-10T00:00:00Z",
+                  });
                 }
               }
-              return { data: out, error: null };
+              return { data: out.slice(offset, offset + limit), error: null };
             },
             async remove(paths: string[]) {
+              if (failRemoveBuckets.has(bucketName)) {
+                return { data: null, error: { message: `${bucketName} remove failed` } };
+              }
               for (const p of paths) set.delete(p);
               return { data: [], error: null };
             },
@@ -164,6 +205,7 @@ vi.mock("@/lib/server/admin", () => ({
 
 import * as careAccoladesRoute from "@/app/api/care/accolades/route";
 import * as careAccoladesSeenRoute from "@/app/api/care/accolades/seen/route";
+import * as mediaSweepRoute from "@/app/api/jobs/media-sweep/route";
 import * as mediaThumbnailRoute from "@/app/api/media/thumbnail/route";
 import { deleteAccount } from "@/lib/server/account-delete";
 import { recomputeFlexChips } from "@/lib/server/flex-chips";
@@ -207,6 +249,7 @@ describe("Care accolades, private media isolation, and background lifecycle boun
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -247,7 +290,7 @@ describe("Care accolades, private media isolation, and background lifecycle boun
     expect(res.status).toBe(403);
   });
 
-  it.fails("JF-010a: deleteAccount must remove social-media/<publicProfileId> objects alongside private media/<userId> objects", async () => {
+  it("JF-010a: deleteAccount must remove social-media/<publicProfileId> objects alongside private media/<userId> objects", async () => {
     const privatePath = `${MINOR_USER}/plate.jpg`;
     const socialPath = `${MINOR_PROF}/community-photo.jpg`;
     state.db!.buckets["media"].add(privatePath);
@@ -266,7 +309,96 @@ describe("Care accolades, private media isolation, and background lifecycle boun
     expect(state.db!.buckets["social-media"].has(socialPath)).toBe(false);
   });
 
-  it.fails("JF-010c: recomputeFlexChips must suppress weight_milestone when account has an eating_disorder rate hold", async () => {
+  it("JF-010a: deleteAccount stops with 503 storage_unavailable before delete_account RPC when social-media removal fails", async () => {
+    const socialPath = `${MINOR_PROF}/community-photo.jpg`;
+    state.db!.buckets["social-media"].add(socialPath);
+    state.db!.failRemoveBuckets.add("social-media");
+    state.db!.tables["social.profiles"].push({
+      public_profile_id: MINOR_PROF,
+      user_id: MINOR_USER,
+      handle: "del_user",
+      display_name: "Del",
+      is_adult: true,
+      is_active: true,
+    });
+
+    await expect(deleteAccount(state.db!.client as never, MINOR_USER)).rejects.toMatchObject({
+      status: 503,
+      code: "storage_unavailable",
+    });
+    expect(state.db!.rpcCalls).not.toContain("delete_account");
+    expect(state.db!.buckets["social-media"].has(socialPath)).toBe(true);
+  });
+
+  it("JF-010a: media-sweep removes abandoned and orphaned social-media objects while preserving live media and counting storage failures", async () => {
+    vi.stubEnv("CRON_SECRET", "sweep-secret");
+    const activeProf = "22000000-0000-4000-8000-000000000202";
+    const deletedProf = "99000000-0000-4000-8000-000000000209";
+    const liveAvatar = `${activeProf}/avatar.jpg`;
+    const livePostMedia = `${activeProf}/post-live.jpg`;
+    const freshDraft = `${activeProf}/fresh-upload.jpg`;
+    const staleDraft = `${activeProf}/abandoned-upload.jpg`;
+    const deletedAccountFile = `${deletedProf}/leftover.jpg`;
+
+    state.db!.tables["social.profiles"].push({
+      public_profile_id: activeProf,
+      user_id: OTHER_USER,
+      handle: "active_user",
+      display_name: "Active",
+      avatar_path: liveAvatar,
+      is_adult: true,
+      is_active: true,
+    });
+    state.db!.tables["social.posts"].push({
+      id: "post-live",
+      author_profile_id: activeProf,
+      media_path: livePostMedia,
+      poster_path: null,
+      status: "published",
+    });
+
+    for (const p of [liveAvatar, livePostMedia, freshDraft, staleDraft, deletedAccountFile]) {
+      state.db!.buckets["social-media"].add(p);
+    }
+    state.db!.bucketCreatedAt.set(`social-media:${freshDraft}`, "2026-12-12T17:30:00.000Z");
+    state.db!.bucketCreatedAt.set(`social-media:${staleDraft}`, "2026-12-10T00:00:00.000Z");
+    state.db!.bucketCreatedAt.set(`social-media:${deletedAccountFile}`, "2026-12-12T17:50:00.000Z");
+
+    const res = await mediaSweepRoute.POST(
+      new Request("https://app.test/api/jobs/media-sweep", {
+        method: "POST",
+        headers: { authorization: "Bearer sweep-secret" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ swept: 2, failed: 0 });
+    expect(state.db!.buckets["social-media"].has(liveAvatar)).toBe(true);
+    expect(state.db!.buckets["social-media"].has(livePostMedia)).toBe(true);
+    expect(state.db!.buckets["social-media"].has(freshDraft)).toBe(true);
+    expect(state.db!.buckets["social-media"].has(staleDraft)).toBe(false);
+    expect(state.db!.buckets["social-media"].has(deletedAccountFile)).toBe(false);
+
+    // Storage removal error increments `failed` like private media sweep does
+    const failingOrphan = `${deletedProf}/stuck.jpg`;
+    state.db!.buckets["social-media"].add(failingOrphan);
+    state.db!.failRemoveBuckets.add("social-media");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failRes = await mediaSweepRoute.POST(
+        new Request("https://app.test/api/jobs/media-sweep", {
+          method: "POST",
+          headers: { authorization: "Bearer sweep-secret" },
+        }),
+      );
+      expect(failRes.status).toBe(200);
+      expect(await failRes.json()).toEqual({ swept: 0, failed: 1 });
+      expect(state.db!.buckets["social-media"].has(failingOrphan)).toBe(true);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("JF-010c: recomputeFlexChips must suppress weight_milestone when account has an eating_disorder rate hold", async () => {
     state.db!.tables["public.constraint_profiles"].push({
       user_id: OTHER_USER,
       conditions: ["Eating disorder recovery"],
@@ -285,8 +417,18 @@ describe("Care accolades, private media isolation, and background lifecycle boun
       { user_id: OTHER_USER, local_date: "2026-06-01", value: 180, unit: "lb", source_kind: "manual" },
       { user_id: OTHER_USER, local_date: "2026-12-01", value: 165, unit: "lb", source_kind: "manual" },
     );
+    state.db!.tables["social.profile_badges"].push({
+      public_profile_id: MINOR_PROF,
+      metric: "weight_milestone",
+      label: "Weight milestone",
+      display_value: "Lost 15 lbs since June",
+      window_label: "Since June",
+      as_of: "2026-12-01",
+      consent_version: 1,
+    });
 
     const badges = await recomputeFlexChips(state.db!.client as never, OTHER_USER, MINOR_PROF, "2026-12-12");
     expect(badges.some((b) => b.metric === "weight_milestone")).toBe(false);
+    expect(state.db!.tables["social.profile_badges"].some((b) => b.metric === "weight_milestone")).toBe(false);
   });
 });

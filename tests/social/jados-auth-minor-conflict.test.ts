@@ -320,6 +320,7 @@ function protectedRouteCalls(): Array<{ name: string; run: () => Promise<Respons
 
 describe("JF-003: minor_under_18 profile and birth_year conflict enforcement in social-auth", () => {
   beforeEach(() => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-12T18:00:00.000Z"));
     resetRateLimits();
@@ -402,6 +403,7 @@ describe("JF-003: minor_under_18 profile and birth_year conflict enforcement in 
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 

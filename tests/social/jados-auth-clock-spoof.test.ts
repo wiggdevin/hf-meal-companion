@@ -160,6 +160,7 @@ function req(url: string, method = "GET", body?: unknown) {
 
 describe("JF-006: pre-birthday teen cannot spoof 18+ age check via ?date= query param", () => {
   beforeEach(() => {
+    vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     vi.useFakeTimers();
     resetRateLimits();
     state.db = createMockDb();
@@ -185,6 +186,7 @@ describe("JF-006: pre-birthday teen cannot spoof 18+ age check via ?date= query 
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
