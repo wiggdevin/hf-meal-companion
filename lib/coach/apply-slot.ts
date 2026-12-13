@@ -156,16 +156,22 @@ export function applyMove(action: Extract<CoachAction, { kind: "move_slot" }>, c
       return { shows: "same", write: (opts) => saveMealEdit(date, slot, now.baseMealId,
         { planned: now.planned, time: action.time }, opts) };
     } });
-    return { status: "applied", token: { kind: "move_slot", ...token } };
+    return { status: "applied", token: { kind: "move_slot", ...token, time: action.time } };
   })());
 }
 
 export async function undoMove(
   token: Extract<UndoToken, { kind: "move_slot" }>, ctx: UndoWriteContext = {},
 ): Promise<void> {
-  await undoWrite(token, ctx, () => ({ shows: "same", write: (opts) => saveMealEdit(token.date, token.slot,
-    token.previous?.baseMealId ?? token.baseMealId,
-    { planned: token.planned, time: token.previous?.time ?? null }, opts) }));
+  await undoWrite(token, ctx, (now) => {
+    // JG-024: only the time this action wrote goes back; a later time and a later meal are theirs.
+    if (token.time !== undefined && now.previous?.time !== token.time) {
+      throw new Refused(`${mealName(token.slot)} has another time since, so Undo left it alone.`);
+    }
+    return { shows: "same", write: (opts) => saveMealEdit(token.date, token.slot,
+      now.previous ? now.previous.baseMealId : token.previous?.baseMealId ?? token.baseMealId,
+      { planned: token.planned, time: token.previous?.time ?? null }, opts) };
+  });
 }
 
 export async function undoSlot(

@@ -13,6 +13,7 @@ import type { ApplyActionContext, UndoToken } from "@/lib/coach/apply-shared";
 import type { AccountHandle } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
 import { FOOD_PREF_REFS_KEY } from "@/lib/foods/prefs-client";
+import { noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { saveItemOverride } from "@/lib/plan-day-client";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { resolveDay } from "@/lib/resolve";
@@ -152,6 +153,9 @@ export async function freshPhone(): Promise<AccountHandle> {
   const h = await resetTestAccount();
   resetApplyState();
   resetEligibleCache();
+  // This phone has seen the server's current rules, and none an earlier test moved to.
+  resetFoodRulesMemoryForTests();
+  noteRulesToken({ rulesVersion: 4, evidenceVersion: 9 }, TEST_USER);
   globalThis.indexedDB = new IDBFactory();
   localStorage.clear();
   __resetStoreCache();

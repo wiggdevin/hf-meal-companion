@@ -31,6 +31,8 @@ type Types = {
     scope: "all" | "remaining" };
   token: { kind: "shift_schedule"; date: string; slots: {
     slot: SlotId; baseMealId: string | null; planned: FoodComponent[]; previousTime: string | null;
+    /** The time this action wrote (JG-024); a record from before it has none. */
+    time?: string;
   }[] };
   intentArgs: MissingArgs & {
     minutes?: number;

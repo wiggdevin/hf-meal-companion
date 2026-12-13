@@ -18,6 +18,9 @@ import { setFoodMembership } from "@/lib/foods/prefs-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
+import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
+import { shiftTime } from "@/lib/plan";
+import { resolveDay } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import { nextMealSlot, restoreAddedMeal } from "@/lib/today/meal-actions";
 import { targetDayType } from "@/lib/targets";
@@ -196,9 +199,40 @@ describe("the meals Dash can change", () => {
   });
 });
 
+describe("a later day on meals the plan makes", () => {
+  const times = async () => {
+    const set = await loadEligibleLocalFoodIds(h, loadStore().foods);
+    return resolveDay(loadStore(), DATE, 0, set).slots.map((row) => row.time);
+  };
+  const shift = (minutes = 30) => act("shift_schedule", { slot: undefined, minutes, scope: "all" });
+  it.each([["closed", stockedKitchen], ["open", openWorld]] as const)(
+    "a shift moves generated meals and their Undo moves them back (%s food world)", async (_world, stock) => {
+      stock();
+      const [foods, before] = [await onToday(h), await times()];
+      expect(foods.length).toBeGreaterThan(0);
+      const action = shift();
+      const token = await applied(action, null);
+      expect(await times()).toEqual(before.map((time) => shiftTime(time, 30)));
+      expect(held()).toMatchObject({ followPlan: true });
+      expect(await onToday(h)).toEqual(foods);
+      expect(await undoSays(action, token)).toBe("undone");
+      expect(await times()).toEqual(before);
+      expect(held()).toBeUndefined();
+    });
+  it("a day with no meal left to move says so and writes nothing", async () => {
+    const store = loadStore();
+    for (const { slot } of resolveDay(store, DATE).slots) {
+      await saveItemOverride(DATE, slot, { baseMealId: null, components: [], removed: true });
+    }
+    const before = JSON.stringify(loadStore().days[DATE]);
+    expect(await apply(shift(), null)).toMatchObject({ status: "failed", reason: expect.stringContaining("nothing changed") });
+    expect(JSON.stringify(loadStore().days[DATE])).toBe(before);
+  });
+});
+
 describe("an edit made after the action survives its Undo", () => {
-  // undoMove writes the old time without a look at the time there now.
-  it.fails("JG-024: a move's Undo keeps a time set by hand since", async () => {
+  // Only the time Dash wrote goes back.
+  it("JG-024: a move's Undo keeps a time set by hand since", async () => {
     await meal(DATE, line("Oats, dry"));
     const move = act("move_slot", { time: "09:00" });
     const token = await applied(move, null);
@@ -206,8 +240,8 @@ describe("an edit made after the action survives its Undo", () => {
     await undoSays(move, token);
     expect(held()?.time).toBe("10:30");
   });
-  // The shift's Undo removes an override that follows the plan again, and their name with it.
-  it.fails("JG-024: a shift's Undo keeps a name given to the meal since", async () => {
+  // The shift's Undo takes the time back and nothing else.
+  it("JG-024: a shift's Undo keeps a name given to the meal since", async () => {
     await meal(DATE, line("Oats, dry"));
     const shift = act("shift_schedule", { slot: undefined, minutes: 30, scope: "all" });
     const token = await applied(shift, null);
@@ -218,6 +252,34 @@ describe("an edit made after the action survives its Undo", () => {
     expect(held()).toMatchObject({ followPlan: true, title: "Brunch" });
     await undo(shift, token);
     expect(held()).toMatchObject({ title: "Brunch" });
+  });
+  it("a move saved before its token held the time is still undone", async () => {
+    await meal(DATE, line("Oats, dry"));
+    const move = act("move_slot", { time: "09:00" });
+    const token = await applied(move, null) as Extract<UndoToken, { kind: "move_slot" }>;
+    const { time: _time, ...older } = token;
+    void _time;
+    expect(await undoSays(move, older as UndoToken)).toBe("undone");
+    expect(held()?.time).toBeUndefined();
+    expect(shown()).toEqual(["Oats, dry 50"]);
+  });
+  it("a move's Undo keeps the foods changed since", async () => {
+    await meal(DATE, line("Oats, dry"));
+    const move = act("move_slot", { time: "09:00" });
+    const token = await applied(move, null);
+    await saveMealEdit(DATE, SLOT, null, { planned: [], components: [line("My own soup")] });
+    expect(await undoSays(move, token)).toBe("undone");
+    expect(held()?.time).toBeUndefined();
+    expect(shown()).toEqual(["My own soup 50"]);
+  });
+  it("a shift's Undo leaves one meal's later time alone, says so, and puts the others back", async () => {
+    const shift = act("shift_schedule", { slot: undefined, minutes: 30, scope: "all" });
+    await meal(DATE, line("Oats, dry"));
+    const token = await applied(shift, null);
+    await saveMealEdit(DATE, SLOT, null, { planned: [], time: "10:40" });
+    expect(await undoSays(shift, token)).toContain("got another time since");
+    expect(held()?.time).toBe("10:40");
+    expect(held(DATE, "meal-2" as SlotId)).toBeUndefined();
   });
   // A token from before `title` existed speaks for the lines only.
   it.fails("JG-024: an older swap's Undo keeps a name given to the meal since", async () => {
