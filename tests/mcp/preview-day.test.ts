@@ -142,13 +142,40 @@ describe("preview_day", () => {
     expect((await agent(rows)()).at("meal-2")).toMatchObject({ ruleMark: { verdict: "unknown" } });
   });
 
-  it.each(["user_settings", "plan_days", "recipe_plan_selections", "user_foods", "target_profiles", "log_entries"])(
+  it.each(["user_settings", "plan_days", "recipe_plan_selections", "user_foods", "target_profiles", "log_entries",
+    "user_food_prefs", "food_refs"])(
     "fails as unavailable when %s cannot be read", async (failing) => {
       access.recipes = true;
       const { isError, body, text } = await agent({}, { failing })();
       expect({ isError, body }).toEqual({ isError: true, body: { error: "unavailable" } });
       expect(text).not.toContain("secret");
     });
+
+  it("keeps an accepted recipe on a slot whose tick was undone", async () => {
+    access.recipes = true;
+    access.marks.mockResolvedValue(new Map([["s1", null]]));
+    const { at } = await agent({ recipe_plan_selections: [selection()],
+      plan_days: [plan({ eaten_slots: { "meal-2": { eaten_at: null, changed_at: AT } } })] })();
+    expect(at("meal-2")).toMatchObject({ state: "planned", name: "Chicken bowl", kcal: 620 });
+  });
+
+  it("shows a saved or eaten slot outside the current meal count, and works before any settings exist", async () => {
+    const day = plan({ eaten_slots: { "meal-5": { eaten_at: AT, changed_at: AT } }, item_overrides: {
+      "meal-2": { baseMealId: null, title: "Fixture plate", components: [food("Fixture food", 595)] },
+      "meal-5": { baseMealId: null, title: "Late plate", components: [food("Late food", 210)] } } });
+    const counted = await agent({ plan_days: [day] })();
+    expect(counted.at("meal-5")).toMatchObject({ state: "eaten", name: "Late plate", kcal: 210 });
+    const fresh = await agent({ plan_days: [day], user_settings: [], target_profiles: [] })();
+    expect(fresh.body.status).toBe("needs_profile");
+    expect(fresh.at("meal-2")).toMatchObject({ state: "planned", name: "Fixture plate", kcal: 595 });
+    expect(fresh.at("meal-5")).toMatchObject({ state: "eaten", name: "Late plate", kcal: 210 });
+  });
+
+  it("fails when the food rules cannot be read", async () => {
+    const { isError, body, text } = await agent({}, { failing: "constraint_profiles" })();
+    expect({ isError, error: body.error }).toEqual({ isError: true, error: "internal" });
+    expect(text).not.toContain("secret");
+  });
 
   it("refuses a saved day it cannot parse, an unknown key and a bad date", async () => {
     const broken = await agent({ plan_days: [plan({ item_overrides: { "meal-1": { components: "x" } } })] })();
