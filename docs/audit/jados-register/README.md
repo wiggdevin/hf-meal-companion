@@ -32,7 +32,7 @@ The navigation rebuild (gate 02, JB-001/002/004/005/006/007/009) waits for lane 
 | W6-F02 | Gemini 4 Neon, high | 02: meal picker, sign-up wording, sign-out during onboarding (JA-003, JA-010, JA-011) | done `d8937fc`, merged `c5ccc67`; the lead (Opus) reviewed it and fixed 3 points in `88bc786`: the picker follows the stored rule-review gate, a sync no longer locks it, sign-out runs once and reports a failure |
 | W6-N | Claude Opus 5.5, high | 02: navigation rebuild, Today density, Profile (JB-001/002/004/005/006/007/009, JA-006, JA-007) | running from `439939f` |
 | W7-G3 | Claude Opus 5.5, high | 03: what an agent sees and does with meals over MCP (JA-001, JA-002), existing scopes only | running |
-| W7-S5 | Gemini 4 Neon, high | 03: Swap offers what fits (JA-005) | running |
+| W7-S5 | Gemini 4 Neon, high | 03: Swap offers what fits (JA-005) | done `9926c85`, merged `fcae70f`; the lead (Opus) reviewed it and fixed 5 points in `543f0bc`: a swapped-in recipe can be undone, foods swapped in after a recipe are not marked as an unchecked recipe, the saved portion is the one on the card, a queued edit to the day is sent first, and an estimated portion says so. The lead's fixes have tests but no second review |
 | W8-S4 | Gemini 4 Neon, high | 03: a meal-count change is previewed before it applies (JA-004) | running |
 
 Combined check at `2a8aa5d` (2026-12-13, Node 22, no database): `pnpm test` 18,921 passed, 17 expected failures, 1,796 skipped; `pnpm lint` and `pnpm build` clean; bundle budget passes with 4 KB left on `/` (975.9 of 980 KB), so the navigation rebuild must not add to it.
@@ -44,6 +44,8 @@ Combined check at `b43d0c0` (2026-12-13, Node 22, no database): `pnpm test` 19,0
 Database check at `e9214cb` (2026-12-13, local stack): social, tenancy, MCP, AG-UI, Today and health specs 2,706 passed, 8 expected failures.
 
 Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> …")` tests, so CI stays green and the defect cannot be forgotten. A fix turns the `it.fails` into a normal test.
+
+Combined check at `543f0bc` (2026-12-13, Node 22, no database): `pnpm test` 19,147 passed, 25 expected failures, 1,830 skipped; lint, types, build and bundle budget clean. `/` is 979.4 of 980 KB and all chunks 1,440.5 of 1,515 KB, so the navigation rebuild has 0.6 KB of room on `/` unless it moves code out.
 
 ## Findings
 
@@ -104,13 +106,14 @@ Reproduced defects that a lane does not fix stay executable as `it.fails("<ID> �
 | JA-002 | Lane A | 03 agent tools | S2 | An agent can do what the screens can | No tool for meals per day, date preview, plan, swap, log and undo, reminders or permissions | replay GAP rows | 03 | open |
 | JA-003 | Lane A | 02 meal picker | S2 | A taken meal is named before it is replaced | Meal 3 reads "Empty", then is replaced | replay | 02 | fixed, tests; replay due |
 | JA-004 | Lane A | 03 meal count | S2 | Going from 3 to 5 meals previews the dates it changes | Applies on each tap | replay A2 | 03 | open; W8-S4 |
-| JA-005 | Lane A | 03 swap | S3 | Swap and Plan agree on what fits a slot | Swap says "No close matches" while Plan lists recipes | replay A2 | 03 | open |
+| JA-005 | Lane A | 03 swap | S3 | Swap and Plan agree on what fits a slot | Swap says "No close matches" while Plan lists recipes | replay A2 | 03 | fixed, tests; replay due |
 | JA-006 | Lane A | 02 Today setup | S3 | Today offers setup when the target is missing | No setup action | replay A1 | 02 | open; W6-N |
 | JA-007 | Lane A | 02 time zone | S3 | Settings names the saved time zone | Not shown | replay A6 | 02 | open; W6-N |
 | JA-008 | Lane A | 03 reminders | S3 | A reminder can be set and revoked | Only a calendar file export | replay A6 | 03 | open |
 | JA-009 | Lane A | 03 refusal words | S3 | A refused Dash turn says nothing was saved | "This reply may have saved" after a 503 | replay | 03 | open |
 | JA-010 | Lane A | 02 sign-up | S4 | The page describes the mail that is sent | Promises a link and a code; the mail has a link | replay A1 | 02 | fixed, tests; replay due |
 | JA-011 | Lane A | 02 onboarding exit | S4 | A person can sign out from the first onboarding screens | No sign-out | replay A1 | 02 | part fixed: every profile step has Sign out; the two intro screens (`components/jados/FirstRun.tsx`) do not, due after W6-N |
+| JA-012 | Lead review | 03 put in a meal | S3 | A recipe put in a meal shows there | "Put it in a meal" and the recipe plan flow accept a recipe while an edit to that day is still queued; the queued edit then counts as newer and hides the recipe. Swap sends the day first (JA-005) | by reading, no test | 03 | open |
 | JC-001 | Lane C | A1/A2 restricted cohorts | S2 | Halal and kosher accounts get plates from plain plant foods | 0 eligible foods: every food needs a certificate and nothing produces one (`verifiedPreferenceFlags`) | `it.fails` in `tests/meals/jados-restricted-cohorts.test.ts` | 01, 03 | open; **owner ruling + religious-rule review** |
 | JC-002 | Lane C | Menu claim | S3 | Plan §Admission: a "gluten-free" menu claim without evidence stays unverified and out of eligible results | Still one of 3 picks with "Ask about gluten, wheat" | `jados-claims` | 03 | lead ruled by the plan text: defect; fixed `f83c260` by W2-C1 (Gemini), merged `fd798c5`; lead confirmed the test fails on the old source; only ever drops dishes; Opus review done (SHIP, WARN fixed `f94187d`): a claim word on one ingredient ("kosher salt", "vegan mayo") dropped the whole dish, and claim dishes used up the Avoid lookups. **Owner question: the rule also removes the dishes a vegan or gluten-free person looks for (an all-vegan menu gives 0 picks)** |
 | JC-003 | Lane C | Swap | S3 | A calorie change never moves the protein portion (AGENTS.md guarded rule) | Saved-meal swap 500→700 kcal moves protein 45→62 g | `jados-swaps` | 03 | fixed `e324f4c` by W2-C1 (Gemini), merged `fd798c5`; lead confirmed the test fails on the old source; carbs and fat scale, a meal that cannot fit is left out; Opus review done (SHIP, WARN fixed `f94187d`): a saved or recent meal short of the slot's protein now ranks after every meal that fits |
