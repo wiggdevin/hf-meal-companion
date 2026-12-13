@@ -8,11 +8,12 @@ import { turnFailureMessage } from "@/lib/coach/turn-error";
 export function useSendFeedback() {
   const feedback = useActionFeedback();
   const baseRun = feedback.run;
-  const run = useCallback(<T,>(operation: () => Promise<T>) => baseRun(operation, {
+  const run = useCallback(<T,>(operation: () => Promise<T>, carried: string | null = null) => baseRun(operation, {
     kind: "commit",
     failureMessage: (error) => turnFailureMessage(
       error instanceof CoachError ? error : null,
       NO_CONNECTION_COPY,
+      carried,
     ),
   }), [baseRun]);
   return { ...feedback, run };

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * JA-009: When Dash refuses a turn on purpose BEFORE storing or applying anything, the chat must
- * say plainly that nothing was sent or saved and what the person can do — never "This reply may
+ * say plainly that nothing was saved and what the person can do — never "This reply may
  * have saved" or "Could not confirm this message was sent". Genuine uncertainty (network lost,
  * timeout, untyped 5xx, a 5xx that can follow a write, or any unknown code) keeps the careful
  * wording. Decisions are keyed by typed code, never guessed from HTTP status.
@@ -148,14 +148,14 @@ describe("JA-009: honest Dash turn refusal wording", () => {
       const toastText = alert.textContent ?? "";
 
       if (wording === "nothing_saved") {
-        expect(toastText).toMatch(/Nothing was sent or saved/i);
+        expect(toastText).toMatch(/Nothing was saved/i);
         expect(toastText).not.toMatch(/may have saved/i);
         expect(toastText).not.toMatch(/Could not confirm this message was sent/i);
 
-        // Dismissing the toast keeps plain "Nothing was sent or saved" wording in the inline notice.
+        // Dismissing the toast keeps plain "Nothing was saved" wording in the inline notice.
         fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
         const inlineAlert = await screen.findByRole("alert");
-        expect(inlineAlert.textContent ?? "").toMatch(/Nothing was sent or saved/i);
+        expect(inlineAlert.textContent ?? "").toMatch(/Nothing was saved/i);
         expect(inlineAlert.textContent ?? "").not.toMatch(/may have saved/i);
 
         // A pre-write refusal never locks the first turn's composer.
@@ -163,13 +163,13 @@ describe("JA-009: honest Dash turn refusal wording", () => {
         await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
       } else {
         expect(toastText).toMatch(/Could not confirm this message was sent|may have saved/i);
-        expect(toastText).not.toMatch(/Nothing was sent or saved/i);
+        expect(toastText).not.toMatch(/Nothing was saved/i);
 
         // Dismissing the toast keeps careful uncertainty wording on the inline notice too.
         fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
         const inlineAlert = await screen.findByRole("alert");
         expect(inlineAlert.textContent ?? "").toMatch(/may have saved/i);
-        expect(inlineAlert.textContent ?? "").not.toMatch(/Nothing was sent or saved/i);
+        expect(inlineAlert.textContent ?? "").not.toMatch(/Nothing was saved/i);
       }
     },
   );
@@ -187,7 +187,30 @@ describe("JA-009: honest Dash turn refusal wording", () => {
       const alert = await screen.findByRole("alert");
       const text = alert.textContent ?? "";
       expect(text).toMatch(/Could not confirm this message was sent/i);
-      expect(text).not.toMatch(/Nothing was sent or saved/i);
+      expect(text).not.toMatch(/Nothing was saved/i);
     },
   );
+
+  it("stays uncertain when the retry of a turn that may have saved is itself refused", async () => {
+    mocks.postTurn
+      .mockRejectedValueOnce(new CoachError(503, "timeout", "JADOS did not answer in time. Try again."))
+      .mockRejectedValueOnce(new CoachError(429, "rate_limited", "Too many coach turns.", 60))
+      .mockRejectedValueOnce(new CoachError(429, "rate_limited", "Too many coach turns.", 60));
+    render(<CoachShell userId="user-1" threadId={null} onOpenDraft={vi.fn()} onThreadSaved={vi.fn()} />);
+    sendViaDock("Plan my lunch");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may have saved/i);
+    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
+    expect(mocks.postTurn.mock.calls[1][0].messageId).toBe(mocks.postTurn.mock.calls[0][0].messageId);
+    const toast = await screen.findByRole("alert");
+    expect(toast.textContent).toMatch(/Could not confirm this message was sent/i);
+    expect(toast.textContent).not.toMatch(/Nothing was saved/i);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may have saved/i);
+
+    // A different message is a new turn: its refusal is certain again.
+    sendViaDock("Something else");
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Nothing was saved/i));
+  });
 });

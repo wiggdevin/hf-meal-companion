@@ -22,7 +22,7 @@ import { applyCoachAction } from "@/lib/coach/apply-client";
 import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
   type ChatAction, type ChatMessage } from "@/lib/coach/chat-state";
-import { turnErrorView } from "@/lib/coach/turn-error";
+import { carriedCode, turnErrorView } from "@/lib/coach/turn-error";
 import {
   CoachError, NO_CONNECTION_COPY, fetchOlder, getThread, postTurn, readCache, recentEntriesFor, writeCache,
 } from "@/lib/coach-client";
@@ -232,10 +232,10 @@ export default function CoachShell({
           setDraft(next);
           setFollowVersion((version) => version + 1);
         };
-        const result = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }));
+        const result = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
+          carriedCode(state.pendingMessageId, state.errorCode, messageId));
         if (!alive.current) return; clearDraft(); if (!result.ok) throw result.error;
-        const response = result.value;
-        followDispatch({ type: "turn", response });
+        const response = result.value; followDispatch({ type: "turn", response });
         onThreadSaved(response.threadId);
         if (historySourceThreadId) onClearHistorySource?.();
       } catch (caught) {

@@ -13,6 +13,7 @@ import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { carriedCode, failureCode } from "@/lib/coach/turn-error";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -145,7 +146,8 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "reset": return { ...initialChatState(null), composerDisabled: state.composerDisabled };
     case "send":
       return {
-        ...state, typing: true, error: null, errorCode: null, retryable: false,
+        ...state, typing: true, error: null, retryable: false,
+        errorCode: carriedCode(state.pendingMessageId, state.errorCode, event.messageId),
         pendingText: event.text,
         pendingMessageId: event.messageId,
         messages: [...state.messages, {
@@ -154,13 +156,14 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         }],
       };
     case "attachment_retry":
-      return { ...state, typing: true, error: null, errorCode: null, retryable: false };
+      return { ...state, typing: true, error: null, retryable: false,
+        errorCode: carriedCode(state.pendingMessageId, state.errorCode, state.pendingMessageId) };
     case "attachment_error": {
       const retryable = (event.status === 0 || event.status === 503) && event.code !== "nous_unconfirmed";
       return {
         ...state, typing: false,
         retryable,
-        errorCode: event.code,
+        errorCode: failureCode(state.errorCode, event.code),
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
           : event.message,
@@ -202,7 +205,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         // A timeout or network loss may follow a saved reply. Retry with the same ID so the
         // server can replay it; a new first-turn ID could create a second chat.
         retryable,
-        errorCode: event.code,
+        errorCode: failureCode(state.errorCode, event.code),
         pendingMessageId: retryable ? event.messageId ?? null : null,
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
