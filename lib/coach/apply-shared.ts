@@ -56,6 +56,13 @@ export type ApplyContext = {
   confirmed?: boolean;
 };
 
+/**
+ * What the dispatcher needs on top (JG-003). `owner` is the user id of the account the action was
+ * proposed to, captured when it was received — never read again at the tap. Null: not known, and
+ * such an action is refused.
+ */
+export type ApplyActionContext = ApplyContext & { owner: string | null };
+
 export const round1 = (value: number) => Math.round(value * 10) / 10;
 
 export type SlotContext = {

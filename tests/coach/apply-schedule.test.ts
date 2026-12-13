@@ -133,8 +133,8 @@ describe("shift_schedule apply and undo", () => {
   });
 
   it("is idempotent when the dispatcher sees the same actionId again", async () => {
-    const first = await applyCoachAction(action("remaining", 30, "same-id"), { tz: "UTC" });
-    const second = await applyCoachAction(action("remaining", 30, "same-id"), { tz: "UTC" });
+    const first = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, tz: "UTC" });
+    const second = await applyCoachAction(action("remaining", 30, "same-id"), { owner: TEST_USER, tz: "UTC" });
     expect(first).toEqual(second);
     expect(mocks.savePlanDay).toHaveBeenCalledTimes(1);
     if (first.status === "applied") await undoCoachAction("same-id", first.token);

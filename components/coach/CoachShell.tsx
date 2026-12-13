@@ -120,14 +120,15 @@ export default function CoachShell({
             ...(result.notices?.length ? { notices: result.notices } : {}) }
         : { type: "action_failed", actionId: entry.action.actionId, reason: result.reason, askConfirm: result.askConfirm });
     };
+    // Every entry here, restored ones included, came from this screen's own account (JG-003).
     // A composed card's tap names its card (`source`), so the server can record its Undo.
-    void applyCoachAction(entry.action, { tz, fastPath: entry.fastPath, threadId: state.threadId,
+    void applyCoachAction(entry.action, { owner: account?.userId ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle })
       .then(settle).catch((error: unknown) => {
         if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
           reason: error instanceof Error ? error.message : "That did not save." });
       }).finally(() => { actionInFlight.current = null; });
-  }, [state.actions, state.threadId, tz]);
+  }, [state.actions, state.threadId, tz, account]);
 
   useEffect(() => {
     const sync = () => dispatch({ type: "connection", online: navigator.onLine });

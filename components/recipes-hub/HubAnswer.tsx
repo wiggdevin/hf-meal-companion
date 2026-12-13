@@ -59,7 +59,7 @@ export function applyAs(h: AccountHandle, action: CoachAction, tz: string, hubOp
     let text: string;
     try {
       assertCurrent(h);
-      const result = await applyCoachAction(action, { tz });
+      const result = await applyCoachAction(action, { owner: h.userId, tz });
       text = !isCurrent(h) ? ACCOUNT_CHANGED : result.status === "applied" ? "Done." : result.reason || NOT_SAVED;
     } catch (caught) {
       text = caught instanceof AccountChanged || !isCurrent(h) ? ACCOUNT_CHANGED : NOT_SAVED;

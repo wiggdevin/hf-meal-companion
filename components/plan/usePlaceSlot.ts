@@ -47,7 +47,7 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
     };
     try {
       assertCurrent(h);
-      const result = await applyCoachAction({ ...action, title: title.slice(0, 80) }, { tz, onSettled: finish });
+      const result = await applyCoachAction({ ...action, title: title.slice(0, 80) }, { owner: h.userId, tz, onSettled: finish });
       if (result.status === "failed" && result.reason === ACTION_TIMEOUT_REASON) {
         if (!settled) setSavePending(true);
       } else if (!settled) finish(result);

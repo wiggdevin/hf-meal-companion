@@ -19,7 +19,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { applyBindingFor } from "@/lib/coach/actions/apply";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
-import type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
+import type { ApplyActionContext, ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import {
@@ -32,6 +32,8 @@ export type UndoSettlement =
   | { status: "undone"; nutritionUnchecked?: true; already?: true } | { status: "failed"; reason: string };
 export type UndoContext = {
   fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch;
+  /** The account the action was applied for; an Undo for another one is refused (JG-003). */
+  owner?: string | null;
 };
 
 /** The account's own marks (Phase 9 §0.4): `smc:u:<userId>:coach-action:<id>` and `…:index`. */
@@ -53,6 +55,7 @@ export const ACTION_PENDING_REASON = ACTION_TIMEOUT_REASON;
 export const UNDO_TIMEOUT_REASON = "Undo is still saving…";
 export const UNDO_PENDING_REASON = UNDO_TIMEOUT_REASON;
 export const CONFIRM_FIRST_REASON = "Confirm this change first.";
+export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 
 function withTimeout<T>(promise: Promise<T>, reason: string): Promise<T> {
   let timer!: ReturnType<typeof setTimeout>;
@@ -118,13 +121,15 @@ function runApply(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> 
   return binding.apply(action, ctx);
 }
 
-export async function applyCoachAction(action: CoachAction, ctx: ApplyContext): Promise<ApplyResult> {
+export async function applyCoachAction(action: CoachAction, ctx: ApplyActionContext): Promise<ApplyResult> {
+  // JG-003: only the account the action was proposed to may apply it, or hear that it was applied.
+  const h = currentAccountOrNull();
+  if (h === null || ctx.owner !== h.userId) return { status: "failed", reason: OTHER_ACCOUNT_REASON };
   // Owner decision 2026-12-08 (F-119): a gated action writes only after the user's Confirm tap,
   // whatever path reached here.
   if (needsConfirmation(action) && ctx.confirmed !== true) {
     return { status: "failed", reason: CONFIRM_FIRST_REASON, askConfirm: true };
   }
-  const h = currentAccountOrNull();
   const prior = recalled(h, action.actionId);
   if (prior) return prior;
   const pending = applying.get(action.actionId);
@@ -220,11 +225,12 @@ async function undoWork(
 export async function undoCoachAction(
   actionId: string, token: UndoToken | null | undefined, ctx: UndoContext = {},
 ): Promise<UndoOutcome> {
+  const h = currentAccountOrNull();
+  if (ctx.owner !== undefined && ctx.owner !== h?.userId) throw new Error(OTHER_ACCOUNT_REASON);
   if (undoing.has(actionId)) throw new Error(UNDO_PENDING_REASON);
   const timingRun = ctx.fastPath ? beginRun("coach-action") : null;
   if (timingRun) mark("coach-action", "action-undone", timingRun);
   let timedOut = false;
-  const h = currentAccountOrNull();
   const work = undoWork(h, actionId, token ?? null, ctx).then((outcome) => {
     forget(h, actionId);
     return outcome;
