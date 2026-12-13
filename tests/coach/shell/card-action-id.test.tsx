@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachMessageExtras } from "@/components/CoachChat";
 import CoachShell from "@/components/coach/CoachShell";
+import ShellComposedCards from "@/components/coach/ShellComposedCards";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -109,5 +110,14 @@ describe("a composed card in the chat", () => {
     await live(message, [rice, eggs]);
     ids.push(await tap("Put it in Meal 2"));
     expect(new Set(ids).size).toBe(3);
+  });
+
+  it("never names a card after an older message when its own was not saved", () => {
+    const actions: CoachAction[] = [];
+    const reply = { ...savedMessage(FIRST, []), role: "assistant" as const };
+    render(<ShellComposedCards composed={[{ ...rice, sourceMessageId: null, sourceIndex: 0 }]} messages={[reply]}
+      blocksShown tz="UTC" onAction={(action) => actions.push(action)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Log it" }));
+    expect(actions[0].actionId).not.toContain(FIRST);
   });
 });

@@ -36,7 +36,7 @@ export default function ShellComposedCards({ composed, messages, blocksShown, tz
   // id yet (still loading) means no signal, same as any other caller that passes no slateId.
   return <>{footerMeals(composed, reply, blocksShown).map(({ meal, index }) => <CoachComposedCard
     key={`${meal.anchorProtein ?? meal.wish}-${meal.sourceIndex ?? index}`} meal={meal} tz={tz} provenance={reply?.provenance}
-    messageId={meal.sourceMessageId ?? reply?.id} cardIndex={meal.sourceIndex ?? index}
+    messageId={meal.sourceMessageId} cardIndex={meal.sourceIndex ?? index}
     slate={composed} slateId={reply?.id ?? undefined}
     onAction={(action) => onAction(action, index, reply?.id ?? null)} />)}</>;
 }
