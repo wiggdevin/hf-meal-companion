@@ -12,6 +12,7 @@ import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
 import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
+import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import CommunityFeed from "@/components/social/CommunityFeed";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
 import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
@@ -30,9 +31,9 @@ import {
   isSocialRevocationError,
   onSocialRevocation,
   saveSocialProfile,
+  SocialApiError,
   withdrawSocialPost,
   type FeedTab,
-  type SocialApiError,
   type SocialMeResponse,
 } from "@/components/social/social-client";
 import {
@@ -43,6 +44,12 @@ import {
 } from "@/lib/device/account";
 import { isVerifiedAdult } from "@/lib/social/adult";
 import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
+
+const AdaptRecipeSheet = lazySheet(
+  () => import("@/components/social/AdaptRecipeSheet"),
+  "Adapt for me",
+);
+const LAZY_SHEETS = [AdaptRecipeSheet];
 
 const QUICK_CIRCLES: { slug: string; label: string; city?: string }[] = [
   { slug: "la-lunches", label: "Healthy Lunches in LA", city: "Los Angeles" },
@@ -93,6 +100,7 @@ export default function CommunityWorkspace() {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [feedErrorKind, setFeedErrorKind] = useState<"initial" | "more">("initial");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionErrorAdaptPost, setActionErrorAdaptPost] = useState<SocialPostView | null>(null);
   const [circles, setCircles] = useState<SocialCircle[]>([]);
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const sessionEpochRef = useRef(0);
@@ -121,9 +129,12 @@ export default function CommunityWorkspace() {
   const [showProfile, setShowProfile] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [commentPost, setCommentPost] = useState<SocialPostView | null>(null);
+  const [adaptPost, setAdaptPost] = useState<SocialPostView | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [dmPost, setDmPost] = useState<SocialPostView | null>(null);
   const [dmRecipient, setDmRecipient] = useState<SocialProfilePublic | null>(null);
+
+  useIdlePreload(LAZY_SHEETS);
 
   const clearSocialState = useCallback(() => {
     sessionEpochRef.current += 1;
@@ -136,11 +147,13 @@ export default function CommunityWorkspace() {
     setFeedError(null);
     setFeedErrorKind("initial");
     setActionError(null);
+    setActionErrorAdaptPost(null);
     setCircles([]);
     setShowProfile(false);
     setSavedOnly(false);
     setComposerOpen(false);
     setCommentPost(null);
+    setAdaptPost(null);
     setDmOpen(false);
     setDmPost(null);
     setDmRecipient(null);
@@ -301,6 +314,7 @@ export default function CommunityWorkspace() {
     setFeedError(null);
     setFeedErrorKind("initial");
     setActionError(null);
+    setActionErrorAdaptPost(null);
   }, []);
 
   const fetchFeed = useCallback(async () => {
@@ -466,6 +480,7 @@ export default function CommunityWorkspace() {
     if (post.viewerSaved || !post.recipePayload?.ingredients?.length) return;
     const epoch = feedEpochRef.current;
     setActionError(null);
+    setActionErrorAdaptPost(null);
     setPosts((prev) =>
       prev.map((p) =>
         p.id === post.id
@@ -485,6 +500,12 @@ export default function CommunityWorkspace() {
         ),
       );
       setActionError(cause instanceof Error ? cause.message : "Could not save recipe.");
+      if (
+        cause instanceof SocialApiError
+        && (cause.code === "recipe_policy_blocked" || cause.code === "recipe_unverified")
+      ) {
+        setActionErrorAdaptPost(post);
+      }
     }
   }
 
@@ -548,6 +569,8 @@ export default function CommunityWorkspace() {
     setActionError(null);
     setPosts((prev) => prev.filter((p) => p.id !== post.id));
     if (commentPost?.id === post.id) setCommentPost(null);
+    if (adaptPost?.id === post.id) setAdaptPost(null);
+    if (actionErrorAdaptPost?.id === post.id) setActionErrorAdaptPost(null);
     if (dmPost?.id === post.id) setDmPost(null);
     try {
       await withdrawSocialPost(post.id);
@@ -743,7 +766,23 @@ export default function CommunityWorkspace() {
               <Notice
                 tone="error"
                 title={actionError}
-                onDismiss={() => setActionError(null)}
+                action={
+                  actionErrorAdaptPost
+                    ? {
+                        label: "Adapt for me",
+                        onClick: () => {
+                          const target = actionErrorAdaptPost;
+                          setActionError(null);
+                          setActionErrorAdaptPost(null);
+                          setAdaptPost(target);
+                        },
+                      }
+                    : undefined
+                }
+                onDismiss={() => {
+                  setActionError(null);
+                  setActionErrorAdaptPost(null);
+                }}
               />
             )}
 
@@ -826,6 +865,11 @@ export default function CommunityWorkspace() {
               viewerProfileId={me.profile?.publicProfileId ?? null}
               onLike={(post) => { void handleLike(post); }}
               onSaveRecipe={(post) => { void handleSaveRecipe(post); }}
+              onAdaptRecipe={(post) => {
+                setActionError(null);
+                setActionErrorAdaptPost(null);
+                setAdaptPost(post);
+              }}
               onOpenComments={(post) => setCommentPost(post)}
               onShareDm={(post) => {
                 setDmPost(post);
@@ -878,6 +922,22 @@ export default function CommunityWorkspace() {
                 onCommentAdded={(postId) => {
                   setPosts((prev) =>
                     prev.map((p) => (p.id === postId ? { ...p, commentCount: p.commentCount + 1 } : p)),
+                  );
+                }}
+              />
+            )}
+            {adaptPost && (
+              <AdaptRecipeSheet
+                key={adaptPost.id}
+                post={adaptPost}
+                onClose={() => setAdaptPost(null)}
+                onSaved={(postId) => {
+                  setPosts((prev) =>
+                    prev.map((p) =>
+                      p.id === postId && !p.viewerSaved
+                        ? { ...p, viewerSaved: true, saveCount: p.saveCount + 1 }
+                        : p,
+                    ),
                   );
                 }}
               />

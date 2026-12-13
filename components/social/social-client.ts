@@ -4,6 +4,11 @@ import {
   accountJson,
   type AccountHandle,
 } from "@/lib/device/account";
+import type {
+  AdaptPreviewResponse,
+  AdaptSaveRequest,
+  AdaptSaveResponse,
+} from "@/lib/social/adapt-types";
 import {
   JADAS_QUALITY_GATE_MESSAGE,
   type FlexChip,
@@ -363,6 +368,35 @@ export async function interactPost(
     { budget: "prefs" },
   );
   return parseSocialResponse<Record<string, unknown>>(h, res);
+}
+
+export async function getAdaptPreview(postId: string): Promise<AdaptPreviewResponse> {
+  const h = accountHandle();
+  const res = await accountFetch(
+    h,
+    `/api/social/posts/${encodeURIComponent(postId)}/adapt`,
+    { cache: "no-store" },
+    { budget: "search" },
+  );
+  return parseSocialResponse<AdaptPreviewResponse>(h, res);
+}
+
+export async function saveAdaptedMeal(
+  postId: string,
+  input: AdaptSaveRequest,
+): Promise<AdaptSaveResponse> {
+  const h = accountHandle();
+  const res = await accountFetch(
+    h,
+    `/api/social/posts/${encodeURIComponent(postId)}/adapt`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    { budget: "prefs" },
+  );
+  return parseSocialResponse<AdaptSaveResponse>(h, res);
 }
 
 export async function getComments(postId: string): Promise<{ items: SocialCommentView[] }> {

@@ -6,6 +6,7 @@ import { dbFood, type DbFood } from "@/lib/food-db";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { evaluatePolicy } from "@/lib/policy/constraints";
+import { reasonFragment } from "@/lib/policy/reason-words";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { macroKcal } from "@/lib/scaling";
 import { isoDateIn } from "@/lib/server/account-day";
@@ -1730,12 +1731,17 @@ export async function withdrawOwnPost(
   throw new HttpError(404, "post_not_found", "Post not found.");
 }
 
-async function readPublishedPostRow(
+export type PublishedPostCreator = {
+  handle: string;
+  displayName: string;
+};
+
+export async function readPublishedPostWithCreator(
   admin: SupabaseClient,
   postId: string,
   viewerProfileId: string,
   cache?: OptInLookupCache,
-): Promise<SocialPostDbRow> {
+): Promise<{ post: SocialPostDbRow; creator: PublishedPostCreator }> {
   const { data, error } = await admin
     .schema("social")
     .from("posts")
@@ -1761,13 +1767,13 @@ async function readPublishedPostRow(
   const { data: authorRow, error: authorErr } = await admin
     .schema("social")
     .from("profiles")
-    .select("public_profile_id, user_id, is_adult, is_active")
+    .select("public_profile_id, user_id, handle, display_name, is_adult, is_active")
     .eq("public_profile_id", row.author_profile_id)
     .maybeSingle();
   if (authorErr) {
     throw new HttpError(404, "post_not_found", "Post not found.");
   }
-  const author = authorRow as ProfileVisibilityRow | null;
+  const author = authorRow as (ProfileVisibilityRow & { handle?: string; display_name?: string }) | null;
   if (!author || author.is_adult !== true || author.is_active !== true || !author.user_id) {
     throw new HttpError(404, "post_not_found", "Post not found.");
   }
@@ -1777,7 +1783,23 @@ async function readPublishedPostRow(
     throw new HttpError(404, "post_not_found", "Post not found.");
   }
 
-  return row;
+  return {
+    post: row,
+    creator: {
+      handle: String(author.handle ?? ""),
+      displayName: String(author.display_name ?? ""),
+    },
+  };
+}
+
+async function readPublishedPostRow(
+  admin: SupabaseClient,
+  postId: string,
+  viewerProfileId: string,
+  cache?: OptInLookupCache,
+): Promise<SocialPostDbRow> {
+  const { post } = await readPublishedPostWithCreator(admin, postId, viewerProfileId, cache);
+  return post;
 }
 
 const SOCIAL_RECIPE_CLONE_NAMESPACE = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
@@ -1866,7 +1888,7 @@ export async function cloneRecipeToUserDraft(
     throw new HttpError(
       422,
       "recipe_unverified",
-      "Recipe must list verified ingredients before cloning into your foods.",
+      "This meal has no ingredients to save yet.",
     );
   }
   for (const ing of payload.ingredients) {
@@ -1874,7 +1896,7 @@ export async function cloneRecipeToUserDraft(
       throw new HttpError(
         422,
         "recipe_unverified",
-        "Every recipe ingredient must specify a verified food name.",
+        "An ingredient in this meal is missing a name, so it was not saved.",
       );
     }
     if (
@@ -1886,7 +1908,7 @@ export async function cloneRecipeToUserDraft(
       throw new HttpError(
         422,
         "recipe_unverified",
-        `Ingredient "${ing.name.trim()}" must specify an explicit gram amount (0–${MAX_RECIPE_INGREDIENT_GRAMS} g).`,
+        `${ing.name.trim()} has no gram amount, so this meal was not saved. Adapt it instead.`,
       );
     }
   }
@@ -1957,7 +1979,7 @@ export async function cloneRecipeToUserDraft(
       throw new HttpError(
         422,
         "recipe_policy_blocked",
-        `Ingredient "${name}" belongs to a food on your Avoid list and cannot be cloned.`,
+        `${name} is on your Avoid list, so this meal was not saved. Adapt it instead.`,
       );
     }
 
@@ -1972,10 +1994,11 @@ export async function cloneRecipeToUserDraft(
       profileRules: policy.profile.profileRules,
     });
     if (nameVerdict.verdict === "blocked") {
+      const detail = reasonFragment(nameVerdict.reason).replace(/\.$/, "");
       throw new HttpError(
         422,
         "recipe_policy_blocked",
-        `Ingredient "${name}" conflicts with your dietary rules and cannot be cloned.`,
+        `${name} ${detail}, so this meal was not saved. Adapt it instead.`,
       );
     }
 
@@ -1984,7 +2007,7 @@ export async function cloneRecipeToUserDraft(
       throw new HttpError(
         422,
         "recipe_unverified",
-        `Ingredient "${name}" matches multiple admitted foods ambiguously and cannot be cloned.`,
+        `${name} matches more than one food under your rules, so this meal was not saved. Adapt it instead.`,
       );
     }
     if (factMatch.match) {
@@ -1993,7 +2016,7 @@ export async function cloneRecipeToUserDraft(
         throw new HttpError(
           422,
           "recipe_policy_blocked",
-          `Ingredient "${name}" belongs to a food on your Avoid list and cannot be cloned.`,
+          `${name} is on your Avoid list, so this meal was not saved. Adapt it instead.`,
         );
       }
       const per100 = validPer100gMacros(
@@ -2003,7 +2026,7 @@ export async function cloneRecipeToUserDraft(
         throw new HttpError(
           422,
           "recipe_unverified",
-          `Ingredient "${name}" lacks verified nutrition data and cannot be cloned.`,
+          `${name} is missing nutrition data, so this meal was not saved. Adapt it instead.`,
         );
       }
       const scale = grams / 100;
@@ -2025,7 +2048,7 @@ export async function cloneRecipeToUserDraft(
       throw new HttpError(
         422,
         "recipe_unverified",
-        `Ingredient "${name}" matches multiple admitted foods ambiguously and cannot be cloned.`,
+        `${name} matches more than one food under your rules, so this meal was not saved. Adapt it instead.`,
       );
     }
     if (uniMatch.match) {
@@ -2034,7 +2057,7 @@ export async function cloneRecipeToUserDraft(
         throw new HttpError(
           422,
           "recipe_unverified",
-          `Ingredient "${name}" lacks verified nutrition data and cannot be cloned.`,
+          `${name} is missing nutrition data, so this meal was not saved. Adapt it instead.`,
         );
       }
       const scale = grams / 100;
@@ -2054,7 +2077,7 @@ export async function cloneRecipeToUserDraft(
     throw new HttpError(
       422,
       "recipe_unverified",
-      `Ingredient "${name}" is not verified under your current food rules and cannot be cloned.`,
+      `${name} is not verified under your food rules, so this meal was not saved. Adapt it instead.`,
     );
   }
 
@@ -2070,7 +2093,7 @@ export async function cloneRecipeToUserDraft(
         throw new HttpError(
           422,
           "recipe_unverified",
-          `Ingredient "${item.name}" has no verified catalog reference in your account.`,
+          `${item.name} is not in your verified foods, so this meal was not saved. Adapt it instead.`,
         );
       }
       resolvedItems.push({
@@ -2103,7 +2126,7 @@ export async function cloneRecipeToUserDraft(
     .eq("user_id", userId)
     .maybeSingle();
   if (existingErr) {
-    throw new HttpError(503, "recipe_clone_failed", "Could not check existing cloned recipe.");
+    throw new HttpError(503, "recipe_clone_failed", "Could not check your saved recipes.");
   }
 
   const existingRecipe = (existingRecipeData ?? null) as {
@@ -2159,7 +2182,7 @@ export async function cloneRecipeToUserDraft(
     .select("id")
     .single();
   if (recipeErr || !recipeRow) {
-    throw new HttpError(503, "recipe_clone_failed", "Could not save cloned recipe.");
+    throw new HttpError(503, "recipe_clone_failed", "Could not save this recipe.");
   }
   const recipeId = String((recipeRow as { id: string }).id);
 
@@ -2198,7 +2221,7 @@ export async function cloneRecipeToUserDraft(
   if (itemsErr) {
     await admin.from("recipe_items").delete().eq("recipe_revision_id", revisionId);
     await cleanupInsertedRecipe();
-    throw new HttpError(503, "recipe_clone_failed", "Could not save cloned recipe ingredients.");
+    throw new HttpError(503, "recipe_clone_failed", "Could not save recipe ingredients.");
   }
 
   return {
@@ -2371,7 +2394,7 @@ export async function interactWithPost(
   throw new HttpError(400, "invalid_action", "Unsupported post interaction action.");
 }
 
-async function recordFeedEventNonFatal(
+export async function recordFeedEventNonFatal(
   admin: SupabaseClient,
   viewerProfileId: string,
   postId: string,
