@@ -283,6 +283,40 @@ describe("W3: a saved or placed meal comes back from Checking with a read, never
   });
 });
 
+describe("an Avoid made from another recipe while Put in Meal sizes the portion", () => {
+  const store = (name: string) => localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({ [ACCOUNT]: {
+    [`membership:${name}`]: { status: "avoid", note: null, rev: 1 } } }));
+  const announce = (name: string) => act(() => { window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name })); });
+
+  it.each<[string, () => void]>([
+    ["a near name of a line", () => { store("noodles"); announce("Noodles, cooked"); }],
+    ["a near name whose mark could not be stored", () => announce("Noodles, cooked")],
+    ["a mark this picker was not told about", () => store("noodles")],
+  ])("%s stops the placing", async (_, mark) => {
+    let finish!: () => void;
+    plan.preview.mockImplementation(() => new Promise((resolve) => { finish = () => resolve(previewed()); }));
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<PutInMealPicker recipe={recipe("Satay", null)} readSlots={() => SLOTS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Put in Meal 3, today" }));
+    await tick();
+    mark();
+    finish();
+    await tick();
+    expect(plan.accept).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Your Avoid list changed.");
+  });
+
+  it("an Avoid on another food does not", async () => {
+    plan.preview.mockImplementation(async () => previewed());
+    plan.accept.mockResolvedValue({ id: "s", ruleMark: null });
+    render(<PutInMealPicker recipe={recipe("Satay", null)} readSlots={() => SLOTS} />);
+    store("noodle soup"); announce("Noodle soup");
+    fireEvent.click(screen.getByRole("button", { name: "Put in Meal 3, today" }));
+    await tick();
+    expect(plan.accept).toHaveBeenCalledOnce();
+  });
+});
+
 describe("a saved plan whose offline retries are used up", () => {
   const offline = async () => { throw new TypeError("Failed to fetch"); };
   const back = () => act(() => { window.dispatchEvent(new Event("online")); });
