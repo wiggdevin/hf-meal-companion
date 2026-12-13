@@ -5,7 +5,7 @@ import { pantryActiveOn } from "@/lib/shopping/focus";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { priceList } from "@/lib/shopping/pricing";
-import { listAsText } from "@/lib/shopping/quick-add";
+import { listAsText, parseListText } from "@/lib/shopping/quick-add";
 import { pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
 import {
   STORE_HARBOR,
@@ -425,9 +425,8 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
     expect(replannedNoPantry.replenishment[0].lines[0].checked).toBe(false);
   });
 
-  it.fails("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {
+  it("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {
     // JADOS 04a release condition: "Round-trip quantities, store groups and units."
-    // Current listAsText outputs flat text without store groups and strips amounts from checked rows.
     const open = syntheticLine({
       id: "l1",
       name: "Chickpeas",
@@ -444,8 +443,32 @@ describe("JADOS shopping: checked rows not double counted & export round-trip ch
       checked: true,
       storePlaceId: STORE_HARBOR.placeId,
     });
-    const exported = listAsText("Synthetic week", [open, checked]);
+    const exported = listAsText("Synthetic week", [open, checked], { stores: [STORE_HARBOR] });
     expect(exported).toContain(STORE_HARBOR.name);
+    expect(exported).toContain("1000 g (2 × 500 g packs)");
     expect(exported).toContain("500 g"); // checked item quantity retained for round-trip
+    expect(parseListText(exported)).toEqual({
+      title: "Synthetic week",
+      items: [
+        {
+          name: "Chickpeas",
+          checked: false,
+          grams: 1000,
+          unit: "g",
+          packs: 2,
+          packageGrams: 500,
+          store: STORE_HARBOR.name,
+        },
+        {
+          name: "Olive oil",
+          checked: true,
+          grams: 500,
+          unit: "g",
+          packs: null,
+          packageGrams: null,
+          store: STORE_HARBOR.name,
+        },
+      ],
+    });
   });
 });

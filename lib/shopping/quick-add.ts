@@ -3,6 +3,8 @@
  * plain text for a store, a partner or Notes. Pure. No I/O. (One-tap picks: lib/shopping/pick-sources.ts.)
  */
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
+import { NO_STORE_LABEL } from "@/lib/shopping/by-store";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 /** One add, at most: a pasted list is welcome, a pasted essay is not. */
@@ -55,7 +57,14 @@ export function boughtName(name: string): string {
 
 function amount(line: ShoppingLine): string {
   const grams = line.buyGrams ?? line.needGrams;
-  return grams === null ? "" : ` — ${Math.round(grams)} g`;
+  if (grams === null) return "";
+  if (line.packageGrams !== null && line.packageGrams > 0 && line.buyGrams !== null && line.buyGrams > 0) {
+    const packs = Math.round(line.buyGrams / line.packageGrams);
+    if (packs > 0 && Math.abs(line.buyGrams - packs * line.packageGrams) < 0.001) {
+      return ` — ${Math.round(grams)} g (${packs} × ${Math.round(line.packageGrams)} g pack${packs === 1 ? "" : "s"})`;
+    }
+  }
+  return ` — ${Math.round(grams)} g`;
 }
 
 /** A marked line keeps its mark when the list leaves the app: " (Off your rules: …)". */
@@ -63,9 +72,110 @@ function markNote(line: ShoppingLine): string {
   return line.ruleMark ? ` (${RULE_MARK_LABEL[line.ruleMark.verdict]}: ${ruleMarkReason(line.ruleMark)})` : "";
 }
 
-/** The list as plain text: still to buy first, then what is already in the cart. */
-export function listAsText(title: string, lines: readonly ShoppingLine[]): string {
-  const open = lines.filter((line) => !line.checked).map((line) => `☐ ${line.name}${amount(line)}${markNote(line)}`);
-  const done = lines.filter((line) => line.checked).map((line) => `☑ ${line.name}${markNote(line)}`);
-  return [title, "", ...open, ...(done.length ? ["", "In cart", ...done] : [])].join("\n");
+function formatLine(line: ShoppingLine): string {
+  const box = line.checked ? "☑" : "☐";
+  return `${box} ${line.name}${amount(line)}${markNote(line)}`;
+}
+
+export type ListAsTextOptions = {
+  /** Saved stores used to resolve `line.storePlaceId` into named store groups (JD-011). */
+  stores?: readonly Pick<SavedStore, "placeId" | "name">[];
+};
+
+export type ExportedListItem = {
+  name: string;
+  checked: boolean;
+  grams: number | null;
+  unit: "g" | null;
+  packs: number | null;
+  packageGrams: number | null;
+  store: string | null;
+};
+
+/**
+ * The list as plain text (JADOS 04a / JD-011): preserves store groups when lines carry store
+ * assignments, package and gram units, and quantities on both open and checked items.
+ */
+export function listAsText(
+  title: string,
+  lines: readonly ShoppingLine[],
+  options?: ListAsTextOptions,
+): string {
+  const hasStoreAssignments = lines.some((line) => Boolean(line.storePlaceId));
+  if (!hasStoreAssignments) {
+    const open = lines.filter((line) => !line.checked).map(formatLine);
+    const done = lines.filter((line) => line.checked).map(formatLine);
+    return [title, "", ...open, ...(done.length ? ["", "In cart", ...done] : [])].join("\n");
+  }
+
+  const storesProvided = options?.stores !== undefined;
+  const storeById = new Map((options?.stores ?? []).map((store) => [store.placeId, store]));
+  const named = new Map<string, { label: string; lines: ShoppingLine[] }>();
+  const loose: ShoppingLine[] = [];
+
+  for (const line of lines) {
+    const id = line.storePlaceId;
+    if (!id) {
+      loose.push(line);
+      continue;
+    }
+    const store = storeById.get(id);
+    if (storesProvided && !store) {
+      loose.push(line);
+      continue;
+    }
+    const label = store?.name ?? id;
+    const group = named.get(id);
+    if (group) group.lines.push(line);
+    else named.set(id, { label, lines: [line] });
+  }
+
+  const groups = [...named.entries()]
+    .sort(([aId, a], [bId, b]) => a.label.localeCompare(b.label) || aId.localeCompare(bId))
+    .map(([, group]) => group);
+  if (loose.length) groups.push({ label: NO_STORE_LABEL, lines: loose });
+
+  const sections = groups.map((group) => {
+    const open = group.lines.filter((line) => !line.checked).map(formatLine);
+    const done = group.lines.filter((line) => line.checked).map(formatLine);
+    return [group.label, ...open, ...done].join("\n");
+  });
+  return [title, ...sections].join("\n\n");
+}
+
+const ITEM_LINE = /^([☐☑])\s+(.+)$/;
+const RULE_SUFFIX = /\s+\((?:Off your rules|Check):[^)]*\)$/;
+const AMOUNT_SUFFIX = /\s+—\s+(\d+)\s+(g)(?:\s+\((\d+)\s+×\s+(\d+)\s+g\s+packs?\))?$/;
+
+/** Parses text produced by `listAsText` back into structured items for 04a round-trip checks. */
+export function parseListText(text: string): { title: string; items: ExportedListItem[] } {
+  const rawLines = text.split("\n");
+  const title = rawLines[0] ?? "";
+  const items: ExportedListItem[] = [];
+  let currentStore: string | null = null;
+  for (let i = 1; i < rawLines.length; i++) {
+    const row = rawLines[i].trim();
+    if (!row || row === "In cart") continue;
+    const itemMatch = ITEM_LINE.exec(row);
+    if (!itemMatch) {
+      currentStore = row === NO_STORE_LABEL ? null : row;
+      continue;
+    }
+    const checked = itemMatch[1] === "☑";
+    let body = itemMatch[2].replace(RULE_SUFFIX, "");
+    let grams: number | null = null;
+    let unit: "g" | null = null;
+    let packs: number | null = null;
+    let packageGrams: number | null = null;
+    const amtMatch = AMOUNT_SUFFIX.exec(body);
+    if (amtMatch) {
+      grams = Number(amtMatch[1]);
+      unit = "g";
+      packs = amtMatch[3] ? Number(amtMatch[3]) : null;
+      packageGrams = amtMatch[4] ? Number(amtMatch[4]) : null;
+      body = body.slice(0, amtMatch.index);
+    }
+    items.push({ name: body, checked, grams, unit, packs, packageGrams, store: currentStore });
+  }
+  return { title, items };
 }
