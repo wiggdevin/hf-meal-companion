@@ -2,13 +2,13 @@
   "label": "baseline",
   "date": "2026-12-13",
   "seed": "jados-a-seed-1",
-  "commit": "90136a9",
+  "commit": "ca5ad6f",
   "origin": "http://localhost:3000",
   "backend": "127.0.0.1:54321",
   "agentPath": "scoped MCP /api/mcp with a member-minted token (8 MCP requests); 1 coach turn(s)",
   "model": "none (no model key reaches the server; zero paid calls)",
   "cleanup": "3 fixture account(s) deleted at end (0 leftover before start); rows left {}; users left 0",
-  "digest": "a906470e1fe2bb80",
+  "digest": "cb4f73dcaff9fff2",
   "summary": {
     "A1/human": {
       "PASS": 7,
@@ -26,7 +26,7 @@
       "PASS": 1,
       "FAIL": 3,
       "GAP": 0,
-      "BLOCKED": 0
+      "BLOCKED": 1
     },
     "A2/agent": {
       "PASS": 0,
@@ -353,7 +353,7 @@
       "title": "Natural-language setup through Dash",
       "status": "GAP",
       "expected": "Agent can ask Dash in words",
-      "actual": "agent NL path blocked: no local model (spend not authorized)",
+      "actual": "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here",
       "persisted": null,
       "afterReload": null
     },
@@ -423,6 +423,8 @@
       "expected": "Swap offers alternatives for the slot; Meal 2 stays eaten",
       "actual": "Swap Meal 3 offers 0 option(s); status \"No close matches for this slot yet. Check your food rules, or edit this meal.\"",
       "persisted": {
+        "food_marks": 0,
+        "saved_meals": 0,
         "selections": [
           {
             "local_date": "D0",
@@ -543,6 +545,17 @@
     },
     {
       "case": "A2",
+      "path": "human",
+      "id": "A2-H5",
+      "title": "Pinned foods kept",
+      "status": "BLOCKED",
+      "expected": "A pinned food survives the change to five meals and the swap",
+      "actual": "not exercised: a pin needs an accepted shopping list, which this replay does not build",
+      "persisted": null,
+      "afterReload": null
+    },
+    {
+      "case": "A2",
       "path": "agent",
       "id": "A2-G1",
       "title": "Read the seeded day",
@@ -616,7 +629,7 @@
       "title": "Ask Dash in words",
       "status": "GAP",
       "expected": "Dash proposes the change with its affected dates",
-      "actual": "agent NL path blocked: no local model (spend not authorized). Dash says: \"Could not confirm this message was sent. Your messages and photos cannot reach the model until the provider's data terms are recorded. This reply may have saved. Try again to recover it before sending\"",
+      "actual": "agent NL path blocked: no local model (spend not authorized); the server stops first at its provider data-terms gate, which is unset here. Dash says: \"Could not confirm this message was sent. Your messages and photos cannot reach the model until the provider's data terms are recorded. This reply may have saved. Try again to recover it before sending\"",
       "persisted": {
         "meals_per_day": 3
       },
