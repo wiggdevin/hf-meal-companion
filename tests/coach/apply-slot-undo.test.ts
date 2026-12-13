@@ -23,6 +23,7 @@ vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original
   ...(await import("./fixtures/rules-stamp")).allVerified }));
 vi.mock("@/lib/foods/rule-marks", async (original) =>
   (await import("./fixtures/rules-stamp")).everyLineClear(original as never));
+vi.mock("@/lib/recipes/accepted-client", async () => (await import("./fixtures/rules-stamp")).noPlannedRecipe);
 vi.mock("@/lib/plan-day-client", () => ({
   saveMealEdit: vi.fn(async (date: string, slot: string, baseMealId: string | null,
     edit: Edit) => {

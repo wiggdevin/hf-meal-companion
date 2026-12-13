@@ -96,6 +96,8 @@ export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext):
   const previous = await currentPrefStatus(refId, h);
   // The Undo record names this mark's revision; ask past the server's (W029, Sol review).
   intent = raiseFoodMembershipIntent(intent, await readServerMembershipRev(h, action.name));
+  // JG-015: that read can take seconds, and a rule can arrive meanwhile. Ask again, then write.
+  if (action.kind === "add_to_eats") await ctx?.recheck?.();
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) {
     return { status: "failed", reason: "A newer food choice replaced this action." };

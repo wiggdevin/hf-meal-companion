@@ -61,6 +61,8 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
     this.endsAt = typeof boundary === "number" && Date.now() < boundary ? boundary : Infinity;
   }
   private readonly endsAt: number;
+  /** The stored answer of up to 7 days ago, not one of now: a Dash plan write does not go by it. */
+  offlineCopy = false;
   private readonly evidence: MealEvidence | null | undefined;
   private readonly inputsAt: number;
   private readonly openInputs: OpenWorldInputs | undefined;
@@ -250,8 +252,10 @@ async function offlineEligible(account: AccountHandle, foods: Record<string, Foo
   const stored = await readMealSnapshot(account);
   if (!stored || stored.snapshot.schemaVersion !== 2) throw new Error(SUGGESTIONS_NEED_CONNECTION);
   const refs = readPrefRefCache(account.userId);
-  return stamped(foods, refs, stored.eligible, startedAt, mealEvidence(stored.snapshot, foods, refs),
+  const set = stamped(foods, refs, stored.eligible, startedAt, mealEvidence(stored.snapshot, foods, refs),
     Date.parse(stored.snapshot.computedAt), account.userId);
+  set.offlineCopy = true;
+  return set;
 }
 
 /**

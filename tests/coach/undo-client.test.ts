@@ -5,6 +5,7 @@
  * did not and will not undo it, and marks the record undone before the Undo settles. Review t4
  * BLOCK 1 and 2: each race below once undid water twice.
  */
+import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";

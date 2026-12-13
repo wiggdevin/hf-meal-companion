@@ -18,7 +18,7 @@ const hits: Record<string, string[]> = {};
 const listed: Record<string, string[]> = {};
 let flags: string[] = [];
 vi.mock("@/lib/server/catalog", () => ({ searchFoods: async (_client: unknown, { q }: { q: string }) =>
-  ({ hits: (hits[q] ?? []).map((catalogFoodId) => ({ catalogFoodId })) }) }));
+  ({ hits: (hits[q] ?? []).map((catalogFoodId) => ({ catalogFoodId, description: catalogFoodId })) }) }));
 vi.mock("@/lib/coach/suggest-policy", async (original) => ({
   ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
   loadSuggestionEvidence: async (_userId: string, items: { foodRefId: string }[]) => ({ status: "ready",
@@ -105,24 +105,37 @@ describe("server Undo: which food a name stands for", () => {
     allergic();
     expect(await undoSkip(shows("Crunchy bar"))).toContain("Crunchy bar");
   });
-  // Only the first search hit is judged, whatever its name.
-  it.fails("JG-019: a bar with peanuts stays away when another food is found first", async () => {
+  // A catalog food of exactly the line's name is judged, wherever the search puts it.
+  it("JG-019: a bar with peanuts stays away when another food is found first", async () => {
     allergic();
     hits["Crunchy bar"] = ["Rice bar", "Crunchy bar"];
     expect(await undoSkip(shows("Crunchy bar"))).toContain("Crunchy bar");
   });
-  // An own food of the name is judged instead of the catalog's.
-  it.fails("JG-019: a bar with peanuts stays away when an own food has its name", async () => {
+  // An own food of the name is judged, and the catalog's too.
+  it("JG-019: a bar with peanuts stays away when an own food has its name", async () => {
     allergic();
     db.user_foods = [{ user_id: A, id: "mine", name: "Crunchy bar", deleted_at: null }];
     db.food_refs.push({ user_id: A, id: "My rice bar", kind: "user", user_food_id: "mine" });
     expect(await undoSkip(shows("Crunchy bar"))).toContain("Crunchy bar");
   });
-  // Avoid is asked about the recipe's title, and an Avoid list alone skips the rules check.
-  it.fails("JG-019: a recipe with an avoided ingredient stays away", async () => {
+  // Avoid is asked about the recipe's ingredients, not only its title.
+  it("JG-019: a recipe with an avoided ingredient stays away", async () => {
     db.food_membership_revisions = [{ user_id: A, name_norm: "peanuts, raw", status: "avoid" }];
     expect(await undoSkip({ ...storedRecipe, ruleIngredients: ["Spinach, raw", "Peanuts, raw"] }))
       .not.toBe("undone");
+  });
+  it("a recipe with no avoided ingredient comes back; one nobody can look into does not", async () => {
+    db.food_membership_revisions = [{ user_id: A, name_norm: "peanuts, raw", status: "avoid" }];
+    expect(await undoSkip({ ...storedRecipe, ruleIngredients: ["Spinach, raw"] })).toBe("undone");
+    rpc.mockClear();
+    expect(await undoSkip(storedRecipe)).toContain("can’t check Green bowl");
+  });
+  it("an own food is not held for another food the search finds", async () => {
+    allergic();
+    db.user_foods = [{ user_id: A, id: "mine", name: "Rice bar", deleted_at: null }];
+    db.food_refs.push({ user_id: A, id: "My rice bar", kind: "user", user_food_id: "mine" });
+    hits["Rice bar"] = ["Crunchy bar"];
+    expect(await undoSkip(shows("Rice bar"))).toBe("undone");
   });
   it("control: the same avoided food as a line of its own stays away", async () => {
     db.food_membership_revisions = [{ user_id: A, name_norm: "peanuts, raw", status: "avoid" }];

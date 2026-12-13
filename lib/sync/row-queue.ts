@@ -22,7 +22,7 @@
  */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import {
-  CURSOR_KEY, META_STORE, OUTBOX_STORE, entityWritten, openAccountDb, outboxRow, type OutboxOp,
+  CURSOR_KEY, META_STORE, OUTBOX_STORE, deleteOp, entityWritten, openAccountDb, outboxRow, type OutboxOp,
   type QueuePrecondition, type QueuedSyncOp,
 } from "./idb";
 import type { ChangeRow } from "./types";
@@ -186,6 +186,21 @@ export async function settleAppliedRow(
   }
   if (outcome === "settled") entityWritten(h, op.entity);
   return outcome;
+}
+
+/**
+ * JG-013: a coach card's water add the server already has (`duplicate`). A pass pulls before it
+ * pushes, so an add this phone sent itself (its answer was lost) has its echo held by now, and the
+ * next pull writes it. With nothing held, another phone's add was in the count this one added to, so
+ * the mirror goes back to that count and its revision; any later row of the feed still wins.
+ */
+export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promise<void> {
+  const db = await openAccountDb(h);
+  const holds = await db.get(META_STORE, PULL_HOLDS_KEY) as Holds | undefined;
+  const back = op.base_fields !== undefined && op.base_rev !== null && holds?.[rowKey(op)] === undefined;
+  const outcome = back ? await settleAppliedRow(h, op, (local) =>
+    local ? { ...local, ...op.base_fields, rev: op.base_rev } : null) : "missing";
+  if (outcome === "missing") await deleteOp(h, op.op_id);
 }
 
 type HoldStore = { get(key: string): Promise<unknown>; put(value: unknown, key: string): Promise<unknown> };

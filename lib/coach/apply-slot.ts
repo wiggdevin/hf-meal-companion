@@ -12,7 +12,7 @@ import {
   type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
   type UndoWriteContext,
 } from "@/lib/coach/apply-shared";
-import { evidenceOnce, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
+import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
 import { AccountChanged, accountHandle, assertCurrent } from "@/lib/device/account";
 
@@ -87,8 +87,8 @@ export function applySlot(action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: Omit<SlotUndoState, "mutationId" | "title"> & { edit: SlotItemEdit };
-    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
-      evidence: evidenceOnce(account, null), edit: (now) => {
+    const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck, lines: true,
+      evidence: evidenceFor(account, null), edit: (now) => {
         const { components, edit, judged } = changedLines(action, now.components);
         token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
           applied: components, edit };
@@ -124,7 +124,7 @@ export async function applySetSlotMeal(
     for (const date of dates) {
       let token!: SlotUndoState;
       const saved = await writeSlot({ account, date, slot, mode: "save", recheck: ctx.recheck,
-        evidence: evidenceOnce(account, null), edit: (now) => {
+        evidence: evidenceFor(account, null), edit: (now) => {
           token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous,
             applied: components };
           return { shows: components, judged: components, write: (opts) => saveMealEdit(date, slot, now.baseMealId,
@@ -151,21 +151,27 @@ export function applyMove(action: Extract<CoachAction, { kind: "move_slot" }>, c
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let token!: SlotUndoState;
-    await writeSlot({ account, date, slot, mode: "save", evidence: evidenceOnce(account, null), edit: (now) => {
+    await writeSlot({ account, date, slot, mode: "save", evidence: evidenceFor(account, null), edit: (now) => {
       token = { date, slot, baseMealId: now.baseMealId, planned: now.planned, previous: now.previous };
       return { shows: "same", write: (opts) => saveMealEdit(date, slot, now.baseMealId,
         { planned: now.planned, time: action.time }, opts) };
     } });
-    return { status: "applied", token: { kind: "move_slot", ...token } };
+    return { status: "applied", token: { kind: "move_slot", ...token, time: action.time } };
   })());
 }
 
 export async function undoMove(
   token: Extract<UndoToken, { kind: "move_slot" }>, ctx: UndoWriteContext = {},
 ): Promise<void> {
-  await undoWrite(token, ctx, () => ({ shows: "same", write: (opts) => saveMealEdit(token.date, token.slot,
-    token.previous?.baseMealId ?? token.baseMealId,
-    { planned: token.planned, time: token.previous?.time ?? null }, opts) }));
+  await undoWrite(token, ctx, (now) => {
+    // JG-024: only the time this action wrote goes back; a later time and a later meal are theirs.
+    if (token.time !== undefined && now.previous?.time !== token.time) {
+      throw new Refused(`${mealName(token.slot)} has another time since, so Undo left it alone.`);
+    }
+    return { shows: "same", write: (opts) => saveMealEdit(token.date, token.slot,
+      now.previous ? now.previous.baseMealId : token.previous?.baseMealId ?? token.baseMealId,
+      { planned: token.planned, time: token.previous?.time ?? null }, opts) };
+  });
 }
 
 export async function undoSlot(
@@ -190,11 +196,11 @@ export async function undoSlot(
 /** One Undo write of one slot, worked out from what the slot holds when its turn comes. */
 function undoWrite(
   token: Pick<SlotUndoState, "date" | "slot">, ctx: UndoWriteContext, edit: (now: SlotContext) => PlanEdit,
-  evidence?: ReturnType<typeof evidenceOnce>,
+  evidence?: ReturnType<typeof evidenceFor>,
 ): Promise<StoredDay> {
   const account = ctx.account ?? accountHandle();
   return writeSlot({ account, date: token.date, slot: token.slot, mode: "undo",
-    evidence: evidence ?? evidenceOnce(account, ctx.rules ?? null), edit });
+    evidence: evidence ?? evidenceFor(account, ctx.rules ?? null), edit });
 }
 
 /** The slot holds the very write the token describes. */
@@ -213,6 +219,17 @@ const unchanged = (token: SlotUndoState, now: SlotContext): boolean => token.app
     && (token.title === undefined || token.title === (now.previous?.title ?? null)));
 
 /**
+ * A removed line goes back only into the meal it left (JG-024): the slot still has its own lines, one
+ * of those the removal left is among them, and nobody has put the removed line back already.
+ */
+function mealIsAnother(token: SlotUndoState, line: FoodComponent, now: SlotContext): boolean {
+  const left = token.applied ?? [];
+  const count = (lines: FoodComponent[]) => lines.filter((row) => row.name === line.name).length;
+  return !now.previous || now.previous.followPlan === true || count(now.components) > count(left)
+    || !now.components.some((row) => left.some(({ name }) => name === row.name));
+}
+
+/**
  * Each card has its own Undo, in any order, so an undo inverts only its own line against the slot
  * as it is NOW. While the slot is as the action left it, the snapshot is restored (that keeps
  * "follow the plan").
@@ -221,10 +238,13 @@ function undoneLine(
   token: Extract<UndoToken, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" }>, now: SlotContext,
 ): PlanEdit {
   if (!token.edit || unchanged(token, now)) return snapshot(token, false);
-  const components = invertEdit(now.components, token.edit);
+  const components = token.edit.op === "remove" && mealIsAnother(token, token.edit.component, now) ? null
+    : invertEdit(now.components, token.edit);
   if (!components) {
     const name = token.edit.op === "set" ? token.edit.after.name : token.edit.component.name;
-    throw new Refused(`${name} has changed since, so Undo left ${mealName(token.slot)} alone.`);
+    throw new Refused(token.edit.op === "remove"
+      ? `${mealName(token.slot)} has changed since ${name} was removed, so Undo left it alone.`
+      : `${name} has changed since, so Undo left ${mealName(token.slot)} alone.`);
   }
   const followPlan = sameComponents(components, now.planned)
     && (token.previous === null || token.previous.followPlan === true)
@@ -275,7 +295,7 @@ async function restoreDates(
   tokens: SlotUndoState[], ctx: UndoWriteContext, holds: typeof unchanged,
 ): Promise<Failure[]> {
   const account = ctx.account ?? accountHandle();
-  const evidence = evidenceOnce(account, ctx.rules ?? null);
+  const evidence = evidenceFor(account, ctx.rules ?? null);
   const failures: Failure[] = [];
   for (const token of [...tokens].reverse()) {
     assertCurrent(account); // outside the try: an account change stops the loop, it is not a failure

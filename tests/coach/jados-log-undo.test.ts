@@ -88,8 +88,8 @@ it("control: the server's Undo takes back a logged meal nobody changed", async (
   expect(cards()).toEqual([]);
 });
 
-// The send before it skips a queued note, and only the phone's own path looks at the queue.
-it.fails("JG-020: the server's Undo leaves a meal alone while a note on it waits to be sent", async () => {
+// The send before it skips a queued note, so the phone looks at its own queue before it asks.
+it("JG-020: the server's Undo leaves a meal alone while a note on it waits to be sent", async () => {
   const token = await logged();
   serverCanUndo(token.entryId);
   await saveExtraNote(DATE, token.entryId, "Felt good after this");
@@ -99,8 +99,8 @@ it.fails("JG-020: the server's Undo leaves a meal alone while a note on it waits
     cards: [{ name: "Chicken", note: "Felt good after this" }], undoneOnServer: null });
 });
 
-// undoLog queues a delete without exact_rev, so the drain aims it at whatever revision is there now.
-it.fails("JG-020: an Undo refused for another device's note does not delete that note with the meal", async () => {
+// The delete is for the revision Dash made (exact_rev), so a refused one is dropped, not aimed again.
+it("JG-020: an Undo refused for another device's note does not delete that note with the meal", async () => {
   const token = await logged();
   await undoLog(token);
   const [op] = await queued();

@@ -67,8 +67,8 @@ describe("Favored for a food the server just cleared", () => {
 describe("a rule that arrives while the mark is being written", () => {
   const favor = () => act("add_to_eats", { name: SALMON, verdict: "allowed",
     foodRefId: "11111111-1111-4111-8111-111111111111" });
-  // The rules are read before readServerMembershipRev and never again before the write.
-  it.fails("JG-015: a food blocked while the server's revision is read is not marked Favored", async () => {
+  // The rules are read again after readServerMembershipRev, just before the write.
+  it("JG-015: a food blocked while the server's revision is read is not marked Favored", async () => {
     // A stamped answer, so the rules check before the write has something to pass.
     read.during = () => { server.rulesVersion = 5; server.verdicts = { [SALMON]: "blocked" }; };
     const { applyCoachAction } = await import("@/lib/coach/apply-client");

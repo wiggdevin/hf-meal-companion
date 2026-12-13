@@ -5,13 +5,13 @@
  * previous lines can come back this way: a skip, a restore, or a whole-meal swap. A plan-following
  * meal is the plan's own and is drawn from admitted foods.
  *
- * A stored line carries no food id, so each is judged by its name, as Dash grounds one: the account's
- * own foods of that name, else the catalog's first answer. It must pass on their evidence and on its
- * own words; a food nobody can clear stays away. An account with no hard rule needs the Avoid list only.
+ * A stored line carries no food id, so each is judged by its name: every own food and every catalog
+ * food of exactly that name, else the catalog's first answer (JG-019). All of them must pass, on their
+ * evidence and on the line's own words; a food nobody can clear stays away. A recipe is judged by its
+ * ingredients, and stays away from an account with an Avoid list when nothing says what is in it. An
+ * account with no hard rule needs the Avoid list only.
  *
- * Read just before `perform_coach_undo`, not inside it: a rule saved between the two is not seen. A
- * name can stand for another food than the one that was on the meal, and for an account that has only
- * an Avoid list a recipe is judged by its title (register: JG-002, open).
+ * Read just before `perform_coach_undo`, not inside it: a rule saved between the two is not seen.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { newLines } from "@/lib/coach/line-diff";
@@ -43,21 +43,29 @@ const left = "so Undo left that meal alone.";
 const unread = (cause: unknown) => new HttpError(500, "undo_store_failed",
   "Could not check your food rules. Try again.", { cause });
 
-/** The refs of the foods a line's name stands for. Any failed read throws. The caller's own client. */
+const SEARCHED = 25; // the most one search answers
+
+/** The refs of the foods a line's name can stand for. Any failed read throws. The caller's own client.
+ *  A catalog food that was on a meal has a ref, so one without a ref is not the food this line was. */
 async function refsNamed(client: SupabaseClient, userId: string, name: string): Promise<string[]> {
   const exact = name.trim().replace(/[\\%_]/g, "\\$&");
   const own = await client.from("user_foods").select("id")
     .eq("user_id", userId).is("deleted_at", null).ilike("name", exact);
   if (own.error) throw own.error;
   const ids = (own.data as { id: string }[]).map((row) => row.id);
-  const hit = ids.length > 0 ? null : (await (await import("@/lib/server/catalog"))
-    .searchFoods(client, { q: name, limit: 1 })).hits[0];
-  if (ids.length === 0 && !hit) return [];
-  const refs = client.from("food_refs").select("id");
-  const found = await (hit ? refs.eq("kind", "catalog").eq("catalog_food_id", hit.catalogFoodId)
-    : refs.eq("kind", "user").in("user_food_id", ids));
-  if (found.error) throw found.error;
-  return (found.data as { id: string }[]).map((row) => row.id);
+  const { hits } = await (await import("@/lib/server/catalog")).searchFoods(client, { q: name, limit: SEARCHED });
+  const words = name.trim().toLowerCase();
+  const named = hits.filter((hit) => hit.description.trim().toLowerCase() === words);
+  const catalog = (named.length > 0 || ids.length > 0 ? named : hits.slice(0, 1)).map((hit) => hit.catalogFoodId);
+  const found = await Promise.all([
+    ids.length > 0 ? client.from("food_refs").select("id").eq("kind", "user").in("user_food_id", ids) : null,
+    catalog.length > 0
+      ? client.from("food_refs").select("id").eq("kind", "catalog").in("catalog_food_id", catalog) : null,
+  ]);
+  return found.flatMap((read) => {
+    if (read?.error) throw read.error;
+    return ((read?.data ?? []) as { id: string }[]).map((row) => row.id);
+  });
 }
 
 /** Why the hard rules and allergies of now keep one of these foods away, or null. */
@@ -102,7 +110,17 @@ export async function assertNoAvoidedReturn(
   }
   const held = returning.find((name) => inAvoidFamily([name], families));
   if (held) throw new HttpError(409, "undo_avoid", `${held} is on your Avoid list now, ${left}`);
-  const recipe = String(asRecord(back.previous)?.baseMealId ?? "").startsWith("recipe:");
+  const previous = asRecord(back.previous);
+  const recipe = String(previous?.baseMealId ?? "").startsWith("recipe:");
+  if (recipe && families.size > 0) {
+    const inside = Array.isArray(previous?.ruleIngredients)
+      ? previous.ruleIngredients.filter((name): name is string => typeof name === "string") : [];
+    const avoided = inside.find((name) => inAvoidFamily([name], families));
+    if (avoided) throw new HttpError(409, "undo_avoid", `${avoided} is on your Avoid list now, ${left}`);
+    if (inside.length === 0) {
+      throw new HttpError(409, "undo_rules", `I can’t check ${returning[0]} against your food rules, ${left}`);
+    }
+  }
   const refusal = await ruleRefusal(client, userId, returning, recipe);
   if (refusal) throw new HttpError(409, "undo_rules", refusal);
 }

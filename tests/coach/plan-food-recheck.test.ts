@@ -4,6 +4,7 @@
  * turn was asked under against the server's current one. Real dispatcher and appliers; only
  * persistence and the two reads are mocked.
  */
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCoachAction, resetApplyState } from "@/lib/coach/apply-client";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
@@ -25,6 +26,9 @@ vi.mock("@/lib/foods/prefs-client", async (importOriginal) => ({
   readFoodMembership: mocks.readFoodMembership,
 }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({ readRulesState: mocks.readRulesState }));
+vi.mock("@/lib/recipes/accepted-client", async () => (await import("./fixtures/rules-stamp")).noPlannedRecipe);
+vi.mock("@/lib/foods/eligible-client", async (original) => ({ ...(await original<object>()),
+  ...(await import("./fixtures/rules-stamp")).allVerified }));
 vi.mock("@/lib/plan-day-client", () => ({ saveMealEdit: mocks.saveMealEdit }));
 /** No recipe of this card's on the server yet. */
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: () => ({ select: () => ({ eq: () => ({

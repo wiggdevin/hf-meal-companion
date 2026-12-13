@@ -34,6 +34,7 @@ vi.mock("@/lib/foods/uuid5", () => ({
   uuidV5: async (_namespace: string, name: string) => (name.includes(":item:") ? ITEM_ID : ENTRY_ID),
 }));
 vi.mock("@/lib/resolve", () => ({ resolveDay: mocks.resolveDay }));
+vi.mock("@/lib/recipes/accepted-client", async () => (await import("./fixtures/rules-stamp")).noPlannedRecipe);
 vi.mock("@/lib/plan-day-client", () => ({ saveMealEdit: mocks.saveMealEdit }));
 vi.mock("@/lib/log-commit-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/log-commit-client")>();
@@ -45,7 +46,7 @@ vi.mock("@/lib/sync/outbox", () => ({
   mutateUserSettings: vi.fn(),
 }));
 vi.mock("@/lib/sync/idb", () => ({
-  allOps: mocks.allOps, getRow: mocks.getRow, closeAllAccountDbs: vi.fn(),
+  allOps: mocks.allOps, getRow: mocks.getRow, closeAllAccountDbs: vi.fn(), getMeta: async () => undefined,
 }));
 
 import {

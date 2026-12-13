@@ -9,7 +9,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import type { SkipUndoToken } from "@/lib/coach/actions/skip-slot";
 import type { ApplyContext, ApplyResult, UndoWriteContext } from "@/lib/coach/apply-shared";
-import { evidenceOnce, orRefused, Refused, writeSlot } from "@/lib/coach/plan-write";
+import { evidenceFor, orRefused, Refused, writeSlot } from "@/lib/coach/plan-write";
 import { accountHandle } from "@/lib/device/account";
 import { SLOT_LABELS } from "@/lib/meals";
 import { slotState } from "@/lib/plan/override-state";
@@ -38,7 +38,7 @@ export function applySkipSlot(action: SkipAction, ctx: Ctx = {}): Promise<ApplyR
     const { date, slot } = action;
     let previous: SlotOverride | null = null;
     // `hidden`: a meal the person added has no plan of its own behind it; `previewSkip` decides.
-    const saved = await writeSlot({ account, date, slot, mode: "save", evidence: evidenceOnce(account, null),
+    const saved = await writeSlot({ account, date, slot, mode: "save", evidence: evidenceFor(account, null),
       hidden: true, edit: (now) => {
         const check = previewSkip(loadStore(), date, slot);
         if (!check.ok) throw new Refused(check.reason);
@@ -56,7 +56,7 @@ export function applyRestoreSlot(action: RestoreAction, ctx: Ctx = {}): Promise<
     const account = ctx.account ?? accountHandle();
     const { date, slot } = action;
     let previous: SlotOverride | null = null;
-    const saved = await writeSlot({ account, date, slot, mode: "save", evidence: evidenceOnce(account, null),
+    const saved = await writeSlot({ account, date, slot, mode: "save", evidence: evidenceFor(account, null),
       hidden: true, edit: () => {
         previous = heldNow(date, slot);
         if (!isSkipped(previous ?? undefined)) {
@@ -77,7 +77,7 @@ export async function undoSkipSlot(
   const account = ctx.account ?? accountHandle();
   const { date, slot, previous } = token;
   const appliedUnder = ctx.rules ?? (token.kind === "skip_slot" ? "unstamped" : null);
-  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceOnce(account, appliedUnder),
+  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceFor(account, appliedUnder),
     hidden: true, edit: () => {
       if (slotState(heldNow(date, slot)) !== slotState(token.applied)) {
         throw new Refused(`${SLOT_LABELS[slot]} has changed since, so Undo left it alone.`);

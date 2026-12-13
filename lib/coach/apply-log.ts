@@ -116,16 +116,25 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
     ...(commitNutritionUnchecked(result) ? { nutritionUnchecked: true as const } : {}) };
 }
 
+const THEIRS = "You changed this meal since, so Undo left it alone.";
+const entryOps = async (h: AccountHandle, entryId: string) =>
+  (await allOps(h)).filter((op) => op.entity === "log_entries" && op.entity_id === entryId);
+
+/** JG-020: an edit still waiting to send makes the meal theirs. The server has not seen it, so ask here first. */
+export async function assertNoQueuedEdit(h: AccountHandle, entryId: string): Promise<void> {
+  if ((await entryOps(h, entryId)).some((op) => op.kind === "update")) throw new Error(THEIRS);
+}
+
 /**
  * The revision an Undo deletes: the one this action made, never a later one (JG-004). An edit the
  * person made since, still waiting to send or already mirrored, makes the meal theirs.
  */
 async function madeRev(h: AccountHandle, entryId: string, known: number | null): Promise<number> {
   const made = known ?? 1; // a queued entry is created at revision 1
-  const ops = (await allOps(h)).filter((op) => op.entity === "log_entries" && op.entity_id === entryId);
+  const ops = await entryOps(h, entryId);
   const row = await getRow(h, "log_entries", entryId) as Row | undefined;
   if (ops.some((op) => op.kind === "update") || (typeof row?.rev === "number" && row.rev > made)) {
-    throw new Error("You changed this meal since, so Undo left it alone.");
+    throw new Error(THEIRS);
   }
   // The same bar the note path uses: a revision beside items that name no food is not a base.
   if (known === null && !ops.some((op) => op.kind === "create") && !isCompleteEntryRow(row)) {
@@ -141,6 +150,8 @@ export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): 
   await enqueue(h, {
     op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId,
     kind: "delete", base_rev: baseRev, payload: {}, client_ts: clientTs,
+    // JG-020: refused at that revision, it is dropped and the meal comes back, never aimed at a later one.
+    exact_rev: true,
   });
   assertCurrent(h);
   removeExtra(token.date, token.entryId);

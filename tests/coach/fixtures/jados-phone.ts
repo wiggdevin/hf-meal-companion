@@ -13,6 +13,7 @@ import type { ApplyActionContext, UndoToken } from "@/lib/coach/apply-shared";
 import type { AccountHandle } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds, resetEligibleCache } from "@/lib/foods/eligible-client";
 import { FOOD_PREF_REFS_KEY } from "@/lib/foods/prefs-client";
+import { noteRulesToken, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { saveItemOverride } from "@/lib/plan-day-client";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { resolveDay } from "@/lib/resolve";
@@ -36,6 +37,8 @@ export const server = {
   rulesVersion: 4, flags: [] as string[], verdicts: {} as Record<string, Verdict>,
   onRules: null as null | (() => void), onEligible: null as null | (() => void),
   open: null as MealSnapshotV3 | null,
+  /** The recipes accepted for a meal; null: recipes are off for the account; "down": the read fails. */
+  recipes: null as AcceptedRecipeSelection[] | "down" | null,
 };
 export const openWorld = (options: OpenOptions = {}): void => {
   server.open = openSnapshot({ accountId: TEST_USER, rulesVersion: 4, evidenceVersion: 9, ...options });
@@ -144,6 +147,9 @@ async function answer(input: unknown): Promise<Response> {
     server.onEligible?.(); // after the body is made: what changes here is newer than this answer
     return Response.json(body);
   }
+  if (url.startsWith("/api/recipes/plan") && server.recipes !== null) {
+    return server.recipes === "down" ? Response.json({}, { status: 503 }) : Response.json({ selections: server.recipes });
+  }
   return Response.json({ error: "not_found" }, { status: 404 });
 }
 
@@ -152,6 +158,9 @@ export async function freshPhone(): Promise<AccountHandle> {
   const h = await resetTestAccount();
   resetApplyState();
   resetEligibleCache();
+  // This phone has seen the server's current rules, and none an earlier test moved to.
+  resetFoodRulesMemoryForTests();
+  noteRulesToken({ rulesVersion: 4, evidenceVersion: 9 }, TEST_USER);
   globalThis.indexedDB = new IDBFactory();
   localStorage.clear();
   __resetStoreCache();
@@ -159,7 +168,7 @@ export async function freshPhone(): Promise<AccountHandle> {
   saveStore({ ...store, foods: {}, days: {}, settings: { ...store.settings, trainingWeekdays: [],
     dietPrefs: { flags: [] }, ruleReviewReady: true, activeTargetProfile: { revision: 1, training: DAY, rest: DAY,
       pins: { trainingKcal: null, restKcal: null, proteinG: null } } } as unknown as Store["settings"] });
-  Object.assign(server, { rulesVersion: 4, flags: [], verdicts: {}, onRules: null, onEligible: null, open: null });
+  Object.assign(server, { rulesVersion: 4, flags: [], verdicts: {}, onRules: null, onEligible: null, open: null, recipes: null });
   vi.stubGlobal("fetch", vi.fn(answer));
   vi.spyOn(console, "warn").mockImplementation(() => {});
   return h;
