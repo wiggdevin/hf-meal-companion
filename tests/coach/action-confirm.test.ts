@@ -4,10 +4,11 @@
  * policy has not cleared). That one is a proposal: the ledger holds it as `proposed`, never
  * `pending`, and the dispatcher refuses it without `confirmed`.
  */
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
-import { actionSpecFor } from "@/lib/coach/actions";
+import { ACTION_KINDS, actionSpecFor } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { initialChatState, nextChatState, SUPERSEDED_COPY, type ChatState } from "@/lib/coach/chat-state";
 import { withServerUndos } from "@/components/coach/server-undo";
@@ -242,6 +243,19 @@ describe("applyCoachAction: the dispatcher refuses an unconfirmed gated action",
   it("an ungated action needs no confirmation", async () => {
     const result = await applyCoachAction({ ...UNGATED[1], actionId: "u2-z" }, { owner: TEST_USER, rules: STAMP, tz: "UTC" });
     expect(result.status).toBe("applied");
+    expect(mocks.apply).toHaveBeenCalledTimes(1);
+  });
+
+  // Every registered kind, its food allowed and the rules the ones it was judged under. Only
+  // taking a food off Avoid, which always asked, still needs the Confirm tap.
+  it.each(ACTION_KINDS)("%s applies under unchanged rules with no new prompt", async (kind) => {
+    const food = { ...named("allowed"), grams: 100 };
+    const action = { ...food, kind, actionId: `plain-${kind}`, date: "2026-12-08", slot: "meal-1", flagged: [],
+      item: food, items: [food], names: ["oat milk"] } as unknown as CoachAction;
+    const asks = kind === "remove_from_avoid";
+    expect(needsConfirmation(action)).toBe(asks);
+    const result = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", ...(asks ? { confirmed: true } : {}) });
+    expect(result).toMatchObject({ status: "applied" });
     expect(mocks.apply).toHaveBeenCalledTimes(1);
   });
 });

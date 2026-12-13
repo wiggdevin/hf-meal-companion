@@ -323,3 +323,29 @@ describe("10. an Undo after the meal was renamed", () => {
     expect(held()?.time).toBe("13:15");
   });
 });
+
+describe("a change under unchanged rules", () => {
+  it.each<[string, () => CoachAction, string[]]>([
+    ["set_slot_meal", () => swap(), [`${CHICKEN} 150`]],
+    ["set_slot_meal", () => swap([DATE, NEXT]), [`${CHICKEN} 150`]],
+    ["set_slot_item", () => resize(RICE, 80), [`${RICE} 80`, `${EGG} 50`]],
+    ["add_slot_item", () => add(), [`${RICE} 50`, `${EGG} 50`, `${CHICKEN} 150`]],
+    ["remove_slot_item", () => remove(RICE), [`${EGG} 50`]],
+    ["move_slot", () => act("move_slot", { time: "19:30" }), [`${RICE} 50`, `${EGG} 50`]],
+    ["shift_schedule", () => act("shift_schedule", { scope: "all", minutes: 30 }), [`${RICE} 50`, `${EGG} 50`]],
+    ["skip_slot", () => act("skip_slot"), []],
+  ])("applies %s at the first tap, with nothing to confirm", async (_kind, make, after) => {
+    own({ [RICE]: "allowed", [EGG]: "allowed" });
+    await meal(DATE, line(RICE), line(EGG));
+    await applied(make());
+    expect(shown()).toEqual(after);
+  });
+
+  it("applies restore_slot at the first tap, with nothing to confirm", async () => {
+    own({ [RICE]: "allowed" });
+    await meal(DATE, line(RICE));
+    await applied(act("skip_slot"));
+    await applied(act("restore_slot"));
+    expect(held()?.cleared).not.toBe(true);
+  });
+});
