@@ -9,6 +9,7 @@ import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { withRuleMark, withRuleMarks } from "@/lib/shopping/rule-mark-wire";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
+import { dayEditsSaved } from "@/lib/sync/day-edits";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 
 export type ShoppingSnapshot = { period: ShoppingPeriod | null; lines: ShoppingLine[];
@@ -92,11 +93,15 @@ function previewDraft(draft: ShoppingDraft): Omit<ShoppingDraft, "title"> {
 }
 export async function previewShopping(input: ShoppingPreviewInput,
   period: ShoppingPeriod | null, account?: AccountHandle): Promise<ShoppingPreviewResult> {
+  const h = account ?? accountHandle();
+  if (!await dayEditsSaved(h, input.draft.startDate, input.draft.endDate)) {
+    throw new Error("Your last change to these days hasn’t saved yet. Check your connection and try again.");
+  }
   const result = await shoppingRequest<ShoppingPreviewResult>("/api/shopping/preview", {
     method: "POST", ...body({ ...(period ? { periodId: period.id,
       expectedRevision: period.revision } : {}), draft: previewDraft(input.draft), basket: input.basket,
       ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}) }),
-  }, "commit", account);
+  }, "commit", h);
   return { ...result, lines: withRuleMarks(result.lines) };
 }
 export async function acceptShopping(previewId: string, requestId: string,

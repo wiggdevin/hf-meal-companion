@@ -1,38 +1,15 @@
 "use client";
 
 import {
-  accountFetch, accountHandle, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle,
+  accountFetch, accountHandle, accountJson, assertCurrent,
 } from "@/lib/device/account";
-import { syncOnce } from "@/lib/sync/client";
-import { allOps } from "@/lib/sync/idb";
+import { dayEditsSaved } from "@/lib/sync/day-edits";
 import type { AcceptedRecipeSelection, RecipePreviewResult } from "@/lib/shopping/preview-contract";
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { RECIPE_UNCHECKED } from "@/lib/foods/rule-marks";
 import { RecipeRulesUncheckedError, withRecipeRuleMark } from "@/lib/recipes/rule-mark-wire";
 
 export { RecipeRulesUncheckedError };
-
-/**
- * Whether this day's own edits have reached the server, pushing them first. The accept records the
- * slot as the server holds it: a swap still queued here would count as a newer choice and hide the
- * recipe the person just picked.
- */
-async function dayEditsSaved(h: AccountHandle, date: string): Promise<boolean> {
-  const queued = async () => (await allOps(h))
-    .some((op) => op.entity === "plan_days" && op.entity_id === date);
-  // A device that cannot read its outbox cannot have queued an edit in it either.
-  const waiting = await queued().catch((cause) => { rethrowAccountChanged(cause); return false; });
-  if (!waiting) return true;
-  try {
-    await syncOnce(h);
-    // A pass already running read the outbox before this edit; one more sends it.
-    if (await queued()) await syncOnce(h);
-    return !await queued();
-  } catch (cause) {
-    rethrowAccountChanged(cause);
-    return false;
-  }
-}
 
 export async function previewRecipePlan(recipeId: string, date: string, slotId: string,
   servingFraction?: number, signal?: AbortSignal): Promise<RecipePreviewResult> {
