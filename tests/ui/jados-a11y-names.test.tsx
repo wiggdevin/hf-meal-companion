@@ -131,7 +131,9 @@ describe("JADOS accessible names on primary controls", () => {
           health={HEALTH}
           bodyEnabled={false}
           water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
-          logButton={<LogNowButton onOpen={vi.fn()} />}
+          title="Today" eyebrow="Sat 12 Dec"
+          onLogMeal={vi.fn()}
+          logButton={(wide) => <LogNowButton onOpen={vi.fn()} wide={wide} />}
           onScan={vi.fn()}
           onEntry={vi.fn()}
           onDate={vi.fn()}
@@ -140,16 +142,12 @@ describe("JADOS accessible names on primary controls", () => {
       </CapabilitiesProvider>,
     );
 
+    expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Profile" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open meal details" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Live widgets" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Log what you ate" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Scan" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Cook" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open daily readiness and activity" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log Salmon rice bowl" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask Dash about tonight" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open water controls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log what you ate" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-haspopup")).toBe("dialog");
     expect(screen.getByRole("group", { name: "Nutrition range" })).toBeTruthy();
   });
 
@@ -251,7 +249,9 @@ describe("JADOS reproduced a11y & control defects", () => {
           health={HEALTH}
           bodyEnabled={false}
           water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
-          logButton={<LogNowButton onOpen={vi.fn()} />}
+          title="Today" eyebrow="Sat 12 Dec"
+          onLogMeal={vi.fn()}
+          logButton={(wide) => <LogNowButton onOpen={vi.fn()} wide={wide} />}
           onScan={vi.fn()}
           onEntry={vi.fn()}
           onDate={vi.fn()}

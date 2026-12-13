@@ -61,7 +61,7 @@ export const DESTINATIONS: readonly Destination[] = [
   { from: "/settings", lands: "/settings", by: "stays", ...profile, usedBy: "Profile action, setup links, email sign-in" },
   { from: "/settings?oura=connected", lands: "/settings?oura=connected", by: "stays", ...profile, usedBy: "device sign-in return" },
   { from: "/settings#health", lands: "/settings#health", by: "stays", ...profile, usedBy: "Profile shortcuts" },
-  { from: "/settings#goals", lands: "/settings#goals", by: "stays", ...profile, usedBy: "Profile shortcuts" },
+  { from: "/settings#goals", lands: "/settings#goals", by: "stays", ...profile, usedBy: "Profile shortcuts, Today's setup action" },
   { from: "/settings#schedule", lands: "/settings#schedule", by: "stays", ...profile, usedBy: "Profile shortcuts" },
   { from: "/settings#account", lands: "/settings#account", by: "stays", ...profile, usedBy: "Profile shortcuts" },
 

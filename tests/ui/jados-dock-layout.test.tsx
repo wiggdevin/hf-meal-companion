@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Dock geometry at 320 / 390 CSS px, obstruction guards, route-matrix completeness, the fixed shell
- * defects (JB-001, JB-002, JB-006, the in-page half of JB-007) and the `it.fails` reproduction that
- * is left (JB-004).
+ * defects (JB-001, JB-002, JB-006, the in-page half of JB-007). Today's density (JB-004, JB-005) is in
+ * jados-today-density.test.tsx.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -15,12 +15,9 @@ import { TABS, tabSlots } from "@/components/dock/TabCapsule";
 import { BUBBLE, DOCK_BOTTOM_OFFSET, PAD, SPLIT, TAB_GAP } from "@/components/dock/dock-motion";
 import AskDash from "@/components/jados/AskDash";
 import CommunityTop from "@/components/jados/CommunityTop";
-import Today from "@/components/jados/Today";
 import { clearCoachDockText } from "@/components/coach/use-dock-submit";
 import type { ChatScope } from "@/components/dock/chat-scope";
-import LogNowButton from "@/components/today/LogNowButton";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
-import type { ResolvedDay, Store } from "@/lib/types";
 import { bottomClearance, installAppStyles } from "@/tests/helpers/app-styles";
 
 const nav = vi.hoisted(() => ({ path: "/", push: vi.fn(), replace: vi.fn() }));
@@ -64,48 +61,6 @@ function collectPages(dir: string): string[] {
     return entry.name === "page.tsx" ? [relative(ROOT, full)] : [];
   });
 }
-
-const DAY: ResolvedDay = {
-  date: "2026-12-12",
-  dayType: "training-10",
-  isFloorDay: false,
-  targets: { kcal: 2200, protein: 160, carbs: 240, fat: 65 },
-  consumed: { kcal: 1440, protein: 98, carbs: 172, fat: 40 },
-  slots: [
-    {
-      slot: "meal-1",
-      time: "18:30",
-      label: "Dinner",
-      meal: {
-        id: "meal-salmon",
-        name: "Salmon rice bowl",
-        slot: "meal-1",
-        components: [],
-        macros: { kcal: 620, protein: 42, carbs: 70, fat: 18 },
-        prepMinutes: 20,
-        tags: [],
-      },
-      components: [],
-      macros: { kcal: 620, protein: 42, carbs: 70, fat: 18 },
-      eaten: false,
-    },
-  ],
-  extras: [],
-  waterCups: 5,
-};
-
-const STORE = { days: {}, foods: [], settings: {} } as unknown as Store;
-const LIVE = { accepted: null, recipeAccessEnabled: false, ruleReviewReady: true };
-const HEALTH = {
-  localDate: "2026-12-12",
-  row: null,
-  days: [],
-  estimate: null,
-  loading: false,
-  offline: false,
-  fetchedAt: null,
-  stale: false,
-};
 
 beforeEach(() => {
   unbindAccount();
@@ -252,36 +207,6 @@ describe("JADOS reproduced dock & navigation defects", () => {
     askedInPage = null;
     fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ }));
     expect(askedInPage).toBe(false);
-  });
-
-  it.fails("JB-004: Today above-the-fold surface stays within 1 primary action + 1 Dash entry + at most 2 secondary actions", () => {
-    const { container } = render(
-      <CapabilitiesProvider value={{ coach: true, scan: true, captureMethods: ["photo"] }}>
-        <Today
-          day={DAY}
-          store={STORE}
-          live={LIVE}
-          today="2026-12-12"
-          minutes={1080}
-          health={HEALTH}
-          bodyEnabled={false}
-          water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
-          logButton={<LogNowButton onOpen={vi.fn()} />}
-          onScan={vi.fn()}
-          onEntry={vi.fn()}
-          onDate={vi.fn()}
-          onWater={vi.fn()}
-        />
-      </CapabilitiesProvider>,
-    );
-
-    const scrollArea = container.querySelector<HTMLElement>(".todayScroll")!;
-    const controls = [
-      ...within(scrollArea).queryAllByRole("button"),
-      ...within(scrollArea).queryAllByRole("link"),
-    ];
-    // Master plan §What changes for a member: 1 primary + 1 Dash + <=2 secondary (<=4 controls above fold)
-    expect(controls.length).toBeLessThanOrEqual(4);
   });
 
   it("JB-006: Primary dock exposes the four approved JQ1 destinations (Today, Shop, Train, Community)", () => {
