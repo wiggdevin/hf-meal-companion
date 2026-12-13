@@ -25,11 +25,8 @@ vi.mock("@/lib/capabilities", async (original) => ({
 // food is its own name's, with the allergens `listed` gives it.
 const listed: Record<string, string[]> = {};
 let evidenceDown = false;
-vi.mock("@/lib/server/admin", () => ({ adminClient: () => ({}) }));
-vi.mock("@/lib/server/coach-ports", () => ({ defaultPorts: () => ({
-  searchFoods: async (_userId: string, name: string) =>
-    name === "Stew of the house" ? [] : [{ foodRefId: name, catalogFoodRevisionId: 7, name }],
-}) }));
+vi.mock("@/lib/server/catalog", () => ({ searchFoods: async (_client: unknown, { q }: { q: string }) =>
+  ({ hits: q === "Stew of the house" ? [] : [{ catalogFoodId: q }] }) }));
 vi.mock("@/lib/coach/suggest-policy", async (original) => ({
   ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
   loadSuggestionEvidence: async (_userId: string, items: { foodRefId: string }[]) => evidenceDown
@@ -96,6 +93,10 @@ function makeClient(db: Db, uid: string) {
       select: () => chain,
       eq: (col: string, val: unknown) => { filters.push((r) => r[col] === val); return chain; },
       in: (col: string, vals: unknown[]) => { filters.push((r) => vals.includes(r[col])); return chain; },
+      is: (col: string, val: unknown) => { filters.push((r) => (r[col] ?? null) === val); return chain; },
+      ilike: (col: string, val: string) => {
+        filters.push((r) => String(r[col]).toLowerCase() === val.toLowerCase()); return chain;
+      },
       or: () => chain,
       order: (col: string, opts?: { ascending?: boolean }) => {
         orders.push([col, opts?.ascending !== false]); return chain;
@@ -290,13 +291,23 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
     };
     const allergic = () => { db.constraint_profiles = [{ user_id: A, rev: 1, avoid_allergens: ["peanut"],
       banned_categories: [], avoid_food_ref_ids: [], custom_rules: [], conditions: [], notes: null }]; };
-    beforeEach(() => { listed["Crunchy bar"] = ["peanut"]; evidenceDown = false; });
+    beforeEach(() => {
+      listed["Crunchy bar"] = ["peanut"];
+      evidenceDown = false;
+      db.food_refs = ["Crunchy bar", "Mystery bar", "Brown rice", "Peanut butter", "Green bowl"].map((name) =>
+        ({ user_id: A, id: name, kind: "catalog", catalog_food_id: name }));
+    });
 
     it.each<[string, () => string, string]>([
       ["by its evidence", () => skip(20, "skip_slot", shows(line("Crunchy bar")), cleared),
         "Crunchy bar goes against your food rules now, so Undo left that meal alone."],
       ["by its own words", () => swap(21, shows(line("Peanut butter")), shows(egg)),
         "Peanut butter goes against your food rules now, so Undo left that meal alone."],
+      ["by its own food of that name", () => {
+        db.user_foods = [{ user_id: A, id: "mine", name: "brown rice", deleted_at: null }];
+        db.food_refs.push({ user_id: A, id: "Crunchy bar", kind: "user", user_food_id: "mine" });
+        return swap(29, shows(line("Brown rice")), shows(egg));
+      }, "Brown rice goes against your food rules now, so Undo left that meal alone."],
       ["in a larger amount", () => swap(22, shows({ ...line("Crunchy bar"), qty: 90 }), shows(line("Crunchy bar"))),
         "Crunchy bar goes against your food rules now, so Undo left that meal alone."],
       ["when its evidence clears nothing", () => swap(23, shows(line("Mystery bar")), shows(egg)),
@@ -317,7 +328,8 @@ describe("an Undo that would bring back a food on Avoid (JG-002)", () => {
       expect(await undo(swap(27, shows(line("Brown rice")), shows(egg)))).toEqual([200, "undone"]);
     });
 
-    it.each([["the rules", () => { a.failing.add("constraint_profiles"); }], ["the evidence", () => { evidenceDown = true; }]])(
+    it.each([["the rules", () => { a.failing.add("constraint_profiles"); }], ["the evidence", () => { evidenceDown = true; }],
+      ["the person's own foods", () => { a.failing.add("user_foods"); }], ["the food's id", () => { a.failing.add("food_refs"); }]])(
       "refuses when %s cannot be read", async (_name, fail) => {
         allergic();
         fail();

@@ -5,19 +5,18 @@
  * previous lines can come back this way: a skip, a restore, or a whole-meal swap. A plan-following
  * meal is the plan's own and is drawn from admitted foods.
  *
- * A stored line carries no food id, so each is judged as Dash grounds a name: the account's own food
- * of that name, else the catalog's first answer. It must pass on that food's evidence and on its own
- * words; a food nobody can clear stays away. An account with no hard rule needs the Avoid list only.
+ * A stored line carries no food id, so each is judged by its name, as Dash grounds one: the account's
+ * own foods of that name, else the catalog's first answer. It must pass on their evidence and on its
+ * own words; a food nobody can clear stays away. An account with no hard rule needs the Avoid list only.
  *
  * Read just before `perform_coach_undo`, not inside it: a rule saved between the two is not seen.
  */
-import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { newLines } from "@/lib/coach/line-diff";
 import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
-import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidNames } from "@/lib/server/avoid-list";
+import { searchFoods } from "@/lib/server/catalog";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { hasActiveRules, shoppingRuleMark, type MarkableItem } from "@/lib/shopping/rule-marks";
 import type { FoodComponent } from "@/lib/types";
@@ -43,32 +42,42 @@ const left = "so Undo left that meal alone.";
 const unread = (cause: unknown) => new HttpError(500, "undo_store_failed",
   "Could not check your food rules. Try again.", { cause });
 
+/** The refs of the foods a line's name stands for. Any failed read throws. The caller's own client. */
+async function refsNamed(client: SupabaseClient, userId: string, name: string): Promise<string[]> {
+  const exact = name.trim().replace(/[\\%_]/g, "\\$&");
+  const own = await client.from("user_foods").select("id")
+    .eq("user_id", userId).is("deleted_at", null).ilike("name", exact);
+  if (own.error) throw own.error;
+  const ids = (own.data as { id: string }[]).map((row) => row.id);
+  const hit = ids.length > 0 ? null : (await searchFoods(client, { q: name, limit: 1 })).hits[0];
+  if (ids.length === 0 && !hit) return [];
+  const refs = client.from("food_refs").select("id");
+  const found = await (hit ? refs.eq("kind", "catalog").eq("catalog_food_id", hit.catalogFoodId)
+    : refs.eq("kind", "user").in("user_food_id", ids));
+  if (found.error) throw found.error;
+  return (found.data as { id: string }[]).map((row) => row.id);
+}
+
 /** Why the hard rules and allergies of now keep one of these foods away, or null. */
 async function ruleRefusal(client: SupabaseClient, userId: string, names: readonly string[],
   recipe: boolean): Promise<string | null> {
-  const { defaultPorts } = await import("@/lib/server/coach-ports");
-  const found = await Promise.allSettled(names.map(async (name): Promise<MarkableItem> => {
-    const { searchFoods } = defaultPorts(client, adminClient(), randomUUID,
-      { tz: "UTC", date: new Date().toISOString().slice(0, 10) });
-    const hit = (await searchFoods(userId, name, 1))[0];
-    return { name, identity: hit?.foodRefId ? { foodRefId: hit.foodRefId,
-      catalogFoodRevisionId: hit.catalogFoodRevisionId ?? null, purchaseState: "as_purchased",
-      variantKey: "default" } : null };
-  }));
-  const items = found.flatMap((item) => item.status === "fulfilled" ? [item.value] : []);
-  const context = await loadShoppingRuleContext(client, userId, items);
+  const found = await Promise.allSettled(names.map(async (name) => ({ name,
+    items: (await refsNamed(client, userId, name)).map((foodRefId): MarkableItem => ({ name, identity: {
+      foodRefId, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "default" } })) })));
+  const lines = found.flatMap((line) => line.status === "fulfilled" ? [line.value] : []);
+  const context = await loadShoppingRuleContext(client, userId, lines.flatMap((line) => line.items));
   if (!context.profile || !context.avoid || context.evidence.status !== "ready") throw unread("rules");
   if (!hasActiveRules(context.profile, NO_AVOID, context.evidence.preferenceFlags)) return null;
-  const failed = found.find((item) => item.status === "rejected");
+  const failed = found.find((line) => line.status === "rejected");
   if (failed) throw unread(failed.reason);
-  for (const item of items) {
-    const marks = [shoppingRuleMark({ name: item.name, identity: null }, context), shoppingRuleMark(item, context)];
+  for (const { name, items } of lines) {
+    const marks = [{ name, identity: null }, ...items].map((item) => shoppingRuleMark(item, context));
     if (marks.some((mark) => mark?.verdict === "blocked")) {
-      return `${item.name} goes against your food rules now, ${left}`;
+      return `${name} goes against your food rules now, ${left}`;
     }
     // A recipe is its ingredients, which its one line on the meal does not name.
-    if (recipe || !item.identity || marks.some((mark) => mark !== null)) {
-      return `I can’t check ${item.name} against your food rules, ${left}`;
+    if (recipe || items.length === 0 || marks.some((mark) => mark !== null)) {
+      return `I can’t check ${name} against your food rules, ${left}`;
     }
   }
   return null;
