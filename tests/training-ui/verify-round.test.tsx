@@ -99,6 +99,8 @@ describe("two changes that count up to the same number", () => {
     await tap("Save set");
     await sees("60 lb, 6 reps");
     await then();
+    // The screen's own send and the read after it end here, offline: later they would show it the 9.
+    await act(async () => { await sync(); await live(); });
     await elsewhere(id, op({ type: "set_update", setId: set.id, baseRev: 1, patch: { reps: 9 } }, at(0)));
     net.signal = "online";
     await sync();
