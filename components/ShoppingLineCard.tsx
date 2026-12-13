@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import type { ShoppingLine } from "@/lib/shopping/types";
@@ -11,16 +11,22 @@ import { CATEGORY_LABEL, mealLabel, shoppingDate } from "@/lib/shopping/labels";
 
 export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId">>;
 export default function ShoppingLineCard({ line, selected = true, showBought = true,
-  onSelectedChange, onPatch, onConfirmPantry }: {
+  focusStock = 0, onSelectedChange, onPatch, onConfirmPantry }: {
   line: ShoppingLine; selected?: boolean; onSelectedChange?: (selected: boolean) => void;
   showBought?: boolean;
+  /** Non-zero counter to move focus onto the pantry stock field when opened from a pantry prompt. */
+  focusStock?: number;
   onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
 }) {
   const [noteDraft, setNoteDraft] = useState({ base: line.note ?? "", value: line.note ?? "" });
   const [nameDraft, setNameDraft] = useState({ base: line.name, value: line.name });
-  const initialStock = line.confirmedStockGrams?.toString() ?? "";
+  const initialStock = (line.confirmedStockGrams && line.confirmedStockGrams > 0
+    ? line.confirmedStockGrams
+    : line.pantryCheck?.staleGrams ?? line.confirmedStockGrams)?.toString() ?? "";
   const [stockDraft, setStockDraft] = useState({ base: initialStock, value: initialStock });
+  const stockRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focusStock > 0) stockRef.current?.focus(); }, [focusStock]);
   const note = noteDraft.base === (line.note ?? "") ? noteDraft.value : (line.note ?? "");
   const name = nameDraft.base === line.name ? nameDraft.value : line.name;
   const stock = stockDraft.base === initialStock ? stockDraft.value : initialStock;
@@ -73,7 +79,7 @@ export default function ShoppingLineCard({ line, selected = true, showBought = t
     </Disclosure>}
     {line.identity && <div className="flex flex-wrap items-end gap-2">
       <label className="flex flex-col gap-1 text-sm">Have already (grams)
-        <input className="well min-h-11 w-36 px-3" type="number" min="0" step="any" value={stock}
+        <input ref={stockRef} className="well min-h-11 w-36 px-3" type="number" min="0" step="any" value={stock}
           onChange={(event) => setStockDraft({ base: initialStock, value: event.target.value })} /></label>
       <Button disabled={!onConfirmPantry || busy || stock === "" || !Number.isFinite(Number(stock)) || Number(stock) < 0}
         onClick={() => void run(() => onConfirmPantry!(line, Number(stock)), stateFeedback, "Stock confirmed.", "notice")}>

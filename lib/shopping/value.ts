@@ -104,3 +104,16 @@ export function pantryNearExpiry(item: Pick<PantryItem, "confirmedAt" | "confirm
   const confirmed = dateIn(item.confirmedAt, zone);
   return today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS) && today <= addDays(confirmed, NEAR_EXPIRY_TO_DAYS);
 }
+
+/**
+ * Confirmed 11 or more days before `today` (inclusive, local dates) and still counting: covers
+ * both the 11–14 day near-expiry prompt (D6) and stale stock (>14 days, JD-005) so "Still have
+ * it?" can answer a shopping line's `pantryCheck` from day 15 onward.
+ */
+export function pantryNeedsReconfirm(item: Pick<PantryItem, "confirmedAt" | "confirmedGrams">,
+  today: string, zone?: string | null): boolean {
+  if (!pantryAmountCounts(item.confirmedGrams)) return false;
+  const confirmed = dateIn(item.confirmedAt, zone);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmed)) return true;
+  return today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS);
+}
