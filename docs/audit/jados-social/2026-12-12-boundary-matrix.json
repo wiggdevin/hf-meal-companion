@@ -1,0 +1,958 @@
+{
+  "auditDate": "2026-12-12",
+  "lane": "Lane F (01 Audit and repair -> 07a Access before publishing & 07b Moderated interaction)",
+  "baseCommit": "90136a9",
+  "discoveryCommand": "find app/api -type f -name 'route.ts' | grep -E '/(social|care|media|jobs/media-sweep|jobs/backup|account/delete|ops/metrics)/' | sort",
+  "routeFileCount": 26,
+  "matrixRowCount": 35,
+  "httpRowCount": 31,
+  "backgroundAndClientRowCount": 4,
+  "subjects": [
+    {
+      "id": "consenting_adult",
+      "label": "Consenting adult with 18+ affirmation and social opt-in",
+      "expectedProtectedCommunity": "200/201 allow"
+    },
+    {
+      "id": "missing_affirmation",
+      "label": "Missing 18+ affirmation (adult_verified=false or absent social_accounts row)",
+      "expectedProtectedCommunity": "403 adult_required"
+    },
+    {
+      "id": "pre_birthday_teen",
+      "label": "Teen turning 18 later this year (e.g. 2008-12-13 on 2026-12-12, incl. ?date= spoof)",
+      "expectedProtectedCommunity": "403 adult_required"
+    },
+    {
+      "id": "exact_18th_birthday",
+      "label": "Exact 18th birthday boundary (2008-12-12 on 2026-12-12 with affirmation & opt-in)",
+      "expectedProtectedCommunity": "200/201 allow"
+    },
+    {
+      "id": "minor_profile_conflict",
+      "label": "Minor profile (minor_under_18) with adult DOB/birth_year, or conflicting minor birth_year",
+      "expectedProtectedCommunity": "403 adult_required"
+    },
+    {
+      "id": "missing_birth_date",
+      "label": "Missing exact birth date (null/empty or birth_year only)",
+      "expectedProtectedCommunity": "403 adult_required"
+    },
+    {
+      "id": "social_opt_out",
+      "label": "Social opt-out (social_opted_in=false despite adult verification)",
+      "expectedProtectedCommunity": "403 social_opt_in_required (private setup/exit reachable)"
+    },
+    {
+      "id": "other_account_content",
+      "label": "Another account's content (cross-account DM, foreign mediaPath, x-smc-account mismatch)",
+      "expectedProtectedCommunity": "400/403/404/409 deny with zero leakage"
+    },
+    {
+      "id": "revoked_or_blocked",
+      "label": "Revoked/inactive profile (is_active=false, is_adult=false) or mutual block",
+      "expectedProtectedCommunity": "403/404 deny"
+    },
+    {
+      "id": "stale_client_visibility",
+      "label": "Stale client visibility after revocation (cached UI state, open sheets, 300s signed URLs)",
+      "expectedProtectedCommunity": "Clear cached UI state & stop rendering revoked content"
+    }
+  ],
+  "rows": [
+    {
+      "id": "R01",
+      "category": "social",
+      "method": "GET",
+      "path": "/api/social/profile",
+      "file": "app/api/social/profile/route.ts",
+      "guardUsed": "requireUser; inline isVerifiedAdult(effectiveBirthDate, day.date); MISSING adult_verified, social_opted_in, minor_under_18, birth_year conflict, server-only day",
+      "subjects": {
+        "consenting_adult": "200 allow (own profile + avatar + soft Flex Chip refresh)",
+        "missing_affirmation": "FAIL JF-004a (returns adultVerified=true, hydrates social.profiles, signs avatarUrl)",
+        "pre_birthday_teen": "200 adultVerified=false (unless ?date=tomorrow spoofed -> JF-005d pattern)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "FAIL JF-004c (returns adultVerified=true, runs recomputeFlexChips)",
+        "missing_birth_date": "200 adultVerified=false, profile=null (safe setup status)",
+        "social_opt_out": "FAIL JF-004b (200 setup path ok, BUT hydrates social.profiles, signs avatarUrl, runs recomputeFlexChips)",
+        "other_account_content": "409 on x-smc-account mismatch; scoped to userId",
+        "revoked_or_blocked": "200 hasProfile=false when is_active=false; leaks profile if only is_adult=false on social_accounts",
+        "stale_client_visibility": "Cache-Control: no-store; UI applySocialMe does not clear posts/sheets on revocation (JF-011)"
+      },
+      "findings": ["JF-004"]
+    },
+    {
+      "id": "R02",
+      "category": "social",
+      "method": "PUT",
+      "path": "/api/social/profile",
+      "file": "app/api/social/profile/route.ts",
+      "guardUsed": "requireUser; inline isVerifiedAdult(candidateBirthDate, day.date); MISSING minor_under_18, birth_year conflict, explicit 18+ affirmation, is_active revocation check, server-only day, opt-out action",
+      "subjects": {
+        "consenting_adult": "200 allow (hardcodes social_opted_in=true, is_active=true)",
+        "missing_affirmation": "FAIL JF-005 (auto-sets adult_verified=true from fallbackDob without explicit affirmation field)",
+        "pre_birthday_teen": "403 normally, FAIL JF-005d when ?date=tomorrow passed",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "FAIL JF-005a/JF-005b (body birthDate overrides minor_under_18 and minor user_settings.birth_year -> 200)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "GAP: no opt-out/exit action; PUT always forces social_opted_in=true",
+        "other_account_content": "409 handle_taken / x-smc-account mismatch; scoped to userId",
+        "revoked_or_blocked": "FAIL JF-005c (unconditionally upserts is_active=true, is_adult=true -> self-reactivates suspended profile)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-005"]
+    },
+    {
+      "id": "R03",
+      "category": "social",
+      "method": "GET",
+      "path": "/api/social/profiles/[handle]",
+      "file": "app/api/social/profiles/[handle]/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened JF-001/002/003/006/007) -> assertSocialProfileReady -> loadProfileByHandle",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 on account mismatch; public fields allowlist only; zero user_id/DOB",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); 404 for blocked or inactive target",
+        "stale_client_visibility": "Cache-Control: no-store; 300s signed post media URLs"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007"]
+    },
+    {
+      "id": "R04",
+      "category": "social",
+      "method": "GET",
+      "path": "/api/social/feed",
+      "file": "app/api/social/feed/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened JF-001/002/003/006/007) -> assertSocialProfileReady -> listFeedPosts",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 on account mismatch; mutual blocks & inactive authors excluded",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); blocked authors excluded",
+        "stale_client_visibility": "Cache-Control: no-store; UI fails to clear cached posts on 403 (JF-011)"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-011"]
+    },
+    {
+      "id": "R05",
+      "category": "social",
+      "method": "GET",
+      "path": "/api/social/posts",
+      "file": "app/api/social/posts/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady -> listPosts",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 on account mismatch; blocked/inactive excluded",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); blocked author returns []",
+        "stale_client_visibility": "Cache-Control: no-store; 300s signed media URLs"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007"]
+    },
+    {
+      "id": "R06",
+      "category": "social",
+      "method": "POST",
+      "path": "/api/social/posts",
+      "file": "app/api/social/posts/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady -> createPublishedPost",
+      "subjects": {
+        "consenting_adult": "201 allow (after moderation)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "201 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "400 invalid_media_path for foreign mediaPath/posterPath; 409 mismatch",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007"]
+    },
+    {
+      "id": "R07",
+      "category": "social",
+      "method": "POST",
+      "path": "/api/social/posts/[id]/interact",
+      "file": "app/api/social/posts/[id]/interact/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady -> interactWithPost",
+      "subjects": {
+        "consenting_adult": "200 allow (save_recipe runs D4 admission)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; writes scoped to viewerProfileId / userId",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); 404 on blocked/inactive post",
+        "stale_client_visibility": "Cache-Control: no-store; UI leaves stale posts visible on 403 (JF-011a)"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-011"]
+    },
+    {
+      "id": "R08",
+      "category": "social_07b",
+      "method": "GET",
+      "path": "/api/social/posts/[id]/comments",
+      "file": "app/api/social/posts/[id]/comments/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady; MISSING 07b launch restriction gate",
+      "subjects": {
+        "consenting_adult": "FAIL 07b JF-008a (200 live free-text comments exposed without 07b launch gate)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "FAIL 07b JF-008a (200 live)",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; 404 on blocked post; blocked comment authors filtered",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); 404 blocked post",
+        "stale_client_visibility": "Cache-Control: no-store; CommentsSheet stays mounted after 403 (JF-011b)"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-008", "JF-011"]
+    },
+    {
+      "id": "R09",
+      "category": "social_07b",
+      "method": "POST",
+      "path": "/api/social/posts/[id]/comments",
+      "file": "app/api/social/posts/[id]/comments/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady -> moderateAndAuditText; MISSING 07b launch restriction gate",
+      "subjects": {
+        "consenting_adult": "FAIL 07b JF-008a (201 publishes free-text comment without 07b launch gate or staffed moderation queue)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "FAIL 07b JF-008a (201 live)",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; 404 on blocked post",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007); 404 on blocked post",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-008"]
+    },
+    {
+      "id": "R10",
+      "category": "social_07b",
+      "method": "GET",
+      "path": "/api/social/messages",
+      "file": "app/api/social/messages/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady; MISSING 07b launch gate & deactivated-peer check in listConversationMessages",
+      "subjects": {
+        "consenting_adult": "FAIL 07b JF-008b (200 DM inbox/thread live without 07b launch gate)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "FAIL 07b JF-008b (200 live)",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "404 conversation_not_found for foreign conversationId; 409 mismatch",
+        "revoked_or_blocked": "403 self revoked / blocked peer; FAIL JF-010b (200 returns messages when peer is_active=false)",
+        "stale_client_visibility": "Cache-Control: no-store; MessagesSheet not gated on isMember (JF-011)"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-008", "JF-010"]
+    },
+    {
+      "id": "R11",
+      "category": "social_07b",
+      "method": "POST",
+      "path": "/api/social/messages",
+      "file": "app/api/social/messages/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady -> sendDirectMessage; MISSING 07b launch gate, recipient opt-in, per-recipient caps, spam cooldowns",
+      "subjects": {
+        "consenting_adult": "FAIL 07b JF-008b (201 sends DM to any adult stranger without 07b gate or recipient opt-in)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "FAIL 07b JF-008b (201 live)",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "404 conversation_not_found for foreign conversationId; 409 mismatch",
+        "revoked_or_blocked": "403 self revoked / blocked / minor recipient; 404 inactive recipient",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-008"]
+    },
+    {
+      "id": "R12",
+      "category": "social",
+      "method": "GET",
+      "path": "/api/social/circles",
+      "file": "app/api/social/circles/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; aggregate counts only",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007"]
+    },
+    {
+      "id": "R13",
+      "category": "social",
+      "method": "POST",
+      "path": "/api/social/circles",
+      "file": "app/api/social/circles/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; scoped to viewerProfileId",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007"]
+    },
+    {
+      "id": "R14",
+      "category": "social_media",
+      "method": "POST",
+      "path": "/api/social/media/upload-url",
+      "file": "app/api/social/media/upload-url/route.ts",
+      "guardUsed": "requireUser -> requireAdultSocialUser (hardened) -> assertSocialProfileReady; mints path under publicProfileId/uuid.ext",
+      "subjects": {
+        "consenting_adult": "200 allow (private bucket social-media)",
+        "missing_affirmation": "403 adult_required (FIXED JF-001)",
+        "pre_birthday_teen": "403 adult_required incl. ?date= spoof (FIXED JF-006)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "403 adult_required (FIXED JF-003)",
+        "missing_birth_date": "403 adult_required",
+        "social_opt_out": "403 social_opt_in_required (FIXED JF-002)",
+        "other_account_content": "409 mismatch; server builds prefix from caller publicProfileId",
+        "revoked_or_blocked": "403 self revoked (FIXED JF-007)",
+        "stale_client_visibility": "Cache-Control: no-store; abandoned uploads not swept (JF-010)"
+      },
+      "findings": ["JF-001", "JF-002", "JF-003", "JF-006", "JF-007", "JF-010"]
+    },
+    {
+      "id": "R15",
+      "category": "care_accolades",
+      "method": "GET",
+      "path": "/api/care/accolades",
+      "file": "app/api/care/accolades/route.ts",
+      "guardUsed": "requireUser + RLS only; MISSING 07a 18+/minor-profile/affirmation/opt-in guard",
+      "subjects": {
+        "consenting_adult": "200 allow (private care_accolades)",
+        "missing_affirmation": "FAIL JF-009a (200 allowed despite 07a accolade mandate)",
+        "pre_birthday_teen": "FAIL JF-009a (200 allowed)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "FAIL JF-009a (200 allowed for minor_under_18)",
+        "missing_birth_date": "FAIL JF-009a (200 allowed)",
+        "social_opt_out": "FAIL JF-009a (200 allowed; private Sprout Care vs 07a ambiguity)",
+        "other_account_content": "409 mismatch; RLS + _sync_assert_caller isolate by user_id",
+        "revoked_or_blocked": "200 (private care data unaffected by social suspension)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-009"]
+    },
+    {
+      "id": "R16",
+      "category": "care_accolades",
+      "method": "POST",
+      "path": "/api/care/accolades/seen",
+      "file": "app/api/care/accolades/seen/route.ts",
+      "guardUsed": "requireUser + care_accolades_seen RPC; MISSING 07a guard",
+      "subjects": {
+        "consenting_adult": "200 allow",
+        "missing_affirmation": "FAIL JF-009b (200 allowed)",
+        "pre_birthday_teen": "FAIL JF-009b (200 allowed)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "FAIL JF-009b (200 allowed for minor_under_18)",
+        "missing_birth_date": "FAIL JF-009b (200 allowed)",
+        "social_opt_out": "FAIL JF-009b (200 allowed)",
+        "other_account_content": "409 mismatch; RPC asserts auth.uid()",
+        "revoked_or_blocked": "200 (private care data)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": ["JF-009"]
+    },
+    {
+      "id": "R17",
+      "category": "care_private",
+      "method": "GET",
+      "path": "/api/care/messages",
+      "file": "app/api/care/messages/route.ts",
+      "guardUsed": "requireUser + RLS (private server-to-user Sprout Care inbox, NOT social DMs)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private Sprout Care)",
+        "pre_birthday_teen": "200 allow (private Sprout Care)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private Sprout Care)",
+        "missing_birth_date": "200 allow (private Sprout Care)",
+        "social_opt_out": "200 allow (private Sprout Care)",
+        "other_account_content": "409 mismatch; RLS eq(user_id)",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R18",
+      "category": "care_private",
+      "method": "POST",
+      "path": "/api/care/messages/[id]/read",
+      "file": "app/api/care/messages/[id]/read/route.ts",
+      "guardUsed": "requireUser + care_message_mark RPC (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "200 marked:false for unknown/foreign id; 409 mismatch",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R19",
+      "category": "care_private",
+      "method": "POST",
+      "path": "/api/care/messages/[id]/dismiss",
+      "file": "app/api/care/messages/[id]/dismiss/route.ts",
+      "guardUsed": "requireUser + care_message_mark RPC (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "200 marked:false for unknown/foreign id; 409 mismatch",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R20",
+      "category": "care_private",
+      "method": "GET",
+      "path": "/api/care/points",
+      "file": "app/api/care/points/route.ts",
+      "guardUsed": "requireUser + RLS + care_points_sync RPC (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "409 mismatch; owner RLS",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R21",
+      "category": "care_private",
+      "method": "GET",
+      "path": "/api/care/shop",
+      "file": "app/api/care/shop/route.ts",
+      "guardUsed": "requireUser + RLS (private pet shop)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "409 mismatch; owner RLS",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R22",
+      "category": "care_private",
+      "method": "POST",
+      "path": "/api/care/purchase",
+      "file": "app/api/care/purchase/route.ts",
+      "guardUsed": "requireUser + care_purchase RPC (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "409 mismatch; owner RPC",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R23",
+      "category": "care_private",
+      "method": "POST",
+      "path": "/api/care/equip",
+      "file": "app/api/care/equip/route.ts",
+      "guardUsed": "requireUser + care_equip RPC (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "409 mismatch; owner RPC",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R24",
+      "category": "care_private",
+      "method": "GET",
+      "path": "/api/care/log-growth",
+      "file": "app/api/care/log-growth/route.ts",
+      "guardUsed": "requireUser + RLS (private)",
+      "subjects": {
+        "consenting_adult": "200 allow (private)",
+        "missing_affirmation": "200 allow (private)",
+        "pre_birthday_teen": "200 allow (private)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private)",
+        "missing_birth_date": "200 allow (private)",
+        "social_opt_out": "200 allow (private)",
+        "other_account_content": "409 mismatch; owner RLS",
+        "revoked_or_blocked": "200 allow (private)",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R25",
+      "category": "media_private",
+      "method": "POST",
+      "path": "/api/media/sign",
+      "file": "app/api/media/sign/route.ts",
+      "guardUsed": "requireUser + assertGeminiAttested + signUpload (builds media/<userId>/<uuid>.<ext>)",
+      "subjects": {
+        "consenting_adult": "200 allow (private capture bucket)",
+        "missing_affirmation": "200 allow (private planning)",
+        "pre_birthday_teen": "200 allow (private planning)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private planning)",
+        "missing_birth_date": "200 allow (private planning)",
+        "social_opt_out": "200 allow (private planning)",
+        "other_account_content": "409 mismatch; server builds caller-owned key",
+        "revoked_or_blocked": "200 allow (private planning)",
+        "stale_client_visibility": "Signed upload token TTL (~2h)"
+      },
+      "findings": []
+    },
+    {
+      "id": "R26",
+      "category": "media_private",
+      "method": "GET",
+      "path": "/api/media/thumbnail",
+      "file": "app/api/media/thumbnail/route.ts",
+      "guardUsed": "requireUser + owner RLS + ownedObjectKey (no service role)",
+      "subjects": {
+        "consenting_adult": "200 allow (own plate thumbnail)",
+        "missing_affirmation": "200 allow (private planning)",
+        "pre_birthday_teen": "200 allow (private planning)",
+        "exact_18th_birthday": "200 allow",
+        "minor_profile_conflict": "200 allow (private planning)",
+        "missing_birth_date": "200 allow (private planning)",
+        "social_opt_out": "200 allow (private planning)",
+        "other_account_content": "200 { url: null } for foreign entryId; 409 mismatch",
+        "revoked_or_blocked": "200 allow (private planning)",
+        "stale_client_visibility": "Cache-Control: private, no-store (1h signed URL)"
+      },
+      "findings": []
+    },
+    {
+      "id": "R27",
+      "category": "background_job",
+      "method": "GET|POST",
+      "path": "/api/jobs/media-sweep",
+      "file": "app/api/jobs/media-sweep/route.ts",
+      "guardUsed": "CRON_SECRET timingSafeEqual + ownedObjectKey; sweeps bucket 'media' ONLY (omits 'social-media')",
+      "subjects": {
+        "consenting_adult": "401 without CRON_SECRET",
+        "missing_affirmation": "401 without CRON_SECRET",
+        "pre_birthday_teen": "401 without CRON_SECRET",
+        "exact_18th_birthday": "401 without CRON_SECRET",
+        "minor_profile_conflict": "401 without CRON_SECRET",
+        "missing_birth_date": "401 without CRON_SECRET",
+        "social_opt_out": "401 without CRON_SECRET",
+        "other_account_content": "ownedObjectKey prevents cross-user deletion in 'media'",
+        "revoked_or_blocked": "GAP JF-010: abandoned/revoked objects in 'social-media' are never swept",
+        "stale_client_visibility": "Abandoned 'social-media' uploads persist indefinitely (JF-010)"
+      },
+      "findings": ["JF-010"]
+    },
+    {
+      "id": "R28",
+      "category": "background_job",
+      "method": "GET|POST",
+      "path": "/api/jobs/backup",
+      "file": "app/api/jobs/backup/route.ts",
+      "guardUsed": "CRON_SECRET timingSafeEqual; dumps public.social_accounts, public.social_metric_consents, public.care_* to private 'backups' bucket (omits social.* schema)",
+      "subjects": {
+        "consenting_adult": "401 without CRON_SECRET",
+        "missing_affirmation": "401 without CRON_SECRET",
+        "pre_birthday_teen": "401 without CRON_SECRET",
+        "exact_18th_birthday": "401 without CRON_SECRET",
+        "minor_profile_conflict": "401 without CRON_SECRET",
+        "missing_birth_date": "401 without CRON_SECRET",
+        "social_opt_out": "401 without CRON_SECRET",
+        "other_account_content": "Service-role dump to private backups bucket only",
+        "revoked_or_blocked": "N/A (nightly backup; social.* not dumped)",
+        "stale_client_visibility": "Deleted accounts age out with daily backup replacement"
+      },
+      "findings": []
+    },
+    {
+      "id": "R29",
+      "category": "lifecycle",
+      "method": "POST",
+      "path": "/api/account/delete",
+      "file": "app/api/account/delete/route.ts",
+      "guardUsed": "ACCOUNT_DELETION_ENABLED + requireUser + requireRecentSignIn + deleteAccount",
+      "subjects": {
+        "consenting_adult": "200 deleted (private exit path); FAIL JF-010a leaves social-media objects orphaned",
+        "missing_affirmation": "200 deleted (private exit reachable)",
+        "pre_birthday_teen": "200 deleted (private exit reachable)",
+        "exact_18th_birthday": "200 deleted",
+        "minor_profile_conflict": "200 deleted (private exit reachable)",
+        "missing_birth_date": "200 deleted (private exit reachable)",
+        "social_opt_out": "200 deleted (private exit reachable)",
+        "other_account_content": "409 mismatch; scoped strictly to session userId",
+        "revoked_or_blocked": "200 deleted; DB rows cascade via auth.users FK, FAIL JF-010a social-media files remain",
+        "stale_client_visibility": "Cache-Control: no-store; orphaned social-media files stay in storage (JF-010a)"
+      },
+      "findings": ["JF-010"]
+    },
+    {
+      "id": "R30",
+      "category": "lifecycle",
+      "method": "GET",
+      "path": "/api/account/delete/enabled",
+      "file": "app/api/account/delete/enabled/route.ts",
+      "guardUsed": "requireUser (private feature flag read)",
+      "subjects": {
+        "consenting_adult": "200 { enabled }",
+        "missing_affirmation": "200 { enabled } (private exit flag)",
+        "pre_birthday_teen": "200 { enabled }",
+        "exact_18th_birthday": "200 { enabled }",
+        "minor_profile_conflict": "200 { enabled }",
+        "missing_birth_date": "200 { enabled }",
+        "social_opt_out": "200 { enabled }",
+        "other_account_content": "409 mismatch",
+        "revoked_or_blocked": "200 { enabled }",
+        "stale_client_visibility": "Cache-Control: private, no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "R31",
+      "category": "ops",
+      "method": "GET",
+      "path": "/api/ops/metrics",
+      "file": "app/api/ops/metrics/route.ts",
+      "guardUsed": "OPS_METRICS_TOKEN (>=32 chars, timingSafeEqual); k>=5 small-cell suppression; includes social-text/vision-moderation counts only",
+      "subjects": {
+        "consenting_adult": "401/404 without OPS_METRICS_TOKEN",
+        "missing_affirmation": "401/404 without OPS_METRICS_TOKEN",
+        "pre_birthday_teen": "401/404 without OPS_METRICS_TOKEN",
+        "exact_18th_birthday": "401/404 without OPS_METRICS_TOKEN",
+        "minor_profile_conflict": "401/404 without OPS_METRICS_TOKEN",
+        "missing_birth_date": "401/404 without OPS_METRICS_TOKEN",
+        "social_opt_out": "401/404 without OPS_METRICS_TOKEN",
+        "other_account_content": "Zero row-level or user-identifying data emitted",
+        "revoked_or_blocked": "401/404 without OPS_METRICS_TOKEN",
+        "stale_client_visibility": "Cache-Control: no-store"
+      },
+      "findings": []
+    },
+    {
+      "id": "BG01",
+      "category": "background_work",
+      "method": "BG",
+      "path": "recomputeFlexChips()",
+      "file": "lib/server/flex-chips.ts",
+      "guardUsed": "Reads social_metric_consents only; MISSING caller/account 07a re-check & RATE_HOLDS (eating_disorder) suppression for weight_milestone",
+      "subjects": {
+        "consenting_adult": "Writes social.profile_badges for enabled consents",
+        "missing_affirmation": "FAIL JF-004a (invoked by GET /api/social/profile when adult_verified=false)",
+        "pre_birthday_teen": "Skipped unless ?date= spoofed",
+        "exact_18th_birthday": "Writes badges when opted in",
+        "minor_profile_conflict": "FAIL JF-004c (invoked by GET/PUT /api/social/profile despite minor_under_18)",
+        "missing_birth_date": "Not invoked",
+        "social_opt_out": "FAIL JF-004b (invoked by GET /api/social/profile when social_opted_in=false)",
+        "other_account_content": "Scoped strictly to userId; ignores HealthKit weigh-ins/workouts",
+        "revoked_or_blocked": "FAIL JF-010c (publishes weight_milestone despite eating_disorder rate hold)",
+        "stale_client_visibility": "Deletes badge immediately when consent enabled=false, NOT when social_opted_in=false"
+      },
+      "findings": ["JF-004", "JF-010"]
+    },
+    {
+      "id": "BG02",
+      "category": "media_grant",
+      "method": "BG",
+      "path": "signSocialMediaUrl()",
+      "file": "lib/server/social-store.ts",
+      "guardUsed": "300s Supabase Storage signed URL on bucket 'social-media'; caller-gated only (no per-request revocation after minting)",
+      "subjects": {
+        "consenting_adult": "Mints 300s signed URL",
+        "missing_affirmation": "Blocked on protected routes (FIXED JF-001); FAIL JF-004a on GET /api/social/profile avatarUrl",
+        "pre_birthday_teen": "Blocked on protected routes (FIXED JF-006)",
+        "exact_18th_birthday": "Mints 300s signed URL",
+        "minor_profile_conflict": "Blocked on protected routes (FIXED JF-003); FAIL JF-004c on GET /api/social/profile",
+        "missing_birth_date": "Blocked",
+        "social_opt_out": "Blocked on protected routes (FIXED JF-002); FAIL JF-004b on GET /api/social/profile avatarUrl",
+        "other_account_content": "Post mediaPath ownership enforced via assertOwnedMediaPath (lacks strict regex)",
+        "revoked_or_blocked": "Blocked authors excluded from feed/posts",
+        "stale_client_visibility": "RISK: already-issued signed URLs stay valid up to 300s after block/revocation"
+      },
+      "findings": ["JF-004", "JF-010"]
+    },
+    {
+      "id": "UI01",
+      "category": "client_cache",
+      "method": "UI",
+      "path": "/community (CommunityWorkspace)",
+      "file": "components/social/CommunityWorkspace.tsx",
+      "guardUsed": "Clears state on onAccountGone (sign-out); MISSING state clear on 403 revocation or revoked GET /profile; CommentsSheet & MessagesSheet not gated on isMember",
+      "subjects": {
+        "consenting_adult": "Renders feed, composer, profile, and (unrestricted 07b) comments/DMs",
+        "missing_affirmation": "Shows opt-in form initially; stale posts persist if revoked mid-session (JF-011)",
+        "pre_birthday_teen": "Client-side isVerifiedAdult locks opt-in form",
+        "exact_18th_birthday": "Allows opt-in and feed",
+        "minor_profile_conflict": "No client check for minor_under_18; relies on server",
+        "missing_birth_date": "Prompts for DOB",
+        "social_opt_out": "Shows opt-in form; no opt-out button in ProfilePanel",
+        "other_account_content": "Sends x-smc-account header via accountFetch",
+        "revoked_or_blocked": "Optimistically removes blocked author's posts",
+        "stale_client_visibility": "FAIL JF-011a/JF-011b (stale posts & CommentsSheet/MessagesSheet remain mounted after 403 revocation)"
+      },
+      "findings": ["JF-008", "JF-011"]
+    },
+    {
+      "id": "DB01",
+      "category": "database_rpc",
+      "method": "SQL",
+      "path": "public.delete_account(p_user_id)",
+      "file": "supabase/migrations/20261231230000_delete_account.sql",
+      "guardUsed": "SECURITY DEFINER, service_role only; deletes public.* user_id tables then auth.users (cascades social.profiles -> social.*)",
+      "subjects": {
+        "consenting_adult": "Cascades social.profiles and all social.* child rows; does NOT touch Storage",
+        "missing_affirmation": "Cascades cleanly",
+        "pre_birthday_teen": "Cascades cleanly",
+        "exact_18th_birthday": "Cascades cleanly",
+        "minor_profile_conflict": "Cascades cleanly",
+        "missing_birth_date": "Cascades cleanly",
+        "social_opt_out": "Cascades cleanly",
+        "other_account_content": "Scoped strictly to p_user_id",
+        "revoked_or_blocked": "Cascades cleanly; social.moderation_audit subject_id has no FK (intentional audit trail)",
+        "stale_client_visibility": "Orphaned social-media storage objects left behind by caller (JF-010a)"
+      },
+      "findings": ["JF-010"]
+    }
+  ],
+  "launchRestrictions07b": [
+    {
+      "surface": "Free-text comments (read)",
+      "method": "GET",
+      "path": "/api/social/posts/[id]/comments",
+      "file": "app/api/social/posts/[id]/comments/route.ts",
+      "currentGate": "requireUser + requireAdultSocialUser + assertSocialProfileReady ONLY — NO 07b launch flag or restriction",
+      "status": "EXPOSED (S1 — JF-008a)"
+    },
+    {
+      "surface": "Free-text comments (write)",
+      "method": "POST",
+      "path": "/api/social/posts/[id]/comments",
+      "file": "app/api/social/posts/[id]/comments/route.ts",
+      "currentGate": "requireUser + requireAdultSocialUser + assertSocialProfileReady + moderateAndAuditText (30/min rate limit) — NO 07b launch flag, NO staffed moderation queue, NO spam cooldown",
+      "status": "EXPOSED (S1 — JF-008a)"
+    },
+    {
+      "surface": "Direct messages (read inbox & threads)",
+      "method": "GET",
+      "path": "/api/social/messages",
+      "file": "app/api/social/messages/route.ts",
+      "currentGate": "requireUser + requireAdultSocialUser + assertSocialProfileReady ONLY — NO 07b launch flag; listConversationMessages also leaks deactivated peer messages (JF-010b)",
+      "status": "EXPOSED (S1 — JF-008b)"
+    },
+    {
+      "surface": "Direct messages (send)",
+      "method": "POST",
+      "path": "/api/social/messages",
+      "file": "app/api/social/messages/route.ts",
+      "currentGate": "requireUser + requireAdultSocialUser + assertSocialProfileReady + mutual-block check + moderateAndAuditText (30/min global rate limit) — NO 07b launch flag, NO recipient opt-in, NO per-recipient volume cap, NO spam cooldown, NO suspension/appeal flow",
+      "status": "EXPOSED (S1 — JF-008b)"
+    },
+    {
+      "surface": "Community UI comments & DMs entry points",
+      "method": "UI",
+      "path": "/community",
+      "file": "components/social/CommunityWorkspace.tsx, CommentsSheet.tsx, MessagesSheet.tsx",
+      "currentGate": "Rendered live for every adult member; CommentsSheet and MessagesSheet not even gated on isMember",
+      "status": "EXPOSED (S1 — JF-008 / JF-011)"
+    }
+  ],
+  "findings": [
+    {
+      "id": "JF-001",
+      "severity": "S1",
+      "route": "All 12 protected /api/social/* endpoints (via lib/server/social-auth.ts)",
+      "subject": "Missing 18+ affirmation (adult_verified=false with adult DOB, or absent social_accounts with user_settings fallback DOB)",
+      "expected": "403 adult_required with zero adminClient() calls",
+      "actualBeforeFix": "200/201 allow (resolveVerifiedAdultBirthDate fell back to user_settings DOB and only checked adult_verified===false when adult_birth_date was falsy)",
+      "fixed": true,
+      "commit": "e606447",
+      "testFile": "tests/social/jados-auth-affirmation.test.ts"
+    },
+    {
+      "id": "JF-002",
+      "severity": "S1",
+      "route": "All 12 protected /api/social/* endpoints (via lib/server/social-auth.ts)",
+      "subject": "Social opt-out (social_opted_in=false despite adult verification)",
+      "expected": "403 social_opt_in_required with zero adminClient() calls",
+      "actualBeforeFix": "200/201 allow (social_opted_in was selected from social_accounts and never checked)",
+      "fixed": true,
+      "commit": "2e0a30c",
+      "testFile": "tests/social/jados-auth-opt-out.test.ts"
+    },
+    {
+      "id": "JF-003",
+      "severity": "S1",
+      "route": "All 12 protected /api/social/* endpoints (via lib/server/social-auth.ts + lib/social/adult.ts)",
+      "subject": "Minor profile (minor_under_18) with adult DOB/birth_year, or conflicting user_settings.birth_year",
+      "expected": "403 adult_required (and 503 fail-closed on DB read failure) with zero adminClient() calls",
+      "actualBeforeFix": "200/201 allow (social-auth never read user_dietary_profiles or user_settings.birth_year)",
+      "fixed": true,
+      "commit": "9ac4801",
+      "testFile": "tests/social/jados-auth-minor-conflict.test.ts"
+    },
+    {
+      "id": "JF-004",
+      "severity": "S1",
+      "route": "GET /api/social/profile (app/api/social/profile/route.ts)",
+      "subject": "Missing affirmation, social opt-out, or minor_under_18 conflict",
+      "expected": "200 private setup status only: adultVerified=false (for unverified/minor), profile=null, avatarUrl=null, zero recomputeFlexChips writes",
+      "actual": "Returns adultVerified=true, hydrates social.profiles, mints 300s signed avatarUrl, and runs recomputeFlexChips() writing social.profile_badges",
+      "fixed": false,
+      "testFile": "tests/social/jados-route-defects.test.ts (it.fails JF-004a..c)"
+    },
+    {
+      "id": "JF-005",
+      "severity": "S1",
+      "route": "PUT /api/social/profile (app/api/social/profile/route.ts)",
+      "subject": "Minor profile (minor_under_18), minor birth_year conflict, suspended profile (is_active=false), pre-birthday teen ?date= spoof, missing opt-out path",
+      "expected": "403 on minor_under_18, birth_year conflict, suspended is_active=false, and ?date= spoof; require explicit 18+ affirmation; provide opt-out/exit path",
+      "actual": "200 allows minor_under_18 & minor birth_year override via body birthDate; unconditionally upserts is_active=true (self-reactivating suspended accounts); trusts ?date=tomorrow; no opt-out endpoint",
+      "fixed": false,
+      "testFile": "tests/social/jados-route-defects.test.ts (it.fails JF-005a..d)"
+    },
+    {
+      "id": "JF-006",
+      "severity": "S1",
+      "route": "All 12 protected /api/social/* endpoints (via lib/server/social-auth.ts)",
+      "subject": "Pre-birthday teen turning 18 tomorrow passing ?date=tomorrow (or timezone-early birthday spoof)",
+      "expected": "403 adult_required using server/account-timezone day (never advancing reference date via untrusted ?date=)",
+      "actualBeforeFix": "200/201 allow (accountDay accepted clientDay within +-1 day of UTC)",
+      "fixed": true,
+      "commit": "f4fe213",
+      "testFile": "tests/social/jados-auth-clock-spoof.test.ts"
+    },
+    {
+      "id": "JF-007",
+      "severity": "S1",
+      "route": "All 12 protected /api/social/* endpoints (via lib/server/social-auth.ts)",
+      "subject": "Revoked social.profiles row with is_adult=false",
+      "expected": "403 adult_required without mutating social.profiles",
+      "actualBeforeFix": "200/201 allow after silently updating social.profiles.is_adult back to true",
+      "fixed": true,
+      "commit": "995f3be",
+      "testFile": "tests/social/jados-auth-revoked-profile.test.ts"
+    },
+    {
+      "id": "JF-008",
+      "severity": "S1",
+      "route": "GET/POST /api/social/posts/[id]/comments, GET/POST /api/social/messages, and Community UI sheets",
+      "subject": "All users (07b launch restriction)",
+      "expected": "403/404 launch-restricted until 07b moderation queue, recipient opt-in, volume limits, cooldowns, and kill switch are built",
+      "actual": "200/201 completely live with zero feature flag or launch restriction",
+      "fixed": false,
+      "testFile": "tests/social/jados-route-defects.test.ts (it.fails JF-008a..b)"
+    },
+    {
+      "id": "JF-009",
+      "severity": "S2",
+      "route": "GET /api/care/accolades, POST /api/care/accolades/seen",
+      "subject": "Minor (minor_under_18), pre-birthday teen, missing affirmation, missing DOB, social opt-out",
+      "expected": "Per literal 07a ('every community and accolade read or write'): 403 fail closed (or explicit spec narrowing separating private non-weight Sprout Care accolades from 18+ weight/public accolades)",
+      "actual": "200 allow via requireUser + RLS only (no 18+ or opt-in check)",
+      "fixed": false,
+      "testFile": "tests/social/jados-care-and-background.test.ts (it.fails JF-009a..b)"
+    },
+    {
+      "id": "JF-010",
+      "severity": "S2",
+      "route": "POST /api/account/delete, GET|POST /api/jobs/media-sweep, GET /api/social/messages?conversationId=, recomputeFlexChips()",
+      "subject": "Deleted/revoked accounts, deactivated DM peers, eating_disorder rate-hold accounts",
+      "expected": "Delete social-media objects on account deletion & sweep orphans; deny messages from deactivated peers; suppress weight_milestone under RATE_HOLDS",
+      "actual": "deleteAccount & media-sweep ignore 'social-media' bucket; listConversationMessages returns deactivated peer messages (200); recomputeFlexChips publishes weight_milestone despite eating_disorder hold",
+      "fixed": false,
+      "testFile": "tests/social/jados-care-and-background.test.ts & jados-route-defects.test.ts (it.fails JF-010a..c)"
+    },
+    {
+      "id": "JF-011",
+      "severity": "S1",
+      "route": "/community (components/social/CommunityWorkspace.tsx)",
+      "subject": "Stale client visibility after mid-session revocation (403 on feed/interaction or revoked profile)",
+      "expected": "Immediately clear cached posts, circles, badges and unmount open CommentsSheet/MessagesSheet/PostComposerSheet",
+      "actual": "Stale posts and open CommentsSheet/MessagesSheet remain rendered in the DOM after 403 revocation",
+      "fixed": false,
+      "testFile": "tests/social/jados-client-revocation.test.ts (it.fails JF-011a..b)"
+    }
+  ]
+}
