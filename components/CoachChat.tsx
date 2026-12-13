@@ -54,7 +54,10 @@ async function revisionFor(ref: FoodBlockRef): Promise<CachedRevision> {
 /** Logs one serving; answers the one line the block shows beside its row when the save needs a word
  *  more ("Saved. Nutrition not fully checked."), otherwise nothing. */
 async function logFood(ref: FoodBlockRef, tz: string): Promise<string | undefined> {
+  // The account that tapped: the serving loads first, and another one may take over meanwhile.
+  const h = accountHandle();
   const revision = await revisionFor(ref);
+  assertCurrent(h);
   const portions = revision.portions
     .filter((candidate) => Number.isFinite(candidate.gramWeight) && candidate.gramWeight > 0);
   const portion = portions.find((candidate) => candidate.isDefault) ?? portions[0] ?? null;
@@ -72,7 +75,7 @@ async function logFood(ref: FoodBlockRef, tz: string): Promise<string | undefine
       unit: portion ? "portion" : "g", portionId: portion?.id ?? null }],
   });
   const result = await commitLogEntry(request, {
-    optimistic: { date: request.local_date, entry }, timingPath: "search-log",
+    optimistic: { date: request.local_date, entry }, timingPath: "search-log", account: h,
   });
   const saved = savedFrom(result);
   if (!saved.ok) throw new Error(saved.message);
