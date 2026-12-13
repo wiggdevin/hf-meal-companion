@@ -109,7 +109,6 @@ describe("Favor on a food that is not cleared", () => {
   it.each([
     ["on Avoid", { status: "avoid", blocked: true, favor: "avoid" }, "blocked"],
     ["not checked", { favor: "unverified" }, "unverified"],
-    ["from an old card with no clearance", {}, "unverified"],
   ] as const)("a food %s becomes a proposal that waits for Confirm", async (_why, over, verdict) => {
     const { markEats, applyAction } = tapFavor(over);
     await waitFor(() => expect(applyAction).toHaveBeenCalledOnce());
@@ -119,12 +118,15 @@ describe("Favor on a food that is not cleared", () => {
     expect(action.actionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(needsConfirmation(action)).toBe(true);
     expect(markEats).not.toHaveBeenCalled();
-    expect(screen.getByText(/Confirm/)).toBeTruthy();
+    expect(screen.getByText("White rice needs your OK. Use Confirm below.")).toBeTruthy();
     expect(screen.queryByText("Favored")).toBeNull();
   });
 
-  it("an old card cannot tell a rule from Avoid, so a blocked row is refused, not confirmable", async () => {
-    const { markEats, applyAction } = tapFavor({ status: "avoid", blocked: true });
+  it.each([
+    ["on Avoid", { status: "avoid", blocked: true }],
+    ["that looks clear", {}],
+  ] as const)("a row %s with no clearance is never confirmable: no rule was read for it", async (_why, over) => {
+    const { markEats, applyAction } = tapFavor(over);
     expect(await screen.findByText(/Search for White rice again/)).toBeTruthy();
     expect(markEats).not.toHaveBeenCalled();
     expect(applyAction).not.toHaveBeenCalled();

@@ -71,7 +71,8 @@ export async function judgeEatsMarks(
  * - `allowed`: one tap marks it;
  * - `avoid` / `unverified`: the tap becomes a proposal with Confirm;
  * - `refused`: another rule blocks it, and no Confirm is offered.
- * A profile that could not be read clears nothing.
+ * A profile that could not be read gives no clearance at all, so the card offers no Confirm: nobody
+ * knows which rule that Confirm would override.
  */
 export type FavorClearance = "allowed" | "avoid" | "unverified" | "refused";
 
@@ -82,7 +83,7 @@ export async function withFavorClearance(
   userId: string, hits: readonly FoodHit[], profile: ConstraintProfile | null,
   options: PlanPolicyOptions = {},
 ): Promise<FoodHit[]> {
-  if (profile === null) return hits.map((hit) => ({ ...hit, favor: "unverified" }));
+  if (profile === null) return [...hits];
   const marks = (await Promise.all(hits.map(async (hit, index): Promise<EatsMark[]> => {
     const food = await groundNamedFood(userId, hit.name, null, profile, KNOWN_HITS, hit);
     return food ? [{ ...food, kind: "add_to_eats", actionId: String(index), flagged: [] }] : [];

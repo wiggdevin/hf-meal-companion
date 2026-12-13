@@ -45,8 +45,9 @@ export default function FoodSearchBlock({ block, ctx }: {
   function held(row: Row): boolean {
     if (block.intent !== "eats" || row.favor === "allowed") return false;
     if (row.favor === "refused") setNotice({ tone: "error", title: favorRefusedLine(row.name) });
-    // A card from before this check cannot tell a food rule from the Avoid list.
-    else if (!row.favor && refOf(row).blocked) {
+    // No clearance: a card from before this check, or rules that could not be read. The search
+    // never judged the food, so a Confirm could override a food rule.
+    else if (!row.favor) {
       setNotice({ tone: "error", title: `Search for ${row.name} again to check it against your food rules.` });
     } else ask(row, row.favor === "avoid" ? "blocked" : "unverified");
     return true;

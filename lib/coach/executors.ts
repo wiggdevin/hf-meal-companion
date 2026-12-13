@@ -155,7 +155,7 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
       const hits = await ports.searchFoods(userId, a.query, a.limit ?? DEFAULT_SEARCH_LIMIT);
       if (a.intent !== "eats") return hits;
       // The card's Favor button follows the add_to_eats gate (JG-001). Rules that could not be read
-      // clear nothing: every row asks for a Confirm.
+      // clear nothing: the card asks for a new search.
       const profile = await ports.getConstraints(userId).catch(() => null) as ConstraintProfile | null;
       return withFavorClearance(userId, hits, profile);
     },

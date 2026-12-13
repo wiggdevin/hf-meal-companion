@@ -182,6 +182,22 @@ describe("R3 actual final and tool shapes", () => {
     expect(result.actions).toEqual([]);
   });
 
+  it("saves what a Favor tap may do on each row of a Favor search card (JG-001)", async () => {
+    const generate = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods",
+      args: { query: "greek yogurt", intent: "eats" } }] }).mockResolvedValueOnce({ kind: "final",
+      text: "Here are the catalog results." });
+    const result = await runTurn(db(["dairy"]), db(), "u", req("find greek yogurt so I can favor it"), {
+      generate: generate as never,
+      ports: { searchFoods: async () => [hit("Greek yogurt", ["dairy"]), hit("Rice, white, cooked", [], ID.replace(/1$/, "2"))] },
+      newId: () => ID, now: () => 0,
+      replyCheck: { searchFoods: async () => [], profileRules: async () => null },
+    });
+    // No evidence store in this test, so nothing is cleared: `add_to_eats` also proposes both foods.
+    expect(result.messages.at(-1)?.blocks).toContainEqual(expect.objectContaining({ kind: "food_search",
+      intent: "eats", results: [expect.objectContaining({ blocked: true, favor: "unverified" }),
+        expect.objectContaining({ blocked: false, favor: "unverified" })] }));
+  });
+
   it("grounds the narrow local eggs restriction before any classifier or model call", async () => {
     const classifyIntent = vi.fn();
     const generate = vi.fn();

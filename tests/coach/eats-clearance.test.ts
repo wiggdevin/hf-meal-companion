@@ -161,7 +161,7 @@ describe("a Favor search carries the same clearance to its card", () => {
   it("evidence or rules that could not be read clear nothing", async () => {
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
     expect(await favorOf("Rice, white, cooked")).toBe("unverified");
-    expect(await favorOf("Rice, white, cooked", { account: new Error("settings down") })).toBe("unverified");
+    expect(await favorOf("Rice, white, cooked", { account: new Error("settings down") })).toBeUndefined();
   });
 
   it("a cleared food is one tap, and other searches read no evidence", async () => {
