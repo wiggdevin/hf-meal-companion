@@ -1,18 +1,22 @@
 /**
  * JADOS 05a / 05b audit (Lane E): suspended and interrupted sessions. The plan's A5 asks that a
  * lift or run survive lock, app termination, reconnect and a concurrent start on phone and web,
- * and resume once. No shared session record exists yet, so this file pins the GAP precisely (what
- * exists, what does not) instead of inventing one; each GAP test is a passing absence check that
- * will fail, on purpose, the day the record lands, so the audit is revisited. The parts that do
- * exist (rev-checked edits, vendor-owned fields, finished-session create) are tested as they are.
+ * and resume once. GAP-01 and GAP-02 are closed in the data and server layer (lib/training/*,
+ * lib/server/training-sessions.ts, `training_sessions`); no screen uses it yet. GAP-03 (native
+ * recording) is still open: its tests are passing absence checks that will fail, on purpose, the day
+ * it lands. The older parts (rev-checked edits, vendor-owned fields) are tested as they are.
  */
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { workoutCreateSchema, workoutPatchSchema } from "@/lib/health/workouts";
+import { summarizeWorkouts, workoutCreateSchema } from "@/lib/health/workouts";
 import { HttpError } from "@/lib/server/auth";
-import { createWorkout, updateWorkout } from "@/lib/server/workouts";
-import { USER_ID, fakeClient, migrationText, workoutRow } from "@/tests/fixtures/jados-health";
+import { applySessionOps, createSession, getSession, listSessions } from "@/lib/server/training-sessions";
+import { listWorkouts, updateWorkout } from "@/lib/server/workouts";
+import { trainingOpSchema, trainingStartSchema } from "@/lib/training/schema";
+import { USER_ID, fakeClient, workoutRow } from "@/tests/fixtures/jados-health";
+import { TrainingDb } from "@/tests/fixtures/jados-health/training-db";
 
 const ROOT = path.resolve(__dirname, "../..");
 const ZONE = "America/New_York";
@@ -27,57 +31,72 @@ async function httpError(p: Promise<unknown>): Promise<HttpError> {
   throw new Error("expected an HttpError");
 }
 
-describe("GAP-01: no shared session record (05a A5)", () => {
-  it("health_workouts stores finished sessions only: no state, pause, owner device or sync status column", () => {
-    const sql = migrationText("20270113090000_healthkit_workouts.sql");
-    const table = /create table if not exists public\.health_workouts \(([\s\S]*?)\n\);/.exec(sql)?.[1] ?? "";
-    expect(table).toMatch(/start_time timestamptz not null/);
-    expect(table).toMatch(/end_time timestamptz not null/);
-    expect(table).not.toMatch(/\b(state|status|paused_at|pauses|resumed_at|device_id|owner_device|sync_status|edit_history)\b/);
+/** The store on a stateful double: the cases behind these are in training-{session,server,client}.test.ts. */
+function shared() {
+  const db = new TrainingDb();
+  const client = db.client(USER_ID);
+  const at = (minutes: number) => new Date(Date.parse("2027-03-10T18:00:00.000Z") + minutes * 60_000);
+  const start = (kind: "lift" | "run", origin: "web" | "ios", minute = 0) => trainingStartSchema.parse({
+    id: randomUUID(), kind, origin, tz: ZONE, startedAt: at(minute).toISOString() });
+  const op = (minute: number, body: Record<string, unknown>) =>
+    trainingOpSchema.parse({ opId: randomUUID(), at: at(minute).toISOString(), ...body });
+  return { db, client, at, start, op };
+}
+
+describe("GAP-01, closed at the data layer: one shared session record (05a A5)", () => {
+  it("a session is open on the server while it runs, and the second device resumes the same one", async () => {
+    const { db, client, at, start, op } = shared();
+    const phone = start("lift", "ios");
+    await createSession(client, USER_ID, phone, [op(10, { type: "pause" })], at(10));
+    const { active } = await listSessions(client, USER_ID);
+    expect(active).toMatchObject({ id: phone.id, origin: "ios", tz: ZONE, status: "paused", endedAt: null });
+    await applySessionOps(client, USER_ID, phone.id, [op(40, { type: "resume" }), op(60, { type: "finish" })], at(60));
+    expect(db.sessions(USER_ID)).toHaveLength(1);
+    expect(db.workouts(USER_ID)).toHaveLength(1);
+    expect(summarizeWorkouts(await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10")))
+      .toMatchObject({ sessions: 1, minutes: 30 });
   });
 
-  it("no migration creates a session, pause, set or route table", () => {
-    const creates = filesUnder("supabase/migrations", ".sql").flatMap((f) =>
-      [...readFileSync(f, "utf8").matchAll(/create table (?:if not exists )?(?:public\.)?(\w+)/gi)].map((m) => m[1]));
-    expect(creates.length).toBeGreaterThan(0);
-    expect(creates.filter((t) => /session|pause|lift|exercise_set|workout_set|route|run_/i.test(t))).toEqual([]);
+  it("a concurrent start on phone and web is detected: one is live, the other answers 409 active_session", async () => {
+    const { db, client, at, start } = shared();
+    await createSession(client, USER_ID, start("lift", "ios"), [], at(0));
+    const e = await httpError(createSession(client, USER_ID, start("lift", "web", 1), [], at(1)));
+    expect([e.status, e.code]).toEqual([409, "active_session"]);
+    expect(db.sessions(USER_ID)).toHaveLength(1);
   });
 
-  it("a create must carry an end after its start, so an open (in-progress) session cannot be stored", () => {
+  it("the one-tap log still stores finished sessions only", () => {
     const base = { modality: "strength", start: "2027-03-10T18:00:00.000Z", tz: ZONE };
     expect(workoutCreateSchema.safeParse(base).success).toBe(false);
     expect(workoutCreateSchema.safeParse({ ...base, end: base.start }).success).toBe(false);
     expect(workoutCreateSchema.safeParse({ ...base, end: "2027-03-10T19:00:00.000Z" }).success).toBe(true);
   });
-
-  it("a concurrent start on phone and web is two independent inserts: nothing detects the overlap", async () => {
-    let inserts = 0;
-    const { client } = fakeClient((_t, mine) => {
-      const insert = mine.find((c) => c.op === "insert")?.args[0] as Record<string, string> | undefined;
-      if (insert) inserts += 1;
-      return { data: workoutRow({ id: `w-${inserts}`, start_time: "2027-03-10T18:00:00.000Z",
-        end_time: "2027-03-10T19:00:00.000Z" }), error: null };
-    });
-    const phone = { requestId: "fixture-phone", modality: "strength" as const, start: "2027-03-10T18:00:00.000Z",
-      end: "2027-03-10T19:00:00.000Z", tz: ZONE };
-    const web = { ...phone, requestId: "fixture-web", start: "2027-03-10T18:01:00.000Z" };
-    const [a, b] = await Promise.all([createWorkout(client, USER_ID, phone), createWorkout(client, USER_ID, web)]);
-    expect(inserts).toBe(2);
-    expect(a.id).not.toBe(b.id);
-  });
 });
 
-describe("GAP-02: no lifting detail or manual run distance (05a)", () => {
-  it("sets, reps, rest time and distance on a manual create are dropped, not stored", () => {
-    const parsed = workoutCreateSchema.parse({ modality: "strength", start: "2027-03-10T18:00:00.000Z",
-      end: "2027-03-10T19:00:00.000Z", tz: ZONE, sets: [{ reps: 5, kg: 60, restSeconds: 120 }], distanceM: 5000 });
-    expect(parsed).not.toHaveProperty("sets");
-    expect(parsed).not.toHaveProperty("distanceM");
+describe("GAP-02, closed at the data layer: lifting detail and manual run distance (05a)", () => {
+  it("load with its unit, reps, effort and the rest timer's end time are stored, apart from the suggestion", async () => {
+    const { client, at, start, op } = shared();
+    const s = start("lift", "web");
+    const setId = randomUUID();
+    const suggestion = { load: 62.5, unit: "kg", reps: 8 };
+    await createSession(client, USER_ID, s, [
+      op(1, { type: "set_add", setId, exercise: "Squat", fields: { suggestion } }),
+      op(3, { type: "set_complete", setId, baseRev: 1, actual: { load: 60, unit: "kg", reps: 5, rpe: 8 }, restSeconds: 120 }),
+    ], at(3));
+    const stored = await getSession(client, USER_ID, s.id);
+    expect(stored.sets[0]).toMatchObject({ done: true, load: 60, unit: "kg", reps: 5, rpe: 8, suggestion });
+    expect(stored.rest).toMatchObject({ endsAt: at(5).toISOString() });
   });
 
-  it("a patch cannot set distance either", () => {
-    const parsed = workoutPatchSchema.parse({ rev: 1, distanceM: 5000 });
-    expect(parsed).not.toHaveProperty("distanceM");
+  it("a manual run lands its minutes and distance with no wearable; an unknown distance stays null", async () => {
+    const { client, at, start, op } = shared();
+    for (const [minute, details] of [[0, { distanceM: 5000 }], [60, undefined]] as const) {
+      await createSession(client, USER_ID, start("run", "web", minute),
+        [op(minute + 28, { type: "finish", details })], at(minute + 28));
+    }
+    const runs = await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10");
+    expect(runs.map((w) => [w.modality, w.distanceM, w.activeKcal, w.source]))
+      .toEqual([["endurance", null, null, "manual"], ["endurance", 5000, null, "manual"]]);
   });
 });
 
