@@ -185,13 +185,28 @@ describe("acceptance 5: the search bound", () => {
 });
 
 describe("acceptance 8: kosher meat with dairy", () => {
-  // JC-007: openSnapshot now runs real admission (`suggestionItemsVerdict` + `admitRefs` +
-  // `admitUniverse`) for Favored foods as well as the universe. Under real admission kosher admits
-  // zero foods without certification evidence (known defect JC-001, awaiting an owner ruling), so
-  // `plates` is 0 until JC-001 is resolved.
-  it.fails("JC-001 no plate over 365 dates holds a meat food beside a dairy food, and none holds an unproven food", () => {
+  // JC-007: openSnapshot runs real admission, and real admission admits no kosher food today
+  // (JC-001, pinned as `it.fails` in tests/meals/jados-restricted-cohorts.test.ts). These cases
+  // guard the meat/dairy plate rule itself, so they build a pool the way the server would once a
+  // food carries kosher evidence: the given Favored foods admitted, `kosher_meat_dairy` on.
+  const certifiedKosher = (favored: typeof CHICKEN[]) => {
+    const base = openSnapshot({ flags: ["kosher"] });
+    const admittedRefIds = favored.map((row) => row.userRefId).sort();
+    const plateRules: PlateRuleKey[] = ["kosher_meat_dairy"];
+    const own = favored.map((row) => ({ id: row.food.id, food: row.food, parts: partsOf(row.food),
+      family: mealFamily(row.food.name)?.key ?? null, userRefId: row.userRefId, catalogRefId: null }));
+    return {
+      ...base, plateRules, admittedRefIds,
+      foods: snapshotFoodsV3({ own, admittedRefIds, admittedUniverseIds: base.admittedUniverseIds, plateRules, context: {
+        profile: { m: 0, identities: [] }, identities: new Map(), dislikes: [], cuisines: [],
+        prior: { prior: { status: "neutral" as const, reason: "country_unset" as const }, cohort: "national" as const },
+        universeParts: UNIVERSE_PARTS, graph: null } }),
+    };
+  };
+
+  it("no plate over 365 dates holds a meat food beside a dairy food, and none holds an unproven food", () => {
     const favored = [CHICKEN, YOGURT];
-    const open = inputsFor(overTheWire(openSnapshot({ flags: ["kosher"], favored })), favored);
+    const open = inputsFor(overTheWire(certifiedKosher(favored)), favored);
     expect(open.ranking.plateOk).toBeDefined();
     const local = device(favored).foods;
     const evidenceOf = (id: string, food: Food) => {
@@ -224,23 +239,10 @@ describe("acceptance 8: kosher meat with dairy", () => {
 
   // Audit A060: the 365-date run above holds even with the rule off, since that pool never puts
   // meat beside dairy. This control isolates `plateOk` in `rankPlates` with a pool that does
-  // (chicken, rice and butter as the only fat), built directly through `snapshotFoodsV3` as a
-  // certified kosher pool so JC-001's empty admission does not blind the meat/dairy search check.
+  // (chicken, rice and butter as the only fat), built as the same certified kosher pool.
   it("positive control: the same search without the kosher check plates meat with dairy; with it, never", () => {
     const favored = [CHICKEN, BUTTER, RICE];
-    const base = openSnapshot({ flags: ["kosher"] });
-    const admittedRefIds = favored.map((row) => row.userRefId).sort();
-    const plateRules: PlateRuleKey[] = ["kosher_meat_dairy"];
-    const own = favored.map((row) => ({ id: row.food.id, food: row.food, parts: partsOf(row.food),
-      family: mealFamily(row.food.name)?.key ?? null, userRefId: row.userRefId, catalogRefId: null }));
-    const snapshot = {
-      ...base, plateRules, admittedRefIds,
-      foods: snapshotFoodsV3({ own, admittedRefIds, admittedUniverseIds: base.admittedUniverseIds, plateRules, context: {
-        profile: { m: 0, identities: [] }, identities: new Map(), dislikes: [], cuisines: [],
-        prior: { prior: { status: "neutral" as const, reason: "country_unset" as const }, cohort: "national" as const },
-        universeParts: UNIVERSE_PARTS, graph: null } }),
-    };
-    const open = inputsFor(overTheWire(snapshot), favored);
+    const open = inputsFor(overTheWire(certifiedKosher(favored)), favored);
     const foods = device(favored).foods;
     const MEAT = /\b(chicken|beef|pork|lamb|turkey|veal|ham|bacon)\b/i;
     const DAIRY = /\b(butter|milk|cheese|yogurt|cream|whey|ghee)\b/i;
