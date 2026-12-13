@@ -26,9 +26,12 @@ function ReminderRow({ plan }: { plan: Plan }) {
 
   const denied = answer?.permission === "denied";
   const failed = answer !== null && !answer.ok && !denied && tapped === null ? answer.action : null;
+  /** The message failed and iOS still holds some: never "off" and never "none were set". */
+  const left = failed !== null && answer !== null ? answer.pending : 0;
   const status = silent ? "Not known."
     : tapped !== null || answer === null ? "Waiting for your iPhone…"
     : denied ? "Off. Your iPhone does not let this app show reminders."
+    : left > 0 ? `${left === 1 ? "1 reminder is" : `${left} reminders are`} still on this iPhone.`
     : failed === "get" ? "Not known."
     : on ? `On, every day. Time zone: ${answer.zone}.`
     : "Off. Get a reminder on this iPhone at each meal time. It names the meal only.";
@@ -41,8 +44,8 @@ function ReminderRow({ plan }: { plan: Plan }) {
             <h3 id="iphone-reminders-label" className={`m-0 ${ROW_TITLE}`}>iPhone reminders</h3>
             {answer !== null && (
               <Button variant="secondary" size="sm" status={tapped === null ? "idle" : "pending"}
-                onClick={on ? turnOff : turnOn}>
-                {on ? "Turn off" : denied ? "Try again" : "Turn on"}
+                onClick={on || left > 0 ? turnOff : turnOn}>
+                {on || left > 0 ? "Turn off" : denied ? "Try again" : "Turn on"}
               </Button>
             )}
           </div>
@@ -65,10 +68,15 @@ function ReminderRow({ plan }: { plan: Plan }) {
             <Notice tone="error" title="Your iPhone did not answer">
               Nothing is confirmed. Try again, or close the app and look here again.
             </Notice>
+          ) : left > 0 ? (
+            <Notice tone="error" title="Reminders are still on"
+              action={failed === "set" ? { label: "Try again", onClick: turnOn } : undefined}>
+              {failed === "set" ? "Your iPhone did not take all the new times. Turn the reminders off, or try again."
+                : failed === "clear" ? "Your iPhone did not turn them all off. Try again."
+                : "Their times cannot be shown. Close the app and open it again, or turn them off."}
+            </Notice>
           ) : failed === "get" ? (
             <Notice tone="error" title="Couldn’t check your reminders">Close the app, open it and look here again.</Notice>
-          ) : failed === "clear" ? (
-            <Notice tone="error" title="Reminders are still on">Your iPhone did not turn them off. Try again.</Notice>
           ) : failed === "set" && (
             <Notice tone="error" title="No reminders were set">Your iPhone did not accept them. Try again.</Notice>
           )}

@@ -610,26 +610,26 @@ extension JADASWebViewRepresentable {
         private func runMealReminders(_ action: String, _ body: [String: Any]) async {
             guard let request = body["request"] as? String else { return }
             let scheduler = PhoneMealReminderCenter.scheduler
-            let zone = PhoneMealReminderCenter.zone
             let userId = SupabaseSessionCookieParser.extractUserId(from: await serverCookies())
             let state: MealReminderState
             if action == "clearMealReminders" {
                 state = await scheduler.clear()
-            } else if let userId, userId == body["account"] as? String {
+            } else if let userId, userId == body["account"] as? String, let ask = MealReminder.ask(from: body["ask"]) {
                 let owner = mealReminderOwner(userId)
                 if action == "setMealReminders" {
                     let plan = MealReminder.list(from: body["meals"])
-                        .flatMap { MealReminderPlan(owner: owner, meals: $0, zone: zone) }
-                    state = await scheduler.set(plan, ask: body["ask"] as? Bool == true)
+                        .flatMap { MealReminderPlan(owner: owner, meals: $0) }
+                    state = await scheduler.set(plan, ask: ask)
                 } else {
-                    state = await scheduler.read(owner: owner, zone: zone)
+                    state = await scheduler.read(owner: owner)
                 }
             } else {
                 state = await scheduler.refuse()
             }
 
             guard let webView, let url = webView.url, ServerOrigin.normalize(url) == serverOrigin,
-                  let data = try? JSONSerialization.data(withJSONObject: state.answer(to: request)),
+                  let data = try? JSONSerialization.data(
+                      withJSONObject: state.answer(to: request, zone: PhoneMealReminderCenter.zone)),
                   let json = String(data: data, encoding: .utf8) else { return }
             let js = "window.dispatchEvent(new CustomEvent('jados:meal-reminders', { detail: \(json) }));"
             _ = try? await webView.evaluateJavaScript(js)

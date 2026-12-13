@@ -3,20 +3,21 @@
  * JA-008: meal reminders inside the iPhone app (docs/audit/jados-register/README.md). The control
  * says "On" only from what the iPhone answers, and is absent where the app cannot set reminders.
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { __resetDeparture, __setDepartureDeps, beginDeparture } from "@/lib/device/departure";
 import type { SlotId } from "@/lib/types";
 
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: vi.fn(async () => []) }));
 
 type Sent = { request: string; account: string; ask?: boolean; meals?: { number: number; time: string }[] };
-type Answer = { ok: boolean; permission: string; zone: string; meals: { number: number; time: string }[] };
+type Answer = {
+  ok: boolean; permission: string; zone: string; pending: number; meals: { number: number; time: string }[];
+};
 
-const OFF: Answer = { ok: true, permission: "allowed", zone: "", meals: [] };
+const OFF: Answer = { ok: true, permission: "allowed", zone: "America/Denver", pending: 0, meals: [] };
 const NOT_ASKED: Answer = { ...OFF, permission: "notAsked" };
 const get = vi.fn<(sent: Sent) => void>();
 const set = vi.fn<(sent: Sent) => void>();
@@ -28,7 +29,7 @@ function answer(call: typeof set, detail: Answer): void {
 }
 
 const on = (meals = set.mock.lastCall![0].meals!, zone = "America/Denver"): Answer =>
-  ({ ok: true, permission: "allowed", zone, meals });
+  ({ ok: true, permission: "allowed", zone, pending: meals.length, meals });
 
 const section = (slotTimes: Partial<Record<SlotId, string>> = {}, shiftMinutes = 0) => (
   <ScheduleSection shiftMinutes={shiftMinutes} slotTimes={slotTimes} timeZone="America/New_York" mealsPerDay={3}
@@ -36,6 +37,7 @@ const section = (slotTimes: Partial<Record<SlotId, string>> = {}, shiftMinutes =
 );
 
 const row = () => screen.queryByRole("group", { name: "iPhone reminders" });
+const listed = () => within(row()!).queryAllByRole("listitem").map((item) => item.textContent);
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 /** Renders, answers the first read, and turns reminders on. */
@@ -53,7 +55,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  __resetDeparture();
   unbindAccount();
   delete window.jadasNative;
   vi.clearAllMocks();
@@ -176,12 +177,51 @@ describe("Settings › iPhone reminders", () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
-  it("off that iOS did not carry out stays on and says so", () => {
+  it("off that iOS did not carry out is not off, and can be tried again", () => {
     turnOn();
     press("Turn off");
-    answer(clear, { ...on(), ok: false });
+    // A clear never says whose or when: only how many are left.
+    answer(clear, { ...OFF, ok: false, pending: 3 });
     expect(screen.getByRole("alert").textContent).toContain("still on");
-    expect(screen.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    expect(row()!.textContent).toContain("3 reminders are still on this iPhone");
+    expect(row()!.textContent).not.toContain("Off.");
+    press("Turn off");
+    expect(clear).toHaveBeenCalledTimes(2);
+    answer(clear, OFF);
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeTruthy();
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["some of them readable", [{ number: 1, time: "09:00" }], 1, "1 reminder is still on this iPhone"],
+    ["none of them readable", [], 2, "2 reminders are still on this iPhone"],
+  ])("a change that failed and left reminders, %s: says so, with off and try again", (_, meals, pending, words) => {
+    const view = turnOn();
+    view.rerender(section({ "meal-1": "09:00" }));
+    answer(set, { ...OFF, ok: false, meals, pending });
+    expect(screen.getByRole("alert").textContent).toContain("Reminders are still on");
+    expect(row()!.textContent).toContain(words);
+    for (const wrong of ["No reminders were set", "On, every day", "Off."]) {
+      expect(row()!.textContent).not.toContain(wrong);
+    }
+    expect(listed()).toEqual(meals.map(() => "Meal 19:00 am"));
+
+    press("Try again");
+    expect(set).toHaveBeenCalledTimes(3);
+    expect(set.mock.lastCall![0].ask).toBe(true);
+    answer(set, { ...OFF, ok: false, meals, pending });
+    press("Turn off");
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("reminders iOS holds but may not show to this account can be turned off", () => {
+    render(section());
+    answer(get, { ...OFF, ok: false, pending: 2 });
+    expect(screen.getByRole("alert").textContent).toContain("still on");
+    expect(listed()).toEqual([]);
+    expect(set).not.toHaveBeenCalled();
+    press("Turn off");
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 
   it("changed meal times are set again once, without asking for permission", () => {
@@ -238,15 +278,6 @@ describe("Settings › iPhone reminders", () => {
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     answer(get, on(undefined, "Asia/Tokyo"));
     expect(row()!.textContent).toContain("Asia/Tokyo");
-    expect(set).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaving the account clears them, and nothing is set again after it", async () => {
-    __setDepartureDeps({ reload: () => {}, quietMs: 0, settleMs: 50 });
-    const view = turnOn();
-    await act(async () => { await beginDeparture(); });
-    expect(clear).toHaveBeenCalledTimes(1);
-    view.rerender(section({ "meal-1": "09:45" }));
     expect(set).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,9 +9,9 @@ struct PhoneMealReminderCenter: MealReminderCenter {
     static let scheduler = MealReminderScheduler(center: PhoneMealReminderCenter())
 
     /// The zone the phone is in now, read again because it can change while the app sleeps.
-    static var zone: TimeZone {
+    static var zone: String {
         NSTimeZone.resetSystemTimeZone()
-        return TimeZone(identifier: TimeZone.current.identifier) ?? .current
+        return TimeZone.current.identifier
     }
 
     private var center: UNUserNotificationCenter { .current() }

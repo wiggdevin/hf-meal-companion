@@ -26,29 +26,34 @@ public struct MealReminder: Equatable, Sendable {
     public static func list(from value: Any?) -> [MealReminder]? {
         guard let entries = value as? [[String: Any]] else { return nil }
         let meals = entries.compactMap { entry -> MealReminder? in
-            guard let number = entry["number"] as? Int, let time = entry["time"] as? String else { return nil }
+            guard let value = entry["number"], !isBoolean(value), let number = value as? Int,
+                  let time = entry["time"] as? String else { return nil }
             return MealReminder(number: number, time: time)
         }
         return meals.count == entries.count ? meals : nil
     }
+
+    /// May this message show the permission prompt? Absent is no. Nil when it is not a Boolean.
+    public static func ask(from value: Any?) -> Bool? {
+        guard let value else { return false }
+        return isBoolean(value) ? value as? Bool : nil
+    }
+
+    /// WebKit sends Booleans and numbers as `NSNumber`, where `as? Int` and `as? Bool` take either.
+    private static func isBoolean(_ value: Any) -> Bool {
+        CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()
+    }
 }
 
-/// One account's reminders and the zone their times are in.
+/// One account's reminders. The times have no zone: they are the phone's own clock, wherever it is.
 public struct MealReminderPlan: Equatable, Sendable {
     public let owner: String
     public let meals: [MealReminder]
-    public let zone: TimeZone
 
-    public init?(owner: String, meals: [MealReminder], zone: TimeZone) {
+    public init?(owner: String, meals: [MealReminder]) {
         guard !owner.isEmpty, !meals.isEmpty, Set(meals.map(\.number)).count == meals.count else { return nil }
         self.owner = owner
         self.meals = meals.sorted { $0.number < $1.number }
-        self.zone = zone
-    }
-
-    /// The same meals at the same wall-clock times in another zone.
-    public func moved(to zone: TimeZone) -> MealReminderPlan? {
-        MealReminderPlan(owner: owner, meals: meals, zone: zone)
     }
 }
 
@@ -67,7 +72,8 @@ public enum MealReminders {
             content.title = "Time for Meal \(meal.number)"
             content.sound = .default
             content.userInfo = [ownerKey: plan.owner]
-            let at = DateComponents(timeZone: plan.zone, hour: meal.hour, minute: meal.minute)
+            // No time zone here: with one, the reminder keeps the old zone's time after travel.
+            let at = DateComponents(hour: meal.hour, minute: meal.minute)
             return UNNotificationRequest(identifier: "\(prefix)\(meal.number)", content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: true))
         }
@@ -81,21 +87,19 @@ public enum MealReminders {
     /// one of ours is not a daily meal request or does not agree with the others.
     public static func plan(heldIn pending: [UNNotificationRequest]) -> MealReminderPlan? {
         var meals: [MealReminder] = []
-        var zones: Set<TimeZone> = []
         var owners: Set<String> = []
         for request in pending where isOurs(request.identifier) {
             guard let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.repeats,
                   let hour = trigger.dateComponents.hour, let minute = trigger.dateComponents.minute,
-                  let zone = trigger.dateComponents.timeZone, let owner = owner(of: request),
+                  let owner = owner(of: request),
                   let number = Int(request.identifier.dropFirst(prefix.count)),
                   let meal = MealReminder(number: number, time: String(format: "%02d:%02d", hour, minute))
             else { return nil }
             meals.append(meal)
-            zones.insert(zone)
             owners.insert(owner)
         }
-        guard zones.count == 1, owners.count == 1, let zone = zones.first, let owner = owners.first else { return nil }
-        return MealReminderPlan(owner: owner, meals: meals, zone: zone)
+        guard owners.count == 1, let owner = owners.first else { return nil }
+        return MealReminderPlan(owner: owner, meals: meals)
     }
 }
 
@@ -107,15 +111,19 @@ public enum MealReminderPermission: String, Sendable {
 public struct MealReminderState: Equatable, Sendable {
     public let ok: Bool
     public let permission: MealReminderPermission
+    /// The plan of the account that asked, never another's. Nil also when ours do not agree.
     public let held: MealReminderPlan?
+    /// How many of ours iOS holds, whoever set them and readable or not.
+    public let pending: Int
 
-    /// The answer to the page's `request`, ready for JSON.
-    public func answer(to request: String) -> [String: Any] {
+    /// The answer to the page's `request`, ready for JSON. `zone` is the phone's zone now.
+    public func answer(to request: String, zone: String) -> [String: Any] {
         [
             "request": request,
             "ok": ok,
             "permission": permission.rawValue,
-            "zone": held?.zone.identifier ?? "",
+            "zone": zone,
+            "pending": pending,
             "meals": (held?.meals ?? []).map { ["number": $0.number, "time": $0.time] as [String: Any] },
         ]
     }
@@ -133,7 +141,7 @@ public protocol MealReminderCenter {
 }
 
 /// Sets, clears and reads the reminders. Operations run one at a time, in the order they were asked
-/// for, and every answer is read back from the center. A set that does not fully work leaves none.
+/// for, and every answer is read back from the center. A set that does not fully work removes all.
 @MainActor
 public final class MealReminderScheduler {
     private let center: any MealReminderCenter
@@ -148,41 +156,36 @@ public final class MealReminderScheduler {
             if ask, plan != nil, await center.permission() == .notAsked { await center.askPermission() }
             guard let plan, await center.permission() == .allowed, await replace(with: plan) else {
                 await removeOurs()
-                return await state(ok: false)
+                return await state(for: plan?.owner, worked: false)
             }
-            return await state(ok: true)
+            return await state(for: plan.owner)
         }
     }
 
     public func clear() async -> MealReminderState {
         await inTurn { [self] in
             await removeOurs()
-            return await state(ok: await ours().isEmpty)
+            return await state(for: nil)
         }
     }
 
-    /// The answer to a page whose account is not the signed-in one: nothing is done or shown.
+    /// The answer to a message that may not be carried out, such as one from a page whose account is
+    /// not the signed-in one: nothing is done, and no times are shown.
     public func refuse() async -> MealReminderState {
-        MealReminderState(ok: false, permission: await center.permission(), held: nil)
+        await inTurn { [self] in await state(for: nil, worked: false) }
     }
 
-    /// The reminders of `owner`. Another account's are removed first, and ours move to `zone`.
-    public func read(owner: String, zone: TimeZone) async -> MealReminderState {
+    /// The reminders of `owner`. Another account's are removed first.
+    public func read(owner: String) async -> MealReminderState {
         await inTurn { [self] in
             await removeUnless(owner: owner)
-            await move(to: zone)
-            return await state(ok: true)
+            return await state(for: owner)
         }
     }
 
     /// Who is signed in now. Reminders of anyone else go; nil is nobody, so all of ours go.
     public func keepOnly(owner: String?) async {
         await inTurn { [self] in await removeUnless(owner: owner) }
-    }
-
-    /// The phone's zone now. Reminders set in another zone keep their times and move to this one.
-    public func follow(zone: TimeZone) async {
-        await inTurn { [self] in await move(to: zone) }
     }
 
     // MARK: - Steps, each inside a turn
@@ -197,9 +200,13 @@ public final class MealReminderScheduler {
         return await task.value
     }
 
-    private func state(ok: Bool) async -> MealReminderState {
-        MealReminderState(ok: ok, permission: await center.permission(),
-                          held: MealReminders.plan(heldIn: await center.pending()))
+    /// What iOS holds now, for `owner` (nil: for nobody). Not ok while anything is left that is not theirs.
+    private func state(for owner: String?, worked: Bool = true) async -> MealReminderState {
+        let left = await ours()
+        let plan = MealReminders.plan(heldIn: left)
+        let held = plan?.owner == owner ? plan : nil
+        return MealReminderState(ok: worked && (held != nil || left.isEmpty),
+                                 permission: await center.permission(), held: held, pending: left.count)
     }
 
     private func replace(with plan: MealReminderPlan) async -> Bool {
@@ -212,12 +219,6 @@ public final class MealReminderScheduler {
             return false
         }
         return MealReminders.plan(heldIn: await center.pending()) == plan
-    }
-
-    private func move(to zone: TimeZone) async {
-        guard let held = MealReminders.plan(heldIn: await center.pending()), held.zone != zone,
-              await center.permission() == .allowed, let moved = held.moved(to: zone) else { return }
-        if await !replace(with: moved) { await removeOurs() }
     }
 
     private func removeUnless(owner: String?) async {

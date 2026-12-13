@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { onDeparturePhase } from "@/lib/device/departure";
 
 export type ReminderMeal = { number: number; time: string };
 
@@ -20,12 +19,17 @@ export type MealReminderMessage = {
   meals?: ReminderMeal[];
 };
 
-/** What iOS holds after a message. `ok` is false when the message did not do its job. */
+/**
+ * What iOS holds after a message. `ok` is false when the message did not do its job. `meals` is this
+ * account's only; `pending` counts every reminder of the app, also those `meals` cannot show.
+ */
 type ReminderAnswer = {
   request: string;
   ok: boolean;
   permission: "notAsked" | "allowed" | "denied";
+  /** The phone's zone now. The reminders follow the phone's clock. */
   zone: string;
+  pending: number;
   meals: ReminderMeal[];
 };
 
@@ -59,11 +63,9 @@ export function useMealReminders(meals: ReminderMeal[]) {
   const last = useRef<{ request: string; action: Action; open: boolean }>({ request: "", action: "get", open: false });
   /** The meals iOS was last asked to hold (null: none). */
   const asked = useRef<string | null>(null);
-  const left = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const send = useCallback((action: Action, extra: Partial<MealReminderMessage> = {}) => {
-    if (left.current) return;
     // Not `crypto.randomUUID`: a test server on the local network is not a secure context.
     const request = `${Date.now()}-${Math.random()}`;
     const message = { ...extra, request, account: currentAccountOrNull()?.userId ?? "" };
@@ -100,17 +102,11 @@ export function useMealReminders(meals: ReminderMeal[]) {
       const busy = last.current.open && last.current.action !== "get";
       if (document.visibilityState === "visible" && !busy) send("get");
     };
-    const stopDeparture = onDeparturePhase((phase) => {
-      if (phase !== "leaving") return;
-      send("clear");
-      left.current = true;
-    });
     window.addEventListener(ANSWER_EVENT, onAnswer);
     document.addEventListener("visibilitychange", onVisible);
     send("get");
     return () => {
       clearTimeout(timer.current);
-      stopDeparture();
       window.removeEventListener(ANSWER_EVENT, onAnswer);
       document.removeEventListener("visibilitychange", onVisible);
     };
