@@ -16,7 +16,7 @@ import LogNowButton from "@/components/today/LogNowButton";
 import TodaySurface from "@/components/jados/Today";
 import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
 import { dayHasPartialNutrition, entryMacros, generatedNotesForDay, planningSlotTarget, resolveDay, scaledSlotTarget } from "@/lib/resolve";
-import { SYNCED_EVENT } from "@/lib/sync/client";
+import { SYNCED_EVENT, lastSyncAt } from "@/lib/sync/client";
 import {
   forgetLoggedEntry, LOG_QUEUED_EVENT, logEntryStates, retryUnsavedCommit,
 } from "@/lib/log-commit-client";
@@ -42,7 +42,6 @@ import DayCard from "@/components/today/DayCard";
 import DuplicateEntryCard from "@/components/today/DuplicateEntryCard";
 import { nextMeal } from "@/lib/today/board";
 import { todayPageTitle } from "@/lib/today/page-title";
-import TodayHeader from "@/components/today/TodayHeader";
 import DayNutrients from "@/components/DayNutrients";
 import InstallPrompt from "@/components/InstallPrompt";
 import Notice from "@/components/ui/Notice";
@@ -77,6 +76,7 @@ import { useTodayBody } from "@/lib/health/today-card";
 import ProposalCard from "@/components/ProposalCard";
 import { fetchProposals, visibleProposal, type Fresh } from "@/lib/estimator-client";
 import { fetchTargetState, settingsWithTargetRevision } from "@/lib/targets/client";
+import { targetRevisionOn } from "@/lib/targets/revision";
 import type { ProposalSummary } from "@/lib/api-types";
 import OnboardingInvite from "@/components/Onboarding/OnboardingInvite";
 import TodayTour from "@/components/tour/TodayTour";
@@ -436,6 +436,20 @@ export default function Today() {
       window.removeEventListener(SYNCED_EVENT, read);
       window.removeEventListener(LOG_QUEUED_EVENT, read);
     };
+  }, []);
+
+  // Until a first sync pass has finished, a phone with no targets may only be one that has not
+  // pulled them yet: setup is offered after that pass, never before it.
+  const [everSynced, setEverSynced] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const read = () => {
+      const account = currentAccountOrNull();
+      if (account) void lastSyncAt(account).then((at) => { if (live) setEverSynced(at !== null); }, () => undefined);
+    };
+    read();
+    window.addEventListener(SYNCED_EVENT, read);
+    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
   }, []);
 
   useEffect(() => {
@@ -999,7 +1013,6 @@ export default function Today() {
 
   // The page title carries the viewed date now (the Day card no longer does).
   const { title, eyebrow } = todayPageTitle(viewedDate, todayIso);
-  const greetingFor = (minutes: number) => minutes < 0 ? undefined : minutes < 720 ? "Good morning," : minutes < 1080 ? "Good afternoon," : "Good evening,";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1013,8 +1026,12 @@ export default function Today() {
         <TodaySurface key={viewedDate} day={resolved} store={store} live={live} today={todayIso}
           health={bodyRead} bodyEnabled={bodyCapability === "enabled"} water={water} minutes={isToday ? nowM : null}
           onDate={selectDate} onEntry={setOpenEntry}
-          logButton={<LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
-            opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
+          title={title} eyebrow={eyebrow} onToday={isToday ? undefined : () => selectDate(todayIso)}
+          needsTargets={everSynced && targetRevisionOn(store.settings, undefined) === null}
+          onLogMeal={(slot) => void toggleEaten(slot)}
+          logMealControl={(slot) => todayFeedback.controlPropsFor(`eaten:${slot}`)}
+          logButton={(wide) => <LogNowButton onOpen={() => openCardPanel(() => { setLogSlot(focusSlotId); setLogOpen("food"); })}
+            wide={wide} opensDialog={!focusSlotId} panelOpen={logOpen !== null} />}
           onScan={publicFeatureScan() ? () => { setHandoffSlot(null); setScanReady(true); } : undefined}
           onWater={() => {
             const controls = document.querySelector<HTMLDetailsElement>("#day-controls");
@@ -1023,27 +1040,24 @@ export default function Today() {
             controls.scrollIntoView({ block: "start" });
             controls.querySelector<HTMLButtonElement>("[data-cup-control]")?.focus({ preventScroll: true });
           }} />
-        <details id="day-controls" open={!isToday || undefined}>
+        <details id="day-controls">
           <summary>Calendar, water and day settings</summary>
           <div className="flex flex-col gap-4">
-            <TodayHeader eyebrow={eyebrow} title={title} greeting={isToday ? greetingFor(nowM) : undefined}
-              back={isToday ? undefined : { href: "/", label: "Back to today",
-                onClick: (event) => { event.preventDefault(); selectDate(todayIso); } }}
-              trailing={<>
-                <DayTypeToggle
-                  key={viewedDate}
-                  date={viewedDate}
-                  quickMeals={resolved.isFloorDay}
-                  dayType={resolved.dayType}
-                  override={getDay(viewedDate)?.dayTypeOverride}
-                  onSaved={refresh}
-                />
-                {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
-                <Link href="/week" aria-label="Open the Week screen"
-                  className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
-                  Week
-                </Link>
-              </>} />
+            <div className="flex min-w-0 items-center justify-end gap-2 px-1">
+              <DayTypeToggle
+                key={viewedDate}
+                date={viewedDate}
+                quickMeals={resolved.isFloorDay}
+                dayType={resolved.dayType}
+                override={getDay(viewedDate)?.dayTypeOverride}
+                onSaved={refresh}
+              />
+              {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
+              <Link href="/week" aria-label="Open the Week screen"
+                className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
+                Week
+              </Link>
+            </div>
 
             {/* The strip's `store` is the raw store, not planStore: the strip now projects each day
                 itself through resolveStripDay (lib/today/resolve-strip-day.ts), so planStore would

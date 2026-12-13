@@ -30,8 +30,8 @@ export function MacroRing({ shares, label, kcal }: { shares: number[]; label: st
   </div>;
 }
 
-export default function Nutrition({ day, store, live, water, onWater }: {
-  day: ResolvedDay; store: Store; live: TodayLive; water?: WaterRead; onWater: () => void;
+export default function Nutrition({ day, store, live, water }: {
+  day: ResolvedDay; store: Store; live: TodayLive; water?: WaterRead;
 }) {
   const [range, setRange] = useState<Range>("Day");
   const { count, partial, macros } = loggedRange(range, day, store, live);
@@ -43,9 +43,7 @@ export default function Nutrition({ day, store, live, water, onWater }: {
         {(["protein", "carbs", "fat"] as const).map((key, i) => <div key={key}>
           <small>{["Protein", "Carbs", "Fat"][i]}</small><b>{amount(macros[key])}{count ? " g" : ""}</b>
         </div>)}
-        <div><button type="button" onClick={onWater} aria-label="Open water controls">
-          <small>{range === "Day" ? "Water" : "Day water"}</small><b>{water ? formatWater(water.cups, water.unit) : "—"}</b>
-        </button></div>
+        <div><small>{range === "Day" ? "Water" : "Day water"}</small><b>{water ? formatWater(water.cups, water.unit) : "—"}</b></div>
       </div>
     </div>
     <div className="range" role="group" aria-label="Nutrition range">{(["Day", "Week", "Month"] as const).map((value) =>

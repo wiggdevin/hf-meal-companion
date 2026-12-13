@@ -28,10 +28,19 @@
 .jados .todayScroll { padding-bottom:0 }
 .jados .roundActions>a { flex-direction:column;font-size:13px;gap:5px;width:61px }
 .jados .kit .roundActions span { width:46px }
-.jados .kit .nextMeal { display:flex;align-items:center;gap:0;padding-right:0 }
-.jados .kit .nextMeal>button:first-child { flex:1;min-width:0;justify-content:space-between;text-align:right }
-.jados .kit .nextMeal>button>span:first-child { flex:none }
+.jados .kit .passButton { display:flex;pointer-events:none }
+.jados .kit .score span.scoreNo { display:flex;align-items:center;min-height:44px }
+.jados .kit .dayTitle { display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 5px 0 }
+.jados .kit .dayTitle h1 { font:700 25px/1.05 var(--body);letter-spacing:-.055em }
+.jados .kit .dayTitle small { color:#c1c1c1 }
+.jados .kit .dayTitle button { color:var(--hot);font-size:14px;gap:5px }
+.jados .kit .nextMeal { display:flex;align-items:center;gap:8px;padding-right:0 }
+.jados .kit .nextMeal>div { display:flex;flex:1;min-width:0;gap:8px }
+.jados .kit .nextMeal>div>span { flex:none }
 .jados .kit .nextMeal b { overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+.jados .kit .todayPrimary :is(a,button) { display:flex;width:100%;height:auto;min-height:50px;padding:0 18px;border:0;border-radius:30px;background:var(--hot);color:#080808;font-size:15px;font-weight:700 }
+.jados .kit .todayPrimary button>span { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.jados .kit .todayPrimary p { color:#c1c1c1;font-size:13px;text-align:center;padding-top:8px }
 .jados .kit .balance { width:max-content }
 .jados .kit .passArea { margin-top:max(0px,calc(var(--safe) - 47px)) }
 .jados .kit .pass .stamp { height:auto }
