@@ -44,15 +44,24 @@ const FLEX_METRIC_META: {
   },
 ];
 
-export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
+export function LeaveCommunityControl({
+  onLeft,
+  disabled = false,
+  onLeavingChange,
+}: {
+  onLeft?: () => void;
+  disabled?: boolean;
+  onLeavingChange?: (leaving: boolean) => void;
+}) {
   const panelId = useId().replace(/:/g, "");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
 
   async function handleConfirmLeave() {
-    if (leaving) return;
+    if (leaving || disabled) return;
     setLeaving(true);
+    onLeavingChange?.(true);
     setLeaveError(null);
     try {
       await leaveSocialCommunity();
@@ -66,6 +75,7 @@ export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
       );
     } finally {
       setLeaving(false);
+      onLeavingChange?.(false);
     }
   }
 
@@ -78,7 +88,7 @@ export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
           size="md"
           aria-expanded={confirmOpen}
           aria-controls={`${panelId}-leave-confirm`}
-          disabled={leaving}
+          disabled={leaving || disabled}
           onClick={() => {
             setLeaveError(null);
             setConfirmOpen((prev) => !prev);
@@ -99,7 +109,7 @@ export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
             come back any time.
           </p>
           {leaveError && (
-            <Notice tone="error" title="That did not work. You are still in the community.">
+            <Notice tone="error" title="We could not confirm that you left. Check again.">
               {leaveError}
             </Notice>
           )}
@@ -108,7 +118,7 @@ export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
               type="button"
               variant="tertiary"
               size="md"
-              disabled={leaving}
+              disabled={leaving || disabled}
               onClick={() => {
                 setConfirmOpen(false);
                 setLeaveError(null);
@@ -121,7 +131,7 @@ export function LeaveCommunityControl({ onLeft }: { onLeft?: () => void }) {
               variant="danger"
               size="md"
               data-armed="true"
-              disabled={leaving}
+              disabled={leaving || disabled}
               status={leaving ? "pending" : "idle"}
               onClick={() => { void handleConfirmLeave(); }}
             >
@@ -159,6 +169,7 @@ export default function ProfilePanel({
     active_streak: Boolean(me.consents?.active_streak),
   });
   const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [busyCircleId, setBusyCircleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
@@ -169,7 +180,7 @@ export default function ProfilePanel({
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
-    if (saving || !me.profile) return;
+    if (saving || leaving || !me.profile) return;
     setSaving(true);
     setError(null);
     setSavedNote(null);
@@ -350,7 +361,7 @@ export default function ProfilePanel({
             type="submit"
             variant="primary"
             block
-            disabled={saving}
+            disabled={saving || leaving}
             status={saving ? "pending" : "idle"}
           >
             Save profile
@@ -360,7 +371,11 @@ export default function ProfilePanel({
 
       {me.socialOptedIn && (
         <div className={me.profile ? "mt-4 border-t border-hairline pt-4" : "mt-3"}>
-          <LeaveCommunityControl onLeft={onLeft} />
+          <LeaveCommunityControl
+            onLeft={onLeft}
+            disabled={saving}
+            onLeavingChange={setLeaving}
+          />
         </div>
       )}
     </CardFrame>

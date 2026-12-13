@@ -8,11 +8,13 @@ import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import {
   ADULT_REQUIRED_MESSAGE,
+  SOCIAL_OPT_IN_REQUIRED_MESSAGE,
   readAccountAgeSignals,
   readSocialAccount,
 } from "@/lib/server/social-auth";
 import { socialError, socialJson } from "@/lib/server/social-http";
 import {
+  createOptInCache,
   hydrateProfiles,
   moderateAndAuditText,
   signSocialMediaUrl,
@@ -33,7 +35,7 @@ const profilePutSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9_]{3,24}$/, "Handle must be 3-24 lowercase letters, numbers, or underscores."),
   displayName: z.string().trim().min(1).max(50),
-  bio: z.string().trim().max(240).default(""),
+  bio: z.string().trim().max(240).optional(),
   tribe: z.enum(["sweet", "salty"]),
   city: z.string().trim().max(60).nullable().optional(),
   birthDate: z.string().trim().optional(),
@@ -160,9 +162,17 @@ export async function GET(req: Request): Promise<Response> {
       });
     }
 
-    const profilesMap = await hydrateProfiles(admin, [row.public_profile_id], row.public_profile_id);
+    const profilesMap = await hydrateProfiles(
+      admin,
+      [row.public_profile_id],
+      row.public_profile_id,
+      createOptInCache([userId]),
+    );
     let profile = profilesMap.get(row.public_profile_id) ?? null;
-    const avatarUrl = profile ? await signSocialMediaUrl(admin, row.avatar_path, true) : null;
+    if (!profile) {
+      throw new HttpError(503, "social_unavailable", "Could not load social profile.");
+    }
+    const avatarUrl = await signSocialMediaUrl(admin, row.avatar_path, true);
 
     if (profile) {
       const badgeByMetric = new Map(profile.badges.map((b) => [b.metric, b]));
@@ -222,8 +232,13 @@ export async function PUT(req: Request): Promise<Response> {
       readConsentMap(client, userId),
     ]);
 
+    const isJoin = input.birthDate !== undefined;
+    if (!isJoin && (!account || account.social_opted_in !== true)) {
+      throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
+    }
+
     const candidateBirthDate = input.birthDate ?? account?.adult_birth_date ?? null;
-    const adultVerified = input.birthDate !== undefined ? true : account?.adult_verified === true;
+    const adultVerified = isJoin ? true : account?.adult_verified === true;
     const eligibility = evaluateStrictAdultEligibility({
       birthDate: candidateBirthDate,
       onDate: ageCheckDate,
@@ -241,7 +256,7 @@ export async function PUT(req: Request): Promise<Response> {
     const { data: existingProfileData, error: existingProfileErr } = await admin
       .schema("social")
       .from("profiles")
-      .select("public_profile_id, avatar_path, is_adult, is_active")
+      .select("public_profile_id, avatar_path, bio, city, is_adult, is_active")
       .eq("user_id", userId)
       .maybeSingle();
     if (existingProfileErr) {
@@ -250,6 +265,8 @@ export async function PUT(req: Request): Promise<Response> {
     const existingProfile = (existingProfileData ?? null) as {
       public_profile_id: string;
       avatar_path: string | null;
+      bio: string | null;
+      city: string | null;
       is_adult: boolean;
       is_active: boolean;
     } | null;
@@ -278,8 +295,11 @@ export async function PUT(req: Request): Promise<Response> {
       throw new HttpError(409, "handle_taken", "That handle is already claimed.");
     }
 
-    const cleanCity = input.city ? input.city.trim().slice(0, 60) || null : null;
-    const textToModerate = [input.displayName, input.bio, cleanCity]
+    const nextBio = input.bio !== undefined ? input.bio : (existingProfile?.bio ?? "");
+    const nextCity = input.city !== undefined
+      ? (input.city ? input.city.trim().slice(0, 60) || null : null)
+      : (existingProfile?.city ?? null);
+    const textToModerate = [input.displayName, nextBio, nextCity]
       .filter((part): part is string => typeof part === "string" && part.length > 0)
       .join("\n");
 
@@ -292,29 +312,81 @@ export async function PUT(req: Request): Promise<Response> {
     });
 
     const nowIso = new Date().toISOString();
-    const { error: accountErr } = await client.from("social_accounts").upsert(
-      {
+    if (!isJoin) {
+      // Ordinary profile edits require social_opted_in = true at write time so a save racing
+      // DELETE can never silently opt a leaver back in.
+      const { data: updatedAccount, error: accountErr } = await client
+        .from("social_accounts")
+        .update({
+          tribe: input.tribe,
+          updated_at: nowIso,
+        })
+        .eq("user_id", userId)
+        .eq("social_opted_in", true)
+        .select("user_id");
+      if (accountErr) {
+        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+      }
+      if ((updatedAccount ?? []).length === 0) {
+        throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
+      }
+    } else if (account) {
+      // Returning/existing-row join requires the row's updated_at and opt-in state to be unchanged
+      // since moderation started, preventing an in-flight join from silently overriding DELETE.
+      const { data: savedAccount, error: accountErr } = await client
+        .from("social_accounts")
+        .update({
+          public_profile_id: publicProfileId,
+          adult_verified: true,
+          adult_birth_date: eligibility.birthDate,
+          adult_verified_at: account.adult_verified_at ?? nowIso,
+          tribe: input.tribe,
+          social_opted_in: true,
+          updated_at: nowIso,
+        })
+        .eq("user_id", userId)
+        .eq("updated_at", account.updated_at)
+        .eq("social_opted_in", account.social_opted_in)
+        .select("user_id");
+      if (accountErr) {
+        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+      }
+      if ((savedAccount ?? []).length === 0) {
+        throw new HttpError(
+          409,
+          "social_state_changed",
+          "Your community membership changed while saving. Please try again.",
+        );
+      }
+    } else {
+      const { error: accountErr } = await client.from("social_accounts").insert({
         user_id: userId,
         public_profile_id: publicProfileId,
         adult_verified: true,
         adult_birth_date: eligibility.birthDate,
-        adult_verified_at: account?.adult_verified_at ?? nowIso,
+        adult_verified_at: nowIso,
         tribe: input.tribe,
         social_opted_in: true,
         updated_at: nowIso,
-      },
-      { onConflict: "user_id" },
-    );
-    if (accountErr) {
-      throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+      });
+      if (accountErr) {
+        if ((accountErr as { code?: string }).code === "23505") {
+          throw new HttpError(
+            409,
+            "social_state_changed",
+            "Your community membership changed while saving. Please try again.",
+          );
+        }
+        throw new HttpError(503, "social_unavailable", "Could not save adult social account.");
+      }
     }
 
     const profileFields = {
       handle: input.handle,
       display_name: input.displayName,
-      bio: input.bio,
+      bio: nextBio,
       tribe: input.tribe,
-      city: cleanCity,
+      city: nextCity,
       updated_at: nowIso,
     };
     const profiles = admin.schema("social").from("profiles");
@@ -405,7 +477,7 @@ export async function PUT(req: Request): Promise<Response> {
 
     const badges = await recomputeFlexChips(admin, userId, publicProfileId, day.date);
     const [profilesMap, updatedConsents] = await Promise.all([
-      hydrateProfiles(admin, [publicProfileId], publicProfileId),
+      hydrateProfiles(admin, [publicProfileId], publicProfileId, createOptInCache([userId])),
       readConsentMap(client, userId),
     ]);
     const hydratedProfile = profilesMap.get(publicProfileId) ?? null;

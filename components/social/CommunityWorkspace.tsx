@@ -83,14 +83,17 @@ export default function CommunityWorkspace() {
   const [meError, setMeError] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [leftNotice, setLeftNotice] = useState<string | null>(null);
+  const leftNoticeRef = useRef<HTMLDivElement | null>(null);
 
   const [posts, setPosts] = useState<SocialPostView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [settledFeedKey, setSettledFeedKey] = useState<string | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedErrorKind, setFeedErrorKind] = useState<"initial" | "more">("initial");
   const [actionError, setActionError] = useState<string | null>(null);
   const [circles, setCircles] = useState<SocialCircle[]>([]);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
   const sessionEpochRef = useRef(0);
   const feedEpochRef = useRef(0);
 
@@ -123,12 +126,14 @@ export default function CommunityWorkspace() {
 
   const clearSocialState = useCallback(() => {
     sessionEpochRef.current += 1;
+    setSessionEpoch(sessionEpochRef.current);
     feedEpochRef.current += 1;
     setPosts([]);
     setNextCursor(null);
     setLoadingMore(false);
     setSettledFeedKey(null);
     setFeedError(null);
+    setFeedErrorKind("initial");
     setActionError(null);
     setCircles([]);
     setShowProfile(false);
@@ -277,12 +282,19 @@ export default function CommunityWorkspace() {
     };
   }, [applySocialMe, clearSocialState, handleSocialRevocation]);
 
+  useEffect(() => {
+    if (leftNotice) {
+      leftNoticeRef.current?.focus();
+    }
+  }, [leftNotice]);
+
   const resetFeedState = useCallback(() => {
     feedEpochRef.current += 1;
     setPosts([]);
     setNextCursor(null);
     setLoadingMore(false);
     setFeedError(null);
+    setFeedErrorKind("initial");
     setActionError(null);
   }, []);
 
@@ -297,8 +309,10 @@ export default function CommunityWorkspace() {
       setNextCursor(res.nextCursor ?? null);
       setLoadingMore(false);
       setFeedError(null);
+      setFeedErrorKind("initial");
     } catch (cause) {
       if (feedEpochRef.current !== epoch) return;
+      setFeedErrorKind("initial");
       setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
     } finally {
       if (feedEpochRef.current === epoch) {
@@ -319,9 +333,11 @@ export default function CommunityWorkspace() {
         setNextCursor(res.nextCursor ?? null);
         setLoadingMore(false);
         setFeedError(null);
+        setFeedErrorKind("initial");
       })
       .catch((cause) => {
         if (live && feedEpochRef.current === epoch) {
+          setFeedErrorKind("initial");
           setFeedError(cause instanceof Error ? cause.message : "Could not load feed.");
         }
       })
@@ -350,8 +366,10 @@ export default function CommunityWorkspace() {
         return appended.length > 0 ? [...prev, ...appended] : prev;
       });
       setNextCursor(res.nextCursor ?? null);
+      setFeedErrorKind("initial");
     } catch (cause) {
       if (feedEpochRef.current === epoch) {
+        setFeedErrorKind("more");
         setFeedError(cause instanceof Error ? cause.message : "Could not load more posts.");
       }
     } finally {
@@ -386,12 +404,13 @@ export default function CommunityWorkspace() {
 
     setOptInBusy(true);
     try {
+      const cleanCity = city.trim();
       const saved = await saveSocialProfile({
         birthDate,
         handle: cleanHandle,
         displayName: displayName.trim(),
         tribe,
-        city: city.trim() || null,
+        ...(cleanCity ? { city: cleanCity } : {}),
         consents: {
           weight_milestone: false,
           avg_meal_cost: false,
@@ -547,7 +566,9 @@ export default function CommunityWorkspace() {
         )}
 
         {leftNotice && (
-          <Notice tone="info" title={leftNotice} onDismiss={() => setLeftNotice(null)} />
+          <div ref={leftNoticeRef} tabIndex={-1} className="outline-none">
+            <Notice tone="info" title={leftNotice} onDismiss={() => setLeftNotice(null)} />
+          </div>
         )}
 
         {meLoading && !me && (
@@ -668,9 +689,13 @@ export default function CommunityWorkspace() {
             {savedOnly && <Button variant="secondary" onClick={() => setSavedOnly(false)}>Saved in this feed · Show all</Button>}
             {showProfile && (
               <ProfilePanel
+                key={sessionEpoch}
                 me={me}
                 circles={circles}
-                onSaved={(updated) => applySocialMe(updated)}
+                onSaved={(updated) => {
+                  if (sessionEpochRef.current !== sessionEpoch) return;
+                  applySocialMe(updated);
+                }}
                 onCircleToggled={(circleId, joined) => {
                   setCircles((prev) =>
                     prev.map((c) => (c.id === circleId ? { ...c, joined } : c)),
@@ -693,7 +718,17 @@ export default function CommunityWorkspace() {
               <Notice
                 tone="error"
                 title={feedError}
-                action={{ label: "Try again", onClick: () => { setSettledFeedKey(null); void fetchFeed(); } }}
+                action={{
+                  label: "Try again",
+                  onClick: () => {
+                    if (feedErrorKind === "more" && nextCursor) {
+                      void handleLoadMore();
+                    } else {
+                      setSettledFeedKey(null);
+                      void fetchFeed();
+                    }
+                  },
+                }}
               />
             )}
 
