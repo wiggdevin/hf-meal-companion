@@ -23,16 +23,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 import { loadSubstituteGraph } from "@/lib/foods/universe/artifacts";
 import type { SubstituteGraph } from "@/lib/foods/universe/substitutes";
-import { checkPlateRules } from "@/lib/policy/plate-rules";
+import { checkPlateRules, type PlateFoodEvidence } from "@/lib/policy/plate-rules";
+import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { getCatalogRecipe } from "@/lib/recipe-catalog/repository";
 import type { CatalogRecipe } from "@/lib/recipe-catalog/types";
 import {
-  linePerGram, mainMacro, MAX_SWAP_CANDIDATES, perGramFrom, type SwapAnswer, type SwapCandidate, type SwapRequest,
+  linePerGram, mainMacro, MAX_SWAP_CANDIDATES, perGramFrom, type PerGram, type SwapAnswer, type SwapCandidate, type SwapRequest,
 } from "@/lib/recipes/swap-contract";
 import { HttpError } from "@/lib/server/auth";
-import { candidateFoods } from "@/lib/server/candidate-foods";
+import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
 import { readRulesToken } from "@/lib/server/rules-clock";
-import { readSwapFoods } from "@/lib/server/swap-evidence";
+import { readSwapFoods, type SwapFood } from "@/lib/server/swap-evidence";
 
 export type SwapDeps = {
   readRecipe?: (client: SupabaseClient, id: string) => Promise<CatalogRecipe | null>;
@@ -54,6 +55,50 @@ function graphStrength(graph: SubstituteGraph | null, from: string | null, to: s
   if (!graph || !from || !to) return null;
   const edge = graph.edges.find((row) => row.from === from && row.to === to);
   return edge ? edge.sub : null;
+}
+
+export type RankSwapInput = {
+  own: Omit<PerGram, "kcal">;
+  lineRefId: string | null;
+  lineFood: SwapFood | undefined;
+  others: readonly PlateFoodEvidence[];
+  facts: readonly AdmittedFact[];
+  refFoods: ReadonlyMap<string, SwapFood>;
+  flags: readonly PolicyPreferenceFlag[];
+  token: RulesToken;
+  graph?: SubstituteGraph | null;
+  limit?: number;
+};
+
+/**
+ * Shared deterministic swap ranking (Phase 20 2a R6, D11): main-macro match, kosher plate check,
+ * substitute-graph strength, then macro closeness per gram, then name. Reused by recipe swaps
+ * and community meal adaptation so neither invents a second ranking.
+ */
+export function rankSwapCandidates(input: RankSwapInput): SwapCandidate[] {
+  const target = mainMacro(input.own);
+  if (!target) return [];
+  const graph = input.graph === undefined ? defaultGraph() : input.graph;
+  const sameFood = (refId: string) => {
+    const food = input.refFoods.get(refId);
+    return refId === input.lineRefId
+      || (!!food?.identity && food.identity === input.lineFood?.identity)
+      || (!!food?.graphKey && food.graphKey === input.lineFood?.graphKey);
+  };
+  const ranked = input.facts.flatMap((fact) => {
+    const food = input.refFoods.get(fact.refId);
+    if (!fact.name || !fact.nutrition || !food || sameFood(fact.refId)) return [];
+    const perGram = perGramFrom(fact.nutrition);
+    if (mainMacro(perGram) !== target) return [];
+    if (!checkPlateRules(input.flags, [...input.others, food.plate]).ok) return [];
+    const distance = Math.abs(perGram.protein - input.own.protein) + Math.abs(perGram.carbs - input.own.carbs)
+      + Math.abs(perGram.fat - input.own.fat);
+    const candidate: SwapCandidate = { foodRefId: fact.refId, name: fact.name, perGram, token: input.token };
+    return [{ candidate, strength: graphStrength(graph, input.lineFood?.graphKey ?? null, food.graphKey), distance }];
+  });
+  ranked.sort((a, b) => (b.strength ?? -1) - (a.strength ?? -1) || a.distance - b.distance
+    || a.candidate.name.localeCompare(b.candidate.name));
+  return ranked.slice(0, input.limit ?? MAX_SWAP_CANDIDATES).map((row) => row.candidate);
 }
 
 export async function swapCandidates(client: SupabaseClient, userId: string, recipeId: string,
@@ -101,24 +146,17 @@ export async function swapCandidates(client: SupabaseClient, userId: string, rec
     return (ref ? foods.refs.get(ref) : foods.lines.get(item.seq))?.plate ?? { meat: "unknown", dairy: "unknown" } as const;
   });
   const graph = (deps.graph ?? defaultGraph)();
-  const lineFood = foods.lines.get(line.seq);
-  const sameFood = (refId: string) => {
-    const food = foods.refs.get(refId);
-    return refId === line.foodRefId || (!!food?.identity && food.identity === lineFood?.identity)
-      || (!!food?.graphKey && food.graphKey === lineFood?.graphKey);
-  };
-  const ranked = facts.flatMap((fact) => {
-    const food = foods.refs.get(fact.refId);
-    if (!fact.name || !fact.nutrition || !food || sameFood(fact.refId)) return [];
-    const perGram = perGramFrom(fact.nutrition);
-    if (mainMacro(perGram) !== target) return [];
-    if (!checkPlateRules(flags, [...others, food.plate]).ok) return [];
-    const distance = Math.abs(perGram.protein - own.protein) + Math.abs(perGram.carbs - own.carbs)
-      + Math.abs(perGram.fat - own.fat);
-    const candidate: SwapCandidate = { foodRefId: fact.refId, name: fact.name, perGram, token: admission.token };
-    return [{ candidate, strength: graphStrength(graph, lineFood?.graphKey ?? null, food.graphKey), distance }];
+  const candidates = rankSwapCandidates({
+    own,
+    lineRefId: line.foodRefId ?? null,
+    lineFood: foods.lines.get(line.seq),
+    others,
+    facts,
+    refFoods: foods.refs,
+    flags,
+    token: admission.token,
+    graph,
+    limit: MAX_SWAP_CANDIDATES,
   });
-  ranked.sort((a, b) => (b.strength ?? -1) - (a.strength ?? -1) || a.distance - b.distance
-    || a.candidate.name.localeCompare(b.candidate.name));
-  return { candidates: ranked.slice(0, MAX_SWAP_CANDIDATES).map((row) => row.candidate), token: admission.token };
+  return { candidates, token: admission.token };
 }

@@ -107,6 +107,7 @@ function FeedPostCard({
   viewerProfileId,
   onLike,
   onSaveRecipe,
+  onAdaptRecipe,
   onOpenComments,
   onShareDm,
   onToggleFollow,
@@ -121,6 +122,7 @@ function FeedPostCard({
   viewerProfileId: string | null;
   onLike: (post: SocialPostView) => void;
   onSaveRecipe: (post: SocialPostView) => void;
+  onAdaptRecipe?: (post: SocialPostView) => void;
   onOpenComments: (post: SocialPostView) => void;
   onShareDm: (post: SocialPostView) => void;
   onToggleFollow: (post: SocialPostView) => void;
@@ -164,6 +166,12 @@ function FeedPostCard({
           <button type="button" aria-label="Share via DM" onClick={() => onShareDm(post)}><Icon name="send" /></button>
           <AskDash title={post.recipePayload?.title ?? "Community post"} context={source}
             flow={post.kind === "routine" || post.kind === "video" ? "plan" : "swap"} />
+          {hasIngredients && onAdaptRecipe && (
+            <button type="button" onClick={() => onAdaptRecipe(post)}>
+              <Icon name="repeat" size={18} />
+              <span>Adapt for me</span>
+            </button>
+          )}
           <button type="button" disabled={!hasIngredients} aria-pressed={post.viewerSaved}
             aria-label={hasIngredients ? `Save recipe (${post.saveCount})` : "Save recipe unavailable: missing verified ingredients"}
             onClick={() => onSaveRecipe(post)}><Icon name="save" />{post.saveCount || null}</button>
@@ -320,6 +328,7 @@ export default function CommunityFeed({
   viewerProfileId,
   onLike,
   onSaveRecipe,
+  onAdaptRecipe,
   onOpenComments,
   onShareDm,
   onToggleFollow,
@@ -335,6 +344,7 @@ export default function CommunityFeed({
   viewerProfileId: string | null;
   onLike: (post: SocialPostView) => void;
   onSaveRecipe: (post: SocialPostView) => void;
+  onAdaptRecipe?: (post: SocialPostView) => void;
   onOpenComments: (post: SocialPostView) => void;
   onShareDm: (post: SocialPostView) => void;
   onToggleFollow: (post: SocialPostView) => void;
@@ -404,6 +414,7 @@ export default function CommunityFeed({
           viewerProfileId={viewerProfileId}
           onLike={onLike}
           onSaveRecipe={onSaveRecipe}
+          onAdaptRecipe={onAdaptRecipe}
           onOpenComments={onOpenComments}
           onShareDm={onShareDm}
           onToggleFollow={onToggleFollow}

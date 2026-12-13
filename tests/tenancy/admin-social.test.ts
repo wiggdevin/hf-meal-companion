@@ -425,6 +425,7 @@ import * as feedRoute from "@/app/api/social/feed/route";
 import * as postsRoute from "@/app/api/social/posts/route";
 import * as uploadRoute from "@/app/api/social/media/upload-url/route";
 import * as postRoute from "@/app/api/social/posts/[id]/route";
+import * as adaptRoute from "@/app/api/social/posts/[id]/adapt/route";
 import * as interactRoute from "@/app/api/social/posts/[id]/interact/route";
 import * as commentsRoute from "@/app/api/social/posts/[id]/comments/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
@@ -543,6 +544,8 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       () => postRoute.DELETE(makeReq(`http://localhost/api/social/posts/${POST_B}`, "DELETE"), { params: Promise.resolve({ id: POST_B }) }),
       () => uploadRoute.POST(makeReq("http://localhost/api/social/media/upload-url", "POST", { mimeType: "image/jpeg", byteLength: 1000 })),
       () => interactRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/interact`, "POST", { action: "like" }), { params: Promise.resolve({ id: POST_B }) }),
+      () => adaptRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`), { params: Promise.resolve({ id: POST_B }) }),
+      () => adaptRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`, "POST", { requestId: "req-1", rulesToken: { rulesVersion: 0, evidenceVersion: 1 }, choices: [] }), { params: Promise.resolve({ id: POST_B }) }),
       () => commentsRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/comments`), { params: Promise.resolve({ id: POST_B }) }),
       () => commentsRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/comments`, "POST", { body: "nice!" }), { params: Promise.resolve({ id: POST_B }) }),
       () => messagesRoute.GET(makeReq("http://localhost/api/social/messages")),
@@ -608,6 +611,8 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       () => postsRoute.POST(makeReq("http://localhost/api/social/posts", "POST", { kind: "tip", caption: "hi", tribe: "sweet" })),
       () => uploadRoute.POST(makeReq("http://localhost/api/social/media/upload-url", "POST", { mimeType: "image/jpeg", byteLength: 1000 })),
       () => interactRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/interact`, "POST", { action: "like" }), { params: Promise.resolve({ id: POST_B }) }),
+      () => adaptRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`), { params: Promise.resolve({ id: POST_B }) }),
+      () => adaptRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`, "POST", { requestId: "req-1", rulesToken: { rulesVersion: 0, evidenceVersion: 1 }, choices: [] }), { params: Promise.resolve({ id: POST_B }) }),
       () => commentsRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/comments`), { params: Promise.resolve({ id: POST_B }) }),
       () => commentsRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/comments`, "POST", { body: "nice" }), { params: Promise.resolve({ id: POST_B }) }),
       () => messagesRoute.GET(makeReq("http://localhost/api/social/messages")),
@@ -684,6 +689,12 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     ).toBe(404);
     expect(
       (await interactRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/interact`, "POST", { action: "like" }), { params: Promise.resolve({ id: POST_B }) })).status,
+    ).toBe(404);
+    expect(
+      (await adaptRoute.GET(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`), { params: Promise.resolve({ id: POST_B }) })).status,
+    ).toBe(404);
+    expect(
+      (await adaptRoute.POST(makeReq(`http://localhost/api/social/posts/${POST_B}/adapt`, "POST", { requestId: "req-blk", rulesToken: { rulesVersion: 0, evidenceVersion: 1 }, choices: [] }), { params: Promise.resolve({ id: POST_B }) })).status,
     ).toBe(404);
 
     const dmList = await messagesRoute.GET(makeReq("http://localhost/api/social/messages"));

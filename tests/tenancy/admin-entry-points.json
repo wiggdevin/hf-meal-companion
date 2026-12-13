@@ -484,6 +484,10 @@
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/profile/route"
   },
+  "lib/server/social-adapt.ts": {
+    "test": "tests/tenancy/admin-social.test.ts",
+    "via": "@/app/api/social/posts/[id]/adapt/route"
+  },
   "lib/server/social-auth.ts": {
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/feed/route"
