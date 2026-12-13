@@ -13,8 +13,11 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FoodHit } from "@/lib/coach/executors";
-import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
-import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
+import { allergenKey } from "@/lib/policy/allergens";
+import {
+  evaluatePolicy, unresolvedFacets, type ConstraintProfile, type PolicyVerdict,
+} from "@/lib/policy/constraints";
+import { FACET_RULES, type PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { isActiveHardRule } from "@/lib/policy/profiles/types";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import {
@@ -39,25 +42,122 @@ export type MenuSearch = (userId: string, query: string, limit: number) => Promi
  */
 export const MAX_MENU_LOOKUPS = 48;
 
-/** One menu dish against the account's rules, with its Avoid-list mark already resolved. */
-export function menuVerdict(profile: MenuProfile, dish: MenuCandidate, onAvoidList = false): MenuVerdict {
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const freeClaim = (term: string): RegExp => {
+  const escaped = escapeRegex(term);
+  return new RegExp(`\\b(?:${escaped}[\\s-]*free|(?:no|without)[\\s-]+${escaped})\\b`, "i");
+};
+
+const ALLERGEN_CLAIMS: Readonly<Record<string, RegExp>> = {
+  gluten: /\b(?:gluten[\s-]*free|wheat[\s-]*free|no[\s-]+(?:gluten|wheat)|without[\s-]+(?:gluten|wheat)|c(?:oe|e)liac[\s-]*(?:safe|friendly)|gf)\b/i,
+  wheat: /\b(?:wheat[\s-]*free|gluten[\s-]*free|no[\s-]+(?:wheat|gluten)|without[\s-]+(?:wheat|gluten)|gf)\b/i,
+  dairy: /\b(?:dairy[\s-]*free|milk[\s-]*free|lactose[\s-]*free|non[\s-]*dairy|no[\s-]+(?:dairy|milk|lactose)|without[\s-]+(?:dairy|milk|lactose)|vegan|plant[\s-]*based)\b/i,
+  egg: /\b(?:egg[\s-]*free|no[\s-]+eggs?|without[\s-]+eggs?|vegan|plant[\s-]*based)\b/i,
+  peanut: /\b(?:peanut[\s-]*free|nut[\s-]*free|no[\s-]+(?:peanuts?|nuts)|without[\s-]+(?:peanuts?|nuts))\b/i,
+  "tree-nut": /\b(?:tree[\s-]*nut[\s-]*free|nut[\s-]*free|no[\s-]+(?:tree[\s-]*nuts?|nuts)|without[\s-]+(?:tree[\s-]*nuts?|nuts))\b/i,
+  soy: /\b(?:soy[\s-]*free|soya[\s-]*free|no[\s-]+soya?|without[\s-]+soya?)\b/i,
+  sesame: /\b(?:sesame[\s-]*free|no[\s-]+sesame|without[\s-]+sesame)\b/i,
+  fish: /\b(?:fish[\s-]*free|seafood[\s-]*free|no[\s-]+(?:fish|seafood)|without[\s-]+(?:fish|seafood)|vegan|vegetarian|plant[\s-]*based)\b/i,
+  shellfish: /\b(?:shellfish[\s-]*free|seafood[\s-]*free|no[\s-]+(?:shellfish|seafood)|without[\s-]+(?:shellfish|seafood)|vegan|vegetarian|kosher|plant[\s-]*based)\b/i,
+  crustacean: /\b(?:shellfish[\s-]*free|seafood[\s-]*free|no[\s-]+(?:shellfish|seafood)|without[\s-]+(?:shellfish|seafood)|vegan|vegetarian|kosher|plant[\s-]*based)\b/i,
+};
+
+const FLAG_CLAIMS: Readonly<Record<PolicyPreferenceFlag, RegExp>> = {
+  vegan: /\b(?:vegan|plant[\s-]*based)\b/i,
+  vegetarian: /\b(?:vegetarian|vegan|plant[\s-]*based|meat[\s-]*free|meatless)\b/i,
+  pescatarian: /\b(?:pesc[ae]tarian|vegetarian|vegan|plant[\s-]*based|meat[\s-]*free|meatless)\b/i,
+  halal: /\b(?:halal|zabihah?|dhabihah)\b/i,
+  kosher: /\b(?:kosher|glatt|pareve|parve)\b/i,
+  no_pork: /\b(?:pork[\s-]*free|no[\s-]+pork|without[\s-]+pork|halal|kosher)\b/i,
+  no_beef: /\b(?:beef[\s-]*free|no[\s-]+beef|without[\s-]+beef)\b/i,
+  no_shellfish: ALLERGEN_CLAIMS.shellfish,
+  no_eggs: ALLERGEN_CLAIMS.egg,
+  no_soy: ALLERGEN_CLAIMS.soy,
+  no_peanuts: ALLERGEN_CLAIMS.peanut,
+  low_fodmap: /\b(?:low[\s-]*fodmap|fodmap[\s-]*(?:friendly|free|safe))\b/i,
+};
+
+const FACET_CLAIMS: Readonly<Record<string, RegExp>> = {
+  contains_gluten: ALLERGEN_CLAIMS.gluten,
+  contains_dairy: ALLERGEN_CLAIMS.dairy,
+  contains_egg: ALLERGEN_CLAIMS.egg,
+  contains_peanut: ALLERGEN_CLAIMS.peanut,
+  contains_tree_nut: ALLERGEN_CLAIMS["tree-nut"],
+  contains_soy: ALLERGEN_CLAIMS.soy,
+  contains_sesame: ALLERGEN_CLAIMS.sesame,
+  shellfish: ALLERGEN_CLAIMS.shellfish,
+  fish_seafood: ALLERGEN_CLAIMS.fish,
+  pork: FLAG_CLAIMS.no_pork,
+  beef: FLAG_CLAIMS.no_beef,
+  meat: FLAG_CLAIMS.vegetarian,
+  animal_product: FLAG_CLAIMS.vegan,
+  alcohol: /\b(?:alcohol[\s-]*free|non[\s-]*alcoholic|zero[\s-]*proof|no[\s-]+alcohol|without[\s-]+alcohol)\b/i,
+};
+
+/**
+ * True when the dish is policy-unverified and its own text makes a dietary claim matching an
+ * unresolved rule of this account (JC-002, plan §03/§04). An ordinary restaurant dish with no
+ * matching claim still keeps its "Ask about …" / "Check it …" pick; a claim-only dish is kept
+ * out of eligible picks rather than promoted on its own unverified wording.
+ */
+function unverifiedRuleClaim(profile: MenuProfile, dish: MenuCandidate, policy: PolicyVerdict): boolean {
+  if (policy.verdict !== "unverified") return false;
+  const text = [dish.name, ...dish.ingredients].join(", ");
+  for (const finding of policy.allergens ?? []) {
+    if (finding.outcome !== "unknown") continue;
+    const key = allergenKey(finding.allergen);
+    const matcher = ALLERGEN_CLAIMS[key] ?? freeClaim(key);
+    if (matcher.test(text)) return true;
+  }
+  const unresolved = policy.marks ? unresolvedFacets(policy.marks) : null;
+  for (const flag of profile.preferenceFlags ?? []) {
+    const open = unresolved === null || unresolved.has(flag)
+      || FACET_RULES[flag].some((rule) => unresolved.has(rule.facet));
+    if (open && FLAG_CLAIMS[flag].test(text)) return true;
+  }
+  const profileRules = "profileRules" in profile ? profile.profileRules : undefined;
+  for (const rule of profileRules?.items ?? []) {
+    if (!isActiveHardRule(rule, profileRules!.asOf)) continue;
+    const open = unresolved === null || unresolved.has(rule.facet);
+    const matcher = FACET_CLAIMS[rule.facet];
+    if (open && matcher?.test(text)) return true;
+  }
+  for (const facet of unresolved ?? []) {
+    if (!facet.startsWith("custom_ingredient:")) continue;
+    const term = facet.slice("custom_ingredient:".length).trim();
+    if (term && freeClaim(term).test(text)) return true;
+  }
+  return false;
+}
+
+function judgeMenuDish(profile: MenuProfile, dish: MenuCandidate, onAvoidList = false):
+  { policy: PolicyVerdict; verdict: MenuVerdict } {
   const flags = profile.preferenceFlags;
-  const verdict = evaluatePolicy(profile, {
+  const policy = evaluatePolicy(profile, {
     foodRefId: null, allergenTags: null, category: null, onEatsList: false, onAvoidList,
     ingredientsText: [dish.name, ...dish.ingredients].join(", "), ingredientsTextIsLabel: false,
     foodName: dish.name, packaged: false,
     ...(flags && flags.length > 0 ? { preferenceFlags: flags } : {}),
     ...("profileRules" in profile && profile.profileRules ? { profileRules: profile.profileRules } : {}),
   });
-  if (verdict.verdict === "blocked") return { blocked: true, check: null };
+  if (policy.verdict === "blocked") return { policy, verdict: { blocked: true, check: null } };
   const allergens = [...new Set(profile.avoid_allergens.map((a) => a.trim()).filter(Boolean))];
-  if (allergens.length > 0) return { blocked: false, check: askAbout(allergens.slice(0, 3)) };
+  if (allergens.length > 0) return { policy, verdict: { blocked: false, check: askAbout(allergens.slice(0, 3)) } };
   const rules = (profile.custom_rules?.length ?? 0) > 0 || profile.banned_categories.length > 0
     || flags === null || (flags?.length ?? 0) > 0
     || activeProfileRules(profile);
-  if (rules) return { blocked: false, check: "Check it against your food rules" };
+  if (rules) return { policy, verdict: { blocked: false, check: "Check it against your food rules" } };
   // Re-audit r1 #6: a search miss is not a clear, so an account with Avoid marks is told to look.
-  return { blocked: false, check: profile.avoid_food_ref_ids.length > 0 ? "Check it against your Avoid list" : null };
+  return {
+    policy,
+    verdict: { blocked: false, check: profile.avoid_food_ref_ids.length > 0 ? "Check it against your Avoid list" : null },
+  };
+}
+
+/** One menu dish against the account's rules, with its Avoid-list mark already resolved. */
+export function menuVerdict(profile: MenuProfile, dish: MenuCandidate, onAvoidList = false): MenuVerdict {
+  return judgeMenuDish(profile, dish, onAvoidList).verdict;
 }
 
 function activeProfileRules(profile: MenuProfile): boolean {
@@ -135,7 +235,12 @@ export async function screenMenu(userId: string, candidates: readonly MenuCandid
       const looks = [dish.name, ...dish.ingredients].map(avoided);
       // Not every name could be looked up: drop the dish rather than show it unchecked.
       if (looks.some((look) => look === null)) return { blocked: true, check: null };
-      return menuVerdict(profile, dish, (await Promise.all(looks)).some(Boolean));
+      const { policy, verdict } = judgeMenuDish(profile, dish, (await Promise.all(looks)).some(Boolean));
+      // JC-002: drop dishes whose only support for an account's rule is their own unverified claim.
+      if (!verdict.blocked && unverifiedRuleClaim(profile, dish, policy)) {
+        return { blocked: true, check: null };
+      }
+      return verdict;
     }));
     batch.forEach((dish, i) => verdicts.set(dish, judged[i]));
     passed += judged.filter((verdict) => !verdict.blocked).length;
