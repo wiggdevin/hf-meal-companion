@@ -25,6 +25,7 @@ import { clock, useSettledMeal } from "@/components/today/overview/NextMealRow";
 import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
 import Nutrition from "./Nutrition";
 import Score, { useTraining } from "./Score";
+import styles from "./Today.module.css";
 
 const Widgets = dynamic(() => import("./Widgets"));
 
@@ -122,10 +123,10 @@ export default function Today(props: Props) {
   const control = next && primary === "meal" ? props.logMealControl?.(next.slot) : undefined;
   return <Kit screen={`today ${section === "Meal details" ? "lower" : ""}`} className="today-surface">
     <div className="todayScroll">
-      <div className="passArea">
+      <div className={`passArea ${styles.passArea}`}>
         <div className="aura" />
         <Link href="/settings" className="leftAvatar" aria-label="Profile"><Avatar /></Link>
-        <div className="passButton" aria-hidden="true">
+        <div className={`passButton ${styles.passButton}`} aria-hidden="true">
           <span className="pass foil"><Wordmark /><Art name={`stamp-${look}`} className="stamp" />
             <small>Day {day.date.slice(8)}</small></span>
         </div>
@@ -174,7 +175,7 @@ export default function Today(props: Props) {
           <button className="row" type="button" onClick={() => show("Meals logged")}>Meals logged <Icon name="history" /></button>
           <button className="row" type="button" onClick={() => leaveFor(onWater)}>Log water <Icon name="water" /></button>
           <button className="row" type="button" onClick={openDayControls}>Calendar and day settings <Icon name="settings" /></button>
-          <Link className="row" href="/week">Week <Icon name="week" /></Link>
+          <Link className="row" href={day.date === props.today ? "/week" : `/week?d=${day.date}`}>Week <Icon name="week" /></Link>
           <button className="row" type="button" onClick={() => show("Daily score")}>Daily score <Icon name="heart" /></button>
           <button className="row" type="button" onClick={() => show("Live widgets")}>Live widgets <Icon name="bell" /></button>
           <button className="row" type="button" onClick={() => show("Share")}>Share <Icon name="send" /></button>

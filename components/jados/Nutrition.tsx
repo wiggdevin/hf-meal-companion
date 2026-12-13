@@ -10,17 +10,18 @@ import type { TodayLive } from "@/lib/today/resolve-inputs";
 
 export function MacroRing({ shares, label, kcal }: { shares: number[]; label: string; kcal: string }) {
   return <div className="macroRing">
-    <svg role="img" viewBox="0 0 210 210" fill="none" aria-label={shares.length
+    <svg role="img" viewBox="-14 -14 238 238" fill="none" aria-label={shares.length
       ? `Protein ${shares[0]}%, carbs ${shares[1]}%, fat ${shares[2]}%` : "No macros logged"}>
       {!shares.length && <circle className="empty-arc" cx="105" cy="105" r="82" strokeWidth="17" />}
       {shares.map((pct, i) => {
         const start = shares.slice(0, i).reduce((sum, n) => sum + n, 0);
         const angle = ((start + pct / 2) * 3.6 - 90) * Math.PI / 180;
+        const badgeWidth = pct >= 100 ? 50 : 44;
         return pct > 0 && <g key={i}>
           <circle cx="105" cy="105" r="82" strokeWidth="17" strokeLinecap="round" pathLength="100"
             transform={`rotate(${-90 + start * 3.6 + 7.2} 105 105)`} strokeDasharray={`${Math.max(.01, pct - 4)} 100`} />
           <g transform={`translate(${105 + 92 * Math.cos(angle)},${105 + 92 * Math.sin(angle)})`}>
-            <rect x="-22" y="-12" width="44" height="24" rx="11" />
+            <rect x={-badgeWidth / 2} y="-12" width={badgeWidth} height="24" rx="11" />
             <text x="0" y="5" textAnchor="middle" fontSize="16" fontWeight="700">{pct}%</text>
           </g>
         </g>;

@@ -30,13 +30,13 @@ export function RecipeLabel({ recipe, serving, swapped, estimated }: {
 }) {
   const n = (v: number | null) => v == null ? "—" : Math.round(v);
   return <Kit className="recipe-panel" screen="detail">
-    <div className="label foil" aria-hidden="true">
-      <div className="crimp" />
+    <div className="label foil" role="group" aria-label="Serving nutrition">
+      <div className="crimp" aria-hidden="true" />
       <div className="labelSticker"><b>01 / SERVE</b><span>{estimated ? "ESTIMATE" : "PUBLISHED"}</span></div>
       <div className="specText">{n(serving.kcal)} KCAL &nbsp; {n(serving.protein)} G PRO<br />
         {n(serving.carbs)} G CARB &nbsp; {n(serving.fat)} G FAT</div>
-      <span className="logo">JADOS</span>
-      <div className="codeGrid">{Array.from({ length: 100 }, (_, i) =>
+      <span className="logo" aria-hidden="true">JADOS</span>
+      <div className="codeGrid" aria-hidden="true">{Array.from({ length: 100 }, (_, i) =>
         <i key={i} className={Math.sin(i * 241) > .05 ? "printed" : ""} />)}</div>
     </div>
     {!swapped && <div className="recipeActions row">

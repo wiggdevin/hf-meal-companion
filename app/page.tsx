@@ -1077,7 +1077,7 @@ export default function Today() {
                 onSaved={refresh}
               />
               {/* Interim way into the Week screen until the week's charts (W4) link to it. */}
-              <Link href="/week" aria-label="Open the Week screen"
+              <Link href={isToday ? "/week" : `/week?d=${viewedDate}`} aria-label="Open the Week screen"
                 className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption font-semibold text-charcoal">
                 Week
               </Link>

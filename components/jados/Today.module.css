@@ -1,0 +1,15 @@
+/* Keep Today's pass card clear of the viewport top at safe-top 0 and below notch insets on web/PWA. */
+:global(html:not([data-ios]) .jados .kit) .passArea {
+  box-sizing: border-box;
+  margin-top: 0;
+  padding-top: var(--safe);
+  height: calc(196px + var(--safe));
+}
+
+:global(html:not([data-ios]) .jados .kit) .passButton {
+  top: var(--safe);
+}
+
+:global(html[data-ios] .jados .kit) .passButton {
+  top: 0;
+}
