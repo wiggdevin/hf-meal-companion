@@ -214,11 +214,16 @@ export async function requireAdultSocialUser(
   preAuth?: { userId: string; client: SupabaseClient },
 ): Promise<AdultSocialContext> {
   const { userId, client } = preAuth ?? (await requireUser(req));
+  // Never let an untrusted `?date=` query parameter advance the reference date used for 18+ checks.
   const day = await accountDay(client, userId, {
     purpose: "requireAdultSocialUser",
-    clientDay: clientDayFromRequest(req),
   });
-  const { account } = await resolveVerifiedAdultBirthDate(client, userId, day.date);
+  const requestedDay = clientDayFromRequest(req);
+  const ageCheckDate =
+    requestedDay && /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) && requestedDay < day.date
+      ? requestedDay
+      : day.date;
+  const { account } = await resolveVerifiedAdultBirthDate(client, userId, ageCheckDate);
   if (account.social_opted_in !== true) {
     throw new HttpError(403, "social_opt_in_required", SOCIAL_OPT_IN_REQUIRED_MESSAGE);
   }
