@@ -136,6 +136,14 @@ describe("ExerciseSection", () => {
     expect(html).toContain("Remove session");
   });
 
+  it("renders unknown week energy as an em dash, never 0, and keeps a measured zero as 0", () => {
+    const unknownHtml = exercise({ workouts: [{ ...WORKOUT, activeKcal: null }] });
+    expect(unknownHtml).toContain("—</span> kcal");
+    expect(unknownHtml).not.toContain("0</span> kcal");
+    const zeroHtml = exercise({ workouts: [{ ...WORKOUT, activeKcal: 0 }] });
+    expect(zeroHtml).toContain("0</span> kcal");
+  });
+
   it("offline: the cached list without the logger", () => {
     const html = exercise({ offline: true });
     expect(html).toContain("Offline");

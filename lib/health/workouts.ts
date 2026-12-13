@@ -106,8 +106,8 @@ export function workoutMinutes(w: Pick<Workout, "start" | "end">): number {
 export type WorkoutWeek = {
   sessions: number;
   minutes: number;
-  /** Only the sessions that carry a number; a session without one adds nothing. */
-  kcal: number;
+  /** Sum of sessions that carry an energy figure, or null when none do (unknown, never 0). */
+  kcal: number | null;
   modalities: { modality: WorkoutModality; sessions: number; minutes: number }[];
 };
 
@@ -136,10 +136,11 @@ export function summarizeWorkouts(workouts: Workout[]): WorkoutWeek {
     const of = unique.filter((w) => w.modality === modality);
     return { modality, sessions: of.length, minutes: of.reduce((a, w) => a + workoutMinutes(w), 0) };
   }).filter((m) => m.sessions > 0).sort((a, b) => b.minutes - a.minutes);
+  const knownKcal = unique.filter((w) => w.activeKcal !== null).map((w) => w.activeKcal as number);
   return {
     sessions: unique.length,
     minutes: unique.reduce((a, w) => a + workoutMinutes(w), 0),
-    kcal: Math.round(unique.reduce((a, w) => a + (w.activeKcal ?? 0), 0)),
+    kcal: knownKcal.length > 0 ? Math.round(knownKcal.reduce((a, v) => a + v, 0)) : null,
     modalities,
   };
 }

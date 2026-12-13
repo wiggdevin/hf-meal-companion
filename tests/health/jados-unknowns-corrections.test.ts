@@ -96,12 +96,10 @@ describe("unknown totals in summaries (JE-009, JE-010)", () => {
     expect(summarizeWorkouts([workout({ activeKcal: 220 }), workout({ id: "w-2", activeKcal: null })]).kcal).toBe(220);
   });
 
-  it("pins today's value: a week where no session has a figure reports kcal 0", () => {
-    expect(summarizeWorkouts([workout({ activeKcal: null })]).kcal).toBe(0);
-  });
-
-  it.fails("JE-009 a week where no session has an energy figure reports unknown, not 0", () => {
+  it("JE-009 a week where no session has an energy figure reports unknown, not 0", () => {
     expect(summarizeWorkouts([workout({ activeKcal: null })]).kcal).toBeNull();
+    expect(summarizeWorkouts([]).kcal).toBeNull();
+    expect(summarizeWorkouts([workout({ activeKcal: 0 })]).kcal).toBe(0);
   });
 
   it("pins today's value: Liquid reports loadKcal 0 when active energy is unknown and nothing was logged", () => {
