@@ -25,6 +25,7 @@ import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/ty
 import Notice from "@/components/ui/Notice";
 import { ruleMarkKey } from "@/lib/rule-mark";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
+import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency } from "@/lib/shopping/list-client";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
@@ -45,8 +46,11 @@ function initialDraft(): ShoppingDraft {
   return { ...draft, effort: effort === "none" || effort === "minimal" ? effort : "standard" };
 }
 function draftFromPeriod(period: ShoppingPeriod): ShoppingDraft {
+  const mealPeople = normalizeMealPeople(period.mealPeople);
   return { startDate: period.startDate, endDate: period.endDate,
-    timezone: period.timezone, people: period.people, mealCoverage: period.mealCoverage,
+    timezone: period.timezone, people: period.people,
+    ...(mealPeople ? { mealPeople } : {}),
+    mealCoverage: period.mealCoverage,
     mode: period.mode, effort: period.effort, maxActiveMinutes: period.maxActiveMinutes,
     variety: period.variety, budgetAmount: period.budgetAmount, currency: period.currency,
     locale: period.locale, lockMode: period.lockMode, title: period.title ?? null };
@@ -418,8 +422,11 @@ export default function ShoppingRoot() {
     const base = draft ?? fresh;
     // The planner's people and meals carry over only when they could start a list.
     const usable = draftProblem({ ...base, ...dates }) === null;
-    const next = { ...base, ...dates, title, lockMode: "none" as const,
-      people: usable ? base.people : fresh.people, mealCoverage: usable ? base.mealCoverage : fresh.mealCoverage };
+    const carriedMealPeople = usable ? normalizeMealPeople(base.mealPeople) : undefined;
+    const { mealPeople: _droppedMealPeople, ...baseRest } = base;
+    const next = { ...baseRest, ...dates, title, lockMode: "none" as const,
+      people: usable ? base.people : fresh.people, mealCoverage: usable ? base.mealCoverage : fresh.mealCoverage,
+      ...(carriedMealPeople ? { mealPeople: carriedMealPeople } : {}) };
     // A retry of the same list (an answer that was lost) reuses its request id: one list, never two.
     const key = JSON.stringify([title, dates.startDate, dates.endDate]);
     const requestId = createRequest.current?.key === key ? createRequest.current.id : crypto.randomUUID();

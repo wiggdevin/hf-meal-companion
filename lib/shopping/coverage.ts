@@ -81,6 +81,19 @@ export function slotClocksFor(
 export type CoverageFallback = { localDate: string; occasion: MealWord; slotId: string | null };
 
 /**
+ * The occasion word that placed `slot`, including when a fallback put an occasion in a slot
+ * whose own clock had a different occasion. Used by per-meal diners (JD-009) so a fallback
+ * breakfast/dinner still receives its configured diner count.
+ */
+export function coverageOccasionForSlot(
+  slot: SlotClock, fallbacks: readonly CoverageFallback[],
+): MealWord | undefined {
+  const fallback = fallbacks.find((row) => row.slotId === slot.slotId);
+  if (fallback) return fallback.occasion;
+  return slot.occasion !== "other" ? slot.occasion : undefined;
+}
+
+/**
  * The slots one date's coverage means, in slot order, and any explicit fallbacks. Slots are
  * assigned one to one: a named slot ("meal-2") is taken first; then every meal word takes the free
  * slot whose clock is that meal, nearest its usual time; only then does a word with no match fall

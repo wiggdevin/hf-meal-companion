@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import Button from "@/components/ui/Button";
 import DateField from "@/components/ui/DateField";
+import Disclosure from "@/components/ui/Disclosure";
 import GlassSelect from "@/components/ui/GlassSelect";
 import Notice from "@/components/ui/Notice";
 import { defaultShoppingDraft, draftProblem, realCalendarDate,
   type ShoppingDraft } from "@/lib/shopping/contracts";
+import { isMealPeopleKey, MAX_DINERS, MIN_DINERS, normalizeMealPeople, pruneMealPeople,
+  type MealPeopleKey } from "@/lib/shopping/diners";
 
 // The draft, its checks and its default live in lib/shopping/contracts; kept here for importers.
 export { defaultShoppingDraft, draftProblem, realCalendarDate, type ShoppingDraft };
@@ -35,6 +39,33 @@ const STANDARD_MEALS = [
   ["meal-3", "Dinner", "dinner"],
   ["meal-4", "Snack", "snack"],
 ] as const;
+
+const COVERAGE_LABEL: Readonly<Record<MealPeopleKey, string>> = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+  snack: "Snack",
+  "meal-1": "Meal 1",
+  "meal-2": "Meal 2",
+  "meal-3": "Meal 3",
+  "meal-4": "Meal 4",
+  "meal-5": "Meal 5",
+  "meal-6": "Meal 6",
+};
+
+const COVERAGE_ORDER: readonly MealPeopleKey[] = [
+  "breakfast", "lunch", "dinner", "snack",
+  "meal-1", "meal-2", "meal-3", "meal-4", "meal-5", "meal-6",
+];
+
+function coveredMealEntries(mealCoverage: readonly string[]): { key: MealPeopleKey; label: string }[] {
+  const seen = new Set<MealPeopleKey>();
+  for (const raw of mealCoverage) {
+    const normalized = raw.trim().toLowerCase();
+    if (isMealPeopleKey(normalized)) seen.add(normalized);
+  }
+  return COVERAGE_ORDER.filter((key) => seen.has(key)).map((key) => ({ key, label: COVERAGE_LABEL[key] }));
+}
 
 function coverageSlot(value: string): string | null {
   const normalized = value.trim().toLowerCase();
@@ -65,6 +96,34 @@ export default function ShoppingControls({ draft, onChange, onPreview, busy = fa
     latestDraft.current = next;
     onChange(next);
   }
+  function updateCoverage(nextCoverage: string[]) {
+    const base = latestDraft.current;
+    const pruned = pruneMealPeople(base.mealPeople, nextCoverage);
+    const { mealPeople: _old, ...rest } = base;
+    const next: ShoppingDraft = pruned
+      ? { ...rest, mealCoverage: nextCoverage, mealPeople: pruned }
+      : { ...rest, mealCoverage: nextCoverage };
+    latestDraft.current = next;
+    onChange(next);
+  }
+  function stepMealPeople(key: MealPeopleKey, nextCount: number) {
+    const clamped = Math.min(MAX_DINERS, Math.max(MIN_DINERS, nextCount));
+    const base = latestDraft.current;
+    const current = { ...(base.mealPeople ?? {}) };
+    if (clamped === base.people) delete current[key];
+    else current[key] = clamped;
+    const normalized = normalizeMealPeople(current);
+    const { mealPeople: _old, ...rest } = base;
+    const next: ShoppingDraft = normalized ? { ...rest, mealPeople: normalized } : rest;
+    latestDraft.current = next;
+    onChange(next);
+  }
+  const coveredMeals = coveredMealEntries(draft.mealCoverage);
+  const fallbackPeople = Number.isInteger(draft.people) && draft.people >= MIN_DINERS && draft.people <= MAX_DINERS
+    ? draft.people : MIN_DINERS;
+  const overrideCount = coveredMeals.filter(({ key }) =>
+    draft.mealPeople?.[key] !== undefined && draft.mealPeople[key] !== fallbackPeople).length;
+  const customSummary = overrideCount > 0 ? `${overrideCount} custom` : undefined;
   const range = draft.startDate && draft.endDate ? Math.round((new Date(`${draft.endDate}T12:00:00Z`).getTime() -
     new Date(`${draft.startDate}T12:00:00Z`).getTime()) / 86400000) + 1 : 0;
   const period = custom ? "Custom" : range === 7 ? "7 days" : range >= 28 && range <= 31 ? "Month" : "Custom";
@@ -116,13 +175,13 @@ export default function ShoppingControls({ draft, onChange, onPreview, busy = fa
               aria-pressed={selected}
               onClick={() => {
                 const withoutSlot = draft.mealCoverage.filter((meal) => coverageSlot(meal) !== slot);
-                set("mealCoverage", selected ? withoutSlot : [...withoutSlot, value]);
+                updateCoverage(selected ? withoutSlot : [...withoutSlot, value]);
               }}>{label}</Button>;
           })}
       </div>
     </fieldset>
     <div className="grid grid-cols-2 gap-3">
-      <label className="flex flex-col gap-1 text-sm">People<input className="well min-h-11 px-3" type="number" min="1" step="1"
+      <label className="flex flex-col gap-1 text-sm">People<input className="well min-h-11 px-3" type="number" min="1" max={MAX_DINERS} step="1"
         inputMode="numeric" value={people} onChange={(event) => {
           const value = event.target.value;
           const next = value.trim() === "" ? 0 : Number(value);
@@ -134,6 +193,39 @@ export default function ShoppingControls({ draft, onChange, onPreview, busy = fa
         onChange={(value) => set("effort", value as ShoppingDraft["effort"])}
         options={[{ value: "none", label: "No cooking" }, { value: "minimal", label: "Minimal" },
           { value: "standard", label: "Standard" }]} /></div>
+      {coveredMeals.length > 0 && <div className="col-span-2">
+        <Disclosure variant="row" size="sm" title="Different for some meals"
+          aside={customSummary} defaultOpen={overrideCount > 0}>
+          <div className="flex flex-col gap-2 pt-1">
+            {coveredMeals.map(({ key, label }) => {
+              const count = draft.mealPeople?.[key] ?? fallbackPeople;
+              const isCustom = draft.mealPeople?.[key] !== undefined && draft.mealPeople[key] !== fallbackPeople;
+              return <div key={key} className="flex min-h-11 items-center justify-between gap-2">
+                <span className="min-w-0 text-sm text-charcoal">
+                  {label}
+                  {isCustom && <span className="ml-1.5 text-tiny text-muted">custom</span>}
+                </span>
+                <div className="flex shrink-0 items-center gap-2" role="group" aria-label={`Diners for ${label}`}>
+                  <Button variant="tertiary" shape="circle" size="md"
+                    aria-label={`Fewer diners for ${label}`}
+                    disabled={count <= MIN_DINERS}
+                    onClick={() => stepMealPeople(key, count - 1)}>
+                    <Minus size={16} aria-hidden="true" />
+                  </Button>
+                  <span className="numeral min-w-8 text-center text-body font-medium text-charcoal"
+                    aria-live="polite">{count}</span>
+                  <Button variant="tertiary" shape="circle" size="md"
+                    aria-label={`More diners for ${label}`}
+                    disabled={count >= MAX_DINERS}
+                    onClick={() => stepMealPeople(key, count + 1)}>
+                    <Plus size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>;
+            })}
+          </div>
+        </Disclosure>
+      </div>}
       <div className="flex flex-col gap-1 text-sm">List style<GlassSelect aria-label="List style" value={draft.mode}
         onChange={(value) => set("mode", value as ShoppingDraft["mode"])}
         options={[{ value: "simple", label: "Keep it simple" }, { value: "balanced", label: "Balanced" }]} /></div>

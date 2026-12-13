@@ -13,6 +13,7 @@ import type { Food } from "@/lib/foods";
 import { sameBaseName } from "@/lib/foods/base-name";
 import { aisleOf, aisleRank, type Aisle } from "@/lib/foods/aisle";
 import { componentRuleMark, type EligibleView } from "@/lib/foods/rule-marks";
+import { isPlainTapWater } from "@/lib/shopping/purchase-form";
 import { boughtName } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import type { RuleMark } from "@/lib/types";
@@ -71,9 +72,10 @@ export function pickSources({ foods, starred, starredRows = [], taste, view, lin
   }
   const seen = new Set<string>();
   const item = (name: string, source: PickSource, role: Food["role"] | null, bundledId?: string | null): PickItem | null => {
+    if (isPlainTapWater(name)) return null;
     const bought = boughtName(name) || name.trim();
     const key = pickKey(bought);
-    if (!key || seen.has(key) || isAvoided(name)) return null;
+    if (!key || isPlainTapWater(bought) || seen.has(key) || isAvoided(name)) return null;
     seen.add(key);
     const listed = byName.get(matchKey(bought)) ?? [];
     return { key, name: bought, source, role,
