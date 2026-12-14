@@ -2,7 +2,7 @@
 
 /**
  * Pure body-summary view and formatting helpers retained for the full Body experience and its
- * tests. Today now presents these signals through HealthOrbit instead of mounting this card.
+ * tests. Today no longer mounts this card.
  */
 import type { TdeeLine } from "@/components/TdeeLines";
 import KcalText from "@/components/ui/KcalText";

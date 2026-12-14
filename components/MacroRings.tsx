@@ -300,7 +300,7 @@ export default function MacroRings({ targets, consumed, water, onAddCup, onSetCu
       </>
     );
   }
-  // The water dial reads in the account's unit, like the orbit's detail (components/HealthOrbitDetail).
+  // The water dial reads in the account's unit.
   const unit = water?.unit ?? "cups";
   const waterSpec: GaugeSpec = { ...WATER, unit: ` ${unit}` };
   const specOf = (spec: GaugeSpec) => spec.key === "water" ? waterSpec : spec;
