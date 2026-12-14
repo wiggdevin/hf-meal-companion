@@ -161,9 +161,10 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient) {
       return oneThenSync(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt }));
     },
     /** A lift from a routine: its name, and one open set per exercise with no figures, all in the write of the start. */
-    startRoutine: (tz: string, title: string, exercises: readonly string[]) => {
+    startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false) => {
       const startedAt = new Date().toISOString();
-      const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(), exercise }));
+      const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(),
+        exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
       return oneThenSync(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, {}, () => sets));
     },
     /** A run that is over: both ends are the person's own. */

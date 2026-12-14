@@ -16,6 +16,7 @@ import Routines from "./Routines";
 import RunForm from "./RunForm";
 import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
+import StrengthProgram from "./StrengthProgram";
 import { isLive, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
 import { useTrainingStore } from "./useTrainingStore";
 
@@ -89,6 +90,9 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
     {shown === null && !logging && <StartCard store={store} tz={tz} logRun={logRun} onLogRun={() => setLogging(true)} />}
     {/* The local prototype only: docs/plans/2026-12-13-craft-spine.md. */}
     {process.env.NODE_ENV === "development" && shown === null && !logging && <Routines store={store} tz={tz} />}
+    {/* Keep an unsaved preview while another form is open. An account change unmounts this entire screen. */}
+    {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_CRAFT_DEMO === "1" &&
+      <div hidden={shown !== null || logging}><StrengthProgram store={store} tz={tz} /></div>}
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }

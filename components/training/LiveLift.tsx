@@ -29,7 +29,7 @@ type Props = { store: TrainingStore; session: TrainingSession; onFinished: () =>
 /** Routines seed untouched blank sets at the start. Never repurpose a set someone entered later. */
 function seeded(session: TrainingSession, set: TrainingSet) {
   return process.env.NODE_ENV === "development" && set.addedAt === session.startedAt && set.rev === 1
-    && !set.done && !set.bodyweight && set.side === null && set.group === null && set.suggestion === null
+    && !set.done && set.side === null && set.group === null && set.suggestion === null
     && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
 }
 

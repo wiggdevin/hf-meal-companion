@@ -82,6 +82,12 @@ Routine reads and saves need connectivity. Once loaded, a routine can start offl
 
 In a temporary iPhone WebKit test app on iOS 27.0.1, the actual TrainingArea, device account handles and IndexedDB ran with synthetic responses. After A opened Next time, hold a second response, switch to B, release A’s response and verify no lift or advice appears. Switch back to A, fail a request and retry. The retry must show nine reps for the eight-rep Row at effort seven. This checked the device boundary. Live sign-in and database isolation are separate checks.
 
+## Strength program walkthrough
+
+Open Train → Strength program in the local preview. Choose two days and dumbbells. Review both days and save. Change a movement, decline the change and reload. Check that the original movement is back, no extra equipment appears and the account's nutrition targets are unchanged. Repeat with a saved swap. Start the first day offline and check the exercise order after reopening. Reconnect and finish the lift. Use Next time on the saved session to review progression.
+
+The program belongs to the current account on this device. Starting a day copies its movements into a regular lift. Changes to the program leave that lift, saved routines, the separate training calendar and nutrition targets alone.
+
 ## Choose next slice
 
 Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.
