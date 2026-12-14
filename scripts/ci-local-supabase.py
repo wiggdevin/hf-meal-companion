@@ -74,11 +74,13 @@ def start():
     for value in set(exported.values()) | {pg["PGPASSWORD"]}:
         mask(value)
     result = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f",
-                             str(ROOT / "supabase/seed/test_helpers.sql")],
+                             str(ROOT / "supabase/seed/test_helpers.sql"), "-f",
+                             str(ROOT / "scripts/readiness/craft-routines.sql")],
                             cwd=ROOT, env={**os.environ, **pg}, capture_output=True,
                             timeout=60, check=False)
     if result.returncode:
         raise RuntimeError("Local test-helper seed failed; database output withheld")
+    exported["CRAFT_PROTOTYPE_DB"] = "1"
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf8") as output:
         for name, value in exported.items():
             output.write(f"{name}={value}\n")
