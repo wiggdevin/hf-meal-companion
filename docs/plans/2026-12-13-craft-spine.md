@@ -1,0 +1,69 @@
+# Meal Companion internal prototype
+
+The first proof is a lift logged on Train, saved once, and read back on the same local day after reload. Use one slice per Craft run. The first server projection reads saved plates and training. Production cutover requires separate work on generated meals, freshness and parity across Today, coach and MCP.
+
+```mermaid
+flowchart TD
+  A[Pin base] --> B[Verify day read]
+  B --> C[Build lift review]
+  C --> D{Retry, reload and second account pass?}
+  D -->|No| C
+  D -->|Yes| E[Internal walkthrough]
+  E --> F[Choose next slice]
+```
+
+## Pin base
+
+Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The MacBook starts `feat/craft-lift` at the Studio handoff commit, tagged locally as `craft-base-lift`. Craft Anything 0.7.0 opens that checkout in existing-folder edit mode with the Meal Companion Opus backend. The checkout has no production environment file or publishing remote. The existing app's Harvest contract applies. Only original code and public product behavior are inputs.
+
+```mermaid
+flowchart LR
+  subgraph MacBook
+    C[Craft project] --> L[feat/craft-lift]
+  end
+  subgraph Studio
+    B[feat/craft-spine] -->|Pinned commit| C
+    L -->|Reviewed source diff| B
+    B --> T[Local test accounts]
+  end
+```
+
+Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the MacBook feature branch, fetch it from the Studio, inspect `git diff craft-base-lift...FETCH_HEAD` and use a fast-forward on the prototype branch or cherry-pick the reviewed commit if the Studio moved. A new slice gets a fresh base. Keep production deployment separate.
+
+## Verify day read
+
+The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. The local launcher uses the CLI status, validates the loopback endpoints, and starts Next at 127.0.0.1:3524 with an allowlisted environment. On this prepared Studio worktree run `python3 .work/prototype.py dev` to restart Next and `python3 .work/prototype.py test tests/server/prototype-day-db.test.ts` for the database check. These local files are outside Git. The MacBook runs unit and component checks. Run integration tests on the Studio after import.
+
+The development-only `GET /api/prototype/day?date=YYYY-MM-DD` reads the signed-in account and requires its account header. Use `accountFetch` and `accountJson` with the current account handle. The requested date controls the target revision. Each training session belongs to the local date of its start in its recorded zone. The response includes the existing day preview and training summaries with stable session and set IDs and revisions. Re-read on demand and compare IDs and revisions before showing advice. This is a point-in-time comparison across separate reads. A server preview can leave a plate to the phone. Never fill that gap, turn unknown intake into zero, or infer a target from a workout.
+
+Use two local accounts. A 04:00 UTC lift in Los Angeles belongs to the preceding local date. Retrying its finish with the same IDs produces one workout. The other date and account show none. A missing revision gives `needs_profile`. Reject a skipped integration suite as evidence. Preserve the one-live-session constraint and the current transaction that writes a finished session and its workout.
+
+## Build lift review
+
+Use the following prompt for the first Craft run.
+
+> Build only the first slice in this existing Meal Companion checkout. Read AGENTS.md, DESIGN.md, the relevant training rows of docs/code-map.md and the local Next guide. Reuse the current Train screen, session storage, sync and authentication. Use Hevy's fast review and MacroFactor Workouts' explained progression as behavioral references. Use our own Harvest components, layout and wording. Work locally with installed packages. Keep Git operations, dependency changes, deployment, migrations and paid services outside this run.
+>
+> In the development build, let the owner of a finished, synced lift open a “Next time” action in SessionReview. Read the prototype day as described above. Match this session ID and rev and require the same owner, date and finished lift. Invalidate the result on session, revision or account change. On a changed or missing record, failed read or offline state, explain what is pending and allow a retry. No automatic reads on mount. Keep actual results unchanged.
+>
+> For this usability experiment use a simple, deterministic example rule. Per exercise, take the last completed, nonremoved set in session order. Support bilateral weighted sets with a positive load and unit, 1–99 reps and recorded effort. At effort 8 or lower, preview one extra rep with the same load. Above 8, preview the same reps and load. Show the reason and make incomplete, bodyweight or unilateral sets explicitly ineligible. These are prototype rules we chose. They do not describe a competitor's algorithm. A suggestion is advisory and never writes to an account.
+>
+> Writable paths are components/training/SessionReview.tsx, components/training/NextTime.tsx, lib/training/next-time.ts and tests/health/next-time.test.ts or .tsx. Use type-only imports for server types. Verify the pure rule, stale data, account changes, availability and failure states. Run the new tests, tests/health/training-client.test.ts, tests/design/inline-style.test.ts, and pnpm exec tsc --noEmit. Return the changed paths, exact results and pending checks. The Studio runs live database tests. Stop after this slice.
+
+## Internal walkthrough
+
+In the local app, sign in with a synthetic account. Open Train, start a lift, enter a Row at 20 kg, eight reps, effort seven. Complete, finish and wait for sync. Reopen after reload and request Next time. Expect nine reps at 20 kg with the original eight preserved. Correct the effort to nine and sync. Expect eight on the next read. Repeat offline, reconnect, and switch accounts. Check one landed workout and no leaked advice. Record each discrepancy with the commit, device, fixture, steps, expected and observed result. Review before inviting testers.
+
+## Choose next slice
+
+Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.
+
+| Reference and flow | Observable result | Check |
+|---|---|---|
+| [Hevy](https://www.hevyapp.com/features/) routines | Save two exercises and start a lift from the routine. Preserve historical free-text logs. | Edit the routine, reload and start again. Only the new lift changes. Verify account ownership and duplicate saves. |
+| [MacroFactor Workouts](https://macrofactor.com/workouts/) programs | Generate a plan from days and equipment. Swap a movement and review suggested progression. | A two-day dumbbell plan uses only available equipment. Decline a change and verify the original program and nutrition targets. |
+| [Runna](https://www.runna.com/) endurance | Preview a run plan, move the long run and choose an easier session. Add cycling after running. | Reload the new schedule. An outlier alone leaves future paces intact. |
+| [Strava](https://www.strava.com/features) recording | Attach a private track to an imported or recorded activity. Use Apple Health and our own recorder. | Replay an import twice. Verify one activity. Test denied permission, screen lock, pause and resume on a real iPhone before claiming GPS works. |
+| [Strava map controls](https://support.strava.com/en-us/articles/15402012-how-do-i-edit-my-map-visibility-on-strava) and [Hevy social](https://www.hevyapp.com/features/social-features/) | Explicit sharing produces one activity card with a safe map, kudos and a routine copy when applicable. | Check owner, allowed viewer and outsider. Hide endpoints, suppress short routes, exclude private notes, revoke access and verify feed, direct read and agent. An edited routine copy leaves the source intact. |
+| [MacroFactor Nutrition](https://macrofactor.com/macrofactors-algorithms-and-core-philosophy/) | Quick log and correct a food. Explain the estimate, gaps and proposed target through the current engine. | Replay complete, partial and stale histories. Missing intake remains unknown. Only approval changes the effective revision. |
+| Shared agent actions | Resolve “that lift” and “that run” by reference through the same reads as the UI. | Use duplicate titles and switch accounts. Ask when ambiguous and confirm proposed program, sharing and target changes before applying. |
