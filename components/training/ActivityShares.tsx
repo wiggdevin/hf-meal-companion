@@ -319,7 +319,7 @@ function SharedCard({ slot: { id, card, trouble }, unit, busy, onAct }: {
 }
 
 /** The card itself, the same for the preview and for the one who receives it. */
-function CardFace({ shown, unit }: { shown: SharePreview; unit: DistanceUnit }) {
+export function CardFace({ shown, unit }: { shown: SharePreview; unit: DistanceUnit }) {
   const { kind, owner, segments, exercises, distanceM } = shown;
   const route = kind !== "lift";
   const line = (text: ReactNode) => <p className="m-0 text-caption text-muted">{text}</p>;

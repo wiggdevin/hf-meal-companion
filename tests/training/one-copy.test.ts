@@ -61,6 +61,15 @@ describe("the training client ships once", () => {
     expect(graph.has("components/training/AccountTraining.tsx")).toBe(false);
   });
 
+  it("keeps the Craft action cards out of the static coach shell", () => {
+    const graph = graphOf("components/coach/CoachShell.tsx");
+    expect(graph.has("components/coach/useCraftActions.tsx")).toBe(true);
+    for (const file of ["components/coach/CraftActions.tsx", "components/training/NutritionReview.tsx",
+      "components/training/ActivityShares.tsx", "lib/coach/craft-activity.ts"]) {
+      expect(graph.has(file)).toBe(false);
+    }
+  });
+
   it("both parents ask for the same module", () => {
     for (const file of ["lib/sync/post-sync.ts", "components/training/TrainingArea.tsx"]) {
       expect(readFileSync(file, "utf8")).toContain('import("@/lib/training/sessions-client")');

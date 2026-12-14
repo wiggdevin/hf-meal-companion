@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import ProposalCard from "@/components/ProposalCard";
 import Button from "@/components/ui/Button";
 import CardFrame, { CardToneContext } from "@/components/ui/CardFrame";
@@ -116,14 +116,14 @@ function simulationNote(scenario: Exclude<Scenario, "current">): string {
  * current TDEE estimate, read-only gap simulations (14-day food gap and 28-day stale inputs),
  * and any server-authorized pending proposal. Never caches across accounts or closes.
  */
-export default function NutritionReview({ h }: { h: AccountHandle }) {
+export default function NutritionReview({ h, initiallyOpen = false }: { h: AccountHandle; initiallyOpen?: boolean }) {
   const here = useSyncExternalStore(onAccountGone, () => isCurrent(h), () => true);
-  return here ? <NutritionReviewPanel key={`${h.userId}:${h.epoch}`} h={h} /> : null;
+  return here ? <NutritionReviewPanel key={`${h.userId}:${h.epoch}`} h={h} initiallyOpen={initiallyOpen} /> : null;
 }
 
-function NutritionReviewPanel({ h }: { h: AccountHandle }) {
+function NutritionReviewPanel({ h, initiallyOpen }: { h: AccountHandle; initiallyOpen: boolean }) {
   const online = useOnline();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [review, setReview] = useState<ReviewState>({ state: "unread" });
   const [scenario, setScenario] = useState<Scenario>("current");
   const [said, setSaid] = useState("");
@@ -143,7 +143,7 @@ function NutritionReviewPanel({ h }: { h: AccountHandle }) {
     };
   }, []);
 
-  const load = async (opts?: { loadingNote?: string; doneNote?: string }) => {
+  const load = useCallback(async (opts?: { loadingNote?: string; doneNote?: string }) => {
     if (!mounted.current || !isCurrent(h)) return;
     ctrlRef.current?.abort();
     const ctrl = new AbortController();
@@ -191,7 +191,14 @@ function NutritionReviewPanel({ h }: { h: AccountHandle }) {
     } finally {
       if (ctrlRef.current === ctrl) ctrlRef.current = null;
     }
-  };
+  }, [h]);
+
+  useEffect(() => {
+    if (!initiallyOpen) return;
+    let active = true;
+    queueMicrotask(() => { if (active) void load(); });
+    return () => { active = false; };
+  }, [initiallyOpen, load]);
 
   const toggle = (next: boolean) => {
     setOpen(next);

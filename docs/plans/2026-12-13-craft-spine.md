@@ -128,6 +128,14 @@ On Train, open **Nutrition review**. Compare the current estimate with a 14-day 
 
 Return to the current view. **Use these** accepts a pending proposal. **Keep mine** rejects it. The original proposal is consumed by either decision and restarting the launcher preserves that decision. Only approval advances the target revision. Automated tests use separate sample accounts to exercise both outcomes.
 
+## Local coach walkthrough
+
+Open [Coach](http://localhost:3524/coach) in the local demo. Use the buttons or type **craft help** in Ask JADOS. This is a deterministic English demo. It uses no model credentials and saves no conversation. Unrecognized requests show examples. A reload clears the selection.
+
+1. As the owner, finish two lifts with the same title and different sets. Ask **show my lifts**. Pick one by date and ID. **That lift** reads the same session again in its own time zone. **Show my lifts** starts a new selection. Try **that run** with a logged run and the sample route. The coach reads up to 20 recent finished sessions and 30 saved route summaries. It never needs private route points.
+2. Ask **share that lift with @craft_viewer**. Decline and verify no card appears. Ask again and confirm. As the viewer, ask **show that shared card**. After the owner withdraws it in Train, **Check again** removes it. The outsider sees no card. Switch accounts with a preview open and check that it disappears.
+3. Ask **make a two day dumbbell program**. Decline once and check the previous program in Train. Save on the second try. The change is local to this account on this browser. As the nutrition demo, ask **review my targets**. Only **Use these** can approve the proposal.
+
 ## Choose next slice
 
 Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.

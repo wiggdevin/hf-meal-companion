@@ -2,7 +2,7 @@
 
 import { coachExpression } from "@/components/dash/coach-expression";
 import Coach from "@/components/jados/Coach";
-
+import { CraftWelcome, useCraftActions } from "./useCraftActions";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { CoachErrorNotice, CoachSendFeedbackToast, ThreadRestoreNotice, threadRestoreFailure } from "./CoachShellCards";
@@ -80,6 +80,7 @@ export default function CoachShell({
   const [state, dispatch] = useReducer(nextCoachShellState, { threadId, userId }, initialShellState);
   // The account this screen was rendered for (Phase 9 §0.4). The gate unmounts it on a switch.
   const [account] = useState(currentAccountOrNull);
+  const { demo, askLocal, card } = useCraftActions(account, userId, state.threadId);
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const [restoring, setRestoring] = useState(!!threadId);
   const [restoreId, setRestoreId] = useState(threadId);
@@ -196,17 +197,17 @@ export default function CoachShell({
     const scroller = transcript.current?.getScroller();
     if (hasOlder && scroller && scroller.scrollTop <= 200) void loadOlder();
   }, [hasOlder, loadOlder, olderMessages]);
-  /**
-   * DeepSeek audit 2026-10-02, finding 2: the guard clauses below used to be the top of an async
-   * function, so a caller awaiting it had no way to tell "declined" apart from "accepted, still in
-   * flight" — the dock's submitText always treated the call as a send and cleared the draft. `send`
-   * now answers synchronously (`true` once it has committed to the turn, `false` on every early
-   * return) and hands the actual network round trip to `sendTurn`, which runs after it returns.
-   */
+  // The dock clears a draft only on synchronous acceptance. Requests finish asynchronously.
   const [unresolvedFirstTurn, inlineDetail, toastDetail] = turnErrorView(state.threadId, state.retryable, state.pendingMessageId, state.errorCode);
   const send = useCallback((text: string, retryOf?: string | null): boolean => {
     if (restoring || restoreError || state.typing || state.composerDisabled) return false;
     if (unresolvedFirstTurn && retryOf !== state.pendingMessageId) return false;
+    if (demo) {
+      if (retryOf || historySourceThreadId || !askLocal(text)) return false;
+      transcript.current?.captureBeforeUpdate(true);
+      setFollowVersion(version => version + 1);
+      return true;
+    }
     if (onOpenHistorySource && !historySourceThreadId && asksAboutAnotherConversation(text)) {
       onOpenHistorySource?.();
       return false;
@@ -248,7 +249,7 @@ export default function CoachShell({
       }
     })();
     return true;
-  }, [account, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
+  }, [account, askLocal, demo, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
     onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz, unresolvedFirstTurn]);
   useCoachDockSubmit(send, !restoring && !restoreError && !state.typing && !state.composerDisabled);
 
@@ -267,9 +268,7 @@ export default function CoachShell({
   const busy = restoring || state.typing || shownActions.some((entry) =>
     entry.status === "pending" || entry.status === "undoing");
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
-  // The dock's ask field is mounted outside this tree (AppChrome, beside the page); broadcast the
-  // disabled state it needs so it disables and shows the offline copy on /coach exactly as the
-  // removed page composer did. Scan keeps its own narrower gate: it stays reachable offline.
+  // The dock lives in AppChrome. Keep its offline and scan controls in sync with this shell.
   useBroadcastDockComposerState({ disabled: composerOff, scanDisabled: controls.scanDisabled,
     offline: state.composerDisabled, thinking: state.typing,
     expression: restoreError ? "error" : restoring ? "idle"
@@ -277,8 +276,8 @@ export default function CoachShell({
     sendFeedbackState: sendFeedback.controlProps["data-feedback-state"],
     sendFeedbackClassName: sendFeedback.controlProps.className });
   const transcriptFooter = <>
-    {!restoring && !restoreError && !messages.length && !state.error && !shownActions.length && (
-      <Coach send={send} disabled={composerOff} tz={tz} />
+    {!card && !restoring && !restoreError && !messages.length && !state.error && !shownActions.length && (
+      demo ? <CraftWelcome send={send} disabled={composerOff} /> : <Coach send={send} disabled={composerOff} tz={tz} />
     )}
     {restoring && <p role="status">Loading saved messages…</p>}
     {restoreError && <ThreadRestoreNotice error={restoreError} restoring={restoring}
@@ -288,6 +287,7 @@ export default function CoachShell({
       }}
       onRetry={() => { setRestoring(true); setRestoreAttempt((attempt) => attempt + 1); }} />}
     {state.typing && <CoachDraftBubble draft={draft} />}
+    {card && !historySourceThreadId && <fieldset className="m-0 min-w-0 border-0 p-0" disabled={composerOff}>{card}</fieldset>}
     <CoachSuggestions suggestions={state.suggestions} draft={state.draft} onOpenDraft={onOpenDraft} />
     <ShellComposedCards composed={state.composed} messages={state.messages} blocksShown={!!renderExtras} tz={tz}
       onAction={(action, cardIndex, messageId) => dispatch({ type: "compose_action", action, cardIndex, messageId })} />
@@ -311,7 +311,7 @@ export default function CoachShell({
         (text) => send(text), state.rulesByMessage?.[message.id]) : undefined}>
       {transcriptFooter}</Transcript>}
     composer={<div className="flex flex-col gap-2 px-4 pb-2">
-      {onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">
+      {!demo && onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">
         <Button variant="tertiary" size="sm" onClick={onOpenHistorySource} disabled={busy}>Ask from history</Button>
         {historySourceThreadId && <Button variant="tertiary" size="sm" onClick={onClearHistorySource}
           disabled={busy} aria-label="Remove history source" className="max-w-full">
@@ -319,8 +319,6 @@ export default function CoachShell({
             ? "this conversation" : "saved conversation")} · Remove</span>
         </Button>}
       </div>}
-      {/* The page's own composer box is gone (the dock is the one ask field now); this slot keeps
-          only what the dock cannot host itself: the history chip above and the send toast below. */}
       {typeof toolbar === "function" ? toolbar(controls) : toolbar}
       <CoachSendFeedbackToast notice={sendFeedback.notice} onDismiss={sendFeedback.dismiss} detail={toastDetail}
         retryable={!!state.error && state.retryable} onRetry={() => { void (controls.retryableAttachmentMessageId !== null && controls.retryableAttachmentMessageId === state.pendingMessageId
