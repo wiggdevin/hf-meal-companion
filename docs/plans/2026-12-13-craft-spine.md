@@ -118,6 +118,16 @@ As @craft_owner, open Train and preview a completed lift with Row for @craft_vie
 
 Try the sample private route. Its shared outline hides the first and last 250 m of travel and any return within 250 m of either endpoint. A route under 1 km has no outline. A recognizable shape may still reveal the route. Stop sharing, then refresh the viewer's feed and check the old card directly. The original is unavailable on a new read. A routine the viewer already copied remains theirs. Use **Find older or hidden shares** to withdraw a card missing from the 30 most recent entries, even after blocking someone or leaving the community. This list shows only card identifiers, newest first.
 
+## Nutrition walkthrough
+
+The launcher prepares a separate synthetic history on first start. Open **Open nutrition demo** from the local sign-in screen. No real health source or scheduled job is needed. The sample starts with 56 daily totals and scale readings. Each start fills missing days through yesterday while the proposal is pending. Existing food logs and weigh-ins stay intact. Today uses the demo account's own derived revision.
+
+On Today, choose **Log what you ate** and search for Banana. Add one medium banana at 118 g, let it sync, then tap **Add note** on the logged item. Enter 100 in **Correct the amount (grams)** and tap **Correct**. Expect one entry at 89 kcal after a reload. Today's unfinished intake is excluded from the expenditure estimate.
+
+On Train, open **Nutrition review**. Compare the current estimate with a 14-day food gap and a 28-day gap in both inputs. The simulations omit observations in memory. No missing day contributes zero calories, and neither simulation can change a target.
+
+Return to the current view. **Use these** accepts a pending proposal. **Keep mine** rejects it. The original proposal is consumed by either decision and restarting the launcher preserves that decision. Only approval advances the target revision. Automated tests use separate sample accounts to exercise both outcomes.
+
 ## Choose next slice
 
 Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.

@@ -19,5 +19,6 @@ export function demoEmail(actor: string | null) {
   if (!craftDemoAllowed() || email !== "craft-lift@example.test") return null;
   if (actor === "viewer") return "craft-viewer@example.test";
   if (actor === "outsider") return "craft-outsider@example.test";
+  if (actor === "history") return "craft-history@example.test";
   return null;
 }

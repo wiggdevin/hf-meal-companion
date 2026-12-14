@@ -13,7 +13,7 @@ async function call(env: Record<string, string | undefined>): Promise<Response> 
 afterEach(() => { vi.unstubAllEnvs(); generateLink.mockReset(); });
 
 describe("GET /api/dev/sign-in", () => {
-  it("permits only two fixed extra demo roles on the pinned local stack", async () => {
+  it("permits only fixed extra demo roles on the pinned local stack", async () => {
     const { demoEmail } = await import("@/lib/server/prototype-demo");
     const env = { NODE_ENV: "development", VERCEL: "", VERCEL_ENV: "", NEXT_PUBLIC_CRAFT_DEMO: "1",
       SUPABASE_URL: "http://127.0.0.1:57321", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:57321",
@@ -22,6 +22,7 @@ describe("GET /api/dev/sign-in", () => {
     expect(demoEmail(null)).toBe(env.DEV_SIGN_IN_EMAIL);
     expect(demoEmail("viewer")).toBe("craft-viewer@example.test");
     expect(demoEmail("outsider")).toBe("craft-outsider@example.test");
+    expect(demoEmail("history")).toBe("craft-history@example.test");
     expect(demoEmail("arbitrary@example.test")).toBeNull();
     for (const key of Object.keys(env)) {
       vi.stubEnv(key, "wrong");

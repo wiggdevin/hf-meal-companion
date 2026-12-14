@@ -59,7 +59,7 @@ def demo_actors(local, pg):
           {auth: {persistSession: false, autoRefreshToken: false}});
         const { data, error } = await auth.admin.listUsers({perPage: 1000});
         if (error) process.exit(1);
-        for (const role of ['lift', 'viewer', 'outsider']) {
+        for (const role of ['lift', 'viewer', 'outsider', 'history']) {
           const email = 'craft-' + role + '@example.test';
           if (data.users.some(user => user.email === email)) continue;
           const result = await auth.admin.createUser({email, email_confirm: true});
@@ -89,13 +89,16 @@ def main():
                         "-f", "scripts/readiness/craft-shares.sql",
                         "-f", "scripts/readiness/craft-demo.sql"],
                        env={**ENV, **pg}, capture_output=True, check=True)
+        subprocess.run(["node", "--conditions=react-server", "--import", "tsx", "scripts/readiness/craft-nutrition.ts"],
+                       env={**ENV, **local, "CRAFT_PROTOTYPE_DB": "1"}, check=True)
         print("Local prototype stack ready")
     elif args.action == "test":
         os.execvpe("pnpm", ["pnpm", "test:integration", "tests/health/training-store-db.test.ts",
                            "tests/health/training-import-links-db.test.ts", "tests/server/prototype-day-db.test.ts",
                            "tests/server/prototype-routines-db.test.ts", "tests/server/prototype-tracks-db.test.ts",
                            "tests/server/prototype-track-ingest-db.test.ts",
-                           "tests/server/prototype-share-store-db.test.ts", "tests/tenancy/admin-prototype-shares.test.ts"],
+                           "tests/server/prototype-share-store-db.test.ts", "tests/tenancy/admin-prototype-shares.test.ts",
+                           "tests/server/prototype-nutrition-db.test.ts", "tests/server/nutrition-review-db.test.ts"],
                    {**ENV, **local, "CRAFT_PROTOTYPE_DB": "1"})
     else:
         os.execvpe("node", ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1",

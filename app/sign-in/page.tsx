@@ -117,6 +117,7 @@ export default function SignInPage() {
           <Button type="submit" variant="primary" size="lg" block>Open demo account</Button>
           <Button type="submit" name="actor" value="viewer" variant="secondary" block>Open @craft_viewer</Button>
           <Button type="submit" name="actor" value="outsider" variant="secondary" block>Open @craft_outside</Button>
+          <Button type="submit" name="actor" value="history" variant="secondary" block>Open nutrition demo</Button>
         </div>
       </form>
     </main>
