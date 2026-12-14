@@ -13,6 +13,7 @@ afterEach(() => { vi.unstubAllEnvs(); });
 
 it("starts a saved dumbbell day offline and keeps its original movements across a plan edit and reload", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   await openTrain();
   const account = defaultStore();
@@ -51,6 +52,7 @@ it("starts a saved dumbbell day offline and keeps its original movements across 
 
 it("opens a bodyweight day with optional weight and completes its first set in place", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   await openTrain();
   const plan = generateProgram(2, "bodyweight");
@@ -70,6 +72,7 @@ it("opens a bodyweight day with optional weight and completes its first set in p
 
 it("keeps an unsaved preview when the run form is cancelled", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   await openTrain();
   await tap("Strength program");
@@ -87,6 +90,7 @@ it("keeps an unsaved preview when the run form is cancelled", async () => {
 
 it.each([["production", "1"], ["development", ""]] as const)("hides programs outside the prototype (%s, %s)", async (mode, flag) => {
   vi.stubEnv("NODE_ENV", mode);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", flag);
   await openTrain();
   await button("Start lift");

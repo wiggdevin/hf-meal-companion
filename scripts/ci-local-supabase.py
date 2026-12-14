@@ -77,6 +77,7 @@ def start():
                              str(ROOT / "supabase/seed/test_helpers.sql"), "-f",
                              str(ROOT / "scripts/readiness/craft-routines.sql"), "-f",
                              str(ROOT / "scripts/readiness/craft-tracks.sql"), "-f",
+                             str(ROOT / "scripts/readiness/craft-rides.sql"), "-f",
                              str(ROOT / "scripts/readiness/craft-shares.sql")],
                             cwd=ROOT, env={**os.environ, **pg}, capture_output=True,
                             timeout=60, check=False)

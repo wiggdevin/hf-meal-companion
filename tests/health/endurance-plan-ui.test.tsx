@@ -33,6 +33,7 @@ const day = (date: string) => dayText(`${date}T12:00:00Z`, "UTC");
 setUpScreen();
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   vi.mocked(saveEndurancePlan).mockClear();
   vi.mocked(client.startTrainingSession).mockClear();
@@ -197,7 +198,7 @@ describe("change a plan", () => {
 });
 
 describe("rides", () => {
-  it("have a plan of their own with no pace and no start, and the run plan stays as it was", async () => {
+  it("have a plan of their own with no pace, start as rides, and leave the run plan as it was", async () => {
     await openSaved(RUNS);
     await tap("Cycling");
     expect(screen.queryByLabelText("Pace minutes")).toBeNull();
@@ -205,8 +206,8 @@ describe("rides", () => {
     expect(await week()).toEqual(inWeek(RIDES, 0, ["Easy ride", "Steady ride", "Long ride"]));
     await tap("Save to this device");
     await sees("Saved to this device.");
-    await sees("Rides are for planning only. They can't be started or recorded here.");
-    expect(shown(/^Start (run|ride)/)).toBe(false);
+    await within(await panel()).findByText(/use Start ride in Craft Routes instead\. Choose one/);
+    expect([shown(/^Start run/), shown(`Start ride: easy ride, ${day(RIDES.sessions[0].date)}`)]).toEqual([false, true]);
     expect([readEndurancePlan(h, "run"), readEndurancePlan(h, "ride")]).toEqual([RUNS, RIDES]);
     expect([await held(), vi.mocked(client.startTrainingSession).mock.calls]).toEqual([[], []]);
   });

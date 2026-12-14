@@ -21,6 +21,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 setUpScreen();
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   vi.mocked(saveProgram).mockClear();
   vi.mocked(client.startTrainingSession).mockClear();
@@ -59,7 +60,7 @@ describe("make a program", () => {
       await tap("Preview plan");
       await sees("Nothing is saved yet.");
       expect(await previewed()).toEqual(plan.days);
-      expect(shown(/^Start(?! lift)/)).toBe(false);
+      expect(within(await panel()).queryByRole("button", { name: /^Start / }) !== null).toBe(false);
       expect([stored(), vi.mocked(saveProgram).mock.calls]).toEqual([before, []]);
       await tap("Save to this device");
       await sees("Saved to this device.");
@@ -144,7 +145,7 @@ describe("change a program", () => {
     await sees("This program couldn't be saved on this device");
     full.mockRestore();
     expect(await previewed()).toEqual(swapped.days);
-    expect([readProgram(h), shown(/^Start(?! lift)/)]).toEqual([plan, false]);
+    expect([readProgram(h), within(await panel()).queryByRole("button", { name: /^Start / }) !== null]).toEqual([plan, false]);
     await tap("Save to this device");
     await sees("Saved to this device.");
     await gone("This program couldn't be saved on this device");
@@ -205,7 +206,7 @@ describe("another account", () => {
     await reopen("tablet", OTHER);
     await tap("Strength program");
     await button("Preview plan");
-    expect(shown(/^Start(?! lift)/)).toBe(false);
+    expect(within(await panel()).queryByRole("button", { name: /^Start / }) !== null).toBe(false);
     await reopen();
     await tap("Strength program");
     await sees(plan.days[0].exercises.join(", "));

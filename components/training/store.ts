@@ -13,7 +13,7 @@
  */
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { refusalMessage } from "@/lib/training/messages";
-import type { SessionDetails, TrainingSession, TrainingSummary } from "@/lib/training/schema";
+import type { SessionDetails, SessionKind, TrainingSession, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession, TimedOpInput } from "@/lib/training/sessions-client";
 import { TrainingRefused } from "@/lib/training/shared";
 
@@ -35,7 +35,9 @@ export type TrainingView = {
 /** Why a change was not made, or null when it was. */
 export type Refusal = { code: string; message: string } | null;
 export type TimedOp = TimedOpInput;
-export type RunEntry = { startedAt: Date; endedAt: Date; tz: string; details: Partial<SessionDetails> };
+/** What is recorded with a time and a distance: everything but a lift. */
+export type DistanceKind = Exclude<SessionKind, "lift">;
+export type DistanceEntry = { kind: DistanceKind; startedAt: Date; endedAt: Date; tz: string; details: Partial<SessionDetails> };
 
 export const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
 const waits = (s: LocalTrainingSession) => isLive(s.session) && s.blocked === "active_session";
@@ -156,7 +158,7 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient) {
     reload: () => reload(),
     sync,
 
-    start: (kind: "lift" | "run", tz: string, title: string | null) => {
+    start: (kind: SessionKind, tz: string, title: string | null) => {
       const startedAt = new Date().toISOString();
       return oneThenSync(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt }));
     },
@@ -167,9 +169,9 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient) {
         exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
       return oneThenSync(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, {}, () => sets));
     },
-    /** A run that is over: both ends are the person's own. */
-    logRun: ({ startedAt, endedAt, tz, details }: RunEntry) => oneThenSync(() => client.startTrainingSession(h,
-      { kind: "run", origin: "web", tz, startedAt: startedAt.toISOString() }, {},
+    /** A run or ride that is over: both ends are the person's own. */
+    logDistance: ({ kind, startedAt, endedAt, tz, details }: DistanceEntry) => oneThenSync(() => client.startTrainingSession(h,
+      { kind, origin: "web", tz, startedAt: startedAt.toISOString() }, {},
       (session) => [{ type: "finish", at: endedAt.toISOString(), baseRev: session.detailsRev, details }]), true),
     /** `build` sees the newest copy of the session and the time of the tap, and answers the changes to make, or none. */
     change: (id: string, build: (session: TrainingSession, tapped: Date) => TimedOp[]) => {

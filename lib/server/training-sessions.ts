@@ -27,6 +27,7 @@ import { localDateOf } from "@/lib/health/daily";
 import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllRows } from "@/lib/server/paged-read";
+import { requireDemo } from "@/lib/server/prototype-demo";
 import {
   trainingSessionSchema,
   type PriorPerformance, type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
@@ -228,6 +229,14 @@ export async function priorPerformance(client: SupabaseClient, userId: string, e
  */
 export async function createSession(client: SupabaseClient, userId: string, start: TrainingStart,
   ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
+  if (start.kind === "ride") {
+    try {
+      requireDemo();
+    } catch (e) {
+      if (e instanceof HttpError) throw new HttpError(400, "bad_request", "Body does not match the expected shape.");
+      throw e;
+    }
+  }
   const run = applyOps(startSession(start, now), ops, now);
   const outcome = await store(client, userId, null, run.session, now);
   if (outcome === "stored") return { session: run.session, applied: run.applied };

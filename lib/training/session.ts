@@ -37,7 +37,7 @@ export type RejectionCode = "stale" | "session_closed" | "already_finished" | "n
 export type Rejection = { code: RejectionCode; message: string };
 export type ApplyResult = { session: TrainingSession; rejection: null } | { session: null; rejection: Rejection };
 
-const MODALITY: Record<SessionKind, WorkoutModality> = { lift: "strength", run: "endurance" };
+const MODALITY: Record<SessionKind, WorkoutModality> = { lift: "strength", run: "endurance", ride: "endurance" };
 const NO_DETAILS: SessionDetails = { title: null, notes: null, rpe: null, activeKcal: null, distanceM: null };
 
 const ms = (t: string) => Date.parse(t);

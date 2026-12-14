@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { dateInZone } from "@/lib/zoned-time";
-import { distanceText } from "@/lib/training/figures";
+import { distanceText, kindText, titleText } from "@/lib/training/figures";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { readTracks } from "@/lib/training/tracks-client";
 import { readShare, readShares, previewShare, type ReadyShare } from "@/lib/training/shares-client";
@@ -19,12 +19,12 @@ export type Result =
   | { state: "notice"; text: string };
 
 const recent = z.object({ recent: z.array(z.object({
-  id: z.uuid(), title: z.string().nullable(), kind: z.enum(["lift", "run"]), startedAt: z.iso.datetime(), tz: z.string(),
+  id: z.uuid(), title: z.string().nullable(), kind: z.enum(["lift", "run", "ride"]), startedAt: z.iso.datetime(), tz: z.string(),
 })) });
 const day = z.object({
   accountId: z.uuid(), date: z.iso.date(),
   training: z.object({ sessions: z.array(z.object({
-    id: z.uuid(), kind: z.enum(["lift", "run"]), status: z.string(), distanceM: z.number().nullable(),
+    id: z.uuid(), kind: z.enum(["lift", "run", "ride"]), status: z.string(), distanceM: z.number().nullable(),
     sets: z.array(z.object({ exercise: z.string(), done: z.boolean() })),
   })) }),
 });
@@ -48,23 +48,21 @@ async function choices(h: AccountHandle, kind: CraftRef["kind"], unit: DistanceU
         c.kind === "lift" ? c.exercises.slice(0, 3).join(", ") : distanceText(c.distanceM, unit)].filter(Boolean).join(" · ") }));
   }
   const rows: Choice[] = [];
-  if (kind !== "ride") {
-    const list = recent.parse(await get(h, "/api/training/sessions", signal));
-    for (const row of list.recent) {
-      if (row.kind !== kind) continue;
-      const date = dateInZone(new Date(row.startedAt), row.tz);
-      if (!date) throw new Error("Invalid date");
-      rows.push({ kind, id: row.id, source: "session", date,
-        label: (row.title ?? (kind === "lift" ? "Lift" : "Run")) + " · " + moment(row.startedAt, row.tz) });
-    }
+  const list = recent.parse(await get(h, "/api/training/sessions", signal));
+  for (const row of list.recent) {
+    if (row.kind !== kind) continue;
+    const date = dateInZone(new Date(row.startedAt), row.tz);
+    if (!date) throw new Error("Invalid date");
+    rows.push({ kind, id: row.id, source: "session", date,
+      label: titleText({ kind: row.kind, title: row.title }) + " · " + moment(row.startedAt, row.tz) });
   }
   if (kind !== "lift") {
-    const list = await readTracks(h, { signal });
-    if (list.state !== "read") throw new Error("No routes");
-    for (const row of list.tracks) {
+    const routes = await readTracks(h, { signal });
+    if (routes.state !== "read") throw new Error("No routes");
+    for (const row of routes.tracks) {
       if (row.sport !== kind) continue;
       rows.push({ kind, id: row.workoutId, source: "track",
-        label: (kind === "run" ? "Run" : "Ride") + " · " + moment(row.start, row.tz) +
+        label: kindText(kind) + " · " + moment(row.start, row.tz) +
           " · " + distanceText(row.distanceM, unit) });
     }
   }
@@ -88,7 +86,7 @@ export async function readCraftActivity(h: AccountHandle, ask: ActivityIntent, l
   }
   if (ask.action === "share") {
     if (ref.source === "session" && ref.kind !== "lift") {
-      return { state: "notice", text: "Only runs with a saved route can be shared here." };
+      return { state: "notice", text: `Only ${ref.kind === "ride" ? "rides" : "runs"} with a saved route can be shared here.` };
     }
     const response = await previewShare(h, { kind: ref.source === "track" ? "track" : "lift",
       id: ref.id, viewer: ask.viewer }, signal);
@@ -103,7 +101,7 @@ export async function readCraftActivity(h: AccountHandle, ask: ActivityIntent, l
   const session = detail.training.sessions.find(row => row.id === ref.id && row.kind === ref.kind && row.status === "finished");
   if (detail.accountId !== h.userId || detail.date !== date || !session) throw new Error("Session changed");
   const done = session.sets.filter(s => s.done);
-  return { state: "summary", ref, detail: session.kind === "run"
+  return { state: "summary", ref, detail: session.kind !== "lift"
     ? session.distanceM === null ? "Distance wasn’t recorded." : distanceText(session.distanceM, unit)
     : done.length + (done.length === 1 ? " completed set" : " completed sets") +
       " · " + (Array.from(new Set(done.map(s => s.exercise))).join(", ") || "No logged exercises") };

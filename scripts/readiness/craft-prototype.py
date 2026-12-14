@@ -86,6 +86,7 @@ def main():
         subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "supabase/seed/test_helpers.sql",
                         "-f", "scripts/readiness/craft-routines.sql",
                         "-f", "scripts/readiness/craft-tracks.sql",
+                        "-f", "scripts/readiness/craft-rides.sql",
                         "-f", "scripts/readiness/craft-shares.sql",
                         "-f", "scripts/readiness/craft-demo.sql"],
                        env={**ENV, **pg}, capture_output=True, check=True)
@@ -96,7 +97,7 @@ def main():
         os.execvpe("pnpm", ["pnpm", "test:integration", "tests/health/training-store-db.test.ts",
                            "tests/health/training-import-links-db.test.ts", "tests/server/prototype-day-db.test.ts",
                            "tests/server/prototype-routines-db.test.ts", "tests/server/prototype-tracks-db.test.ts",
-                           "tests/server/prototype-track-ingest-db.test.ts",
+                           "tests/server/prototype-track-ingest-db.test.ts", "tests/server/prototype-rides-db.test.ts",
                            "tests/server/prototype-share-store-db.test.ts", "tests/tenancy/admin-prototype-shares.test.ts",
                            "tests/server/prototype-nutrition-db.test.ts", "tests/server/nutrition-review-db.test.ts"],
                    {**ENV, **local, "CRAFT_PROTOTYPE_DB": "1"})

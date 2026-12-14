@@ -16,6 +16,7 @@ import {
 } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
 import { dateInZone } from "@/lib/zoned-time";
+import RideHint from "./RideHint";
 import { ChipGroup } from "./SetFields";
 import type { TrainingStore } from "./store";
 
@@ -69,8 +70,8 @@ function readPace({ minutes, seconds }: Work): { pace: number | null; wrong: str
 /**
  * Four weeks of runs or rides, three a week, kept on this device for the account, one plan per sport.
  * What is previewed, moved or made easier is a draft, written only by "Save to this device". Starting a
- * run makes an ordinary live run; nothing that is recorded changes the plan or its pace. Rides are
- * planned only: the recorder knows no rides. Another sign-in sees nothing of it.
+ * run or ride makes an ordinary live session of that kind; nothing that is recorded changes the plan or
+ * its pace. A ride is timed here, and its route belongs to Craft Routes. Another sign-in sees nothing of it.
  */
 export default function EndurancePlan({ store, tz }: Props) {
   const { h } = store;
@@ -148,7 +149,7 @@ function Planner({ store, tz }: Props) {
   const start = async (session: EnduranceSession) => {
     setStarting(true);
     tell("", true);
-    const refusal = await store.start("run", tz, titled(nameOf(session, "run")));
+    const refusal = await store.start(sport, tz, titled(nameOf(session, sport)));
     setProblem(refusal && { at: "start", text: refusal.message });
     setStarting(false);
   };
@@ -211,8 +212,8 @@ function Planner({ store, tz }: Props) {
 
       {step === "saved" && saved !== null && <>
         <Week plan={saved} week={work.week ?? weekOf(saved, today)} onWeek={(week) => change({ week })}
-          action={sport === "run" ? (session) => <Button variant="secondary" disabled={starting} onClick={() => { void start(session); }}
-            aria-label={`Start run: ${nameOf(session, "run")}, ${dayOf(session.date)}`}>Start run</Button> : undefined} />
+          action={(session) => <Button variant="secondary" disabled={starting} onClick={() => { void start(session); }}
+            aria-label={`Start ${sport}: ${nameOf(session, sport)}, ${dayOf(session.date)}`}>{`Start ${sport}`}</Button>} />
         {problem?.at === "start" && <Notice tone="error" title={problem.text} />}
         <PaceNote plan={saved} />
         <div className="flex flex-wrap gap-2">
@@ -288,7 +289,7 @@ function PaceFields({ work, problem, onChange }: {
 }
 
 function PaceNote({ plan: { sport, paceSecondsPerKm: pace } }: { plan: Plan }) {
-  if (sport === "ride") return <Aside>Rides are for planning only. They can&apos;t be started or recorded here.</Aside>;
+  if (sport === "ride") return <RideHint />;
   return <Aside>{pace === null ? "No reference pace entered. Steady runs go by effort."
     : `Reference pace ${clockText(pace)} per km, entered by you. A single activity never changes it.`}</Aside>;
 }

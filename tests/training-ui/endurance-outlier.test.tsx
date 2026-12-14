@@ -13,6 +13,7 @@ afterEach(() => { vi.unstubAllEnvs(); });
 
 it("keeps future paces, date changes and the ride plan through a logged run outlier and a cold start", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   await openTrain();
   const plan = makeEndurancePlan("2027-03-08", "run", 360);
@@ -50,6 +51,7 @@ it("keeps future paces, date changes and the ride plan through a logged run outl
 
 it("keeps the planner out of the production Train screen", async () => {
   vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:57321");
   vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
   await openTrain();
   await button("Start lift");

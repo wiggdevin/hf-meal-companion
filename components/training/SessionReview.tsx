@@ -46,7 +46,7 @@ export default function SessionReview({ store, session, readOnly, synced = true,
         <Figure label="Time" value={end === null ? `${timeText(session.startedAt, tz)} to unknown` : `${timeText(session.startedAt, tz)} to ${ends}`} />
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
-        {session.kind === "run" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store.h))} />
+        {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store.h))} />
           : <Figure label="Sets done" value={String(sets.filter((s) => s.done).length)} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
