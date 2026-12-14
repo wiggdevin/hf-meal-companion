@@ -1,32 +1,5 @@
-/* The JADOS header (U21, DESIGN.md §Components › Chat header, 2026-10-04): the living mark, the
+/* The JADOS header (U21, DESIGN.md §Components › Chat header, 2026-10-04): the companion face, the
    title, the scope chip and the screen's own control. Every colour is a token. */
-
-.mark {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 9999px;
-  background: var(--grad-card);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1), var(--shadow-card);
-}
-.compact .mark { width: 36px; height: 36px; }
-
-.glyph {
-  display: inline-flex;
-  animation: mark-breathe 5.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
-/* At rest the monogram breathes at a third of the thinking pace; HfMark raises the playback rate
-   to 3 while a turn is in flight, so the two read as the same body. */
-@keyframes mark-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(0.9); }
-}
-
-[data-motion="reduced"] .glyph { animation: none; }
 
 .head {
   display: flex;

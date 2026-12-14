@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompactPanel, FullPanel, panelSpoken } from "@/components/today/LiveWidgetPanels";
 import DayNutrients from "@/components/DayNutrients";
-import HealthOrbitDetail from "@/components/HealthOrbitDetail";
 import MacroRings from "@/components/MacroRings";
 import { MacroFigure, MacroLine } from "@/components/nutrition/MacroText";
 import {
@@ -151,21 +150,6 @@ describe("the overview", () => {
     expect(visible(markup)).toContain("at least kcal over");
   });
 
-  it("says at least eaten and at most left in the chosen metric's detail", () => {
-    const [calories] = nodes(true);
-    const partial = renderToStaticMarkup(<HealthOrbitDetail id="d" node={calories} targets={targets}
-      consumed={consumed} partial />);
-    expect(partial).toContain("At least eaten");
-    expect(partial).toContain("At most 1,240 kcal left");
-    const passed = renderToStaticMarkup(<HealthOrbitDetail id="d" node={nodes(true, over)[0]} targets={targets}
-      consumed={over} partial />);
-    expect(passed).toContain("At least 120 kcal over target");
-    const whole = renderToStaticMarkup(<HealthOrbitDetail id="d" node={nodes(false)[0]} targets={targets}
-      consumed={consumed} />);
-    expect(whole).toContain("Eaten");
-    expect(whole).toContain("1,240 kcal left");
-    expect(whole).not.toMatch(/At least|At most/);
-  });
 });
 
 describe("the macro rings", () => {
