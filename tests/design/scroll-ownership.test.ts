@@ -21,7 +21,6 @@ const OVERLAYS: Record<string, { count: number; why: string }> = {
   "app/globals.css": { count: 1, why: "body: the page itself is the one scroller (no pull-to-refresh bounce)" },
   "components/Sheet.tsx": { count: 1, why: "the modal pop-up sheet's body" },
   "components/TimeWheelSheet.tsx": { count: 1, why: "the picker wheel inside its modal pop-up" },
-  "components/HealthOrbit.module.css": { count: 1, why: "the orbit's detail overlay" },
   "components/ui/GlassSelect.module.css": { count: 1, why: "the select's open list, a modal overlay" },
   "components/coach/Transcript.tsx": { count: 1, why: "the coach transcript, a full-screen scroller" },
   "components/shopping/ShopMode.tsx": { count: 1, why: "Shop mode, a full-screen dialog over a locked page" },

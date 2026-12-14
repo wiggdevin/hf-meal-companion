@@ -144,11 +144,6 @@
   /* The ground's lighter top wash and lower-corner shade (Oat; the other grounds follow). */
   --ground-lift-rgb: 255 255 255;
   --ground-shade-rgb: 255 255 255;
-  /* The overview orb (components/PhosphorOrb.tsx): an ivory sphere marbled in olive, sage and
-     wheat, fixed so it reads the same on every tab. */
-  --orb-core-rgb: 181 86 47;
-  --orb-rim-rgb: 227 163 131;
-  --orb-fire-rgb: 244 225 213;
 
   --ink-rgb: 20 26 25; /* the hairline ring in card and button shadows: ink on light */
   --on-olive-rgb: 20 26 25;
