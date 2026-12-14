@@ -75,3 +75,13 @@ __pycache__/
 # Local implementation evidence and third-party reference captures.
 /.work/
 /scripts/eval/public-capture/generated/
+
+# Craft Anything's machine-local project files in the dedicated builder checkout.
+/craft.json
+/feed.json
+/usage.json
+/build-activity.log
+/investigation.cany/
+/inbox/
+/capture/
+/checks/

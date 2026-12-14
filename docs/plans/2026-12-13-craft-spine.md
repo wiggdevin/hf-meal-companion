@@ -28,11 +28,11 @@ flowchart LR
   end
 ```
 
-Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the builder branch, inspect `git diff craft-base-lift...feat/craft-lift` and cherry-pick the reviewed commit into the prototype worktree. Mirror accepted commits to the MacBook by Git. A new slice gets a fresh base. Keep production deployment separate.
+Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the builder branch, inspect `git diff craft-base-lift...feat/craft-lift` and merge only the reviewed branch into the prototype worktree. Fast-forward the builder to the accepted code before starting a new slice. Mirror accepted commits to the MacBook by Git. A new slice gets a fresh base. Keep production deployment separate.
 
 ## Verify day read
 
-The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. The local launcher uses the CLI status, validates the loopback endpoints, and starts Next at 127.0.0.1:3524 with an allowlisted environment. Use Node 22 and the pinned pnpm, Docker, Python 3 and psql. Install with `pnpm install --frozen-lockfile`. From the isolated worktree with no local environment files, run these commands in order. The first start applies the repo migrations to a new stack. Restarting reuses its data. This procedure assumes that the migration set stays fixed for this slice.
+The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. Docker may publish these ports on all interfaces. Run the stack on a trusted machine and network. The local launcher uses the CLI status, checks that the app uses loopback URLs, and starts Next at 127.0.0.1:3524 with an allowlisted environment. Use Node 22 and the pinned pnpm, Docker, Python 3 and psql. Install with `pnpm install --frozen-lockfile`. From the isolated worktree with no local environment files, run these commands in order. The first start applies the repo migrations to a new stack. Restarting reuses its data. This procedure assumes that the migration set stays fixed for this slice.
 
 ```sh
 python3 scripts/readiness/craft-prototype.py start
