@@ -100,6 +100,28 @@ function continueWithGoogle(): void {
  * No name on the screen (PRD R1): the heading greets whoever is signing in.
  */
 export default function SignInPage() {
+  const demo = process.env.NODE_ENV === "development" &&
+    process.env.NEXT_PUBLIC_CRAFT_DEMO === "1" &&
+    process.env.NEXT_PUBLIC_SUPABASE_URL === "http://127.0.0.1:57321";
+  if (!demo) return <AccountSignIn />;
+  return (
+    <main className="sign-in-stage mx-auto w-full max-w-md flex min-h-dvh flex-col justify-center gap-7 px-5 py-8 text-charcoal">
+      <Splash compact />
+      <h1 className="ground text-display-md">Local preview</h1>
+      <form className="shell" method="get" action="/api/dev/sign-in">
+        <div className="surface flex flex-col gap-3.5 p-6">
+          <p className="ground-muted text-caption">
+            This preview uses a shared demo account. Google and email sign-in are off here.
+            Use sample data only.
+          </p>
+          <Button type="submit" variant="primary" size="lg" block>Open demo account</Button>
+        </div>
+      </form>
+    </main>
+  );
+}
+
+function AccountSignIn() {
   const [email, setEmail] = useState("");
   const [callbackError] = useState<string>(callbackErrorMessage);
   const [stage, setStage] = useState<Stage>(callbackError ? "error" : "idle");

@@ -22,7 +22,32 @@ import { PasswordSignInForm } from "@/components/PasswordSignInForm";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { OtherTabCard, SignedOutCard, UnsavedChangesCard } from "@/components/GateShell";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
+
+describe("Craft preview sign-in", () => {
+  it.each([
+    ["development", "1", "http://127.0.0.1:57321", true],
+    ["development", undefined, "http://127.0.0.1:57321", false],
+    ["development", "1", "https://example.test", false],
+    ["production", "1", "http://127.0.0.1:57321", false],
+  ] as const)("gates the demo on mode %s, flag %s and database %s", (mode, flag, url, demo) => {
+    vi.stubEnv("NODE_ENV", mode);
+    vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", flag);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
+    render(<SignInPage />);
+    const open = screen.queryByRole("button", { name: "Open demo account" });
+    expect(Boolean(open)).toBe(demo);
+    expect(Boolean(screen.queryByRole("button", { name: "Continue with Google" }))).toBe(!demo);
+    expect(Boolean(screen.queryByRole("button", { name: "Send me a sign-in link" }))).toBe(!demo);
+    if (demo) {
+      expect(open?.closest("form")?.getAttribute("action")).toBe("/api/dev/sign-in");
+      expect(screen.getByText(/shared demo account/i)).toBeTruthy();
+    }
+  });
+});
 
 describe("sign-in buttons", () => {
   it("draws the send as the lg primary and the mode switches as ghost buttons", () => {

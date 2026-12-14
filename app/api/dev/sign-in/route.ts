@@ -40,7 +40,6 @@ export async function GET(req: Request): Promise<Response> {
     return new Response(`dev sign-in: ${verified.error.message}`, { status: 500 });
   }
 
-  // Response.redirect() returns immutable headers, so applyCookies could not add the cookie.
-  const location = new URL("/", new URL(req.url).origin).toString();
-  return applyCookies(req, new Response(null, { status: 303, headers: { location } }));
+  // Keep the browser on the host that received the cookie. Next can normalize 127.0.0.1 to localhost.
+  return applyCookies(req, new Response(null, { status: 303, headers: { location: "/" } }));
 }

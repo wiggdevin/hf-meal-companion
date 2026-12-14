@@ -75,7 +75,8 @@ def main():
     else:
         os.execvpe("node", ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1",
                            "--port", "3524"], {**ENV, **local, "NEXT_TELEMETRY_DISABLED": "1",
-                                              "DEV_SIGN_IN_EMAIL": "craft-lift@example.test"})
+                                              "DEV_SIGN_IN_EMAIL": "craft-lift@example.test",
+                                              "NEXT_PUBLIC_CRAFT_DEMO": "1"})
 
 
 if __name__ == "__main__":

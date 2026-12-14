@@ -47,6 +47,7 @@ describe.skipIf(!HAS_BRANCH)("development sign-in signs in only the configured a
     const res = await devSignIn(new Request(
       `https://app.test/api/dev/sign-in?email=${canary}&user=${b.id}`));
     expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/");
     expect(sessionUser(res)).toBe(a.id);
   });
 

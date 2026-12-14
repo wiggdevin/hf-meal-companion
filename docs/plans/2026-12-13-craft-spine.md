@@ -40,7 +40,17 @@ python3 scripts/readiness/craft-prototype.py test
 python3 scripts/readiness/craft-prototype.py dev
 ```
 
-Open [local demo](http://localhost:3524/api/dev/sign-in) in a dedicated browser profile. This signs the browser into the synthetic demo account. On a new database the first sign-in can create the account and report an expired link. Open the same demo URL again. Skip profile setup to exercise the missing-target case. Visit [Train](http://localhost:3524/train). The integration tests use two other accounts. Run them again after importing changes.
+Keep dev server output in the terminal or outside the worktree. Writing logs under the project coincided with a continuous refresh loop during the MacBook test.
+
+The MacBook browser needs both the app on 3524 and the local Supabase API on 57321 for account setup and sync. If T3 already forwards 3524, run this from the MacBook while testing. Skip it if 57321 is already forwarded to this stack.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:57321:127.0.0.1:57321 studio-ts
+```
+
+If T3 is not forwarding the app, add `-L 127.0.0.1:3524:127.0.0.1:3524` before `studio-ts`. Reconnect after a restart.
+
+Open [local preview](http://localhost:3524/sign-in) in a dedicated browser profile and select **Open demo account**. The preview uses a shared synthetic account. Real Google and email sign-in are disabled here. On a new database the first sign-in can create the account and report an expired link. Return to the preview and select the button again. Skip profile setup to exercise the missing-target case. Verify Today opens, then visit [Train](http://localhost:3524/train), reload and open Routines. The integration tests use two other accounts. Run them again after importing changes.
 
 The development-only `GET /api/prototype/day?date=YYYY-MM-DD` reads the signed-in account and requires its account header. Use `accountFetch` and `accountJson` with the current account handle. The requested date controls the target revision. Each training session belongs to the local date of its start in its recorded zone. The response includes the existing day preview and training summaries with stable session and set IDs and revisions. Re-read on demand and compare IDs and revisions before showing advice. This is a point-in-time comparison across separate reads. A server preview can leave a plate to the phone. Never fill that gap, turn unknown intake into zero, or infer a target from a workout.
 
