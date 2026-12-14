@@ -7,9 +7,10 @@
  * ships, at the two weights a label has (500, and 600 on the lit tab). The widest of the two is kept.
  * Space Grotesk is look A's text face, Schibsted Grotesk looks B and C's, Inter the base face.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TabBar, { tabBarLayout } from "@/components/TabBar";
+import { BUBBLE, COMPACT_SPLIT, SPLIT } from "@/components/dock/dock-motion";
 import { TABS, tabSlots } from "@/components/dock/TabCapsule";
 
 vi.mock("next/navigation", () => ({
@@ -26,7 +27,7 @@ const LABEL_PX: Record<string, Record<string, number>> = {
   Inter: { Today: 35.53, Shop: 29.95, Train: 29.27, Community: 67.14 },
 };
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** The dock as drawn at a viewport: 16 px gutters each side, 416 px at most. */
 function dockAt(viewport: number) {
@@ -35,7 +36,7 @@ function dockAt(viewport: number) {
   render(<TabBar />);
   const width = (element: HTMLElement) => Number.parseFloat(element.style.width);
   return {
-    capsule: width(document.querySelector<HTMLElement>("[data-dock-capsule]")!),
+    capsule: row - (tabBarLayout(viewport, TABS.length).compact ? COMPACT_SPLIT : SPLIT) - BUBBLE,
     tabs: TABS.map((tab) => {
       const link = screen.getByRole("link", { name: tab.label });
       const padding = link.className.split(" ").includes("px-1") ? 8 : 0;
@@ -52,6 +53,38 @@ describe("the dock labels every tab at every width", () => {
       for (const [face, widths] of Object.entries(LABEL_PX)) expect(text, `${label} in ${face}`).toBeGreaterThan(widths[label] + 1);
     }
     expect(tabs.reduce((sum, tab) => sum + tab.target, 0)).toBeLessThanOrEqual(capsule - 12 + 0.01);
+  });
+
+  it("reflows the slots and reserves Chat in the resize callback, without waiting for springs", () => {
+    const observers = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private notify: () => void) {}
+      observe() { observers.add(this.notify); }
+      disconnect() { observers.delete(this.notify); }
+      unobserve() {}
+    });
+    let row = 416;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: row, height: 64 } as DOMRect));
+    render(<TabBar />);
+    const capsule = document.querySelector<HTMLElement>("[data-dock-capsule]")!;
+    const chat = document.querySelector<HTMLElement>("[data-dock-assistant]")!;
+    for (const viewport of [320, 390, 360, 359, 320]) {
+      row = viewport - 32;
+      act(() => { observers.forEach((notify) => notify()); });
+      expect(capsule.style.flexGrow).toBe("1");
+      expect(chat.style.flexGrow).toBe("0");
+      expect(chat.style.flexBasis).toBe("64px");
+      const end = row - BUBBLE - (viewport < 360 ? COMPACT_SPLIT : SPLIT);
+      let right = 0;
+      for (const { label } of TABS) {
+        const slot = screen.getByRole("link", { name: label }).parentElement!;
+        const x = Number.parseFloat(slot.style.left);
+        expect(x + 0.01).toBeGreaterThanOrEqual(right);
+        expect(Number.parseFloat(slot.style.width)).toBeGreaterThanOrEqual(44);
+        right = x + Number.parseFloat(slot.style.width);
+      }
+      expect(right).toBeCloseTo(end - 6);
+    }
   });
 
   it("marks the current one and never shortens its name to fit", () => {
