@@ -64,13 +64,16 @@ def main():
     local, pg = local_database()
     if args.action == "start":
         subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "supabase/seed/test_helpers.sql",
-                        "-f", "scripts/readiness/craft-routines.sql"],
+                        "-f", "scripts/readiness/craft-routines.sql",
+                        "-f", "scripts/readiness/craft-tracks.sql",
+                        "-f", "scripts/readiness/craft-demo.sql"],
                        env={**ENV, **pg}, capture_output=True, check=True)
         print("Local prototype stack ready")
     elif args.action == "test":
         os.execvpe("pnpm", ["pnpm", "test:integration", "tests/health/training-store-db.test.ts",
                            "tests/health/training-import-links-db.test.ts", "tests/server/prototype-day-db.test.ts",
-                           "tests/server/prototype-routines-db.test.ts"],
+                           "tests/server/prototype-routines-db.test.ts", "tests/server/prototype-tracks-db.test.ts",
+                           "tests/server/prototype-track-ingest-db.test.ts"],
                    {**ENV, **local, "CRAFT_PROTOTYPE_DB": "1"})
     else:
         os.execvpe("node", ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1",

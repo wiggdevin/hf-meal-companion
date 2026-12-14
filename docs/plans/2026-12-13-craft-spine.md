@@ -96,6 +96,20 @@ Open Train → Endurance plan. Preview four weeks of running with a sample pace 
 
 Save a cycling plan and confirm the running plan stays intact. Cycling is for scheduling at this stage. A ride must never be logged as a run. Neither plan changes the account's strength program or nutrition targets.
 
+## Private route walkthrough
+
+The local demo account is shared. Use sample data only. A file from a real walk can identify a home or workplace. Keep such files off the shared demo. This prototype uses an explicit JSON transfer between the separate CraftRoutes iPhone app and Train.
+
+After the first demo sign-in, rerun the local launcher with `start` to create a sample Apple Health source. It has no ingest credentials. Open Train → Private routes. Preview a sample, save it and reload. Import the identical sample again. Check that its workout ID and count stay the same. A changed file with the same identity must be refused. A pause splits the line and excludes the gap from the distance. Verify the second account cannot read the points.
+
+The file has a stable recording ID or Apple workout UUID, source, sport, start and end instants, time zone and ordered segments of timestamped coordinates. A file can cover at most 24 hours, 128 segments and 10,000 points within 2 MiB. Each segment needs at least two points. A list or save response includes no coordinates.
+
+On a physical iPhone, decline location permission on the first recording attempt. Check the app gives a recovery path without saving a workout. With permission, start a test recording, lock the screen during movement, unlock it, pause, move again, resume and finish. Verify points continued while locked and the paused interval was omitted. Discard any personal test route on the device. Record these results separately from simulator and fixture tests.
+
+The recorder-only build in [the phone guide](../../apple/CraftRoutes/README.md) supports the GPS checks with a wildcard development profile. The full phone build needs HealthKit signing. A simulator build does not verify either physical check.
+
+Soft-deleting an existing workout hides the points from the API and the owner’s database reads. They remain stored with the workout. Apple deletions that arrive before the first workout leave no record in the current ingest path. A later file can create an activity in that case.
+
 ## Choose next slice
 
 Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.

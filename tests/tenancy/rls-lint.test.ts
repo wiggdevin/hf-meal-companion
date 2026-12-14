@@ -11,7 +11,11 @@ import { ownedTables, rlsState, userTables } from "./catalog";
 import manifest from "./table-ops.json";
 
 type Owner = "user_id" | { parent: string; fk: string };
-const declared = manifest as Record<string, { owner: Owner }>;
+const declared: Record<string, { owner: Owner }> = { ...manifest } as Record<string, { owner: Owner }>;
+if (process.env.CRAFT_PROTOTYPE_DB === "1") {
+  declared.prototype_routines = { owner: "user_id" };
+  declared.prototype_tracks = { owner: "user_id" };
+}
 
 describe.skipIf(!HAS_DB)("RLS lint (spec 3.1)", () => {
   it("every public table with user_id, and every owned child, has RLS on and no anon policy", () => {

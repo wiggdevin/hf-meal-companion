@@ -12,6 +12,7 @@ import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { useOnline } from "@/lib/use-online";
 import EndurancePlan from "./EndurancePlan";
 import NextMealRow from "./NextMealRow";
+import PrivateTracks from "./PrivateTracks";
 import RecentSessions from "./RecentSessions";
 import Routines from "./Routines";
 import RunForm from "./RunForm";
@@ -97,6 +98,7 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
         <div className="flex flex-col gap-4">
           <StrengthProgram store={store} tz={tz} />
           <EndurancePlan store={store} tz={tz} />
+          <PrivateTracks h={h} />
         </div>
       </div>}
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}

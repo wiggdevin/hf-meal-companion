@@ -79,8 +79,15 @@ async function attempt(client: SupabaseClient, f: Fixture, op: "insert" | "updat
 
 describe.skipIf(!HAS_DB)("cross-account references are declared", () => {
   it("the generated reference list equals tests/tenancy/cross-refs.json", () => {
-    const found = crossRefs().map((r) => `${r.table}.${r.column}`).sort();
-    expect(found).toEqual(Object.keys(refs).sort());
+    const catalog = crossRefs();
+    const expected = Object.keys(refs);
+    if (process.env.CRAFT_PROTOTYPE_DB === "1") {
+      // This insert-only table has its own live control, cross-owner insert and denied-update
+      // checks in tests/server/prototype-tracks-db.test.ts. The loop below requires update access.
+      expected.push("prototype_tracks.workout_id");
+      expect(catalog).toContainEqual({ table: "prototype_tracks", column: "workout_id", references: "health_workouts" });
+    }
+    expect(catalog.map((r) => `${r.table}.${r.column}`).sort()).toEqual(expected.sort());
   });
 
   it("a user-written reference sits in a table the user may insert into and update", () => {

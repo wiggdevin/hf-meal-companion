@@ -36,7 +36,13 @@ import internalRpcs from "./rpc-internal.json";
 
 type Declared = { class: "account" | "catalog" | "pure"; case?: string; externalTest?: string;
   reason?: string };
-const declared = rpcs as Record<string, Declared>;
+const declared = { ...rpcs } as Record<string, Declared>;
+if (process.env.CRAFT_PROTOTYPE_DB === "1") {
+  declared["save_prototype_track(uuid,text,uuid,text,timestamp with time zone,timestamp with time zone,text,numeric,jsonb)"] = {
+    class: "account",
+    externalTest: "tests/server/prototype-tracks-db.test.ts::enforces owner isolation, blocks cross-account/anon access, and isolates identical UUIDs across accounts",
+  };
+}
 const internal = internalRpcs as Record<string, { class: "private_trigger";
   table: string; trigger: string; definer?: boolean; reason?: string }>;
 const byClass = (c: Declared["class"]) => Object.entries(declared).filter(([, v]) => v.class === c);
