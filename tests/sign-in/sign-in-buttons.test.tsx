@@ -40,6 +40,9 @@ describe("Craft preview sign-in", () => {
     render(<SignInPage />);
     const open = screen.queryByRole("button", { name: "Open demo account" });
     expect(Boolean(open)).toBe(demo);
+    for (const name of ["Open @craft_viewer", "Open @craft_outside"]) {
+      expect(Boolean(screen.queryByRole("button", { name }))).toBe(demo);
+    }
     expect(Boolean(screen.queryByRole("button", { name: "Continue with Google" }))).toBe(!demo);
     expect(Boolean(screen.queryByRole("button", { name: "Send me a sign-in link" }))).toBe(!demo);
     if (demo) {

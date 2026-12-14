@@ -100,7 +100,7 @@ Save a cycling plan and confirm the running plan stays intact. Cycling is for sc
 
 The local demo account is shared. Use sample data only. A file from a real walk can identify a home or workplace. Keep such files off the shared demo. This prototype uses an explicit JSON transfer between the separate CraftRoutes iPhone app and Train.
 
-After the first demo sign-in, rerun the local launcher with `start` to create a sample Apple Health source. It has no ingest credentials. Open Train → Private routes. Preview a sample, save it and reload. Import the identical sample again. Check that its workout ID and count stay the same. A changed file with the same identity must be refused. A pause splits the line and excludes the gap from the distance. Verify the second account cannot read the points.
+The local launcher's `start` creates a sample Apple Health source. It has no ingest credentials. Open Train → Private routes. Preview a sample, save it and reload. Import the identical sample again. Check that its workout ID and count stay the same. A changed file with the same identity must be refused. A pause splits the line and excludes the gap from the distance. Verify the second account cannot read the points.
 
 The file has a stable recording ID or Apple workout UUID, source, sport, start and end instants, time zone and ordered segments of timestamped coordinates. A file can cover at most 24 hours, 128 segments and 10,000 points within 2 MiB. Each segment needs at least two points. A list or save response includes no coordinates.
 
@@ -109,6 +109,14 @@ On a physical iPhone, decline location permission on the first recording attempt
 The recorder-only build in [the phone guide](../../apple/CraftRoutes/README.md) supports the GPS checks with a wildcard development profile. The full phone build needs HealthKit signing. A simulator build does not verify either physical check.
 
 Soft-deleting an existing workout hides the points from the API and the owner’s database reads. They remain stored with the workout. Apple deletions that arrive before the first workout leave no record in the current ingest path. A later file can create an activity in that case.
+
+## Private sharing walkthrough
+
+Run the local launcher's `start` after updating. It adds three synthetic adult accounts with matching local profiles. The viewer and outsider start with setup complete. They have no nutrition targets. Switching accounts is easiest in separate browser profiles. Anyone with access to this demo can open all three accounts. Use synthetic data only.
+
+As @craft_owner, open Train and preview a completed lift with Row for @craft_viewer. Decline and check the viewer sees nothing. Preview again and confirm. Only completed catalog movements appear. The lift title, notes, weights and times stay private. As the viewer, refresh, send kudos, copy the routine and edit it. Check the original lift stays unchanged. The outsider @craft_outside sees no card.
+
+Try the sample private route. Its shared outline hides the first and last 250 m of travel and any return within 250 m of either endpoint. A route under 1 km has no outline. A recognizable shape may still reveal the route. Stop sharing, then refresh the viewer's feed and check the old card directly. The original is unavailable on a new read. A routine the viewer already copied remains theirs. Use **Find older or hidden shares** to withdraw a card missing from the 30 most recent entries, even after blocking someone or leaving the community. This list shows only card identifiers, newest first.
 
 ## Choose next slice
 

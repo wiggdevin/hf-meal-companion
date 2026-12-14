@@ -111,10 +111,12 @@ export default function SignInPage() {
       <form className="shell" method="get" action="/api/dev/sign-in">
         <div className="surface flex flex-col gap-3.5 p-6">
           <p className="ground-muted text-caption">
-            This preview uses a shared demo account. Google and email sign-in are off here.
-            Use sample data only.
+            These are shared demo accounts. Google and email sign-in are off here.
+            Use sample data only. The main account is @craft_owner.
           </p>
           <Button type="submit" variant="primary" size="lg" block>Open demo account</Button>
+          <Button type="submit" name="actor" value="viewer" variant="secondary" block>Open @craft_viewer</Button>
+          <Button type="submit" name="actor" value="outsider" variant="secondary" block>Open @craft_outside</Button>
         </div>
       </form>
     </main>

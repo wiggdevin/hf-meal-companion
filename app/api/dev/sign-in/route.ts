@@ -1,4 +1,4 @@
-import { devSignInAllowed } from "@/lib/server/dev-sign-in";
+import { demoEmail } from "@/lib/server/prototype-demo";
 /**
  * GET /api/dev/sign-in — local development only.
  *
@@ -22,8 +22,8 @@ function notFound(): Response {
 }
 
 export async function GET(req: Request): Promise<Response> {
-  if (!devSignInAllowed()) return notFound();
-  const email = process.env.DEV_SIGN_IN_EMAIL as string;
+  const email = demoEmail(new URL(req.url).searchParams.get("actor"));
+  if (!email) return notFound();
   // lib/server/admin.ts is the only file that may read the service-role key (Phase 0 guard test).
   const admin = adminClient();
   const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });

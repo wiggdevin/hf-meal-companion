@@ -1,4 +1,11 @@
 {
+  "app/api/prototype/shares/route.ts": {
+    "test": "tests/tenancy/admin-prototype-shares.test.ts"
+  },
+  "lib/server/prototype-share-store.ts": {
+    "test": "tests/tenancy/admin-prototype-shares.test.ts",
+    "via": "@/app/api/prototype/shares/route"
+  },
   "app/api/account/delete/route.ts": {
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"

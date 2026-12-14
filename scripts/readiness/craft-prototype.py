@@ -49,6 +49,25 @@ def local_database():
     return local, pg
 
 
+def demo_actors(local, pg):
+    # Provision only missing fixtures on the already verified Craft stack. No email is sent.
+    if local["SUPABASE_TEST_URL"] != "http://127.0.0.1:57321" or pg["PGPORT"] != "57322":
+        raise SystemExit("Unexpected demo target")
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { createClient } from '@supabase/supabase-js';
+        const { auth } = createClient(process.env.SUPABASE_TEST_URL, process.env.SUPABASE_TEST_SERVICE_ROLE_KEY,
+          {auth: {persistSession: false, autoRefreshToken: false}});
+        const { data, error } = await auth.admin.listUsers({perPage: 1000});
+        if (error) process.exit(1);
+        for (const role of ['lift', 'viewer', 'outsider']) {
+          const email = 'craft-' + role + '@example.test';
+          if (data.users.some(user => user.email === email)) continue;
+          const result = await auth.admin.createUser({email, email_confirm: true});
+          if (result.error) process.exit(1);
+        }
+    """], env={**ENV, **local}, capture_output=True, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "test", "dev"])
@@ -63,9 +82,11 @@ def main():
         start()
     local, pg = local_database()
     if args.action == "start":
+        demo_actors(local, pg)
         subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "supabase/seed/test_helpers.sql",
                         "-f", "scripts/readiness/craft-routines.sql",
                         "-f", "scripts/readiness/craft-tracks.sql",
+                        "-f", "scripts/readiness/craft-shares.sql",
                         "-f", "scripts/readiness/craft-demo.sql"],
                        env={**ENV, **pg}, capture_output=True, check=True)
         print("Local prototype stack ready")
@@ -73,7 +94,8 @@ def main():
         os.execvpe("pnpm", ["pnpm", "test:integration", "tests/health/training-store-db.test.ts",
                            "tests/health/training-import-links-db.test.ts", "tests/server/prototype-day-db.test.ts",
                            "tests/server/prototype-routines-db.test.ts", "tests/server/prototype-tracks-db.test.ts",
-                           "tests/server/prototype-track-ingest-db.test.ts"],
+                           "tests/server/prototype-track-ingest-db.test.ts",
+                           "tests/server/prototype-share-store-db.test.ts", "tests/tenancy/admin-prototype-shares.test.ts"],
                    {**ENV, **local, "CRAFT_PROTOTYPE_DB": "1"})
     else:
         os.execvpe("node", ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1",

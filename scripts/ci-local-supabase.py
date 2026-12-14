@@ -76,7 +76,8 @@ def start():
     result = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f",
                              str(ROOT / "supabase/seed/test_helpers.sql"), "-f",
                              str(ROOT / "scripts/readiness/craft-routines.sql"), "-f",
-                             str(ROOT / "scripts/readiness/craft-tracks.sql")],
+                             str(ROOT / "scripts/readiness/craft-tracks.sql"), "-f",
+                             str(ROOT / "scripts/readiness/craft-shares.sql")],
                             cwd=ROOT, env={**os.environ, **pg}, capture_output=True,
                             timeout=60, check=False)
     if result.returncode:

@@ -59,6 +59,11 @@ const LOOKUP: Record<Equipment, ReadonlyMap<string, CatalogEntry>> = {
   bodyweight: buildLookup("bodyweight"),
 };
 
+export function programMovement(name: string): string | undefined {
+  const key = exerciseKey(name);
+  return (LOOKUP.dumbbells.get(key) ?? LOOKUP.bodyweight.get(key))?.canonical;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is StrengthProgram["count"] =>
