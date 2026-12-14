@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { prototypeDay } from "@/lib/server/prototype-day";
-import { createSession } from "@/lib/server/training-sessions";
+import { matchDay } from "@/lib/training/next-time";
+import { applySessionOps, createSession, getSession } from "@/lib/server/training-sessions";
 import type { TrainingOp, TrainingStart } from "@/lib/training/schema";
 import { createTestUsers, HAS_BRANCH, resetUser } from "../helpers/supabase";
 
@@ -36,5 +37,25 @@ it.skipIf(!HAS_BRANCH)("a retried lift appears once on the owner's local day, ev
   expect(workouts.error).toBeNull();
   expect(workouts.data).toHaveLength(1);
   expect((await prototypeDay(a.client, a.userId, "2026-12-14")).training.sessions).toEqual([]);
-  expect((await prototypeDay(b.client, b.userId, date)).training.sessions).toEqual([]);
+  const other = await prototypeDay(b.client, b.userId, date);
+  expect(other.training.sessions).toEqual([]);
+
+  const saved = await getSession(a.client, a.userId, start.id);
+  expect(matchDay(first, saved, a.userId, date)).toMatchObject({
+    state: "advice", advice: [{ next: { load: 20, unit: "kg", reps: 9 } }],
+  });
+  expect(matchDay(first, saved, b.userId, date)).toEqual({ state: "failed" });
+  expect(matchDay(other, saved, b.userId, date)).toEqual({ state: "missing" });
+
+  await applySessionOps(a.client, a.userId, start.id, [{
+    type: "set_update", opId: randomUUID(), at: "2026-12-14T04:40:00Z", setId,
+    baseRev: saved.sets[0].rev, patch: { rpe: 9 },
+  }], now);
+  const corrected = await prototypeDay(a.client, a.userId, date);
+  expect(matchDay(corrected, saved, a.userId, date)).toEqual({ state: "changed" });
+  const latest = await getSession(a.client, a.userId, start.id);
+  expect(matchDay(corrected, latest, a.userId, date)).toMatchObject({
+    state: "advice", advice: [{ next: { load: 20, unit: "kg", reps: 8 } }],
+  });
+  expect(await prototypeDay(b.client, b.userId, date)).toEqual(other);
 });

@@ -14,7 +14,7 @@ flowchart TD
 
 ## Pin base
 
-Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The builder uses the sibling `hf-craft-builder` worktree on the Studio. Its `feat/craft-lift` branch starts at the handoff commit tagged locally as `craft-base-lift`. The MacBook checkout is a mirror. Its registered project stopped at Claude sign-in over SSH. Use the Studio build for edits. Craft Anything 0.7.0 opens the existing folder with the Meal Companion Opus backend. Run it with an allowlisted environment and no production environment files. The existing app's Harvest contract applies. Only original code and public product behavior are inputs.
+Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The builder uses the sibling `hf-craft-builder` worktree on the Studio. Its `feat/craft-lift` branch starts at the handoff commit tagged locally as `craft-base-lift`. The MacBook checkout is a mirror. Its registered project stopped at Claude sign-in over SSH. Use the Studio build for edits. Craft Anything 0.7.0 opens the existing folder with the Meal Companion Opus backend. Run it with an allowlisted environment and no production environment files. Use the current High Frequency theme in DESIGN.md through existing components. Only original code and public product behavior are inputs.
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ Use two local accounts. A 04:00 UTC lift in Los Angeles belongs to the preceding
 
 Use the following prompt for the first Craft run.
 
-> Build only the first slice in this existing Meal Companion checkout. Read AGENTS.md, DESIGN.md, the relevant training rows of docs/code-map.md and the local Next guide. Reuse the current Train screen, session storage, sync and authentication. Use Hevy's fast review and MacroFactor Workouts' explained progression as behavioral references. Use our own Harvest components, layout and wording. Work locally with installed packages. Keep Git operations, dependency changes, deployment, migrations and paid services outside this run.
+> Build only the first slice in this existing Meal Companion checkout. Read AGENTS.md, DESIGN.md, the relevant training rows of docs/code-map.md and the local Next guide. Reuse the current Train screen, session storage, sync and authentication. Use Hevy's fast review and MacroFactor Workouts' explained progression as behavioral references. Use our own shared components, layout and wording. Work locally with installed packages. Keep Git operations, dependency changes, deployment, migrations and paid services outside this run.
 >
 > In the development build, let the owner of a finished, synced lift open a “Next time” action in SessionReview. Read the prototype day as described above. Match this session ID and rev and require the same owner, date and finished lift. Invalidate the result on session, revision or account change. On a changed or missing record, failed read or offline state, explain what is pending and allow a retry. No automatic reads on mount. Keep actual results unchanged.
 >

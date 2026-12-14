@@ -81,6 +81,7 @@ __pycache__/
 /feed.json
 /usage.json
 /build-activity.log
+/agent-session.jsonl
 /investigation.cany/
 /inbox/
 /capture/
