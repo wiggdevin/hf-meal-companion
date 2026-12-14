@@ -30,6 +30,8 @@ import type { LoggedFood } from "@/lib/types";
 import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import { hasQueuedOp, ownWriteQueued, reconcileFromEntity } from "@/lib/log-commit-settle";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
+import { amountLabel } from "@/lib/log/mass";
+import { snapshotMacros } from "@/lib/plan/entry-macros";
 import { loadPartialRecipeRefIds } from "@/lib/recipes-client";
 import { rowNutritionPartial } from "@/lib/log/partial-mark";
 import { cardFromRequest } from "@/lib/log/card-from-request";
@@ -101,6 +103,19 @@ export function entryPatchFromRow(
   entry: LoggedFood, row: Record<string, unknown>,
 ): Partial<LoggedFood> {
   const patch = reconcileFromEntity(entry, row);
+  // A Craft gram correction may arrive through a later sync, after the sheet has closed.
+  // Project the stored quantity and nutrition together, preserving ordinary portion labels.
+  const item = patch.items?.length === 1 ? patch.items[0] : null;
+  if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_CRAFT_DEMO === "1" &&
+      item && item.unit === "g" && item.grams != null && item.qty === item.grams &&
+      Array.isArray(row.items) && row.items[0]?.was_edited === true) {
+    const macros = snapshotMacros([item]);
+    if (macros) {
+      const portionLabel = amountLabel(item);
+      patch.items = [{ ...item, macros, portionLabel }];
+      Object.assign(patch, { grams: item.grams, qty: item.qty, macros, portionLabel });
+    }
+  }
   if (typeof row.eaten_at === "string" && !Number.isNaN(Date.parse(row.eaten_at))) patch.at = row.eaten_at;
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (title) patch.name = title;

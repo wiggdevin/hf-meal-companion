@@ -92,7 +92,9 @@ import DayCompleteControl from "@/components/today/DayCompleteControl";
 import { outcomeFor } from "@/lib/log/outcome";
 import { logAgain } from "@/lib/log/log-again";
 import { canLogAgain } from "@/lib/log/recent-meals";
-import { canCorrect, correctableItem, correctPortion, portionCorrectionOn } from "@/lib/log/correct-portion";
+import {
+  canCorrect, correctableItem, correctPortion, portionCorrectionOn, settleCardAmount,
+} from "@/lib/log/correct-portion";
 import { sameAsYesterdayKey, yesterdayInSlot } from "@/lib/log/quick-relog";
 import { useRelogBatches } from "@/components/today/useRelogBatches";
 import RelogReceipts from "@/components/today/RelogReceipts";
@@ -752,7 +754,12 @@ export default function Today() {
     const shown = { entryId: entry.id, date: viewedDate, item };
     return {
       item,
-      supported: () => canCorrect(account, shown),
+      supported: async () => {
+        const yes = await canCorrect(account, shown);
+        // Not awaited: a note still saving holds this entry's turn.
+        if (yes) void settleCardAmount(account, shown).then(refresh, () => undefined);
+        return yes;
+      },
       correct: async (grams) => {
         const outcome = await correctPortion(account, shown, grams);
         if (outcome.status === "removed") setOpenEntry((open) => (open === entry.id ? null : open));

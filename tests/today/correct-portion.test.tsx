@@ -78,10 +78,10 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("on Today", () => {
-  const open = async () => {
+  const open = async (card = CARD, stored = row(4, 100)) => {
     const h = currentAccountOrNull()!;
-    addExtra(DATE, CARD);
-    await putRow(h, "log_entries", ID, row(4, 100));
+    addExtra(DATE, card);
+    await putRow(h, "log_entries", ID, stored);
     mocks.read.mockResolvedValue({ data: row(5, 150), error: null });
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
       url === "/api/log/commit" ? mocks.post(url, init) : new Response("{}", { status: 503 })));
@@ -96,7 +96,11 @@ describe("on Today", () => {
     await open();
     type(await amount(), "150");
     await press("Correct");
-    expect(await screen.findByText("Amount corrected to 150 g.")).toBeTruthy();
+    // The button confirms it, announced once; no toast and no second line.
+    await waitFor(() => expect(screen.getAllByRole("status")
+      .filter((node) => node.textContent === "Corrected")).toHaveLength(1));
+    expect(screen.queryByText("Amount corrected to 150 g.")).toBeNull();
+    expect((await amount()).value).toBe("");
     expect(screen.getByText("Logged now: 150 g")).toBeTruthy();
     expect(screen.getByText("150 g Rye bread")).toBeTruthy();
     expect(mocks.post).toHaveBeenCalledTimes(1);
@@ -104,6 +108,21 @@ describe("on Today", () => {
       note: "felt fine", title: "Rye bread", items: [{ id: ITEM, food_ref_id: REF, grams: 150 }] });
     expect(getDay(DATE)!.extras).toHaveLength(1);
     expect(getDay(DATE)!.extras![0]).toMatchObject({ id: ID, rev: 5, grams: 150, macros: { kcal: 300 } });
+    expect(await allOps(currentAccountOrNull()!)).toEqual([]);
+  });
+
+  it("puts the settled amount on the card when an unclear correction landed later", async () => {
+    // What a background read leaves: the item's grams and calories moved, the card's own words did not.
+    const held = CARD.items![0];
+    const card = { ...CARD, rev: 5, macros: { kcal: 300, protein: 15, carbs: 60, fat: 3 },
+      items: [{ ...held, grams: 150, snapshot: snapshot(150), macros: { kcal: 300, protein: 15, carbs: 60, fat: 3 } }],
+    } as unknown as LoggedFood;
+    await open(card, row(5, 150));
+    expect(await screen.findByText("Logged now: 150 g")).toBeTruthy();
+    expect(await screen.findByText("150 g Rye bread")).toBeTruthy();
+    await waitFor(() => expect(getDay(DATE)!.extras![0]).toMatchObject({ rev: 5, grams: 150, qty: 150,
+      portionLabel: "150 g", note: "felt fine", items: [{ grams: 150, portionLabel: "150 g" }] }));
+    expect(mocks.post).not.toHaveBeenCalled();
     expect(await allOps(currentAccountOrNull()!)).toEqual([]);
   });
 

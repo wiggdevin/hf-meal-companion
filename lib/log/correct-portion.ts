@@ -137,16 +137,24 @@ async function settleFirst(h: AccountHandle, entryId: string): Promise<Correctio
   return await hasQueuedOp(h, entryId) === false ? null : notSent("note_waiting");
 }
 
+/** Does the card's own amount say these grams? A logged meal keeps its total to the whole gram. */
+function cardHolds(card: LoggedFood, grams: number): boolean {
+  if (typeof card.grams !== "number") return true;
+  return Math.abs(card.grams - grams) < 0.05 || (card.foodId === "meal" && card.grams === Math.round(grams));
+}
+
 /** The card in the store follows the mirror, words included: the shared patch keeps "100 g". */
 async function patchCard(h: AccountHandle, shown: ShownPortion): Promise<void> {
   const row = await mirrored(h, shown.entryId);
   const item = sameFood(row, shown.item);
-  if (!row || !item || same(item.grams, shown.item.grams ?? NaN)) return;
+  if (!row || !item) return;
   const queued = await hasQueuedOp(h, shown.entryId);
   if (await isDeleted(h, shown.entryId)) return;
   assertCurrent(h);
   const found = findCard(loadStore().days, shown.entryId);
   if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null)) return;
+  // The item and the card's own amount both agree already: the words are the ones it was logged with.
+  if (same(item.grams, shown.item.grams ?? NaN) && cardHolds(found.card, item.grams as number)) return;
   const patch = entryPatchFromRow(found.card, row);
   // A note still waiting to go out is the user's, and newer than the row's.
   if (queued !== false) { delete patch.note; delete patch.at; }
@@ -157,6 +165,20 @@ async function patchCard(h: AccountHandle, shown: ShownPortion): Promise<void> {
   updateExtra(found.date, shown.entryId, {
     ...patch, items: [{ ...held, portionLabel, macros }],
     portionLabel, macros, qty: held.qty, grams: held.grams ?? found.card.grams,
+  });
+}
+
+/**
+ * An unclear correction can land later, through an ordinary sync. That moves the item's grams and
+ * the calories, and leaves the card's own amount and words; opening the entry brings those up too.
+ */
+export async function settleCardAmount(h: AccountHandle, shown: ShownPortion): Promise<void> {
+  if (!portionCorrectionOn()) return;
+  await inEntryTurn(h, shown.entryId, async () => {
+    const row = await mirrored(h, shown.entryId);
+    assertCurrent(h);
+    // The same revision only: a newer row is the sync's to bring in, its note included.
+    if (row && findCard(loadStore().days, shown.entryId)?.card.rev === row.rev) await patchCard(h, shown);
   });
 }
 

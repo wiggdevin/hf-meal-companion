@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { logCommitRequestSchema } from "@/lib/log/contract";
-import { canCorrect, correctableItem, correctPortion, parseGrams } from "@/lib/log/correct-portion";
+import { canCorrect, correctableItem, correctPortion, parseGrams, settleCardAmount } from "@/lib/log/correct-portion";
 import { acquireCommitLock, claimCommit } from "@/lib/log/live-commits";
 import { opIdFor } from "@/lib/log/op-id";
 import { markDeleted, recordFor } from "@/lib/log/pending";
@@ -333,5 +333,35 @@ describe("the simple entries it takes", () => {
   it("reads typed grams", () => {
     expect(["150", " 82.5 ", "82,5", "0.1", "5000"].map(parseGrams)).toEqual([150, 82.5, 82.5, 0.1, 5000]);
     expect(["", "0", "-5", "1.25", "5001", "1e3", "12 g", "NaN"].map(parseGrams)).toEqual(Array(8).fill(null));
+  });
+});
+
+describe("the card's own words when an entry opens", () => {
+  const hold = async (over: object, grams: number) => {
+    removeExtra(DATE, ID);
+    const held = { ...CARD, ...over, items: [{ ...CARD.items![0], grams }] } as LoggedFood;
+    addExtra(DATE, held);
+    await putRow(h, "log_entries", ID, row(4, grams));
+    await settleCardAmount(h, { entryId: ID, date: DATE, item: held.items![0] });
+    return held;
+  };
+
+  it.each([
+    ["a portion that still agrees", {}, 100],
+    ["a logged meal, whose total is kept to the whole gram", { foodId: "meal", grams: 118, portionLabel: "1 bowl" }, 117.5],
+    ["a card behind a newer row", { rev: 3 }, 150],
+  ])("stay for %s", async (_name, over, grams) => {
+    const held = await hold(over, grams);
+    expect(card()).toEqual(held);
+  });
+
+  it("follow an amount that moved without them, and never outside the demo", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "");
+    const held = await hold({}, 150);
+    expect(card()).toEqual(held);
+    vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
+    await hold({}, 150);
+    expect(card()).toMatchObject({ grams: 150, portionLabel: "150 g", note: "felt fine", rev: 4 });
+    expect(await allOps(h)).toEqual([]);
   });
 });

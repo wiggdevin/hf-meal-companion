@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { projectPulledEntry } from "@/lib/log/pulled-entry";
 import { entryMacros } from "@/lib/resolve";
 import type { LoggedFood, StoredDay } from "@/lib/types";
@@ -28,6 +28,22 @@ function card(over: Partial<LoggedFood> = {}): LoggedFood {
 const day = (date: string, extras: LoggedFood[]): StoredDay => ({ date, extras } as StoredDay);
 
 describe("projectPulledEntry", () => {
+  it("shows a delayed Craft correction on the card before opening the sheet", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "1");
+    try {
+      const original = { "2026-10-10": day("2026-10-10", [card()]) };
+      const edit = row({ items: [{ ...(row().items as object[])[0], grams: 100, qty: 100, was_edited: true }] });
+      const read = () => projectPulledEntry(original, "e1", edit)["2026-10-10"].extras![0];
+      const amount = { grams: 100, qty: 100, portionLabel: "100 g", macros: { kcal: 200 } };
+      expect(read()).toMatchObject({ ...amount, items: [amount], note: "from the tablet" });
+      vi.stubEnv("NEXT_PUBLIC_CRAFT_DEMO", "");
+      expect(read().portionLabel).toBe("1 item");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("puts another device's new entry on Today, counted from its snapshots", () => {
     const days = projectPulledEntry({}, "e1", row());
     const shown = days["2026-10-10"]?.extras?.[0];

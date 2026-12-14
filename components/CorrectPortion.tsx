@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
+import Notice from "@/components/ui/Notice";
+import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { AccountChanged } from "@/lib/device/account";
 import { parseGrams, type CorrectionOutcome, type NotSentReason } from "@/lib/log/correct-portion";
 import { amountLabel } from "@/lib/log/mass";
@@ -40,6 +42,11 @@ export function correctionMessage(outcome: CorrectionOutcome): CorrectionMessage
   }
 }
 
+/** An outcome the button must not confirm. */
+class NotCorrected extends Error {
+  constructor(readonly outcome: CorrectionOutcome) { super(outcome.status); }
+}
+
 /**
  * Correct the grams of the one food in a logged entry (local Craft demo). The typed amount stays
  * until the account confirms it. When the sheet is gone before the answer, `onReport` carries it.
@@ -55,8 +62,10 @@ export default function CorrectPortion({ item, supported, onCorrect, onReport, o
   const id = useId();
   const [ready, setReady] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [invalid, setInvalid] = useState(false);
   const [result, setResult] = useState<CorrectionMessage | null>(null);
+  const { status, run, reset } = useButtonStatus();
+  const busy = status === "pending";
   const mounted = useRef(false);
   const running = useRef(false);
   const ask = useRef(supported);
@@ -70,43 +79,42 @@ export default function CorrectPortion({ item, supported, onCorrect, onReport, o
   const submit = async () => {
     if (running.current) return;
     const typed = parseGrams(text);
-    if (typed === null) { setResult({ tone: "error", message: NOT_SENT.amount }); return; }
+    setResult(null); setInvalid(typed === null);
+    if (typed === null) return;
     running.current = true;
-    setBusy(true); onBusy(true); setResult(null);
-    try {
+    onBusy(true);
+    const done = await run(async () => {
       const outcome = await onCorrect(typed);
-      const message = correctionMessage(outcome);
-      // A removed entry takes this sheet with it, so Today says it.
-      if (!mounted.current || outcome.status === "removed") { onReport(message); return; }
-      setResult(message);
-      if (outcome.status === "corrected") setText("");
-    } catch (e) {
-      // Another account is signed in now: none of this is theirs to read.
-      if (e instanceof AccountChanged) return;
-      const message = correctionMessage({ status: "unconfirmed" });
-      if (mounted.current) setResult(message); else onReport(message);
-    } finally {
-      running.current = false;
-      if (mounted.current) { setBusy(false); onBusy(false); }
-    }
+      if (outcome.status !== "corrected") throw new NotCorrected(outcome);
+    });
+    running.current = false;
+    if (mounted.current) onBusy(false);
+    // Another account is signed in now: none of this is theirs to read.
+    if (!done.ok && done.error instanceof AccountChanged) { reset(); return; }
+    const outcome: CorrectionOutcome = done.ok ? { status: "corrected", grams: typed }
+      : done.error instanceof NotCorrected ? done.error.outcome : { status: "unconfirmed" };
+    // A removed entry takes this sheet with it, so Today says it.
+    if (!mounted.current || outcome.status === "removed") { onReport(correctionMessage(outcome)); return; }
+    // The button confirms a landed amount itself, beside the new "Logged now".
+    if (outcome.status === "corrected") { setText(""); return; }
+    if (outcome.status === "unchanged") reset();
+    setResult(correctionMessage(outcome));
   };
 
   if (!ready) return null;
-  const failed = result?.tone === "error";
   return (
     <form className="flex flex-col gap-2" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <div className="flex items-start gap-2.5">
         <Field id={id} className="flex-1" label="Correct the amount (grams)" inputMode="decimal"
           autoComplete="off" hint={`Logged now: ${amountLabel(item)}`} value={text} readOnly={busy}
-          error={failed ? result.message : null}
-          onChange={(e) => { setText(e.target.value); setResult(null); }} />
-        <Button type="submit" className="mt-5" status={busy ? "pending" : "idle"} disabled={text.trim() === ""}>
+          error={invalid ? NOT_SENT.amount : null}
+          onChange={(e) => { setText(e.target.value); setInvalid(false); setResult(null); }} />
+        <Button type="submit" className="mt-5" status={status} confirmLabel="Corrected" errorLabel="Try again"
+          disabled={text.trim() === ""}>
           Correct
         </Button>
       </div>
-      <p role="status" className="m-0 text-tiny text-graphite empty:hidden">
-        {result && !failed ? result.message : ""}
-      </p>
+      {result && <Notice tone={result.tone === "error" ? "error" : "info"}>{result.message}</Notice>}
     </form>
   );
 }

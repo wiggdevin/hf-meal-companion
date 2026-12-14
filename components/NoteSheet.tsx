@@ -7,6 +7,7 @@ import { MacroFigure, MacroLine } from "@/components/nutrition/MacroText";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Button from "@/components/ui/Button";
 import type { CorrectionOutcome } from "@/lib/log/correct-portion";
+import { amountLabel } from "@/lib/log/mass";
 import { canonicalNote } from "@/lib/log/note-text";
 import { useEntryPhoto } from "@/lib/media/thumbnail-client";
 import { eatenBound } from "@/lib/nutrition-display";
@@ -153,7 +154,7 @@ export default function NoteSheet({
                 <ul className="m-0 flex list-none flex-col gap-1 p-0">
                   {entry.items.map((i) => (
                     <li key={i.id} className={`flex justify-between gap-2 ${ON_OLIVE}`}>
-                      <span className="min-w-0 truncate">{correction && i.unit === "g" ? "" : `${fmt(i.qty)} × `}{i.portionLabel} {i.name}</span>
+                      <span className="min-w-0 truncate">{correction && i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
                       <span className={`shrink-0 tabular-nums ${ON_OLIVE_MUTED}`}>
                         <MacroFigure macro="kcal" value={i.macros.kcal} /></span>
                     </li>
