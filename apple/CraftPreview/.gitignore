@@ -1,0 +1,7 @@
+Studio.txt
+*.cer
+*.pem
+*.xcodeproj/
+Assets.xcassets/
+Derived/
+__pycache__/

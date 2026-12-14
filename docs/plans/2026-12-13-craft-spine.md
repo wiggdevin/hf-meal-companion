@@ -94,7 +94,7 @@ The program belongs to the current account on this device. Starting a day copies
 
 Open Train → Endurance plan. Preview four weeks of running with a sample pace of 6:00 per km. Move the first long run to an empty day in its week, ease a steady session and save. Reopen and check both edits. Log an unusually slow run, then reload. The saved reference pace should still be 6:00 per km. Only an explicit plan change can change that pace.
 
-Save a cycling plan and confirm the running plan stays intact. Cycling is for scheduling at this stage. A ride must never be logged as a run. Neither plan changes the account's strength program or nutrition targets.
+Save a cycling plan and confirm the running plan stays intact. Choose **Start ride** on a cycling day or in Train now. Pause, resume, enter the distance and finish. Reopen Train and check that one ride has that distance. **Log ride** is for an earlier ride. For GPS, use **Start ride** in Craft Routes instead. Recording both creates two activities. The [phone preview](../../apple/CraftPreview/README.md) connects to the Studio demo. A ride must never be logged as a run. Neither plan changes the account's strength program or nutrition targets.
 
 ## Private route walkthrough
 
