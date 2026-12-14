@@ -9,6 +9,7 @@ import type { TrainingSession } from "@/lib/training/schema";
 import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
 import DetailsForm from "./DetailsForm";
 import ImportLinkRow from "./ImportLinkRow";
+import NextTime from "./NextTime";
 import { setsByExercise } from "./set-draft";
 import SetRow from "./SetRow";
 import type { TrainingStore } from "./store";
@@ -58,6 +59,9 @@ export default function SessionReview({ store, session, readOnly, synced = true,
           <DetailsForm store={store} session={session} onDone={() => setEditing(false)} />
         </DisclosurePanel>
       </div>}
+      {/* The local prototype only: docs/plans/2026-12-13-craft-spine.md. The route refuses anything else too. */}
+      {process.env.NODE_ENV === "development" && !readOnly && session.kind === "lift" && session.status === "finished"
+        && <NextTime store={store} session={session} synced={synced} />}
       {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h} session={session} synced={synced} />}
     </CardFrame>
     {groups.map(({ name, sets: rows }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
