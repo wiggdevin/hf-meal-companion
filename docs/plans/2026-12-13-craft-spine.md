@@ -14,12 +14,12 @@ flowchart TD
 
 ## Pin base
 
-Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The builder uses the sibling `hf-craft-builder` worktree on the Studio. Its `feat/craft-lift` branch starts at the handoff commit tagged locally as `craft-base-lift`. The MacBook checkout is a mirror. Its registered project stopped at Claude sign-in over SSH. Use the Studio build for edits. Craft Anything 0.7.0 opens the existing folder with the Meal Companion Opus backend. Run it with an allowlisted environment and no production environment files. Use the current High Frequency theme in DESIGN.md through existing components. Only original code and public product behavior are inputs.
+Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The builder uses the sibling `hf-craft-builder` worktree on the Studio. Its `feat/craft-routines` branch starts at the handoff commit tagged locally as `craft-base-routines`. The MacBook checkout is a mirror. Run Craft from the MacBook desktop session to use its existing Claude Max sign-in. A plain SSH shell can incorrectly report that the account is signed out. Use the Studio build for edits. Craft Anything 0.7.0 opens the existing folder with the Meal Companion Opus backend. Run it with an allowlisted environment and no production environment files. Use the current High Frequency theme in DESIGN.md through existing components. Only original code and public product behavior are inputs.
 
 ```mermaid
 flowchart LR
   subgraph Craft on Studio
-    C[Craft project] --> L[feat/craft-lift]
+    C[Craft project] --> L[feat/craft-routines]
   end
   subgraph Integration on Studio
     B[feat/craft-spine] -->|Pinned commit| C
@@ -28,11 +28,11 @@ flowchart LR
   end
 ```
 
-Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the builder branch, inspect `git diff craft-base-lift...feat/craft-lift` and merge only the reviewed branch into the prototype worktree. Fast-forward the builder to the accepted code before starting a new slice. Mirror accepted commits to the MacBook by Git. A new slice gets a fresh base. Keep production deployment separate.
+Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the builder branch, inspect `git diff craft-base-routines...feat/craft-routines` and merge only the reviewed branch into the prototype worktree. Fast-forward the builder to the accepted code before starting a new slice. Mirror accepted commits to the MacBook by Git. A new slice gets a fresh base. Keep production deployment separate.
 
 ## Verify day read
 
-The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. Docker may publish these ports on all interfaces. Run the stack on a trusted machine and network. The local launcher uses the CLI status, checks that the app uses loopback URLs, and starts Next at 127.0.0.1:3524 with an allowlisted environment. Use Node 22 and the pinned pnpm, Docker, Python 3 and psql. Install with `pnpm install --frozen-lockfile`. From the isolated worktree with no local environment files, run these commands in order. The first start applies the repo migrations to a new stack. Restarting reuses its data. This procedure assumes that the migration set stays fixed for this slice.
+The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. Docker may publish these ports on all interfaces. Run the stack on a trusted machine and network. The local launcher uses the CLI status, checks that the app uses loopback URLs, and starts Next at 127.0.0.1:3524 with an allowlisted environment. Use Node 22 and the pinned pnpm, Docker, Python 3 and psql. Install with `pnpm install --frozen-lockfile`. From the isolated worktree with no local environment files, run these commands in order. The first start applies the repo migrations to a new stack. Run start again after adding routines. It installs the local-only routines table without clearing the demo. Restarting reuses its data. This procedure assumes that the migration set stays fixed for this slice.
 
 ```sh
 python3 scripts/readiness/craft-prototype.py start
@@ -62,13 +62,22 @@ Use the following prompt for the first Craft run.
 
 In the local app, sign in with a synthetic account. Open Train, start a lift, enter a Row at 20 kg, eight reps, effort seven. Complete, finish and wait for sync. Reopen after reload and request Next time. Expect nine reps at 20 kg with the original eight preserved. Correct the effort to nine and sync. Expect eight on the next read. Repeat offline, reconnect, and switch accounts. Check one landed workout and no leaked advice. Record each discrepancy with the commit, device, fixture, steps, expected and observed result. Review before inviting testers.
 
+## Saved routines
+
+Open Train → Routines → New routine. Name it Upper body. Add Row and Bench press, save, reload and start it. Enter eight reps of Row at 20 kg and six of Bench press at 25 kg. Finish and reload. Check the two completed first sets. Replace Bench press with Overhead press in the routine. Reload and start again. The new lift opens on Row, set 1, with Overhead press second. The first lift still shows Bench press.
+
+Routine reads and saves need connectivity. Once loaded, a routine can start offline through the usual training queue. The new lift gets a snapshot of the name and exercises. Retrying a save keeps its ID and revision. A conflicting edit requires a fresh read. The `GET` and `POST` endpoints at `/api/prototype/routines` use the signed-in account and its header. Use 1–12 distinct exercises. Training history and nutrition targets stay independent.
+
+### Phone check
+
+In a temporary iPhone WebKit test app on iOS 27.0.1, the actual TrainingArea, device account handles and IndexedDB ran with synthetic responses. After A opened Next time, hold a second response, switch to B, release A’s response and verify no lift or advice appears. Switch back to A, fail a request and retry. The retry must show nine reps for the eight-rep Row at effort seven. This checked the device boundary. Live sign-in and database isolation are separate checks.
+
 ## Choose next slice
 
 Each row is a separate follow-up brief. Use the existing authorization and write path. Run the stated check before expanding the scope.
 
 | Reference and flow | Observable result | Check |
 |---|---|---|
-| [Hevy](https://www.hevyapp.com/features/) routines | Save two exercises and start a lift from the routine. Preserve historical free-text logs. | Edit the routine, reload and start again. Only the new lift changes. Verify account ownership and duplicate saves. |
 | [MacroFactor Workouts](https://macrofactor.com/workouts/) programs | Generate a plan from days and equipment. Swap a movement and review suggested progression. | A two-day dumbbell plan uses only available equipment. Decline a change and verify the original program and nutrition targets. |
 | [Runna](https://www.runna.com/) endurance | Preview a run plan, move the long run and choose an easier session. Add cycling after running. | Reload the new schedule. An outlier alone leaves future paces intact. |
 | [Strava](https://www.strava.com/features) recording | Attach a private track to an imported or recorded activity. Use Apple Health and our own recorder. | Replay an import twice. Verify one activity. Test denied permission, screen lock, pause and resume on a real iPhone before claiming GPS works. |
