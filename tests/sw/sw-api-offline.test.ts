@@ -9,16 +9,16 @@ import { describe, expect, it } from "vitest";
  */
 const SW_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../public/sw.js"), "utf8");
 
-function loadServiceWorker(fetchImpl: (req: unknown) => Promise<Response>) {
+function loadServiceWorker(fetchImpl: (req: unknown) => Promise<Response>, origin = "https://hf.example", opened = new Set<string>()) {
   const cacheStore = new Map<string, Response>();
   const cache = {
     put: async (req: { url: string } | string, res: Response) => {
       cacheStore.set(typeof req === "string" ? req : req.url, res);
     },
-    match: async (req: { url: string } | string) => cacheStore.get(typeof req === "string" ? req : req.url),
+    match: async (req: { url: string } | string) => cacheStore.get(typeof req === "string" ? req : req.url)?.clone(),
   };
   const caches = {
-    open: async () => cache,
+    open: async (name: string) => { opened.add(name); return cache; },
     match: (req: { url: string } | string) => cache.match(req),
     keys: async () => ["hf-shell-v2"],
     delete: async () => true,
@@ -28,7 +28,7 @@ function loadServiceWorker(fetchImpl: (req: unknown) => Promise<Response>) {
     addEventListener: (type: string, fn: (event: unknown) => void) => {
       listeners[type] = fn;
     },
-    location: { origin: "https://hf.example" },
+    location: new URL(origin),
     skipWaiting: () => {},
     clients: { claim: () => {} },
   };
@@ -47,6 +47,27 @@ function dispatchFetch(listeners: Record<string, (event: unknown) => void>, requ
   listeners.fetch({ request, respondWith: (p: Promise<Response>) => { respondWithPromise = p; } });
   return respondWithPromise;
 }
+
+describe("training chunks after a prototype update", () => {
+  it.each(["http://localhost:3524", "http://127.0.0.1:3524", "http://[::1]:3524", "https://hf.example"])(
+    "refreshes local code online and keeps an offline copy on %s", async (origin) => {
+      let online = true;
+      let version = "old";
+      const opened = new Set<string>();
+      const listeners = loadServiceWorker(async () => {
+        if (!online) throw new TypeError("offline");
+        return new Response(version);
+      }, origin, opened);
+      const read = async () => (await dispatchFetch(listeners, fakeGetRequest(`${origin}/_next/static/chunks/train.js`)))?.text();
+      expect(await read()).toBe("old");
+      version = "new";
+      const expected = origin === "https://hf.example" ? "old" : "new";
+      expect(await read()).toBe(expected);
+      online = false;
+      expect(await read()).toBe(expected);
+      expect([...opened]).toEqual([origin === "https://hf.example" ? "hf-shell-v4" : "hf-shell-v5-local"]);
+    });
+});
 
 describe("the service worker's handling of /api/ requests", () => {
   it("does not resolve a stale cached body when the network fails on a later load", async () => {
