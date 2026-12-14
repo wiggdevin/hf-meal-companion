@@ -12,6 +12,7 @@ import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { useOnline } from "@/lib/use-online";
 import NextMealRow from "./NextMealRow";
 import RecentSessions from "./RecentSessions";
+import Routines from "./Routines";
 import RunForm from "./RunForm";
 import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
@@ -86,6 +87,8 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
     {shown === null && logging && <RunForm store={store} tz={tz}
       onLogged={() => setLogging(false)} onCancel={() => setLogging(false)} />}
     {shown === null && !logging && <StartCard store={store} tz={tz} logRun={logRun} onLogRun={() => setLogging(true)} />}
+    {/* The local prototype only: docs/plans/2026-12-13-craft-spine.md. */}
+    {process.env.NODE_ENV === "development" && shown === null && !logging && <Routines store={store} tz={tz} />}
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }

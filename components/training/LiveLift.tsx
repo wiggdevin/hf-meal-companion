@@ -26,10 +26,22 @@ const DOUBLE_TAP_MS = 1000;
 
 type Props = { store: TrainingStore; session: TrainingSession; onFinished: () => void; onDiscarded: () => void };
 
+/** Routines seed untouched blank sets at the start. Never repurpose a set someone entered later. */
+function seeded(session: TrainingSession, set: TrainingSet) {
+  return process.env.NODE_ENV === "development" && set.addedAt === session.startedAt && set.rev === 1
+    && !set.done && !set.bodyweight && set.side === null && set.group === null && set.suggestion === null
+    && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
+}
+
+function initialExercise(session: TrainingSession) {
+  const sets = liveSets(session);
+  return (sets.find((set) => seeded(session, set)) ?? sets.at(-1))?.exercise ?? "";
+}
+
 export default function LiveLift({ store, session, onFinished, onDiscarded }: Props) {
   const { h } = store;
   const [draft, setDraft] = useState<SetDraft>(() => readSetDraft(h, session.id)
-    ?? nextDraft(session, liveSets(session).at(-1)?.exercise ?? "", draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit)));
+    ?? nextDraft(session, initialExercise(session), draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit)));
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? DEFAULT_REST);
   const [said, setSaid] = useState("");
   const [refusal, setRefusal] = useState<Refusal>(null);
@@ -41,6 +53,8 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
   const paused = session.status === "paused";
   const groups = setsByExercise(session);
   const current = groups.find((g) => exerciseKey(g.name) === exerciseKey(draft.exercise));
+  const pending = current?.sets.length === 1 && seeded(session, current.sets[0]) ? current.sets[0] : null;
+  const numberToEnter = pending ? 1 : nextSetNumber(session, draft);
   const others = groups.filter((g) => g !== current);
 
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
@@ -56,16 +70,21 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
   const restText = () => (rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "");
 
   /** Records the fields as they stand: done now, or for later. A tap that comes while the last is stored waits its turn. */
-  async function addSet(done: boolean) {
+  async function addSet(done: boolean, tapped: number) {
     const { figures, valid } = checkDraft(draft);
     if (!valid) return;
-    const tapped = Date.now();
     const since = tapped - (lastTap.current ?? -Infinity);
     if (since >= 0 && since < DOUBLE_TAP_MS) return;
     lastTap.current = tapped;
-    const setId = crypto.randomUUID();
+    const setId = pending?.id ?? crypto.randomUUID();
     let number = 0;
     const failed = await store.change(session.id, (s) => {
+      if (pending) {
+        number = 1;
+        const update = { type: "set_update" as const, setId, baseRev: pending.rev, patch: figures };
+        return done ? [update, { type: "set_complete", setId, baseRev: pending.rev + 1,
+          ...(rest > 0 ? { restSeconds: rest } : {}) }] : [update];
+      }
       number = nextSetNumber(s, draft);
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
       return done ? [add, { type: "set_complete", setId, baseRev: 1, ...(rest > 0 ? { restSeconds: rest } : {}) }] : [add];
@@ -111,11 +130,11 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
         aside={<Button variant="ghost" onClick={() => go("")}>Next exercise</Button>}>
         {/* Keyed by the exercise, so one exercise never shows the record of another. */}
         <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz}
-          onUse={(prior) => change({ ...draftOf({ ...priorFigures(prior, draft.side, nextSetNumber(session, draft)),
+          onUse={(prior) => change({ ...draftOf({ ...priorFigures(prior, draft.side, numberToEnter),
             exercise: draft.exercise }, draft.unit), rpe: "" })} />
-        {current && rows(current.sets)}
+        {current && (!pending || paused) && rows(current.sets)}
         {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
-          : <NextSet ref={fields} draft={draft} session={session} rest={rest} onChange={change} onAdd={(done) => { void addSet(done); }}
+          : <NextSet ref={fields} draft={draft} number={numberToEnter} rest={rest} onChange={change} onAdd={addSet}
             onRest={(seconds) => { setRest(seconds); rememberTrainingPrefs(h, { restSeconds: seconds }); }} />}
         {problem}
       </CardFrame>}
@@ -127,18 +146,18 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
 }
 
 /** The fields of the next set. One tap records them as they stand. */
-function NextSet({ ref, draft, session, rest, onChange, onAdd, onRest }: {
+function NextSet({ ref, draft, number, rest, onChange, onAdd, onRest }: {
   ref: Ref<HTMLDivElement>;
-  draft: SetDraft; session: TrainingSession; rest: number; onChange: (next: SetDraft) => void;
-  onAdd: (done: boolean) => void; onRest: (seconds: number) => void;
+  draft: SetDraft; number: number; rest: number; onChange: (next: SetDraft) => void;
+  onAdd: (done: boolean, tapped: number) => void; onRest: (seconds: number) => void;
 }) {
   const { errors, valid } = checkDraft(draft);
-  const name = [`set ${nextSetNumber(session, draft)}`, sideText(draft.side)].filter(Boolean).join(", ");
+  const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
   return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
     <p className="m-0 text-caption font-semibold text-charcoal first-letter:uppercase">{name}</p>
     <SetFigures draft={draft} errors={errors} onChange={onChange} />
-    <Button variant="primary" size="lg" block disabled={!valid} onClick={() => onAdd(true)}>{`Complete ${name}`}</Button>
-    <Button variant="tertiary" block disabled={!valid} onClick={() => onAdd(false)}>Add it for later</Button>
+    <Button variant="primary" size="lg" block disabled={!valid} onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
+    <Button variant="tertiary" block disabled={!valid} onClick={(e) => onAdd(false, e.timeStamp)}>Add it for later</Button>
     <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
       <div className="flex flex-col gap-3 pb-2">
         <SetKind draft={draft} onChange={onChange} />
