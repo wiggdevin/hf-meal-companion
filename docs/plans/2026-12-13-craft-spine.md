@@ -14,25 +14,33 @@ flowchart TD
 
 ## Pin base
 
-Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The MacBook starts `feat/craft-lift` at the Studio handoff commit, tagged locally as `craft-base-lift`. Craft Anything 0.7.0 opens that checkout in existing-folder edit mode with the Meal Companion Opus backend. The checkout has no production environment file or publishing remote. The existing app's Harvest contract applies. Only original code and public product behavior are inputs.
+Use the same Git history on both Macs. The Studio owns `feat/craft-spine`. The builder uses the sibling `hf-craft-builder` worktree on the Studio. Its `feat/craft-lift` branch starts at the handoff commit tagged locally as `craft-base-lift`. The MacBook checkout is a mirror. Its registered project stopped at Claude sign-in over SSH. Use the Studio build for edits. Craft Anything 0.7.0 opens the existing folder with the Meal Companion Opus backend. Run it with an allowlisted environment and no production environment files. The existing app's Harvest contract applies. Only original code and public product behavior are inputs.
 
 ```mermaid
 flowchart LR
-  subgraph MacBook
+  subgraph Craft on Studio
     C[Craft project] --> L[feat/craft-lift]
   end
-  subgraph Studio
+  subgraph Integration on Studio
     B[feat/craft-spine] -->|Pinned commit| C
     L -->|Reviewed source diff| B
     B --> T[Local test accounts]
   end
 ```
 
-Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the MacBook feature branch, fetch it from the Studio, inspect `git diff craft-base-lift...FETCH_HEAD` and use a fast-forward on the prototype branch or cherry-pick the reviewed commit if the Studio moved. A new slice gets a fresh base. Keep production deployment separate.
+Check all tracked and untracked changes against the active slice. Stage only its allowed paths. Keep project state, env files, generated output, and dependencies on the machine that created them. Review the staged diff and verify the base is an ancestor. Commit the accepted source on the builder branch, inspect `git diff craft-base-lift...feat/craft-lift` and cherry-pick the reviewed commit into the prototype worktree. Mirror accepted commits to the MacBook by Git. A new slice gets a fresh base. Keep production deployment separate.
 
 ## Verify day read
 
-The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. The local launcher uses the CLI status, validates the loopback endpoints, and starts Next at 127.0.0.1:3524 with an allowlisted environment. On this prepared Studio worktree run `python3 .work/prototype.py dev` to restart Next and `python3 .work/prototype.py test tests/server/prototype-day-db.test.ts` for the database check. These local files are outside Git. The MacBook runs unit and component checks. Run integration tests on the Studio after import.
+The Studio runs a dedicated local Supabase project `hf-craft-spine` in `.work/craft`, API 57321, database 57322, Mailpit 57324. Use synthetic accounts only. The local launcher uses the CLI status, validates the loopback endpoints, and starts Next at 127.0.0.1:3524 with an allowlisted environment. Use Node 22 and the pinned pnpm, Docker, Python 3 and psql. Install with `pnpm install --frozen-lockfile`. From the isolated worktree with no local environment files, run these commands in order. The first start applies the repo migrations to a new stack. Restarting reuses its data. This procedure assumes that the migration set stays fixed for this slice.
+
+```sh
+python3 scripts/readiness/craft-prototype.py start
+python3 scripts/readiness/craft-prototype.py test
+python3 scripts/readiness/craft-prototype.py dev
+```
+
+Open [local demo](http://localhost:3524/api/dev/sign-in) in a dedicated browser profile. This signs the browser into the synthetic demo account. On a new database the first sign-in can create the account and report an expired link. Open the same demo URL again. Skip profile setup to exercise the missing-target case. Visit [Train](http://localhost:3524/train). The integration tests use two other accounts. Run them again after importing changes.
 
 The development-only `GET /api/prototype/day?date=YYYY-MM-DD` reads the signed-in account and requires its account header. Use `accountFetch` and `accountJson` with the current account handle. The requested date controls the target revision. Each training session belongs to the local date of its start in its recorded zone. The response includes the existing day preview and training summaries with stable session and set IDs and revisions. Re-read on demand and compare IDs and revisions before showing advice. This is a point-in-time comparison across separate reads. A server preview can leave a plate to the phone. Never fill that gap, turn unknown intake into zero, or infer a target from a workout.
 
