@@ -160,6 +160,12 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient) {
       const startedAt = new Date().toISOString();
       return oneThenSync(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt }));
     },
+    /** A lift from a routine: its name, and one open set per exercise with no figures, all in the write of the start. */
+    startRoutine: (tz: string, title: string, exercises: readonly string[]) => {
+      const startedAt = new Date().toISOString();
+      const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(), exercise }));
+      return oneThenSync(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, {}, () => sets));
+    },
     /** A run that is over: both ends are the person's own. */
     logRun: ({ startedAt, endedAt, tz, details }: RunEntry) => oneThenSync(() => client.startTrainingSession(h,
       { kind: "run", origin: "web", tz, startedAt: startedAt.toISOString() }, {},
