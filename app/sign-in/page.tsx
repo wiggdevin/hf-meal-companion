@@ -131,7 +131,7 @@ function AccountSignIn() {
   // cannot land in the new mode and show its "sent" copy for an email that was never sent.
   const sendId = useRef(0);
 
-  async function send(e: React.FormEvent): Promise<void> {
+  async function submitEmail(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     const address = email.trim();
     if (address.length === 0) return;
@@ -192,7 +192,7 @@ function AccountSignIn() {
           ) : (
             <>
               <SignInForm
-                email={email} setEmail={setEmail} stage={stage} message={message} onSubmit={send}
+                email={email} setEmail={setEmail} stage={stage} message={message} onSubmit={submitEmail}
                 submitLabel={mode === "create" ? "Create account" : "Send me a sign-in link"}
               />
               <ModeLinks mode={mode} onSwitch={switchMode} />
