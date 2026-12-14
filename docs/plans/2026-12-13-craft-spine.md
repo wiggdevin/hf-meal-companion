@@ -42,6 +42,8 @@ python3 scripts/readiness/craft-prototype.py dev
 
 Keep dev server output in the terminal or outside the worktree. Writing logs under the project coincided with a continuous refresh loop during the MacBook test.
 
+Use the same address each time. A plan saved on localhost stays there if you open the numeric address instead. If the preview offers an update, finish your edits and choose Reload to pick up the latest controls.
+
 The MacBook browser needs both the app on 3524 and the local Supabase API on 57321 for account setup and sync. If T3 already forwards 3524, run this from the MacBook while testing. Skip it if 57321 is already forwarded to this stack.
 
 ```sh
@@ -87,6 +89,12 @@ In a temporary iPhone WebKit test app on iOS 27.0.1, the actual TrainingArea, de
 Open Train → Strength program in the local preview. Choose two days and dumbbells. Review both days and save. Change a movement, decline the change and reload. Check that the original movement is back, no extra equipment appears and the account's nutrition targets are unchanged. Repeat with a saved swap. Start the first day offline and check the exercise order after reopening. Reconnect and finish the lift. Use Next time on the saved session to review progression.
 
 The program belongs to the current account on this device. Starting a day copies its movements into a regular lift. Changes to the program leave that lift, saved routines, the separate training calendar and nutrition targets alone.
+
+## Endurance walkthrough
+
+Open Train → Endurance plan. Preview four weeks of running with a sample pace of 6:00 per km. Move the first long run to an empty day in its week, ease a steady session and save. Reopen and check both edits. Log an unusually slow run, then reload. The saved reference pace should still be 6:00 per km. Only an explicit plan change can change that pace.
+
+Save a cycling plan and confirm the running plan stays intact. Cycling is for scheduling at this stage. A ride must never be logged as a run. Neither plan changes the account's strength program or nutrition targets.
 
 ## Choose next slice
 

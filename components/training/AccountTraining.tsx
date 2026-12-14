@@ -10,6 +10,7 @@ import { timeText, titleText } from "@/lib/training/figures";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { useOnline } from "@/lib/use-online";
+import EndurancePlan from "./EndurancePlan";
 import NextMealRow from "./NextMealRow";
 import RecentSessions from "./RecentSessions";
 import Routines from "./Routines";
@@ -92,7 +93,12 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
     {process.env.NODE_ENV === "development" && shown === null && !logging && <Routines store={store} tz={tz} />}
     {/* Keep an unsaved preview while another form is open. An account change unmounts this entire screen. */}
     {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_CRAFT_DEMO === "1" &&
-      <div hidden={shown !== null || logging}><StrengthProgram store={store} tz={tz} /></div>}
+      <div hidden={shown !== null || logging}>
+        <div className="flex flex-col gap-4">
+          <StrengthProgram store={store} tz={tz} />
+          <EndurancePlan store={store} tz={tz} />
+        </div>
+      </div>}
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }
