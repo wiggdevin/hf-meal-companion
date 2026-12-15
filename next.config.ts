@@ -14,8 +14,8 @@ const nextConfig: NextConfig = {
     // can run an older build than the server's.
     NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
   },
-  // Keep the development toolbar away from the phone dock and the header avatar (top-right).
-  devIndicators: { position: "top-left" },
+  // The toolbar covers the heading on narrow phones in the Craft preview.
+  devIndicators: process.env.NEXT_PUBLIC_CRAFT_DEMO === "1" ? false : { position: "top-left" },
   // These development-only pages return notFound() before render. Keep their fixture
   // data and old animation galleries out of the client chunks in a production build.
   turbopack: process.env.NODE_ENV === "production" ? {
