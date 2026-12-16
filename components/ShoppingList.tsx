@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { ExternalLink, Scale, Share, ShoppingCart } from "lucide-react";
+import { ExternalLink, Plus, Scale, Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import CartProgress from "@/components/jados/CartProgress";
 import ShoppingRow from "@/components/ShoppingRow";
+import ListPriceFooter from "@/components/shopping/ListPriceFooter";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import type { PriceMode, ShoppingLine } from "@/lib/shopping/types";
@@ -18,6 +19,8 @@ import AisleChips from "@/components/shopping/AisleChips";
 import StoreGroups from "@/components/shopping/StoreGroups";
 import Segmented, { tabId } from "@/components/Segmented";
 import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
+import { formatMoney } from "@/lib/shopping/labels";
+import { priceList } from "@/lib/shopping/pricing";
 import { formatUnknownError } from "@/lib/errors/user-message";
 
 const StoreCompareSheet = lazySheet(() => import("@/components/shopping/StoreCompareSheet"), "Compare stores");
@@ -55,7 +58,7 @@ export type ShoppingListActions = {
  */
 export default function ShoppingList({ title, lines, actions, switcher, empty,
   selectedKeys, onSelectedChange, showChecks = true, weekChecked, overrides, onMoveSection, shop, recalls, onAddItems,
-  pantryCheckAction }: {
+  pantryCheckAction, primaryCard = false, attention, inlineFooter, onOpenPick, onCompareStores }: {
   title: string; lines: ShoppingLine[]; actions: ShoppingListActions;
   /** The saved-list picker, shown in the card's header. */
   switcher?: ReactNode;
@@ -79,6 +82,16 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   onAddItems?: (names: string[]) => Promise<void>;
   /** JD-005: returns a handler to open the existing pantry confirm flow for a line with stale stock. */
   pantryCheckAction?: (line: ShoppingLine) => (() => void) | undefined;
+  /** Marks this card as primary Card 1 on the List tab (Blueprint §3.2). */
+  primaryCard?: boolean;
+  /** Compact inline attention strip inside Card 1 (RuleReviewCard / ShoppingFocusToggle). */
+  attention?: ReactNode;
+  /** Inline purchase-window rows kept inside Card 1 so monthly lists don't exceed 2 cards. */
+  inlineFooter?: ReactNode;
+  /** Opens lazy PickSheet ("Pick from your foods"). */
+  onOpenPick?: () => void;
+  /** Jumps to Stores -> Compare when provided; else opens StoreCompareSheet directly. */
+  onCompareStores?: () => void;
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [shopping, setShopping] = useState(false);
@@ -214,6 +227,22 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
         : `${failed.length} items could not be moved to that store. Try again.`);
     }
   }
+  const pricing = shop?.period && shop.prices.status === "ready"
+    ? priceList({
+      period: shop.period,
+      lines: shown,
+      windows: shop.windows,
+      quotes: shop.prices.quotes,
+      asOf: shop.today,
+      readComplete: shop.readComplete,
+    })
+    : null;
+  const priceLabelFor = (line: ShoppingLine): string | undefined => {
+    if (!pricing) return undefined;
+    const entry = pricing.lineCost[line.id];
+    if (!entry || entry.amount === null) return "—";
+    return formatMoney(entry.amount, pricing.currency);
+  };
   const row = (line: ShoppingLine) => <ShoppingRow key={line.id} line={line} checked={isDone(line)}
     onToggle={() => void toggle(line)} byWeek={byWeek(line)}
     onDelete={line.origin === "manual" ? () => void remove([line]) : undefined}
@@ -221,6 +250,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     onCheckPantry={pantryCheckAction?.(line)}
     selected={selectedKeys?.(line)} onSelectedChange={(value) => onSelectedChange?.(line, value)}
     recalls={recalls?.get(line.id)}
+    estimatedPrice={priceLabelFor(line)}
     section={onMoveSection ? { current: aisleFor(line), onMove: (section) => void move(line, section) } : undefined}
     store={stores.length ? { current: storeOfLine(line, stores)?.placeId ?? "", onMove: (placeId) => void moveStore(line, placeId),
       options: [{ value: "", label: "No store" }, ...stores.map((store) => ({ value: store.placeId, label: store.name }))] } : undefined} />;
@@ -228,23 +258,29 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   const groups = groupByAisle(open, aisleFor);
   const storeGroups = byStore ? groupByStore(open, stores, aisleFor) : [];
   const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
-  return <section className="shell jados-cart" aria-label="Shopping list"><div className="surface flex flex-col gap-3 p-4">
+  return <section className="shell jados-cart" aria-label="Shopping list" data-primary-card={primaryCard ? "list" : undefined}><div className="surface flex flex-col gap-3 p-4">
     <CartProgress done={done.length} total={shown.length} />
     <div className="shop-heading flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Your list</h2>
         <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title
           : `${done.length} of ${shown.length} in cart · ${title}`}</p></div>
-      {shown.length > 0 && <div className="flex flex-wrap items-center gap-2">
-        {shop && <Button variant="secondary" leading={<Scale size={18} aria-hidden="true" />}
-          onClick={() => setCompareOpen(true)}>Compare stores</Button>}
-        {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
-          onClick={() => setShopping(true)}>Shop</Button>}
-        {shop?.period && <Button variant="secondary" leading={<ExternalLink size={18} aria-hidden="true" />}
-          onClick={() => setHandoffOpen(true)}>Retailer handoff</Button>}
-        <Button variant="icon" aria-label="Share or copy this list" onClick={() => setShareOpen(true)}>
-          <Share size={18} aria-hidden="true" /></Button></div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {onOpenPick && <Button variant="secondary" leading={<Plus size={16} aria-hidden="true" />}
+          onClick={onOpenPick}>Pick from your foods</Button>}
+        {shown.length > 0 && <>
+          {shop && !onCompareStores && <Button variant="secondary" leading={<Scale size={18} aria-hidden="true" />}
+            onClick={() => setCompareOpen(true)}>Compare stores</Button>}
+          {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
+            onClick={() => setShopping(true)}>Shop</Button>}
+          {shop?.period && <Button variant="secondary" leading={<ExternalLink size={18} aria-hidden="true" />}
+            onClick={() => setHandoffOpen(true)}>Retailer handoff</Button>}
+          <Button variant="icon" aria-label="Share or copy this list" onClick={() => setShareOpen(true)}>
+            <Share size={18} aria-hidden="true" /></Button>
+        </>}
+      </div>
     </div>
     {switcher}
+    {attention && <div className="shop-attention-strip">{attention}</div>}
     {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
       onPick={(line) => byWeek(line) || recalls?.has(line.id) || isDone(line) ? undefined : () => void toggle(line)}
       isChecked={(line) => isDone(line) && !byWeek(line)} onUncheck={(line) => void toggle(line)} />}
@@ -270,6 +306,16 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
           onClick={() => void remove(clearable)}>Clear {clearable.length} bought item{clearable.length === 1 ? "" : "s"}</Button>}
       </Disclosure>}
     </>}
+    {inlineFooter}
+    {shop && onCompareStores && shown.length > 0 && (
+      <ListPriceFooter
+        estimatedTotal={pricing && pricing.pricedLines > 0 ? pricing.knownSubtotal : null}
+        pricedLines={pricing?.pricedLines ?? 0}
+        requiredLines={pricing?.requiredLines ?? shown.length}
+        currency={pricing?.currency ?? shop.period?.currency ?? null}
+        onCompareStores={onCompareStores}
+      />
+    )}
     {shop && shopping && (() => {
       const { retryPrices: _retry, setPriceMode: _setPriceMode, ...shopModeProps } = shop;
       return <ShopMode {...shopModeProps} title={title} lines={shown} lineChecked={isChecked}

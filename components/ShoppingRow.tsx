@@ -35,7 +35,7 @@ export function rowMeta(line: ShoppingLine): string | null {
  * hides the line.
  */
 export default function ShoppingRow({ line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, onCheckPantry, selected, onSelectedChange, section, store, recalls }: {
+  onConfirmPantry, onCheckPantry, selected, onSelectedChange, section, store, recalls, estimatedPrice }: {
   line: ShoppingLine; checked: boolean; busy?: boolean;
   /** A monthly list's plan item: ticked week by week below, so the row says so and is not a checkbox. */
   byWeek?: boolean;
@@ -51,6 +51,8 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
   store?: { current: string; options: { value: string; label: string }[]; onMove: (placeId: string | null) => void };
   /** S9: FDA recall reports that name this line's product (a report to check, never a verdict). */
   recalls?: readonly RecallReportAlert[];
+  /** Blueprint §3.2/§3.5: estimated price for this line under active store/mode, or "—" when unpriced. */
+  estimatedPrice?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [focusStock, setFocusStock] = useState(0);
@@ -84,13 +86,18 @@ export default function ShoppingRow({ line, checked, busy = false, byWeek = fals
       </span>}
     </span>
   </>;
-  return <li className="flex flex-col">
+  return <li className="flex flex-col" data-line-id={line.id}>
     <div className="flex min-h-12 items-center gap-1">
       {byWeek ? <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 pr-2">{body}</div>
         : <button type="button" role="checkbox" aria-checked={checked} disabled={busy}
           aria-label={`${line.name}, ${checked ? "in cart" : "to buy"}${markLabel}${hasRecall ? ". Recall report, see details" : ""}`}
           onClick={onToggle}
           className="tap flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl pr-2 text-left">{body}</button>}
+      {estimatedPrice !== undefined && estimatedPrice !== null && (
+        <span className="shop-row-price shrink-0 px-1" aria-label={`Estimated price ${estimatedPrice}`}>
+          {estimatedPrice}
+        </span>
+      )}
       <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={`Details for ${line.name}`}
         onClick={() => setOpen((value) => !value)}
         className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted">

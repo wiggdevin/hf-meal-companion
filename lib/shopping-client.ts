@@ -199,6 +199,19 @@ export async function reconfirmPantryItem(item: PantryItem): Promise<PantryItem>
   afterPantryWrite(h);
   return withRuleMark(result.item);
 }
+/** Updates an existing pantry item's remaining grams on its own revision (PUT /api/shopping/pantry). */
+export async function updatePantryGrams(item: PantryItem, confirmedGrams: number | null): Promise<PantryItem> {
+  if (confirmedGrams !== null && (!Number.isFinite(confirmedGrams) || confirmedGrams < 0)) {
+    throw new Error("Enter a valid amount in grams.");
+  }
+  const h = accountHandle();
+  const result = await shoppingRequest<{ item: PantryItem }>("/api/shopping/pantry", {
+    method: "PUT", ...body({ requestId: crypto.randomUUID(), expectedRevision: item.revision,
+      item: { id: item.id, name: item.name, identity: item.identity, confirmedGrams } }),
+  }, "commit", h);
+  afterPantryWrite(h);
+  return withRuleMark(result.item);
+}
 export async function confirmPantryForLine(line: ShoppingLine, grams: number): Promise<PantryItem> {
   if (!line.identity || !Number.isFinite(grams) || grams < 0) throw new Error("Choose a mapped ingredient and a valid amount.");
   const h = accountHandle();

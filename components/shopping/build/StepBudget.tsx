@@ -5,6 +5,8 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
 import PriceModeSelector from "@/components/shopping/PriceModeSelector";
+import { BUDGET_PRESETS } from "@/lib/shopping/budget-summary";
+import { formatMoney } from "@/lib/shopping/labels";
 import { normalizePriceMode, type PriceMode } from "@/lib/shopping/pricing";
 import styles from "./build.module.css";
 
@@ -16,9 +18,9 @@ export function defaultCurrency(countryCode: string | null | undefined): string 
 }
 
 /**
- * Step 1, Budget (UI makeover §7.3): an optional amount and its currency. The flow never shows a
- * total against it; the amount and currency only ride on the plan's draft. A blank amount keeps
- * the chosen currency (Phase 20 1a D11), so the list can still be priced.
+ * Step 1, Budget (Blueprint §3.6): an optional target and its currency. The Budget Overview card
+ * on List compares the list's priced total against this target once prices are on file. A blank
+ * amount keeps the chosen currency (Phase 20 1a D11), so the list can still be priced.
  */
 export default function StepBudget({ amount, currency, countryCode, priceMode, onNext, onSkip }: {
   amount: number | null;
@@ -46,6 +48,21 @@ export default function StepBudget({ amount, currency, countryCode, priceMode, o
   return (
     <div className="flex flex-col gap-3">
       <h3 className="m-0 text-body font-semibold text-charcoal">Budget for this list?</h3>
+      <div className="pill-in flex flex-wrap gap-1" role="group" aria-label="Budget presets">
+        {BUDGET_PRESETS.map((preset) => (
+          <Chip
+            key={preset}
+            selected={text.trim() === String(preset)}
+            onClick={() => {
+              setText(String(preset));
+              if (!chosen) setChosen(defaultCurrency(countryCode) ?? "USD");
+              setError(null);
+            }}
+          >
+            {formatMoney(preset, chosen ?? "USD").replace(/\.00$/, "")}
+          </Chip>
+        ))}
+      </div>
       <Field id="build-budget" label="Amount" inputMode="decimal" placeholder="Optional"
         className={styles.amount} value={text} error={error}
         onChange={(event) => { setText(event.target.value); setError(null); }} />
@@ -55,7 +72,9 @@ export default function StepBudget({ amount, currency, countryCode, priceMode, o
         ))}
       </div>
       <PriceModeSelector value={mode} onChange={setMode} />
-      <p className="m-0 text-caption text-muted">Prices aren&apos;t available yet.</p>
+      <p className="m-0 text-caption text-muted">
+        Your list total tracks against this target once prices are recorded.
+      </p>
       <div className="flex gap-2">
         <Button variant="tertiary" onClick={onSkip}>Skip</Button>
         <Button variant="primary" onClick={next}>Next</Button>

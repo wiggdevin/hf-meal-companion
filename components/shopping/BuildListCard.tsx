@@ -20,10 +20,17 @@
  * `componentRuleMark`); a failed read leaves the marks unknown, never clear. Jev may then reorder
  * the deck (lib/shopping/build-rank-client.ts), and only reorder it.
  */
-import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import BuildFlow, { type BuildFlowPorts, type DeckLoad } from "@/components/shopping/build/BuildFlow";
+
+const LazyBuildFlow = dynamic(() => import("@/components/shopping/build/BuildFlow"), {
+  ssr: false,
+  loading: () => <p role="status" className="m-0 text-caption text-muted">Opening Dash builder…</p>,
+});
 import { getRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull, onAccountGone, onAccountReady,
   type AccountHandle } from "@/lib/device/account";
@@ -200,7 +207,15 @@ export function portsFor(account: AccountHandle): BuildFlowPorts {
   };
 }
 
-export default function BuildListCard() {
+export default function BuildListCard({
+  variant = "default",
+  secondaryAction,
+}: {
+  /** "hero" renders Blueprint §3.2 Card 2 on Plan with "Have Dash build my list" opening BuildFlow in a Sheet. */
+  variant?: "default" | "hero";
+  /** Optional secondary control rendered beside the primary CTA in hero mode. */
+  secondaryAction?: ReactNode;
+} = {}) {
   const [account, setAccount] = useState<AccountHandle | null>(() => currentAccountOrNull());
   const [open, setOpen] = useState(false);
   const [run, setRun] = useState(0);
@@ -215,6 +230,50 @@ export default function BuildListCard() {
   const settings = loadStore().settings;
   const ports = useMemo(() => account ? portsFor(account) : null, [account]);
   if (!account || !ports) return null;
+
+  if (variant === "hero") {
+    return (
+      <>
+        <CardFrame
+          as="section"
+          tone="olive"
+          size="md"
+          className="shop-plan-hero"
+          title="Build my list"
+          meta={savedNote ? "List saved. It's open in your List tab." : "Budget, foods, meals, and stores — one step at a time."}
+          footer={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                onClick={() => { setSavedNote(false); setRun((value) => value + 1); setOpen(true); }}
+              >
+                Have Dash build my list
+              </Button>
+              {secondaryAction}
+            </div>
+          }
+        />
+        {open && (
+          <Sheet
+            title="Have Dash build my list"
+            subtitle="One step at a time. Nothing is saved until the last step."
+            onClose={() => setOpen(false)}
+          >
+            <LazyBuildFlow
+              key={run}
+              accountId={account.userId}
+              countryCode={settings.countryCode ?? null}
+              mealCount={mealCountOf(settings)}
+              initialDraft={buildDraft(settings, account.userId)}
+              ports={ports}
+              onClose={() => setOpen(false)}
+              onSaved={() => { setOpen(false); setSavedNote(true); }}
+            />
+          </Sheet>
+        )}
+      </>
+    );
+  }
 
   if (!open) {
     return (

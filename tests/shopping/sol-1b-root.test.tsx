@@ -65,13 +65,16 @@ it("F6: a pantry reconfirm drops an open preview, whose server revision it advan
   render(<ShoppingRoot />);
   await screen.findByRole("heading", { name: "Shopping" });
   tab("Plan");
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByRole("button", { name: "Accept plan and list" });
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
   tab("Pantry");
   fireEvent.click(screen.getByRole("button", { name: "Yes, I still have Rice" }));
   await waitFor(() => expect(mocks.reconfirm).toHaveBeenCalledOnce());
   await waitFor(() => expect(screen.queryByRole("button", { name: "Yes, I still have Rice" })).toBeNull());
   tab("Plan");
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   expect(screen.queryByRole("button", { name: "Accept plan and list" })).toBeNull();
 });
 
