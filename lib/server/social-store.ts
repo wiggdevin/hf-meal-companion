@@ -19,6 +19,7 @@ import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { readWeightSharingAllowed } from "@/lib/server/target-eligibility";
 import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
+import { assertDmDeliveryAllowed } from "@/lib/server/social-moderation-07b";
 import {
   JadasQualityGateError,
   ModerationUnavailableError,
@@ -2976,6 +2977,8 @@ export async function sendDirectMessage(
   if (input.sharedPostId) {
     await readPublishedPostRow(admin, input.sharedPostId, senderId, optInCache);
   }
+
+  await assertDmDeliveryAllowed(admin, senderId, recipientId);
 
   const messageId = randomUUID();
   const mod = await moderateAndAuditText(admin, {
