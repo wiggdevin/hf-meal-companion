@@ -16,7 +16,7 @@ import { useElapsed } from "./useClock";
 const DAY_SECONDS = MAX_SESSION_MINUTES * 60;
 
 function finishText(session: TrainingSession): string {
-  if (session.kind === "run") return "You can correct the run afterwards, but not continue it.";
+  if (session.kind !== "lift") return `You can correct the ${kindText(session.kind).toLowerCase()} afterwards, but not continue it.`;
   const sets = liveSets(session);
   const done = sets.filter((s) => s.done).length;
   const open = sets.length - done;

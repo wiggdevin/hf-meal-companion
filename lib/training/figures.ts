@@ -76,7 +76,8 @@ export const dayText = (at: string, tz: string): string => inZone(at, tz, { week
 export const timeInput = (at: Date, tz: string): string =>
   at.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
 
-export const kindText = (kind: TrainingSession["kind"]): string => (kind === "lift" ? "Lift" : "Run");
+const KIND_TEXT: Record<TrainingSession["kind"], string> = { lift: "Lift", run: "Run", ride: "Ride" };
+export const kindText = (kind: TrainingSession["kind"]): string => KIND_TEXT[kind];
 export const titleText = (s: { kind: TrainingSession["kind"]; title: string | null }): string =>
   s.title ?? kindText(s.kind);
 
