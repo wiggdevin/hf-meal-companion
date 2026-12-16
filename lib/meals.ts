@@ -28,7 +28,6 @@
  */
 
 import { macroKcal } from "./scaling";
-import { ROTATION_EPOCH } from "./types";
 import type { DayType, FoodComponent, Macros, Meal, MealTag, SlotId } from "./types";
 
 // -------------------------------------------------------------- builders
@@ -919,18 +918,6 @@ export const FLOOR_DAY_MEALS: Meal[] = [
   ),
 ];
 
-/**
- * The `lib/foods.ts` food id each Floor Day component is built from. Keyed by
- * slot, in FLOOR_DAY_MEALS component order. Nothing reads it now: the fixed
- * template is never substituted (see FLOOR_DAY_MEALS), so there is no Avoid
- * check to feed.
- */
-export const FLOOR_DAY_FOOD_IDS: Partial<Record<SlotId, string[]>> = {
-  "meal-1": ["eggs", "banana"],
-  "meal-2": ["canned-albacore", "sweet-potato", "avocado-mayo"],
-  "meal-3": ["chicken-breast", "white-rice", "olive-oil"],
-};
-
 // ------------------------------------------------------------ public API
 
 /**
@@ -964,58 +951,3 @@ export const SLOT_TARGETS: Record<DayType, Partial<Record<SlotId, Macros>>> = Ob
     ),
   ])
 ) as Record<DayType, Partial<Record<SlotId, Macros>>>;
-
-// ---------------------------------------------------- resolveMeal (legacy)
-//
-// COMPAT NOTE FOR THE BUILD REPORT: app/week/page.tsx (built concurrently by
-// a different agent against this same file) calls
-// `resolveMeal(dayType, slot, date, { floorDay, swapMealId })` directly.
-// lib/rotation.ts — built concurrently by a third agent — is the newer,
-// tested seam for date -> meal resolution (`mealFor`/`mealsForDay`), and is
-// what app/page.tsx (this build) uses. Rather than edit either of those
-// off-limits files, this keeps the old signature alive as a thin wrapper.
-//
-// The day-diff math below is intentionally re-derived, not imported from
-// lib/rotation.ts: both compute the UTC-millisecond difference between the
-// same two calendar-date components, so they can never disagree, and
-// re-deriving ~10 lines here avoids a circular import (rotation.ts already
-// imports from this file).
-
-function daysSinceEpochLocal(date: string, epoch: string): number {
-  const [ey, em, ed] = epoch.split("-").map(Number);
-  const [dy, dm, dd] = date.split("-").map(Number);
-  return Math.round((Date.UTC(dy, dm - 1, dd) - Date.UTC(ey, em - 1, ed)) / 86_400_000);
-}
-
-function mod(n: number, m: number): number {
-  return ((n % m) + m) % m;
-}
-
-export type ResolveMealOptions = {
-  floorDay?: boolean;
-  /** A meal id from `swaps` in StoredDay — wins over both Floor Day and the rotation. */
-  swapMealId?: string;
-};
-
-/** @deprecated Prefer `mealFor`/`mealsForDay` from lib/rotation.ts for new code. */
-export function resolveMeal(
-  dayType: DayType,
-  slot: SlotId,
-  date: string,
-  options: ResolveMealOptions = {}
-): Meal | undefined {
-  const rotation = getMealOptions(dayType, slot);
-  const floor = options.floorDay ? FLOOR_DAY_MEALS.find((m) => m.slot === slot) : undefined;
-
-  if (options.swapMealId) {
-    const pool = floor ? [floor, ...rotation] : rotation;
-    const swapped = pool.find((m) => m.id === options.swapMealId);
-    if (swapped) return swapped;
-  }
-
-  if (floor) return floor;
-  if (rotation.length === 0) return undefined;
-
-  const index = mod(daysSinceEpochLocal(date, ROTATION_EPOCH), rotation.length);
-  return rotation[index];
-}
