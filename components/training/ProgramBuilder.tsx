@@ -280,7 +280,7 @@ export default function ProgramBuilder({
 
   return (
     <section
-      aria-labelledby={titleId}
+      aria-label="Build a training program"
       data-program-builder-variant="inline"
       className="surface train-builder-inline flex flex-col gap-3 p-4"
     >
