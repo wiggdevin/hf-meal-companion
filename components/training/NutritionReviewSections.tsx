@@ -41,7 +41,7 @@ function sentence(text: string): string {
 }
 
 function rangeText(estimate: Estimate): string {
-  if (estimate.low !== null && estimate.high !== null && estimate.low < estimate.high) {
+  if (estimate.low !== null && estimate.high !== null && estimate.low > 0 && estimate.low < estimate.high) {
     return `${fmtKcal(estimate.low)}–${fmtKcal(estimate.high)} kcal/day`;
   }
   return "—";

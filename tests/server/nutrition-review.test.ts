@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/nutrition/review/route";
 import { replayNutrition } from "@/lib/server/nutrition-review";
 import { addIsoDays } from "@/lib/server/account-day";
+import { nutritionReviewSchema } from "@/lib/training/nutrition-review";
 
 const { claims, limit, review } = vi.hoisted(() => ({
   claims: vi.fn(),
@@ -62,6 +63,47 @@ describe("GET /api/nutrition/review", () => {
     expect(mismatch.headers.get("Cache-Control")).toBe("no-store");
     expect(limit).not.toHaveBeenCalled();
     expect(review).not.toHaveBeenCalled();
+  });
+
+  it("parses a negative tdeeLowKcal (e.g. -10) cleanly and returns HTTP 200 without throwing", async () => {
+    const asOf = "2026-12-13";
+    const dates = Array.from({ length: 57 }, (_, i) => addIsoDays(asOf, i - 56));
+    const replayed = replayNutrition({
+      asOf,
+      seedKcal: 1800,
+      bmrKcal: 1400,
+      marksStartedOn: dates[0],
+      weighIns: dates.map((date, i) => ({ date, kg: i < 42 ? 70 : 70 + (i - 41) * 0.5 })),
+      intake: dates.map((date) => ({ date, kcal: 1800, energyCoverage: 1, userMarkedComplete: true })),
+    });
+    expect(replayed.current.low).not.toBeNull();
+    expect(replayed.current.low as number).toBeLessThan(0);
+    expect(() => nutritionReviewSchema.parse({
+      date: asOf,
+      target: null,
+      current: replayed.current,
+      partial: replayed.partial,
+      stale: replayed.stale,
+      proposal: null,
+    })).not.toThrow();
+
+    review.mockImplementation(async () => nutritionReviewSchema.parse({
+      date: asOf,
+      target: null,
+      current: { ...replayed.current, low: -10 },
+      partial: replayed.partial,
+      stale: replayed.stale,
+      proposal: null,
+    }));
+
+    const res = await GET(new Request("https://app.test/api/nutrition/review", {
+      headers: { "x-smc-account": USER },
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      date: asOf,
+      current: { low: -10 },
+    });
   });
 });
 
