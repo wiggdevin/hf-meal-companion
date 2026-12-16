@@ -9,9 +9,13 @@ import Field from "@/components/ui/Field";
 import { loadStore } from "@/lib/store";
 import { keepSetDraft, readSetDraft, readTrainingPrefs, rememberTrainingPrefs, type SetDraft } from "@/lib/training/device-prefs";
 import { clockText, lengthText, sideText } from "@/lib/training/figures";
+import { routineNameForDay } from "@/lib/training/program-builder";
+import { readActiveProgram } from "@/lib/training/program-client";
+import type { DayGuide } from "@/lib/training/program-library";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, SET_FIGURES } from "@/lib/training/shared";
 import LastTime from "./LastTime";
+import LivePlayer from "./LivePlayer";
 import RestTimer from "./RestTimer";
 import SessionHeader from "./SessionHeader";
 import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, setsByExercise } from "./set-draft";
@@ -38,11 +42,37 @@ function initialExercise(session: TrainingSession) {
   return (sets.find((set) => seeded(session, set)) ?? sets.at(-1))?.exercise ?? "";
 }
 
+function guideRepsPrefill(guide: DayGuide | undefined): string {
+  if (!guide || guide.mode !== "lift") return "";
+  const match = /^(\d+)/.exec(guide.reps.trim());
+  return match ? match[1] : "";
+}
+
 export default function LiveLift({ store, session, onFinished, onDiscarded }: Props) {
   const { h } = store;
-  const [draft, setDraft] = useState<SetDraft>(() => readSetDraft(h, session.id)
-    ?? nextDraft(session, initialExercise(session), draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit)));
-  const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? DEFAULT_REST);
+  const matchedGuide = (() => {
+    const title = session.details.title?.trim();
+    if (!title) return undefined;
+    const program = readActiveProgram(h);
+    if (!program) return undefined;
+    const day = program.days.find((d) =>
+      d.name === title || routineNameForDay(program.name, d.name) === title,
+    );
+    return day?.guide;
+  })();
+
+  const [draft, setDraft] = useState<SetDraft>(() => {
+    const saved = readSetDraft(h, session.id);
+    if (saved) return saved;
+    const base = nextDraft(session, initialExercise(session), draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit));
+    const hasCompleted = liveSets(session).some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
+    if (!hasCompleted && base.exercise !== "" && base.reps === "") {
+      const prefill = guideRepsPrefill(matchedGuide);
+      if (prefill) return { ...base, reps: prefill };
+    }
+    return base;
+  });
+  const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (matchedGuide?.mode === "lift" ? matchedGuide.restSeconds : DEFAULT_REST));
   const [said, setSaid] = useState("");
   const [refusal, setRefusal] = useState<Refusal>(null);
   /** The fields as they are now, for a write that ends after the person went on typing. */
@@ -124,10 +154,32 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Pr
       onComplete={(x) => { void complete(x); }} />)}
   </ol>;
 
+  const steps = groups.map((g) => ({
+    name: g.name,
+    state: exerciseKey(g.name) === exerciseKey(draft.exercise)
+      ? ("active" as const)
+      : g.sets.some((s) => s.done)
+        ? ("done" as const)
+        : ("idle" as const),
+  }));
+  const upNext = others.find((g) => g.sets.every((s) => !s.done))?.name ?? others[0]?.name ?? null;
+
   return <>
     <p role="status" className="sr-only">{said}</p>
     <SessionHeader store={store} session={session} onSaid={setSaid} onFinished={onFinished} onDiscarded={onDiscarded} />
     <RestTimer store={store} session={session} />
+    {draft.exercise !== "" && (
+      <LivePlayer
+        h={h}
+        sessionId={session.id}
+        exercise={draft.exercise}
+        setNumber={numberToEnter}
+        guide={matchedGuide}
+        steps={steps}
+        upNext={upNext}
+        onSelectUpNext={go}
+      />
+    )}
     {draft.exercise === "" ? <><ExerciseForm ref={fields} first={groups.length === 0} onChoose={go} />{problem}</>
       : <CardFrame as="section" title={draft.exercise}
         aside={<Button variant="ghost" onClick={() => go("")}>Next exercise</Button>}>

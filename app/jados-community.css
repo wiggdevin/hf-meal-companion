@@ -219,7 +219,7 @@ html[data-ground="black"] .community-gate-rules {
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: linear-gradient(to bottom, transparent 35%, rgb(0 0 0 / 0.65) 100%);
+  background: linear-gradient(to bottom, transparent 35%, rgb(0 0 0 / 0.82) 100%);
 }
 
 .learning-guide-art img {
@@ -276,6 +276,9 @@ html[data-ground="black"] .community-gate-rules {
   font-weight: 600;
   color: rgb(255 255 255 / 0.78);
   white-space: nowrap;
+}
+html[data-ground="white"] .jados .communityRow .community-segment-btn:not([aria-pressed="true"]) {
+  color: var(--color-charcoal, #141a19);
 }
 
 .jados .communityRow .community-segment-btn[aria-pressed="true"] {

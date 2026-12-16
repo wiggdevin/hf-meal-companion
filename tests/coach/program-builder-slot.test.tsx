@@ -71,7 +71,7 @@ describe("ProgramBuilderSlot", () => {
 
     const section = await screen.findByRole("region", { name: "Build a training program" });
     expect(section.getAttribute("data-program-builder-variant")).toBe("inline");
-    expect(screen.getByText("Build a program from Hill day · week 4")).toBeTruthy();
+    expect(screen.getByText(/Viewing · Hill day · week 4/)).toBeTruthy();
     expect(fetchSpy).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

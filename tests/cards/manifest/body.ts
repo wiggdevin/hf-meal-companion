@@ -33,4 +33,7 @@ export const BODY_CARDS: CardManifestEntry[] = [
   { path: "components/body/NativeAppleHealthCard.tsx", card: "NativeAppleHealthCard",
     states: ["hidden on web", "ready", "connected", "syncing"],
     renderTest: "tests/body/liquid-body.test.tsx" },
+  { path: "components/training/ProgramSheet.tsx", card: "ProgramSheet",
+    states: ["overview", "committing", "partial", "committed"],
+    renderTest: "tests/training-ui/live-player.test.tsx" },
 ];

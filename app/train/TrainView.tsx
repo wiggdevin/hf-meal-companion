@@ -14,8 +14,9 @@
  * profile read shows its retry on the dashboard itself (finding 6), and the read's `state` rides
  * with it so the TDEE panel withholds the lines it cannot stand on (eighth-round finding 5).
  */
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
+import "@/app/jados-train.css";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
@@ -26,6 +27,7 @@ import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { useBodyDashboard } from "@/lib/health/body-page";
+import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
 
 /** Ingest is off, or the fetch came back empty: the shell the other empty states use. */
 function BodyEmptyState() {
@@ -48,6 +50,8 @@ function BodyOfflineState({ onRetry }: { onRetry: () => void }) {
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
+  const hasActiveProgram = parseProgramDoc(programRaw) !== null;
   const { daily: state, chart, estimate, estimateStatus, retryEstimate, pendingProposal, profile,
     reload, onProposalDecided } = useBodyDashboard();
   const unreachable = state !== null && !state.disabled && state.offline && state.response === null;
@@ -74,9 +78,9 @@ export default function TrainView() {
         {state !== null && !unreachable && (state.disabled || state.response === null)
           && <BodyEmptyState />}
 
-        {/* The schedule is kept on this phone, so it needs no health data. The dashboard carries its
-            own copy in the exercise block; this one stands in while there is no dashboard. */}
-        {state !== null && (state.disabled || state.response === null) && <Training />}
+        {/* The schedule is kept on this phone, so it needs no health data. Drop the duplicate
+            calendar once an active program hero is present; ProgramSheet still carries Edit schedule. */}
+        {!hasActiveProgram && state !== null && (state.disabled || state.response === null) && <Training />}
 
         {state !== null && !state.disabled && state.response !== null && (
           <BodyDashboard response={state.response} chart={chart}

@@ -21,6 +21,7 @@ const MAX_DAY_NAME = 60;
 const DAY_NAMES = ["Full Body A", "Full Body B", "Full Body C", "Full Body D"] as const;
 
 type Category = "squat" | "push" | "hinge" | "pull";
+export type MovementCategory = Category | "core" | "mobility";
 const CATEGORIES: readonly Category[] = ["squat", "push", "hinge", "pull"];
 
 /**
@@ -42,6 +43,18 @@ const CATALOG: Record<Equipment, Record<Category, readonly string[]>> = {
   },
 };
 
+/** Additional pools for curated mobility, core, and express circuit programs. */
+export const EXTRA_MOVEMENT_POOLS: Record<"core" | "mobility", Record<Equipment, readonly string[]>> = {
+  core: {
+    dumbbells: ["Dumbbell suitcase carry", "Dumbbell Russian twist", "Weighted dead bug", "Dumbbell side bend"],
+    bodyweight: ["Forearm plank", "Dead bug", "Hollow body hold", "Mountain climber"],
+  },
+  mobility: {
+    dumbbells: ["World's greatest stretch", "Cat-cow flow", "90/90 hip switch", "Thoracic open book", "Deep squat hold", "Downward dog pedal"],
+    bodyweight: ["World's greatest stretch", "Cat-cow flow", "90/90 hip switch", "Thoracic open book", "Deep squat hold", "Downward dog pedal"],
+  },
+};
+
 type CatalogEntry = { canonical: string; category: Category; index: number };
 
 function buildLookup(equipment: Equipment): ReadonlyMap<string, CatalogEntry> {
@@ -59,9 +72,38 @@ const LOOKUP: Record<Equipment, ReadonlyMap<string, CatalogEntry>> = {
   bodyweight: buildLookup("bodyweight"),
 };
 
+type ExtendedEntry = { canonical: string; category: MovementCategory; equipment: Equipment };
+
+function buildExtendedLookup(): ReadonlyMap<string, ExtendedEntry> {
+  const map = new Map<string, ExtendedEntry>();
+  for (const equipment of ["dumbbells", "bodyweight"] as const) {
+    for (const category of CATEGORIES) {
+      for (const canonical of CATALOG[equipment][category]) {
+        map.set(exerciseKey(canonical), { canonical, category, equipment });
+      }
+    }
+    for (const category of ["core", "mobility"] as const) {
+      for (const canonical of EXTRA_MOVEMENT_POOLS[category][equipment]) {
+        const key = exerciseKey(canonical);
+        if (!map.has(key)) map.set(key, { canonical, category, equipment: category === "mobility" ? "bodyweight" : equipment });
+      }
+    }
+  }
+  return map;
+}
+
+const EXTENDED_LOOKUP = buildExtendedLookup();
+
 export function programMovement(name: string): string | undefined {
-  const key = exerciseKey(name);
-  return (LOOKUP.dumbbells.get(key) ?? LOOKUP.bodyweight.get(key))?.canonical;
+  return EXTENDED_LOOKUP.get(exerciseKey(name))?.canonical;
+}
+
+export function movementCategory(name: string): MovementCategory | undefined {
+  return EXTENDED_LOOKUP.get(exerciseKey(name))?.category;
+}
+
+export function allCatalogMovements(): readonly string[] {
+  return [...EXTENDED_LOOKUP.values()].map((e) => e.canonical);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>

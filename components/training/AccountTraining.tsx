@@ -1,31 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
-import CardFrame from "@/components/ui/CardFrame";
 import Notice from "@/components/ui/Notice";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { timeText, titleText } from "@/lib/training/figures";
+import {
+  activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram,
+} from "@/lib/training/program-client";
+import type { ProgramDayDoc } from "@/lib/training/program-builder";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
+import type { Equipment } from "@/lib/training/strength-program";
 import { useOnline } from "@/lib/use-online";
-import ActivityShares from "./ActivityShares";
-import EndurancePlan from "./EndurancePlan";
 import NextMealRow from "./NextMealRow";
-import NutritionReview from "./NutritionReview";
-import PrivateTracks from "./PrivateTracks";
 import RecentSessions from "./RecentSessions";
-import RideHint from "./RideHint";
-import Routines from "./Routines";
 import RunForm from "./RunForm";
+import SessionBreakdown from "./SessionBreakdown";
 import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
-import StrengthProgram from "./StrengthProgram";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
-import TrainingInsights from "./TrainingInsights";
+import TrainHero from "./TrainHero";
+import TrainTabs, { type TrainTab } from "./TrainTabs";
 import { preferredDistance } from "./units";
 import { useTrainingStore } from "./useTrainingStore";
+
+const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
+
+const MS_28_DAYS = 28 * 86_400_000;
 
 /**
  * The session to show: the one the person chose, else a live one. One that waits for another device
@@ -37,12 +42,37 @@ function shownSession(sessions: LocalTrainingSession[], chosen: string | null): 
   return open.find((s) => s.session.id === chosen) ?? live.find((s) => s.blocked === "active_session") ?? live[0] ?? null;
 }
 
-/** Everything of one account's training: the messages, the live or opened session, the start card and the list. */
+function countSessionsLast28Days(view: TrainingView): number {
+  const cutoff = Date.now() - MS_28_DAYS;
+  const seen = new Set<string>();
+  for (const s of view.sessions ?? []) {
+    if (s.session.status === "finished" && Date.parse(s.session.startedAt) >= cutoff) seen.add(s.session.id);
+  }
+  for (const r of view.recent) {
+    if (Date.parse(r.startedAt) >= cutoff) seen.add(r.id);
+  }
+  return seen.size;
+}
+
+/** Everything of one account's training: notices, live session, hero, breakdown, segmented panels, and recent list. */
 export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
   const [logging, setLogging] = useState<DistanceKind | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [startRefusal, setStartRefusal] = useState<Refusal>(null);
+  const [activeTab, setActiveTab] = useState<TrainTab>("programs");
+  const [builderOpen, setBuilderOpen] = useState(false);
+
+  const scheduleRaw = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
+  const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
+  const activeProgram = useMemo(() => parseProgramDoc(programRaw), [programRaw]);
+  const planned = useMemo(() => plannedOn(parseSchedule(scheduleRaw), todayIso()), [scheduleRaw]);
+  const progress = useMemo(
+    () => (activeProgram ? activeProgramProgress(activeProgram, todayIso()) : null),
+    [activeProgram],
+  );
+
   const logRun = useRef<HTMLButtonElement>(null);
   const logRide = useRef<HTMLButtonElement>(null);
   const wasLogging = useRef<DistanceKind | null>(null);
@@ -51,6 +81,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     if (wasLogging.current && !logging) (wasLogging.current === "ride" ? logRide : logRun).current?.focus();
     wasLogging.current = logging;
   }, [logging]);
+
   const sessions = view.sessions ?? [];
   const effectiveChosen = chosen !== null && !view.ended.includes(chosen) ? chosen : null;
   const shown = shownSession(sessions, effectiveChosen);
@@ -72,12 +103,24 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     setRefusal(failedToOpen === null ? null : "That session can't be opened without a connection. Try again when you are online.");
     if (failedToOpen === null) { setChosen(id); store.dismissEnded(id); setLogging(null); }
   };
+
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const start = async (kind: "lift" | "ride", title: string | null) => {
+    setStartRefusal(await store.start(kind, tz, title));
+  };
+  const startProgramDay = async (day: ProgramDayDoc, equipment: Equipment) => {
+    if (day.kind === "run") {
+      setLogging("run");
+      return;
+    }
+    setStartRefusal(await store.startRoutine(tz, day.name, day.exercises, equipment === "bodyweight"));
+  };
 
   if (view.unavailable) return <Notice tone="error" title="This phone's storage can't be read"
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (view.sessions === null) return null;
+
   return <section aria-label="Training sessions" className="flex flex-col gap-4">
     <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
     {refusal && <Notice tone="error" title={refusal} onDismiss={() => setRefusal(null)} />}
@@ -96,20 +139,61 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
 
     {shown === null && logging && <RunForm kind={logging} store={store} tz={tz}
       onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
-    {shown === null && !logging && <StartCard store={store} tz={tz} logRun={logRun} logRide={logRide} onLog={setLogging} />}
-    {shown === null && !logging && <Routines store={store} tz={tz} />}
+
+    {shown === null && !logging && (
+      <>
+        <TrainHero
+          program={activeProgram}
+          plannedScheduleName={planned}
+          logRun={logRun}
+          logRide={logRide}
+          refusal={startRefusal}
+          onStartProgramDay={(day, equipment) => { void startProgramDay(day, equipment); }}
+          onStartPlanned={(name) => { void start("lift", name); }}
+          onStartLift={() => { void start("lift", null); }}
+          onStartRide={() => { void start("ride", null); }}
+          onLog={setLogging}
+          onPickProgram={() => setActiveTab("programs")}
+          onOpenBuilder={() => setBuilderOpen(true)}
+        />
+        {progress && <SessionBreakdown day={progress.todayDay} />}
+      </>
+    )}
+
     {/* Keep an unsaved preview while another form is open. An account change unmounts this entire screen. */}
     <div hidden={shown !== null || logging !== null}>
-      <div className="flex flex-col gap-4">
-        <StrengthProgram store={store} tz={tz} />
-        <EndurancePlan store={store} tz={tz} />
-        <PrivateTracks h={h} />
-        <ActivityShares h={h} />
-        <NutritionReview h={h} />
-      </div>
+      <TrainTabs
+        h={h}
+        store={store}
+        view={view}
+        tz={tz}
+        unit={preferredDistance(h)}
+        activeTab={activeTab}
+        hidden={shown !== null || logging !== null}
+        onTabChange={setActiveTab}
+        activeProgram={activeProgram}
+        onOpenBuilder={() => setBuilderOpen(true)}
+        onProgramCommitted={() => { setActiveTab("programs"); }}
+        onStartProgramDay={(day, equipment) => { void startProgramDay(day, equipment); }}
+        onOpenSession={(id) => { void open(id); }}
+        onRetryRecent={() => { void store.sync(true); }}
+      />
     </div>
-    {shown === null && !logging && <TrainingInsights view={view} unit={preferredDistance(h)} />}
-    {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
+
+    {!live && activeTab !== "history" && (
+      <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />
+    )}
+
+    {builderOpen && (
+      <ProgramBuilder
+        variant="sheet"
+        h={h}
+        sessionsLast28Days={countSessionsLast28Days(view)}
+        onDone={() => { setActiveTab("programs"); }}
+        onClose={() => setBuilderOpen(false)}
+        onStartDay={(day, equipment) => { void startProgramDay(day, equipment); }}
+      />
+    )}
   </section>;
 }
 
@@ -140,27 +224,4 @@ function SendState({ store, held, reached }: { store: TrainingStore; held: Local
       : "You are offline. Saved on this phone, and sent when you are back online."}</p>
     {online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
-}
-
-function StartCard({ store, tz, logRun, logRide, onLog }: {
-  store: TrainingStore; tz: string; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>;
-  onLog: (kind: DistanceKind) => void;
-}) {
-  const schedule = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
-  const planned = plannedOn(parseSchedule(schedule), todayIso());
-  const [refusal, setRefusal] = useState<Refusal>(null);
-  const start = async (kind: "lift" | "ride", title: string | null) => setRefusal(await store.start(kind, tz, title));
-  return <CardFrame as="section" title="Train now"
-    meta={planned === null ? "No watch needed" : "Today is a day of your training week"}>
-    {planned !== null && <Button variant="primary" size="lg" block onClick={() => { void start("lift", planned); }}>
-      <span className="truncate">{`Start ${planned}`}</span></Button>}
-    <div className="flex flex-wrap gap-2">
-      <Button variant={planned === null ? "primary" : "secondary"} onClick={() => { void start("lift", null); }}>Start lift</Button>
-      <Button variant="secondary" onClick={() => { void start("ride", null); }}>Start ride</Button>
-      <Button ref={logRun} variant="secondary" onClick={() => onLog("run")}>Log run</Button>
-      <Button ref={logRide} variant="secondary" onClick={() => onLog("ride")}>Log ride</Button>
-    </div>
-    <RideHint />
-    {refusal && <p role="alert" className="m-0 text-caption text-alert">{refusal.message}</p>}
-  </CardFrame>;
 }

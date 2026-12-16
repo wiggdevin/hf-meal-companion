@@ -193,6 +193,9 @@ html[data-ground="white"] .coach-builder-slot {
   text-transform: uppercase;
   color: var(--color-success, #5fe3a1);
 }
+html[data-ground="white"] .coach-builder-done-overline {
+  color: #1f6a3b;
+}
 
 .coach-builder-actions {
   display: flex;
