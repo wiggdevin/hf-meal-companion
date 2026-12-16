@@ -155,6 +155,9 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/plan/inspire/route"
   },
+  "app/api/training/shares/route.ts": {
+    "test": "tests/tenancy/admin-activity-shares.test.ts"
+  },
   "lib/ai/adapter.ts": {
     "test": "tests/tenancy/admin-ai.test.ts",
     "via": "@/lib/ai/adapter"
@@ -226,6 +229,10 @@
   "lib/server/account-delete.ts": {
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
+  },
+  "lib/server/activity-share-store.ts": {
+    "test": "tests/tenancy/admin-activity-shares.test.ts",
+    "via": "@/app/api/training/shares/route"
   },
   "lib/server/agent-connectors.ts": {
     "test": "tests/tenancy/admin-connectors.test.ts",
