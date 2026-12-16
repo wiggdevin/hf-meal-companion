@@ -234,8 +234,8 @@ describe.skipIf(!HAS_BRANCH)("Activity sharing tenancy and Gate 07a isolation wi
         ok(await db.from("health_workouts").insert({
           id: workoutId,
           user_id: owner.id,
-          source: "manual",
-          modality: "run",
+          source_id: null,
+          modality: "endurance",
           start_time: track.start,
           end_time: track.end,
           tz: track.tz,

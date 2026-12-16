@@ -11,9 +11,10 @@
 --     (requires `20270120090000_jados_training_routines.sql` to be applied first).
 --   * Exceptions emit fixed domain tokens only — never handles, UUIDs, exercises, or geometry.
 --
--- Live-safe: one new empty service_role-only table and three functions in `social`. Safe to re-run.
+-- Live-safe: one new empty service_role-only table, three functions in `social`, and one idempotent
+--   `service_role` SELECT grant on `public.health_workouts`. Safe to re-run.
 -- Deploy order: apply AFTER 20270120090000_jados_training_routines.sql and BEFORE merging app code.
--- Down: supabase/migrations/down/20270123090000_jados_activity_shares.sql.
+-- Down: supabase/migrations/down/20270123090000_jados_activity_shares.down.sql.
 
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
@@ -89,6 +90,11 @@ alter table social.activity_shares force row level security;
 
 revoke all on table social.activity_shares from public, anon, authenticated;
 grant select, insert, update, delete on table social.activity_shares to service_role;
+
+-- JF-014: `requireLive()` checks `public.health_workouts` with `service_role`; hosted Supabase
+-- projects may not grant `service_role` SELECT on new public tables by default
+-- (matching 20270117090000_jados_social_server_read.sql).
+grant select on table public.health_workouts to service_role;
 
 -- Atomically saves a share card keyed by caller requestId (`p_id`).
 --   * Serializes concurrent calls on both `p_id` and `(owner, viewer, source_kind, source_id)` in
