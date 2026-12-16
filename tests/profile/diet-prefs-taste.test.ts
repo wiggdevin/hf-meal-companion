@@ -231,6 +231,7 @@ describe("diet_prefs inventory", () => {
     "components/shopping/BuildListCard.tsx": "reader",
     "components/MyFoods.rule-marks.ts": "reader",
     "components/ShoppingRoot.tsx": "reader",
+    "components/shopping/root-helpers.tsx": "reader",
     // Passes settings.dietPrefs to currentEligibleView to judge a heart's Favored marks.
     "lib/favorite-meals-client.ts": "reader",
     // Reads diet_prefs.water (unit and goal mode) for the trends' water goal line.

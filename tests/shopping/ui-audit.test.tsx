@@ -33,7 +33,10 @@ const viewActions = () => ({ preview: vi.fn(), patchLine: vi.fn().mockResolvedVa
 const listActions = () => ({ setChecked: vi.fn().mockResolvedValue(undefined), removeLine: vi.fn().mockResolvedValue(undefined),
   patchLine: vi.fn().mockResolvedValue(undefined), confirmPantry: vi.fn().mockResolvedValue(undefined) });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); unbindAccount(); });
-const openPlan = () => fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+const openPlan = () => {
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
+};
 
 describe("quick add", () => {
   it("keeps what one add cannot take, and counts names already listed", () => {

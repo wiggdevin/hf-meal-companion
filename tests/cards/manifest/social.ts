@@ -68,4 +68,16 @@ export const SOCIAL_CARDS: CardManifestEntry[] = [
     states: ["collapsed disclosure", "expanded and saved preferences"],
     renderTest: "tests/social/jados-private-learning.test.tsx",
   },
+  {
+    path: "components/social/OptInSheet.tsx",
+    card: "OptInSheet",
+    states: ["3-step opt-in stepper with consent beside Join", "under-18 DOB locks cleanly"],
+    renderTest: "tests/social/community-gate.test.tsx",
+  },
+  {
+    path: "components/social/PostMediaCard.tsx",
+    card: "PostMediaCard",
+    states: ["editorial tip poster backdrop", "recipe post with Adapt and Save controls"],
+    renderTest: "tests/social/community-gate.test.tsx",
+  },
 ];

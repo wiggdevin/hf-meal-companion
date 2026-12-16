@@ -1,21 +1,2 @@
-/* Prompts retain their boundary while Dash reads as a continuous answer. */
+/* Kept as compatibility shim; primary airy message rules live in components/coach/CoachMessages.module.css. */
 .bubble { min-width: 0; }
-.mine {
-  background: var(--dash-hot);
-  color: var(--jados-ink);
-  border-radius: 22px 22px 6px 22px;
-  font: 600 15px/1.4 var(--dash-text);
-}
-.theirs {
-  padding: 3px 2px;
-  color: var(--color-charcoal);
-  font: 500 16px/1.48 var(--dash-text);
-}
-
-/* On its way: the outline of the bubble it becomes, so the words keep full contrast (Kimi audit
-   2026-10-04). */
-.pending {
-  background: rgb(var(--primary-rgb) / 0.08);
-  color: var(--color-charcoal);
-  box-shadow: inset 0 0 0 1px rgb(var(--primary-rgb) / 0.4);
-}

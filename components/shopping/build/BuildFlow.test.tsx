@@ -88,7 +88,7 @@ describe("BuildListCard", () => {
     await openFlow();
     expect(screen.getByText("Step 1 of 5 · Budget")).toBeTruthy();
     expect(screen.getByText("Budget for this list?")).toBeTruthy();
-    expect(screen.getByText("Prices aren't available yet.")).toBeTruthy();
+    expect(screen.getByText("Your list total tracks against this target once prices are recorded.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "USD" }).getAttribute("aria-pressed")).toBe("true");
   });
 

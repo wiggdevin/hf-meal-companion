@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { Heart } from "lucide-react";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readUnlessWritten } from "@/lib/shopping/read-unless-written";
 import { MAX_SAVED_STORES, type SavedStore } from "@/lib/shopping/saved-stores";
@@ -211,7 +212,10 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
             {saved.map((store) => (
               <li key={store.placeId} className="flex items-center justify-between gap-2">
                 <Chip selected={picked.some((row) => row.id === store.placeId)}
-                  onClick={() => onToggle(asPlace(store))}>{store.name}</Chip>
+                  onClick={() => onToggle(asPlace(store))}>
+                  <Heart size={14} aria-hidden="true" fill="currentColor" className="mr-1 inline-block align-middle" />
+                  {store.name}
+                </Chip>
                 <Button variant="tertiary" aria-label={`Remove ${store.name}`} onClick={() => drop(store)}>Remove</Button>
               </li>
             ))}

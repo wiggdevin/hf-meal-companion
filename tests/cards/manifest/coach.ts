@@ -71,4 +71,10 @@ export const COACH_CARDS: CardManifestEntry[] = [
   { path: "components/coach/attachments/ScanAttachmentSheet.tsx", card: "ScanAttachmentSheet",
     states: ["closed", "open"],
     renderTest: "tests/cards/sheets.test.tsx" },
+  { path: "components/coach/ProgramBuilderSlot.tsx", card: "ProgramBuilderSlot",
+    states: ["closed", "open", "done", "undone"],
+    renderTest: "tests/coach/program-builder-slot.test.tsx" },
+  { path: "components/coach/ComposerChips.tsx", card: "ComposerChips",
+    states: ["starter", "reply", "used", "empty"],
+    renderTest: "tests/coach/composer-chips.test.tsx" },
 ];

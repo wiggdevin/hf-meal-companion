@@ -32,11 +32,11 @@ const actions = (over = {}) => ({ preview: vi.fn(), patchLine: vi.fn(), confirmP
 afterEach(() => { cleanup(); unbindAccount(); });
 
 describe("Budget value table (B3)", () => {
-  it("shows per 100 g and per 30 g protein from the fresh price", () => {
+  it("shows per 100 g and per 30 g protein from the fresh price", async () => {
     render(<ShoppingView period={period} lines={[line(), line({ id: "l2", name: "Soap", identity: null })]}
       initialDraft={draft} actions={actions()} extras={extras({ status: "ready", quotes: [quote] })} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
-    const table = within(screen.getByRole("region", { name: "Value" })).getByRole("table");
+    fireEvent.click(screen.getByRole("tab", { name: "Stores" }));
+    const table = within(await screen.findByRole("region", { name: "Value" })).getByRole("table");
     const eggsRow = within(table).getByRole("row", { name: /Eggs/ });
     // $3 / 500 g = $0.60 per 100 g; 30 g protein = 238.1 g of egg = $1.43.
     expect(within(eggsRow).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["$0.60", "$1.43"]);
@@ -44,10 +44,11 @@ describe("Budget value table (B3)", () => {
     expect(within(soapRow).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["—", "—"]);
   });
 
-  it("draws nothing while prices are off", () => {
+  it("draws nothing while prices are off", async () => {
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={actions()}
       extras={extras({ status: "off", quotes: [] })} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Stores" }));
+    await screen.findByRole("heading", { name: "Compare for this list" });
     expect(screen.queryByRole("region", { name: "Value" })).toBeNull();
   });
 
