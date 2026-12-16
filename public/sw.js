@@ -19,8 +19,8 @@
  * that doesn't match the current version.
  */
 
-// v5: pre-cache /train document, its HTML chunks, and dynamic-import JS chunks referenced by them.
-const CACHE_VERSION = "v5";
+// v6: pre-cache /train document, dynamic JS chunks, and cache-first local /training-art/ + /jados/ assets.
+const CACHE_VERSION = "v6";
 const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
 const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
@@ -210,6 +210,11 @@ self.addEventListener("fetch", (event) => {
   }
   // The ground video is versioned in its filename; fetch it once, keep it.
   if (/^\/ground-v\d+/.test(url.pathname)) {
+    event.respondWith(cacheFirst(request));
+    return;
+  }
+  // Local static JADOS and training movement SVGs stay available offline mid-workout.
+  if (/^\/(training-art|jados)\//.test(url.pathname)) {
     event.respondWith(cacheFirst(request));
     return;
   }
