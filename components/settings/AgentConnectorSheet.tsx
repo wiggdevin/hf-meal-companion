@@ -48,13 +48,13 @@ export default function AgentConnectorSheet({ current, onClose, onSave }: {
         }}>
         <Field id="agent-label" name="label" label="Connector name" required maxLength={80} defaultValue={current?.label} />
         <div className="flex flex-col gap-1">
-          <span className={FIELD_LABEL}>Agent</span>
-          <GlassSelect aria-label="Agent" options={providers} value={kind}
+          <label htmlFor="agent-kind" className={FIELD_LABEL}>Agent</label>
+          <GlassSelect id="agent-kind" aria-label="Agent" options={providers} value={kind}
             onChange={v => { setKind(v as Connector["kind"]); setConsent(false); }} />
         </div>
         <div className="flex flex-col gap-1">
-          <span className={FIELD_LABEL}>Connection</span>
-          <GlassSelect aria-label="Connection" options={transports} value={transport}
+          <label htmlFor="agent-transport" className={FIELD_LABEL}>Connection</label>
+          <GlassSelect id="agent-transport" aria-label="Connection" options={transports} value={transport}
             onChange={v => { setTransport(v as Connector["transport"]); setConsent(false); }} />
         </div>
         <Field id="agent-endpoint" name="endpoint" type="url" label="Endpoint URL" required

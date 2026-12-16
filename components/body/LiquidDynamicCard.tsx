@@ -76,7 +76,7 @@ const WEEKDAY = ["S", "M", "T", "W", "T", "F", "S"];
 function WeekStrip({ week, rebalance }: { week: LiquidDynamicResult["week"]; rebalance: boolean }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-7 gap-1" aria-label="Last seven days, eaten against plan">
+      <div className="grid grid-cols-7 gap-1" role="img" aria-label="Last seven days, eaten against plan">
         {week.days.map((day) => {
           const logged = day.intakeKcal !== null && day.targetKcal !== null && day.targetKcal > 0;
           const pct = logged ? Math.min(120, Math.round(((day.intakeKcal as number) / (day.targetKcal as number)) * 100)) : 0;

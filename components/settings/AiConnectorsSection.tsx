@@ -34,9 +34,10 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   return response.status === 204 ? undefined as T : accountJson<T>(account, response);
 }
 
-function Copy({ text }: { text: string }) {
+function Copy({ text, target }: { text: string; target?: string }) {
   const copy = useButtonStatus();
   return <Button size="sm" status={copy.status} confirmLabel="Copied" errorLabel="Select manually"
+    aria-label={target ? `Copy ${target}` : undefined}
     onClick={() => void copy.run(() => navigator.clipboard.writeText(text))}>Copy</Button>;
 }
 
@@ -49,7 +50,7 @@ function TokenSheet({ created, close }: { created: (token: Token) => void; close
       <div className="flex flex-col gap-4">
         <p className={CAPTION}>This is the only time you can see this token. Save it in a password manager.</p>
         <code className="well select-all break-all p-3 text-caption text-charcoal">{raw}</code>
-        <Copy text={raw} />
+        <Copy text={raw} target="token" />
         <Button variant="primary" onClick={close}>Done</Button>
       </div>
     </Sheet>
@@ -94,14 +95,16 @@ export function connectorSnippets(origin: string) {
   };
 }
 
-function Remove({ label, remove }: { label: string; remove: () => Promise<void> }) {
+function Remove({ label, target, remove }: { label: string; target?: string; remove: () => Promise<void> }) {
   const [confirm, setConfirm] = useState(false);
   const action = useButtonStatus();
+  const verb = confirm ? `${label} now` : label;
   return (
     <div className="flex flex-wrap gap-1">
       <Button variant="danger" size="sm" status={action.status} errorLabel="Try again"
+        aria-label={target ? `${verb} ${target}` : undefined}
         onClick={() => confirm ? void action.run(remove) : setConfirm(true)}>
-        {confirm ? `${label} now` : label}
+        {verb}
       </Button>
       {confirm && <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>}
     </div>
@@ -164,7 +167,7 @@ function AiConnectorsSection() {
                 <div className="min-w-0 break-words">
                   <p className={ROW_TITLE}>{t.label}</p><p className={CAPTION}>{t.scopes.join(", ")}</p>
                 </div>
-                <Remove label="Revoke" remove={async () => {
+                <Remove label="Revoke" target={t.label} remove={async () => {
                   await request(`tokens/${t.id}`, "DELETE");
                   setTokens(rows => rows.filter(row => row.id !== t.id));
                 }} />
@@ -178,7 +181,7 @@ function AiConnectorsSection() {
             {Object.entries(connectorSnippets(window.location.origin)).map(([title, text]) => (
               <div key={title} className="py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className={FIELD_LABEL}>{title}</span><Copy text={text} />
+                  <span className={FIELD_LABEL}>{title}</span><Copy text={text} target={title} />
                 </div>
                 <pre className="well mt-2 whitespace-pre-wrap break-all p-3 text-tiny text-charcoal">{text}</pre>
               </div>
@@ -193,8 +196,8 @@ function AiConnectorsSection() {
                   <span className={`block ${FIELD_LABEL}`}>{agent.label} · {agent.enabled ? "Enabled" : "Off"}</span>
                   <span className={`block ${CAPTION}`}>Saved locally for upcoming transport support (outbound dispatch is off until enabled).</span>
                 </div>
-                <Button size="sm" onClick={() => setSheet(agent)}>Edit</Button>
-                <Remove label="Delete" remove={async () => {
+                <Button size="sm" aria-label={`Edit ${agent.label}`} onClick={() => setSheet(agent)}>Edit</Button>
+                <Remove label="Delete" target={agent.label} remove={async () => {
                   await request(`agents/${agent.id}`, "DELETE");
                   setAgents(rows => rows.filter(row => row.id !== agent.id));
                 }} />

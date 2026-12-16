@@ -116,20 +116,21 @@ export function FeedbackSheet({ draft, onDraft, screen, send, onClose }: {
         <label className="flex flex-col gap-2">
           <span className={`pl-1.5 ${FIELD_LABEL}`}>What did you do, and what did you see?</span>
           <textarea value={draft} maxLength={FEEDBACK_MAX_CHARS} rows={6}
+            aria-describedby="feedback-count"
             disabled={phase === "sending"}
             onChange={(e) => { onDraft(e.target.value); if (phase === "failed") setPhase("idle"); }}
             className="well w-full resize-none px-4 py-3 text-body font-medium text-charcoal" />
         </label>
-        <span className={`-mt-2 self-end ${CAPTION}`}>
+        <span id="feedback-count" className={`-mt-2 self-end ${CAPTION}`}>
           {draft.length.toLocaleString("en-US")} / {FEEDBACK_MAX_CHARS.toLocaleString("en-US")}
         </span>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
             <span className={FIELD_LABEL}>Include the screen I was on</span>
-            <span className={CAPTION}>{screen ? `Sends "${screen}" with your note.` : "No other screen yet."}</span>
+            <span id="feedback-screen-hint" className={CAPTION}>{screen ? `Sends "${screen}" with your note.` : "No other screen yet."}</span>
           </div>
           <Button type="button" variant="secondary" size="sm" role="switch" aria-checked={withScreen && screen !== null}
-            aria-label="Include the screen I was on" className="shrink-0" disabled={screen === null}
+            aria-label="Include the screen I was on" aria-describedby="feedback-screen-hint" className="shrink-0" disabled={screen === null}
             onClick={() => setWithScreen((on) => !on)}>
             {withScreen && screen !== null ? "On" : "Off"}
           </Button>

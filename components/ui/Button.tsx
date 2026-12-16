@@ -17,8 +17,8 @@ import type { ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
  * - `danger`    a destructive action. Red ink; its own two-step confirm lives with the caller.
  * Legacy names stay accepted: `outline` = secondary, `quiet` = tertiary, `icon` = primary circle.
  *
- * Sizes are fixed: `sm` 36 px (a 44 px hit area around it), `md` 44 px, `lg` 52 px (sheet and panel
- * primaries only). Labels never wrap.
+ * Sizes are fixed: `sm` 44 px tall with compact 12 px horizontal padding, `md` 44 px, `lg` 52 px
+ * (sheet and panel primaries only). Labels never wrap.
  *
  * Status is the button's own outcome language. `pending` hides the label (its width is kept) and
  * pulses three dots; `success` draws a tick and shows `confirmLabel` ("Saved", "Logged"); `error`
