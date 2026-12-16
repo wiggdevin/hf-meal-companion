@@ -10,7 +10,7 @@ import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { identityKey } from "@/lib/shopping/aggregate";
 import { savedAreaCreateSchema, savedAreaDeleteSchema } from "@/lib/shopping/areas";
 import { compareStores } from "@/lib/shopping/compare-stores";
-import { pickQuote, priceList } from "@/lib/shopping/pricing";
+import { lineCost, pickQuote, priceList } from "@/lib/shopping/pricing";
 import {
   buildRetailerHandoffPayload,
   HANDOFF_NON_ORDER_WARNING,
@@ -126,6 +126,41 @@ describe("Price modes (Save money / Balanced / Premium)", () => {
         itemGrams: null,
       }).quote?.id,
     ).toBe("q-pricier-newer");
+
+    // For a 100 g need, save_money compares actual payable checkout cost ($3 for a 200 g bag beats
+    // $10 for a 1 kg bag even though the 1 kg bag has a lower per-gram unit cost).
+    const smallNeedLine = syntheticLine({ id: "l-small-oats", name: "Oats", identity: id, needGrams: 100, buyGrams: 100 });
+    const packSizeQuotes = [
+      syntheticQuote({
+        id: "q-bulk-1kg",
+        key: identityKey(id),
+        storeId: STORE_HARBOR.placeId,
+        amount: 10.0,
+        quantity: 1000,
+        unit: "g",
+        gramsPerUnit: 1000,
+        observedAt: "2026-12-11T10:00:00Z",
+      }),
+      syntheticQuote({
+        id: "q-small-200g",
+        key: identityKey(id),
+        storeId: STORE_VALLEY.placeId,
+        amount: 3.0,
+        quantity: 200,
+        unit: "g",
+        gramsPerUnit: 200,
+        observedAt: "2026-12-09T10:00:00Z",
+      }),
+    ];
+    const smallNeedCost = lineCost({
+      line: smallNeedLine,
+      quotes: packSizeQuotes,
+      currency: "USD",
+      priceMode: "save_money",
+      asOf: SYNTHETIC_AS_OF,
+    });
+    expect(smallNeedCost.quoteId).toBe("q-small-200g");
+    expect(smallNeedCost.amount).toBe(3);
 
     // Unknown prices are never fabricated in any mode.
     const unpricedLine = syntheticLine({ id: "l-unknown", name: "Saffron", identity: syntheticIdentity("ref-saffron"), needGrams: 10 });
@@ -342,5 +377,47 @@ describe("Retailer handoff (04b)", () => {
     expect(within(dialog).getByText("No order placed")).toBeTruthy();
     expect(within(dialog).getByText("Chickpeas")).toBeTruthy();
     expect(within(dialog).getByText("Dish soap")).toBeTruthy();
+  });
+
+  it("blocks unsupported channel handoff URL generation and warns in RetailerHandoffSheet", () => {
+    const unsupported = buildRetailerHandoffPayload({
+      periodId: "11111111-1111-4111-8111-111111111111",
+      retailerKey: "instacart_handoff",
+      channel: "in_store",
+      lines: [
+        syntheticLine({
+          id: "l-1",
+          name: "Chickpeas",
+          identity: { foodRefId: null, foodDbId: "chickpeas", catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" },
+          buyGrams: 500,
+          packageGrams: 500,
+        }),
+      ],
+      ruleContext: EMPTY_RULES,
+    });
+    expect(unsupported.channelSupported).toBe(false);
+    expect(unsupported.handoffUrl).toBeNull();
+    expect(unsupported.availabilityNotice).toMatch(/does not support in store handoff/i);
+
+    const prepareHandoff = vi.fn();
+    render(
+      createElement(RetailerHandoffSheet, {
+        periodId: "11111111-1111-4111-8111-111111111111",
+        stores: [],
+        prepareHandoff,
+        onClose: vi.fn(),
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Retailer handoff" });
+    // Instacart disables In-store directly.
+    expect((within(dialog).getByRole("button", { name: "In-store" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Switch to Walmart -> select In-store -> switch back to Instacart -> warning + disabled Prepare.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Walmart" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "In-store" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Instacart" }));
+    expect(within(dialog).getByText(/Instacart does not support in-store handoff/i)).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Prepare handoff" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(prepareHandoff).not.toHaveBeenCalled();
   });
 });

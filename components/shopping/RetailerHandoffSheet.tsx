@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import Sheet from "@/components/Sheet";
-import Button from "@/components/ui/Button";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
 import { createRetailerHandoffClient } from "@/lib/shopping/areas-handoff-client";
 import {
+  findRetailer,
   HANDOFF_CHANNELS,
   HANDOFF_NON_ORDER_WARNING,
   RETAILER_CATALOG,
@@ -59,7 +60,14 @@ export default function RetailerHandoffSheet({
     handoff: RetailerHandoffPayload;
   } | null>(null);
 
+  const selectedRetailer = findRetailer(retailerKey) ?? RETAILER_CATALOG[0];
+  const channelSupported = selectedRetailer.supportedChannels.includes(channel);
+
   async function handlePrepare() {
+    if (!channelSupported) {
+      setError(`${selectedRetailer.label} does not support ${CHANNEL_LABEL[channel].toLowerCase()} handoff.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -88,20 +96,22 @@ export default function RetailerHandoffSheet({
             variant="primary"
             size="md"
             className="flex-1"
-            disabled={busy}
+            disabled={busy || !channelSupported}
             onClick={() => void handlePrepare()}
           >
             {busy ? "Checking items…" : prepared ? "Re-check basket" : "Prepare handoff"}
           </Button>
-          {prepared?.handoff.handoffUrl && (
+          {prepared?.handoff.channelSupported && prepared.handoff.handoffUrl && (
             <a
               href={prepared.handoff.handoffUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="tap inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-surface px-4 text-caption font-medium text-charcoal no-underline"
+              className={buttonClasses({ variant: "secondary", size: "md", className: "flex-1 no-underline" })}
             >
-              <span>Open {prepared.handoff.retailerLabel}</span>
-              <ExternalLink size={16} aria-hidden="true" />
+              <span className="btn-label">
+                <span>Open {prepared.handoff.retailerLabel}</span>
+                <ExternalLink size={16} aria-hidden="true" />
+              </span>
             </a>
           )}
         </div>
@@ -135,19 +145,29 @@ export default function RetailerHandoffSheet({
         <div className="flex flex-col gap-1.5">
           <span className="text-overline uppercase text-muted">Channel</span>
           <div className="pill-in flex flex-wrap gap-1" role="group" aria-label="Fulfillment channel">
-            {HANDOFF_CHANNELS.map((ch) => (
-              <Chip
-                key={ch}
-                selected={channel === ch}
-                onClick={() => {
-                  setChannel(ch);
-                  setPrepared(null);
-                }}
-              >
-                {CHANNEL_LABEL[ch]}
-              </Chip>
-            ))}
+            {HANDOFF_CHANNELS.map((ch) => {
+              const supported = selectedRetailer.supportedChannels.includes(ch);
+              return (
+                <Chip
+                  key={ch}
+                  selected={channel === ch}
+                  disabled={!supported}
+                  onClick={() => {
+                    setChannel(ch);
+                    setPrepared(null);
+                    setError(null);
+                  }}
+                >
+                  {CHANNEL_LABEL[ch]}
+                </Chip>
+              );
+            })}
           </div>
+          {!channelSupported && (
+            <Notice tone="attention" title={`${selectedRetailer.label} does not support ${CHANNEL_LABEL[channel].toLowerCase()} handoff.`}>
+              Choose {selectedRetailer.supportedChannels.map((c) => CHANNEL_LABEL[c].toLowerCase()).join(" or ")} to prepare this basket.
+            </Notice>
+          )}
         </div>
 
         {stores.length > 0 && (
@@ -182,6 +202,12 @@ export default function RetailerHandoffSheet({
               <Tag tone="neutral">No order placed</Tag>
             </div>
 
+            {!prepared.handoff.channelSupported && (
+              <Notice tone="attention" title="Channel not supported">
+                {prepared.handoff.availabilityNotice}
+              </Notice>
+            )}
+
             <p className="m-0 text-tiny text-muted">{prepared.handoff.availabilityNotice}</p>
 
             {prepared.handoff.matched.length > 0 && (
@@ -202,9 +228,9 @@ export default function RetailerHandoffSheet({
 
             {prepared.handoff.uncovered.length > 0 && (
               <CardFrame as="section" size="sm" tone="recess" title="Uncovered items" titleAs="h3">
-                <ul className="m-0 mt-1.5 flex list-none flex-col gap-1.5 p-0 text-caption text-charcoal">
+                <ul className="m-0 mt-1.5 flex list-none flex-col divide-y divide-hairline p-0 text-caption text-charcoal">
                   {prepared.handoff.uncovered.map((item) => (
-                    <li key={item.lineId} className="border-t border-hairline pt-1.5 first:border-none first:pt-0">
+                    <li key={item.lineId} className="py-1.5">
                       <p className="m-0 font-medium">{item.name}</p>
                       <p className="m-0 text-tiny text-muted">{item.reason}</p>
                     </li>

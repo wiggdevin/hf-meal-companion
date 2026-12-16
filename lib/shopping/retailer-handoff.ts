@@ -214,7 +214,7 @@ export function buildRetailerHandoffPayload(input: {
 
   const channelSupported = retailer.supportedChannels.includes(input.channel);
   let handoffUrl: string | null = null;
-  if (retailer.handoffBaseUrl && matched.length > 0) {
+  if (channelSupported && retailer.handoffBaseUrl && matched.length > 0) {
     const query = matched
       .slice(0, 12)
       .map((item) => item.name)
@@ -226,6 +226,15 @@ export function buildRetailerHandoffPayload(input: {
     handoffUrl = `${retailer.handoffBaseUrl}?${params.toString()}`;
   }
 
+  const supportedLabel = retailer.supportedChannels
+    .map((c) => c.replace("_", " "))
+    .join(" or ");
+  const availabilityNotice = !channelSupported
+    ? `${retailer.label} does not support ${input.channel.replace("_", " ")} handoff. Choose ${supportedLabel} instead.`
+    : retailer.livePartnerConnected
+      ? `Checked ${input.channel.replace("_", " ")} availability with ${retailer.label}.`
+      : `Live ${retailer.label} SKU inventory and ${input.channel.replace("_", " ")} slots are not connected yet. Review items and availability directly at ${retailer.label}.`;
+
   return {
     periodId: input.periodId,
     retailerKey: retailer.key,
@@ -236,9 +245,7 @@ export function buildRetailerHandoffPayload(input: {
     livePartnerConnected: retailer.livePartnerConnected,
     isOrderReceipt: false,
     nonOrderWarning: HANDOFF_NON_ORDER_WARNING,
-    availabilityNotice: retailer.livePartnerConnected
-      ? `Checked ${input.channel.replace("_", " ")} availability with ${retailer.label}.`
-      : `Live ${retailer.label} SKU inventory and ${input.channel.replace("_", " ")} slots are not connected yet. Review items and availability directly at ${retailer.label}.`,
+    availabilityNotice,
     matched,
     uncovered,
     matchedCount: matched.length,

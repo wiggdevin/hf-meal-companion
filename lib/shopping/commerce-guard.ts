@@ -217,22 +217,25 @@ export function createOnlineCommerceGuard() {
       return lastKnownMandates.get(mandateId) ?? null;
     },
     needsStateCheck(idempotencyKey: string): boolean {
-      return ambiguousKeys.has(idempotencyKey);
+      const normalized = idempotencyKey.trim();
+      return normalized.length > 0 && ambiguousKeys.has(normalized);
     },
     /** Reconnect hook: strictly a no-op that guarantees zero automatic sends on reconnect. */
     onReconnect(): { autoSubmitted: 0; pendingRetryCount: 0 } {
       return { autoSubmitted: 0, pendingRetryCount: 0 };
     },
     async run<T>(input: ExecuteCommerceActionInput<T>): Promise<CommerceGuardResult<T>> {
-      const mustReconcile = input.isRetry === true || ambiguousKeys.has(input.idempotencyKey);
+      const normalizedKey = input.idempotencyKey.trim();
+      const mustReconcile = input.isRetry === true || (normalizedKey.length > 0 && ambiguousKeys.has(normalizedKey));
       const result = await executeOnlineOnlyCommerceAction({
         ...input,
+        idempotencyKey: normalizedKey,
         isRetry: mustReconcile,
       });
       if (result.status === "not_sent" && result.requiresStateCheckBeforeRetry) {
-        ambiguousKeys.add(input.idempotencyKey);
+        ambiguousKeys.add(result.idempotencyKey);
       } else if (result.status === "sent" || result.status === "reconciled") {
-        ambiguousKeys.delete(input.idempotencyKey);
+        ambiguousKeys.delete(result.idempotencyKey);
       }
       return result;
     },

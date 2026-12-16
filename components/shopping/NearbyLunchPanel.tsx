@@ -260,7 +260,7 @@ export default function NearbyLunchPanel({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-overline uppercase text-muted">Saved home areas</span>
                   <Button
-                    variant="quiet"
+                    variant="danger"
                     size="sm"
                     disabled={busy}
                     onClick={() => void handleDeleteArea({ kind: "home" })}
@@ -284,7 +284,9 @@ export default function NearbyLunchPanel({
                         {area.label}
                       </Button>
                       <Button
-                        variant="icon"
+                        variant="danger"
+                        shape="circle"
+                        size="sm"
                         aria-label={`Remove ${area.label}`}
                         disabled={busy}
                         onClick={() => void handleDeleteArea({ id: area.id })}
@@ -302,7 +304,7 @@ export default function NearbyLunchPanel({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-overline uppercase text-muted">Temporary travel areas</span>
                   <Button
-                    variant="quiet"
+                    variant="danger"
                     size="sm"
                     disabled={busy}
                     onClick={() => void handleDeleteArea({ kind: "travel" })}
@@ -326,7 +328,9 @@ export default function NearbyLunchPanel({
                         {area.label}
                       </Button>
                       <Button
-                        variant="icon"
+                        variant="danger"
+                        shape="circle"
+                        size="sm"
                         aria-label={`Remove ${area.label}`}
                         disabled={busy}
                         onClick={() => void handleDeleteArea({ id: area.id })}

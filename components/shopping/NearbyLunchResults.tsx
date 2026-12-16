@@ -33,6 +33,9 @@ export default function NearbyLunchResults({ result }: { result: NearbyLunchResp
                   {item.priceUsd !== null ? `$${item.priceUsd.toFixed(2)}` : "Price unavailable"}
                 </Tag>
               </div>
+              {item.uncertainties.length > 0 && (
+                <p className="m-0 mt-1 text-tiny text-graphite">{item.uncertainties.join(" ")}</p>
+              )}
               <p className="m-0 mt-1 text-tiny text-muted">Source: {item.sourceAttribution}</p>
             </CardFrame>
           ))}

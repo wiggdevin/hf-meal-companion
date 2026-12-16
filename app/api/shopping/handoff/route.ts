@@ -7,6 +7,7 @@ import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { getPeriod } from "@/lib/shopping/repository";
 import {
   buildRetailerHandoffPayload,
+  findRetailer,
   handoffRequestSchema,
 } from "@/lib/shopping/retailer-handoff";
 import { id as uuidSchema } from "@/lib/shopping/validation";
@@ -35,6 +36,15 @@ export async function POST(req: Request): Promise<Response> {
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`shopping-handoff-write:${userId}`, 20, 60);
     const body = await readJson(req, handoffRequestSchema, 2048);
+
+    const retailer = findRetailer(body.retailerKey);
+    if (!retailer || !retailer.supportedChannels.includes(body.channel)) {
+      throw new HttpError(
+        400,
+        "unsupported_channel",
+        `${retailer?.label ?? "This retailer"} does not support ${body.channel.replace("_", " ")} handoff.`,
+      );
+    }
 
     const snapshot = await getPeriod(client, userId, body.periodId);
     if (!snapshot.readComplete) {

@@ -68,8 +68,21 @@ describe("Online-only commerce guard (JADOS 04c / 04d)", () => {
     expect(guard.onReconnect()).toEqual({ autoSubmitted: 0, pendingRetryCount: 0 });
     expect(failingSend).toHaveBeenCalledTimes(1);
 
-    // 3. Retrying without checking server state is refused (fails closed).
+    // 3. Retrying without checking server state is refused (fails closed), including with
+    //    whitespace-variant idempotency keys that must normalize to the same tracked key.
     const retrySend = vi.fn(async () => ({ orderId: "ord-2" }));
+    expect(guard.needsStateCheck(`  ${key}  `)).toBe(true);
+    const uncheckedWhitespaceRetry = await guard.run({
+      kind: "checkout_submit",
+      idempotencyKey: `  ${key}  `,
+      online: true,
+      send: retrySend,
+    });
+    expect(uncheckedWhitespaceRetry).toMatchObject({
+      status: "not_sent",
+      reason: "state_check_required",
+      queuedOffline: false,
+    });
     const uncheckedRetry = await guard.run({
       kind: "checkout_submit",
       idempotencyKey: key,
