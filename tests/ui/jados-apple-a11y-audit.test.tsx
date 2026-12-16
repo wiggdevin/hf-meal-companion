@@ -4,8 +4,8 @@
  * covering components/ui/*, components/Sheet.tsx, components/dock/*, and components/jados/*.
  */
 import { useState, type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MotionConfig } from "motion/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import Sheet, { AttachedSheetHost, InsetSheetHost } from "@/components/Sheet";
@@ -25,6 +25,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
 import Toast from "@/components/ui/Toast";
+import { clearCoachDockText } from "@/components/coach/use-dock-submit";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { __resetScrollLockForTests } from "@/lib/dom/scroll-lock";
 import type { ResolvedDay, Store } from "@/lib/types";
@@ -35,9 +36,24 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ children, href, ...rest }: { children: ReactNode; href: string } & Record<string, unknown>) => {
-    const { prefetch: _p, onNavigate: _n, ...dom } = rest;
-    return <a href={href} {...dom}>{children}</a>;
+  default: ({ children, href, onNavigate, ...rest }: {
+    children: ReactNode;
+    href: string;
+    onNavigate?: (event: { preventDefault: () => void }) => void;
+  } & Record<string, unknown>) => {
+    const { prefetch: _p, ...dom } = rest;
+    return (
+      <a
+        href={href}
+        onClick={(e) => {
+          onNavigate?.(e);
+          e.preventDefault();
+        }}
+        {...dom}
+      >
+        {children}
+      </a>
+    );
   },
 }));
 
@@ -121,13 +137,42 @@ function assertIconButtonsAccessible(root: HTMLElement) {
   }
 }
 
+/** Simulates real browser `inert` behavior: setting `inert = true` blurs any focused descendant to `<body>`. */
+function installRealInertBlur(el: HTMLElement) {
+  let value = el.hasAttribute("inert");
+  Object.defineProperty(el, "inert", {
+    configurable: true,
+    get: () => value,
+    set: (next: boolean) => {
+      value = Boolean(next);
+      if (value) {
+        el.setAttribute("inert", "");
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && el.contains(active)) {
+          active.blur();
+        }
+      } else {
+        el.removeAttribute("inert");
+      }
+    },
+  });
+}
+
+async function flushDeferredDialogClose() {
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 beforeEach(() => {
   unbindAccount();
   markAccountReady(bindAccount("11111111-aaaa-4000-8111-123456789012"));
   HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+  // HTML standard: dialog.close() dispatches the `close` event asynchronously in a queued task.
   HTMLDialogElement.prototype.close = function close() {
+    if (!this.open) return;
     this.open = false;
-    this.dispatchEvent(new Event("close"));
+    setTimeout(() => this.dispatchEvent(new Event("close")), 0);
   };
 });
 
@@ -135,22 +180,26 @@ afterEach(() => {
   cleanup();
   unbindAccount();
   localStorage.clear();
+  clearCoachDockText();
   __resetScrollLockForTests();
   vi.restoreAllMocks();
 });
 
 describe("JADOS Apple A11y Audit — Modals, Sheets, and Focus Restoration", () => {
-  it("wires role='dialog', aria-modal='true', aria-labelledby, Escape-to-close, and focus return on Sheet", () => {
+  it("restores focus and detaches keydown BEFORE inert blurs focus inside AnimatePresence", () => {
+    const onCloseSpy = vi.fn();
     function Harness() {
       const [open, setOpen] = useState(false);
       return (
         <>
           <button type="button" onClick={() => setOpen(true)}>Launch sheet</button>
-          {open && (
-            <Sheet title="Edit portion" onClose={() => setOpen(false)}>
-              <button type="button">Apply</button>
-            </Sheet>
-          )}
+          <AnimatePresence>
+            {open && (
+              <Sheet key="edit" title="Edit portion" onClose={() => { onCloseSpy(); setOpen(false); }}>
+                <button type="button">Apply</button>
+              </Sheet>
+            )}
+          </AnimatePresence>
         </>
       );
     }
@@ -161,6 +210,7 @@ describe("JADOS Apple A11y Audit — Modals, Sheets, and Focus Restoration", () 
     fireEvent.click(trigger);
 
     const dialog = screen.getByRole("dialog", { name: "Edit portion" });
+    installRealInertBlur(dialog);
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const labelledBy = dialog.getAttribute("aria-labelledby");
     expect(labelledBy).toBeTruthy();
@@ -168,50 +218,86 @@ describe("JADOS Apple A11y Audit — Modals, Sheets, and Focus Restoration", () 
     expect(heading?.tagName).toBe("H2");
     expect(heading?.textContent).toBe("Edit portion");
 
+    // Trigger exit while AnimatePresence keeps the node mounted during exit animation.
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onCloseSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger);
+    expect(dialog.inert).toBe(true);
+    expect(dialog.getAttribute("aria-hidden")).toBe("true");
+
+    // Escape/Tab during exit animation must NOT fire onClose again or trap focus.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCloseSpy).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("restores focus on Escape for AttachedSheet and InsetSheet variants", () => {
-    function VariantHarness({ mode }: { mode: "attached" | "inset" }) {
+  it("restores focus on Escape for AttachedSheet (inside AnimatePresence) and InsetSheet", () => {
+    function AttachedHarness() {
       const [open, setOpen] = useState(false);
-      const Host = mode === "attached" ? AttachedSheetHost : InsetSheetHost;
       return (
-        <Host>
-          <button type="button" onClick={() => setOpen(true)}>Open {mode}</button>
-          {open && (
-            <Sheet title={`Sheet ${mode}`} onClose={() => setOpen(false)}>
-              <button type="button">Inner action</button>
-            </Sheet>
-          )}
-        </Host>
+        <AttachedSheetHost>
+          <button type="button" onClick={() => setOpen(true)}>Open attached</button>
+          <AnimatePresence>
+            {open && (
+              <Sheet key="att" title="Sheet attached" onClose={() => setOpen(false)}>
+                <button type="button">Inner action</button>
+              </Sheet>
+            )}
+          </AnimatePresence>
+        </AttachedSheetHost>
       );
     }
 
-    for (const mode of ["attached", "inset"] as const) {
-      const { unmount } = render(<VariantHarness mode={mode} />);
-      const trigger = screen.getByRole("button", { name: `Open ${mode}` });
-      trigger.focus();
-      fireEvent.click(trigger);
-      const panel = document.querySelector<HTMLElement>(`[data-${mode}-sheet="true"]`)!;
-      expect(panel).toBeTruthy();
-      expect(document.activeElement).toBe(panel);
-      fireEvent.keyDown(panel, { key: "Escape" });
-      expect(document.activeElement).toBe(trigger);
-      unmount();
+    const { unmount } = render(<AttachedHarness />);
+    const attTrigger = screen.getByRole("button", { name: "Open attached" });
+    attTrigger.focus();
+    fireEvent.click(attTrigger);
+    const attPanel = document.querySelector<HTMLElement>('[data-attached-sheet="true"]')!;
+    installRealInertBlur(attPanel);
+    expect(document.activeElement).toBe(attPanel);
+    fireEvent.keyDown(attPanel, { key: "Escape" });
+    expect(document.activeElement).toBe(attTrigger);
+    expect(attPanel.inert).toBe(true);
+    expect(attPanel.getAttribute("aria-hidden")).toBe("true");
+    unmount();
+
+    function InsetHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <InsetSheetHost>
+          <button type="button" onClick={() => setOpen(true)}>Open inset</button>
+          {open && (
+            <Sheet title="Sheet inset" onClose={() => setOpen(false)}>
+              <button type="button">Inner action</button>
+            </Sheet>
+          )}
+        </InsetSheetHost>
+      );
     }
+
+    render(<InsetHarness />);
+    const insetTrigger = screen.getByRole("button", { name: "Open inset" });
+    insetTrigger.focus();
+    fireEvent.click(insetTrigger);
+    const insetPanel = document.querySelector<HTMLElement>('[data-inset-sheet="true"]')!;
+    expect(document.activeElement).toBe(insetPanel);
+    fireEvent.keyDown(insetPanel, { key: "Escape" });
+    expect(document.activeElement).toBe(insetTrigger);
   });
 
-  it("sets aria-modal='true' on ChatOverlay and restores focus when closed", () => {
+  it("keeps sibling dock composer accessible when ChatOverlay opens (no aria-modal) and restores focus on close", async () => {
     render(
       <CapabilitiesProvider value={CAPABILITIES}>
-        <main>Page body</main>
+        <main data-testid="page-main">Page body</main>
         <TabBar />
       </CapabilitiesProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask JADOS/i }));
+    const askBtn = screen.getByRole("button", { name: /Ask JADOS/i });
+    askBtn.focus();
+    fireEvent.click(askBtn);
+
     const attachBtn = screen.getByRole("button", { name: "Attach" });
     expect(attachBtn.getAttribute("aria-expanded")).toBe("false");
     const trayId = attachBtn.getAttribute("aria-controls")!;
@@ -225,13 +311,25 @@ describe("JADOS Apple A11y Audit — Modals, Sheets, and Focus Restoration", () 
 
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
     const dialog = screen.getByRole("dialog", { name: /Chat with JADOS/i });
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    // ChatOverlay uses inertOutside([overlay, dock]) instead of aria-modal so VoiceOver can still reach the dock composer.
+    expect(dialog.getAttribute("aria-modal")).toBeNull();
+    expect(screen.getByTestId("page-main").closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("navigation", { name: "Primary" }).closest("[inert]")).toBeNull();
+    expect(screen.getByRole("searchbox", { name: /Ask JADOS/i }).closest("[inert]")).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Chat with JADOS/i })).toBeNull());
+    expect(screen.getByTestId("page-main").closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Ask JADOS/i }));
   });
 
-  it("wires aria-modal, aria-labelledby, aria-haspopup, and focus return on AskDash and Today dialogs", () => {
+  it("restores focus on normal close of AskDash but does NOT yank focus on async handoff to ChatOverlay", async () => {
     render(
       <CapabilitiesProvider value={CAPABILITIES}>
-        <AskDash title="Salmon rice bowl" context="620 kcal" flow="today" label="Ask Dash about tonight" />
+        <main>
+          <AskDash title="Salmon rice bowl" context="620 kcal" flow="today" label="Ask Dash about tonight" />
+        </main>
+        <TabBar />
       </CapabilitiesProvider>,
     );
 
@@ -247,9 +345,65 @@ describe("JADOS Apple A11y Audit — Modals, Sheets, and Focus Restoration", () 
     expect(document.getElementById(titleId)?.textContent).toBe("Ask Dash about tonight");
     expect(within(dialog).getByRole("group", { name: "Prompt templates" })).toBeTruthy();
 
+    // 1. Normal dismiss restores focus after async close event.
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(dialog.open).toBe(false);
+    await flushDeferredDialogClose();
     expect(document.activeElement).toBe(askTrigger);
+
+    // 2. Handoff ("Send to Dash") opens ChatOverlay; deferred close event must NOT steal focus back to askTrigger.
+    fireEvent.click(askTrigger);
+    expect(dialog.open).toBe(true);
+    const sendLink = within(dialog).getByRole("link", { name: /Send to Dash/i });
+    fireEvent.click(sendLink);
+    const composer = screen.getByRole("searchbox", { name: /Ask JADOS/i });
+    composer.focus();
+    await flushDeferredDialogClose();
+    expect(document.activeElement).toBe(composer);
+    expect(document.activeElement).not.toBe(askTrigger);
+  });
+
+  it("does NOT yank focus back to More button when Today hands off to #day-controls on async dialog close", async () => {
+    render(
+      <CapabilitiesProvider value={CAPABILITIES}>
+        <Today
+          day={DAY}
+          store={STORE}
+          live={LIVE}
+          today="2026-12-12"
+          minutes={1080}
+          health={HEALTH}
+          bodyEnabled={false}
+          water={{ cups: 5, goal: 8, unit: "cups", goalMode: "auto" }}
+          title="Today"
+          eyebrow="Sat 12 Dec"
+          onLogMeal={vi.fn()}
+          logButton={(wide) => <LogNowButton onOpen={vi.fn()} wide={wide} />}
+          onScan={vi.fn()}
+          onEntry={vi.fn()}
+          onDate={vi.fn()}
+          onWater={vi.fn()}
+        />
+        <details id="day-controls">
+          <summary>Day settings</summary>
+        </details>
+      </CapabilitiesProvider>,
+    );
+
+    const summary = document.querySelector<HTMLElement>("#day-controls summary")!;
+    summary.scrollIntoView = vi.fn();
+    document.querySelector<HTMLElement>("#day-controls")!.scrollIntoView = vi.fn();
+
+    const moreBtn = screen.getByRole("button", { name: "More" });
+    moreBtn.focus();
+    fireEvent.click(moreBtn);
+    const openDialog = document.querySelector<HTMLDialogElement>("dialog.pass-sheet[open]")!;
+    fireEvent.click(within(openDialog).getByRole("button", { name: /Calendar and day settings/i }));
+
+    // Focus moved to #day-controls summary; deferred close event must NOT yank it back to More.
+    expect(document.activeElement).toBe(summary);
+    await flushDeferredDialogClose();
+    expect(document.activeElement).toBe(summary);
   });
 });
 
@@ -289,7 +443,7 @@ describe("JADOS Apple A11y Audit — Live Regions, Disclosures, Icon Controls, a
     expect(errorToast.getAttribute("aria-live")).toBe("assertive");
   });
 
-  it("ensures all icon-only controls expose names and hide decorative SVGs across primary JADOS views", () => {
+  it("ensures all icon-only controls expose names and hide decorative SVGs across primary JADOS views", async () => {
     const { container } = render(
       <MotionConfig reducedMotion="always">
         <CapabilitiesProvider value={CAPABILITIES}>
@@ -352,20 +506,16 @@ describe("JADOS Apple A11y Audit — Live Regions, Disclosures, Icon Controls, a
 
     assertIconButtonsAccessible(container);
 
-    // Verify Widgets preview toggle uses aria-pressed and decorative tracks are hidden
     const lockToggle = screen.getByRole("button", { name: /Lock Screen preview/i });
     expect(lockToggle.getAttribute("aria-pressed")).toBe("false");
     expect(container.querySelector(".track")?.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelector(".daylight")?.getAttribute("aria-hidden")).toBe("true");
 
-    // Verify ProteinChart exposes cohesive role="img" summary
     expect(screen.getByRole("img", { name: "Protein: 2 of 7 days, 150 grams average" })).toBeTruthy();
 
-    // Verify Today keeps exactly one h1 on the primary screen
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeTruthy();
 
-    // Verify Today's More dialog wires aria-expanded, aria-modal, aria-labelledby, and focus return
     const moreBtn = screen.getByRole("button", { name: "More" });
     expect(moreBtn.getAttribute("aria-expanded")).toBe("false");
     moreBtn.focus();
@@ -376,6 +526,7 @@ describe("JADOS Apple A11y Audit — Live Regions, Disclosures, Icon Controls, a
     const todayTitleId = todayDialog.getAttribute("aria-labelledby")!;
     expect(document.getElementById(todayTitleId)?.textContent).toBe("More");
     fireEvent.click(within(todayDialog).getByRole("button", { name: "Close" }));
+    await flushDeferredDialogClose();
     expect(document.activeElement).toBe(moreBtn);
   });
 

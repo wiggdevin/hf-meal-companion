@@ -76,6 +76,9 @@ struct RouteAccessibilityTests {
         ]
 
         let sub44Regex = try NSRegularExpression(pattern: #"minHeight:\s*(\d+)"#)
+        let outsideButtonFrameRegex = try NSRegularExpression(
+            pattern: #"Button\("[^"]*"[^)]*\)\s*\{[^}]*\}\s*\n?\s*\.frame\("#
+        )
         for relPath in files {
             let source = try String(contentsOf: packageRoot.appending(path: relPath), encoding: .utf8)
             let nsSource = source as NSString
@@ -84,6 +87,8 @@ struct RouteAccessibilityTests {
                 let value = Int(nsSource.substring(with: match.range(at: 1))) ?? 0
                 #expect(value >= 44, "Found sub-44pt minHeight:\(value) in \(relPath)")
             }
+            let outsideMatches = outsideButtonFrameRegex.matches(in: source, range: NSRange(location: 0, length: nsSource.length))
+            #expect(outsideMatches.isEmpty, "Found .frame(...) placed outside Button label in \(relPath)")
         }
 
         let recordSrc = try String(contentsOf: packageRoot.appending(path: "App/RecordSection.swift"), encoding: .utf8)
@@ -92,10 +97,12 @@ struct RouteAccessibilityTests {
         #expect(recordSrc.contains("RouteAccessibility.activeRecordingSummary"))
         #expect(recordSrc.contains("RouteAccessibility.savedRecordingSummary"))
         #expect(recordSrc.contains(".contentShape(Rectangle())"))
+        #expect(recordSrc.contains(".accessibilityAddTraits(.isButton)"))
 
         let healthSrc = try String(contentsOf: packageRoot.appending(path: "App/HealthSection.swift"), encoding: .utf8)
         #expect(healthSrc.contains("RouteAccessibility.healthWorkoutSummary"))
         #expect(healthSrc.contains(".accessibilityAddTraits(.isHeader)"))
+        #expect(healthSrc.contains(".accessibilityAddTraits(.isButton)"))
 
         let exportSrc = try String(contentsOf: packageRoot.appending(path: "App/Export.swift"), encoding: .utf8)
         #expect(exportSrc.contains("@Environment(\\.dynamicTypeSize)"))

@@ -209,15 +209,18 @@ public struct SocialFeedView: SwiftUI.View {
                 HStack(spacing: HarvestTheme.S.sm) {
                     ForEach(SocialFeedFilter.allCases) { item in
                         let selected = filter == item
-                        Button(item.title) {
+                        Button {
                             filter = item
                             Task { await reloadFeed() }
+                        } label: {
+                            SwiftUI.Text(item.title)
+                                .typeStyle(HarvestTokens.Typography.labelMd)
+                                .padding(.horizontal, HarvestTheme.S.md)
+                                .accessibleTouchTarget()
+                                .foregroundStyle(selected ? HarvestTheme.ground : HarvestTheme.ink)
+                                .background(selected ? HarvestTheme.ink : HarvestTheme.recess, in: Capsule())
                         }
-                        .typeStyle(HarvestTokens.Typography.labelMd)
-                        .padding(.horizontal, HarvestTheme.S.md)
-                        .accessibleTouchTarget()
-                        .foregroundStyle(selected ? HarvestTheme.ground : HarvestTheme.ink)
-                        .background(selected ? HarvestTheme.ink : HarvestTheme.recess, in: Capsule())
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
                         .accessibilityValue(selected ? "Selected" : "")
                     }
@@ -231,15 +234,18 @@ public struct SocialFeedView: SwiftUI.View {
                         ForEach(circles) { circle in
                             let key = circle.slug ?? circle.id
                             let isSelected = (selectedCircleSlug ?? circles.first(where: \.isMember)?.slug ?? circles.first?.slug) == key
-                            Button(circle.name) {
+                            Button {
                                 selectedCircleSlug = key
                                 Task { await reloadFeed() }
+                            } label: {
+                                SwiftUI.Text(circle.name)
+                                    .typeStyle(HarvestTokens.Typography.eyebrowSm)
+                                    .padding(.horizontal, HarvestTheme.S.md)
+                                    .accessibleTouchTarget()
+                                    .foregroundStyle(isSelected ? HarvestTheme.ground : HarvestTheme.ink)
+                                    .background(isSelected ? HarvestTheme.clay : HarvestTheme.recess, in: Capsule())
                             }
-                            .typeStyle(HarvestTokens.Typography.eyebrowSm)
-                            .padding(.horizontal, HarvestTheme.S.md)
-                            .accessibleTouchTarget()
-                            .foregroundStyle(isSelected ? HarvestTheme.ground : HarvestTheme.ink)
-                            .background(isSelected ? HarvestTheme.clay : HarvestTheme.recess, in: Capsule())
+                            .buttonStyle(.plain)
                             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                             .accessibilityValue(isSelected ? "Selected" : "")
                         }
@@ -283,15 +289,18 @@ public struct SocialFeedView: SwiftUI.View {
                 .frame(minHeight: HarvestTheme.S.touchTarget)
                 .background(HarvestTheme.field, in: Capsule())
 
-                Button("Go") {
+                Button {
                     appliedCity = cityQuery.trimmingCharacters(in: .whitespacesAndNewlines)
                     Task { await reloadFeed() }
+                } label: {
+                    SwiftUI.Text("Go")
+                        .typeStyle(HarvestTokens.Typography.labelMd)
+                        .padding(.horizontal, HarvestTheme.S.md)
+                        .accessibleTouchTarget()
+                        .foregroundStyle(HarvestTheme.ink)
+                        .background(HarvestTheme.recess, in: Capsule())
                 }
-                .typeStyle(HarvestTokens.Typography.labelMd)
-                .padding(.horizontal, HarvestTheme.S.md)
-                .accessibleTouchTarget()
-                .foregroundStyle(HarvestTheme.ink)
-                .background(HarvestTheme.recess, in: Capsule())
+                .buttonStyle(.plain)
                 .accessibilityLabel("Apply city filter")
             }
             .padding(.horizontal, HarvestTheme.S.md)
@@ -683,6 +692,7 @@ private struct SocialFeedPostCard: SwiftUI.View {
                         image
                             .resizable()
                             .scaledToFill()
+                            .accessibilityLabel(post.mediaType == .video ? "Video thumbnail by @\(post.authorHandle)" : "Meal photo by @\(post.authorHandle)")
                     case .failure:
                         VStack(spacing: HarvestTheme.S.sm) {
                             Image(systemName: post.mediaType == .video ? "video.slash" : "photo")
@@ -692,8 +702,11 @@ private struct SocialFeedPostCard: SwiftUI.View {
                                 .typeStyle(HarvestTokens.Typography.bodySm)
                         }
                         .foregroundStyle(HarvestTheme.ash)
+                        .accessibilityElement(children: .combine)
                     default:
-                        ProgressView().tint(HarvestTheme.bone)
+                        ProgressView()
+                            .tint(HarvestTheme.bone)
+                            .accessibilityLabel("Loading media")
                     }
                 }
                 if post.mediaType == .video {
@@ -705,7 +718,6 @@ private struct SocialFeedPostCard: SwiftUI.View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .accessibilityHidden(true)
         } else {
             ZStack {
                 LinearGradient(
@@ -745,48 +757,49 @@ private struct SocialFeedPostCard: SwiftUI.View {
                         .accessibilityAddTraits(.isHeader)
                     JadasTribeBadge(post.tribe)
                 }
-                Button(post.isFollowingAuthor ? "Following" : "Follow", action: onFollowToggle)
-                    .typeStyle(HarvestTokens.Typography.eyebrowSm)
-                    .padding(.horizontal, HarvestTheme.S.md)
-                    .accessibleTouchTarget()
-                    .foregroundStyle(post.isFollowingAuthor ? HarvestTheme.bone : HarvestTheme.ink)
-                    .background(post.isFollowingAuthor ? Color.white.opacity(0.2) : HarvestTheme.bone, in: Capsule())
-                    .accessibilityLabel(post.isFollowingAuthor ? "Following @\(post.authorHandle)" : "Follow @\(post.authorHandle)")
-                    .accessibilityHint(post.isFollowingAuthor ? "Double tap to unfollow" : "Double tap to follow")
+                Button(action: onFollowToggle) {
+                    SwiftUI.Text(post.isFollowingAuthor ? "Following" : "Follow")
+                        .typeStyle(HarvestTokens.Typography.eyebrowSm)
+                        .padding(.horizontal, HarvestTheme.S.md)
+                        .accessibleTouchTarget()
+                        .foregroundStyle(post.isFollowingAuthor ? HarvestTheme.bone : HarvestTheme.ink)
+                        .background(post.isFollowingAuthor ? Color.white.opacity(0.2) : HarvestTheme.bone, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(post.isFollowingAuthor ? "Following @\(post.authorHandle)" : "Follow @\(post.authorHandle)")
+                .accessibilityHint(post.isFollowingAuthor ? "Double tap to unfollow" : "Double tap to follow")
             }
 
-            VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                if let city = post.city, !city.isEmpty {
-                    SwiftUI.Label(city, systemImage: "mappin.and.ellipse")
-                        .typeStyle(HarvestTokens.Typography.bodySm)
-                        .foregroundStyle(HarvestTheme.ash)
-                }
-
-                if !post.caption.isEmpty {
-                    SwiftUI.Text(post.caption)
-                        .typeStyle(HarvestTokens.Typography.bodyMd)
-                        .foregroundStyle(HarvestTheme.bone)
-                        .lineLimit(4)
-                }
-
-                if !post.tags.isEmpty {
-                    SwiftUI.Text(post.tags.map { $0.hasPrefix("#") ? $0 : "#\($0)" }.joined(separator: " "))
-                        .typeStyle(HarvestTokens.Typography.bodySm)
-                        .foregroundStyle(HarvestTokens.Palette.tealEnd.swiftUI)
-                        .lineLimit(2)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                HarvestAccessibility.socialPostSummary(
-                    authorHandle: post.authorHandle,
-                    tribe: post.tribe,
-                    city: post.city,
-                    caption: post.caption,
-                    formattedCost: post.formattedCost,
-                    recipeTitle: post.recipe?.title
-                )
+            let detailsSummary = HarvestAccessibility.socialPostDetailsSummary(
+                city: post.city,
+                caption: post.caption,
+                tags: post.tags
             )
+            if !detailsSummary.isEmpty {
+                VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
+                    if let city = post.city, !city.isEmpty {
+                        SwiftUI.Label(city, systemImage: "mappin.and.ellipse")
+                            .typeStyle(HarvestTokens.Typography.bodySm)
+                            .foregroundStyle(HarvestTheme.ash)
+                    }
+
+                    if !post.caption.isEmpty {
+                        SwiftUI.Text(post.caption)
+                            .typeStyle(HarvestTokens.Typography.bodyMd)
+                            .foregroundStyle(HarvestTheme.bone)
+                            .lineLimit(4)
+                    }
+
+                    if !post.tags.isEmpty {
+                        SwiftUI.Text(post.tags.map { $0.hasPrefix("#") ? $0 : "#\($0)" }.joined(separator: " "))
+                            .typeStyle(HarvestTokens.Typography.bodySm)
+                            .foregroundStyle(HarvestTokens.Palette.tealEnd.swiftUI)
+                            .lineLimit(2)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(detailsSummary)
+            }
 
             AdaptiveStack(spacing: HarvestTheme.S.sm) {
                 if let cost = post.formattedCost {

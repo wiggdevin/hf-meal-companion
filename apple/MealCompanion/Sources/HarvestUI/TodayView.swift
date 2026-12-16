@@ -97,13 +97,15 @@ public struct TodayView: SwiftUI.View {
 
                 let today = CalendarDay(Date(), in: .current)
                 if model.selectedDay != today {
-                    Button("Today") {
+                    Button {
                         withAnimation(HarvestAccessibility.animation(.snappy(duration: 0.2), reduceMotion: reduceMotion)) {
                             model.selectedDay = today
                         }
                         if model.isSignedIn { Task { await model.refresh() } }
+                    } label: {
+                        SwiftUI.Text("Today")
+                            .accessibleTouchTarget()
                     }
-                    .accessibleTouchTarget()
                     .buttonStyle(.bordered)
                     .accessibilityHint("Returns to today's date")
                 }

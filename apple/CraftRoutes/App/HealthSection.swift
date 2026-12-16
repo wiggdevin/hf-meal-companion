@@ -31,7 +31,7 @@ struct HealthSection: View {
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityElement(children: .ignore)
+                    .accessibilityElement(children: .combine)
                     .accessibilityLabel(
                         RouteAccessibility.healthWorkoutSummary(
                             sportTitle: item.sport.title,
@@ -41,6 +41,7 @@ struct HealthSection: View {
                         )
                     )
                     .accessibilityHint("Opens route summary and export")
+                    .accessibilityAddTraits(.isButton)
                 }
                 if workouts.isEmpty {
                     Text("No runs or rides to show. If you expected some, allow Workouts and Workout Routes for Craft Routes in the Health app, under your profile, Apps.")
@@ -59,14 +60,16 @@ struct HealthSection: View {
     }
 
     private func load(_ title: String) -> some View {
-        Button(title, systemImage: "heart") {
+        Button {
             phase = .loading
             Task {
                 do { phase = .loaded(try await HealthRoutes().workouts()) } catch { phase = .failed(error.localizedDescription) }
             }
+        } label: {
+            Label(title, systemImage: "heart")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
         .accessibilityHint("Reads your newest runs and rides from Apple Health")
     }
 }

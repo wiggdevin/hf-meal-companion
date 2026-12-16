@@ -22,11 +22,13 @@ struct ExportButton: View {
     @State private var failure: String?
 
     var body: some View {
-        Button(synthetic ? "Export synthetic \(route.export.sport.rawValue)" : "Export to Files", systemImage: "square.and.arrow.down") {
+        Button {
             if synthetic { export() } else { warning = true }
+        } label: {
+            Label(synthetic ? "Export synthetic \(route.export.sport.rawValue)" : "Export to Files", systemImage: "square.and.arrow.down")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
         .accessibilityHint(synthetic ? "Saves a synthetic test route JSON file" : "Opens privacy confirmation before saving your route JSON file")
         .alert("This file is your real route", isPresented: $warning) {
             Button("Save the file") { export() }

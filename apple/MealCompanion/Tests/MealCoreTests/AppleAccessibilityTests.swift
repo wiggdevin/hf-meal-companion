@@ -84,6 +84,14 @@ struct AppleAccessibilityTests {
         #expect(socialSummary.contains("Meal cost $4.50"))
         #expect(socialSummary.contains("Recipe: Berry waffles"))
 
+        let detailsSummary = HarvestAccessibility.socialPostDetailsSummary(
+            city: "Los Angeles",
+            caption: "Protein waffles",
+            tags: ["#highprotein", "sweet"]
+        )
+        #expect(detailsSummary == "Location: Los Angeles. Protein waffles. Tags: highprotein, sweet")
+        #expect(!detailsSummary.contains("@chef_a"))
+
         #expect(HarvestAccessibility.weekdayFullName(0) == "Sunday")
         #expect(HarvestAccessibility.weekdayFullName(3) == "Wednesday")
         #expect(HarvestAccessibility.weekdayFullName(6) == "Saturday")
@@ -115,8 +123,12 @@ struct AppleAccessibilityTests {
             "Apps/CookActivity/JadosCookWidget.swift",
         ]
 
-        // Reject any sub-44pt minHeight literal on interactive controls across audited SwiftUI views.
+        // Reject any sub-44pt minHeight literal on interactive controls across audited SwiftUI views,
+        // and reject `.accessibleTouchTarget()` placed outside a `Button("...") { ... }` closure.
         let sub44Regex = try NSRegularExpression(pattern: #"minHeight:\s*(\d+)"#)
+        let outsideButtonRegex = try NSRegularExpression(
+            pattern: #"Button\("[^"]*"[^)]*\)\s*\{[^}]*\}\s*(?:\n\s*\.[a-zA-Z0-9_]+\([^)]*\))*\s*\n\s*\.accessibleTouchTarget\("#
+        )
         for relPath in viewRelativePaths {
             let fileURL = packageRoot.appending(path: relPath)
             let source = try String(contentsOf: fileURL, encoding: .utf8)
@@ -126,7 +138,13 @@ struct AppleAccessibilityTests {
                 let value = Int(nsSource.substring(with: match.range(at: 1))) ?? 0
                 #expect(value >= 44, "Found sub-44pt minHeight:\(value) in \(relPath)")
             }
+            let outsideMatches = outsideButtonRegex.matches(in: source, range: NSRange(location: 0, length: nsSource.length))
+            #expect(outsideMatches.isEmpty, "Found .accessibleTouchTarget() placed outside Button label in \(relPath)")
         }
+
+        let socialFeedSrc = try String(contentsOf: packageRoot.appending(path: "Sources/HarvestUI/SocialFeedView.swift"), encoding: .utf8)
+        #expect(socialFeedSrc.contains("HarvestAccessibility.socialPostDetailsSummary"))
+        #expect(!socialFeedSrc.contains(".clipped()\n            .accessibilityHidden(true)"))
 
         // Verify key reduce-motion, Dynamic Type, and VoiceOver hooks are wired in core views.
         let themeSrc = try String(contentsOf: packageRoot.appending(path: "Sources/HarvestUI/HarvestTheme.swift"), encoding: .utf8)

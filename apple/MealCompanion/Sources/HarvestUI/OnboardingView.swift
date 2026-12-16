@@ -416,13 +416,16 @@ public struct OnboardingView: SwiftUI.View {
                 Eyebrow("Just A Dash Of Sugar · Step \(step.rawValue) of 3")
             } trailing: {
                 if step == .basics {
-                    Button("Skip") {
+                    Button {
                         model.dismissOnboarding()
                         onFinished?()
+                    } label: {
+                        SwiftUI.Text("Skip")
+                            .typeStyle(HarvestTokens.Typography.labelMd)
+                            .foregroundStyle(HarvestTheme.textMuted)
+                            .accessibleTouchTarget()
                     }
-                    .typeStyle(HarvestTokens.Typography.labelMd)
-                    .foregroundStyle(HarvestTheme.textMuted)
-                    .accessibleTouchTarget()
+                    .buttonStyle(.plain)
                     .accessibilityHint("Skips setup for now and opens Today")
                 }
             }
