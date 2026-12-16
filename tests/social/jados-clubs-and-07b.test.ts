@@ -66,7 +66,11 @@ function createMockDb() {
     "social.profile_badges": [],
     "social.follows": [],
     "social.blocks": [],
+    "social.circles": [],
+    "social.circle_members": [],
     "social.posts": [],
+    "social.post_reactions": [],
+    "social.feed_events": [],
     "social.comments": [],
     "social.conversations": [],
     "social.conversation_members": [],
@@ -79,8 +83,10 @@ function createMockDb() {
     "social.dm_preferences": [],
     "social.moderation_reports": [],
   };
+  const failOps = new Set<string>();
+  let clubSlugConflictRemaining = 0;
 
-  function makeBuilder(schema: string, table: string) {
+  function makeBuilder(schema: string, table: string, role: "user" | "admin" = "user") {
     const key = `${schema}.${table}`;
     const filters: Filter[] = [];
     let mode: "select" | "insert" | "upsert" | "update" | "delete" = "select";
@@ -92,6 +98,13 @@ function createMockDb() {
     let rangeBounds: [number, number] | null = null;
 
     const execute = async (singleMode: "many" | "single" | "maybe") => {
+      if (failOps.has(`${role}:${mode}:${key}`) || failOps.has(`${mode}:${key}`)) {
+        return { data: null, error: { message: `simulated ${mode} failure on ${key}` } };
+      }
+      if (mode === "insert" && key === "social.clubs" && clubSlugConflictRemaining > 0) {
+        clubSlugConflictRemaining -= 1;
+        return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint clubs_slug_key" } };
+      }
       const store = tables[key] ?? (tables[key] = []);
       let outRows: Row[] = [];
       if (mode === "select") {
@@ -190,9 +203,17 @@ function createMockDb() {
 
   return {
     tables,
+    failOps,
+    setClubSlugConflicts(count: number) {
+      clubSlugConflictRemaining = count;
+    },
     client: {
-      schema(schemaName: string) { return { from: (table: string) => makeBuilder(schemaName, table) }; },
-      from(table: string) { return makeBuilder("public", table); },
+      schema(schemaName: string) { return { from: (table: string) => makeBuilder(schemaName, table, "user") }; },
+      from(table: string) { return makeBuilder("public", table, "user"); },
+    },
+    adminClient: {
+      schema(schemaName: string) { return { from: (table: string) => makeBuilder(schemaName, table, "admin") }; },
+      from(table: string) { return makeBuilder("public", table, "admin"); },
     },
   };
 }
@@ -230,7 +251,7 @@ vi.mock("@/lib/server/auth", async () => {
 vi.mock("@/lib/server/admin", () => ({
   adminClient: vi.fn(() => {
     state.adminCalls += 1;
-    return state.db!.client;
+    return state.db!.adminClient;
   }),
 }));
 
@@ -250,6 +271,7 @@ vi.mock("@/lib/social/moderation", async () => {
 
 import * as clubsRoute from "@/app/api/social/clubs/route";
 import * as dmPrefsRoute from "@/app/api/social/dm-preferences/route";
+import * as feedRoute from "@/app/api/social/feed/route";
 import * as reportsRoute from "@/app/api/social/reports/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
@@ -663,5 +685,213 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     const bReports = await reportsRoute.GET(req("http://localhost/api/social/reports"));
     expect(bReports.status).toBe(200);
     expect((await bReports.json()).reports).toEqual([]);
+  });
+
+  it("closes existence oracle on POST /api/social/reports across minor, suspended, opted-out, blocked, withdrawn, and inactive targets", async () => {
+    const withdrawnPostId = "44000000-0000-4000-8000-000000000791";
+    const rejectedPostId = "44000000-0000-4000-8000-000000000792";
+    const removedCommentId = "44000000-0000-4000-8000-000000000793";
+    const liveCommentOnWithdrawnId = "44000000-0000-4000-8000-000000000794";
+    const inactiveClubId = "44000000-0000-4000-8000-000000000795";
+    const blockedClubId = "44000000-0000-4000-8000-000000000796";
+    const convAB = "44000000-0000-4000-8000-000000000797";
+    const msgAB = "44000000-0000-4000-8000-000000000798";
+
+    state.db!.tables["social.posts"].push(
+      { id: withdrawnPostId, author_profile_id: PROF_B, kind: "tip", caption: "Withdrawn", status: "removed", tribe: "salty", tags: [], spectrum_score: 80, created_at: "2026-12-12T10:00:00Z" },
+      { id: rejectedPostId, author_profile_id: PROF_B, kind: "tip", caption: "Rejected", status: "rejected", tribe: "salty", tags: [], spectrum_score: 20, created_at: "2026-12-12T10:00:00Z" },
+    );
+    state.db!.tables["social.comments"].push(
+      { id: removedCommentId, post_id: POST_B, author_profile_id: PROF_B, body: "Removed", status: "removed", spectrum_score: 80, created_at: "2026-12-12T10:01:00Z" },
+      { id: liveCommentOnWithdrawnId, post_id: withdrawnPostId, author_profile_id: PROF_B, body: "Orphan comment", status: "published", spectrum_score: 80, created_at: "2026-12-12T10:01:00Z" },
+    );
+    state.db!.tables["social.clubs"].push(
+      { id: inactiveClubId, slug: "inactive-club", name: "Inactive", description: "", focus: "running", creator_profile_id: PROF_B, is_active: false, created_at: "2026-12-12T09:00:00Z", updated_at: "2026-12-12T09:00:00Z" },
+      { id: blockedClubId, slug: "blocked-club", name: "Blocked", description: "", focus: "running", creator_profile_id: PROF_C, is_active: true, created_at: "2026-12-12T09:00:00Z", updated_at: "2026-12-12T09:00:00Z" },
+    );
+    state.db!.tables["social.conversations"].push({ id: convAB, updated_at: "2026-12-12T10:00:00Z" });
+    state.db!.tables["social.conversation_members"].push(
+      { conversation_id: convAB, profile_id: PROF_A, last_read_at: null },
+      { conversation_id: convAB, profile_id: PROF_C, last_read_at: null },
+    );
+    state.db!.tables["social.messages"].push({
+      id: msgAB, conversation_id: convAB, sender_profile_id: PROF_C, body: "DM from C", shared_post_id: null, spectrum_score: 80, created_at: "2026-12-12T10:02:00Z",
+    });
+
+    // Block C mutually
+    state.db!.tables["social.blocks"].push({ blocker_profile_id: PROF_C, blocked_profile_id: PROF_A });
+
+    const forbiddenPayloads = [
+      { targetKind: "post", targetId: withdrawnPostId, reason: "spam" },
+      { targetKind: "post", targetId: rejectedPostId, reason: "spam" },
+      { targetKind: "comment", targetId: removedCommentId, reason: "harassment" },
+      { targetKind: "comment", targetId: liveCommentOnWithdrawnId, reason: "harassment" },
+      { targetKind: "club", targetId: inactiveClubId, reason: "spam" },
+      { targetKind: "club", targetId: blockedClubId, reason: "spam" },
+      { targetKind: "profile", targetId: PROF_C, reason: "harassment" },
+      { targetKind: "message", targetId: msgAB, reason: "harassment" },
+    ];
+    for (const payload of forbiddenPayloads) {
+      const res = await reportsRoute.POST(req("http://localhost/api/social/reports", "POST", payload));
+      expect(res.status, JSON.stringify(payload)).toBe(404);
+      expect((await res.json()).error).toBe("report_target_not_found");
+    }
+
+    // Opted-out / suspended / non-adult target profile & author must also return 404
+    state.db!.tables["public.social_accounts"].find((a) => a.user_id === USER_B)!.social_opted_in = false;
+    expect((await reportsRoute.POST(req("http://localhost/api/social/reports", "POST", { targetKind: "profile", targetId: PROF_B, reason: "spam" }))).status).toBe(404);
+    expect((await reportsRoute.POST(req("http://localhost/api/social/reports", "POST", { targetKind: "post", targetId: POST_B, reason: "spam" }))).status).toBe(404);
+
+    state.db!.tables["public.social_accounts"].find((a) => a.user_id === USER_B)!.social_opted_in = true;
+    state.db!.tables["social.profiles"].find((p) => p.public_profile_id === PROF_B)!.is_active = false;
+    expect((await reportsRoute.POST(req("http://localhost/api/social/reports", "POST", { targetKind: "profile", targetId: PROF_B, reason: "spam" }))).status).toBe(404);
+
+    state.db!.tables["social.profiles"].find((p) => p.public_profile_id === PROF_B)!.is_active = true;
+    state.db!.tables["social.profiles"].find((p) => p.public_profile_id === PROF_B)!.is_adult = false;
+    expect((await reportsRoute.POST(req("http://localhost/api/social/reports", "POST", { targetKind: "profile", targetId: PROF_B, reason: "minor_safety" }))).status).toBe(404);
+
+    expect(state.db!.tables["social.moderation_reports"]).toHaveLength(0);
+  });
+
+  it("hides a post reported via POST /api/social/reports persistently across subsequent feed reloads", async () => {
+    const beforeFeed = await feedRoute.GET(req("http://localhost/api/social/feed"));
+    expect(beforeFeed.status).toBe(200);
+    expect((await beforeFeed.json()).items.some((p: { id: string }) => p.id === POST_B)).toBe(true);
+
+    const repRes = await reportsRoute.POST(
+      req("http://localhost/api/social/reports", "POST", {
+        targetKind: "post",
+        targetId: POST_B,
+        reason: "unsafe_diet_advice",
+      }),
+    );
+    expect(repRes.status).toBe(201);
+    expect(state.db!.tables["social.post_reactions"]).toContainEqual(
+      expect.objectContaining({ post_id: POST_B, viewer_profile_id: PROF_A, kind: "report" }),
+    );
+
+    const afterFeed = await feedRoute.GET(req("http://localhost/api/social/feed"));
+    expect(afterFeed.status).toBe(200);
+    expect((await afterFeed.json()).items.some((p: { id: string }) => p.id === POST_B)).toBe(false);
+  });
+
+  it("returns 503 on visibility DB outages and prevents orphaned challenge participants when challenge creator is invisible", async () => {
+    const clubB = "77000000-0000-4000-8000-000000000701";
+    const challengeByC = "77000000-0000-4000-8000-000000000702";
+    state.db!.tables["social.clubs"].push({
+      id: clubB, slug: "beta-strength", name: "Beta Strength", description: "Lifts",
+      focus: "strength", creator_profile_id: PROF_B, is_active: true,
+      created_at: "2026-12-12T08:00:00Z", updated_at: "2026-12-12T08:00:00Z",
+    });
+    state.db!.tables["social.club_members"].push(
+      { club_id: clubB, profile_id: PROF_B, role: "owner", joined_at: "2026-12-12T08:00:00Z" },
+      { club_id: clubB, profile_id: PROF_A, role: "member", joined_at: "2026-12-12T08:05:00Z" },
+    );
+    state.db!.tables["social.challenges"].push({
+      id: challengeByC, club_id: clubB, title: "Opted-out creator challenge", summary: "",
+      metric_kind: "sessions", starts_on: "2026-12-12", ends_on: "2026-12-20",
+      created_by: PROF_C, is_active: true, created_at: "2026-12-12T09:00:00Z",
+    });
+
+    // BLOCK 3a: social_accounts read failure must return 503 (never 200 [] or 404)
+    state.db!.failOps.add("admin:select:public.social_accounts");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const listRes = await clubsRoute.GET(req("http://localhost/api/social/clubs"));
+      expect(listRes.status).toBe(503);
+      expect((await listRes.json()).error).toBe("social_unavailable");
+
+      const joinRes = await clubsRoute.POST(
+        req("http://localhost/api/social/clubs", "POST", { action: "join_club", clubId: clubB }),
+      );
+      expect(joinRes.status).toBe(503);
+      expect((await joinRes.json()).error).toBe("social_unavailable");
+    } finally {
+      errSpy.mockRestore();
+      state.db!.failOps.delete("admin:select:public.social_accounts");
+    }
+
+    // BLOCK 3b: challenge.created_by opted out -> joinChallenge returns 404 WITHOUT writing an orphaned participant row
+    state.db!.tables["public.social_accounts"].find((a) => a.user_id === USER_C)!.social_opted_in = false;
+    const orphanAttempt = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", { action: "join_challenge", challengeId: challengeByC }),
+    );
+    expect(orphanAttempt.status).toBe(404);
+    expect(
+      state.db!.tables["social.challenge_participants"].filter((p) => p.challenge_id === challengeByC),
+    ).toHaveLength(0);
+  });
+
+  it("handles >100 clubs without truncation, surfaces leaveClub cleanup errors, and handles concurrent slug races", async () => {
+    // Seed 105 clubs so club #105 sits past the old 100-row cap
+    let oldestClubId = "";
+    for (let i = 0; i < 105; i += 1) {
+      const id = `88000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      if (i === 0) oldestClubId = id;
+      state.db!.tables["social.clubs"].push({
+        id,
+        slug: `club-bulk-${i + 1}`,
+        name: i === 0 ? "Target Oldest Club 105" : `Bulk Club ${i + 1}`,
+        description: "Endurance",
+        focus: "running",
+        creator_profile_id: PROF_B,
+        is_active: true,
+        created_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+        updated_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+      });
+      state.db!.tables["social.club_members"].push({
+        club_id: id, profile_id: PROF_B, role: "owner", joined_at: "2026-12-01T00:00:00Z",
+      });
+    }
+    const oldestChallengeId = "88000000-0000-4000-8000-999999999999";
+    state.db!.tables["social.challenges"].push({
+      id: oldestChallengeId, club_id: oldestClubId, title: "Deep Challenge 105", summary: "",
+      metric_kind: "distance_km", starts_on: "2026-12-12", ends_on: "2026-12-26",
+      created_by: PROF_B, is_active: true, created_at: "2026-12-01T00:00:00Z",
+    });
+
+    const searchOldest = await clubsRoute.GET(req("http://localhost/api/social/clubs?q=Target+Oldest+Club+105"));
+    expect(searchOldest.status).toBe(200);
+    expect((await searchOldest.json()).clubs).toHaveLength(1);
+
+    const join105 = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", { action: "join_club", clubId: oldestClubId }),
+    );
+    expect(join105.status).toBe(200);
+    expect((await join105.json()).club.id).toBe(oldestClubId);
+
+    const joinCh105 = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", { action: "join_challenge", challengeId: oldestChallengeId }),
+    );
+    expect(joinCh105.status).toBe(200);
+    expect((await joinCh105.json()).challenge.joined).toBe(true);
+
+    // WARN 4a: leaveClub must return 503 if challenge_participants cleanup fails
+    state.db!.failOps.add("admin:delete:social.challenge_participants");
+    const failedLeave = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", { action: "leave_club", clubId: oldestClubId }),
+    );
+    expect(failedLeave.status).toBe(503);
+    state.db!.failOps.delete("admin:delete:social.challenge_participants");
+
+    // WARN 4b: createClub concurrent 23505 on explicit slug -> 409 club_slug_taken
+    state.db!.setClubSlugConflicts(1);
+    const explicitRace = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", {
+        action: "create_club", name: "Race Explicit", slug: "race-explicit", focus: "hybrid",
+      }),
+    );
+    expect(explicitRace.status).toBe(409);
+    expect((await explicitRace.json()).error).toBe("club_slug_taken");
+
+    // WARN 4b: createClub concurrent 23505 on auto-generated slug -> retries with suffix -> 201
+    state.db!.setClubSlugConflicts(1);
+    const autoRace = await clubsRoute.POST(
+      req("http://localhost/api/social/clubs", "POST", {
+        action: "create_club", name: "Race Auto Club", focus: "hybrid",
+      }),
+    );
+    expect(autoRace.status).toBe(201);
+    expect((await autoRace.json()).club.slug).toMatch(/^race-auto-club-[a-f0-9]{6}$/);
   });
 });

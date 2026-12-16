@@ -140,15 +140,22 @@ export default function ClubCard({
 
       {club.joined && (
         <div className="flex flex-col gap-2 border-t border-hairline pt-2">
-          <button
-            type="button"
-            className="self-start text-caption font-medium text-link underline-offset-2 hover:underline"
+          <Button
+            variant="ghost"
+            size="md"
+            className="self-start"
+            aria-expanded={formOpen}
+            aria-controls={`club-challenge-form-${club.id}`}
             onClick={() => setFormOpen((prev) => !prev)}
           >
             {formOpen ? "Cancel challenge" : "+ Start a challenge"}
-          </button>
+          </Button>
           {formOpen && (
-            <form onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-2">
+            <form
+              id={`club-challenge-form-${club.id}`}
+              onSubmit={(e) => { void handleSubmit(e); }}
+              className="flex flex-col gap-2"
+            >
               <Field
                 id={`ch-title-${club.id}`}
                 label="Challenge title"
