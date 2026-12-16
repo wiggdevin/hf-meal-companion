@@ -51,13 +51,14 @@ public enum HarvestTheme {
     }
 
     // Type. `Font.custom` falls back to the system face when Archivo or Inter is not installed.
-    public static func font(_ style: HarvestTokens.TypeStyle) -> Font {
+    public static func font(_ style: HarvestTokens.TypeStyle, dynamicTypeSize: DynamicTypeSize = .large) -> Font {
         let relative: Font.TextStyle = style.size >= 32 ? .largeTitle : style.size >= 20 ? .title3 : style.size >= 14 ? .body : .caption
-        // The HF faces are not bundled yet; without them use the system face so nothing logs a
-        // missing-font fallback. Bundling the fonts (OFL) switches this on with no other change.
+        // The HF faces are not bundled yet; without them use the system face scaled by Dynamic Type
+        // so accessibility1-accessibility5 never stays frozen at fixed point sizes.
+        let scaledFallbackSize = style.size * HarvestAccessibility.fontScaleFactor(for: dynamicTypeSize)
         var font = installedFamilies.contains(style.family.rawValue)
             ? Font.custom(style.family.rawValue, size: style.size, relativeTo: relative).weight(weight(style.weight))
-            : Font.system(size: style.size, weight: weight(style.weight),
+            : Font.system(size: scaledFallbackSize, weight: weight(style.weight),
                           design: style.family == .accent ? .serif : .default)
         if style.tabular { font = font.monospacedDigit() }
         if style.italic { font = font.italic() }
@@ -87,15 +88,17 @@ public enum HarvestTheme {
     public typealias R = HarvestTokens.Radius
 }
 
-/// Applies a type style: font, tracking, line spacing and case.
+/// Applies a type style: font (scaled for Dynamic Type), tracking, line spacing and case.
 public struct TypeStyleModifier: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let style: HarvestTokens.TypeStyle
 
     public func body(content: Content) -> some SwiftUI.View {
+        let scale = HarvestAccessibility.fontScaleFactor(for: dynamicTypeSize)
         content
-            .font(HarvestTheme.font(style))
+            .font(HarvestTheme.font(style, dynamicTypeSize: dynamicTypeSize))
             .tracking(style.tracking * style.size)
-            .lineSpacing(max(0, style.lineHeight - style.size * 1.2))
+            .lineSpacing(max(0, (style.lineHeight - style.size * 1.2) * scale))
             .textCase(style.uppercase ? .uppercase : nil)
     }
 }
@@ -121,7 +124,7 @@ extension SwiftUI.View {
     }
 }
 
-/// The pill button: ink fill, white label, at least 44 pt tall.
+/// The pill button: ink fill, white label, at least 44x44 pt hit target.
 public struct PillButtonStyle: ButtonStyle {
     var prominent: Bool
 
@@ -131,20 +134,28 @@ public struct PillButtonStyle: ButtonStyle {
         configuration.label
             .typeStyle(HarvestTokens.Typography.labelMd)
             .padding(.horizontal, HarvestTheme.S.lg)
-            .frame(minHeight: HarvestTheme.S.touchTarget)
+            .padding(.vertical, HarvestTheme.S.xs)
+            .frame(minWidth: HarvestTheme.S.touchTarget, minHeight: HarvestTheme.S.touchTarget)
             .foregroundStyle(prominent ? HarvestTheme.ground : HarvestTheme.ink)
             .background(prominent ? HarvestTheme.ink : HarvestTheme.recess, in: Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
     }
 }
 
 /// An eyebrow label above a section.
 public struct Eyebrow: SwiftUI.View {
     let text: String
-    public init(_ text: String) { self.text = text }
+    let isHeader: Bool
+    public init(_ text: String, isHeader: Bool = true) {
+        self.text = text
+        self.isHeader = isHeader
+    }
     public var body: some SwiftUI.View {
-        SwiftUI.Text(text).typeStyle(HarvestTokens.Typography.eyebrow).foregroundStyle(HarvestTheme.textMuted)
+        SwiftUI.Text(text)
+            .typeStyle(HarvestTokens.Typography.eyebrow)
+            .foregroundStyle(HarvestTheme.textMuted)
+            .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 }
 
@@ -159,6 +170,14 @@ public struct StatusBanner: SwiftUI.View {
         self.tone = tone
     }
 
+    private var accessibilityPrefix: String {
+        switch tone {
+        case .error: "Error: "
+        case .warning: "Warning: "
+        case .info: ""
+        }
+    }
+
     public var body: some SwiftUI.View {
         SwiftUI.Text(text)
             .typeStyle(HarvestTokens.Typography.bodySm)
@@ -167,6 +186,8 @@ public struct StatusBanner: SwiftUI.View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tone == .error ? HarvestTheme.redWash : tone == .warning ? HarvestTheme.yellowWash : HarvestTheme.recess,
                         in: RoundedRectangle(cornerRadius: HarvestTheme.R.sm, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(accessibilityPrefix)\(text)")
             .accessibilityAddTraits(.isStaticText)
     }
 }
@@ -189,9 +210,9 @@ public struct MacroBar: SwiftUI.View {
 
     public var body: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-            HStack {
+            AdaptiveRow(spacing: HarvestTheme.S.xs) {
                 SwiftUI.Text(macro.title).typeStyle(HarvestTokens.Typography.eyebrowSm)
-                Spacer()
+            } trailing: {
                 SwiftUI.Text("\(Int(eaten.rounded())) / \(Int(target.rounded())) \(unit)")
                     .typeStyle(HarvestTokens.Typography.bodySm).monospacedDigit()
             }
@@ -204,9 +225,11 @@ public struct MacroBar: SwiftUI.View {
                 }
             }
             .frame(height: 6)
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(macro.title): \(Int(eaten.rounded())) of \(Int(target.rounded())) \(unit)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(macro.title)
+        .accessibilityValue(HarvestAccessibility.macroValue(eaten: eaten, target: target, unit: unit))
     }
 }
 
@@ -221,7 +244,9 @@ public struct SettingsToolbarButton: SwiftUI.View {
             SettingsView(model: model)
         } label: {
             Image(systemName: "gearshape")
+                .accessibleTouchTarget()
                 .accessibilityLabel("Settings")
+                .accessibilityHint("Opens account, Apple Health, and offline settings")
         }
     }
 }
@@ -265,9 +290,10 @@ public struct ConflictPromptBanner: SwiftUI.View {
                     .typeStyle(HarvestTokens.Typography.bodySm)
                     .foregroundStyle(HarvestTheme.textSecondary)
                 ForEach(model.conflictMutations) { item in
-                    HStack(spacing: HarvestTheme.S.sm) {
+                    let itemTitle = item.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
+                    AdaptiveRow(spacing: HarvestTheme.S.sm) {
                         VStack(alignment: .leading, spacing: 2) {
-                            SwiftUI.Text(item.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
+                            SwiftUI.Text(itemTitle)
                                 .typeStyle(HarvestTokens.Typography.labelMd)
                                 .foregroundStyle(HarvestTheme.ink)
                             if let detail = item.conflictDetail {
@@ -276,12 +302,16 @@ public struct ConflictPromptBanner: SwiftUI.View {
                                     .foregroundStyle(HarvestTheme.yellowInk)
                             }
                         }
-                        Spacer()
+                        .accessibilityElement(children: .combine)
+                    } trailing: {
                         Button("Discard") {
                             Task { await model.discardConflict(id: item.id) }
                         }
                         .typeStyle(HarvestTokens.Typography.bodySm)
                         .foregroundStyle(HarvestTheme.redInk)
+                        .accessibleTouchTarget()
+                        .accessibilityLabel("Discard \(itemTitle) conflict")
+                        .accessibilityHint("Removes this conflicted offline change")
                     }
                 }
                 HStack(spacing: HarvestTheme.S.sm) {
@@ -306,6 +336,7 @@ public struct JadasTribeBadge: SwiftUI.View {
         HStack(spacing: HarvestTheme.S.xs) {
             Image(systemName: tribe == .sweet ? "sparkles" : "flame.fill")
                 .font(.caption2)
+                .accessibilityHidden(true)
             SwiftUI.Text(tribe.badgeLabel)
                 .typeStyle(HarvestTokens.Typography.eyebrowSm)
         }
@@ -316,5 +347,7 @@ public struct JadasTribeBadge: SwiftUI.View {
             tribe == .sweet ? HarvestTheme.clayWash : HarvestTheme.recess,
             in: Capsule()
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tribe.title) tribe")
     }
 }

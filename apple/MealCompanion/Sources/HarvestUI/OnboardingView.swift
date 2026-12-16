@@ -339,6 +339,8 @@ public struct OnboardingView: SwiftUI.View {
     @Bindable var model: CompanionModel
     private let onFinished: (() -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step: Step = .basics
     @State private var draft = OnboardingBasicsDraft()
     @State private var targetRequestId = UUID().uuidString.lowercased()
@@ -410,9 +412,9 @@ public struct OnboardingView: SwiftUI.View {
 
     private var progressHeader: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-            HStack {
+            AdaptiveRow(spacing: HarvestTheme.S.sm) {
                 Eyebrow("Just A Dash Of Sugar · Step \(step.rawValue) of 3")
-                Spacer()
+            } trailing: {
                 if step == .basics {
                     Button("Skip") {
                         model.dismissOnboarding()
@@ -420,6 +422,8 @@ public struct OnboardingView: SwiftUI.View {
                     }
                     .typeStyle(HarvestTokens.Typography.labelMd)
                     .foregroundStyle(HarvestTheme.textMuted)
+                    .accessibleTouchTarget()
+                    .accessibilityHint("Skips setup for now and opens Today")
                 }
             }
             HStack(spacing: HarvestTheme.S.xs) {
@@ -429,6 +433,7 @@ public struct OnboardingView: SwiftUI.View {
                         .frame(height: 5)
                 }
             }
+            .accessibilityHidden(true)
         }
     }
 
@@ -440,6 +445,7 @@ public struct OnboardingView: SwiftUI.View {
                 SwiftUI.Text("Tell JADOS about you")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 SwiftUI.Text("Used once to compute your server-authoritative calorie and macro revision. Must be 18+.")
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.textSecondary)
@@ -457,6 +463,7 @@ public struct OnboardingView: SwiftUI.View {
                     displayedComponents: .date
                 )
                 .labelsHidden()
+                .accessibilityLabel("Birth date")
                 if draft.birthDate == nil {
                     SwiftUI.Text("Select your birth date to verify 18+ eligibility.")
                         .typeStyle(HarvestTokens.Typography.bodySm)
@@ -473,9 +480,9 @@ public struct OnboardingView: SwiftUI.View {
                 }
                 .pickerStyle(.segmented)
 
-                HStack {
+                AdaptiveRow(spacing: HarvestTheme.S.sm) {
                     Eyebrow("Measurements")
-                    Spacer()
+                } trailing: {
                     Picker(
                         "Units",
                         selection: Binding(
@@ -487,16 +494,16 @@ public struct OnboardingView: SwiftUI.View {
                         SwiftUI.Text("Metric (cm / kg)").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 220)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 220)
                 }
 
                 if draft.useMetric {
-                    HStack(spacing: HarvestTheme.S.md) {
+                    AdaptiveStack(spacing: HarvestTheme.S.md) {
                         labeledField("Height (cm)", placeholder: "e.g. 173", text: $draft.heightCmText)
                         labeledField("Weight (kg)", placeholder: "e.g. 75", text: $draft.weightKgText)
                     }
                 } else {
-                    HStack(spacing: HarvestTheme.S.md) {
+                    AdaptiveStack(spacing: HarvestTheme.S.md) {
                         labeledField("Feet", placeholder: "ft", text: $draft.heightFeet)
                         labeledField("Inches", placeholder: "in", text: $draft.heightInches)
                         labeledField("Weight (lb)", placeholder: "lb", text: $draft.weightLbText)
@@ -505,6 +512,7 @@ public struct OnboardingView: SwiftUI.View {
 
                 Eyebrow("Activity level")
                 ForEach(ProfileActivityLevel.allCases) { level in
+                    let isSelected = draft.activityLevel == level
                     Button {
                         draft.activityLevel = level
                     } label: {
@@ -518,34 +526,48 @@ public struct OnboardingView: SwiftUI.View {
                                     .foregroundStyle(HarvestTheme.textMuted)
                             }
                             Spacer()
-                            Image(systemName: draft.activityLevel == level ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(draft.activityLevel == level ? HarvestTheme.teal : HarvestTheme.textFaint)
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? HarvestTheme.teal : HarvestTheme.textFaint)
+                                .accessibilityHidden(true)
                         }
                         .padding(HarvestTheme.S.md)
+                        .frame(minHeight: HarvestTheme.S.touchTarget)
                         .background(
-                            draft.activityLevel == level ? HarvestTheme.recess : HarvestTheme.field,
+                            isSelected ? HarvestTheme.recess : HarvestTheme.field,
                             in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                         )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                 }
 
                 Eyebrow("Goal")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: HarvestTheme.S.sm) {
+                let goalColumns = dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible()), GridItem(.flexible())]
+                LazyVGrid(columns: goalColumns, spacing: HarvestTheme.S.sm) {
                     ForEach(ProfileGoal.allCases) { item in
+                        let isSelected = draft.goal == item
                         Button {
                             draft.goal = item
                         } label: {
                             SwiftUI.Text(item.title)
                                 .typeStyle(HarvestTokens.Typography.labelMd)
+                                .padding(.horizontal, HarvestTheme.S.sm)
                                 .frame(maxWidth: .infinity, minHeight: HarvestTheme.S.touchTarget)
-                                .foregroundStyle(draft.goal == item ? HarvestTheme.ground : HarvestTheme.ink)
+                                .foregroundStyle(isSelected ? HarvestTheme.ground : HarvestTheme.ink)
                                 .background(
-                                    draft.goal == item ? HarvestTheme.ink : HarvestTheme.recess,
+                                    isSelected ? HarvestTheme.ink : HarvestTheme.recess,
                                     in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                                 )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                     }
                 }
 
@@ -560,7 +582,10 @@ public struct OnboardingView: SwiftUI.View {
                 }
 
                 Eyebrow("Training days (optional)")
-                HStack(spacing: HarvestTheme.S.xs) {
+                let dayColumns = dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.adaptive(minimum: 72), spacing: HarvestTheme.S.xs)]
+                    : Array(repeating: GridItem(.flexible(), spacing: HarvestTheme.S.xs), count: 7)
+                LazyVGrid(columns: dayColumns, spacing: HarvestTheme.S.xs) {
                     ForEach(0..<7, id: \.self) { day in
                         let selected = draft.trainingWeekdays.contains(day)
                         Button {
@@ -572,8 +597,12 @@ public struct OnboardingView: SwiftUI.View {
                                 .frame(maxWidth: .infinity, minHeight: HarvestTheme.S.touchTarget)
                                 .foregroundStyle(selected ? HarvestTheme.ground : HarvestTheme.ink)
                                 .background(selected ? HarvestTheme.ink : HarvestTheme.recess, in: Capsule())
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(HarvestAccessibility.weekdayFullName(day))
+                        .accessibilityValue(selected ? "Training day" : "Rest day")
+                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
                     }
                 }
             }
@@ -583,7 +612,7 @@ public struct OnboardingView: SwiftUI.View {
                 Task { await submitBasics() }
             } label: {
                 HStack(spacing: HarvestTheme.S.sm) {
-                    if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
+                    if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small).accessibilityHidden(true) }
                     SwiftUI.Text(isSaving ? "Calculating Targets…" : "Continue & Set Targets")
                 }
                 .frame(maxWidth: .infinity)
@@ -601,6 +630,7 @@ public struct OnboardingView: SwiftUI.View {
                 SwiftUI.Text("Pick your JADOS Tribe")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 SwiftUI.Text("Sweet or Salty? Customize your community handle and choose what optional Flex Chips to share.")
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.textSecondary)
@@ -618,6 +648,7 @@ public struct OnboardingView: SwiftUI.View {
                                 .foregroundStyle(option == .sweet ? HarvestTheme.clay : HarvestTheme.tealLink)
                                 .frame(width: 44, height: 44)
                                 .background(option == .sweet ? HarvestTheme.clayWash : HarvestTheme.recess, in: Circle())
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 SwiftUI.Text(option.title)
                                     .typeStyle(HarvestTokens.Typography.headingSm)
@@ -629,8 +660,10 @@ public struct OnboardingView: SwiftUI.View {
                             Spacer()
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(selected ? HarvestTheme.ink : HarvestTheme.textFaint)
+                                .accessibilityHidden(true)
                         }
                         .padding(HarvestTheme.S.lg)
+                        .frame(minHeight: HarvestTheme.S.touchTarget)
                         .background(
                             selected ? HarvestTheme.recess : HarvestTheme.ground,
                             in: RoundedRectangle(cornerRadius: HarvestTheme.R.lg, style: .continuous)
@@ -639,8 +672,12 @@ public struct OnboardingView: SwiftUI.View {
                             RoundedRectangle(cornerRadius: HarvestTheme.R.lg, style: .continuous)
                                 .strokeBorder(selected ? HarvestTheme.ink : HarvestTheme.hairline, lineWidth: selected ? 2 : 1)
                         )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
                 }
             }
 
@@ -651,6 +688,7 @@ public struct OnboardingView: SwiftUI.View {
                 labeledField("City (optional, e.g. LA)", text: $city, numeric: false)
 
                 Divider()
+                    .accessibilityHidden(true)
                 Eyebrow("Opt-in Flex Chips (off by default)")
                 Toggle("Weight milestone", isOn: $flexChips.showWeightMilestone)
                 Toggle("Est. avg meal cost", isOn: $flexChips.showMealCost)
@@ -663,7 +701,7 @@ public struct OnboardingView: SwiftUI.View {
                 Task { await submitTribe() }
             } label: {
                 HStack(spacing: HarvestTheme.S.sm) {
-                    if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
+                    if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small).accessibilityHidden(true) }
                     SwiftUI.Text(isSaving ? "Saving Profile…" : "Save Tribe & Continue")
                 }
                 .frame(maxWidth: .infinity)
@@ -674,7 +712,9 @@ public struct OnboardingView: SwiftUI.View {
             Button {
                 errorMessage = nil
                 infoMessage = nil
-                step = .health
+                withAnimation(HarvestAccessibility.animation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
+                    step = .health
+                }
             } label: {
                 SwiftUI.Text("Skip social setup for now")
                     .frame(maxWidth: .infinity)
@@ -692,6 +732,7 @@ public struct OnboardingView: SwiftUI.View {
                 SwiftUI.Text("Connect Apple Health")
                     .typeStyle(HarvestTokens.Typography.displayMd)
                     .foregroundStyle(HarvestTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 SwiftUI.Text("Sync workouts, sleep, steps and water automatically so JADOS adjusts your day.")
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(HarvestTheme.textSecondary)
@@ -705,10 +746,13 @@ public struct OnboardingView: SwiftUI.View {
                     SwiftUI.Text("Training day: \(Int(train.kcal.rounded())) kcal · P \(Int(train.protein.rounded())) g")
                         .typeStyle(HarvestTokens.Typography.labelMd)
                         .foregroundStyle(HarvestTheme.ink)
+                        .accessibilityLabel("Training day: \(Int(train.kcal.rounded())) calories, \(Int(train.protein.rounded())) grams protein")
                     SwiftUI.Text("Rest day: \(Int(rest.kcal.rounded())) kcal · P \(Int(rest.protein.rounded())) g")
                         .typeStyle(HarvestTokens.Typography.bodySm)
                         .foregroundStyle(HarvestTheme.textSecondary)
+                        .accessibilityLabel("Rest day: \(Int(rest.kcal.rounded())) calories, \(Int(rest.protein.rounded())) grams protein")
                     Divider()
+                        .accessibilityHidden(true)
                 }
                 if let status = model.healthStatus {
                     StatusBanner(status, tone: .info)
@@ -718,8 +762,9 @@ public struct OnboardingView: SwiftUI.View {
                         Task { await connectHealthAndFinish() }
                     } label: {
                         HStack(spacing: HarvestTheme.S.sm) {
-                            if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
+                            if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small).accessibilityHidden(true) }
                             Image(systemName: "heart.fill")
+                                .accessibilityHidden(true)
                             SwiftUI.Text(isSaving ? "Connecting Apple Health…" : "Connect Apple Health & Sync")
                         }
                         .frame(maxWidth: .infinity)
@@ -872,7 +917,7 @@ public struct OnboardingView: SwiftUI.View {
 
     private func labeledField(_ title: String, placeholder: String = "", text: Binding<String>, numeric: Bool = true) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-            Eyebrow(title)
+            Eyebrow(title, isHeader: false)
             TextField(placeholder, text: text)
                 #if os(iOS)
                 .keyboardType(numeric ? .decimalPad : .default)
@@ -881,11 +926,13 @@ public struct OnboardingView: SwiftUI.View {
                 .autocorrectionDisabled()
                 .foregroundStyle(HarvestTheme.ink)
                 .padding(HarvestTheme.S.md)
+                .frame(minHeight: HarvestTheme.S.touchTarget)
                 .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                         .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
                 )
+                .accessibilityLabel(title)
         }
     }
 

@@ -47,7 +47,7 @@ public struct SettingsView: SwiftUI.View {
     private var accountSection: some SwiftUI.View {
         Section {
             if model.isSignedIn {
-                HStack {
+                AdaptiveRow(spacing: HarvestTheme.S.sm) {
                     VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
                         SwiftUI.Text("Signed in")
                             .typeStyle(HarvestTokens.Typography.labelMd)
@@ -58,13 +58,15 @@ public struct SettingsView: SwiftUI.View {
                                 .foregroundStyle(HarvestTheme.textMuted)
                         }
                     }
-                    Spacer()
+                } trailing: {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(HarvestTheme.teal)
-                        .accessibilityLabel("Signed in")
+                        .accessibilityHidden(true)
                 }
+                .accessibilityElement(children: .combine)
                 if let accountId = model.accountId {
                     LabeledContent("Account", value: Self.shortAccountId(accountId))
+                        .accessibilityElement(children: .combine)
                 }
                 if model.sessionNeedsReauth {
                     StatusBanner("Session expired. Sign in again to resume sync.", tone: .warning)
@@ -74,6 +76,8 @@ public struct SettingsView: SwiftUI.View {
                 Button("Sign out", role: .destructive) {
                     model.signOut()
                 }
+                .accessibleTouchTarget()
+                .accessibilityHint("Signs out of JADOS on this device")
             } else {
                 VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                     SwiftUI.Text("Sign in to sync your meals, shopping list, coach and Apple Health.")
@@ -105,6 +109,7 @@ public struct SettingsView: SwiftUI.View {
                     HStack(spacing: HarvestTheme.S.sm) {
                         if model.isProvisioningTokens {
                             ProgressView().controlSize(.small)
+                                .accessibilityHidden(true)
                         }
                         SwiftUI.Text(model.isProvisioningTokens ? "Reconnecting Tokens…" : "Reconnect Tokens")
                     }
@@ -118,9 +123,9 @@ public struct SettingsView: SwiftUI.View {
 
     private func tokenStatusRow(title: String, status: TokenProvisionStatus, hasSecret: Bool) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-            HStack {
+            AdaptiveRow(spacing: HarvestTheme.S.xs) {
                 SwiftUI.Text(title).typeStyle(HarvestTokens.Typography.labelMd)
-                Spacer()
+            } trailing: {
                 switch status {
                 case .ready:
                     SwiftUI.Text("Ready")
@@ -142,6 +147,7 @@ public struct SettingsView: SwiftUI.View {
                     .foregroundStyle(HarvestTheme.redInk)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 
     private var healthSection: some SwiftUI.View {
@@ -181,16 +187,19 @@ public struct SettingsView: SwiftUI.View {
             if !model.conflictMutations.isEmpty {
                 LabeledContent("Conflicts for review", value: "\(model.conflictMutations.count)")
                 ForEach(model.conflictMutations) { conflict in
-                    HStack {
+                    AdaptiveRow(spacing: HarvestTheme.S.sm) {
                         SwiftUI.Text(conflict.conflictDetail ?? conflict.kind.rawValue)
                             .typeStyle(HarvestTokens.Typography.bodySm)
                             .foregroundStyle(HarvestTheme.yellowInk)
-                        Spacer()
+                    } trailing: {
                         Button("Discard") {
                             Task { await model.discardConflict(id: conflict.id) }
                         }
                         .typeStyle(HarvestTokens.Typography.bodySm)
                         .foregroundStyle(HarvestTheme.redInk)
+                        .accessibleTouchTarget()
+                        .accessibilityLabel("Discard \(conflict.kind.rawValue.replacingOccurrences(of: "_", with: " ")) conflict")
+                        .accessibilityHint("Removes this conflicted offline change")
                     }
                 }
             }
@@ -228,24 +237,29 @@ public struct SettingsView: SwiftUI.View {
                     }
 
                     Divider()
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                         Eyebrow("Credentials")
                         ForEach(SecretKind.allCases, id: \.self) { kind in
                             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                                HStack {
+                                AdaptiveRow(spacing: HarvestTheme.S.xs) {
                                     SwiftUI.Text(kind.title.capitalized).typeStyle(HarvestTokens.Typography.labelMd)
-                                    Spacer()
+                                } trailing: {
                                     SwiftUI.Text(model.hasSecret(kind) ? "Saved" : "Not saved")
                                         .typeStyle(HarvestTokens.Typography.bodySm)
                                         .foregroundStyle(model.hasSecret(kind) ? HarvestTheme.tealLink : HarvestTheme.textMuted)
                                 }
-                                HStack {
+                                .accessibilityElement(children: .combine)
+                                AdaptiveStack(spacing: HarvestTheme.S.sm) {
                                     SecureField("Paste to replace", text: binding(kind))
+                                        .accessibilityLabel("\(kind.title.capitalized) credential")
                                     Button(secretDrafts[kind, default: ""].isEmpty ? "Remove" : "Save") {
                                         model.saveSecret(secretDrafts[kind, default: ""], kind: kind)
                                         secretDrafts[kind] = ""
                                     }
+                                    .accessibleTouchTarget()
+                                    .accessibilityLabel(secretDrafts[kind, default: ""].isEmpty ? "Remove \(kind.title) credential" : "Save \(kind.title) credential")
                                     .disabled(!model.hasSecret(kind) && secretDrafts[kind, default: ""].isEmpty)
                                 }
                             }

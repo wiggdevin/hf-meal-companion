@@ -5,6 +5,7 @@ import MealCore
 /// Liquid Dynamic status. With no revision it asks for a profile and shows no numbers.
 public struct TodayView: SwiftUI.View {
     @Bindable var model: CompanionModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSignIn = false
     @State private var showOnboarding = false
 
@@ -63,14 +64,16 @@ public struct TodayView: SwiftUI.View {
 
     private var header: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-            HStack(alignment: .firstTextBaseline) {
+            AdaptiveRow(verticalAlignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
                 VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                    Eyebrow(model.dayType.map { $0 == .training ? "Training day" : "Rest day" } ?? "Today")
+                    Eyebrow(model.dayType.map { $0 == .training ? "Training day" : "Rest day" } ?? "Today", isHeader: false)
                     SwiftUI.Text(model.selectedDay.description)
                         .typeStyle(HarvestTokens.Typography.displayMd)
                         .foregroundStyle(HarvestTheme.ink)
                 }
-                Spacer()
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            } trailing: {
                 Button {
                     Task { await model.refresh() }
                 } label: {
@@ -78,6 +81,7 @@ public struct TodayView: SwiftUI.View {
                 }
                 .buttonStyle(PillButtonStyle(prominent: false))
                 .disabled(model.isRefreshing || !model.isSignedIn)
+                .accessibilityHint("Reloads today's nutrition targets, meals, and water")
             }
 
             HStack(spacing: HarvestTheme.S.sm) {
@@ -85,34 +89,42 @@ public struct TodayView: SwiftUI.View {
                     shiftDay(-1)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .frame(minWidth: HarvestTheme.S.touchTarget, minHeight: 36)
+                        .accessibleTouchTarget()
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("Previous day")
+                .accessibilityHint("Shows nutrition and meals for the previous day")
 
                 let today = CalendarDay(Date(), in: .current)
                 if model.selectedDay != today {
                     Button("Today") {
-                        model.selectedDay = today
+                        withAnimation(HarvestAccessibility.animation(.snappy(duration: 0.2), reduceMotion: reduceMotion)) {
+                            model.selectedDay = today
+                        }
                         if model.isSignedIn { Task { await model.refresh() } }
                     }
+                    .accessibleTouchTarget()
                     .buttonStyle(.bordered)
+                    .accessibilityHint("Returns to today's date")
                 }
 
                 Button {
                     shiftDay(1)
                 } label: {
                     Image(systemName: "chevron.right")
-                        .frame(minWidth: HarvestTheme.S.touchTarget, minHeight: 36)
+                        .accessibleTouchTarget()
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("Next day")
+                .accessibilityHint("Shows nutrition and meals for the next day")
             }
         }
     }
 
     private func shiftDay(_ delta: Int) {
-        model.selectedDay = model.selectedDay.adding(days: delta)
+        withAnimation(HarvestAccessibility.animation(.snappy(duration: 0.2), reduceMotion: reduceMotion)) {
+            model.selectedDay = model.selectedDay.adding(days: delta)
+        }
         if model.isSignedIn {
             Task { await model.refresh() }
         }
@@ -171,16 +183,20 @@ public struct TodayView: SwiftUI.View {
         let eaten = model.eaten
         let left = max(0, targets.kcal - eaten.kcal)
         return VStack(alignment: .leading, spacing: HarvestTheme.S.lg) {
-            SwiftUI.Text("Calories left").typeStyle(HarvestTokens.Typography.eyebrow).foregroundStyle(HarvestTheme.ash)
-            HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
-                SwiftUI.Text("\(Int(left.rounded()))")
-                    .typeStyle(HarvestTokens.Typography.numeralXl)
-                    .foregroundStyle(HarvestTheme.kcalOnBlack)
-                SwiftUI.Text("of \(Int(targets.kcal.rounded())) kcal")
-                    .typeStyle(HarvestTokens.Typography.bodyMd)
-                    .foregroundStyle(HarvestTheme.ash)
+            VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
+                SwiftUI.Text("Calories left").typeStyle(HarvestTokens.Typography.eyebrow).foregroundStyle(HarvestTheme.ash)
+                AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                    SwiftUI.Text("\(Int(left.rounded()))")
+                        .typeStyle(HarvestTokens.Typography.numeralXl)
+                        .foregroundStyle(HarvestTheme.kcalOnBlack)
+                    SwiftUI.Text("of \(Int(targets.kcal.rounded())) kcal")
+                        .typeStyle(HarvestTokens.Typography.bodyMd)
+                        .foregroundStyle(HarvestTheme.ash)
+                }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Calories left")
+            .accessibilityValue(HarvestAccessibility.caloriesValue(left: left, target: targets.kcal))
             MacroBar(.protein, eaten: eaten.protein, target: targets.protein, onBlack: true)
             MacroBar(.carbs, eaten: eaten.carbs, target: targets.carbs, onBlack: true)
             MacroBar(.fat, eaten: eaten.fat, target: targets.fat, onBlack: true)
@@ -202,6 +218,7 @@ public struct TodayView: SwiftUI.View {
                 }
             }
             .harvestCard()
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -236,17 +253,24 @@ public struct TodayView: SwiftUI.View {
 
     private var water: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
-            HStack {
+            AdaptiveRow(spacing: HarvestTheme.S.xs) {
                 Eyebrow("Water")
-                Spacer()
+            } trailing: {
                 SwiftUI.Text("\(Int(model.waterMl)) ml" + (model.snapshot.day?.waterGoalMl.map { " / \(Int($0)) ml" } ?? ""))
                     .typeStyle(HarvestTokens.Typography.numeralMd)
                     .foregroundStyle(HarvestTokens.Macro.water.ink.swiftUI)
             }
-            HStack(spacing: HarvestTheme.S.sm) {
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Water")
+            .accessibilityValue(HarvestAccessibility.waterValue(waterMl: model.waterMl, goalMl: model.snapshot.day?.waterGoalMl))
+            .accessibilityAddTraits(.isHeader)
+
+            AdaptiveStack(spacing: HarvestTheme.S.sm) {
                 ForEach([250, 500], id: \.self) { ml in
                     Button("+\(ml) ml") { Task { await model.logWater(Double(ml)) } }
                         .buttonStyle(PillButtonStyle(prominent: ml == 250))
+                        .accessibilityLabel("Log \(ml) milliliters of water")
+                        .accessibilityHint("Adds \(ml) milliliters to today's water total")
                 }
             }
         }
@@ -258,12 +282,13 @@ public struct TodayView: SwiftUI.View {
         if let day = model.snapshot.day, day.date == model.selectedDay, !day.slots.isEmpty {
             ForEach(day.slots) { slot in
                 VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-                    HStack {
+                    AdaptiveRow(spacing: HarvestTheme.S.xs) {
                         SwiftUI.Text(slot.title).typeStyle(HarvestTokens.Typography.headingSm).foregroundStyle(HarvestTheme.ink)
-                        Spacer()
+                    } trailing: {
                         if slot.eaten {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(HarvestTheme.teal)
-                                .accessibilityLabel("Eaten")
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(HarvestTheme.teal)
+                                .accessibilityHidden(true)
                         }
                     }
                     if let time = slot.time {
@@ -278,6 +303,16 @@ public struct TodayView: SwiftUI.View {
                         .foregroundStyle(HarvestTheme.textMuted)
                 }
                 .harvestCard()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    HarvestAccessibility.mealCardSummary(
+                        title: slot.title,
+                        time: slot.time,
+                        eaten: slot.eaten,
+                        macros: slot.macros,
+                        itemNames: slot.items.map { "\($0.name), \(Self.amount($0.quantity)) \(HarvestAccessibility.spokenUnitName($0.unit))" }
+                    )
+                )
             }
         } else {
             SwiftUI.Text("Your meals appear here once the server sends today's plan.")

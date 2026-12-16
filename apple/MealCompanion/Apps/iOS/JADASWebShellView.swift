@@ -49,8 +49,8 @@ struct JADASWebShellView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: bridge.isInitialLoading)
-        .animation(.easeOut(duration: 0.2), value: bridge.isAuthenticatingGoogle)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: bridge.isInitialLoading)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bridge.isAuthenticatingGoogle)
         .sheet(isPresented: $showNativeTools) {
             NativeDeviceToolsSheet(
                 model: model,
@@ -74,6 +74,7 @@ struct JADASWebShellView: View {
         VStack(spacing: HarvestTheme.S.md) {
             ProgressView()
                 .tint(.primary)
+                .accessibilityHidden(true)
             SwiftUI.Text("Signing in with Google…")
                 .typeStyle(HarvestTokens.Typography.labelMd)
                 .foregroundStyle(.primary)
@@ -85,6 +86,8 @@ struct JADASWebShellView: View {
             RoundedRectangle(cornerRadius: HarvestTheme.R.lg, style: .continuous)
                 .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Signing in with Google")
     }
 
     private func offlineOverlay(_ message: String) -> some View {
@@ -92,24 +95,30 @@ struct JADASWebShellView: View {
             Spacer()
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                 Text("CONNECTION ISSUE").font(.caption.monospaced()).foregroundStyle(bridge.tint)
+                    .accessibilityHidden(true)
                 SwiftUI.Text("Could not load JADOS")
                     .typeStyle(HarvestTokens.Typography.headingSm)
                     .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
                 SwiftUI.Text(message)
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(.secondary)
-                HStack(spacing: HarvestTheme.S.sm) {
+                AdaptiveStack(spacing: HarvestTheme.S.sm) {
                     Button("Try again") {
                         bridge.loadError = nil
                         bridge.isInitialLoading = true
                         bridge.reloadRequested += 1
                     }
+                    .accessibleTouchTarget()
                     .buttonStyle(.borderedProminent).tint(bridge.tint).foregroundStyle(.black)
+                    .accessibilityHint("Reloads the JADOS web app")
 
                     Button("Apple Health & Tools") {
                         showNativeTools = true
                     }
+                    .accessibleTouchTarget()
                     .buttonStyle(.bordered).tint(.white)
+                    .accessibilityHint("Opens Apple Health sync and server tools")
                 }
             }
             .padding(20)
@@ -770,7 +779,9 @@ private struct NativeDeviceToolsSheet: View {
                                 busyHealth = false
                             }
                         }
+                        .accessibleTouchTarget()
                         .disabled(busyHealth)
+                        .accessibilityHint("Requests Apple Health permission and syncs recent activity")
 
                         Button("Sync Apple Health now") {
                             Task {
@@ -782,7 +793,9 @@ private struct NativeDeviceToolsSheet: View {
                                 busyHealth = false
                             }
                         }
+                        .accessibleTouchTarget()
                         .disabled(busyHealth)
+                        .accessibilityHint("Uploads recent workouts, sleep, and water from Apple Health")
                     } else {
                         SwiftUI.Text("Apple Health is unavailable on this device.")
                             .foregroundStyle(.secondary)
@@ -803,12 +816,16 @@ private struct NativeDeviceToolsSheet: View {
                     Button("Reload JADOS") {
                         onReloadWeb()
                     }
+                    .accessibleTouchTarget()
                     if model.isSignedIn {
                         LabeledContent("Health token", value: model.healthTokenStatus.isReady ? "Connected" : "Pending")
+                            .accessibilityElement(children: .combine)
                         LabeledContent("MCP token", value: model.mcpStatus.isReady ? "Connected" : "Pending")
+                            .accessibilityElement(children: .combine)
                         Button("Reconnect device tokens") {
                             Task { await model.reconnectTokens() }
                         }
+                        .accessibleTouchTarget()
                     }
                 }
 
@@ -817,12 +834,14 @@ private struct NativeDeviceToolsSheet: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityLabel("JADOS server URL")
                     Button("Save server & reload") {
                         let clean = serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
                         let target = clean.isEmpty ? MealServerDefaults.defaultServerURL : clean
                         model.saveServer(url: target, accountId: model.accountId ?? "")
                         onServerChanged()
                     }
+                    .accessibleTouchTarget()
                 }
             }
             .scrollContentBackground(.hidden)

@@ -52,6 +52,7 @@ export default function CommunityTop({ posts, me, messages, profile, create, fol
       {invite && shareLink && <input readOnly aria-label="Invite link" onFocus={(e) => e.target.select()} value={shareLink} />}
       <nav className="communityRow" aria-label="Community controls">
         <Link href="/community" className={!saved ? "selected" : ""} aria-label="Community home"
+          aria-current={!saved ? "page" : undefined}
           onClick={() => { if (saved) showSaved(); window.scrollTo({ top: 0 }); }}><Icon name="today" /></Link>
         <button type="button" aria-label="Discover" onClick={discover}><Icon name="search" /></button>
         <button type="button" aria-label="Create a post" onClick={create}><Icon name="plus" /></button>
