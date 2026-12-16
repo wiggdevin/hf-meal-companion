@@ -70,7 +70,7 @@ function Logger({ onLog }: { onLog: (input: WorkoutLogInput) => Promise<boolean>
     if (ok) { setKcal(""); setRpe(null); }
   };
   return (
-    <CardFrame as="div" size="sm" title="Log a session">
+    <CardFrame as="div" size="sm" title="Log a session" titleAs="h3">
       <div className="pill-in flex flex-wrap gap-1 p-1" role="group" aria-label="Type">
         {WORKOUT_MODALITIES.map((m) => (
           <Chip key={m} selected={modality === m} onClick={() => setModality(m)}>{MODALITY_LABELS[m]}</Chip>

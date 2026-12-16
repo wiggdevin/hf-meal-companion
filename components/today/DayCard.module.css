@@ -86,15 +86,16 @@
 
 /* ---- Face switch (components/today/FaceSwitch.tsx) ---- */
 
-/* Two equal segments in a 44 px track with 4 px padding; the lens is one segment wide. */
+/* Two equal segments in a 44 px track; the lens sits 4 px inside while each button spans the full 44 px height. */
 .track {
   position: relative;
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   width: 100%;
+  min-height: 44px;
   height: 44px;
-  padding: 4px;
+  padding: 0 4px;
   overflow: hidden;
   border-radius: 9999px;
   background: var(--color-fog);
@@ -121,7 +122,8 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
-  height: 36px;
+  min-height: 44px;
+  height: 44px;
   padding: 0 8px;
   border: 0;
   border-radius: 9999px;
@@ -135,20 +137,13 @@
   transition: color var(--dur-spring-snappy) var(--ease-spring-snappy);
 }
 
-/* The segment is 36 px tall; its hit area is the full 44 px track height. */
-.segment::before {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-}
-
 .segment[data-active] {
   color: var(--color-on-primary);
 }
 
 .segment:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -140,7 +140,7 @@ export default function AppProfileCard({
         animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: "easeOut" }}>
         <div className="surface flex flex-col gap-4 p-5">
           <div className="flex items-start gap-4">
-            <div aria-label={ready ? "Profile ready" : "Profile setup needed"}
+            <div role="img" aria-label={ready ? "Profile ready" : "Profile setup needed"}
               className={`${styles.avatarRing} grid size-16 shrink-0 place-items-center rounded-full p-[3px]`}
               style={{ "--profile-progress": progress } as React.CSSProperties}>
               <span className={`${styles.avatarCore} grid size-full place-items-center rounded-full font-display text-heading font-semibold text-charcoal`}>

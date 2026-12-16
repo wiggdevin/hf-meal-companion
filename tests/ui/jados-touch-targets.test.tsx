@@ -65,8 +65,9 @@ describe("JADOS >= 44 px tap target tokens", () => {
 
     const globalsCss = readFileSync(join(ROOT, "app/globals.css"), "utf8");
     expect(globalsCss).toMatch(/\.btn\s*\{[\s\S]*?min-width:\s*44px;\s*min-height:\s*44px/);
+    expect(globalsCss).toMatch(/\.btn-sm\s*\{[^}]*min-height:\s*44px/);
+    expect(globalsCss).toMatch(/\.btn-sm\.btn-circle\s*\{[^}]*width:\s*44px;\s*height:\s*44px/);
     expect(globalsCss).toMatch(/\.btn-lg\s*\{[^}]*min-height:\s*52px/);
-    expect(globalsCss).toMatch(/\.btn-sm::before\s*\{[^}]*inset:\s*-4px/);
   });
 
   it("enforces >= 44 px targets on TabCapsule links and AssistantField composer controls", () => {

@@ -708,13 +708,11 @@ button.well:disabled {
       transform var(--dur-spring-snappy) var(--ease-spring-snappy),
       background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
   }
-  /* Small: 36 px to see, 44 px to hit. */
-  .btn-sm { min-height: 36px; padding: 0 12px; }
-  .btn-sm::before { content: ""; position: absolute; inset: -4px -2px; }
+  /* Small: compact horizontal padding while keeping the 44 px WCAG 2.2 AA / Apple HIG touch target. */
+  .btn-sm { min-height: 44px; padding: 0 12px; }
   .btn-lg { min-height: 52px; padding: 0 20px; font-size: 16px; line-height: 24px; }
   .btn-circle { width: 44px; height: 44px; min-width: 0; padding: 0; }
-  .btn-sm.btn-circle { width: 36px; height: 36px; }
-  .btn-sm.btn-circle::before { inset: -4px; }
+  .btn-sm.btn-circle { width: 44px; height: 44px; }
   .btn-lg.btn-circle { width: 52px; height: 52px; }
   .btn-block { display: flex; width: 100%; }
   a.btn { text-decoration: none; }

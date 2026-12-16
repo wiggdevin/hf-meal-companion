@@ -289,6 +289,8 @@ function SignInForm({ email, setEmail, stage, message, onSubmit, submitLabel }: 
         inputMode="email"
         autoComplete="email"
         required
+        aria-invalid={stage === "error" || undefined}
+        aria-describedby={stage === "error" ? "sign-in-email-error" : undefined}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         placeholder="you@example.com"
@@ -299,7 +301,7 @@ function SignInForm({ email, setEmail, stage, message, onSubmit, submitLabel }: 
       <Button type="submit" variant="primary" size="lg" block status={stage === "sending" ? "pending" : undefined}>
         {submitLabel}
       </Button>
-      {stage === "error" && <p role="alert" className="text-tiny text-alert">{message}</p>}
+      {stage === "error" && <p id="sign-in-email-error" role="alert" className="text-tiny text-alert">{message}</p>}
     </form>
   );
 }

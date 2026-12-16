@@ -34,7 +34,7 @@ export default function ProcessorsSection() {
             </li>
           ))}
         </ul>
-        <Link href="/privacy" className={`self-start underline ${CAPTION}`}>Read the privacy page</Link>
+        <Link href="/privacy" className={`tap inline-flex min-h-11 items-center self-start underline ${CAPTION}`}>Read the privacy page</Link>
       </Card>
     </SettingsSection>
   );

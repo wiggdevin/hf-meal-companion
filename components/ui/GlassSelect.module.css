@@ -18,11 +18,14 @@
   -webkit-tap-highlight-color: transparent;
   transition: box-shadow 150ms var(--ease-out-expo);
 }
-/* A quiet olive hairline, like the text fields; never a square outline box. */
-.trigger:focus-visible,
+/* A quiet hairline when open and a crisp high-contrast keyboard focus ring. */
 .trigger[aria-expanded="true"] {
   outline: none;
   box-shadow: 0 0 0 1px rgb(var(--primary-rgb) / 0.42);
+}
+.trigger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(var(--primary-rgb) / 0.8);
 }
 .trigger:focus:not(:focus-visible) { outline: none; }
 .trigger:disabled { cursor: not-allowed; opacity: .45; }

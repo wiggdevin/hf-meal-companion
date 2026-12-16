@@ -33,8 +33,8 @@ export function DashPicker({ initial, onSave, onCancel }: {
   const [failed, setFailed] = useState(false);
   const state = states[index];
   const change = (by: number) => setIndex((value) => (states.length + value + by) % states.length);
-  const previous = <button type="button" aria-label="Previous expression" onClick={() => change(-1)}><ChevronLeft /></button>;
-  const next = <button type="button" aria-label="Next expression" onClick={() => change(1)}><ChevronRight /></button>;
+  const previous = <button type="button" aria-label="Previous expression" onClick={() => change(-1)}><ChevronLeft aria-hidden="true" /></button>;
+  const next = <button type="button" aria-label="Next expression" onClick={() => change(1)}><ChevronRight aria-hidden="true" /></button>;
   if (detail) return <div className="dash-picker dash-detail" data-look={look}>
     <div className="dash-title">{companions[skin].name.toLowerCase()}<span>.</span></div>
     <div className="dash-orbit"><DashFace skin={skin} state={state} size={146} /></div>
@@ -49,7 +49,7 @@ export function DashPicker({ initial, onSave, onCancel }: {
   return <div className="dash-picker" data-look={look}>
     <div className="dash-top">
       <strong>Choose your companion</strong>
-      <button type="button" aria-label="Cancel" onClick={onCancel}><X size={20} /></button>
+      <button type="button" aria-label="Cancel" onClick={onCancel}><X size={20} aria-hidden="true" /></button>
     </div>
     <div className="dash-looks" role="group" aria-label="App look">
       {(Object.keys(looks) as Look[]).map((key) =>

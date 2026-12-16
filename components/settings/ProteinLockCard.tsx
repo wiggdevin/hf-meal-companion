@@ -32,7 +32,7 @@ export default function ProteinLockCard({
         </div>
         {/* One button for both states, so it keeps its place and size as it flips. */}
         <Button variant="secondary" size="sm" role="switch" aria-checked={!proteinLocked}
-          onClick={onToggleLock} className="shrink-0">
+          aria-label="Unlock protein target" onClick={onToggleLock} className="shrink-0">
           {proteinLocked ? "Unlock" : "Lock"}
         </Button>
       </div>

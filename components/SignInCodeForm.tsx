@@ -61,6 +61,8 @@ export function SignInCodeForm({ onVerify, startOpen = false }: SignInCodeFormPr
         type="text"
         inputMode="numeric"
         autoComplete="one-time-code"
+        aria-invalid={stage === "error" || undefined}
+        aria-describedby={stage === "error" ? "sign-in-code-error" : undefined}
         value={code}
         onChange={(e) => setCode(toCodeInput(e.target.value))}
         placeholder="12345678"
@@ -69,7 +71,7 @@ export function SignInCodeForm({ onVerify, startOpen = false }: SignInCodeFormPr
       <Button type="submit" variant="primary" size="lg" block status={stage === "checking" ? "pending" : undefined}>
         Use the code
       </Button>
-      {stage === "error" && <p role="alert" className="text-tiny text-alert">{message}</p>}
+      {stage === "error" && <p id="sign-in-code-error" role="alert" className="text-tiny text-alert">{message}</p>}
     </form>
   );
 }

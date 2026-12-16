@@ -65,7 +65,7 @@ function DislikePill({ dislikeKey, pending, onRemove }: {
       </span>
       <button type="button" aria-label={`Remove ${label} from your taste dislikes`}
         disabled={pending} onClick={() => onRemove(dislikeKey)}
-        className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-r-full text-on-primary disabled:opacity-40"
+        className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-r-full text-on-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-on-primary disabled:opacity-40"
         style={{ background: "var(--grad-ink)" }}>
         ×
       </button>
@@ -254,8 +254,8 @@ export default function CuisinesSection({ settings }: { settings: Settings }) {
           <span className={CAPTION} aria-live="polite">{cuisineCount(shownCuisines.length)}</span>
         </fieldset>
         <div className="flex min-w-0 flex-col gap-2.5">
-          <span className={FIELD_LABEL}>Country</span>
-          <GlassSelect aria-label="Country" aria-describedby="settings-country-help" value={shownCountry}
+          <label htmlFor="settings-country" className={FIELD_LABEL}>Country</label>
+          <GlassSelect id="settings-country" aria-label="Country" aria-describedby="settings-country-help" value={shownCountry}
             options={countryOptions()}
             onChange={(value) => {
               if (value === shownCountry) return;

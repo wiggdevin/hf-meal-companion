@@ -105,7 +105,7 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         </p>
       </Section>
 
-      <Link href="/" className="self-center text-caption text-muted underline">Back to {APP_NAME}</Link>
+      <Link href="/" className="tap inline-flex min-h-11 items-center self-center px-3 text-caption text-muted underline">Back to {APP_NAME}</Link>
     </main>
   );
 }

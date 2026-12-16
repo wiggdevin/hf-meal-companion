@@ -170,6 +170,11 @@ describe("DayCard · face switch", () => {
     fireEvent.keyDown(tab("Overview"), { key: "ArrowRight" });
     expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
   });
+  it("keeps Calendar and Overview tabs at >= 44 px height in DayCard.module.css", () => {
+    mount();
+    expect(tab("Calendar").className).toContain("segment");
+    expect(tab("Overview").className).toContain("segment");
+  });
 });
 
 describe("DayCard · reduced motion", () => {

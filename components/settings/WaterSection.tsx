@@ -120,7 +120,7 @@ export default function WaterSection({ settings }: { settings: Settings }) {
       <Card feedback={feedback.phase}>
         <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
           <legend className={`mb-1.5 ${FIELD_LABEL}`}>Units</legend>
-          <div className="pill-in grid min-h-11 grid-cols-3 gap-1 p-1" aria-label="Water unit">
+          <div role="group" className="pill-in grid min-h-11 grid-cols-3 gap-1 p-1" aria-label="Water unit">
             {WATER_UNITS.map((candidate) => (
               <Chip key={candidate} aria-label={UNIT_NAMES[candidate]} selected={unit === candidate}
                 onClick={() => { if (unit !== candidate) change({ unit: candidate }); }}>{candidate}</Chip>
@@ -130,7 +130,7 @@ export default function WaterSection({ settings }: { settings: Settings }) {
         </fieldset>
         {water && <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
           <legend className={`mb-1.5 ${FIELD_LABEL}`}>Daily goal</legend>
-          <div className="pill-in grid min-h-11 grid-cols-2 gap-1 p-1" aria-label="Water goal">
+          <div role="group" className="pill-in grid min-h-11 grid-cols-2 gap-1 p-1" aria-label="Water goal">
             <Chip aria-label="Auto (from your weight)" selected={rest.mode === "auto"}
               onClick={() => chooseMode("auto")}>Auto</Chip>
             <Chip aria-label="My own goal" selected={rest.mode === "manual"}
