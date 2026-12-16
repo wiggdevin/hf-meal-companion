@@ -6,7 +6,7 @@
  * and the springs a control pops in on stay one thing. Styles live in TabBar.module.css only.
  */
 import type { ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { INSTANT, PRESS } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
 
@@ -16,6 +16,23 @@ export function AskSkin({ open = true, reduce }: { open?: boolean; reduce?: bool
     animate={{ opacity: open ? 1 : 0 }} transition={reduce ? INSTANT : { duration: 0.28 }} />;
 }
 
+function AskPopButton({ label, onClick, disabled, reduce, type, composerAction, children }: {
+  label: string; onClick?: () => void; disabled?: boolean; reduce?: boolean | null;
+  type: "button" | "submit"; composerAction?: boolean; children: ReactNode;
+}) {
+  const present = useIsPresent();
+  return <motion.button type={type} aria-label={label} onClick={onClick}
+    inert={!present} aria-hidden={present ? undefined : true}
+    data-composer-action={composerAction ? true : undefined} disabled={disabled}
+    className={`${styles.tab} tap flex size-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40`}
+    initial={reduce ? false : { opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}
+    exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.6, transition: { duration: 0.1 } }}
+    whileTap={reduce ? undefined : { scale: 0.92 }}
+    transition={reduce ? INSTANT : PRESS}>
+    {children}
+  </motion.button>;
+}
+
 /** A round control that pops in and out on the house press spring (clear, send). */
 export function AskPop({ show, popKey, label, onClick, disabled, reduce, type = "button", composerAction,
   children }: {
@@ -23,15 +40,8 @@ export function AskPop({ show, popKey, label, onClick, disabled, reduce, type = 
   reduce?: boolean | null; type?: "button" | "submit"; composerAction?: boolean; children: ReactNode;
 }) {
   return <AnimatePresence initial={false}>
-    {show && <motion.button key={popKey} type={type} aria-label={label} onClick={onClick}
-      data-composer-action={composerAction ? true : undefined} disabled={disabled}
-      className={`${styles.tab} tap flex size-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40`}
-      initial={reduce ? false : { opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}
-      exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.6, transition: { duration: 0.1 } }}
-      whileTap={reduce ? undefined : { scale: 0.92 }}
-      transition={reduce ? INSTANT : PRESS}>
-      {children}
-    </motion.button>}
+    {show && <AskPopButton key={popKey} label={label} onClick={onClick} disabled={disabled}
+      reduce={reduce} type={type} composerAction={composerAction}>{children}</AskPopButton>}
   </AnimatePresence>;
 }
 

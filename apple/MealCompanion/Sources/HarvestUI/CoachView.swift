@@ -5,6 +5,7 @@ import MealAPI
 /// The coach over AG-UI 1.0 (streamed). Decodes ACTIVITY_SNAPSHOT cards and surfaces real server errors.
 public struct CoachView: SwiftUI.View {
     @Bindable var model: CompanionModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @State private var showSignIn = false
 
@@ -33,14 +34,22 @@ public struct CoachView: SwiftUI.View {
                         .padding(HarvestTheme.S.sectionPadding)
                     }
                     .onChange(of: model.coachLines.last?.text) {
-                        if let id = model.coachLines.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                        if let id = model.coachLines.last?.id {
+                            withAnimation(HarvestAccessibility.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion)) {
+                                proxy.scrollTo(id, anchor: .bottom)
+                            }
+                        }
                     }
                     .onChange(of: model.coachLines.count) {
-                        if let id = model.coachLines.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                        if let id = model.coachLines.last?.id {
+                            withAnimation(HarvestAccessibility.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion)) {
+                                proxy.scrollTo(id, anchor: .bottom)
+                            }
+                        }
                     }
                 }
                 if let error = model.errorText { StatusBanner(error, tone: .error).padding(.horizontal, HarvestTheme.S.lg) }
-                HStack(spacing: HarvestTheme.S.sm) {
+                AdaptiveStack(horizontalAlignment: .trailing, verticalAlignment: .center, spacing: HarvestTheme.S.sm) {
                     TextField(
                         "",
                         text: $draft,
@@ -51,15 +60,19 @@ public struct CoachView: SwiftUI.View {
                     .tint(HarvestTheme.ink)
                     .lineLimit(1...4)
                     .padding(HarvestTheme.S.md)
+                    .frame(minHeight: HarvestTheme.S.touchTarget)
                     .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                             .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
                     )
+                    .accessibilityLabel("Message the coach")
+                    .accessibilityHint("Ask about today's plan, meal swaps, or shopping")
                     .onSubmit(send)
                     Button("Send", action: send)
                         .buttonStyle(PillButtonStyle())
                         .disabled(model.coachRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityHint("Sends your message to the JADOS coach")
                 }
                 .padding(HarvestTheme.S.lg)
             }
@@ -76,6 +89,7 @@ public struct CoachView: SwiftUI.View {
                         draft = ""
                         model.newCoachThread()
                     }
+                    .accessibilityHint("Starts a fresh coach conversation")
                 }
                 SettingsToolbarButton(model: model)
             }
@@ -126,6 +140,8 @@ public struct CoachView: SwiftUI.View {
                         .background(mine ? HarvestTheme.ink : HarvestTheme.recess,
                                     in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                         .textSelection(.enabled)
+                        .accessibilityLabel(mine ? "You" : "Coach")
+                        .accessibilityValue(line.text.isEmpty ? "Thinking" : line.text)
                     if !mine { Spacer(minLength: 48) }
                 }
             }
@@ -139,11 +155,12 @@ public struct CoachView: SwiftUI.View {
 
     private func activityCardView(_ card: CoachActivityCard) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+            AdaptiveRow(verticalAlignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
                 SwiftUI.Text(card.title)
                     .typeStyle(HarvestTokens.Typography.headingSm)
                     .foregroundStyle(HarvestTheme.ink)
-                Spacer()
+                    .accessibilityAddTraits(.isHeader)
+            } trailing: {
                 if let badge = card.badge {
                     SwiftUI.Text(badge)
                         .typeStyle(HarvestTokens.Typography.eyebrowSm)
@@ -166,22 +183,28 @@ public struct CoachView: SwiftUI.View {
                     .typeStyle(HarvestTokens.Typography.bodySm)
                     .monospacedDigit()
                     .foregroundStyle(HarvestTheme.tealLink)
+                    .accessibilityLabel(HarvestAccessibility.coachMacrosSummary(macros))
             }
             ForEach(card.items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
-                    Circle()
-                        .fill(verdictColor(item.verdict))
-                        .frame(width: 7, height: 7)
-                    SwiftUI.Text(item.label)
-                        .typeStyle(HarvestTokens.Typography.bodyMd)
-                        .foregroundStyle(HarvestTheme.ink)
-                    Spacer()
+                AdaptiveRow(verticalAlignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                    HStack(alignment: .firstTextBaseline, spacing: HarvestTheme.S.sm) {
+                        Circle()
+                            .fill(verdictColor(item.verdict))
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                        SwiftUI.Text(item.label)
+                            .typeStyle(HarvestTokens.Typography.bodyMd)
+                            .foregroundStyle(HarvestTheme.ink)
+                    }
+                } trailing: {
                     if let detail = item.detail, !detail.isEmpty {
                         SwiftUI.Text(detail)
                             .typeStyle(HarvestTokens.Typography.bodySm)
                             .foregroundStyle(HarvestTheme.textMuted)
                     }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(item.verdict.map { $0.capitalized } ?? "")
             }
             if !card.quickReplies.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -192,6 +215,7 @@ public struct CoachView: SwiftUI.View {
                             }
                             .buttonStyle(PillButtonStyle(prominent: false))
                             .disabled(model.coachRunning)
+                            .accessibilityHint("Sends this reply to the coach")
                         }
                     }
                 }

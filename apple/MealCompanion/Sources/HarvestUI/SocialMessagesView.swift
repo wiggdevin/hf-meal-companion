@@ -37,7 +37,7 @@ public struct SocialMessagesView: SwiftUI.View {
                     } label: {
                         HStack(spacing: HarvestTheme.S.md) {
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: HarvestTheme.S.xs) {
+                                AdaptiveStack(spacing: HarvestTheme.S.xs) {
                                     SwiftUI.Text("@\(thread.peerHandle)")
                                         .typeStyle(HarvestTokens.Typography.labelMd)
                                         .foregroundStyle(HarvestTheme.ink)
@@ -49,12 +49,16 @@ public struct SocialMessagesView: SwiftUI.View {
                                     SwiftUI.Text(last)
                                         .typeStyle(HarvestTokens.Typography.bodySm)
                                         .foregroundStyle(HarvestTheme.textSecondary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
                                 }
                             }
                             Spacer()
                         }
+                        .frame(minHeight: HarvestTheme.S.touchTarget)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Opens conversation with @\(thread.peerHandle)")
                 }
             }
         }
@@ -143,6 +147,9 @@ private struct SocialThreadDetailView: SwiftUI.View {
                                 mine ? HarvestTheme.ink : HarvestTheme.recess,
                                 in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                             )
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(mine ? "You" : "@\(thread.peerHandle)")
+                            .accessibilityValue(msg.sharedPostId?.isEmpty == false ? "Shared JADOS post. \(msg.body)" : msg.body)
                             if !mine { Spacer(minLength: 48) }
                         }
                     }
@@ -150,11 +157,13 @@ private struct SocialThreadDetailView: SwiftUI.View {
                 .padding(HarvestTheme.S.md)
             }
 
-            HStack(spacing: HarvestTheme.S.sm) {
+            AdaptiveStack(horizontalAlignment: .trailing, verticalAlignment: .center, spacing: HarvestTheme.S.sm) {
                 TextField("Message @\(thread.peerHandle)…", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .padding(HarvestTheme.S.md)
+                    .frame(minHeight: HarvestTheme.S.touchTarget)
                     .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
+                    .accessibilityLabel("Message @\(thread.peerHandle)")
                 Button("Send") {
                     Task { await send() }
                 }

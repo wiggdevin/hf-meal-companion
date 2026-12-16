@@ -45,15 +45,25 @@ struct WatchHome: View {
             Section("Water") {
                 ForEach([250, 500], id: \.self) { ml in
                     Button("+\(ml) ml") { Task { await model.logWater(Double(ml)) } }
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("Log \(ml) milliliters of water")
+                        .accessibilityHint("Saves water to Apple Health")
                 }
             }
             Section("Today") {
                 if model.workouts.isEmpty { Text("No workouts yet") }
                 ForEach(model.workouts) { workout in
                     Text("\(workout.modality.rawValue.capitalized) · \(Int(workout.minutes)) min")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(workout.modality.rawValue.capitalized) workout, \(Int(workout.minutes)) minutes")
                 }
             }
-            if let status = model.status { Text(status).font(.footnote) }
+            if let status = model.status {
+                Text(status)
+                    .font(.footnote)
+                    .accessibilityLabel("Status: \(status)")
+            }
         }
         .task { await model.load() }
     }

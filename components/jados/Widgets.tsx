@@ -41,7 +41,7 @@ export default function Widgets(props: Props) {
   const [locked, setLocked] = useState(false);
   return <Kit screen="widgets">
     <div className="screen">
-      <div className="widgetTitle"><Wordmark /><button type="button" onClick={() => setLocked(!locked)}>
+      <div className="widgetTitle"><Wordmark /><button type="button" aria-pressed={locked} onClick={() => setLocked(!locked)}>
         {locked ? "Back to widgets" : "Lock Screen preview"} <Icon name="launch" size={16} /></button></div>
       {locked ? <LockPreview {...props} /> : <div className="widgetSet">
         <Link href="/foods#recipes" className="pill timer"><Icon name="timer" size={38} />
@@ -55,12 +55,12 @@ export default function Widgets(props: Props) {
           <small>Resting heart rate</small></Link>
         <button type="button" className="pill water" onClick={onWater}>
           <span className="row"><b>{water ? formatWater(water.cups, water.unit) : "—"}</b>Water</span>
-          {water && water.goal > 0 && <span className="track"><i style={{ width: Math.min(100, water.cups * 100 / water.goal) + "%" }} /></span>}
+          {water && water.goal > 0 && <span className="track" aria-hidden="true"><i style={{ width: Math.min(100, water.cups * 100 / water.goal) + "%" }} /></span>}
         </button>
         <Link className="pill friend" href="/community"><span className="row"><b>Community</b><Icon name="send" /></span></Link>
         <button type="button" className="pill sunset" onClick={onPlan}>
           <span className="row"><b>Next meal</b><span>{next ? clock(next.time) : "Plan"}</span></span>
-          <span className="daylight"><i /><i /><i /></span><span>{next?.name ?? "View your day"}</span></button>
+          <span className="daylight" aria-hidden="true"><i /><i /><i /></span><span>{next?.name ?? "View your day"}</span></button>
         <Link className="pill audio" href="/coach"><b>JADOS</b><Icon name="wave" />Ask Dash <Icon name="mic" /></Link>
       </div>}
     </div>

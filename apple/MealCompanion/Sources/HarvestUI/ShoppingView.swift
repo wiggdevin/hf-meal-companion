@@ -29,17 +29,21 @@ public struct ShoppingView: SwiftUI.View {
                 }
             }
             Section {
-                HStack(spacing: HarvestTheme.S.sm) {
+                AdaptiveStack(spacing: HarvestTheme.S.sm) {
                     TextField("Add an item", text: $newItem)
+                        .accessibilityLabel("New shopping item")
                         .onSubmit(add)
                     TextField("g", text: $grams)
-                        .frame(maxWidth: 64)
+                        .frame(minWidth: 56, maxWidth: 88)
+                        .accessibilityLabel("Quantity in grams")
+                        .accessibilityHint("Optional weight in grams")
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
                     Button("Add", action: add)
                         .buttonStyle(PillButtonStyle())
                         .disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityHint("Adds the item to your shopping list")
                 }
             } header: {
                 SwiftUI.Text(model.snapshot.shopping?.displayTitle ?? "Shopping")
@@ -93,12 +97,14 @@ public struct ShoppingView: SwiftUI.View {
     }
 
     private func row(_ item: ShoppingItem) -> some SwiftUI.View {
-        Button {
+        let spokenLabel = item.buyGrams.map { "\(item.name), \(Int($0.rounded())) grams" } ?? item.name
+        return Button {
             Task { await model.setChecked(item, !item.checked) }
         } label: {
             HStack(spacing: HarvestTheme.S.md) {
                 Image(systemName: item.checked ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(item.checked ? HarvestTheme.teal : HarvestTheme.textFaint)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     SwiftUI.Text(item.name)
                         .typeStyle(HarvestTokens.Typography.labelMd)
@@ -111,11 +117,14 @@ public struct ShoppingView: SwiftUI.View {
                 }
                 Spacer()
             }
-            .frame(minHeight: HarvestTheme.S.touchTarget)
-            .contentShape(Rectangle())
+            .accessibleTouchTarget()
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
         .accessibilityValue(item.checked ? "Checked" : "Not checked")
+        .accessibilityHint(item.checked ? "Double tap to uncheck" : "Double tap to mark as bought")
+        .accessibilityAddTraits(item.checked ? [.isButton, .isSelected] : [.isButton])
     }
 
     private func add() {

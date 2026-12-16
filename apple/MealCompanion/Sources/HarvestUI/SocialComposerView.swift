@@ -272,7 +272,10 @@ public struct SocialComposerView: SwiftUI.View {
                     Task { await publish() }
                 } label: {
                     HStack(spacing: HarvestTheme.S.sm) {
-                        if isPublishing { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
+                        if isPublishing {
+                            ProgressView().tint(HarvestTheme.ground).controlSize(.small)
+                                .accessibilityHidden(true)
+                        }
                         SwiftUI.Text(isPublishing ? "Uploading & Publishing…" : "Post to JADOS")
                     }
                     .frame(maxWidth: .infinity)
@@ -318,6 +321,7 @@ public struct SocialComposerView: SwiftUI.View {
                 previewImage(from: thumbData)
                     .frame(maxWidth: .infinity, maxHeight: 220)
                     .clipShape(RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
+                    .accessibilityLabel(mediaType == .video ? "Selected video preview" : "Selected photo preview")
             } else if let videoURL = videoPreviewURL {
                 VideoPlayer(player: AVPlayer(url: videoURL))
                     .frame(height: 220)
@@ -338,22 +342,26 @@ public struct SocialComposerView: SwiftUI.View {
 
             #if os(iOS)
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                HStack(spacing: HarvestTheme.S.md) {
+                AdaptiveStack(spacing: HarvestTheme.S.md) {
                     Button {
                         cameraVideoMode = false
                         showCameraSheet = true
                     } label: {
                         SwiftUI.Label("Take Photo", systemImage: "camera")
+                            .accessibleTouchTarget()
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityHint("Opens the camera to capture a meal photo")
 
                     Button {
                         cameraVideoMode = true
                         showCameraSheet = true
                     } label: {
                         SwiftUI.Label("Record Video", systemImage: "video")
+                            .accessibleTouchTarget()
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityHint("Opens the camera to record a meal video")
                 }
             }
             #endif

@@ -33,7 +33,11 @@ public struct ExerciseSleepView: SwiftUI.View {
             Section("Apple Health") {
                 if model.health.isAvailable {
                     Button("Allow Apple Health access") { Task { await model.requestHealthAccess() } }
+                        .accessibleTouchTarget()
+                        .accessibilityHint("Requests permission to read workouts and sleep from Apple Health")
                     Button("Sync now") { Task { await model.syncHealth() } }
+                        .accessibleTouchTarget()
+                        .accessibilityHint("Syncs recent Apple Health workouts and sleep to JADOS")
                 } else {
                     SwiftUI.Text("Apple Health is on iPhone and Apple Watch. On this Mac, log workouts by hand.")
                         .foregroundStyle(HarvestTheme.textMuted)
@@ -46,14 +50,22 @@ public struct ExerciseSleepView: SwiftUI.View {
                 if let sleep = model.snapshot.sleep, let asleep = sleep.asleepMinutes,
                    let asleepText = Self.hours(asleep) {
                     LabeledContent("Asleep", value: asleepText)
+                        .accessibilityElement(children: .combine)
                     if let inBed = sleep.inBedMinutes, let inBedText = Self.hours(inBed) {
                         LabeledContent("In bed", value: inBedText)
+                            .accessibilityElement(children: .combine)
                     }
                     if let rhr = sleep.restingHeartRate, let rhrInt = WorkoutValidation.safeDisplayInt(rhr, min: 0, max: 300) {
                         LabeledContent("Resting heart rate", value: "\(rhrInt) bpm")
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Resting heart rate")
+                            .accessibilityValue("\(rhrInt) beats per minute")
                     }
                     if let hrv = sleep.hrvSdnn, let hrvInt = WorkoutValidation.safeDisplayInt(hrv, min: 0, max: 1000) {
                         LabeledContent("HRV (SDNN)", value: "\(hrvInt) ms")
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Heart rate variability")
+                            .accessibilityValue("\(hrvInt) milliseconds")
                     }
                     SwiftUI.Text("Short sleep never lowers your food.")
                         .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
@@ -66,11 +78,15 @@ public struct ExerciseSleepView: SwiftUI.View {
                     ForEach(WorkoutModality.allCases, id: \.self) { SwiftUI.Text(Self.title($0)).tag($0) }
                 }
                 Stepper("\(minutes) min", value: $minutes, in: 5...300, step: 5)
+                    .accessibilityLabel("Workout duration")
+                    .accessibilityValue("\(minutes) minutes")
                 TextField("Active kcal (optional)", text: $kcal)
+                    .accessibilityLabel("Active calories, optional")
                 if let kcalError {
                     SwiftUI.Text(kcalError)
                         .typeStyle(HarvestTokens.Typography.bodySm)
                         .foregroundStyle(HarvestTheme.redInk)
+                        .accessibilityLabel("Error: \(kcalError)")
                 }
                 Button("Log workout") {
                     switch WorkoutValidation.parseActiveKcal(kcal) {
@@ -83,22 +99,37 @@ public struct ExerciseSleepView: SwiftUI.View {
                     }
                 }
                 .buttonStyle(PillButtonStyle())
+                .accessibilityHint("Saves this workout to your JADOS log")
             }
             Section("Recent workouts") {
                 if model.snapshot.workouts.isEmpty {
                     SwiftUI.Text("None in the last week.").foregroundStyle(HarvestTheme.textMuted)
                 }
                 ForEach(model.snapshot.workouts) { workout in
-                    HStack {
+                    let dateText = workout.start.formatted(date: .abbreviated, time: .shortened)
+                    let mins = WorkoutValidation.safeDisplayInt(workout.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
+                    let activeKcal = workout.activeKcal.flatMap {
+                        WorkoutValidation.safeDisplayInt($0, min: 0, max: Int(WorkoutValidation.maxKcal))
+                    }
+                    AdaptiveRow(spacing: HarvestTheme.S.xs) {
                         VStack(alignment: .leading) {
                             SwiftUI.Text(Self.title(workout.modality)).typeStyle(HarvestTokens.Typography.labelMd)
-                            SwiftUI.Text(workout.start.formatted(date: .abbreviated, time: .shortened))
+                            SwiftUI.Text(dateText)
                                 .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
                         }
-                        Spacer()
+                    } trailing: {
                         SwiftUI.Text(Self.workoutDetail(workout))
                             .typeStyle(HarvestTokens.Typography.bodySm).monospacedDigit()
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        HarvestAccessibility.workoutRowSummary(
+                            modalityTitle: Self.title(workout.modality),
+                            dateText: dateText,
+                            minutes: mins,
+                            activeKcal: activeKcal
+                        )
+                    )
                 }
             }
         }

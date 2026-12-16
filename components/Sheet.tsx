@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MORPH, SPRINGS } from "@/lib/design/motion";
 import { springScrollIntoView } from "@/lib/dom/spring-scroll";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
@@ -56,14 +56,18 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   title: string; subtitle?: string; header?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
+  const present = useIsPresent();
+  const titleId = useId();
   const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
+    const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : null;
     if (takesFocus) panel.focus({ preventScroll: true });
     // Bring the panel into view on the same spring it grows on. A meal card scrolls itself, since
     // only it knows how far it will fold (components/useCardAttachScroll.ts).
@@ -75,6 +79,7 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
     return () => {
       stopScroll();
       panel.removeEventListener("keydown", onKeyDown);
+      if (panel.contains(document.activeElement) && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     };
     // Runs once per opened panel; reduced motion is read at open time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,7 +88,8 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   // The panel grows out of the card's lower edge and folds back into it on the card's own spring,
   // both ways (MORPH, after the Day card's board): the panel itself never fades, its content fades in
   // once it has room and out as it starts to fold.
-  return <motion.section ref={panelRef} tabIndex={-1} aria-label={title} data-attached-sheet="true"
+  return <motion.section ref={panelRef} tabIndex={-1} aria-labelledby={header ? undefined : titleId}
+    aria-label={header ? title : undefined} data-attached-sheet="true" inert={!present} aria-hidden={present ? undefined : true}
     className="attached-sheet min-w-0 w-full max-w-full overflow-clip outline-none"
     initial={reduceMotion ? false : { height: 0, marginTop: 0 }}
     animate={{ height: "auto", marginTop: ATTACHED_GAP }}
@@ -98,7 +104,7 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
       exit={{ opacity: 0, transition: reduceMotion ? { duration: 0 } : MORPH.contentOut }}>
     <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
       {header ?? <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal">
+        <h2 id={titleId} className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal">
           <span className="truncate">{title}</span>
         </h2>
         {subtitle && <p className="m-0 text-tiny text-muted">{subtitle}</p>}
@@ -131,15 +137,20 @@ function InsetSheet({ title, subtitle, inset, onClose, children, footer }: {
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
+    const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : null;
     if (takesFocus) panel.focus({ preventScroll: true });
     function onKeyDown(e: KeyboardEvent) {
       if (isSheetCloseKey(e.key)) onCloseRef.current();
     }
     panel.addEventListener("keydown", onKeyDown);
-    return () => panel.removeEventListener("keydown", onKeyDown);
+    return () => {
+      panel.removeEventListener("keydown", onKeyDown);
+      if (panel.contains(document.activeElement) && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+    };
   }, [takesFocus]);
   return <section ref={panelRef} tabIndex={-1} aria-label={title} data-inset-sheet="true"
     className="flex min-w-0 w-full max-w-full flex-col gap-3 outline-none">
@@ -201,6 +212,8 @@ function ModalSheet({
 }) {
   // Reduced motion: a plain fade, no scale.
   const reduceMotion = useReducedMotion();
+  const present = useIsPresent();
+  const titleId = useId();
   const scrimDuration = reduceMotion ? 0.12 : 0.2;
 
   const takesFocus = useTakesFocus();
@@ -279,22 +292,13 @@ function ModalSheet({
 
   const origin = placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%";
   return (
-    <div
-      ref={dialogRef}
-      className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
+    <div ref={dialogRef} className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
+      role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId}
+      aria-label={header ? title : undefined} inert={!present} aria-hidden={present ? undefined : true}>
       <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         transition={{ duration: scrimDuration }}>
-        <button
-          ref={scrimRef}
-          type="button"
-          aria-label="Close"
-          className="sheet-popover-scrim absolute inset-0"
-          onClick={onClose}
-        />
+        <button ref={scrimRef} type="button" aria-label="Close"
+          className="sheet-popover-scrim absolute inset-0" onClick={onClose} />
       </motion.div>
       {/* The card scales out of the button that opened it on the snappy spring and folds back
           into it on close. */}
@@ -325,25 +329,13 @@ function ModalSheet({
         <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
           {header ?? <div className="flex min-w-0 flex-col gap-1 pt-1">
             {/* Screen and sheet titles speak in the display face (DESIGN.md §Typography; Kimi K1). */}
-            <h2
-              className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]"
-            >
+            <h2 id={titleId} className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]">
               {title}
             </h2>
-            {subtitle && (
-              <p className="m-0 text-tiny font-normal leading-body-sm text-muted">
-                {subtitle}
-              </p>
-            )}
+            {subtitle && <p className="m-0 text-tiny font-normal leading-body-sm text-muted">{subtitle}</p>}
           </div>}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="sheet-close tap flex shrink-0 items-center justify-center"
-          >
-            <CloseIcon />
-          </button>
+          <button type="button" onClick={onClose} aria-label="Close"
+            className="sheet-close tap flex shrink-0 items-center justify-center"><CloseIcon /></button>
         </div>
         <div ref={bodyRef} className="sheet-body min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</div>
         {footer && <div className="min-w-0 shrink-0">{footer}</div>}
@@ -356,13 +348,7 @@ function ModalSheet({
  * Standalone selection pill — `.pill` shell around a `.pill-in` interior
  * (globals.css). Active uses the ink gradient segment from Foods.dc.html.
  */
-export function Pill({
-  active,
-  muted,
-  disabled,
-  onClick,
-  children,
-}: {
+export function Pill({ active, muted, disabled, onClick, children }: {
   active?: boolean;
   muted?: boolean;
   /** For a toggle whose store is unreachable — the state still shows, the tap does nothing. */
@@ -372,18 +358,10 @@ export function Pill({
 }) {
   return (
     <div className="pill inline-flex">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={active}
-        disabled={disabled}
+      <button type="button" onClick={onClick} aria-pressed={active} disabled={disabled}
         className={`pill-in tap flex items-center justify-center px-4 disabled:opacity-40 text-tiny font-normal ${
-          active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"
-        }`}
-        style={active ? { background: "var(--grad-ink)" } : undefined}
-      >
-        {children}
-      </button>
+          active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"}`}
+        style={active ? { background: "var(--grad-ink)" } : undefined}>{children}</button>
     </div>
   );
 }

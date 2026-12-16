@@ -4,6 +4,8 @@ import SwiftUI
 struct RecordSection: View {
     let recorder: RecordingController
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var discarding = false
 
     var body: some View {
@@ -14,13 +16,20 @@ struct RecordSection: View {
                 waiting
             } else {
                 ForEach(Sport.allCases, id: \.self) { sport in
-                    Button("Start \(sport.rawValue)", systemImage: sport.symbol) { recorder.start(sport) }
-                        .frame(minHeight: 44)
+                    Button("Start \(sport.rawValue)", systemImage: sport.symbol) {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+                            recorder.start(sport)
+                        }
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityHint("Starts recording a GPS \(sport.rawValue) route on this iPhone")
                 }
             }
             if let notice = recorder.notice { message(notice) }
         } header: {
             Text("Record")
+                .accessibilityAddTraits(.isHeader)
         } footer: {
             Text("Recording goes on with the screen locked, and iOS shows its location indicator. Location is off when you pause, end or discard.")
         }
@@ -34,26 +43,55 @@ struct RecordSection: View {
 
     @ViewBuilder private func active(_ track: RecordedTrack) -> some View {
         let paused = track.phase == .paused
+        let statusText = status(track)
         VStack(alignment: .leading, spacing: 4) {
             Label {
                 Text(paused ? "Paused" : "Recording \(track.sport.rawValue)")
             } icon: {
-                Image(systemName: paused ? "pause.circle" : "record.circle").foregroundStyle(paused ? Color.primary : Color.clay)
+                Image(systemName: paused ? "pause.circle" : "record.circle")
+                    .foregroundStyle(paused ? Color.primary : Color.clay)
+                    .accessibilityHidden(true)
             }
             .font(.headline)
             Text("\(track.pointCount) points").font(.title2.weight(.semibold)).monospacedDigit()
-            Text(status(track)).note()
+            Text(statusText).note()
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            RouteAccessibility.activeRecordingSummary(
+                sportName: track.sport.rawValue,
+                paused: paused,
+                pointCount: track.pointCount,
+                statusText: statusText
+            )
+        )
         if recorder.isWaiting {
             waiting
         } else if paused {
-            Button("Resume", systemImage: "play.fill") { recorder.resume() }.frame(minHeight: 44)
+            Button("Resume", systemImage: "play.fill") {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.resume() }
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityHint("Resumes GPS route recording")
         } else {
-            Button("Pause", systemImage: "pause.fill") { recorder.pause() }.frame(minHeight: 44)
+            Button("Pause", systemImage: "pause.fill") {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.pause() }
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityHint("Pauses GPS location tracking")
         }
-        Button("End and keep", systemImage: "stop.fill") { recorder.end() }.frame(minHeight: 44)
-        Button("Discard", systemImage: "trash", role: .destructive) { discarding = true }.frame(minHeight: 44)
+        Button("End and keep", systemImage: "stop.fill") {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.end() }
+        }
+        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityHint("Stops recording and saves this route on this iPhone")
+        Button("Discard", systemImage: "trash", role: .destructive) { discarding = true }
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityHint("Asks for confirmation before deleting this recording")
     }
 
     private func status(_ track: RecordedTrack) -> String {
@@ -64,21 +102,40 @@ struct RecordSection: View {
     }
 
     @ViewBuilder private var waiting: some View {
-        HStack {
-            ProgressView()
-            Text("Waiting for location access")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView().accessibilityHidden(true)
+                    Text("Waiting for location access")
+                }
+            } else {
+                HStack {
+                    ProgressView().accessibilityHidden(true)
+                    Text("Waiting for location access")
+                }
+            }
         }
         .frame(minHeight: 44)
-        Button("Cancel") { recorder.cancelWaiting() }.frame(minHeight: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Waiting for location access")
+        Button("Cancel") { recorder.cancelWaiting() }
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityHint("Cancels waiting for location access")
     }
 
     @ViewBuilder private func message(_ notice: RecordingController.Notice) -> some View {
-        Label(notice.text, systemImage: "exclamationmark.triangle").font(.callout)
+        Label(notice.text, systemImage: "exclamationmark.triangle")
+            .font(.callout)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Alert: \(notice.text)")
         if notice.opensSettings {
             Button("Open Settings", systemImage: "gear") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
-            .frame(minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityHint("Opens iOS Settings for Craft Routes")
         }
     }
 }
@@ -108,16 +165,30 @@ struct RecordingsSection: View {
         if !recorder.saved.isEmpty {
             Section("Recordings on this iPhone") {
                 ForEach(recorder.saved) { track in
+                    let dayText = Format.day(track.start.date)
                     NavigationLink(value: track.id) {
                         Label {
                             VStack(alignment: .leading) {
-                                Text("\(track.sport.title), \(Format.day(track.start.date))")
+                                Text("\(track.sport.title), \(dayText)")
                                 Text(track.phase == .ended ? "\(track.pointCount) points" : "\(track.pointCount) points · interrupted").note()
                             }
                         } icon: {
                             Image(systemName: track.sport.symbol)
+                                .accessibilityHidden(true)
                         }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        RouteAccessibility.savedRecordingSummary(
+                            sportTitle: track.sport.title,
+                            dateText: dayText,
+                            pointCount: track.pointCount,
+                            ended: track.phase == .ended
+                        )
+                    )
+                    .accessibilityHint("Opens route summary and export")
                     .swipeActions { Button("Delete", role: .destructive) { deleting = track } }
                 }
             }

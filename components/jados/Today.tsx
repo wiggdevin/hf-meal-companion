@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { ResolvedDay, RuleMark as Mark, SlotId, Store } from "@/lib/types";
@@ -83,9 +83,14 @@ export default function Today(props: Props) {
   const left = day.targets ? Math.round(day.targets.kcal - day.consumed.kcal) : null;
   const calories = n(Math.abs(left ?? day.consumed.kcal));
   const panel = useRef<HTMLDialogElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const sheetTitleId = useId();
   const [section, setSection] = useState<Section | null>(null);
   const [copied, setCopied] = useState("");
   function show(title: Section) {
+    if (!panel.current?.open && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      returnFocus.current = document.activeElement;
+    }
     setCopied("");
     tapFeedback("select");
     setSection(title);
@@ -97,6 +102,12 @@ export default function Today(props: Props) {
     else panel.current.querySelector("button")?.focus();
   }, [section]);
   function close() { panel.current?.close(); }
+  function handleDialogClose() {
+    setSection(null);
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  }
   const text = `JADOS · ${day.date} · ${partial ? "At least " : ""}${n(day.consumed.kcal)} kcal logged · ${n(day.consumed.protein)} g protein`;
   const openDayControls = () => {
     close();
@@ -123,7 +134,7 @@ export default function Today(props: Props) {
   return <Kit screen={`today ${section === "Meal details" ? "lower" : ""}`} className="today-surface">
     <div className="todayScroll">
       <div className="passArea">
-        <div className="aura" />
+        <div className="aura" aria-hidden="true" />
         <Link href="/settings" className="leftAvatar" aria-label="Profile"><Avatar /></Link>
         <div className="passButton" aria-hidden="true">
           <span className="pass foil"><Wordmark /><Art name={`stamp-${look}`} className="stamp" />
@@ -158,15 +169,16 @@ export default function Today(props: Props) {
       <div className="roundActions">
         {primary !== "log" ? logButton(false)
           : onScan && <button type="button" onClick={onScan}><span><Icon name="scan" size={21} /></span>Scan</button>}
-        <button type="button" aria-haspopup="dialog" onClick={() => show("More")}><span><Icon name="dots" size={21} /></span>More</button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={section !== null} onClick={() => show("More")}><span><Icon name="dots" size={21} /></span>More</button>
       </div>
       <Score row={health.row} minutes={minutes} protein={day.consumed.protein} partial={partial} />
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>
-    <dialog ref={panel} aria-label={section ?? "Day details"} className="pass-sheet" onClose={() => setSection(null)}
+    <dialog ref={panel} aria-modal="true" aria-labelledby={section ? sheetTitleId : undefined}
+      aria-label={section ? undefined : "Day details"} className="pass-sheet" onClose={handleDialogClose}
       onClick={(event) => { if (event.target === panel.current) dismissSheet(panel.current); }}>
       <div className={"sheet" + (section === "Live widgets" ? " widget-sheet" : "")}>
-        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>{section}<button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
+        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={sheetTitleId}>{section}</span><button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
         {section === "More" && <>
           {onScan && <button className="row" type="button" onClick={() => leaveFor(onScan)}>Scan <Icon name="scan" /></button>}
           <Link className="row" href="/foods#recipes">Cook <Icon name="cook" /></Link>
@@ -201,7 +213,7 @@ export default function Today(props: Props) {
               if ((e as Error).name !== "AbortError") setCopied("Select the text above to copy it.");
             }
           }}>Share summary</button>
-          <p role="status">{copied}</p>
+          <p role="status" aria-live="polite" aria-atomic="true">{copied}</p>
         </>}
         {section === "Daily score" && <>
           <p>{health.row?.readiness_score == null ? "No readiness reading for this day." : "Readiness from your connected health source. Dots show available readings."}</p>
