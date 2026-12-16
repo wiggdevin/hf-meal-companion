@@ -33,6 +33,12 @@ export const healthFixtures: Record<string, Builder> = {
       status: "finished", started_at: "2040-01-01T12:00:00Z", ended_at: "2040-01-01T12:45:00Z" },
     match: { user_id: owner, id }, touch: () => ({ rpe: 7 }) };
   },
+  training_routines: async (owner) => {
+    const id = randomUUID();
+    return { table: "training_routines", row: { id, user_id: owner, name: "Upper A",
+      exercises: ["Bench Press", "Row"], rev: 1 },
+    match: { user_id: owner, id }, touch: () => ({ name: "Upper B", rev: 2 }) };
+  },
   training_import_links: async (owner) => {
     const sessionId = randomUUID();
     const workoutId = randomUUID();
