@@ -212,7 +212,7 @@ export default function Disclosure({ title, aside, count, variant = "card", size
   const toggle = (
     <button type="button" id={`${id}-toggle`} aria-expanded={open} aria-controls={panelId}
       onClick={() => setOpen(!open)}
-      className={`disclosure-summary tap flex ${s.row} cursor-pointer items-center gap-3 py-2 ${variant === "card" ? "px-4" : "px-0"}`}>
+      className={`disclosure-summary tap flex ${s.row} cursor-pointer items-center gap-3 ${variant === "card" ? "px-4 py-3" : "px-0 py-2"}`}>
       <span className={`min-w-0 flex-1 ${truncate ? "truncate" : "break-words"} ${titleClassName ?? `${s.title} font-medium text-charcoal`}`}>{title}</span>
       {note != null && note !== false && <span className="shrink-0 text-tiny text-muted tabular-nums">{note}</span>}
       <DisclosureChevron open={open} size={s.chevron} spring={spring} />
@@ -221,7 +221,7 @@ export default function Disclosure({ title, aside, count, variant = "card", size
   const header = heading === 2 ? <h2 className="m-0 font-normal">{toggle}</h2>
     : heading === 3 ? <h3 className="m-0 font-normal">{toggle}</h3> : toggle;
   const body = <DisclosurePanel id={panelId} open={open} keepMounted={keepMounted} onFound={() => setOpen(true)} spring={spring}
-    className={bodyClassName ?? (variant === "card" ? "px-4 pb-4" : "pb-2")}>{children}</DisclosurePanel>;
+    className={bodyClassName ?? (variant === "card" ? "px-4 pb-4 pt-1" : "pb-3 pt-1")}>{children}</DisclosurePanel>;
   if (variant === "row") {
     return <div className={`disclosure flex flex-col ${divider ? "border-t border-hairline" : ""} ${className}`.trim()}>
       {header}{body}</div>;

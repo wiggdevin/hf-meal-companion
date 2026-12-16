@@ -61,8 +61,7 @@ export default function SettingsPage() {
   const setup = !settings.onboardedAt && isExistingAccount(store.firstOpenedAt);
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
-      style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
+    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
       <PageTitle eyebrow="Settings" title="Profile" />
       <nav className="settings-shortcuts" aria-label="Jump to setting">
         <a href="#health">Health</a>

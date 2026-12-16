@@ -23,7 +23,7 @@ export {
 const GLOBAL: ChatScope = { kind: "global" };
 
 function Bar({ children }: { children: React.ReactNode }) {
-  return <div className="ground px-4 pb-3" style={{ paddingTop: "calc(var(--safe-top) + 8px)" }}>{children}</div>;
+  return <div className="page-safe-top ground px-4 pb-3">{children}</div>;
 }
 
 export default function CoachScreen() {

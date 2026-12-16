@@ -166,10 +166,7 @@ type NoteUndo = { account: AccountHandle; date: string; id: string; before: stri
  */
 function ShellSkeleton() {
   return (
-    <main
-      className="mx-auto flex w-full max-w-md flex-col gap-5 px-4"
-      style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
-    >
+    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
       <div className="h-10 w-40 rounded-full bg-fog" />
       <div className="h-80 rounded-[32px] bg-fog" />
       <div className="flex flex-col gap-3">
@@ -1072,7 +1069,7 @@ export default function Today() {
   return (
     <MotionConfig reducedMotion="user">
       <main
-        className="mx-auto flex w-full max-w-md flex-col gap-5 px-4"
+        className="mx-auto flex w-full max-w-md flex-col gap-4 px-4"
       >
         <Suspense fallback={null}>
           <LogIntentWatcher enabled={{ methods: captureActions().map((a) => a.method), scan: publicFeatureScan() }}
@@ -1192,7 +1189,7 @@ export default function Today() {
         {/* No header row: the stack is no longer only the plan — logged entries sit in it too —
             and the page is already titled with the day. A counter that read "Nothing logged yet"
             directly above a just-logged food was the last thing left saying otherwise. */}
-        <section className="flex flex-col gap-3 pb-8" aria-label="Today's plan">
+        <section className="flex flex-col gap-4 pb-8" aria-label="Today's plan">
           <div className="plan-title">
             <h2 className="section-title m-0 px-1 text-heading-sm leading-heading-sm">Your suggested meal plan</h2>
             <Link href="/foods" prefetch={false}>Foods</Link>

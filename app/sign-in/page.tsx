@@ -145,12 +145,12 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="sign-in-stage mx-auto w-full max-w-md flex min-h-dvh flex-col justify-center gap-7 px-5 py-8 text-charcoal">
+    <main className="sign-in-stage mx-auto w-full max-w-md flex min-h-dvh flex-col justify-center gap-6 px-4 py-8 text-charcoal">
       <SignInHeading creating={mode === "create"} />
       <DeletedNotice />
 
       <div className="shell">
-        <div className="surface flex flex-col gap-3.5 p-6">
+        <div className="surface flex flex-col gap-4 p-5">
           {stage !== "sent" && <GoogleSignInOption />}
           {stage === "sent" ? (
             <>
@@ -183,7 +183,9 @@ export default function SignInPage() {
         {mode === "create"
           ? "By creating an account you accept how this test version handles your data: "
           : "Other accounts never see your data. How it is handled: "}
-        <Link href="/privacy" className="underline">Privacy</Link>
+        <Link href="/privacy" className="tap inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-link underline underline-offset-2">
+          Privacy
+        </Link>
       </p>
     </main>
   );
@@ -279,7 +281,7 @@ type SignInFormProps = {
 
 function SignInForm({ email, setEmail, stage, message, onSubmit, submitLabel }: SignInFormProps) {
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
+    <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <label htmlFor="email" className=" pl-1.5 text-tiny text-graphite">
         Email
       </label>
