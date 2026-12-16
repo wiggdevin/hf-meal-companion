@@ -1,0 +1,6 @@
+# Build in a copy outside the repo (README); these catch strays.
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/

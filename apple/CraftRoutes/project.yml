@@ -1,0 +1,46 @@
+# XcodeGen spec for CraftRoutes, a separate internal iPhone app. It shares no target with
+# apple/MealCompanion. Generate in a copy outside the repo: see README.md.
+name: CraftRoutes
+options:
+  bundleIdPrefix: com.zerosum.mealcompanion
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+packages:
+  CraftRoutes:
+    path: .
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 95537YH484
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+targets:
+  CraftRoutes:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    dependencies:
+      - package: CraftRoutes
+        product: RouteCore
+      - sdk: CoreLocation.framework
+      - sdk: HealthKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zerosum.mealcompanion.craftroutes
+        PRODUCT_NAME: CraftRoutes
+        TARGETED_DEVICE_FAMILY: "1"
+        # Hand-written, so generating the project never rewrites a tracked file.
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: App/CraftRoutes.entitlements

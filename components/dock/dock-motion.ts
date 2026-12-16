@@ -23,7 +23,7 @@ export const COACH_HREF = "/coach";
 /* Springs: the dock reads the named springs in lib/design/motion.ts (PRD U10), never its own
    stiffness/damping. Each constant keeps its role name and takes the nearest named spring:
    - MORPH (capsule ⇄ bubble, the lens): `bouncy` — the glass keeps a little elastic give.
-   - TAB_MOVE and LEAD_EDGE (the lens and the edge it leads with): `snappy`.
+   - LEAD_EDGE (the leading edge of the lens): `snappy`.
    - TRAIL_EDGE: `bouncy`, deliberately slower than LEAD_EDGE, so the lens still stretches as it
      travels and catches up behind its leading edge.
    - PRESS: `snappy`. Deliberate difference: the old press spring (700/18) wobbled visibly; the
@@ -31,7 +31,6 @@ export const COACH_HREF = "/coach";
    - GROW (the ask field opening its tray): `snappy`, the same speed the old spring had.
    - FADE: the quick fade (0.15 s, the system's ease-out) in place of the dock's own 0.18 s. */
 export const MORPH = SPRINGS.bouncy;
-export const TAB_MOVE = SPRINGS.snappy;
 export const LEAD_EDGE = SPRINGS.snappy;
 export const TRAIL_EDGE = SPRINGS.bouncy;
 export const PRESS = SPRINGS.snappy;

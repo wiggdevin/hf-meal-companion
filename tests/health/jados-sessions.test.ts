@@ -100,14 +100,14 @@ describe("GAP-02, closed at the data layer: lifting detail and manual run distan
   });
 });
 
-describe("GAP-03: no native recording (05b); native recording stays disabled", () => {
-  it("no Swift source starts a workout session, live builder, route builder, location updates or background task", () => {
-    const hits = filesUnder("apple", ".swift").filter((f) =>
+describe("GAP-03: no native recording in MealCompanion (05b recorder lives in standalone apple/CraftRoutes)", () => {
+  it("no MealCompanion Swift source starts a workout session, live builder, route builder, location updates or background task", () => {
+    const hits = filesUnder("apple/MealCompanion", ".swift").filter((f) =>
       /HKWorkoutSession|HKLiveWorkoutBuilder|HKWorkoutRouteBuilder|CLLocationManager|BGTaskScheduler/.test(readFileSync(f, "utf8")));
     expect(hits).toEqual([]);
   });
 
-  it("the iOS app declares no background modes and no location usage", () => {
+  it("the MealCompanion iOS app declares no background modes and no location usage", () => {
     const plist = readFileSync(path.join(ROOT, "apple/MealCompanion/Apps/iOS/Info.plist"), "utf8");
     expect(plist).not.toMatch(/UIBackgroundModes|NSLocation/);
   });

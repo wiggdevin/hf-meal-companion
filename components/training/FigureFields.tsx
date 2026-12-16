@@ -32,14 +32,18 @@ export function DistanceField({ id, text, unit, valid, onText, onUnit }: {
   </div>;
 }
 
+export function EffortField({ id, text, onText }: { id: string; text: string; onText: (text: string) => void }) {
+  return <Field id={id} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="numeric" autoComplete="off"
+    value={text} error={parseEffort(text).valid ? null : "Enter a whole number, 1 to 10."}
+    onChange={(e) => onText(e.target.value)} />;
+}
+
 /** Effort and energy of a whole session: only what the person knows. */
 export function EffortAndEnergy({ id, effort, energy, onEffort, onEnergy }: {
   id: string; effort: string; energy: string; onEffort: (text: string) => void; onEnergy: (text: string) => void;
 }) {
   return <div className="flex items-start gap-2">
-    <Field id={`${id}-effort`} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="numeric" autoComplete="off"
-      value={effort} error={parseEffort(effort).valid ? null : "Enter a whole number, 1 to 10."}
-      onChange={(e) => onEffort(e.target.value)} />
+    <EffortField id={`${id}-effort`} text={effort} onText={onEffort} />
     <Field id={`${id}-energy`} label="Active energy, kcal (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
       value={energy} error={parseEnergy(energy).valid ? null : "Enter a number of kcal."}
       onChange={(e) => onEnergy(e.target.value)} />

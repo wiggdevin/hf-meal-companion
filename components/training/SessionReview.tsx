@@ -9,6 +9,7 @@ import type { TrainingSession } from "@/lib/training/schema";
 import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
 import DetailsForm from "./DetailsForm";
 import ImportLinkRow from "./ImportLinkRow";
+import NextTime from "./NextTime";
 import { setsByExercise } from "./set-draft";
 import SetRow from "./SetRow";
 import type { TrainingStore } from "./store";
@@ -45,7 +46,7 @@ export default function SessionReview({ store, session, readOnly, synced = true,
         <Figure label="Time" value={end === null ? `${timeText(session.startedAt, tz)} to unknown` : `${timeText(session.startedAt, tz)} to ${ends}`} />
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
-        {session.kind === "run" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store.h))} />
+        {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, preferredDistance(store.h))} />
           : <Figure label="Sets done" value={String(sets.filter((s) => s.done).length)} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
@@ -58,6 +59,8 @@ export default function SessionReview({ store, session, readOnly, synced = true,
           <DetailsForm store={store} session={session} onDone={() => setEditing(false)} />
         </DisclosurePanel>
       </div>}
+      {!readOnly && session.kind === "lift" && session.status === "finished"
+        && <NextTime store={store} session={session} synced={synced} />}
       {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h} session={session} synced={synced} />}
     </CardFrame>
     {groups.map(({ name, sets: rows }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>

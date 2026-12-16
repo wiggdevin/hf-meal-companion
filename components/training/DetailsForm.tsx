@@ -70,7 +70,7 @@ export default function DetailsForm({ store, session, onDone }: {
   const error = problem ?? refusal?.message;
   return <form className="flex flex-col gap-3 pt-3" onSubmit={(e) => { void save(e); }}>
     <Field id="details-title" label="Name (optional)" value={now.title} maxLength={120} onChange={(e) => edit("title")(e.target.value)} />
-    {session.kind === "run" && <DistanceField id="details-distance" text={now.distance} unit={unit} valid={metres.valid}
+    {session.kind !== "lift" && <DistanceField id="details-distance" text={now.distance} unit={unit} valid={metres.valid}
       onText={edit("distance")} onUnit={(next) => { setUnit(next); rememberTrainingPrefs(store.h, { distanceUnit: next }); }} />}
     <EffortAndEnergy id="details" effort={now.effort} energy={now.energy} onEffort={edit("effort")} onEnergy={edit("energy")} />
     <div className="flex items-start gap-2">

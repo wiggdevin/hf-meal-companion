@@ -33,6 +33,12 @@ export const healthFixtures: Record<string, Builder> = {
       status: "finished", started_at: "2040-01-01T12:00:00Z", ended_at: "2040-01-01T12:45:00Z" },
     match: { user_id: owner, id }, touch: () => ({ rpe: 7 }) };
   },
+  training_routines: async (owner) => {
+    const id = randomUUID();
+    return { table: "training_routines", row: { id, user_id: owner, name: "Upper A",
+      exercises: ["Bench Press", "Row"], rev: 1 },
+    match: { user_id: owner, id }, touch: () => ({ name: "Upper B", rev: 2 }) };
+  },
   training_import_links: async (owner) => {
     const sessionId = randomUUID();
     const workoutId = randomUUID();
@@ -52,6 +58,21 @@ export const healthFixtures: Record<string, Builder> = {
     return { table: "training_import_link_requests", row: { user_id: owner, request_id: requestId,
       session_id: randomUUID(), workout_id: randomUUID(), action: "link" },
     match: { user_id: owner, request_id: requestId }, touch: () => ({ action: "unlink" }) };
+  },
+  workout_tracks: async (owner) => {
+    const workoutId = randomUUID();
+    const trackId = randomUUID();
+    const start = "2040-01-01T12:00:00.000Z";
+    const end = "2040-01-01T12:10:00.000Z";
+    const w = await adminClient().from("health_workouts").insert({ id: workoutId, user_id: owner,
+      source_id: await source(owner), vendor_workout_id: `tenancy-${workoutId}`, modality: "endurance",
+      start_time: start, end_time: end, tz: "UTC" });
+    if (w.error) throw new Error(`seed health_workouts: ${w.error.message}`);
+    const track = { version: 1, source: "recorder", id: trackId, sport: "run", start, end, tz: "UTC",
+      segments: [[{ lat: 0, lon: 0, at: start }, { lat: 0, lon: 0.001, at: end }]] };
+    return { table: "workout_tracks", row: { user_id: owner, workout_id: workoutId, source: "recorder",
+      id: trackId, start_time: start, track },
+    match: { user_id: owner, workout_id: workoutId }, touch: () => ({ start_time: "2040-01-01T12:05:00.000Z" }) };
   },
   manual_sleep_logs: async (owner) => {
     const id = randomUUID();

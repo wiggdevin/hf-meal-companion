@@ -16,7 +16,7 @@ export const MAX_OPS_PER_REQUEST = 1000;
 /** The body limit of the routes; the phone splits what it sends by it. */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 
-export const SESSION_KINDS = ["lift", "run"] as const;
+export const SESSION_KINDS = ["lift", "run", "ride"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_STATUSES = ["active", "paused", "finished", "discarded"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];

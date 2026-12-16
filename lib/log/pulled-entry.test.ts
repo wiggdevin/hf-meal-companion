@@ -28,6 +28,17 @@ function card(over: Partial<LoggedFood> = {}): LoggedFood {
 const day = (date: string, extras: LoggedFood[]): StoredDay => ({ date, extras } as StoredDay);
 
 describe("projectPulledEntry", () => {
+  it("shows a delayed gram portion correction on the card before opening the sheet", () => {
+    const original = { "2026-10-10": day("2026-10-10", [card()]) };
+    const edit = row({ items: [{ ...(row().items as object[])[0], grams: 100, qty: 100, was_edited: true }] });
+    const read = (entryRow: Record<string, unknown>) =>
+      projectPulledEntry(original, "e1", entryRow)["2026-10-10"].extras![0];
+    const amount = { grams: 100, qty: 100, portionLabel: "100 g", macros: { kcal: 200 } };
+    expect(read(edit)).toMatchObject({ ...amount, items: [amount], note: "from the tablet" });
+    const unedited = row({ items: [{ ...(row().items as object[])[0], grams: 100, qty: 100, was_edited: false }] });
+    expect(read(unedited).portionLabel).toBe("1 item");
+  });
+
   it("puts another device's new entry on Today, counted from its snapshots", () => {
     const days = projectPulledEntry({}, "e1", row());
     const shown = days["2026-10-10"]?.extras?.[0];

@@ -328,8 +328,8 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   return <motion.div data-dock-assistant="true" data-open={open ? "true" : undefined}
     data-tray={tray ? "true" : undefined} data-current={onCoach ? "true" : undefined}
     className="relative shrink-0"
-    style={{ height, width: open && measured ? width : BUBBLE, flex: !measured && open ? "1 1 0" : undefined }}
-    initial={false} animate={measured ? { width: open ? width : BUBBLE } : undefined}
+    style={{ height, flexBasis: BUBBLE, minWidth: 0 }}
+    initial={false} animate={{ flexGrow: open ? 1 : 0 }}
     transition={reduce ? INSTANT : MORPH}
     whileTap={reduce || open ? undefined : { scale: 0.92 }}
     onPanStart={open ? panStart : undefined} onPan={open ? panMove : undefined} onPanEnd={open ? panEnd : undefined}

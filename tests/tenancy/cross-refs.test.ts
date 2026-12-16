@@ -41,13 +41,13 @@ type Case = "insert" | "update" | "underB";
  * stays A's own, so a refusal can only come from the reference under test (review r6 finding 1).
  */
 type Declared = { writer: "user" | "service_role"; align?: Record<string, string>;
-  holes?: Case[]; reason?: string; notProven?: string };
+  insertOnly?: boolean; holes?: Case[]; reason?: string; notProven?: string };
 const refs = declaredRefs as Record<string, Declared>;
 const tables = manifest as Record<string, { seed: string; ops: string[] }>;
 const seeds = Object.fromEntries(Object.entries(tables).map(([t, v]) => [t, v.seed]));
 const HAS_USER_ID = new Set(["coach_messages", "duplicate_groups", "favorites_foods",
   "favorites_recipes", "health_samples", "health_workouts", "ingest_events", "media_objects", "target_proposals",
-  "training_import_links", "user_food_prefs"]);
+  "training_import_links", "user_food_prefs", "workout_tracks"]);
 
 type Outcome = { error: string | null; persisted: boolean };
 
@@ -84,9 +84,13 @@ describe.skipIf(!HAS_DB)("cross-account references are declared", () => {
   });
 
   it("a user-written reference sits in a table the user may insert into and update", () => {
-    const unprovable = Object.entries(refs).filter(([key, v]) => v.writer === "user"
-      && !["insert", "update"].every((op) => tables[key.split(".")[0]].ops.includes(op)))
-      .map(([key]) => key);
+    const unprovable = Object.entries(refs).filter(([key, v]) => {
+      if (v.writer !== "user") return false;
+      const ops = tables[key.split(".")[0]].ops;
+      return v.insertOnly
+        ? !ops.includes("insert") || ops.includes("update")
+        : !["insert", "update"].every((op) => ops.includes(op));
+    }).map(([key]) => key);
     expect(unprovable).toEqual([]);
   });
 
@@ -173,12 +177,14 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("no row points at another account's row"
         return attempt(writer(), f, "insert", r.column, target.match.id);
       });
 
-    check(key, "update", `${key}: ${via} cannot repoint A's row at B's ${r.references}`,
-      async () => {
-        const target = await seed(seeds[r.references], b.id);
-        const f = await build(seeds[r.table], a.id);
-        return attempt(writer(), f, "update", r.column, target.match.id);
-      });
+    if (!d.insertOnly) {
+      check(key, "update", `${key}: ${via} cannot repoint A's row at B's ${r.references}`,
+        async () => {
+          const target = await seed(seeds[r.references], b.id);
+          const f = await build(seeds[r.table], a.id);
+          return attempt(writer(), f, "update", r.column, target.match.id);
+        });
+    }
 
     if (d.writer === "user" && HAS_USER_ID.has(r.table)) {
       check(key, "underB", `${key}: A cannot file a row under B's user_id that points at her ${

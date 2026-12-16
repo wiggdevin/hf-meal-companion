@@ -10,12 +10,19 @@ import { timeText, titleText } from "@/lib/training/figures";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { useOnline } from "@/lib/use-online";
+import ActivityShares from "./ActivityShares";
+import EndurancePlan from "./EndurancePlan";
 import NextMealRow from "./NextMealRow";
+import NutritionReview from "./NutritionReview";
+import PrivateTracks from "./PrivateTracks";
 import RecentSessions from "./RecentSessions";
+import RideHint from "./RideHint";
+import Routines from "./Routines";
 import RunForm from "./RunForm";
 import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
-import { isLive, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
+import StrengthProgram from "./StrengthProgram";
+import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
 import { useTrainingStore } from "./useTrainingStore";
 
 /**
@@ -32,13 +39,14 @@ function shownSession(sessions: LocalTrainingSession[], chosen: string | null): 
 export default function AccountTraining({ h, client }: { h: AccountHandle; client: TrainingClient }) {
   const { store, view } = useTrainingStore(h, client);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [logging, setLogging] = useState(false);
+  const [logging, setLogging] = useState<DistanceKind | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const logRun = useRef<HTMLButtonElement>(null);
-  const wasLogging = useRef(false);
-  // The run form took the keyboard with it; closed, it gives it back to the button that opened it.
+  const logRide = useRef<HTMLButtonElement>(null);
+  const wasLogging = useRef<DistanceKind | null>(null);
+  // The form took the keyboard with it; closed, it gives it back to the button that opened it.
   useEffect(() => {
-    if (wasLogging.current && !logging) logRun.current?.focus();
+    if (wasLogging.current && !logging) (wasLogging.current === "ride" ? logRide : logRun).current?.focus();
     wasLogging.current = logging;
   }, [logging]);
   const sessions = view.sessions ?? [];
@@ -59,7 +67,7 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
   const open = async (id: string) => {
     const failedToOpen = await store.open(id);
     setRefusal(failedToOpen === null ? null : "That session can't be opened without a connection. Try again when you are online.");
-    if (failedToOpen === null) { setChosen(id); store.dismissEnded(id); setLogging(false); }
+    if (failedToOpen === null) { setChosen(id); store.dismissEnded(id); setLogging(null); }
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -83,9 +91,20 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
       onFinished={() => setChosen(shown.session.id)} onDiscarded={() => setChosen(null)} onClose={() => setChosen(null)} />}
     {shown !== null && <SendState store={store} held={shown} reached={view.reached} />}
 
-    {shown === null && logging && <RunForm store={store} tz={tz}
-      onLogged={() => setLogging(false)} onCancel={() => setLogging(false)} />}
-    {shown === null && !logging && <StartCard store={store} tz={tz} logRun={logRun} onLogRun={() => setLogging(true)} />}
+    {shown === null && logging && <RunForm kind={logging} store={store} tz={tz}
+      onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
+    {shown === null && !logging && <StartCard store={store} tz={tz} logRun={logRun} logRide={logRide} onLog={setLogging} />}
+    {shown === null && !logging && <Routines store={store} tz={tz} />}
+    {/* Keep an unsaved preview while another form is open. An account change unmounts this entire screen. */}
+    <div hidden={shown !== null || logging !== null}>
+      <div className="flex flex-col gap-4">
+        <StrengthProgram store={store} tz={tz} />
+        <EndurancePlan store={store} tz={tz} />
+        <PrivateTracks h={h} />
+        <ActivityShares h={h} />
+        <NutritionReview h={h} />
+      </div>
+    </div>
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }
@@ -114,21 +133,25 @@ function SendState({ store, held, reached }: { store: TrainingStore; held: Local
   </div>;
 }
 
-function StartCard({ store, tz, logRun, onLogRun }: {
-  store: TrainingStore; tz: string; logRun: Ref<HTMLButtonElement>; onLogRun: () => void;
+function StartCard({ store, tz, logRun, logRide, onLog }: {
+  store: TrainingStore; tz: string; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>;
+  onLog: (kind: DistanceKind) => void;
 }) {
   const schedule = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
   const planned = plannedOn(parseSchedule(schedule), todayIso());
   const [refusal, setRefusal] = useState<Refusal>(null);
-  const start = async (title: string | null) => setRefusal(await store.start("lift", tz, title));
+  const start = async (kind: "lift" | "ride", title: string | null) => setRefusal(await store.start(kind, tz, title));
   return <CardFrame as="section" title="Train now"
     meta={planned === null ? "No watch needed" : "Today is a day of your training week"}>
-    {planned !== null && <Button variant="primary" size="lg" block onClick={() => { void start(planned); }}>
+    {planned !== null && <Button variant="primary" size="lg" block onClick={() => { void start("lift", planned); }}>
       <span className="truncate">{`Start ${planned}`}</span></Button>}
     <div className="flex flex-wrap gap-2">
-      <Button variant={planned === null ? "primary" : "secondary"} onClick={() => { void start(null); }}>Start lift</Button>
-      <Button ref={logRun} variant="secondary" onClick={onLogRun}>Log run</Button>
+      <Button variant={planned === null ? "primary" : "secondary"} onClick={() => { void start("lift", null); }}>Start lift</Button>
+      <Button variant="secondary" onClick={() => { void start("ride", null); }}>Start ride</Button>
+      <Button ref={logRun} variant="secondary" onClick={() => onLog("run")}>Log run</Button>
+      <Button ref={logRide} variant="secondary" onClick={() => onLog("ride")}>Log ride</Button>
     </div>
+    <RideHint />
     {refusal && <p role="alert" className="m-0 text-caption text-alert">{refusal.message}</p>}
   </CardFrame>;
 }
