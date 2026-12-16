@@ -17,6 +17,7 @@ const GLOBAL_CLOCK = read("supabase/migrations/20270105110100_recipe_catalog_glo
 const PANTRY = read("supabase/migrations/20270115090000_jados_pantry_freshness.sql");
 const UP = read("supabase/migrations/20270119090000_jados_shopping_meal_diners_and_purchase_form.sql");
 const DOWN = read("supabase/migrations/down/20270119090000_jados_shopping_meal_diners_and_purchase_form.down.sql");
+const DOWN_MODES = read("supabase/migrations/down/20270124090000_jados_shopping_modes_and_areas.down.sql");
 
 function literals(sql: string, name: string): string[] {
   const start = sql.indexOf(`${name} text[] := array[`);
@@ -393,12 +394,13 @@ describe.skipIf(!HAS_DB)("20270119090000_jados_shopping_meal_diners_and_purchase
     expect(seeded(
       UP,
       insertPeriod("null"),
+      DOWN_MODES,
       DOWN,
       DOWN,
       record(`(select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'shopping_periods' and column_name = 'meal_people')`),
     )).toEqual(["0"]);
 
-    expect(() => seeded(insertPeriod(`'{"dinner": 4}'::jsonb`), DOWN))
+    expect(() => seeded(insertPeriod(`'{"dinner": 4}'::jsonb`), DOWN_MODES, DOWN))
       .toThrow(/lists have per-meal diners; set app\.allow_down_data_loss = on/);
   });
 
