@@ -1,6 +1,6 @@
 name: Ops check
 
-# OD02 (docs/decisions/2026-10-12-owner-decisions.md): no new vendor. Every 15 minutes this checks
+# OD02 (docs/decisions/2026-10-12-owner-decisions.md): no new vendor. Every hour this checks
 # /api/health, the JSON and hosted backups, unfinished job passes, AI spend against its daily caps
 # and the month's search-grounding queries (scripts/ops-check.py), and
 # keeps one `ops-alert` issue per problem: opened when it starts, closed when it clears. Issue
@@ -8,12 +8,17 @@ name: Ops check
 # and SUPABASE_PROJECT_REF secrets exist (the same pair migration-drift.yml reads).
 # Run it by hand with a "test alert" rule to file and close one test issue for that rule.
 #
+# Hourly, not every 15 minutes (2026-12-16): OD02 sets no detection time, the backup (36 h) and
+# job-pass (12 h) rules are measured in hours, and 96 runs a day spent ~800 runner minutes per
+# 10 days. A health outage now opens its issue within about an hour; Vercel runtime logs and
+# crash reports are unchanged. Minute 23 avoids the top-of-hour scheduling delay.
+#
 # GitHub turns scheduled workflows off after 60 days without repository activity; re-enable this
 # one from the Actions tab if that ever happens.
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       test_alert:
@@ -43,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Standard library only: no install step on a job that runs 96 times a day.
+      # Standard library only: no install step on a job that runs 24 times a day.
       - name: Check health, backups, job passes and AI spend
         run: |
           if [ -n "$TEST_ALERT" ] && [ "$TEST_ALERT" != "none" ]; then
