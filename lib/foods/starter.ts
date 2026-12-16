@@ -9,7 +9,7 @@ import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { suggestionFoodIdentity, suggestionItemsVerdict } from "@/lib/coach/suggest-verdict";
 import {
   LEGACY_PREFERENCE_FLAGS, type LegacyPreferenceFlag,
-} from "@/lib/policy/profiles/legacy-flags";
+} from "@/lib/policy/profiles/legacy-flag-names";
 
 export type DietStyle = "omnivore" | "pescatarian" | "vegetarian" | "vegan";
 export type Starter = { id: string; role: FoodRole; unit: FoodUnit; grams: number; diets: readonly DietStyle[]; allergens?: readonly string[];

@@ -9,10 +9,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
-import CaptureSheet from "@/components/CaptureSheet";
 import CoachChat from "@/components/CoachChat";
 import CoachFrame from "@/components/coach/CoachFrame";
 import ConversationPicker from "@/components/coach/ConversationPicker";
+import { lazySheet } from "@/components/ui/lazy-sheet";
 import {
   rememberCoachThread, resumeChat, subscribeCoachResume, type Resume,
 } from "@/components/coach/coach-resume";
@@ -32,6 +32,8 @@ import {
 export const CHAT_LIMIT = 8;
 /** The server's own thread kind for the Sunday review: read here, never answered or managed. */
 export const REVIEW_KIND = "weekly_review";
+
+const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
 
 export type CoachHeaderContext = {
   thinking: boolean;

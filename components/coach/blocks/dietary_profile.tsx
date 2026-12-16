@@ -16,7 +16,7 @@ import {
 import { FOOD_PREFERENCE_PROFILE_ID } from "@/lib/policy/profiles/food-preference-rule";
 import {
   isMedicalItem, itemLabel, needsOwnConfirmation,
-} from "@/lib/policy/profiles/catalog-summary";
+} from "@/lib/policy/profiles/confirm-item";
 import type { DietaryProfileProposalBlockV1 } from "@/lib/coach/ui-blocks";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 

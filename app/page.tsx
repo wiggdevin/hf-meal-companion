@@ -3,6 +3,7 @@
 import { AccountChanged, currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone,
   type AccountHandle } from "@/lib/device/account";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { saveExtraNote } from "@/lib/log-note-client";
 import { getDay, loadStore, saveStore, upsertExtra, upsertFood } from "@/lib/store";
 import {
@@ -23,15 +24,11 @@ import { savingElsewhere } from "@/lib/log/today-state";
 import { readDeferred, retryDeferred } from "@/lib/log/picked-deferred";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
 import { slotIsReplaced, swapBaseMealId } from "@/lib/today/swap-base";
-import LogFoodSheet from "@/components/LogFoodSheet";
 import { labelAttempts, logLabelFood, settleLabelLog } from "@/components/LogFoodSheet.picks";
-import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 import { LoggedExtraCard } from "@/components/LoggedExtras";
 import ShoppingTodayCard from "@/components/today/ShoppingTodayCard";
-import NoteSheet, { type PortionCorrection } from "@/components/NoteSheet";
-import AddFoodSheet from "@/components/AddFoodSheet";
-import NutrientBreakdown from "@/components/NutrientBreakdown";
+import type { PortionCorrection } from "@/components/NoteSheet";
 import Sheet from "@/components/Sheet";
 import type { Food } from "@/lib/foods";
 import type { FoodComponent, LoggedFood, ResolvedDay, ResolvedSlot, SlotId, SlotOverride } from "@/lib/types";
@@ -47,12 +44,7 @@ import Notice from "@/components/ui/Notice";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import SlotCard, { SlotCardEnter, type SlotVariant } from "@/components/SlotCard";
 import { useMealFavorites } from "@/components/today/useMealFavorites";
-import SwapSheet from "@/components/SwapSheet";
 import type { TimingRun } from "@/lib/timing";
-import BarcodeScanSheet from "@/components/BarcodeScanSheet";
-import ScanConfirmSheet from "@/components/ScanConfirmSheet";
-import CaptureSheet from "@/components/CaptureSheet";
-import ScanReadySheet from "@/components/today/ScanReadySheet";
 import type { BarcodeResponse } from "@/lib/barcode/client";
 import { captureActions, captureOverlayProps } from "@/lib/capture-client";
 import { publicFeatureScan } from "@/lib/capture/public-flags";
@@ -106,11 +98,21 @@ import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import SlotCook from "@/components/today/SlotCook";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 
-// Sheets most visits never open: their code is fetched once the page has settled.
+// Sheets most visits never open: their code is fetched once the page has settled (or on tap).
 const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edit meal");
 const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
 const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
-const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet];
+const LogFoodSheet = lazySheet(() => import("@/components/LogFoodSheet"), "Log what you ate");
+const NoteSheet = lazySheet(() => import("@/components/NoteSheet"), "Meal note");
+const AddFoodSheet = lazySheet(() => import("@/components/AddFoodSheet"), "Add a food");
+const SwapSheet = lazySheet(() => import("@/components/SwapSheet"), "Swap meal");
+const BarcodeScanSheet = lazySheet(() => import("@/components/BarcodeScanSheet"), "Scan a barcode");
+const ScanConfirmSheet = lazySheet(() => import("@/components/ScanConfirmSheet"), "Scanned food");
+const ScanReadySheet = lazySheet(() => import("@/components/today/ScanReadySheet"), "Scan a barcode");
+const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
+const RecipeEatenConfirm = lazySheet(() => import("@/components/RecipeEatenConfirm"), "Log recipe");
+const NutrientBreakdown = dynamic(() => import("@/components/NutrientBreakdown"), { ssr: false });
+const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet, LogFoodSheet, NoteSheet];
 
 // ------------------------------------------------------------- date glue
 //
