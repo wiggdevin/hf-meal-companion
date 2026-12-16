@@ -130,8 +130,12 @@ export default function BuildFlow({ accountId, countryCode, mealCount, initialDr
   switch (state.step) {
     case "budget":
       body = <StepBudget amount={state.draft.budgetAmount} currency={state.draft.currency} countryCode={countryCode}
+        priceMode={state.draft.priceMode}
         onSkip={() => dispatch({ type: "skip" })}
-        onNext={(amount, currency) => { dispatch({ type: "budget", amount, currency }); dispatch({ type: "next" }); }} />;
+        onNext={(amount, currency, priceMode) => {
+          dispatch({ type: "budget", amount, currency, priceMode });
+          dispatch({ type: "next" });
+        }} />;
       break;
     case "ingredients":
       body = <>

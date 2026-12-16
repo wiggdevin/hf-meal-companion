@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Scale, Share, ShoppingCart } from "lucide-react";
+import { ExternalLink, Scale, Share, ShoppingCart } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
@@ -9,7 +9,7 @@ import CartProgress from "@/components/jados/CartProgress";
 import ShoppingRow from "@/components/ShoppingRow";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
-import type { ShoppingLine } from "@/lib/shopping/types";
+import type { PriceMode, ShoppingLine } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import ShopMode from "@/components/shopping/ShopMode";
@@ -21,13 +21,16 @@ import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 
 const StoreCompareSheet = lazySheet(() => import("@/components/shopping/StoreCompareSheet"), "Compare stores");
 const SharePreviewSheet = lazySheet(() => import("@/components/shopping/SharePreviewSheet"), "Share list");
-const LAZY_SHEETS = [StoreCompareSheet, SharePreviewSheet];
+const RetailerHandoffSheet = lazySheet(() => import("@/components/shopping/RetailerHandoffSheet"), "Retailer handoff");
+const LAZY_SHEETS = [StoreCompareSheet, SharePreviewSheet, RetailerHandoffSheet];
 
 /** What Shop mode and Compare stores need beyond the list itself (ShoppingView fills it). */
 export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
   "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit" | "tickError" | "onAddItems"> & {
   /** Reads the price book again after a failed read (Compare stores' Retry). */
   retryPrices?: () => void;
+  /** Saves the list's price mode (`save_money` | `balanced` | `premium`). */
+  setPriceMode?: (mode: PriceMode) => Promise<void>;
 };
 
 export type ShoppingListActions = {
@@ -80,6 +83,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
   const [shopping, setShopping] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   useIdlePreload(LAZY_SHEETS);
   /** S8: the list by aisle (default) or by saved store; only offered while a store is saved. */
   const [view, setView] = useState<"aisle" | "store">("aisle");
@@ -234,6 +238,8 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
           onClick={() => setCompareOpen(true)}>Compare stores</Button>}
         {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />}
           onClick={() => setShopping(true)}>Shop</Button>}
+        {shop?.period && <Button variant="secondary" leading={<ExternalLink size={18} aria-hidden="true" />}
+          onClick={() => setHandoffOpen(true)}>Retailer handoff</Button>}
         <Button variant="icon" aria-label="Share or copy this list" onClick={() => setShareOpen(true)}>
           <Share size={18} aria-hidden="true" /></Button></div>}
     </div>
@@ -264,7 +270,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
       </Disclosure>}
     </>}
     {shop && shopping && (() => {
-      const { retryPrices: _retry, ...shopModeProps } = shop;
+      const { retryPrices: _retry, setPriceMode: _setPriceMode, ...shopModeProps } = shop;
       return <ShopMode {...shopModeProps} title={title} lines={shown} lineChecked={isChecked}
         onToggleLine={(line) => void toggle(line)} aisleFor={aisleFor} tickError={error} onAddItems={onAddItems} onExit={() => setShopping(false)} />;
     })()}
@@ -278,12 +284,19 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
       readComplete={shop.readComplete}
       onRetryPrices={shop.retryPrices}
       onChooseStore={chooseStore}
+      onChangePriceMode={shop.setPriceMode}
       onClose={() => setCompareOpen(false)}
+    />}
+    {shop?.period && handoffOpen && <RetailerHandoffSheet
+      periodId={shop.period.id}
+      stores={stores}
+      onClose={() => setHandoffOpen(false)}
     />}
     {shareOpen && <SharePreviewSheet
       title={title}
       lines={shown.map((line) => ({ ...line, checked: isDone(line) }))}
       stores={stores}
+      overrides={overrides}
       onClose={() => setShareOpen(false)}
     />}
   </div></section>;

@@ -23,6 +23,7 @@
  */
 import { candidateKey, type BuildCandidate } from "@/lib/shopping/build-candidates";
 import type { PlaceStore, ShoppingDraft, ShoppingPreviewInput } from "@/lib/shopping/contracts";
+import type { PriceMode } from "@/lib/shopping/types";
 import type { Provenance } from "@/lib/types";
 
 export type BuildStep = "budget" | "ingredients" | "meals" | "stores" | "save";
@@ -81,7 +82,7 @@ export type BuildState = {
 };
 
 export type BuildAction =
-  | { type: "budget"; amount: number | null; currency: string | null }
+  | { type: "budget"; amount: number | null; currency: string | null; priceMode?: PriceMode }
   | { type: "next" }
   | { type: "skip" }
   | { type: "back" }
@@ -211,7 +212,7 @@ function startPreview(state: BuildState, patch: Partial<BuildState["meals"]> = {
 export function buildReducer(state: BuildState, action: BuildAction): BuildState {
   switch (action.type) {
     case "budget":
-      return budgeted(state, action.amount, action.currency);
+      return budgeted(state, action.amount, action.currency, action.priceMode);
     case "next": {
       if (state.step === "budget") return { ...state, step: "ingredients" };
       if (state.step === "ingredients") {
@@ -295,9 +296,17 @@ export function buildReducer(state: BuildState, action: BuildAction): BuildState
 }
 
 /** A new budget drops any preview made under the old one; the meals are planned again on the way. */
-function budgeted(state: BuildState, amount: number | null, currency: string | null): BuildState {
-  const draft = { ...state.draft, budgetAmount: amount, currency };
-  const same = state.draft.budgetAmount === amount && state.draft.currency === currency;
+function budgeted(state: BuildState, amount: number | null, currency: string | null, priceMode?: PriceMode): BuildState {
+  const nextPriceMode = priceMode ?? state.draft.priceMode;
+  const draft: ShoppingDraft = {
+    ...state.draft,
+    budgetAmount: amount,
+    currency,
+    ...(nextPriceMode !== undefined ? { priceMode: nextPriceMode } : {}),
+  };
+  const same = state.draft.budgetAmount === amount
+    && state.draft.currency === currency
+    && state.draft.priceMode === nextPriceMode;
   if (same || state.meals.status === "idle") return { ...state, draft };
   return { ...state, draft, meals: idleMeals(state.meals.request + 1) };
 }
