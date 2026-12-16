@@ -617,4 +617,28 @@ describe("NutritionReview", () => {
     expect(screen.getByText("Rev 3")).toBeTruthy();
     expect(attempt).toBe(3);
   });
+
+  it("accepts non-positive estimate.low (e.g. -10 and 0) without failing schema parse and omits invalid range text", async () => {
+    const base = makeReview({ proposal: null });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(recordCall(input, init));
+      return Response.json(makeReview({
+        proposal: null,
+        current: { ...base.current!, low: -10, high: 3700 },
+        partial: { ...base.partial!, low: 0, high: 3200 },
+      }));
+    }));
+
+    render(<NutritionReview h={hA} />);
+    fireEvent.click(screen.getByRole("button", { name: /Nutrition review/i }));
+
+    await screen.findByText("Active target");
+    expect(screen.queryByText("Couldn't read nutrition review")).toBeNull();
+    expect(screen.getByText("2,520")).toBeTruthy();
+    expect(screen.queryByText(/Estimated range/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "14d food gap" }));
+    expect(screen.getByText("2,490")).toBeTruthy();
+    expect(screen.queryByText(/Estimated range/i)).toBeNull();
+  });
 });

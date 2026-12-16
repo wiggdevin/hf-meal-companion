@@ -4,7 +4,7 @@ const count = z.int().min(0).max(28);
 const kcal = z.number().positive();
 const estimate = z.strictObject({
   status: z.enum(["burn_in", "held", "estimating", "blocked"]),
-  kcal: kcal.nullable(), low: kcal.nullable(), high: kcal.nullable(),
+  kcal: kcal.nullable(), low: z.number().finite().nullable(), high: kcal.nullable(),
   qualifiedDays: count, weighInCount: count, missingIntake: count,
   reason: z.string().nullable(), dataWeight: z.number().min(0).max(1),
 });
