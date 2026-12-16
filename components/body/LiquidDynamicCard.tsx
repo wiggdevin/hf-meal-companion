@@ -124,7 +124,7 @@ function WhyAdjusted({ result }: { result: LiquidDynamicResult }) {
 function ModeChips({ preferences, saving, onChange }: { preferences: LiquidPreferences; saving: boolean;
   onChange: (next: LiquidPreferences) => void }) {
   return (
-    <div className="pill-in flex gap-1 p-1" role="group" aria-label="Adjustment mode">
+    <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="Adjustment mode">
       {LIQUID_MODES.map((mode) => (
         <Chip key={mode} selected={preferences.mode === mode} disabled={saving}
           onClick={() => onChange({ ...preferences, mode })}>{MODE_LABELS[mode]}</Chip>

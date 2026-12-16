@@ -15,7 +15,7 @@ export default function EatsView({ recipeAccess = { enabled: false, loading: fal
   return (
     <>
       <OpenWorldInvitation />
-      <section aria-label="Favorites" className="flex flex-col gap-3">
+      <section aria-label="Favorites" className="flex flex-col gap-4">
         <EatsFoods shopping={recipeAccess.enabled} />
         {recipeAccess.enabled && <CatalogFavorites />}
       </section>

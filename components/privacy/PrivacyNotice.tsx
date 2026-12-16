@@ -7,7 +7,7 @@ import Tag from "@/components/ui/Tag";
 import { PROCESSORS } from "@/components/settings/ProcessorsSection";
 import { DELETED_ITEMS } from "@/components/settings/DeleteAccountCard";
 import { APP_NAME } from "@/lib/brand";
-import HfLogo from "@/components/brand/HfLogo";
+import { Kit, Wordmark } from "@/components/jados/Kit";
 
 const BODY = "m-0 text-body font-normal text-charcoal [text-wrap:pretty]";
 const LIST = "m-0 flex list-disc flex-col gap-1.5 pl-5 text-body font-normal text-charcoal";
@@ -21,9 +21,10 @@ const CAPTION = "m-0 text-caption font-normal text-muted";
  */
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-10"
-      style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
-      <HfLogo variant="horizontal" tone="auto" height={28} />
+    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-10">
+      <div className="privacy-brand px-1">
+        <Kit><Wordmark /></Kit>
+      </div>
       <PageTitle eyebrow={APP_NAME} title="Privacy" />
       <div className="flex flex-col gap-2">
         <Tag tone="yellow" className="self-start">Test version</Tag>
@@ -105,7 +106,12 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         </p>
       </Section>
 
-      <Link href="/" className="self-center text-caption text-muted underline">Back to {APP_NAME}</Link>
+      <Link
+        href="/"
+        className="tap inline-flex min-h-11 min-w-11 items-center justify-center self-center rounded-full px-4 text-caption font-medium text-link underline underline-offset-2"
+      >
+        Back to {APP_NAME}
+      </Link>
     </main>
   );
 }

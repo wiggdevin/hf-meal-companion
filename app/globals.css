@@ -326,6 +326,30 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* Subtle non-blocking top safe-area scrim so scrolled cards never collide sharply with the
+   iOS status bar / Dynamic Island. Height is 0px on devices without a top safe-area inset. */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  z-index: 30;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--color-paper) 0%,
+    color-mix(in srgb, var(--color-paper) 84%, transparent) 68%,
+    transparent 100%
+  );
+}
+
+/* Consistent top safe-area breathing room for primary and secondary route shells (4px rhythm). */
+.page-safe-top {
+  padding-top: max(16px, calc(var(--safe-top) + 12px));
+}
+
 /* Titles speak in the display voice (DESIGN.md §Typography): Archivo 600 with tight tracking. */
 h1,
 .font-display {
@@ -478,6 +502,12 @@ html[data-card-step] .surface.card-ink .surface :where(.surface):not(.matte, .me
   background: var(--color-fog);
   border: 1px solid rgb(var(--ink-rgb) / 0.05);
   box-shadow: inset 0 1px 2px rgb(var(--ink-rgb) / 0.06);
+}
+/* Multi-chip rows wrap cleanly on narrow (320px / 390px) phones with 8px gaps and card-scale corners. */
+.pill-in[role="group"]:not(.grid) {
+  flex-wrap: wrap;
+  gap: 8px;
+  border-radius: 24px;
 }
 
 /* Meal card: an eaten plan slot takes a light tint of the section hue. */
