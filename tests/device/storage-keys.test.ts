@@ -97,6 +97,7 @@ const STORAGE_FILES: Record<string, string> = {
   "components/shopping/BuildListCard.tsx": "account id in key: reads shopping-location:<id> only, as a new list's locale (at most 80 characters)",
   "components/shopping/build/StepStores.tsx": "account id in key: reads shopping-location:<id>; shopping-build-area:<id> (the typed store area, never sent as locale). Saved stores are on the account, not here",
   "lib/shopping/legacy-store-picks.ts": "account id in key: reads shopping-picked-stores:<id> (store names, at most 5) once to send them to the account, then removes it after a 200; never writes it",
+  "lib/shopping/pantry-levels.ts": "account: smc:u:<id>:pantry-full-grams (per-pantry-item full pack grams for remaining level chips)",
   "components/coach/RoleConfirm.tsx": "account: smc:u:<id>:role-confirm:<action>",
   "components/coach/coach-resume.ts": "account id in key: smc:coach:current:<id>",
   "components/coach/taste-chips-storage.ts": "account: smc:u:<id>:taste-chips:<proposal>",

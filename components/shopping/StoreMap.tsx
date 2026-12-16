@@ -13,23 +13,20 @@
  * - `invalidateSize()` once the step has opened (its height springs in) and on every resize, so
  *   tiles never paint into a stale box.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MAX_STORES } from "@/lib/shopping/build-flow";
 import type { PlaceStore } from "@/lib/shopping/contracts";
+import { distanceLabel } from "@/lib/shopping/distance";
 import styles from "./StoreMap.module.css";
 
+export { distanceLabel };
 export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const ATTRIBUTION = "© OpenStreetMap contributors";
 export const TWO_FINGER_HINT = "Use two fingers to move the map";
 /** The step's own height spring settles inside this; the map measures again after it. */
 const AFTER_OPEN_MS = 400;
-
-export function distanceLabel(metres: number): string {
-  if (!Number.isFinite(metres) || metres < 0) return "";
-  return metres < 1000 ? `${Math.max(10, Math.round(metres / 10) * 10)} m` : `${(metres / 1000).toFixed(1)} km`;
-}
 
 function isTouch(): boolean {
   if (typeof window === "undefined") return false;
@@ -50,18 +47,35 @@ export type StoreMapProps = {
   stores: PlaceStore[];
   pickedIds: string[];
   onToggle: (store: PlaceStore) => void;
+  /** Optional marker tap handler (e.g. raising a floating StoreCard on the Stores tab). */
+  onMarkerSelect?: (store: PlaceStore) => void;
+  /** Floating card slot rendered inside the map frame (Blueprint §3.5). */
+  overlay?: ReactNode;
+  /** Uses the taller 280 px map height for the Stores tab. */
+  tall?: boolean;
+  /** Hides the built-in row list when the caller renders its own rail & saved-store list. */
+  hideRows?: boolean;
 };
 
-export default function StoreMap({ center, stores, pickedIds, onToggle }: StoreMapProps) {
+export default function StoreMap({
+  center,
+  stores,
+  pickedIds,
+  onToggle,
+  onMarkerSelect,
+  overlay,
+  tall = false,
+  hideRows = false,
+}: StoreMapProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const map = useRef<L.Map | null>(null);
   const markers = useRef(new Map<string, L.Marker>());
-  const latest = useRef({ onToggle, pickedIds });
+  const latest = useRef({ onToggle, onMarkerSelect, pickedIds });
   const [touch] = useState(isTouch);
   const [hint, setHint] = useState(false);
   const full = pickedIds.length >= MAX_STORES;
 
-  useEffect(() => { latest.current = { onToggle, pickedIds }; }, [onToggle, pickedIds]);
+  useEffect(() => { latest.current = { onToggle, onMarkerSelect, pickedIds }; }, [onToggle, onMarkerSelect, pickedIds]);
 
   useEffect(() => {
     const element = box.current;
@@ -120,7 +134,8 @@ export default function StoreMap({ center, stores, pickedIds, onToggle }: StoreM
       const marker = L.marker([store.lat, store.lon], { icon: pinIcon(picked), title: store.name, alt: store.name })
         .addTo(view);
       marker.on("click", () => {
-        const { onToggle: toggle, pickedIds: now } = latest.current;
+        const { onToggle: toggle, onMarkerSelect: select, pickedIds: now } = latest.current;
+        if (select) { select(store); return; }
         if (!now.includes(store.id) && now.length >= MAX_STORES) return;
         toggle(store);
       });
@@ -137,7 +152,7 @@ export default function StoreMap({ center, stores, pickedIds, onToggle }: StoreM
   }, [stores]);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex flex-col gap-2 ${tall ? "shop-map-tall" : ""}`}>
       <div className={styles.frame}>
         <div ref={box} className={styles.map} role="application" aria-label="Map of stores nearby" />
         {touch && (
@@ -145,29 +160,34 @@ export default function StoreMap({ center, stores, pickedIds, onToggle }: StoreM
             {TWO_FINGER_HINT}
           </p>
         )}
+        {overlay}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer"
           className={`${styles.attribution} text-tiny`}>{ATTRIBUTION}</a>
       </div>
       {touch && <p className="m-0 text-caption text-muted">{TWO_FINGER_HINT}.</p>}
-      <p className="m-0 text-caption text-muted" aria-live="polite">
-        {full ? `${MAX_STORES} of ${MAX_STORES} picked. Unpick one to choose another.`
-          : `Pick up to ${MAX_STORES} stores.`}
-      </p>
-      <ul className={styles.rows} aria-label="Stores nearby">
-        {stores.map((store) => {
-          const on = pickedIds.includes(store.id);
-          return (
-            <li key={store.id}>
-              <button type="button" className={`${styles.row} tap`} aria-pressed={on}
-                disabled={!on && full} onClick={() => onToggle(store)}>
-                <span aria-hidden="true" className={`${styles.check} ${on ? styles.checkOn : ""}`}>{on ? "✓" : ""}</span>
-                <span className="min-w-0 flex-1 truncate text-body text-charcoal">{store.name}</span>
-                <span className="shrink-0 text-caption text-muted">{distanceLabel(store.distanceM)}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {!hideRows && (
+        <>
+          <p className="m-0 text-caption text-muted" aria-live="polite">
+            {full ? `${MAX_STORES} of ${MAX_STORES} picked. Unpick one to choose another.`
+              : `Pick up to ${MAX_STORES} stores.`}
+          </p>
+          <ul className={styles.rows} aria-label="Stores nearby">
+            {stores.map((store) => {
+              const on = pickedIds.includes(store.id);
+              return (
+                <li key={store.id}>
+                  <button type="button" className={`${styles.row} tap`} aria-pressed={on}
+                    disabled={!on && full} onClick={() => onToggle(store)}>
+                    <span aria-hidden="true" className={`${styles.check} ${on ? styles.checkOn : ""}`}>{on ? "✓" : ""}</span>
+                    <span className="min-w-0 flex-1 truncate text-body text-charcoal">{store.name}</span>
+                    <span className="shrink-0 text-caption text-muted">{distanceLabel(store.distanceM)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

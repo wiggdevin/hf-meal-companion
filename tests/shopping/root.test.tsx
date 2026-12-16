@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingRoot from "@/components/ShoppingRoot";
 import { shoppingDate } from "@/lib/shopping/labels";
@@ -55,6 +55,7 @@ it("lists saved periods outside the current date window and reopens one without 
   expect(mocks.listPeriods).toHaveBeenCalledWith();
   fireEvent.click(screen.getByRole("button", { name: "Older list" }));
   await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith(older.id));
+  openPlanner();
   await waitFor(() => expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-07-01"));
   expect(mocks.preview).not.toHaveBeenCalled();
 });
@@ -74,6 +75,7 @@ it("keeps the latest list selection when an earlier open finishes late", async (
   await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith(older.id));
   fireEvent.click(screen.getByRole("button", { name: /Open your saved lists/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^List for 27 Sept? – 3 Oct27/ }));
+  openPlanner();
   await waitFor(() => expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-09-27"));
   await act(async () => { rejectOlder(new Error("Late failed request")); });
   expect(screen.queryByText("Late failed request")).toBeNull();
@@ -126,6 +128,7 @@ it("keeps area and store notes under the current account's device key", async ()
   mocks.listPeriods.mockResolvedValue([]);
   render(<ShoppingRoot />);
   expect(await screen.findByRole("heading", { name: "Shopping" })).toBeTruthy();
+  openPlanner();
   fireEvent.change(screen.getByLabelText("Shopping area (optional)"), { target: { value: "80202" } });
   fireEvent.change(screen.getByLabelText("Preferred stores (optional notes)"),
     { target: { value: "My usual grocer" } });
@@ -161,9 +164,10 @@ it("starts this week's list through addItems when none is selected, then adds ea
   expect(await screen.findByText("2 items added.")).toBeTruthy();
   expect(screen.queryByText(/No saved lists yet/)).toBeNull();
 });
-/** The planner sits on the Plan panel (Phase 20 1b, S4). */
+/** The manual planner opens via Plan -> Customize plan (Blueprint §3.2). */
 function openPlanner() {
   fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
 }
 afterEach(() => { cleanup(); vi.clearAllMocks(); unbindAccount(); });
 
@@ -211,8 +215,9 @@ it("keeps a just-accepted list selected after its first refresh fails", async ()
   openPlanner();
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   fireEvent.click(await screen.findByRole("button", { name: "Accept plan and list" }));
-  expect(await screen.findByText(/Plan accepted\. The latest shopping list could not refresh yet/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const notice = await screen.findByText(/Plan accepted\. The latest shopping list could not refresh yet/);
+  expect(notice).toBeTruthy();
+  fireEvent.click(within(notice.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith(saved.id));
   expect(screen.getByRole("navigation", { name: "Saved lists" }).textContent).toContain(shoppingDate("2026-09-27"));
 });

@@ -93,12 +93,16 @@ it("remounts the view when the only list, started in this view, is deleted (b)",
   await waitFor(() => expect(switcherText()).toContain("Fresh"));
   // A planner edit made in this view survives only until the view is remounted.
   fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-01-02" } });
   expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-01-02");
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
   fireEvent.click(screen.getByRole("button", { name: /Open your saved lists/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Delete Fresh" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
   await waitFor(() => expect(switcherText()).toContain("New list"));
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   expect((screen.getByLabelText("From") as HTMLInputElement).value).not.toBe("2026-01-02");
 });
 
@@ -246,7 +250,6 @@ const view = (period: ShoppingPeriod | null, extras: Partial<ShoppingExtras>, li
 it("says prices are loading, offers Retry when they failed, and says no list yet (j)", () => {
   const retry = vi.fn();
   const { rerender } = render(<ShoppingView {...view(null, { prices: { status: "loading", quotes: [] } })} />);
-  fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
   expect(screen.getByText("Loading store prices…")).toBeTruthy();
   rerender(<ShoppingView {...view(null, { prices: { status: "failed", quotes: [] }, retryPrices: retry })} />);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));

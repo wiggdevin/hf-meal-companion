@@ -128,9 +128,16 @@ it.each([
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ ...options, timeZone: timezone });
   rows = [B];
   render(<ShoppingRoot />);
+  await screen.findByRole("navigation", { name: "Saved lists" });
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   await waitFor(() => expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2026-07-01"));
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
   rows = [];
   await deleteFromSheet("Party");
+  await waitFor(() => expect(openListName()).toContain("New list"));
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
   await waitFor(() => expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe(startDate));
 });
 

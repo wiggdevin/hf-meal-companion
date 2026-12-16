@@ -8,6 +8,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
 import PriceModeSelector from "@/components/shopping/PriceModeSelector";
+import ValueTable from "@/components/shopping/ValueTable";
 import { compareStores, formatQuoteAge, type StoreComparisonEntry } from "@/lib/shopping/compare-stores";
 import { formatMoney } from "@/lib/shopping/labels";
 import type { PriceBookState } from "@/lib/shopping/price-book-client";
@@ -28,6 +29,11 @@ export type StoreCompareSheetProps = {
   onChooseStore?: (placeId: string) => Promise<void>;
   /** Optional handler to persist price mode changes (`save_money` | `balanced` | `premium`). */
   onChangePriceMode?: (mode: PriceMode) => Promise<void>;
+  /** Renders the comparison body inline (Card 2 on the Stores tab, Blueprint §3.2) instead of a modal Sheet. */
+  inline?: boolean;
+  /** Optional full list lines for the ValueTable shown in inline mode or inside the sheet. */
+  valueLines?: readonly ShoppingLine[];
+  weekChecked?: (line: ShoppingLine) => boolean | null;
   onClose: () => void;
 };
 
@@ -77,6 +83,9 @@ export default function StoreCompareSheet({
   onRetryPrices,
   onChooseStore,
   onChangePriceMode,
+  inline = false,
+  valueLines,
+  weekChecked,
   onClose,
 }: StoreCompareSheetProps) {
   const [busyStoreId, setBusyStoreId] = useState<string | null>(null);
@@ -120,7 +129,7 @@ export default function StoreCompareSheet({
     setChooseError(null);
     try {
       await onChooseStore(placeId);
-      onClose();
+      if (!inline) onClose?.();
     } catch (cause) {
       setChooseError(
         cause instanceof Error ? cause.message : "Could not update the store on these items. Try again.",
@@ -130,14 +139,9 @@ export default function StoreCompareSheet({
     }
   }
 
-  return (
-    <Sheet
-      title="Compare stores"
-      subtitle="Same open items, priced from your saved price book."
-      onClose={onClose}
-    >
-      <div className="flex flex-col gap-3">
-        {chooseError && <Notice tone="error" title={chooseError} />}
+  const body = (
+    <div className="flex flex-col gap-3">
+      {chooseError && <Notice tone="error" title={chooseError} />}
 
         <PriceModeSelector
           value={activePriceMode}
@@ -371,7 +375,27 @@ export default function StoreCompareSheet({
             </p>
           </>
         )}
+        {prices.status === "ready" && valueLines && valueLines.length > 0 && (
+          <ValueTable
+            lines={valueLines}
+            quotes={prices.quotes}
+            weekChecked={weekChecked}
+            currency={period?.currency ?? null}
+            asOf={today}
+          />
+        )}
       </div>
+  );
+
+  if (inline) return body;
+
+  return (
+    <Sheet
+      title="Compare stores"
+      subtitle="Same open items, priced from your saved price book."
+      onClose={onClose ?? (() => {})}
+    >
+      {body}
     </Sheet>
   );
 }

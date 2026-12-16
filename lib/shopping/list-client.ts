@@ -50,6 +50,15 @@ export async function setShoppingPeriodPriceMode(id: string, priceMode: PriceMod
   return answer.period;
 }
 
+/** Sets or clears the list's weekly budget target (`null` clears it), on the revision last seen. */
+export async function setShoppingPeriodBudget(id: string, budgetAmount: number | null,
+  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
+  const normalized = budgetAmount === null ? null : Math.round(budgetAmount * 100) / 100;
+  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
+    { expectedRevision, requestId, patch: { budgetAmount: normalized } }, h);
+  return answer.period;
+}
+
 /** Deletes a list, on the revision the caller last saw. */
 export async function deleteShoppingPeriod(id: string, expectedRevision: number,
   requestId: string, h?: AccountHandle): Promise<void> {

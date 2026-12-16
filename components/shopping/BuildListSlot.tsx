@@ -1,14 +1,18 @@
 "use client";
 
+import type { ReactNode } from "react";
 import BuildListCard from "@/components/shopping/BuildListCard";
 
 /**
- * Where "Have AI build my list" mounts at the top of Shopping (UI makeover §7.1). The props are
- * frozen; the card and its flow are components/shopping/BuildListCard.tsx. The open list's id is
+ * Where "Have Dash build my list" mounts inside Shopping (Blueprint §3.2). The open list's id is
  * not used: the build saves a list of its own.
  */
-export type BuildListSlotProps = { periodId?: string | null };
+export type BuildListSlotProps = {
+  periodId?: string | null;
+  variant?: "default" | "hero";
+  secondaryAction?: ReactNode;
+};
 
-export default function BuildListSlot(_props: BuildListSlotProps) {
-  return <BuildListCard />;
+export default function BuildListSlot({ variant = "default", secondaryAction }: BuildListSlotProps) {
+  return <BuildListCard variant={variant} secondaryAction={secondaryAction} />;
 }

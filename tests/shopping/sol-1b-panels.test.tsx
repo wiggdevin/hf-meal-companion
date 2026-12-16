@@ -70,14 +70,14 @@ describe("F4: pantry savings use the meter's window and conversion logic", () =>
 });
 
 describe("F5: Budget follows the List panel's week-aware ticks", () => {
-  it("drops a monthly item bought this week from the value table", () => {
+  it("drops a monthly item bought this week from the value table", async () => {
     const windows = [windowRow("w1", addDays(today, -1), { checked: true }), windowRow("w2", addDays(today, 6))];
     const soap = line({ id: "l2", origin: "manual", name: "Soap", identity: null, needGrams: null,
       confirmedStockGrams: null, purchaseConversionStatus: "unknown" });
     render(<ShoppingView period={monthly} lines={[line({ checked: false }), soap]} purchaseWindows={windows}
       initialDraft={draft} actions={actions()} extras={extras()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
-    const table = within(screen.getByRole("region", { name: "Value" })).getByRole("table");
+    fireEvent.click(screen.getByRole("tab", { name: "Stores" }));
+    const table = within(await screen.findByRole("region", { name: "Value" })).getByRole("table");
     expect(within(table).queryByRole("row", { name: /Eggs/ })).toBeNull();
     expect(within(table).getByRole("row", { name: /Soap/ })).toBeTruthy();
   });

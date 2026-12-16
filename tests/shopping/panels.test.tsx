@@ -27,9 +27,10 @@ describe("Shopping panels (S4)", () => {
   it("opens on List and shows one panel at a time", () => {
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={actions()} />);
     const tabs = screen.getByRole("tablist", { name: "Shopping" });
-    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["List", "Plan", "Pantry", "Budget"]);
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["List", "Plan", "Pantry", "Stores"]);
     expect(screen.getByRole("tab", { name: "List" }).getAttribute("aria-selected")).toBe("true");
-    expect(visible("Pick from your foods")).toBe(true);
+    expect(screen.getByRole("button", { name: "Pick from your foods" })).toBeTruthy();
+    expect(screen.getByText("Store prices aren't available yet.")).toBeTruthy();
     expect(visible("Have already")).toBe(false);
     expect(screen.queryByRole("button", { name: "Preview changes" })).toBeNull();
     // The old disclosures are gone.
@@ -37,11 +38,11 @@ describe("Shopping panels (S4)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Pantry" }));
     expect(visible("Have already")).toBe(true);
-    expect(visible("Pick from your foods")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Pick from your foods" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+    expect(visible("This week's meals")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
     expect(screen.getByRole("button", { name: "Preview changes" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
-    expect(screen.getByText("Store prices aren't available yet.")).toBeTruthy();
   });
 
   it("labels the panel by the selected tab", () => {
@@ -66,6 +67,7 @@ describe("Shopping panels (S4)", () => {
     a.preview.mockResolvedValue({ period, lines: [line()], issues: [], unmetPins: [], accept });
     render(<ShoppingView period={period} lines={[line()]} initialDraft={draft} actions={a} />);
     fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     fireEvent.click(await screen.findByRole("button", { name: "Accept plan and list" }));
     await waitFor(() => expect(accept).toHaveBeenCalled());

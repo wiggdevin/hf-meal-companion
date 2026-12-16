@@ -24,8 +24,11 @@ const actions = () => ({ preview: vi.fn(), patchLine: vi.fn().mockResolvedValue(
   refresh: vi.fn().mockResolvedValue(undefined) });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
-/** The planner controls sit on the Plan panel (Phase 20 1b, S4). */
-const openPlan = () => fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+/** The manual planner opens via Plan -> Customize plan (Blueprint §3.2). */
+const openPlan = () => {
+  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Customize plan" }));
+};
 
 describe("shopping UI", () => {
   it("starts with a seven-day range and keeps effort, variety, and budget separate", () => {
@@ -89,7 +92,7 @@ describe("shopping UI", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Next month" }));
     fireEvent.click(within(sheet).getByRole("button", { name: /^Thursday 1 October 2026/ }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(document.querySelector("[role=dialog]")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "From" })).toBeNull());
     expect((screen.getByLabelText("From") as HTMLButtonElement).value).toBe("2026-10-01");
     expect((screen.getByLabelText("Through") as HTMLButtonElement).value).toBe("2026-10-07");
     expect(screen.getByLabelText("From").textContent).toBe("1 Oct 2026");
