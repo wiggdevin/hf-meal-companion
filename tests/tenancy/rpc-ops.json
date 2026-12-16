@@ -42,6 +42,7 @@
   "shopping_patch_purchase_window(uuid,uuid,integer,uuid,jsonb)": { "class": "account", "case": "shopping_window" },
   "store_training_session(jsonb,integer,jsonb,jsonb)": { "class": "account", "externalTest": "tests/health/training-store-db.test.ts::another account cannot write a session or a workout through the function" },
   "set_training_import_link(uuid,uuid,text,text)": { "class": "account", "externalTest": "tests/health/training-import-links-db.test.ts::another account cannot link or unlink a session or import through the function" },
+  "save_workout_track(uuid,text,uuid,text,timestamp with time zone,timestamp with time zone,text,numeric,jsonb)": { "class": "account", "externalTest": "tests/server/workout-tracks-db.test.ts::enforces owner isolation, blocks cross-account/anon access, and isolates identical UUIDs across accounts" },
   "sync_changes(uuid,bigint,integer)": { "class": "account", "case": "sync_changes" },
   "validate_health_time_zone()": { "class": "pure", "reason": "Trigger that checks a time zone name against pg_timezone_names only." },
   "taste_chips_confirm(uuid,uuid,text,text[],text[],jsonb)": { "class": "account", "case": "taste_confirm" },
