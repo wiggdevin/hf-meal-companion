@@ -16,10 +16,7 @@ export const metadata = {
 
 export default function FoodsPage() {
   return (
-    <main
-      className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 pb-8"
-      style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
-    >
+    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
       <FoodsTabs />
     </main>
   );

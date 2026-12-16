@@ -10,6 +10,7 @@ import {
   trainingOpSchema, trainingSessionSchema, trainingStartSchema, type TrainingOp, type TrainingStart,
 } from "@/lib/training/schema";
 import { startSession } from "@/lib/training/session";
+import { withCrossTabLock } from "@/lib/training/tab-lock";
 
 /** The `meta` key the local sessions live under. */
 export const TRAINING_SESSIONS_KEY = "training_sessions";
@@ -45,17 +46,13 @@ export function emptyEntry(id: string, start: TrainingStart | null): Entry {
   return { id, start, base: null, queue: [], conflicts: [], blocked: null, refresh: false };
 }
 
-let chain: Promise<unknown> = Promise.resolve();
-function withLocalChain<T>(work: () => Promise<T>): Promise<T> {
-  const next = chain.then(work, work);
-  chain = next.catch(() => undefined);
-  return next;
-}
-/** One read-modify-write at a time, across tabs where the browser has Web Locks. */
-export function withLock<T>(work: () => Promise<T>): Promise<T> {
-  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (!locks) return withLocalChain(work);
-  return locks.request(LOCK_NAME, async () => withLocalChain(work)) as Promise<T>;
+/** One read-modify-write at a time per account across tabs (Web Locks, with localStorage/BroadcastChannel fallback). */
+export function withLock<T>(
+  work: () => Promise<T>,
+  opts: { userId?: string; tabId?: string; mode?: "read" | "write" } = {},
+): Promise<T> {
+  const lockName = opts.userId ? `${LOCK_NAME}:${opts.userId}` : LOCK_NAME;
+  return withCrossTabLock(lockName, work, { ...(opts.tabId ? { tabId: opts.tabId } : {}), mode: opts.mode ?? "write" });
 }
 
 const carriesDetails = (op: TrainingOp) => op.type === "details" || (op.type === "finish" && op.details !== undefined);
@@ -117,16 +114,16 @@ export async function readEntries(h: AccountHandle): Promise<Entry[]> {
 }
 
 /** A failed write rejects: a set the phone could not keep must not look saved. */
-export function changeEntries<T>(h: AccountHandle, change: (entries: Entry[]) => { entries: Entry[]; result: T }):
-    Promise<T> {
+export function changeEntries<T>(h: AccountHandle, change: (entries: Entry[]) => { entries: Entry[]; result: T },
+  tabId?: string): Promise<T> {
   return withLock(async () => {
     const { entries, result } = change(await readEntries(h));
     await putMeta(h, TRAINING_SESSIONS_KEY, entries);
     return result;
-  });
+  }, { userId: h.userId, tabId, mode: "write" });
 }
 
-export function changeEntry(h: AccountHandle, id: string, change: (e: Entry) => Entry): Promise<void> {
+export function changeEntry(h: AccountHandle, id: string, change: (e: Entry) => Entry, tabId?: string): Promise<void> {
   return changeEntries(h, (entries) => ({ result: undefined,
-    entries: entries.map((e) => (e.id === id ? change(e) : e)) }));
+    entries: entries.map((e) => (e.id === id ? change(e) : e)) }), tabId);
 }

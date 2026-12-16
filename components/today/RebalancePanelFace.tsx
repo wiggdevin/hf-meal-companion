@@ -1,10 +1,8 @@
 "use client";
 /**
- * The live widget's "rebalance" face: the collapsed line, the bubble glyph and the full panel.
- * Kept out of components/today/LiveWidget.tsx and LiveWidgetPanels.tsx (shared with
- * feat/ui-glass-well's restyle) so each of those needs only one line per face to call this.
+ * The live widget's "rebalance" face: the collapsed line and the full panel.
+ * Kept out of components/today/LiveWidgetPanels.tsx so each face needs only one line to call this.
  */
-import Ring from "@/components/today/island/Ring";
 import RebalancePanel from "@/components/today/RebalancePanel";
 import { copyFor } from "@/lib/rebalance/copy";
 import type { RebalancePanel as RebalancePanelData } from "@/lib/rebalance/panel";
@@ -27,14 +25,6 @@ export function RebalanceCompact({ panel }: { panel: RebalancePanelData | undefi
   return <span className={styles.compactLine}>
     <span className={styles.word}>{headlineOf(panel)}</span>
   </span>;
-}
-
-/** A bubble beside the island: tone only (the quiet mark, or a nudge mark), at a glance. */
-export function RebalanceBubble({ panel }: { panel: RebalancePanelData | undefined }) {
-  const nudge = panel?.show === true && panel.tone === "nudge";
-  return <Ring share={1} size={46} stroke={3} colorClass={styles.arcCurrent}>
-    <span className={styles.bubbleText}>{nudge ? "!" : "R"}</span>
-  </Ring>;
 }
 
 /** Expanded: the real read-only panel, risen through the glass. */

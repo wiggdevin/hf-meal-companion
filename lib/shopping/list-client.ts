@@ -6,7 +6,7 @@
  */
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
-import type { ShoppingPeriod } from "@/lib/shopping/types";
+import type { PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
 
 function periodPath(id: string): string {
   return `/api/shopping/periods/${encodeURIComponent(id)}`;
@@ -39,6 +39,14 @@ export async function setShoppingPeriodCurrency(id: string, currency: string,
   expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
   const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
     { expectedRevision, requestId, patch: { currency: currency.trim().toUpperCase() } }, h);
+  return answer.period;
+}
+
+/** Sets the list's price mode (`save_money` | `balanced` | `premium`), on the revision last seen. */
+export async function setShoppingPeriodPriceMode(id: string, priceMode: PriceMode,
+  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
+  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
+    { expectedRevision, requestId, patch: { priceMode } }, h);
   return answer.period;
 }
 

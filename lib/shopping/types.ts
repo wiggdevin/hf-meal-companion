@@ -1,6 +1,9 @@
 import type { RuleMark } from "@/lib/types";
 import type { MealPeople } from "@/lib/shopping/diners";
 
+export const PRICE_MODES = ["save_money", "balanced", "premium"] as const;
+export type PriceMode = (typeof PRICE_MODES)[number];
+
 /** Account-owned period and basket state. Derived requirements pin source revisions. */
 export type ShoppingPeriod = {
   id: string;
@@ -13,6 +16,8 @@ export type ShoppingPeriod = {
   mealPeople?: MealPeople;
   mealCoverage: string[];
   mode: "simple" | "balanced";
+  /** JADOS 04a price strategy: Save money, Balanced, or Premium. Absent defaults to `"balanced"`. */
+  priceMode?: PriceMode;
   effort: "none" | "minimal" | "standard";
   maxActiveMinutes: number | null;
   variety: "repeat_friendly" | "balanced" | "high";

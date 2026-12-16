@@ -1357,7 +1357,17 @@ describe("JADOS social end-to-end route behavior", () => {
     );
     expect((await listCommentsRes.json()).items).toHaveLength(1);
 
-    // DMs (<45 rejected, >=45 accepted with sharedPostId)
+    // DMs (<45 rejected, >=45 accepted with sharedPostId once recipient opts in under 07b)
+    const sweetProfile = ctx.db!.tables["social.profiles"].find((p) => p.handle === "sweet_chef");
+    ctx.db!.tables["social.dm_preferences"] = [
+      {
+        profile_id: sweetProfile!.public_profile_id,
+        allow_dms_from: "members",
+        daily_cap: 20,
+        cooldown_seconds: 30,
+        updated_at: "2026-12-12T00:00:00Z",
+      },
+    ];
     const badDm = await messagesRoute.POST(
       req("http://localhost/api/social/messages", "POST", {
         recipientHandle: "sweet_chef",

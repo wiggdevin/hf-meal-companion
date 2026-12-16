@@ -7,16 +7,18 @@ import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
+import PriceModeSelector from "@/components/shopping/PriceModeSelector";
 import { compareStores, formatQuoteAge, type StoreComparisonEntry } from "@/lib/shopping/compare-stores";
 import { formatMoney } from "@/lib/shopping/labels";
 import type { PriceBookState } from "@/lib/shopping/price-book-client";
+import { normalizePriceMode, type PriceMode } from "@/lib/shopping/pricing";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 
 export type StoreCompareSheetProps = {
   openLines: readonly ShoppingLine[];
   windows: readonly ShoppingPurchaseWindow[];
-  period: Pick<ShoppingPeriod, "currency" | "budgetAmount"> | null;
+  period: (Pick<ShoppingPeriod, "currency" | "budgetAmount"> & { priceMode?: PriceMode }) | null;
   stores: readonly SavedStore[];
   prices: PriceBookState;
   today: string;
@@ -24,6 +26,8 @@ export type StoreCompareSheetProps = {
   onRetryPrices?: () => void;
   /** Deliberate tap to assign open lines to one store. Absent: view-only. */
   onChooseStore?: (placeId: string) => Promise<void>;
+  /** Optional handler to persist price mode changes (`save_money` | `balanced` | `premium`). */
+  onChangePriceMode?: (mode: PriceMode) => Promise<void>;
   onClose: () => void;
 };
 
@@ -72,10 +76,14 @@ export default function StoreCompareSheet({
   readComplete,
   onRetryPrices,
   onChooseStore,
+  onChangePriceMode,
   onClose,
 }: StoreCompareSheetProps) {
   const [busyStoreId, setBusyStoreId] = useState<string | null>(null);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [localMode, setLocalMode] = useState<PriceMode | null>(null);
   const [chooseError, setChooseError] = useState<string | null>(null);
+  const activePriceMode = localMode ?? normalizePriceMode(period?.priceMode);
 
   const comparison =
     prices.status === "ready"
@@ -85,10 +93,26 @@ export default function StoreCompareSheet({
           windows,
           stores,
           quotes: prices.quotes,
+          priceMode: activePriceMode,
           asOf: today,
           readComplete,
         })
       : null;
+
+  async function changeMode(next: PriceMode) {
+    setLocalMode(next);
+    if (!onChangePriceMode) return;
+    setModeBusy(true);
+    setChooseError(null);
+    try {
+      await onChangePriceMode(next);
+    } catch (cause) {
+      setLocalMode(null);
+      setChooseError(cause instanceof Error ? cause.message : "Could not save price mode. Try again.");
+    } finally {
+      setModeBusy(false);
+    }
+  }
 
   async function choose(placeId: string) {
     if (!onChooseStore || busyStoreId !== null) return;
@@ -114,6 +138,14 @@ export default function StoreCompareSheet({
     >
       <div className="flex flex-col gap-3">
         {chooseError && <Notice tone="error" title={chooseError} />}
+
+        <PriceModeSelector
+          value={activePriceMode}
+          disabled={modeBusy}
+          onChange={(mode) => void changeMode(mode)}
+          showDescription={false}
+        />
+        {comparison && <p className="m-0 text-tiny text-muted">{comparison.modeNote}</p>}
 
         {prices.status === "off" ? (
           <Notice tone="neutral" title="Store prices are turned off.">

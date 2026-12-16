@@ -29,8 +29,17 @@ const BLOCKED: Record<string, BlockedMessage> = {
     body: "It was saved in a form this version of the app can't open. You can keep it and start a new session, or remove it from this phone." },
 };
 
+export type ConflictSource = "other_device" | "other_tab";
+
+const sourcePhrase = (source: ConflictSource) =>
+  source === "other_tab" ? "another tab on this device" : "your other device";
+
 /** Any value a newer server sends still gets a plain sentence; removing it is refused unless it is safe. */
-export function blockedMessage(code: string): BlockedMessage {
+export function blockedMessage(code: string, source: ConflictSource = "other_device"): BlockedMessage {
+  if (code === "active_session" && source === "other_tab") {
+    return { way: "other", title: "Waiting for another session to end",
+      body: "Everything here is saved on this phone. It is sent once the session in another tab on this device is finished or discarded." };
+  }
   return BLOCKED[code] ?? { way: "discard", title: "This session can't be sent",
     body: "Everything is still saved on this phone. Try again later, or discard the session to start another one." };
 }
@@ -82,19 +91,29 @@ function attempt(op: TrainingConflict["op"], { session, conflicts }: LocalTraini
 }
 
 /** `held` is the session on this phone the change belongs to; a distance is told in `unit`. */
-export function conflictMessage({ op, code }: TrainingConflict, held: LocalTrainingSession, unit: DistanceUnit): Message {
-  return { title: `Not saved to your account: ${lowerFirst(attempt(op, held, unit))}`,
-    body: CONFLICTS[code] ?? "Your account didn't accept it. What your account holds is kept." };
+export function conflictMessage({ op, code }: TrainingConflict, held: LocalTrainingSession, unit: DistanceUnit,
+  source: ConflictSource = "other_device"): Message {
+  let body = CONFLICTS[code] ?? "Your account didn't accept it. What your account holds is kept.";
+  if (source === "other_tab") {
+    if (code === "stale") body = "Another tab on this device changed the same thing first. Its version is kept.";
+    else if (code === "session_closed") body = "The session had already ended or been discarded in another tab on this device.";
+    else if (code === "not_found") body = "That set was removed in another tab on this device.";
+  }
+  return { title: `Not saved to your account: ${lowerFirst(attempt(op, held, unit))}`, body };
 }
 const inBrackets = (figures: string) => (figures === "" ? "" : ` (${figures})`);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** A change this phone refused at once; nothing was stored. */
-export function refusalMessage(code: string): string {
+export function refusalMessage(code: string, source: ConflictSource = "other_device"): string {
   if (code === "active_session") return "Another session is in progress. Finish or discard it first.";
   if (code === "not_cleared") return "It is discarded in your account, but this phone could not remove its copy. Try again.";
   if (code === "not_found") return "That is no longer on this phone.";
   if (code === "no_active_time") return "This session has no active time yet. Resume it, or discard it.";
-  if (code === "stale") return "This changed on your other device while you were editing. Look at the new figures, then correct them again.";
+  if (code === "stale") {
+    return source === "other_tab"
+      ? `This changed in ${sourcePhrase(source)} while you were editing. Look at the new figures, then correct them again.`
+      : "This changed on your other device while you were editing. Look at the new figures, then correct them again.";
+  }
   return CONFLICTS[code] ?? "That didn't work. Nothing was changed.";
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MORPH, SPRINGS } from "@/lib/design/motion";
 import { springScrollIntoView } from "@/lib/dom/spring-scroll";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
@@ -56,14 +56,38 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   title: string; subtitle?: string; header?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
+  const present = useIsPresent();
+  const titleId = useId();
   const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
+  const returnToRef = useRef<HTMLElement | null>(null);
+  const hadFocusRef = useRef(false);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
+    if (!present) {
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
+      const active = document.activeElement;
+      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !panel.contains(active);
+      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
+        returnTo.focus({ preventScroll: true });
+      }
+      hadFocusRef.current = false;
+      panel.inert = true;
+      panel.setAttribute("aria-hidden", "true");
+      return;
+    }
+    panel.inert = false;
+    panel.removeAttribute("aria-hidden");
+    if (!returnToRef.current) {
+      const active = document.activeElement;
+      returnToRef.current = active instanceof HTMLElement && active !== document.body && !panel.contains(active)
+        ? active : null;
+    }
     if (takesFocus) panel.focus({ preventScroll: true });
     // Bring the panel into view on the same spring it grows on. A meal card scrolls itself, since
     // only it knows how far it will fold (components/useCardAttachScroll.ts).
@@ -75,15 +99,20 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
     return () => {
       stopScroll();
       panel.removeEventListener("keydown", onKeyDown);
+      const inside = panel.contains(document.activeElement);
+      hadFocusRef.current = inside;
+      const returnTo = returnToRef.current;
+      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     };
-    // Runs once per opened panel; reduced motion is read at open time.
+    // Runs on open and exit start so focus restores after commit before `inert` blurs activeElement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [present]);
 
   // The panel grows out of the card's lower edge and folds back into it on the card's own spring,
   // both ways (MORPH, after the Day card's board): the panel itself never fades, its content fades in
   // once it has room and out as it starts to fold.
-  return <motion.section ref={panelRef} tabIndex={-1} aria-label={title} data-attached-sheet="true"
+  return <motion.section ref={panelRef} tabIndex={-1} aria-labelledby={header ? undefined : titleId}
+    aria-label={header ? title : undefined} data-attached-sheet="true"
     className="attached-sheet min-w-0 w-full max-w-full overflow-clip outline-none"
     initial={reduceMotion ? false : { height: 0, marginTop: 0 }}
     animate={{ height: "auto", marginTop: ATTACHED_GAP }}
@@ -98,7 +127,7 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
       exit={{ opacity: 0, transition: reduceMotion ? { duration: 0 } : MORPH.contentOut }}>
     <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
       {header ?? <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal">
+        <h2 id={titleId} className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal">
           <span className="truncate">{title}</span>
         </h2>
         {subtitle && <p className="m-0 text-tiny text-muted">{subtitle}</p>}
@@ -131,15 +160,20 @@ function InsetSheet({ title, subtitle, inset, onClose, children, footer }: {
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
+    const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : null;
     if (takesFocus) panel.focus({ preventScroll: true });
     function onKeyDown(e: KeyboardEvent) {
       if (isSheetCloseKey(e.key)) onCloseRef.current();
     }
     panel.addEventListener("keydown", onKeyDown);
-    return () => panel.removeEventListener("keydown", onKeyDown);
+    return () => {
+      panel.removeEventListener("keydown", onKeyDown);
+      if (panel.contains(document.activeElement) && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+    };
   }, [takesFocus]);
   return <section ref={panelRef} tabIndex={-1} aria-label={title} data-inset-sheet="true"
     className="flex min-w-0 w-full max-w-full flex-col gap-3 outline-none">
@@ -201,6 +235,8 @@ function ModalSheet({
 }) {
   // Reduced motion: a plain fade, no scale.
   const reduceMotion = useReducedMotion();
+  const present = useIsPresent();
+  const titleId = useId();
   const scrimDuration = reduceMotion ? 0.12 : 0.2;
 
   const takesFocus = useTakesFocus();
@@ -212,89 +248,76 @@ function ModalSheet({
   // scales out of that button and back into it (lib/dom/popover-place.ts).
   const { placement, trigger } = usePopoverPlacement(dialogRef, cardRef, bodyRef);
   const triggerRef = useRef(trigger);
+  const returnToRef = useRef<HTMLElement | null>(null);
+  const hadFocusRef = useRef(false);
   const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  // Background scroll lock (Finding #88) — release immediately once exit starts.
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+    if (!present) return;
+    return lockBodyScroll(document.body);
+  }, [present]);
 
-  // Background scroll lock (Finding #88) — the page behind the card must not scroll while it's open.
-  useEffect(() => lockBodyScroll(document.body), []);
-
-  // Focus trap + Escape-to-close (Finding #61): move focus in on open,
-  // restore it on close, keep Tab/Shift+Tab inside the dialog, and let
-  // Escape close it like any other dialog. A layout effect, so its cleanup runs while the card is
-  // still in the document and can tell that focus is inside it (a passive cleanup runs after the
-  // node is gone, when focus has already fallen to <body>).
+  // Focus trap + Escape-to-close (Finding #61): runs on [takesFocus, present] so exiting inside
+  // AnimatePresence detaches keydown and restores focus after commit BEFORE `dialog.inert = true` blurs it.
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const active = document.activeElement as HTMLElement | null;
-    // A tap on iOS focuses nothing, so the trigger the card grew out of takes focus back instead.
-    const returnTo = active && active !== document.body ? active
-      : (triggerRef.current instanceof HTMLElement ? triggerRef.current : null);
-    // dialogRef spans the outer wrapper, so its own scrim close button
-    // (a sibling of the card's real content) is in this list too — drop
-    // it before it can take initial focus or anchor the Tab trap.
+    if (!present) {
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
+      const active = document.activeElement;
+      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !dialog.contains(active);
+      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
+        returnTo.focus({ preventScroll: true });
+      }
+      hadFocusRef.current = false;
+      dialog.inert = true;
+      dialog.setAttribute("aria-hidden", "true");
+      return;
+    }
+    dialog.inert = false;
+    dialog.removeAttribute("aria-hidden");
+    if (!returnToRef.current) {
+      const active = document.activeElement as HTMLElement | null;
+      returnToRef.current = active && active !== document.body && !dialog.contains(active)
+        ? active : (triggerRef.current instanceof HTMLElement ? triggerRef.current : null);
+    }
     const focusableNow = () => excludeElement(
       Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
         .filter((element) => !element.hasAttribute("disabled")),
       scrimRef.current
     );
-    // A flow that names its own first field (`data-autofocus`, e.g. a search box) starts there;
-    // otherwise the first control. Never scrolls: the card is placed, it must not move to focus.
     if (takesFocus) {
       (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0])?.focus({ preventScroll: true });
     }
-
     function onKeyDown(e: KeyboardEvent) {
-      if (isSheetCloseKey(e.key)) {
-        onCloseRef.current();
-        return;
-      }
+      if (isSheetCloseKey(e.key)) { onCloseRef.current(); return; }
       if (e.key === "Tab") {
-        // Buttons can arrive after an async suggestion and Send can change disabled state.
         const next = nextTrapFocus(focusableNow(), document.activeElement as HTMLElement | null, e.shiftKey);
-        if (next) {
-          e.preventDefault();
-          next.focus();
-        }
+        if (next) { e.preventDefault(); next.focus(); }
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      // Three flows hand off from this card straight to another
-      // (LogFoodSheet -> AddFoodSheet, CaptureSheet -> LogFoodSheet,
-      // BarcodeScanSheet -> ScanConfirmSheet) under AnimatePresence's
-      // default 'sync' mode, which keeps this card mounted through its
-      // exit animation while the new one is already open and has moved
-      // focus into itself. Only restore focus if it's still inside THIS
-      // dialog — otherwise this delayed cleanup would yank focus out of
-      // the card that has since taken over.
-      if (dialog.contains(document.activeElement) && returnTo?.isConnected) {
-        returnTo.focus({ preventScroll: true });
-      }
+      const inside = dialog.contains(document.activeElement);
+      hadFocusRef.current = inside;
+      const returnTo = returnToRef.current;
+      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     };
-  }, [takesFocus]);
+  }, [takesFocus, present]);
 
   const origin = placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%";
   return (
-    <div
-      ref={dialogRef}
-      className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
+    <div ref={dialogRef} className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
+      role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId}
+      aria-label={header ? title : undefined}>
       <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         transition={{ duration: scrimDuration }}>
-        <button
-          ref={scrimRef}
-          type="button"
-          aria-label="Close"
-          className="sheet-popover-scrim absolute inset-0"
-          onClick={onClose}
-        />
+        <button ref={scrimRef} type="button" aria-label="Close"
+          className="sheet-popover-scrim absolute inset-0" onClick={onClose} />
       </motion.div>
       {/* The card scales out of the button that opened it on the snappy spring and folds back
           into it on close. */}
@@ -325,25 +348,13 @@ function ModalSheet({
         <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
           {header ?? <div className="flex min-w-0 flex-col gap-1 pt-1">
             {/* Screen and sheet titles speak in the display face (DESIGN.md §Typography; Kimi K1). */}
-            <h2
-              className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]"
-            >
+            <h2 id={titleId} className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]">
               {title}
             </h2>
-            {subtitle && (
-              <p className="m-0 text-tiny font-normal leading-body-sm text-muted">
-                {subtitle}
-              </p>
-            )}
+            {subtitle && <p className="m-0 text-tiny font-normal leading-body-sm text-muted">{subtitle}</p>}
           </div>}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="sheet-close tap flex shrink-0 items-center justify-center"
-          >
-            <CloseIcon />
-          </button>
+          <button type="button" onClick={onClose} aria-label="Close"
+            className="sheet-close tap flex shrink-0 items-center justify-center"><CloseIcon /></button>
         </div>
         <div ref={bodyRef} className="sheet-body min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</div>
         {footer && <div className="min-w-0 shrink-0">{footer}</div>}
@@ -356,13 +367,7 @@ function ModalSheet({
  * Standalone selection pill — `.pill` shell around a `.pill-in` interior
  * (globals.css). Active uses the ink gradient segment from Foods.dc.html.
  */
-export function Pill({
-  active,
-  muted,
-  disabled,
-  onClick,
-  children,
-}: {
+export function Pill({ active, muted, disabled, onClick, children }: {
   active?: boolean;
   muted?: boolean;
   /** For a toggle whose store is unreachable — the state still shows, the tap does nothing. */
@@ -372,18 +377,10 @@ export function Pill({
 }) {
   return (
     <div className="pill inline-flex">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={active}
-        disabled={disabled}
+      <button type="button" onClick={onClick} aria-pressed={active} disabled={disabled}
         className={`pill-in tap flex items-center justify-center px-4 disabled:opacity-40 text-tiny font-normal ${
-          active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"
-        }`}
-        style={active ? { background: "var(--grad-ink)" } : undefined}
-      >
-        {children}
-      </button>
+          active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"}`}
+        style={active ? { background: "var(--grad-ink)" } : undefined}>{children}</button>
     </div>
   );
 }
