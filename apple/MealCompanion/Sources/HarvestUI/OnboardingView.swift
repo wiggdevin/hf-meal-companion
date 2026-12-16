@@ -854,7 +854,7 @@ public struct OnboardingView: SwiftUI.View {
             }
             errorMessage = friendlyAPIError(apiError)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, fallback: "Couldn't save your profile. Try again.")
         }
     }
 
@@ -899,7 +899,7 @@ public struct OnboardingView: SwiftUI.View {
             }
             errorMessage = friendlyAPIError(apiError)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, fallback: "Couldn't save your profile. Try again.")
         }
     }
 
@@ -940,11 +940,7 @@ public struct OnboardingView: SwiftUI.View {
     }
 
     private func friendlyAPIError(_ error: MealAPIError) -> String {
-        switch error {
-        case .jadasQualityGate(let msg): return msg
-        case .http(_, _, let msg) where !msg.isEmpty: return msg
-        default: return error.description
-        }
+        error.userMessage(fallback: "Couldn't save your profile. Try again.")
     }
 
     private static func paceLabel(_ bp: Int) -> String {

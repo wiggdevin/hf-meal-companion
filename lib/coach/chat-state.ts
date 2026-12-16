@@ -17,6 +17,7 @@ import { carriedCode, failureCode } from "@/lib/coach/turn-error";
 import type { CachedAction } from "@/lib/coach-client";
 import type { CoachDraft, CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { ASSISTANT_NAME } from "@/lib/brand";
+import { formatRetryDuration, formatUserError } from "@/lib/errors/user-message";
 import { localIsoDate } from "@/lib/settings/date";
 import type { Provenance } from "@/lib/types";
 
@@ -135,10 +136,10 @@ function supersede(entries: ChatAction[], incoming: readonly CoachAction[]): Cha
 }
 
 function waitCopy(seconds: number): string {
-  const minutes = Math.ceil(seconds / 60);
-  return minutes >= 60
-    ? `You have used today's turns with ${ASSISTANT_NAME}. Try again in ${Math.ceil(minutes / 60)} hours.`
-    : `That is enough turns with ${ASSISTANT_NAME} for now. Try again in ${minutes} minutes.`;
+  const wait = formatRetryDuration(seconds);
+  return seconds >= 3600
+    ? `You have used today's turns with ${ASSISTANT_NAME}. Try again in ${wait}.`
+    : `That is enough turns with ${ASSISTANT_NAME} for now. Try again in ${wait}.`;
 }
 
 export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
@@ -166,7 +167,13 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         errorCode: failureCode(state.errorCode, event.code),
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
-          : event.message,
+          : formatUserError({
+              status: event.status || null,
+              code: event.code,
+              message: event.message,
+              retryAfterSeconds: event.retryAfterSeconds,
+              subject: ASSISTANT_NAME,
+            }),
         messages: retryable
           ? state.messages
           : state.messages.filter((message) => message.id !== event.messageId),
@@ -209,7 +216,13 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         pendingMessageId: retryable ? event.messageId ?? null : null,
         error: event.status === 429 && event.retryAfterSeconds
           ? waitCopy(event.retryAfterSeconds)
-          : event.message,
+          : formatUserError({
+              status: event.status || null,
+              code: event.code,
+              message: event.message,
+              retryAfterSeconds: event.retryAfterSeconds,
+              subject: ASSISTANT_NAME,
+            }),
         // Drop the optimistic bubble the failed turn was for, so it doesn't linger forever as
         // a ghost "sending" message and a retry doesn't stack a second copy beside it.
         messages: state.messages.filter((m) => m.id !== event.messageId),

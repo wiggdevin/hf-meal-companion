@@ -5,6 +5,7 @@ import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
+import { formatUnknownError } from "@/lib/errors/user-message";
 import {
   LAUNCH_RESTRICTED_COPY,
   getMessages,
@@ -63,7 +64,7 @@ export default function MessagesSheet({
           setError(null);
           return;
         }
-        setError(cause instanceof Error ? cause.message : "Could not load messages.");
+        setError(formatUnknownError(cause, { subject: "Messages", fallback: "Could not load messages." }));
       })
       .finally(() => {
         if (live) setLoadedKey(requestKey);
@@ -100,7 +101,7 @@ export default function MessagesSheet({
       } else if (isQualityGateError(cause)) {
         setError(cause.message || JADAS_QUALITY_GATE_MESSAGE);
       } else {
-        setError(cause instanceof Error ? cause.message : "Could not send message.");
+        setError(formatUnknownError(cause, { subject: "Messages", fallback: "Could not send message." }));
       }
     } finally {
       setSending(false);

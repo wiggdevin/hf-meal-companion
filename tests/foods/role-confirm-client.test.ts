@@ -95,7 +95,7 @@ describe("confirmFoodRole", () => {
 
   it("rejects on an unexpected server error", async () => {
     fetchImpl.mockResolvedValueOnce(Response.json({ error: "internal" }, { status: 500 }));
-    await expect(confirmFoodRole(OFFER, deps)).rejects.toThrow("500");
+    await expect(confirmFoodRole(OFFER, deps)).rejects.toThrow(/temporarily unavailable/i);
   });
 
   it("waits for the queued membership to sync before posting", async () => {

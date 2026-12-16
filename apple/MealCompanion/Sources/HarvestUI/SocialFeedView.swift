@@ -463,7 +463,7 @@ public struct SocialFeedView: SwiftUI.View {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
             errorMessage = friendlyError(apiError)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't load the community feed. Try again.")
         }
     }
 
@@ -614,16 +614,12 @@ public struct SocialFeedView: SwiftUI.View {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
             errorMessage = friendlyError(apiError)
         } else {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't complete that action. Try again.")
         }
     }
 
     private func friendlyError(_ error: MealAPIError) -> String {
-        switch error {
-        case .jadasQualityGate(let msg): return msg
-        case .http(_, _, let msg) where !msg.isEmpty: return msg
-        default: return error.description
-        }
+        error.userMessage(subject: "Community", fallback: "Couldn't complete that action. Try again.")
     }
 }
 
@@ -1024,7 +1020,7 @@ private struct SocialCommentsSheet: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't load the community feed. Try again.")
         }
     }
 
@@ -1043,7 +1039,7 @@ private struct SocialCommentsSheet: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't load the community feed. Try again.")
         }
     }
 }
@@ -1118,7 +1114,7 @@ private struct SharePostToDMSheet: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't load the community feed. Try again.")
         }
     }
 }

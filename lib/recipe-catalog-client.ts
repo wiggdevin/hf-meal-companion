@@ -4,6 +4,7 @@ import type { RecipeCandidate, RecipeSearch } from "@/lib/recipe-catalog/types";
 import { accountFetch, accountHandle, accountJson, assertCurrent } from "@/lib/device/account";
 import { withRecipeRuleMark } from "@/lib/recipes/rule-mark-wire";
 import { judgedRulesKey } from "@/lib/recipes/recipe-freshness";
+import { formatUserError } from "@/lib/errors/user-message";
 
 /** Transport is supplied by the route adapter so the hook never guesses a wire shape. */
 export type RecipeSearchResponse = { recipes: RecipeCandidate[]; count: number; limitations: string[];
@@ -43,10 +44,16 @@ export const searchCatalogRecipes: RecipeCatalogReader = async (query, signal) =
     const body = await accountJson<{ error?: unknown; message?: unknown }>(h, res).catch(() => null);
     assertCurrent(h);
     const code = typeof body?.error === "string" ? body.error : "recipe_search_failed";
-    const message = typeof body?.message === "string" && body.message !== "Something went wrong."
-      ? body.message : res.status >= 500
-        ? "Recipe search is unavailable right now. Try again shortly."
-        : `Recipe search failed (${res.status}).`;
+    const serverMsg = typeof body?.message === "string" && body.message !== "Something went wrong."
+      ? body.message : null;
+    const message = formatUserError({
+      status: res.status,
+      code,
+      message: serverMsg,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Recipe search",
+      fallback: "Recipe search couldn't finish. Try again.",
+    });
     throw new RecipeSearchError(code, message);
   }
   const body = await accountJson<RecipeSearchResponse>(h, res);
@@ -74,7 +81,17 @@ export async function getCatalogRecipe(recipeId: string, signal?: AbortSignal): 
   const res = await accountFetch(h, `/api/recipes/${encodeURIComponent(recipeId)}`,
     { signal, cache: "no-store" }, { budget: "search" });
   if (res.status === 410) throw new RecipeReadError("This recipe was withdrawn. Choose another for a new plan.", 410);
-  if (!res.ok) throw new RecipeReadError(`Recipe could not load (${res.status}).`, res.status);
+  if (!res.ok) {
+    throw new RecipeReadError(
+      formatUserError({
+        status: res.status,
+        retryAfterHeader: res.headers.get("retry-after"),
+        subject: "This recipe",
+        fallback: "This recipe couldn't load. Try again.",
+      }),
+      res.status,
+    );
+  }
   const body = await accountJson<RecipeCandidate & { ruleFlags?: unknown }>(h, res);
   return { ...withRecipeRuleMark(body), ruleMarkRulesKey: judgedRulesKey(body) };
 }
@@ -92,14 +109,28 @@ export type CatalogFavoriteRow = { recipeId: string; name: string; revision: num
 export async function listCatalogFavorites(): Promise<CatalogFavoriteRow[]> {
   const h = accountHandle();
   const res = await accountFetch(h, "/api/recipes/favorites", { cache: "no-store" }, { budget: "prefs" });
-  if (!res.ok) throw new Error(`Favorites could not load (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(formatUserError({
+      status: res.status,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Favorites",
+      fallback: "Favorites couldn't load. Try again.",
+    }));
+  }
   return (await accountJson<{ favorites: CatalogFavoriteRow[] }>(h, res)).favorites;
 }
 export async function getCatalogFavorite(recipeId: string): Promise<CatalogFavoriteState> {
   const h = accountHandle();
   const res = await accountFetch(h, `/api/recipes/${encodeURIComponent(recipeId)}/favorite`,
     { cache: "no-store" }, { budget: "prefs" });
-  if (!res.ok) throw new Error(`Favorite could not load (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(formatUserError({
+      status: res.status,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Favorite recipe",
+      fallback: "Favorite recipe couldn't load. Try again.",
+    }));
+  }
   return accountJson<CatalogFavoriteState>(h, res);
 }
 export async function setCatalogFavorite(recipeId: string, favorite: boolean,
@@ -111,6 +142,13 @@ export async function setCatalogFavorite(recipeId: string, favorite: boolean,
       requestId: crypto.randomUUID() }),
   }, { budget: "prefs" });
   if (res.status === 409) throw new Error("Favorite changed elsewhere. Refresh and try again.");
-  if (!res.ok) throw new Error(`Favorite could not save (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(formatUserError({
+      status: res.status,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Favorite",
+      fallback: "Favorite couldn't save. Try again.",
+    }));
+  }
   return accountJson<CatalogFavoriteState>(h, res);
 }

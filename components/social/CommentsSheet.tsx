@@ -13,6 +13,7 @@ import {
   postComment,
 } from "@/components/social/social-client";
 import { JADAS_QUALITY_GATE_MESSAGE, type SocialCommentView, type SocialPostView } from "@/lib/social/types";
+import { formatUnknownError } from "@/lib/errors/user-message";
 
 export default function CommentsSheet({
   post,
@@ -47,7 +48,7 @@ export default function CommentsSheet({
           setError(null);
           return;
         }
-        setError(cause instanceof Error ? cause.message : "Could not load comments.");
+        setError(formatUnknownError(cause, { subject: "Comments", fallback: "Could not load comments." }));
       })
       .finally(() => {
         if (live) setLoadedPostId(post.id);
@@ -73,7 +74,7 @@ export default function CommentsSheet({
       } else if (isQualityGateError(cause)) {
         setError(cause.message || JADAS_QUALITY_GATE_MESSAGE);
       } else {
-        setError(cause instanceof Error ? cause.message : "Could not post comment.");
+        setError(formatUnknownError(cause, { subject: "Comments", fallback: "Could not post comment." }));
       }
     } finally {
       setSubmitting(false);

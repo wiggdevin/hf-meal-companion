@@ -444,7 +444,7 @@ public struct SocialComposerView: SwiftUI.View {
                 assignPhoto(data: raw)
             }
         } catch {
-            errorMessage = "Failed to load media: \(error.localizedDescription)"
+            errorMessage = UserErrorFormatter.format(error, subject: "Media upload", fallback: "Could not load the selected media. Try another file.")
         }
     }
 
@@ -626,16 +626,9 @@ public struct SocialComposerView: SwiftUI.View {
             onPublished(created)
         } catch let apiError as MealAPIError {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
-            switch apiError {
-            case .jadasQualityGate(let message):
-                errorMessage = message
-            case .http(_, _, let message) where !message.isEmpty:
-                errorMessage = message
-            default:
-                errorMessage = apiError.description
-            }
+            errorMessage = apiError.userMessage(subject: "Community", fallback: "Couldn't publish your post. Try again.")
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't publish your post. Try again.")
         }
     }
 }

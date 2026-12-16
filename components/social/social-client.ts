@@ -21,6 +21,7 @@ import {
   type SocialProfilePublic,
   type Tribe,
 } from "@/lib/social/types";
+import { formatUserError } from "@/lib/errors/user-message";
 
 export class SocialApiError extends Error {
   readonly status: number;
@@ -241,7 +242,14 @@ export async function parseSocialResponse<T>(h: AccountHandle, res: Response): P
     err = new SocialApiError(
       res.status,
       code,
-      payload?.message || "Something went wrong. Please try again.",
+      formatUserError({
+        status: res.status,
+        code,
+        message: payload?.message,
+        retryAfterHeader: res.headers.get("retry-after"),
+        subject: "Community",
+        fallback: "Something went wrong. Please try again.",
+      }),
       Array.isArray(payload?.reasonCodes) ? payload.reasonCodes : [],
     );
   }

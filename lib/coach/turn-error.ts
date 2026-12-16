@@ -3,6 +3,8 @@
  * Unknown or absent codes stay uncertain.
  */
 
+import { formatUserError } from "@/lib/errors/user-message";
+
 export type TurnErrorWording = "nothing_saved" | "uncertain";
 
 const BEFORE_WRITE = /*#__PURE__*/ new Set(
@@ -34,10 +36,14 @@ const NONE = "Nothing was saved.";
 const SAVED = "This reply may have saved.";
 const RECOVER = `${SAVED} Try again to recover it before sending another message.`;
 
-export const turnFailureMessage = (error: { code: string; message: string } | null, fallback: string, carried: string | null = null): string =>
-  error && BEFORE_WRITE.has(failureCode(carried, error.code))
-    ? `${NONE} ${error.message}`
-    : `Could not confirm this message was sent. ${error ? error.message : fallback}`;
+export const turnFailureMessage = (error: { code: string; message: string } | null, fallback: string, carried: string | null = null): string => {
+  const detail = error
+    ? formatUserError({ code: error.code, message: error.message, fallback })
+    : fallback;
+  return error && BEFORE_WRITE.has(failureCode(carried, error.code))
+    ? `${NONE} ${detail}`
+    : `Could not confirm this message was sent. ${detail}`;
+};
 
 export function turnErrorView(
   threadId: string | null, retryable: boolean, pendingId: string | null, code?: string | null,

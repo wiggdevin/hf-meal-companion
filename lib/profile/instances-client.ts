@@ -15,6 +15,7 @@ import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/acco
 import type { ProfileSummary } from "@/lib/policy/profiles/catalog-summary";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { noteFoodRulesChanged, noteRulesSignature } from "@/lib/foods/rules-epoch";
+import { formatUserError } from "@/lib/errors/user-message";
 
 const ROUTE = "/api/profile/instances";
 
@@ -24,8 +25,17 @@ async function readOk<T>(h: AccountHandle, res: Response): Promise<T> {
   // A conflict means another writer moved this account's profile rules (F3).
   if (res.status === 409) noteFoodRulesChanged(undefined, h.userId);
   if (!res.ok) {
-    const body = await accountJson<{ message?: string }>(h, res).catch(() => ({ message: undefined }));
-    throw new Error(body.message ?? `${ROUTE} answered ${res.status}`);
+    const body = await accountJson<{ error?: string; message?: string }>(h, res).catch(() => ({
+      error: undefined,
+      message: undefined,
+    }));
+    throw new Error(formatUserError({
+      status: res.status,
+      code: body.error,
+      message: body.message,
+      retryAfterHeader: res.headers.get("retry-after"),
+      fallback: "Could not update your food profile. Try again.",
+    }));
   }
   return accountJson<T>(h, res);
 }

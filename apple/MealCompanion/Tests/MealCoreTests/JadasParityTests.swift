@@ -1175,13 +1175,13 @@ struct JadasParityTests {
         model.saveServer(url: baseURL.absoluteString, accountId: accountId)
         await model.refresh()
 
-        #expect(model.mcpStatus == .failed("MCP token rejected (401)"))
+        #expect(model.mcpStatus == .failed("Coach & MCP connection expired. Tap Reconnect Tokens."))
         #expect(model.sessionNeedsReauth == false)
 
         // Direct noteAPIError with .http(401, "mcp_http", ...) also preserves sessionNeedsReauth == false.
         let model2 = CompanionModel(root: root, secrets: secrets, health: UnavailableHealthProvider(), transport: transport)
         model2.noteAPIError(.http(status: 401, code: "mcp_http", message: "MCP token rejected"))
-        #expect(model2.mcpStatus == .failed("MCP token rejected (401)"))
+        #expect(model2.mcpStatus == .failed("Coach & MCP connection expired. Tap Reconnect Tokens."))
         #expect(model2.sessionNeedsReauth == false)
 
         // General session 401 still flips sessionNeedsReauth = true.

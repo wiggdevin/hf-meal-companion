@@ -99,7 +99,7 @@ public struct SocialMessagesView: SwiftUI.View {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Messages", fallback: "Couldn't finish that message request. Try again.")
         }
     }
 }
@@ -192,7 +192,7 @@ private struct SocialThreadDetailView: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Messages", fallback: "Couldn't finish that message request. Try again.")
         }
     }
 
@@ -216,7 +216,7 @@ private struct SocialThreadDetailView: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Messages", fallback: "Couldn't finish that message request. Try again.")
         }
     }
 }
@@ -286,7 +286,7 @@ private struct NewDMComposerSheet: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Messages", fallback: "Couldn't finish that message request. Try again.")
         }
     }
 }

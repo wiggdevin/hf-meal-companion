@@ -63,7 +63,9 @@ extension SecretStore {
 
 public struct SecretStoreError: Error, Sendable, Hashable, CustomStringConvertible {
     public var status: Int32
-    public var description: String { "Keychain error \(status)" }
+    public var description: String {
+        "Couldn't access saved credentials on this device. Unlock your device and try again."
+    }
 }
 
 /// In-memory secrets for tests, `--selftest` and `APP_STORE` runs (never touches the Keychain).

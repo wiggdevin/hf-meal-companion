@@ -12,6 +12,7 @@ import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { dayEditsSaved } from "@/lib/sync/day-edits";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
+import { formatUserError } from "@/lib/errors/user-message";
 
 export type ShoppingSnapshot = { period: ShoppingPeriod | null; lines: ShoppingLine[];
   purchaseWindows?: ShoppingPurchaseWindow[];
@@ -64,7 +65,14 @@ async function shoppingRequest<T>(path: string, init: RequestInit = {},
     if (code === "recipe_pilot_unavailable")
       throw fail(SHOPPING_COMING_SOON);
     if (res.status === 409) throw fail("Shopping changed elsewhere. Refresh and preview again.");
-    throw fail(`Shopping request failed (${res.status}). Try again.`);
+    throw fail(formatUserError({
+      status: res.status,
+      code,
+      message,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Shopping",
+      fallback: "Shopping couldn't update right now. Try again.",
+    }));
   }
   return accountJson<T>(h, res);
 }

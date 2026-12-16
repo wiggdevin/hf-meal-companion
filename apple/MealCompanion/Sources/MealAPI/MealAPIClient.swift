@@ -568,7 +568,13 @@ public actor MealAPIClient {
                 chunks.append(line)
             }
             let bodyData = Data(chunks.joined(separator: "\n").utf8)
-            throw Self.httpError(fromStatus: status, body: bodyData, fallbackMessage: "Coach request failed (HTTP \(status)).")
+            let retryAfter = headers.first { $0.key.caseInsensitiveCompare("Retry-After") == .orderedSame }?.value
+            throw Self.httpError(
+                fromStatus: status,
+                body: bodyData,
+                retryAfterHeader: retryAfter,
+                fallbackMessage: "Coach couldn't finish that reply. Try again."
+            )
         }
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -728,12 +734,17 @@ public actor MealAPIClient {
     }
 
     static func httpError(from response: HTTPResponse) -> MealAPIError {
-        httpError(fromStatus: response.status, body: response.body)
+        httpError(
+            fromStatus: response.status,
+            body: response.body,
+            retryAfterHeader: response.header("Retry-After")
+        )
     }
 
     static func httpError(
         fromStatus status: Int,
         body: Data,
+        retryAfterHeader: String? = nil,
         fallbackMessage: String = "request failed"
     ) -> MealAPIError {
         let json = try? JSONValue.parse(body)
@@ -745,8 +756,19 @@ public actor MealAPIClient {
         }
         let rawText = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let jsonMsg = json?["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let retrySeconds = UserErrorFormatter.extractRetrySeconds(
+            retryAfterSeconds: json?["retryAfterSeconds"]?.intValue,
+            retryAfterHeader: retryAfterHeader,
+            message: jsonMsg ?? rawText
+        )
         let message: String
-        if let jsonMsg, !jsonMsg.isEmpty {
+        if status == 429 || code == "rate_limited" || code == "auth_rate_limited" {
+            if let retrySeconds {
+                message = "Try again in \(retrySeconds) s."
+            } else {
+                message = jsonMsg ?? fallbackMessage
+            }
+        } else if let jsonMsg, !jsonMsg.isEmpty {
             message = jsonMsg
         } else if !rawText.isEmpty && !rawText.hasPrefix("<") && rawText.count <= 280 && json == nil {
             message = rawText

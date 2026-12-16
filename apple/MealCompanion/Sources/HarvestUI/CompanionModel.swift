@@ -288,7 +288,7 @@ public final class CompanionModel {
                 return
             } catch {
                 guard self.accountEpoch == epoch, !Task.isCancelled else { return }
-                self.errorText = String(describing: error)
+                self.errorText = UserErrorFormatter.format(error, fallback: "Couldn't refresh your plan right now. Try again.")
             }
             guard self.accountEpoch == epoch, !Task.isCancelled else { return }
             let remaining = await currentStore?.pending() ?? []
@@ -311,13 +311,13 @@ public final class CompanionModel {
             errorText = message
         case .http(let status, let code, let message)
             where status == 401 && (code == "mcp_http" || code == "mcp_unauthorized" || message == "MCP token rejected"):
-            mcpStatus = .failed("MCP token rejected (401)")
-            errorText = message.isEmpty ? "MCP token rejected (401)" : message
+            mcpStatus = .failed("Coach & MCP connection expired. Tap Reconnect Tokens.")
+            errorText = "Coach & MCP connection expired. Tap Reconnect Tokens in Settings."
         case .http(let status, _, _) where status == 401:
             sessionNeedsReauth = true
             errorText = "Session expired. Please sign in again."
         default:
-            errorText = error.description
+            errorText = error.userMessage()
         }
     }
 
@@ -345,7 +345,7 @@ public final class CompanionModel {
             }
         } catch {
             guard accountEpoch == epoch, !Task.isCancelled else { return nil }
-            errorText = String(describing: error)
+            errorText = UserErrorFormatter.format(error, fallback: "Couldn't load today's adjustment. Try again.")
             return nil
         }
     }
@@ -471,7 +471,11 @@ public final class CompanionModel {
         do {
             try await health.startObserving { _ = await model.syncHealth() }
         } catch {
-            healthStatus = String(describing: error)
+            healthStatus = UserErrorFormatter.format(
+                error,
+                subject: "Apple Health",
+                fallback: "Apple Health couldn't start automatic sync right now. Try again in a moment."
+            )
         }
     }
 
@@ -507,13 +511,20 @@ public final class CompanionModel {
         } catch let apiError as MealAPIError {
             guard accountEpoch == epoch, !Task.isCancelled else { return nil }
             if apiError.isAuthFailure {
-                healthTokenStatus = .failed("Health token rejected (401)")
+                healthTokenStatus = .failed("Apple Health connection expired. Tap Reconnect Tokens.")
             }
-            healthStatus = apiError.description
+            healthStatus = apiError.userMessage(
+                subject: "Apple Health",
+                fallback: "Apple Health couldn't sync right now. Try again in a moment."
+            )
             return nil
         } catch {
             guard accountEpoch == epoch, !Task.isCancelled else { return nil }
-            healthStatus = String(describing: error)
+            healthStatus = UserErrorFormatter.format(
+                error,
+                subject: "Apple Health",
+                fallback: "Apple Health couldn't sync right now. Try again in a moment."
+            )
             return nil
         }
     }
@@ -528,7 +539,11 @@ public final class CompanionModel {
             healthStatus = "Apple Health access requested."
             await startHealthObserving()
         } catch {
-            healthStatus = String(describing: error)
+            healthStatus = UserErrorFormatter.format(
+                error,
+                subject: "Apple Health",
+                fallback: "Couldn't request Apple Health access. Check permissions in Settings and try again."
+            )
         }
     }
 
@@ -600,13 +615,13 @@ public final class CompanionModel {
                             }
                         }
                         let cleanMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !cleanMessage.isEmpty {
-                            self.errorText = "Coach: \(cleanMessage)"
-                        } else if let code, !code.isEmpty {
-                            self.errorText = "Coach error (\(code))."
-                        } else {
-                            self.errorText = "Coach error."
-                        }
+                        self.errorText = UserErrorFormatter.formatHTTP(
+                            status: 0,
+                            code: code ?? "",
+                            message: cleanMessage,
+                            subject: "Coach",
+                            fallback: "Coach couldn't finish that reply. Try again."
+                        )
                     default:
                         break
                     }
@@ -618,23 +633,23 @@ public final class CompanionModel {
                     return
                 }
                 if apiError.isMCPAuthFailure {
-                    self.mcpStatus = .failed("MCP token rejected (401)")
+                    self.mcpStatus = .failed("Coach & MCP connection expired. Tap Reconnect Tokens.")
                 } else if apiError.isAuthFailure {
                     self.sessionNeedsReauth = true
                 }
-                switch apiError {
-                case .http(_, _, let message) where !message.isEmpty:
-                    self.errorText = "Coach: \(message)"
-                case .jadasQualityGate(let message):
-                    self.errorText = message
-                default:
-                    self.errorText = "Coach: \(apiError.description)"
-                }
+                self.errorText = apiError.userMessage(
+                    subject: "Coach",
+                    fallback: "Coach couldn't finish that reply. Try again."
+                )
             } catch {
                 guard !Task.isCancelled, self.accountEpoch == epoch, self.coachThreadId == activeThread else {
                     return
                 }
-                self.errorText = "Coach: \(error.localizedDescription)"
+                self.errorText = UserErrorFormatter.format(
+                    error,
+                    subject: "Coach",
+                    fallback: "Coach couldn't finish that reply. Try again."
+                )
             }
         }
         coachTask = task
@@ -794,7 +809,7 @@ public final class CompanionModel {
             sessionNeedsReauth = false
             queuePausedForAuth = false
         } catch {
-            errorText = String(describing: error)
+            errorText = UserErrorFormatter.format(error, fallback: "Couldn't save your session on this device. Try again.")
             return
         }
 
@@ -892,13 +907,7 @@ public final class CompanionModel {
     }
 
     private static func provisionFailureMessage(_ error: Error) -> String {
-        if let apiError = error as? MealAPIError {
-            switch apiError {
-            case .http(_, _, let message) where !message.isEmpty: return message
-            default: return apiError.description
-            }
-        }
-        return error.localizedDescription
+        UserErrorFormatter.format(error, fallback: "Couldn't finish connecting right now. Try again in a moment.")
     }
 
     /// Cancels in-flight work, clears secrets for the current origin+account, and resets state.
@@ -998,7 +1007,7 @@ public final class CompanionModel {
             try SettingsFile.save(settings, root: root)
             if setNotice { notice = "Saved." }
         } catch {
-            errorText = String(describing: error)
+            errorText = UserErrorFormatter.format(error, fallback: "Couldn't save settings on this device. Try again.")
         }
         return accountEpoch
     }
@@ -1044,7 +1053,7 @@ public final class CompanionModel {
             }
             notice = trimmed.isEmpty ? "\(kind.title) removed." : "\(kind.title) saved."
         } catch {
-            errorText = String(describing: error)
+            errorText = UserErrorFormatter.format(error, fallback: "Couldn't update credentials on this device. Try again.")
         }
     }
 
@@ -1102,7 +1111,7 @@ public final class CompanionModel {
             pendingCount = count
         } catch {
             guard accountEpoch == epoch, !Task.isCancelled else { return }
-            errorText = String(describing: error)
+            errorText = UserErrorFormatter.format(error, fallback: "Couldn't save that offline change. Try again.")
             return
         }
         if !queuePausedForAuth && !sessionNeedsReauth, let api = try? client() {
@@ -1147,7 +1156,7 @@ public final class CompanionModel {
             if let conflicts = report?.conflicts, !conflicts.isEmpty {
                 self.errorText = "Sync conflict preserved for review: " + conflicts.joined(separator: "; ")
             } else if let dropped = report?.dropped, !dropped.isEmpty {
-                self.errorText = "The server refused: " + dropped.joined(separator: "; ")
+                self.errorText = "Some changes couldn't be saved: " + dropped.joined(separator: "; ")
             }
         }
         drainQueueTask = task
@@ -1218,7 +1227,7 @@ public final class CompanionModel {
         } catch is DecodingError {
             return .drop("invalid queued payload")
         } catch {
-            return .retry(String(describing: error))
+            return .retry(UserErrorFormatter.format(error))
         }
     }
 }

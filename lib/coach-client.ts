@@ -27,6 +27,7 @@ import {
   rethrowAccountChanged, type AccountHandle,
 } from "@/lib/device/account";
 import { ASSISTANT_NAME } from "@/lib/brand";
+import { formatUserError, parseRetryAfterHeader } from "@/lib/errors/user-message";
 
 /** The account-scoped cache name prefix (under `smc:u:<userId>:`). */
 export const CACHE_PREFIX = "coach:";
@@ -229,8 +230,21 @@ async function settle<T>(h: AccountHandle, res: Response): Promise<T> {
     }
     /* an empty error body */
   }
-  throw new CoachError(res.status, body.error ?? "http_error",
-    body.message ?? `Request failed (${res.status}).`, body.retryAfterSeconds ?? null);
+  const retryAfter = body.retryAfterSeconds ?? parseRetryAfterHeader(res.headers.get("retry-after"));
+  const code = body.error ?? "http_error";
+  throw new CoachError(
+    res.status,
+    code,
+    formatUserError({
+      status: res.status,
+      code,
+      message: body.message,
+      retryAfterSeconds: retryAfter,
+      subject: ASSISTANT_NAME,
+      fallback: `${ASSISTANT_NAME} couldn't finish that request. Try again.`,
+    }),
+    retryAfter ?? null,
+  );
 }
 
 const timedOutError = () =>
@@ -281,9 +295,21 @@ async function callStream<T>(
         assertCurrent(h);
         if (event.t === "draft") { onDraft(event.text); continue; }
         if (event.t === "turn") return event.body as T;
-        throw new CoachError(event.status, event.body.error ?? "http_error",
-          event.body.message ?? `Request failed (${event.status}).`,
-          event.body.retryAfterSeconds ?? null);
+        const code = event.body.error ?? "http_error";
+        const retryAfter = event.body.retryAfterSeconds ?? null;
+        throw new CoachError(
+          event.status,
+          code,
+          formatUserError({
+            status: event.status,
+            code,
+            message: event.body.message,
+            retryAfterSeconds: retryAfter,
+            subject: ASSISTANT_NAME,
+            fallback: `${ASSISTANT_NAME} couldn't finish that request. Try again.`,
+          }),
+          retryAfter,
+        );
       }
       if (done) throw timedOutError();
     }
