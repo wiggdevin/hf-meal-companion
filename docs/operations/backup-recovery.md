@@ -87,7 +87,7 @@ python3 scripts/backup-storage.py --verify <private-drill-directory>/<stamp>-med
 
 ## Alerts (OD02)
 
-`.github/workflows/ops-check.yml` runs `scripts/ops-check.py` every 15 minutes (standard library only, no install). Each problem is one GitHub issue labelled `ops-alert`: opened when it starts, its body updated while it lasts, closed with a comment when it clears; one closed in the last two hours is reopened rather than filing another. Bodies carry status codes, job names, dates and ages only.
+`.github/workflows/ops-check.yml` runs `scripts/ops-check.py` every hour at minute 45 (standard library only, no install; every 15 minutes until 2026-12-16, when 96 runs a day cost ~800 runner minutes per 10 days and no rule needed sub-hour detection). Minute 45 keeps the day's last check at 23:45 UTC, because the AI-spend rule reads only the current UTC day and the grounding rule only the current UTC month. Detection is best effort: GitHub can delay or drop scheduled runs, so an alert may take longer than an hour, and an outage that clears between two checks files no issue. Each problem is one GitHub issue labelled `ops-alert`: opened when it starts, its body updated while it lasts, closed with a comment when it clears; one closed in the last two hours is reopened rather than filing another. Bodies carry status codes, job names, dates and ages only.
 
 - **Health:** `GET /api/health` failing three attempts 20 s apart. `HEALTH_URL` (repository variable) overrides the production URL.
 - **JSON backup stale:** no `backup_runs` row with status ok in the last 36 hours.
