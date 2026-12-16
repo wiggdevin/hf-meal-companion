@@ -62,7 +62,7 @@ describe("a live ride", () => {
     expect(db.sessions(USER_ID)).toMatchObject([{ kind: "ride", status: "finished" }]);
     await tap(/Easy ride.*Ride, /);
     await button("Correct details");
-    expect(["Active time", "Paused", "Effort"].map(recorded)).toEqual(["30 min", "5 min", "6 of 10"]);
+    expect(["Active time", "Paused", "Distance", "Effort"].map(recorded)).toEqual(["30 min", "5 min", "12.5 km", "6 of 10"]);
     await tap("Correct details");
     expect((screen.getByLabelText(DISTANCE) as HTMLInputElement).value).toBe("12.5");
     type(DISTANCE, "13");
