@@ -153,4 +153,28 @@ describe("the service worker's offline-first /train shell after app updates", ()
     expect(cacheStore.has("/")).toBe(true);
     expect(cacheStore.has("/train")).toBe(false);
   });
+
+  it("caches /training-art/ and /jados/ SVG assets cache-first for offline workouts", async () => {
+    let fetchCount = 0;
+    const { listeners } = loadServiceWorker(async () => {
+      fetchCount += 1;
+      return new Response("<svg/>", { status: 200, headers: { "Content-Type": "image/svg+xml" } });
+    });
+
+    const first = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/training-art/goblet-squat.svg"));
+    expect(first?.status).toBe(200);
+    expect(fetchCount).toBe(1);
+
+    // Second request resolves directly from cache without hitting the network.
+    const second = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/training-art/goblet-squat.svg"));
+    expect(second?.status).toBe(200);
+    expect(fetchCount).toBe(1);
+
+    const icon = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/jados/symbols.svg"));
+    expect(icon?.status).toBe(200);
+    expect(fetchCount).toBe(2);
+    const iconCached = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/jados/symbols.svg"));
+    expect(iconCached?.status).toBe(200);
+    expect(fetchCount).toBe(2);
+  });
 });
