@@ -1,11 +1,50 @@
-/* The JADOS header (U21, DESIGN.md §Components › Chat header, 2026-10-04): the companion face, the
-   title, the scope chip and the screen's own control. Every colour is a token. */
+/* Round 3 Dash header strip (Blueprint §4.1): back ‹, 32 px Dash orb avatar + dynamic state title,
+   scope metadata, trailing actions, and ↺ new-thread control. Every colour is a token. */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 
 .head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+}
+
+.orb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+
+.iconBtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.06);
+  color: inherit;
+  cursor: pointer;
+}
+
+.iconBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-ground="white"] .iconBtn {
+  border-color: rgb(11 12 14 / 0.12);
+  background: rgb(11 12 14 / 0.04);
 }
 
 .titles {
@@ -13,7 +52,14 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+}
+
+.actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
 
 /* The name and the scope truncate rather than paint over the buttons beside them (320-360 px). */
@@ -22,53 +68,52 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* Room for the display face's ascenders under the clip, with no change to the row's height. */
   padding-block: 4px;
   margin-block: -4px;
 }
 
-/* The page title steps down a size on the narrowest phones, so the name stays whole beside its
-   control (UI audit 2026-10-18). */
 @media (max-width: 359px) {
-  .head:not(.compact) .title { font-size: 32px; }
+  .head:not(.compact) .title { font-size: 20px; }
 }
 
-/* The scope: where the next answer is about. Plain metadata (a dot and wide-tracked caps, the HF
-   eyebrow), never a pill, so it does not read as a control. */
 .scope {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  min-height: 20px;
+  min-height: 18px;
   color: var(--color-text-muted);
   white-space: nowrap;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
+  font-family: var(--dash-mono, var(--font-mono, monospace));
   font-size: 10px;
   font-weight: 600;
 }
+
 .scopeLabel {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .scopeDot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: var(--color-text-primary);
+  background: var(--dash-hot, var(--color-text-primary));
 }
+
 .scopeDot[data-thinking="true"] {
   animation: mark-pulse 1.2s ease-in-out infinite;
 }
+
 @keyframes mark-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
 }
-
 
 .count {
   display: inline-flex;
@@ -84,5 +129,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glyph, .scopeDot[data-thinking="true"] { animation: none; }
+  .scopeDot[data-thinking="true"] { animation: none; }
 }

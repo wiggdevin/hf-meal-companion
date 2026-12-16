@@ -30,8 +30,9 @@ export default function CoachSuggestions({
   suggestions, draft, onOpenDraft,
 }: { suggestions: CoachSuggestion[]; draft: CoachDraft | null;
   onOpenDraft: (draft: CoachDraft) => void }) {
+  if (!suggestions.length) return null;
   return (
-    <>
+    <div className="flex flex-col gap-3" data-coach-suggestions="true">
       {suggestions.map((s, i) => {
         const draftForCard = draftForSuggestion(s, draft);
         return (
@@ -42,6 +43,6 @@ export default function CoachSuggestions({
           />
         );
       })}
-    </>
+    </div>
   );
 }

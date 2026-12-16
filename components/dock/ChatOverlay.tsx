@@ -1,20 +1,11 @@
 "use client";
 
 /**
- * The chat over the page (U22, 2026-10-04; owner: "if you're on a page and using the bottom nav bar,
- * by asking anything … maybe still an interactive chat that pops up on screen, and maybe the
- * background becomes shaded or dark. That way we don't have to go inside the chat field every time
- * and then try to get out of it and figure out where we were").
+ * The chat over the page (U22, 2026-10-04; Round 3 ink sheet redesign, Blueprint §4.2).
  *
- * A white E2 card (ink text on either ground) rises from the dock over a charcoal scrim, showing the account's current chat
- * (components/coach/CoachConversation) with the assistant header and its scope chip. The dock stays the
- * composer. Nothing navigates: the page underneath keeps its scroll and state, made inert while the
- * card is up (inert-outside.ts), with its scroll held by `overflow: hidden` on <body> (never
- * `position: fixed`, which would jump it to the top). Escape, the scrim, the close button and the
- * back gesture (TabBar's history entry) all dismiss it.
- *
- * Motion (DESIGN.md §Motion, fluid rules): the card rises on the smooth spring from the dock's edge
- * and its content fades in once it has room; closing runs the other way, content first.
+ * A full-height Round 3 ink sheet with 28 px top radius and grab handle rises from the dock over a
+ * charcoal scrim, showing the shared CoachConversation. The dock stays the composer. Nothing
+ * navigates: the page underneath keeps its scroll and state, made inert while the sheet is up.
  */
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
@@ -52,7 +43,6 @@ export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOp
   onOpenFull: () => void;
 }) {
   const reduce = useReducedMotion() === true;
-  // The page is given back the moment the overlay starts to leave, not when its exit has played.
   const present = useIsPresent();
   const root = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -69,8 +59,6 @@ export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOp
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      // The dock's field spends Escape on its own steps first (tray, text) and marks it handled; a
-      // sheet opened inside the chat closes itself.
       if (event.key !== "Escape" || event.defaultPrevented || !presentRef.current) return;
       if (!keyBelongsTo(event.target, root.current)) return;
       if (root.current?.querySelector(".sheet-popover-root")) return;
@@ -90,28 +78,40 @@ export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOp
       initial={{ opacity: 0 }} animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: reduce ? INSTANT : { ...fade("base", false), delay: 0.1 } }}
       transition={fade("base", reduce)} />
-    {/* The card stops above the dock as tall as it is now (its text grows; --dock-height, TabBar). */}
-    <motion.section className={`${styles.card} matte-reset`}
-      style={{ bottom: "calc(var(--safe-bottom) + var(--dock-height, 64px) + 24px + var(--dock-lift, 0px))" }}
+    {/* Full-height Round 3 ink sheet stopping cleanly above the dock. */}
+    <motion.section className={`${styles.card} matte`}
+      style={{ bottom: "calc(var(--safe-bottom) + var(--dock-height, 64px) + 20px + var(--dock-lift, 0px))" }}
       initial={reduce ? { opacity: 0 } : { opacity: 0, y: 32, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reduce ? { opacity: 0, transition: INSTANT }
         : { opacity: 0, y: 32, scale: 0.96, transition: { ...SPRINGS.smooth, delay: 0.08 } }}
       transition={reduce ? INSTANT : { ...frame, opacity: fade("quick", false) }}>
+      <div className={styles.grabHandle} aria-hidden="true" />
       <motion.div className={styles.content}
         initial={reduce ? false : { opacity: 0 }}
         animate={{ opacity: 1, transition: reduce ? INSTANT : MORPH.contentIn }}
         exit={{ opacity: 0, transition: reduce ? INSTANT : MORPH.contentOut }}>
-        <CoachConversation scope={scope} variant="overlay" renderHeader={({ thinking }) =>
+        <CoachConversation scope={scope} variant="overlay" renderHeader={({
+          thinking, onNewThread, canNewThread, sourceTitle, clearSource, doneLabel,
+        }) =>
           <div className={styles.head}>
-            <CoachHeader variant="overlay" scope={scope} thinking={thinking} trailing={<>
-              {/* Under 360 px the words would crush the title, so the control becomes an icon. */}
-              <Button variant="ghost" size="sm" onClick={onOpenFull} aria-label="Open full chat">
-                <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" className="min-[360px]:hidden" />
-                <span className="max-[359px]:hidden">Open full chat</span>
-              </Button>
-              <CloseButton label="Close chat" onClick={onClose} />
-            </>} />
+            <CoachHeader
+              variant="overlay"
+              scope={scope}
+              thinking={thinking}
+              onNewThread={onNewThread}
+              newThreadDisabled={canNewThread === false}
+              source={sourceTitle ?? null}
+              onRemoveSource={sourceTitle ? clearSource : undefined}
+              doneLabel={doneLabel ?? null}
+              trailing={<>
+                <Button variant="ghost" size="sm" onClick={onOpenFull} aria-label="Open full chat">
+                  <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" className="min-[360px]:hidden" />
+                  <span className="max-[359px]:hidden">Open full chat</span>
+                </Button>
+                <CloseButton label="Close chat" onClick={onClose} />
+              </>}
+            />
           </div>} />
       </motion.div>
     </motion.section>
