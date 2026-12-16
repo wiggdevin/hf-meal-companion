@@ -23,27 +23,37 @@ const DOWN_SQL = readFileSync(
 );
 
 describe("20270124090000_jados_shopping_modes_and_areas migration (static)", () => {
-  it("enforces lock/statement timeouts, zero anon grants, owner RLS, FK indexes, and non-receipt check", () => {
+  it("enforces lock/statement timeouts, zero anon grants, owner RLS, composite owner FK, recipe_accept_preview price_mode, and non-receipt check", () => {
     expect(UP_SQL).toContain("set local lock_timeout = '3s';");
     expect(UP_SQL).toContain("set local statement_timeout = '30s';");
     expect(UP_SQL).toContain("add column if not exists price_mode text not null default 'balanced'");
     expect(UP_SQL).toContain("check (price_mode in ('save_money', 'balanced', 'premium'))");
+    expect(UP_SQL).toContain("JADOS 04a price_mode");
+    expect(UP_SQL).toContain("public.recipe_accept_preview(uuid,uuid,boolean)");
     expect(UP_SQL).toContain("create table if not exists public.shopping_saved_areas");
     expect(UP_SQL).toContain("create table if not exists public.shopping_handoff_sessions");
     expect(UP_SQL).toContain("is_order_receipt boolean not null default false check (is_order_receipt = false)");
-    expect(UP_SQL).toContain("create index if not exists shopping_handoff_sessions_period_idx");
-    expect(UP_SQL).toContain("on public.shopping_handoff_sessions (period_id)");
+    expect(UP_SQL).toContain("foreign key (period_id, user_id)");
+    expect(UP_SQL).toContain("references public.shopping_periods (id, user_id)");
+    expect(UP_SQL).toContain("create index if not exists shopping_handoff_sessions_period_owner_idx");
+    expect(UP_SQL).toContain("on public.shopping_handoff_sessions (period_id, user_id)");
+    expect(UP_SQL).toContain("and exists (");
     expect(UP_SQL).toContain("revoke all on table public.shopping_saved_areas from public, anon;");
     expect(UP_SQL).toContain("revoke all on table public.shopping_handoff_sessions from public, anon;");
     expect(UP_SQL).not.toMatch(/grant\s+.+\s+to\s+.*\banon\b/i);
   });
 
-  it("has a matching down script dropping the new tables and price_mode column cleanly", () => {
+  it("has a matching down script reverting recipe_accept_preview and dropping the new tables and price_mode column cleanly", () => {
     expect(DOWN_SQL).toContain("set local lock_timeout = '3s';");
     expect(DOWN_SQL).toContain("set local statement_timeout = '30s';");
+    expect(DOWN_SQL).toContain("JADOS 04a price_mode");
+    expect(DOWN_SQL).toContain("public.recipe_accept_preview(uuid,uuid,boolean)");
     expect(DOWN_SQL).toContain("drop table if exists public.shopping_handoff_sessions;");
     expect(DOWN_SQL).toContain("drop table if exists public.shopping_saved_areas;");
     expect(DOWN_SQL).toContain("alter table public.shopping_periods drop column if exists price_mode;");
+    expect(DOWN_SQL.indexOf("public.recipe_accept_preview(uuid,uuid,boolean)")).toBeLessThan(
+      DOWN_SQL.indexOf("alter table public.shopping_periods drop column if exists price_mode;"),
+    );
   });
 });
 
@@ -144,6 +154,29 @@ describe.skipIf(!HAS_BRANCH)("shopping modes, saved areas, and handoff sessions 
     expect(session.isOrderReceipt).toBe(false);
     expect((await listHandoffSessions(a.client, a.userId, period.id)).map((s) => s.id)).toEqual([session.id]);
     expect(await listHandoffSessions(b.client, a.userId, period.id)).toEqual([]);
+
+    // Cross-user composite FK guard: user B (and even service_role) cannot reference user A's period_id.
+    const crossUserUserWrite = await b.client.from("shopping_handoff_sessions").insert({
+      user_id: b.userId,
+      period_id: period.id,
+      retailer_key: "instacart_handoff",
+      channel: "pickup",
+      matched_count: 1,
+      uncovered_count: 0,
+      is_order_receipt: false,
+    });
+    expect(crossUserUserWrite.error).not.toBeNull();
+
+    const crossUserAdminWrite = await admin.from("shopping_handoff_sessions").insert({
+      user_id: b.userId,
+      period_id: period.id,
+      retailer_key: "instacart_handoff",
+      channel: "pickup",
+      matched_count: 1,
+      uncovered_count: 0,
+      is_order_receipt: false,
+    });
+    expect(crossUserAdminWrite.error).not.toBeNull();
 
     const badReceipt = await admin.from("shopping_handoff_sessions").insert({
       user_id: a.userId,

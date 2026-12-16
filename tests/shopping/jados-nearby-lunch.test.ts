@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import NearbyLunchPanel, { type NearbyLunchPorts } from "@/components/shopping/NearbyLunchPanel";
+import NearbyLunchResults from "@/components/shopping/NearbyLunchResults";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import {
   evaluateNearbyLunch,
@@ -75,13 +76,37 @@ describe("Nearby lunch evaluation (JADOS 04a / A4)", () => {
       asOf: AS_OF,
     });
 
+    // When a budget cap is requested and live prices are unavailable, the item stays out of
+    // `eligible` and is routed to `needsVerification` with a clear price/budget question.
     expect(res.liveMenuFeedConnected).toBe(false);
-    expect(res.eligible).toHaveLength(1);
-    expect(res.eligible[0].priceUsd).toBeNull();
-    expect(res.eligible[0].priceStatus).toBe("unavailable");
-    expect(res.eligible[0].withinBudget).toBeNull();
-    expect(res.eligible[0].uncertainties.join(" ")).toMatch(/Live menu price is unavailable/i);
-    expect(res.eligible[0].sourceAttribution).toContain("Demo venue sheet");
+    expect(res.eligible).toEqual([]);
+    expect(res.needsVerification).toHaveLength(1);
+    expect(res.needsVerification[0].priceUsd).toBeNull();
+    expect(res.needsVerification[0].priceStatus).toBe("unavailable");
+    expect(res.needsVerification[0].withinBudget).toBeNull();
+    expect(res.needsVerification[0].uncertainties.join(" ")).toMatch(/Live menu price is unavailable/i);
+    expect(res.needsVerification[0].questionToAsk).toMatch(/\$15\.00/);
+    expect(res.needsVerification[0].sourceAttribution).toContain("Demo venue sheet");
+
+    // Without a budget cap, an eligible item with unavailable live price still surfaces its
+    // uncertainty text directly on the rendered card in NearbyLunchResults.
+    const noBudget = evaluateNearbyLunch({
+      request: {
+        locationPermission: "denied",
+        areaQuery: "94107",
+        areaKind: "travel",
+        areaLabel: "SF Trip",
+        candidates: [candidate],
+      },
+      ruleContext: BASE_RULES,
+      liveMenuFeedConnected: false,
+      asOf: AS_OF,
+    });
+    expect(noBudget.eligible).toHaveLength(1);
+    expect(noBudget.eligible[0].priceUsd).toBeNull();
+    render(createElement(NearbyLunchResults, { result: noBudget }));
+    expect(screen.getByText("Price unavailable")).toBeTruthy();
+    expect(screen.getByText(/Live menu price is unavailable\./i)).toBeTruthy();
   });
 
   it("keeps unverified 'gluten-free' menu claims out of eligible results, blocks D4 violations, and excludes closed/stale venues", () => {

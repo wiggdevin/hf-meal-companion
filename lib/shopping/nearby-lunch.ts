@@ -297,13 +297,15 @@ export function evaluateNearbyLunch(input: {
       continue;
     }
 
-    // 4. Unverified dietary status, missing/unverified ingredients, stale menu, or unknown hours ->
-    //    NEVER admitted as an eligible dietary recommendation!
+    // 4. Unverified dietary status, missing/unverified ingredients, stale menu, unknown hours, or
+    //    unconfirmed budget when a budget cap was requested -> NEVER admitted as eligible!
+    const budgetUnconfirmed = maxBudgetUsd !== null && withinBudget === null;
     if (
       ruleMark?.verdict === "unknown"
       || missingIngredients
       || menuStale
       || candidate.isOpen === null
+      || budgetUnconfirmed
     ) {
       if (candidate.isOpen === null) {
         uncertainties.push("Current venue hours could not be verified.");
@@ -311,6 +313,9 @@ export function evaluateNearbyLunch(input: {
       if (ruleMark?.verdict === "unknown") {
         uncertainties.push(ruleMark.reason);
       }
+      const askBudget = budgetUnconfirmed
+        ? ` and confirm whether the total fits under $${maxBudgetUsd.toFixed(2)}`
+        : "";
       needsVerification.push({
         id: candidate.id,
         venueName: candidate.venueName,
@@ -323,7 +328,7 @@ export function evaluateNearbyLunch(input: {
         matchedConstraints,
         uncertainties,
         blockedReason: null,
-        questionToAsk: `Ask ${candidate.venueName} for the full ingredient list, preparation oil/seasonings, and cross-contact details for ${candidate.itemName}.`,
+        questionToAsk: `Ask ${candidate.venueName} for the full ingredient list, preparation oil/seasonings, and cross-contact details for ${candidate.itemName}${askBudget}.`,
         sourceAttribution,
         menuUpdatedAt: candidate.menuUpdatedAt,
         ruleMark,

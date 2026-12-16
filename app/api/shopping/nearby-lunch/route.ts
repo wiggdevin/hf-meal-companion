@@ -27,11 +27,21 @@ export async function POST(req: Request): Promise<Response> {
     await enforceRateLimit(`shopping-nearby-lunch:${userId}`, 30, 60);
     const parsed = await readJson(req, nearbyLunchRequestSchema, 16_384);
 
+    const liveMenuFeedConnected = isLiveMenuFeedConfigured();
+
     // Coarsen coordinates to ~1 km before any downstream processing.
+    // When no live menu feed is connected on the server, never trust client-asserted
+    // `ingredientsVerified: true` or `priceUsd` so unverified inputs cannot spoof eligibility.
+    const sanitizedCandidates = parsed.candidates?.map((candidate) =>
+      liveMenuFeedConnected
+        ? candidate
+        : { ...candidate, ingredientsVerified: false, priceUsd: null },
+    );
     const request = {
       ...parsed,
       lat: parsed.lat != null ? roundCoarseCoord(parsed.lat) : null,
       lng: parsed.lng != null ? roundCoarseCoord(parsed.lng) : null,
+      ...(sanitizedCandidates ? { candidates: sanitizedCandidates } : {}),
     };
 
     const markables = (request.candidates ?? []).map(lunchCandidateToMarkable);
@@ -40,7 +50,7 @@ export async function POST(req: Request): Promise<Response> {
     const result = evaluateNearbyLunch({
       request,
       ruleContext,
-      liveMenuFeedConnected: isLiveMenuFeedConfigured(),
+      liveMenuFeedConnected,
     });
 
     return Response.json(result, { headers: NO_STORE });

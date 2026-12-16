@@ -175,6 +175,10 @@ export type PickOptions = {
   priceMode?: PriceMode;
   asOf: string;
   itemGrams: number | null;
+  /** Net grams needed for this line so `save_money` compares actual payable checkout cost (whole packages). */
+  netGrams?: number | null;
+  /** Per-window positive net grams for windowed lines so `save_money` compares summed checkout cost. */
+  windowNets?: readonly number[];
   /** A manual line without grams: any quote is compatible and costs its amount. */
   gramless?: boolean;
 };
@@ -200,10 +204,27 @@ function newestFirst(a: PriceBookQuote, b: PriceBookQuote): number {
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-function unitCostOf(quote: PriceBookQuote, itemGrams: number | null, gramless: boolean): number {
-  if (gramless) return quote.amount;
+function comparableCostOf(
+  quote: PriceBookQuote,
+  opts: Pick<PickOptions, "itemGrams" | "gramless" | "netGrams" | "windowNets">,
+): number {
+  if (opts.gramless === true) return quote.amount;
+  if (opts.windowNets && opts.windowNets.length > 0) {
+    let total = 0;
+    for (const wNet of opts.windowNets) {
+      if (wNet <= 0) continue;
+      const c = costOfNet(wNet, quote, opts.itemGrams);
+      if (c === null) return Number.POSITIVE_INFINITY;
+      total += money(c);
+    }
+    return total;
+  }
+  if (opts.netGrams != null && opts.netGrams > 0) {
+    const c = costOfNet(opts.netGrams, quote, opts.itemGrams);
+    return c === null ? Number.POSITIVE_INFINITY : money(c);
+  }
   if (quote.basis === "each") {
-    return itemGrams && itemGrams > 0 ? quote.amount / itemGrams : Number.POSITIVE_INFINITY;
+    return opts.itemGrams && opts.itemGrams > 0 ? quote.amount / opts.itemGrams : Number.POSITIVE_INFINITY;
   }
   return quote.gramsPerUnit && quote.gramsPerUnit > 0
     ? quote.amount / quote.gramsPerUnit
@@ -226,8 +247,7 @@ export function pickQuote(quotes: readonly PriceBookQuote[], opts: PickOptions):
     || (q.basis === "each" ? (opts.itemGrams ?? 0) > 0 : (q.gramsPerUnit ?? 0) > 0);
   const compareByMode = (a: PriceBookQuote, b: PriceBookQuote): number => {
     if (mode === "save_money") {
-      const diff = unitCostOf(a, opts.itemGrams, opts.gramless === true)
-        - unitCostOf(b, opts.itemGrams, opts.gramless === true);
+      const diff = comparableCostOf(a, opts) - comparableCostOf(b, opts);
       if (Math.abs(diff) > 1e-9) return diff;
     }
     return newestFirst(a, b);
@@ -308,8 +328,11 @@ export function lineCost(input: {
   const key = quoteKeyForLine(line);
   const strictStore = input.strictStore === true;
   const storeId = strictStore ? (input.storeId ?? null) : (input.storeId ?? line.storePlaceId ?? null);
+  const windowNets = windows.length > 0
+    ? windows.map((w) => netGrams(w)).filter((n): n is number => n !== null && n > 0)
+    : undefined;
   const pick = pickQuote(quotes, { key, currency, storeId, strictStore, priceMode: input.priceMode, asOf: input.asOf,
-    itemGrams, gramless });
+    itemGrams, netGrams: net, windowNets, gramless });
   const quote = pick.quote;
   const unpriced = (reason: string): LineCostResult => ({ amount: null, knownAmount: 0,
     quoteId: null, stale: pick.staleOnly, reason });
