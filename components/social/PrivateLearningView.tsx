@@ -225,7 +225,7 @@ export default function PrivateLearningView({
             onClose={() => setOpenId(null)}
           >
             <div id={`learning-guide-${activeGuide.id}`} className="flex flex-col gap-3">
-              <div className="overflow-hidden rounded-[18px]">
+              <div className="overflow-hidden rounded-[16px]">
                 <GuideArt guideId={activeGuide.id} />
               </div>
               <p className="m-0 text-body-md text-graphite">{activeGuide.summary}</p>
