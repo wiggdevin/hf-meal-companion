@@ -10,15 +10,20 @@ name: Ops check
 #
 # Hourly, not every 15 minutes (2026-12-16): OD02 sets no detection time, the backup (36 h) and
 # job-pass (12 h) rules are measured in hours, and 96 runs a day spent ~800 runner minutes per
-# 10 days. A health outage now opens its issue within about an hour; Vercel runtime logs and
-# crash reports are unchanged. Minute 23 avoids the top-of-hour scheduling delay.
+# 10 days. Minute 45 keeps the day's last check at 23:45 UTC, as the 15-minute schedule had: the
+# AI-spend rule reads only the current UTC day and the grounding rule the current UTC month, so a
+# cap crossed after the day's last check is never seen. It also avoids the top-of-hour delay.
+#
+# Detection is best effort. GitHub can delay or drop scheduled runs, so a health outage usually
+# opens its issue within about an hour but may take longer, and an outage that clears between two
+# checks files nothing. Vercel runtime logs and crash reports are unchanged.
 #
 # GitHub turns scheduled workflows off after 60 days without repository activity; re-enable this
 # one from the Actions tab if that ever happens.
 
 on:
   schedule:
-    - cron: "23 * * * *"
+    - cron: "45 * * * *"
   workflow_dispatch:
     inputs:
       test_alert:
