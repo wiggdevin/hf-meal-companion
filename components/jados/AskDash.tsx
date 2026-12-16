@@ -28,13 +28,20 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const handoffRef = useRef(false);
   const titleId = useId();
   const text = question.trim() + (attached ? "\n\nSource · " + title + "\n" + context : "");
   function handleClose() {
-    if (triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
+    const handedOff = handoffRef.current;
+    handoffRef.current = false;
+    if (handedOff) return;
+    const active = document.activeElement;
+    const movedOutside = active instanceof HTMLElement && active !== document.body && !dialog.current?.contains(active);
+    if (!movedOutside && triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
   }
   return <>
     <button ref={triggerRef} type="button" className="ask-trigger" aria-label={label} aria-haspopup="dialog" onClick={() => {
+      handoffRef.current = false;
       setError("");
       setIntent(flow);
       setQuestion(questions[flow]);
@@ -64,6 +71,7 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
           onNavigate={(event) => {
             if (!queueCoachDockText(text)) { event.preventDefault(); setError("Finish the pending question first."); }
             else {
+              handoffRef.current = true;
               dialog.current?.close();
               if (askInPage()) event.preventDefault();
             }

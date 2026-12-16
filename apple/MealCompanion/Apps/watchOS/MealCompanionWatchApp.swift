@@ -44,11 +44,15 @@ struct WatchHome: View {
         List {
             Section("Water") {
                 ForEach([250, 500], id: \.self) { ml in
-                    Button("+\(ml) ml") { Task { await model.logWater(Double(ml)) } }
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Log \(ml) milliliters of water")
-                        .accessibilityHint("Saves water to Apple Health")
+                    Button {
+                        Task { await model.logWater(Double(ml)) }
+                    } label: {
+                        Text("+\(ml) ml")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Log \(ml) milliliters of water")
+                    .accessibilityHint("Saves water to Apple Health")
                 }
             }
             Section("Today") {

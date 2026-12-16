@@ -81,7 +81,8 @@ export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOp
   }, []);
 
   const frame = reduce ? INSTANT : SPRINGS.smooth;
-  return <div ref={root} className={styles.root} role="dialog" aria-modal="true" aria-label={CHAT_OVERLAY_LABEL}
+  // No aria-modal: inertOutside keeps both the overlay and its sibling dock composer reachable by VoiceOver.
+  return <div ref={root} className={styles.root} role="dialog" aria-label={CHAT_OVERLAY_LABEL}
     onClick={(event) => { if (opensThisPage(event)) onLeaveForPage(); }}
     data-chat-overlay={present ? "true" : "leaving"} inert={!present} aria-hidden={present ? undefined : true}>
     <motion.button type="button" tabIndex={-1} aria-label="Close chat" className={styles.scrim}

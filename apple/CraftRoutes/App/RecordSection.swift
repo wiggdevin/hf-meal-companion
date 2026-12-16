@@ -16,13 +16,15 @@ struct RecordSection: View {
                 waiting
             } else {
                 ForEach(Sport.allCases, id: \.self) { sport in
-                    Button("Start \(sport.rawValue)", systemImage: sport.symbol) {
+                    Button {
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                             recorder.start(sport)
                         }
+                    } label: {
+                        Label("Start \(sport.rawValue)", systemImage: sport.symbol)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
                     .accessibilityHint("Starts recording a GPS \(sport.rawValue) route on this iPhone")
                 }
             }
@@ -68,30 +70,40 @@ struct RecordSection: View {
         if recorder.isWaiting {
             waiting
         } else if paused {
-            Button("Resume", systemImage: "play.fill") {
+            Button {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.resume() }
+            } label: {
+                Label("Resume", systemImage: "play.fill")
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
             .accessibilityHint("Resumes GPS route recording")
         } else {
-            Button("Pause", systemImage: "pause.fill") {
+            Button {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.pause() }
+            } label: {
+                Label("Pause", systemImage: "pause.fill")
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
             .accessibilityHint("Pauses GPS location tracking")
         }
-        Button("End and keep", systemImage: "stop.fill") {
+        Button {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { recorder.end() }
+        } label: {
+            Label("End and keep", systemImage: "stop.fill")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
         .accessibilityHint("Stops recording and saves this route on this iPhone")
-        Button("Discard", systemImage: "trash", role: .destructive) { discarding = true }
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .accessibilityHint("Asks for confirmation before deleting this recording")
+        Button(role: .destructive) {
+            discarding = true
+        } label: {
+            Label("Discard", systemImage: "trash")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Asks for confirmation before deleting this recording")
     }
 
     private func status(_ track: RecordedTrack) -> String {
@@ -118,10 +130,14 @@ struct RecordSection: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Waiting for location access")
-        Button("Cancel") { recorder.cancelWaiting() }
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .accessibilityHint("Cancels waiting for location access")
+        Button {
+            recorder.cancelWaiting()
+        } label: {
+            Text("Cancel")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Cancels waiting for location access")
     }
 
     @ViewBuilder private func message(_ notice: RecordingController.Notice) -> some View {
@@ -130,11 +146,13 @@ struct RecordSection: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Alert: \(notice.text)")
         if notice.opensSettings {
-            Button("Open Settings", systemImage: "gear") {
+            Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } label: {
+                Label("Open Settings", systemImage: "gear")
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
             .accessibilityHint("Opens iOS Settings for Craft Routes")
         }
     }
@@ -179,7 +197,7 @@ struct RecordingsSection: View {
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityElement(children: .ignore)
+                    .accessibilityElement(children: .combine)
                     .accessibilityLabel(
                         RouteAccessibility.savedRecordingSummary(
                             sportTitle: track.sport.title,
@@ -189,6 +207,7 @@ struct RecordingsSection: View {
                         )
                     )
                     .accessibilityHint("Opens route summary and export")
+                    .accessibilityAddTraits(.isButton)
                     .swipeActions { Button("Delete", role: .destructive) { deleting = track } }
                 }
             }

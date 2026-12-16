@@ -60,14 +60,34 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
   const titleId = useId();
   const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
+  const returnToRef = useRef<HTMLElement | null>(null);
+  const hadFocusRef = useRef(false);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-      ? document.activeElement : null;
+    if (!present) {
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
+      const active = document.activeElement;
+      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !panel.contains(active);
+      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
+        returnTo.focus({ preventScroll: true });
+      }
+      hadFocusRef.current = false;
+      panel.inert = true;
+      panel.setAttribute("aria-hidden", "true");
+      return;
+    }
+    panel.inert = false;
+    panel.removeAttribute("aria-hidden");
+    if (!returnToRef.current) {
+      const active = document.activeElement;
+      returnToRef.current = active instanceof HTMLElement && active !== document.body && !panel.contains(active)
+        ? active : null;
+    }
     if (takesFocus) panel.focus({ preventScroll: true });
     // Bring the panel into view on the same spring it grows on. A meal card scrolls itself, since
     // only it knows how far it will fold (components/useCardAttachScroll.ts).
@@ -79,17 +99,20 @@ function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
     return () => {
       stopScroll();
       panel.removeEventListener("keydown", onKeyDown);
-      if (panel.contains(document.activeElement) && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+      const inside = panel.contains(document.activeElement);
+      hadFocusRef.current = inside;
+      const returnTo = returnToRef.current;
+      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     };
-    // Runs once per opened panel; reduced motion is read at open time.
+    // Runs on open and exit start so focus restores after commit before `inert` blurs activeElement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [present]);
 
   // The panel grows out of the card's lower edge and folds back into it on the card's own spring,
   // both ways (MORPH, after the Day card's board): the panel itself never fades, its content fades in
   // once it has room and out as it starts to fold.
   return <motion.section ref={panelRef} tabIndex={-1} aria-labelledby={header ? undefined : titleId}
-    aria-label={header ? title : undefined} data-attached-sheet="true" inert={!present} aria-hidden={present ? undefined : true}
+    aria-label={header ? title : undefined} data-attached-sheet="true"
     className="attached-sheet min-w-0 w-full max-w-full overflow-clip outline-none"
     initial={reduceMotion ? false : { height: 0, marginTop: 0 }}
     animate={{ height: "auto", marginTop: ATTACHED_GAP }}
@@ -225,76 +248,72 @@ function ModalSheet({
   // scales out of that button and back into it (lib/dom/popover-place.ts).
   const { placement, trigger } = usePopoverPlacement(dialogRef, cardRef, bodyRef);
   const triggerRef = useRef(trigger);
+  const returnToRef = useRef<HTMLElement | null>(null);
+  const hadFocusRef = useRef(false);
   const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  // Background scroll lock (Finding #88) — release immediately once exit starts.
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+    if (!present) return;
+    return lockBodyScroll(document.body);
+  }, [present]);
 
-  // Background scroll lock (Finding #88) — the page behind the card must not scroll while it's open.
-  useEffect(() => lockBodyScroll(document.body), []);
-
-  // Focus trap + Escape-to-close (Finding #61): move focus in on open,
-  // restore it on close, keep Tab/Shift+Tab inside the dialog, and let
-  // Escape close it like any other dialog. A layout effect, so its cleanup runs while the card is
-  // still in the document and can tell that focus is inside it (a passive cleanup runs after the
-  // node is gone, when focus has already fallen to <body>).
+  // Focus trap + Escape-to-close (Finding #61): runs on [takesFocus, present] so exiting inside
+  // AnimatePresence detaches keydown and restores focus after commit BEFORE `dialog.inert = true` blurs it.
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const active = document.activeElement as HTMLElement | null;
-    // A tap on iOS focuses nothing, so the trigger the card grew out of takes focus back instead.
-    const returnTo = active && active !== document.body ? active
-      : (triggerRef.current instanceof HTMLElement ? triggerRef.current : null);
-    // dialogRef spans the outer wrapper, so its own scrim close button
-    // (a sibling of the card's real content) is in this list too — drop
-    // it before it can take initial focus or anchor the Tab trap.
+    if (!present) {
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
+      const active = document.activeElement;
+      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !dialog.contains(active);
+      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
+        returnTo.focus({ preventScroll: true });
+      }
+      hadFocusRef.current = false;
+      dialog.inert = true;
+      dialog.setAttribute("aria-hidden", "true");
+      return;
+    }
+    dialog.inert = false;
+    dialog.removeAttribute("aria-hidden");
+    if (!returnToRef.current) {
+      const active = document.activeElement as HTMLElement | null;
+      returnToRef.current = active && active !== document.body && !dialog.contains(active)
+        ? active : (triggerRef.current instanceof HTMLElement ? triggerRef.current : null);
+    }
     const focusableNow = () => excludeElement(
       Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
         .filter((element) => !element.hasAttribute("disabled")),
       scrimRef.current
     );
-    // A flow that names its own first field (`data-autofocus`, e.g. a search box) starts there;
-    // otherwise the first control. Never scrolls: the card is placed, it must not move to focus.
     if (takesFocus) {
       (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0])?.focus({ preventScroll: true });
     }
-
     function onKeyDown(e: KeyboardEvent) {
-      if (isSheetCloseKey(e.key)) {
-        onCloseRef.current();
-        return;
-      }
+      if (isSheetCloseKey(e.key)) { onCloseRef.current(); return; }
       if (e.key === "Tab") {
-        // Buttons can arrive after an async suggestion and Send can change disabled state.
         const next = nextTrapFocus(focusableNow(), document.activeElement as HTMLElement | null, e.shiftKey);
-        if (next) {
-          e.preventDefault();
-          next.focus();
-        }
+        if (next) { e.preventDefault(); next.focus(); }
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      // Three flows hand off from this card straight to another
-      // (LogFoodSheet -> AddFoodSheet, CaptureSheet -> LogFoodSheet,
-      // BarcodeScanSheet -> ScanConfirmSheet) under AnimatePresence's
-      // default 'sync' mode, which keeps this card mounted through its
-      // exit animation while the new one is already open and has moved
-      // focus into itself. Only restore focus if it's still inside THIS
-      // dialog — otherwise this delayed cleanup would yank focus out of
-      // the card that has since taken over.
-      if (dialog.contains(document.activeElement) && returnTo?.isConnected) {
-        returnTo.focus({ preventScroll: true });
-      }
+      const inside = dialog.contains(document.activeElement);
+      hadFocusRef.current = inside;
+      const returnTo = returnToRef.current;
+      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     };
-  }, [takesFocus]);
+  }, [takesFocus, present]);
 
   const origin = placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%";
   return (
     <div ref={dialogRef} className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
       role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId}
-      aria-label={header ? title : undefined} inert={!present} aria-hidden={present ? undefined : true}>
+      aria-label={header ? title : undefined}>
       <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         transition={{ duration: scrimDuration }}>
         <button ref={scrimRef} type="button" aria-label="Close"

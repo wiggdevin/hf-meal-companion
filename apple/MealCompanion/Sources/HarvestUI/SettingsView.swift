@@ -73,10 +73,12 @@ public struct SettingsView: SwiftUI.View {
                     Button("Sign in again") { showSignIn = true }
                         .buttonStyle(PillButtonStyle())
                 }
-                Button("Sign out", role: .destructive) {
+                Button(role: .destructive) {
                     model.signOut()
+                } label: {
+                    SwiftUI.Text("Sign out")
+                        .accessibleTouchTarget()
                 }
-                .accessibleTouchTarget()
                 .accessibilityHint("Signs out of JADOS on this device")
             } else {
                 VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
@@ -192,12 +194,15 @@ public struct SettingsView: SwiftUI.View {
                             .typeStyle(HarvestTokens.Typography.bodySm)
                             .foregroundStyle(HarvestTheme.yellowInk)
                     } trailing: {
-                        Button("Discard") {
+                        Button {
                             Task { await model.discardConflict(id: conflict.id) }
+                        } label: {
+                            SwiftUI.Text("Discard")
+                                .typeStyle(HarvestTokens.Typography.bodySm)
+                                .foregroundStyle(HarvestTheme.redInk)
+                                .accessibleTouchTarget()
                         }
-                        .typeStyle(HarvestTokens.Typography.bodySm)
-                        .foregroundStyle(HarvestTheme.redInk)
-                        .accessibleTouchTarget()
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Discard \(conflict.kind.rawValue.replacingOccurrences(of: "_", with: " ")) conflict")
                         .accessibilityHint("Removes this conflicted offline change")
                     }
@@ -254,11 +259,13 @@ public struct SettingsView: SwiftUI.View {
                                 AdaptiveStack(spacing: HarvestTheme.S.sm) {
                                     SecureField("Paste to replace", text: binding(kind))
                                         .accessibilityLabel("\(kind.title.capitalized) credential")
-                                    Button(secretDrafts[kind, default: ""].isEmpty ? "Remove" : "Save") {
+                                    Button {
                                         model.saveSecret(secretDrafts[kind, default: ""], kind: kind)
                                         secretDrafts[kind] = ""
+                                    } label: {
+                                        SwiftUI.Text(secretDrafts[kind, default: ""].isEmpty ? "Remove" : "Save")
+                                            .accessibleTouchTarget()
                                     }
-                                    .accessibleTouchTarget()
                                     .accessibilityLabel(secretDrafts[kind, default: ""].isEmpty ? "Remove \(kind.title) credential" : "Save \(kind.title) credential")
                                     .disabled(!model.hasSecret(kind) && secretDrafts[kind, default: ""].isEmpty)
                                 }

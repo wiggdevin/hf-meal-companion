@@ -304,12 +304,15 @@ public struct ConflictPromptBanner: SwiftUI.View {
                         }
                         .accessibilityElement(children: .combine)
                     } trailing: {
-                        Button("Discard") {
+                        Button {
                             Task { await model.discardConflict(id: item.id) }
+                        } label: {
+                            SwiftUI.Text("Discard")
+                                .typeStyle(HarvestTokens.Typography.bodySm)
+                                .foregroundStyle(HarvestTheme.redInk)
+                                .accessibleTouchTarget()
                         }
-                        .typeStyle(HarvestTokens.Typography.bodySm)
-                        .foregroundStyle(HarvestTheme.redInk)
-                        .accessibleTouchTarget()
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Discard \(itemTitle) conflict")
                         .accessibilityHint("Removes this conflicted offline change")
                     }

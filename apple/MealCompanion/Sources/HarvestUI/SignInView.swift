@@ -54,11 +54,16 @@ public struct SignInView: SwiftUI.View {
                 if let onDismiss, let dismissLabel {
                     HStack {
                         Spacer()
-                        Button(dismissLabel) { onDismiss() }
-                            .typeStyle(HarvestTokens.Typography.labelMd)
-                            .foregroundStyle(HarvestTheme.textMuted)
-                            .accessibleTouchTarget()
-                            .disabled(isBusy)
+                        Button {
+                            onDismiss()
+                        } label: {
+                            SwiftUI.Text(dismissLabel)
+                                .typeStyle(HarvestTokens.Typography.labelMd)
+                                .foregroundStyle(HarvestTheme.textMuted)
+                                .accessibleTouchTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBusy)
                         Spacer()
                     }
                 }

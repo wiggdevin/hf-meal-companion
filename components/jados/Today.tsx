@@ -102,15 +102,21 @@ export default function Today(props: Props) {
     else panel.current.querySelector("button")?.focus();
   }, [section]);
   function close() { panel.current?.close(); }
+  function closeForHandoff() {
+    returnFocus.current = null;
+    panel.current?.close();
+  }
   function handleDialogClose() {
     setSection(null);
     const target = returnFocus.current;
     returnFocus.current = null;
-    if (target?.isConnected) target.focus({ preventScroll: true });
+    const active = document.activeElement;
+    const movedOutside = active instanceof HTMLElement && active !== document.body && !panel.current?.contains(active);
+    if (!movedOutside && target?.isConnected) target.focus({ preventScroll: true });
   }
   const text = `JADOS · ${day.date} · ${partial ? "At least " : ""}${n(day.consumed.kcal)} kcal logged · ${n(day.consumed.protein)} g protein`;
   const openDayControls = () => {
-    close();
+    closeForHandoff();
     const controls = document.querySelector<HTMLDetailsElement>("#day-controls");
     if (!controls) return;
     controls.open = true;
@@ -119,10 +125,10 @@ export default function Today(props: Props) {
   };
   const openPlan = () => {
     if (!next) { openDayControls(); return; }
-    close();
+    closeForHandoff();
     openSlotCard(next.slot);
   };
-  const leaveFor = (action: () => void) => { close(); action(); };
+  const leaveFor = (action: () => void) => { closeForHandoff(); action(); };
   // A tap this soon after the next meal changed was meant for the meal that just left.
   const settled = useSettledMeal(next);
   const logMeal = () => {
@@ -191,7 +197,7 @@ export default function Today(props: Props) {
           <button className="row" type="button" onClick={() => show("Live widgets")}>Live widgets <Icon name="bell" /></button>
           <button className="row" type="button" onClick={() => show("Share")}>Share <Icon name="send" /></button>
         </>}
-        {section === "Meals logged" && <MealRows {...props} onLeave={close} />}
+        {section === "Meals logged" && <MealRows {...props} onLeave={closeForHandoff} />}
         {section === "Meal details" && <>
           {next && planned ? <>
             <SlotRuleMarkLine mark={next.mark ?? null} />

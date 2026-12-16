@@ -32,12 +32,20 @@ public struct ExerciseSleepView: SwiftUI.View {
             }
             Section("Apple Health") {
                 if model.health.isAvailable {
-                    Button("Allow Apple Health access") { Task { await model.requestHealthAccess() } }
-                        .accessibleTouchTarget()
-                        .accessibilityHint("Requests permission to read workouts and sleep from Apple Health")
-                    Button("Sync now") { Task { await model.syncHealth() } }
-                        .accessibleTouchTarget()
-                        .accessibilityHint("Syncs recent Apple Health workouts and sleep to JADOS")
+                    Button {
+                        Task { await model.requestHealthAccess() }
+                    } label: {
+                        SwiftUI.Text("Allow Apple Health access")
+                            .accessibleTouchTarget()
+                    }
+                    .accessibilityHint("Requests permission to read workouts and sleep from Apple Health")
+                    Button {
+                        Task { await model.syncHealth() }
+                    } label: {
+                        SwiftUI.Text("Sync now")
+                            .accessibleTouchTarget()
+                    }
+                    .accessibilityHint("Syncs recent Apple Health workouts and sleep to JADOS")
                 } else {
                     SwiftUI.Text("Apple Health is on iPhone and Apple Watch. On this Mac, log workouts by hand.")
                         .foregroundStyle(HarvestTheme.textMuted)

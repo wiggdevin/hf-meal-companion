@@ -130,6 +130,25 @@ public enum HarvestAccessibility: Sendable {
         return parts.joined(separator: ". ")
     }
 
+    /// Natural VoiceOver description for the post body (`city`, `caption`, and `tags`) without repeating
+    /// adjacent author, tribe, cost, or recipe controls that are already exposed separately.
+    public static func socialPostDetailsSummary(
+        city: String?,
+        caption: String,
+        tags: [String]
+    ) -> String {
+        var parts: [String] = []
+        if let city, !city.isEmpty { parts.append("Location: \(city)") }
+        if !caption.isEmpty { parts.append(caption) }
+        let cleanTags = tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "") }
+            .filter { !$0.isEmpty }
+        if !cleanTags.isEmpty {
+            parts.append("Tags: \(cleanTags.joined(separator: ", "))")
+        }
+        return parts.joined(separator: ". ")
+    }
+
     /// Returns `nil` when Reduce Motion is active so SwiftUI skips spring/slide motion cleanly.
     public static func animation(_ preferred: Animation, reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : preferred
