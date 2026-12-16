@@ -72,12 +72,22 @@ export function packageBuyGrams(net: number, packageGrams: number | null): numbe
   return packageGrams ? round(packageCount(net, packageGrams) * packageGrams) : null;
 }
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Matches `STALE_AFTER_DAYS` in `lib/shopping/pricing.ts` (JD-010). */
+const QUOTE_STALE_AFTER_DAYS = 30;
 
 function calendarDateIn(value: string, zone?: string | null): string | null {
   const trimmed = value.trim();
   if (BARE_DATE.test(trimmed)) return trimmed;
   if (!Number.isFinite(Date.parse(trimmed))) return null;
   return dateIn(trimmed, zone);
+}
+
+/** True when a legacy quote's `observedAt` is parseable and within 30 days of `asOf` (JD-010). */
+function isPriceQuoteFresh(observedAt: string, asOf: string, zone?: string | null): boolean {
+  const observedDate = calendarDateIn(observedAt, zone);
+  if (!observedDate) return false;
+  const ageDays = (Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${observedDate}T00:00:00Z`)) / 86_400_000;
+  return Number.isFinite(ageDays) && ageDays <= QUOTE_STALE_AFTER_DAYS;
 }
 
 /**
@@ -243,6 +253,8 @@ export function aggregateShopping(
     const net = line.needGrams === null ? null : Math.max(0, round(line.needGrams - used));
     const pricedPackage = key ? (options.prices ?? []).find((quote) =>
       identityKey(quote.identity) === key && quote.packageGrams > 0
+      && quote.amount > 0 && Number.isFinite(quote.amount)
+      && isPriceQuoteFresh(quote.observedAt, asOf, period.timezone)
       && quote.currency === period.currency && quote.locale === period.locale)?.packageGrams : null;
     line.packageGrams = key ? packageByKey.get(key) ?? pricedPackage ?? null : null;
     line.buyGrams = net === null ? null : packageBuyGrams(net, line.packageGrams);
@@ -269,6 +281,7 @@ export function aggregateShopping(
     lines.push({ ...old, sources: [...old.sources] });
   }
   const required = lines.filter((line) => line.origin === "plan" && (line.buyGrams ?? 1) > 0);
+  const unpricedManual = lines.filter((line) => line.origin === "manual");
   const priceUnknown: string[] = [];
   let amount = 0;
   let pricedLines = 0;
@@ -279,8 +292,11 @@ export function aggregateShopping(
     }
     const lineIdentity = line.identity;
     const quote = (options.prices ?? []).find((candidate) => identityKey(candidate.identity) === identityKey(lineIdentity)
-      && candidate.packageGrams > 0 && candidate.amount >= 0 && candidate.source.trim()
-      && candidate.observedAt.trim() && candidate.currency === period.currency
+      && candidate.packageGrams > 0 && candidate.amount > 0 && Number.isFinite(candidate.amount)
+      && candidate.source.trim()
+      && candidate.observedAt.trim()
+      && isPriceQuoteFresh(candidate.observedAt, asOf, period.timezone)
+      && candidate.currency === period.currency
       && candidate.locale === period.locale);
     if (!quote) {
       priceUnknown.push(`No sourced local price for ${line.name}.`);
@@ -288,6 +304,13 @@ export function aggregateShopping(
     }
     amount += packageCount(line.buyGrams, quote.packageGrams) * quote.amount;
     pricedLines++;
+  }
+  if (priceUnknown.length === 0 && unpricedManual.length > 0) {
+    priceUnknown.push(
+      unpricedManual.length === 1
+        ? `Manual item ${unpricedManual[0].name} is not priced.`
+        : `${unpricedManual.length} manual items are not priced.`,
+    );
   }
   const complete = priceUnknown.length === 0 && period.currency !== null;
   return {

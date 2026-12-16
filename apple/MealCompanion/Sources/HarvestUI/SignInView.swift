@@ -54,11 +54,16 @@ public struct SignInView: SwiftUI.View {
                 if let onDismiss, let dismissLabel {
                     HStack {
                         Spacer()
-                        Button(dismissLabel) { onDismiss() }
-                            .typeStyle(HarvestTokens.Typography.labelMd)
-                            .foregroundStyle(HarvestTheme.textMuted)
-                            .frame(minHeight: HarvestTheme.S.touchTarget)
-                            .disabled(isBusy)
+                        Button {
+                            onDismiss()
+                        } label: {
+                            SwiftUI.Text(dismissLabel)
+                                .typeStyle(HarvestTokens.Typography.labelMd)
+                                .foregroundStyle(HarvestTheme.textMuted)
+                                .accessibleTouchTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBusy)
                         Spacer()
                     }
                 }
@@ -83,10 +88,11 @@ public struct SignInView: SwiftUI.View {
 
     private var header: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.sm) {
-            Eyebrow("Just A Dash Of Sugar")
+            Eyebrow("Just A Dash Of Sugar", isHeader: false)
             SwiftUI.Text("JADOS")
                 .typeStyle(HarvestTokens.Typography.displayMd)
                 .foregroundStyle(HarvestTheme.ink)
+                .accessibilityAddTraits(.isHeader)
             SwiftUI.Text("Sign in to sync your meals, shopping list, coach, Apple Health and the JADOS community.")
                 .typeStyle(HarvestTokens.Typography.bodyMd)
                 .foregroundStyle(HarvestTheme.textSecondary)
@@ -108,7 +114,7 @@ public struct SignInView: SwiftUI.View {
             .disabled(isBusy)
 
             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                Eyebrow("Email")
+                Eyebrow("Email", isHeader: false)
                 TextField(
                     "",
                     text: $email,
@@ -123,11 +129,13 @@ public struct SignInView: SwiftUI.View {
                 .foregroundStyle(HarvestTheme.ink)
                 .tint(HarvestTheme.ink)
                 .padding(HarvestTheme.S.md)
+                .frame(minHeight: HarvestTheme.S.touchTarget)
                 .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                         .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
                 )
+                .accessibilityLabel("Email address")
                 .disabled(isBusy)
                 .onSubmit {
                     if mode == .emailCode && !codeSent {
@@ -161,6 +169,7 @@ public struct SignInView: SwiftUI.View {
                     ProgressView()
                         .tint(HarvestTheme.ground)
                         .controlSize(.small)
+                        .accessibilityHidden(true)
                 } else {
                     SwiftUI.Text("G")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
@@ -198,7 +207,7 @@ public struct SignInView: SwiftUI.View {
     private var emailCodeSection: some SwiftUI.View {
         if codeSent {
             VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-                Eyebrow("Sign-in code")
+                Eyebrow("Sign-in code", isHeader: false)
                 TextField(
                     "",
                     text: $code,
@@ -214,11 +223,13 @@ public struct SignInView: SwiftUI.View {
                 .tint(HarvestTheme.ink)
                 .typeStyle(HarvestTokens.Typography.numeralMd)
                 .padding(HarvestTheme.S.md)
+                .frame(minHeight: HarvestTheme.S.touchTarget)
                 .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                         .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
                 )
+                .accessibilityLabel("6-digit sign-in code")
                 .disabled(isBusy)
                 .onSubmit {
                     Task { await verifyCode() }
@@ -255,7 +266,7 @@ public struct SignInView: SwiftUI.View {
     @ViewBuilder
     private var passwordSection: some SwiftUI.View {
         VStack(alignment: .leading, spacing: HarvestTheme.S.xs) {
-            Eyebrow("Password")
+            Eyebrow("Password", isHeader: false)
             SecureField(
                 "",
                 text: $password,
@@ -265,11 +276,13 @@ public struct SignInView: SwiftUI.View {
             .foregroundStyle(HarvestTheme.ink)
             .tint(HarvestTheme.ink)
             .padding(HarvestTheme.S.md)
+            .frame(minHeight: HarvestTheme.S.touchTarget)
             .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                     .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
             )
+            .accessibilityLabel("Password")
             .disabled(isBusy)
             .onSubmit {
                 Task { await signInPassword() }
@@ -303,11 +316,13 @@ public struct SignInView: SwiftUI.View {
                 .foregroundStyle(HarvestTheme.ink)
                 .tint(HarvestTheme.ink)
                 .padding(HarvestTheme.S.md)
+                .frame(minHeight: HarvestTheme.S.touchTarget)
                 .background(HarvestTheme.field, in: RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: HarvestTheme.R.md, style: .continuous)
                         .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
                 )
+                .accessibilityLabel("Server address")
                 .disabled(isBusy)
 
                 SwiftUI.Text("Pre-filled with your JADOS server. Change only if self-hosting.")
@@ -328,6 +343,7 @@ public struct SignInView: SwiftUI.View {
                 ProgressView()
                     .tint(prominent ? HarvestTheme.ground : HarvestTheme.ink)
                     .controlSize(.small)
+                    .accessibilityHidden(true)
             }
             SwiftUI.Text(title)
         }

@@ -56,8 +56,10 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("account_rules_clock", "user_id"),
   // Shopping. Saved stores come first: a line's store_place_id references them (Phase 20 2a).
   table("user_stores", "user_id", "place_id"), table("user_store_tombstones", "user_id", "place_id"),
+  table("shopping_saved_areas", "user_id", "id"),
   table("shopping_periods"), table("shopping_lines"), table("shopping_pantry"),
   table("shopping_purchase_windows"), table("shopping_purchase_window_edits", "user_id", "request_id"),
+  table("shopping_handoff_sessions", "user_id", "id"),
   // Phase 20 1a: section overrides and the price book.
   table("user_aisle_overrides", "user_id", "name_key"), table("user_price_quotes"),
   // Recipe plans, accepted selections and eaten recipes.

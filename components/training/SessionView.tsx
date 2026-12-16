@@ -14,8 +14,8 @@ export default function SessionView({ store, held, onFinished, onDiscarded, onCl
   const { session, blocked } = held;
   // Nothing more goes through: the figures, the refused ones too, stay readable until the person removes the session.
   const closed = blocked !== null && blockedMessage(blocked).way === "remove";
-  if (!isLive(session) || closed) return <SessionReview store={store} session={held.recorded} readOnly={closed}
-    synced={held.sync === "synced"} onClose={isLive(session) ? undefined : onClose} />;
+  if (!isLive(session) || closed) return <SessionReview store={store} session={held.recorded} conflicts={held.conflicts}
+    readOnly={closed} synced={held.sync === "synced"} onClose={isLive(session) ? undefined : onClose} />;
   const Live = session.kind === "lift" ? LiveLift : LiveRun;
   return <Live store={store} session={session} onFinished={onFinished} onDiscarded={onDiscarded} />;
 }

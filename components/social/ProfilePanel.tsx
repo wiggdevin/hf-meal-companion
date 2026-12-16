@@ -8,6 +8,7 @@ import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
+import DmPreferencesCard from "@/components/social/DmPreferencesCard";
 import {
   isQualityGateError,
   leaveSocialCommunity,
@@ -367,6 +368,12 @@ export default function ProfilePanel({
             Save profile
           </Button>
         </form>
+      )}
+
+      {me.profile && (
+        <div className="mt-4 border-t border-hairline pt-4">
+          <DmPreferencesCard />
+        </div>
       )}
 
       {me.socialOptedIn && (

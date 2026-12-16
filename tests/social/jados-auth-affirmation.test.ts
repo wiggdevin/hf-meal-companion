@@ -410,6 +410,9 @@ describe("JF-001: explicit 18+ affirmation and birthday boundary in social-auth"
       updated_at: "2026-12-01T00:00:00Z",
     });
     seedSubjectProfile();
+    state.db!.tables["social.dm_preferences"] = [
+      { profile_id: PEER_PROF, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
 
     for (const { name, run } of protectedRouteCalls()) {
       const res = await run();
@@ -423,6 +426,9 @@ describe("JF-001: explicit 18+ affirmation and birthday boundary in social-auth"
   it("JF-001b: denies 403 when social_accounts row is absent even if user_settings holds an adult birth_date", async () => {
     state.db!.tables["public.user_settings"][0].birth_date = "1992-04-10";
     seedSubjectProfile();
+    state.db!.tables["social.dm_preferences"] = [
+      { profile_id: PEER_PROF, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
 
     for (const { name, run } of protectedRouteCalls()) {
       const res = await run();
@@ -445,6 +451,9 @@ describe("JF-001: explicit 18+ affirmation and birthday boundary in social-auth"
       updated_at: "2026-12-01T00:00:00Z",
     });
     seedSubjectProfile();
+    state.db!.tables["social.dm_preferences"] = [
+      { profile_id: PEER_PROF, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
 
     for (const { name, run } of protectedRouteCalls()) {
       const res = await run();
@@ -466,6 +475,9 @@ describe("JF-001: explicit 18+ affirmation and birthday boundary in social-auth"
       updated_at: "2026-12-12T00:00:00Z",
     });
     seedSubjectProfile();
+    state.db!.tables["social.dm_preferences"] = [
+      { profile_id: PEER_PROF, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
 
     for (const { name, run } of protectedRouteCalls()) {
       const res = await run();
@@ -486,6 +498,9 @@ describe("JF-001: explicit 18+ affirmation and birthday boundary in social-auth"
       updated_at: "2026-12-12T00:00:00Z",
     });
     seedSubjectProfile();
+    state.db!.tables["social.dm_preferences"] = [
+      { profile_id: PEER_PROF, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
 
     for (const { name, run } of protectedRouteCalls()) {
       const res = await run();

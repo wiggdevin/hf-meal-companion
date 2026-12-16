@@ -58,10 +58,10 @@ public struct SocialProfileView: SwiftUI.View {
 
     private var ageGateSection: some SwiftUI.View {
         Section("18+ Age Gate") {
-            HStack {
+            AdaptiveRow(spacing: HarvestTheme.S.xs) {
                 SwiftUI.Text("Community eligibility")
                     .typeStyle(HarvestTokens.Typography.labelMd)
-                Spacer()
+            } trailing: {
                 SwiftUI.Label(
                     adultChecked ? "18+ Verified" : "Confirmation needed",
                     systemImage: adultChecked ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
@@ -69,6 +69,7 @@ public struct SocialProfileView: SwiftUI.View {
                 .typeStyle(HarvestTokens.Typography.bodySm)
                 .foregroundStyle(adultChecked ? HarvestTheme.tealLink : HarvestTheme.yellowInk)
             }
+            .accessibilityElement(children: .combine)
             if !isAdult {
                 DatePicker("Birth date", selection: $birthDate, in: ...Date(), displayedComponents: .date)
                 if !AgeGate.isAdult(birthDate: birthDate) {
@@ -117,6 +118,7 @@ public struct SocialProfileView: SwiftUI.View {
                             HStack(spacing: 4) {
                                 Image(systemName: "checkmark.seal.fill")
                                     .font(.caption2)
+                                    .accessibilityHidden(true)
                                 SwiftUI.Text(chip.formattedBadge)
                                     .typeStyle(HarvestTokens.Typography.eyebrowSm)
                             }
@@ -124,6 +126,8 @@ public struct SocialProfileView: SwiftUI.View {
                             .padding(.horizontal, HarvestTheme.S.sm)
                             .padding(.vertical, HarvestTheme.S.xs)
                             .background(HarvestTheme.ink, in: Capsule())
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Verified badge: \(chip.formattedBadge)")
                         }
                     }
                 }
@@ -141,7 +145,10 @@ public struct SocialProfileView: SwiftUI.View {
                 Task { await saveProfile() }
             } label: {
                 HStack(spacing: HarvestTheme.S.sm) {
-                    if isSaving { ProgressView().tint(HarvestTheme.ground).controlSize(.small) }
+                    if isSaving {
+                        ProgressView().tint(HarvestTheme.ground).controlSize(.small)
+                            .accessibilityHidden(true)
+                    }
                     SwiftUI.Text(isSaving ? "Saving Profile…" : "Save JADOS Profile")
                 }
                 .frame(maxWidth: .infinity)
@@ -160,7 +167,7 @@ public struct SocialProfileView: SwiftUI.View {
                     .foregroundStyle(HarvestTheme.textMuted)
             } else {
                 ForEach(circles) { circle in
-                    HStack {
+                    AdaptiveRow(spacing: HarvestTheme.S.sm) {
                         VStack(alignment: .leading, spacing: 2) {
                             SwiftUI.Text(circle.name)
                                 .typeStyle(HarvestTokens.Typography.labelMd)
@@ -173,11 +180,14 @@ public struct SocialProfileView: SwiftUI.View {
                                 .typeStyle(HarvestTokens.Typography.bodySm)
                                 .foregroundStyle(HarvestTheme.textMuted)
                         }
-                        Spacer()
+                        .accessibilityElement(children: .combine)
+                    } trailing: {
                         Button(circle.isMember ? "Joined" : "Join") {
                             Task { await toggleCircleMembership(circle) }
                         }
                         .buttonStyle(PillButtonStyle(prominent: !circle.isMember))
+                        .accessibilityLabel(circle.isMember ? "Leave \(circle.name)" : "Join \(circle.name)")
+                        .accessibilityValue(circle.isMember ? "Joined" : "Not joined")
                     }
                 }
             }

@@ -5,7 +5,7 @@ import type { Macros } from "@/lib/types";
 import { MAX_DINERS, MEAL_PEOPLE_KEYS } from "./diners";
 import type { PlanPreview } from "./planner";
 import type { PriceSummary } from "./pricing";
-import type { ShoppingLine, ShoppingPeriod } from "./types";
+import { PRICE_MODES, type ShoppingLine, type ShoppingPeriod } from "./types";
 // Keep this route boundary independent of the CRUD schema module: its periodPatch
 // composition is loaded by A's routes and may change without altering preview proof.
 const date = z.iso.date();
@@ -26,7 +26,9 @@ const periodDraft = z.object({ startDate: date, endDate: date,
   timezone, people: z.number().int().positive().max(MAX_DINERS),
   mealPeople: mealPeople.optional(),
   mealCoverage: z.array(z.string().min(1).max(80)).min(1).max(6),
-  mode: z.enum(["simple", "balanced"]), effort: z.enum(["none", "minimal", "standard"]),
+  mode: z.enum(["simple", "balanced"]),
+  priceMode: z.enum(PRICE_MODES).optional(),
+  effort: z.enum(["none", "minimal", "standard"]),
   maxActiveMinutes: z.number().int().nonnegative().max(1440).nullable(),
   variety: z.enum(["repeat_friendly", "balanced", "high"]),
   budgetAmount: z.number().nonnegative().max(1_000_000).nullable(),

@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   dietaryProfiles: new Map<string, { profile_id: string; source: string | null }[]>(),
   settings: new Map<string, Record<string, unknown>>(),
   blocks: [] as BlockRow[],
+  blockQueries: 0,
   liveWorkouts: new Map<string, { id: string; user_id: string; request_id: string | null; deleted_at: string | null }>(),
   tracksTableMissing: false,
   tracks: new Map<string, { user_id: string; workout_id: string; track: unknown }>(),
@@ -149,6 +150,7 @@ function makeQuery(table: string, schemaName = "public") {
       return { data: hit ?? null, error: null };
     }
     if (schemaName === "social" && table === "blocks") {
+      state.blockQueries += 1;
       const matches = state.blocks.filter((b) => {
         if (!orExpr) return true;
         return orExpr.split(",").some((part) => {
@@ -320,6 +322,7 @@ beforeEach(() => {
   state.dietaryProfiles.clear();
   state.settings.clear();
   state.blocks = [];
+  state.blockQueries = 0;
   state.liveWorkouts.clear();
   state.tracksTableMissing = false;
   state.tracks.clear();
@@ -612,6 +615,25 @@ describe("public.workout_tracks integration and graceful fallback", () => {
     expect(rawText).not.toContain("37.7749");
     expect(rawText).not.toContain("-122.4194");
     expect(rawText).not.toContain(startAt);
+  });
+
+  it("hoists mutual block lookup once per activityFeed request across multiple share cards", async () => {
+    seedShare({
+      id: "11111111-2222-4333-8444-555555555551",
+      viewer_id: VIEWER,
+      preview: { kind: "lift", owner: "alice_owner", viewer: "bob_viewer", segments: [], exercises: ["Row"], distanceM: null },
+    });
+    seedShare({
+      id: "11111111-2222-4333-8444-555555555552",
+      viewer_id: OUTSIDER,
+      preview: { kind: "lift", owner: "alice_owner", viewer: "carol_outsider", segments: [], exercises: ["Squat"], distanceM: null },
+    });
+    state.blockQueries = 0;
+    const res = await get(OWNER);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.cards).toHaveLength(2);
+    expect(state.blockQueries).toBe(1);
   });
 });
 

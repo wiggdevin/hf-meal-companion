@@ -99,3 +99,65 @@ export type ModerationResult = {
   reasonCodes: string[];
   userMessage?: string;
 };
+
+export type ClubFocus = "running" | "strength" | "nutrition" | "hybrid" | "recovery";
+export type ChallengeMetricKind = "sessions" | "consistency_learning" | "distance_km";
+export type ClubMemberRole = "owner" | "member";
+
+export type SocialChallengeView = {
+  id: string;
+  clubId: string;
+  title: string;
+  summary: string;
+  metricKind: ChallengeMetricKind;
+  startsOn: string;
+  endsOn: string;
+  createdByHandle: string;
+  participantCount: number;
+  joined: boolean;
+  createdAt: string;
+};
+
+export type SocialClubView = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  focus: ClubFocus;
+  creatorHandle: string;
+  creatorDisplayName: string;
+  memberCount: number;
+  joined: boolean;
+  viewerRole: ClubMemberRole | null;
+  challenges: SocialChallengeView[];
+  createdAt: string;
+};
+
+export type DmAllowScope = "none" | "mutuals" | "members";
+
+export type DmPreferencesView = {
+  allowDmsFrom: DmAllowScope;
+  dailyCap: number;
+  cooldownSeconds: number;
+  updatedAt: string | null;
+};
+
+export type ModerationReportTargetKind = "post" | "comment" | "message" | "club" | "profile";
+export type ModerationReportReason =
+  | "harassment"
+  | "unsafe_diet_advice"
+  | "spam"
+  | "minor_safety"
+  | "impersonation"
+  | "other";
+export type ModerationReportStatus = "open" | "reviewing" | "resolved" | "dismissed";
+
+export type ModerationReportView = {
+  id: string;
+  targetKind: ModerationReportTargetKind;
+  targetId: string;
+  reason: ModerationReportReason;
+  detail: string;
+  status: ModerationReportStatus;
+  createdAt: string;
+};

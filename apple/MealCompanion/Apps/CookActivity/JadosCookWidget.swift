@@ -11,6 +11,7 @@ struct JadosCookWidget: Widget {
             HStack(spacing: 12) {
                 Image(systemName: "timer")
                     .font(.system(size: 34, weight: .medium))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Cook mode").font(.headline)
                     Text("Step \(context.attributes.step) of \(context.attributes.total)")
@@ -22,6 +23,7 @@ struct JadosCookWidget: Widget {
             }
             .foregroundStyle(cyan)
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .accessibilityElement(children: .combine)
             .activityBackgroundTint(.black)
             .activitySystemActionForegroundColor(cyan)
         } dynamicIsland: { context in
@@ -37,10 +39,12 @@ struct JadosCookWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "timer").foregroundStyle(cyan)
+                    .accessibilityLabel("Cook timer")
             } compactTrailing: {
                 countdown(context).frame(width: 57).foregroundStyle(cyan)
             } minimal: {
                 Image(systemName: "timer").foregroundStyle(cyan)
+                    .accessibilityLabel("Cook timer, step \(context.attributes.step) of \(context.attributes.total)")
             }
             .keylineTint(cyan)
         }
@@ -50,6 +54,7 @@ struct JadosCookWidget: Widget {
     private func countdown(_ context: ActivityViewContext<CookAttributes>) -> some View {
         if context.isStale {
             Text("Done")
+                .accessibilityLabel("Timer finished")
         } else {
             Text(timerInterval: context.state.start...context.state.end, countsDown: true)
                 .monospacedDigit().multilineTextAlignment(.trailing).minimumScaleFactor(0.55)

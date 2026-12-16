@@ -214,7 +214,7 @@ export default function BodyDashboard({ response, chart, fetchedAt, offline, onO
   const weightUnit = loadStore().settings.weightUnit ?? "lb";
   const proposal = visibleProposal(pendingProposal);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {profileFailed && <ProfileReadAlert onRetry={onRetryProfile} pad />}
       {offline && fetchedAt && (
         <p className={`px-1 ${MUTED}`}>Offline — last synced {lastSeen(fetchedAt)}.</p>

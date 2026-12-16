@@ -38,4 +38,34 @@ export const SOCIAL_CARDS: CardManifestEntry[] = [
       "shows Unknown (never 0) for unknown nutrition"],
     renderTest: "tests/social/adapt-recipe-ui.test.tsx",
   },
+  {
+    path: "components/social/ClubCard.tsx",
+    card: "ClubCard",
+    states: ["joined with challenge form", "unjoined with report control"],
+    renderTest: "tests/social/jados-private-learning.test.tsx",
+  },
+  {
+    path: "components/social/ClubsPanel.tsx",
+    card: "ClubsPanel",
+    states: ["loaded clubs list", "empty filter state"],
+    renderTest: "tests/social/jados-private-learning.test.tsx",
+  },
+  {
+    path: "components/social/CommunityOptInCard.tsx",
+    card: "CommunityOptInCard",
+    states: ["idle opt-in form", "under-18 lock trigger"],
+    renderTest: "tests/social/jados-private-learning.test.tsx",
+  },
+  {
+    path: "components/social/ReportSheet.tsx",
+    card: "ReportSheet",
+    states: ["reason selection form", "submitted confirmation"],
+    renderTest: "tests/social/jados-private-learning.test.tsx",
+  },
+  {
+    path: "components/social/DmPreferencesCard.tsx",
+    card: "DmPreferencesCard",
+    states: ["collapsed disclosure", "expanded and saved preferences"],
+    renderTest: "tests/social/jados-private-learning.test.tsx",
+  },
 ];

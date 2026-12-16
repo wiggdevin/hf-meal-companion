@@ -161,7 +161,7 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
     transition={reduce ? INSTANT : MORPH}
     whileTap={reduce || folded ? undefined : { scale: 0.985 }}
     onPointerMove={sheen} onPointerLeave={sheenOff}>
-    <motion.div inert={folded} className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5 max-[359px]:gap-0"}`}
+    <motion.div inert={folded} aria-hidden={folded || undefined} className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5 max-[359px]:gap-0"}`}
       style={measured ? { width } : undefined}
       initial={false}
       animate={folded ? { opacity: 0, scale: 0.9, filter: "blur(8px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}

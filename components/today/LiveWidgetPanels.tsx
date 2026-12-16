@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 import Ring from "@/components/today/island/Ring";
 import LiquidRings, { type RingDatum } from "@/components/today/island/LiquidRings";
 import ringStyles from "@/components/today/island/LiquidRings.module.css";
-import { RebalanceBubble, RebalanceCompact, RebalanceFull, rebalanceSpoken }
+import { RebalanceCompact, RebalanceFull, rebalanceSpoken }
   from "@/components/today/RebalancePanelFace";
 import { GRAM_MACROS, MACRO_SPEC, formatMacro, type MacroKey } from "@/components/nutrition/spec";
 import { balanceBound, boundWords, eatenBound, withBound } from "@/lib/nutrition-display";
-import { formatWater, formatWaterOf, stepPhrase, unitWord, waterNumber, waterValue } from "@/lib/water-units";
+import { formatWater, formatWaterOf, stepPhrase, waterNumber } from "@/lib/water-units";
 import type { OrbitWater } from "@/lib/today/health-orbit";
 import type { RebalancePanel } from "@/lib/rebalance/panel";
 import type { WidgetPanel } from "@/lib/today/widget-prefs";
@@ -52,12 +52,6 @@ function ringSpoken(key: MacroKey, data: PanelData): string {
   return key === "kcal"
     ? `${withBound(`${formatMacro(amount)} kcal`, bound)} ${over ? "over" : "left"}`
     : `${withBound(`${formatMacro(amount)} grams`, bound)} ${MACRO_SPEC[key].label.toLowerCase()} ${over ? "over" : "left"}`;
-}
-
-/** The island's glow: under target, within the last tenth of it, or past it. */
-export function dayMood({ targets, consumed }: Pick<PanelData, "targets" | "consumed">): "under" | "near" | "over" {
-  if (consumed.kcal > targets.kcal) return "over";
-  return targets.kcal > 0 && consumed.kcal >= targets.kcal * 0.9 ? "near" : "under";
 }
 
 const eatenWords = (partial: boolean) => (partial ? boundWords(eatenBound(true)) : "");
@@ -123,35 +117,6 @@ export function CompactPanel({ panel, data }: { panel: WidgetPanel; data: PanelD
       </span>;
     case "rebalance":
       return <RebalanceCompact panel={data.rebalance} />;
-  }
-}
-
-/** A bubble beside the island: the panel at a glance, as a ring. */
-export function BubbleFace({ panel, data }: { panel: WidgetPanel; data: PanelData }) {
-  switch (panel) {
-    case "kcalLeft":
-    case "kcalEaten":
-      return <Ring share={share(data.consumed.kcal, data.targets.kcal)} size={46} stroke={3} colorClass={styles.arcOnJelly}>
-        <span className={styles.bubbleText}>{Math.round(share(data.consumed.kcal, data.targets.kcal) * 100)}%</span>
-        <span className={styles.bubbleSub}>{MACRO_SPEC.kcal.abbr}</span>
-      </Ring>;
-    case "macros":
-      return <Ring share={share(data.consumed.protein, data.targets.protein)} size={46} stroke={3}
-        colorClass={styles.arcOnJelly}>
-        <span className={styles.bubbleText}>{formatMacro(balance("protein", data).amount)}g</span>
-        <span className={styles.bubbleSub}>{MACRO_SPEC.protein.abbr}</span>
-      </Ring>;
-    case "rings":
-    case "macroRings":
-      return <LiquidRings rings={ringData(panel, data)} size={38} mini />;
-    case "water":
-      return <Ring share={data.water ? share(data.water.cups, data.water.goal) : 0} size={46} stroke={3}
-        colorClass={styles.arcOnJelly}>
-        <span className={styles.bubbleText}>{data.water ? waterNumber(data.water.cups, data.water.unit ?? "cups") : "…"}</span>
-        <span className={styles.bubbleSub}>{unitWord(data.water?.unit ?? "cups", data.water ? waterValue(data.water.cups, data.water.unit ?? "cups") : 2)}</span>
-      </Ring>;
-    case "rebalance":
-      return <RebalanceBubble panel={data.rebalance} />;
   }
 }
 

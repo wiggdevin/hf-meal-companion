@@ -4,7 +4,7 @@
  * `components/ShoppingControls.tsx` and `components/ShoppingView.tsx` re-export them for older
  * importers. These exports are frozen: add to them, never remove or change one.
  */
-import type { IngredientIdentity, ShoppingPeriod } from "@/lib/shopping/types";
+import type { IngredientIdentity, PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
 import { isValidDinerCount, MAX_DINERS, type MealPeople } from "@/lib/shopping/diners";
 
 /**
@@ -17,6 +17,7 @@ export type ShoppingDraft = Pick<ShoppingPeriod, "startDate" | "endDate" | "time
   "budgetAmount" | "currency" | "locale" | "lockMode"> & {
   title?: string | null;
   mealPeople?: MealPeople;
+  priceMode?: PriceMode;
 };
 
 /**

@@ -9,6 +9,8 @@ import { PantrySavingsLine, StillHaveIt } from "@/components/shopping/PantryExtr
 import ValueTable from "@/components/shopping/ValueTable";
 import CookFromHave from "@/components/shopping/CookFromHave";
 import BatchPrep from "@/components/shopping/BatchPrep";
+import NearbyLunchPanel from "@/components/shopping/NearbyLunchPanel";
+import PriceModeSelector from "@/components/shopping/PriceModeSelector";
 import ShoppingControls from "@/components/ShoppingControls";
 import BuildListSlot from "@/components/shopping/BuildListSlot";
 import PickList from "@/components/shopping/PickList";
@@ -21,7 +23,7 @@ import ShoppingPurchaseWindowCard, { type PurchaseWindowPatch } from "@/componen
 import { formatUnknownError } from "@/lib/errors/user-message";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { ShoppingDraft, ShoppingPreviewInput } from "@/lib/shopping/contracts";
-import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod,
+import type { IngredientIdentity, PantryItem, PriceMode, ShoppingLine, ShoppingPeriod,
   ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
@@ -45,6 +47,8 @@ export type ShoppingExtras = {
   recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote: (id: string) => Promise<void>;
   setCurrency: (currency: string) => Promise<void>;
+  /** Sets the list's price strategy (`save_money` | `balanced` | `premium`). */
+  setPriceMode?: (mode: PriceMode) => Promise<void>;
   /** Reads the price book again after a failed read (the Budget tab's Retry). */
   retryPrices?: () => void;
   /** The account's saved stores (Phase 20 2a), in name order. */
@@ -242,6 +246,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       onMoveSection={extras ? (line, section) => extras.moveSection(line.name, section) : undefined}
       shop={extras ? { windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today,
         prices: extras.prices, period, readComplete: extras.readComplete, retryPrices: extras.retryPrices,
+        setPriceMode: extras.setPriceMode,
         stores: extras.stores, editStore: extras.editStore,
         recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency: extras.setCurrency, recalls: recalls.lines } : undefined}
       selectedKeys={(line) => line.identity ? selectedKeys.has(identityKey(line.identity)) : false}
@@ -321,6 +326,7 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       onAddMissing={actions.addItems} search={recipeSearch} />
     <BatchPrep lines={lines} pantry={pantry} today={today} active={tab === "plan"}
       onAddMissing={actions.addItems} search={recipeSearch} />
+    {tab === "plan" && <NearbyLunchPanel />}
     </div>
     <div ref={pantryRef} hidden={tab !== "pantry"} className="flex flex-col gap-4">
       <PantryPanel pantry={pantry} removing={removing} error={pantryError} recalls={recalls.pantry}
@@ -332,6 +338,16 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
       </PantryPanel>
     </div>
     <div hidden={tab !== "budget"} className="flex flex-col gap-4">
+    {period && extras?.setPriceMode && (
+      <PriceModeSelector
+        value={period.priceMode}
+        onChange={(mode) => {
+          void extras.setPriceMode!(mode).catch((cause) =>
+            feedback.notify({ tone: "error", message: cause instanceof Error ? cause.message : "Could not save price mode." }),
+          );
+        }}
+      />
+    )}
     {!extras || extras.prices.status === "off"
       ? <p className="ground-muted m-0 text-sm">Store prices aren&apos;t available yet.</p>
       : extras.prices.status === "loading"

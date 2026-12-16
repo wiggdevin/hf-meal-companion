@@ -123,6 +123,20 @@ function changeDetails(s: TrainingSession, patch: Partial<SessionDetails>): Chan
   return { next, before: pick(s.details, Object.keys(named)) };
 }
 
+/** Clamps set timestamps so a finished session never carries a set recorded after its own `endedAt`. */
+function clampSetTimes(sets: TrainingSet[], endedAt: string | null): TrainingSet[] {
+  if (endedAt === null) return sets;
+  const endMs = ms(endedAt);
+  const cap = (t: string) => (ms(t) > endMs ? endedAt : t);
+  return sets.map((set) => {
+    const addedAt = cap(set.addedAt);
+    const doneAt = set.doneAt === null ? null : cap(set.doneAt);
+    const removedAt = set.removedAt === null ? null : cap(set.removedAt);
+    return addedAt === set.addedAt && doneAt === set.doneAt && removedAt === set.removedAt
+      ? set : { ...set, addedAt, doneAt, removedAt };
+  });
+}
+
 function finish(s: TrainingSession, op: Extract<TrainingOp, { type: "finish" }>, now: Date): Change {
   const given = defined(op.details ?? {});
   const agrees = Object.entries(given).every(([k, v]) => s.details[k as keyof SessionDetails] === v);
@@ -144,6 +158,7 @@ function finish(s: TrainingSession, op: Extract<TrainingOp, { type: "finish" }>,
   const { next, before } = refused ? { next: { ...s, detailsRev: s.detailsRev + 1 }, before: null }
     : changeDetails(s, given);
   const done: TrainingSession = { ...next, status: "finished", endedAt: end, rest: null,
+    sets: clampSetTimes(next.sets, end),
     pauses: next.pauses.filter((p) => !byHand || ms(p.startedAt) < ended)
       .map((p) => (p.endedAt === null || ms(p.endedAt) > ended ? { ...p, endedAt: end } : p)) };
   checkWindow(done, now);
@@ -163,7 +178,8 @@ function correct(s: TrainingSession, op: Extract<TrainingOp, { type: "details" }
     reject("invalid", "End must be after start.");
   }
   const named = defined(fields);
-  const next = { ...s, ...window, details: { ...s.details, ...named }, detailsRev: s.detailsRev + 1 };
+  const next = { ...s, ...window, sets: clampSetTimes(s.sets, window.endedAt),
+    details: { ...s.details, ...named }, detailsRev: s.detailsRev + 1 };
   checkDetails(next);
   if (next.status === "finished") checkWindow(next, now);
   const times = defined({ startedAt, endedAt });
