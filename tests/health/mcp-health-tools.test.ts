@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { mergedDays } from "@/lib/server/health-daily";
+import { listSessions } from "@/lib/server/training-sessions";
 import { HEALTH_TOOL_SCOPES, registerHealthTools,
   type McpServerLike } from "@/lib/mcp/health-tools";
 
 vi.mock("@/lib/server/health-daily", () => ({ mergedDays: vi.fn() }));
+vi.mock("@/lib/server/training-sessions", () => ({ listSessions: vi.fn() }));
 
 type Tool = { name: string; config: { description: string; inputSchema: { parse: (v: unknown) => unknown } };
   run: (args: Record<string, unknown>) => Promise<{ isError?: boolean; content: { text: string }[] }> };
@@ -21,10 +23,11 @@ describe("registerHealthTools", () => {
     const { server, tools } = fakeServer();
     registerHealthTools(server, { userId: "user-1", admin: {} as never });
     expect(tools.map((t) => t.name)).toEqual([
-      "get_body_data", "get_workouts", "get_sleep", "get_dynamic_nutrition", "log_workout", "log_sleep",
+      "get_body_data", "list_training_sessions", "get_workouts", "get_sleep", "get_dynamic_nutrition", "log_workout", "log_sleep",
     ]);
     expect(HEALTH_TOOL_SCOPES).toEqual({
       get_body_data: "read",
+      list_training_sessions: "read",
       get_workouts: "health:read",
       get_sleep: "health:read",
       get_dynamic_nutrition: "health:read",
@@ -135,5 +138,38 @@ describe("registerHealthTools", () => {
     const direct = await logWorkoutTool.run(missingReqId);
     expect(direct.isError).toBe(true);
     expect(JSON.parse(direct.content[0].text).error).toBe("invalid_arguments");
+  });
+
+  it("list_training_sessions scopes strictly to ctx.userId, honors limit, and sanitizes errors", async () => {
+    vi.mocked(listSessions).mockResolvedValueOnce({
+      active: null,
+      unreadable: null,
+      recent: [
+        { id: "11111111-1111-4111-8111-111111111111", kind: "lift", title: "Legs", startedAt: "2027-03-10T10:00:00.000Z", endedAt: "2027-03-10T10:45:00.000Z", tz: "UTC" },
+        { id: "22222222-2222-4222-8222-222222222222", kind: "run", title: null, startedAt: "2027-03-09T10:00:00.000Z", endedAt: "2027-03-09T10:30:00.000Z", tz: "UTC" },
+      ],
+    });
+    const { server, tools } = fakeServer();
+    registerHealthTools(server, { userId: "user-1", admin: {} as never });
+    const listTool = tools.find((t) => t.name === "list_training_sessions")!;
+
+    const out = await listTool.run({ limit: 1, user_id: "someone-else" });
+    expect(out.isError).toBeUndefined();
+    expect(vi.mocked(listSessions).mock.calls[0][1]).toBe("user-1");
+    expect(JSON.parse(out.content[0].text)).toMatchObject({
+      active: null,
+      unreadable: null,
+      recent: [{ id: "11111111-1111-4111-8111-111111111111", kind: "lift", title: "Legs" }],
+    });
+
+    const badLimit = await listTool.run({ limit: 50 });
+    expect(badLimit.isError).toBe(true);
+    expect(JSON.parse(badLimit.content[0].text).error).toBe("invalid_arguments");
+
+    vi.mocked(listSessions).mockRejectedValueOnce(new Error('relation "training_sessions" failed'));
+    const errOut = await listTool.run({});
+    expect(errOut.isError).toBe(true);
+    expect(JSON.parse(errOut.content[0].text)).toEqual({ error: "unavailable" });
+    expect(errOut.content[0].text).not.toContain("training_sessions");
   });
 });

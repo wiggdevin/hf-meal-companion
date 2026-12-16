@@ -60,7 +60,8 @@ function SessionNotices({ held, store, shown, onAsk, onRefusal }: {
   onAsk: (question: Question) => void; onRefusal: (refusal: Refusal) => void;
 }) {
   const { session, blocked, conflicts, recorded } = held;
-  const message = blocked === null ? null : blockedMessage(blocked);
+  const source = store.conflictSource(held);
+  const message = blocked === null ? null : blockedMessage(blocked, source);
   const remove = { label: "Remove from this phone", onClick: () => onAsk({ title: "Remove this session from this phone?",
     body: "What is left of it here is gone after this. Your account is not changed.", confirmLabel: "Remove",
     run: () => store.remove(session.id) }) };
@@ -83,7 +84,7 @@ function SessionNotices({ held, store, shown, onAsk, onRefusal }: {
     {message && <Notice tone="attention" title={`${message.title}${named}`}
       action={action}>{message.body}{listed && <Recorded held={held} store={store} />}</Notice>}
     {apart.map((conflict) => {
-      const { title, body } = conflictMessage(conflict, held, preferredDistance(store.h));
+      const { title, body } = conflictMessage(conflict, held, preferredDistance(store.h), source);
       return <Notice key={conflict.op.opId} tone="attention" title={`${title}${named}`}
         action={{ label: "OK", ariaLabel: `OK, hide: ${title}`,
           onClick: () => { void store.dismissConflict(session.id, conflict.op.opId).then(onRefusal); } }}>{body}</Notice>;

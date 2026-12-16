@@ -139,6 +139,18 @@ const historySchema = z.object({
 });
 export type HistoryEntry = z.infer<typeof historySchema>;
 
+/** True when every set timestamp is at or before `endedAt` (or the session has not ended). */
+export function setTimestampsWithinEnd(session: { endedAt: string | null; sets: Pick<TrainingSet, "addedAt" | "doneAt" | "removedAt">[] }): boolean {
+  if (session.endedAt === null) return true;
+  const endMs = Date.parse(session.endedAt);
+  return session.sets.every(
+    (s) =>
+      Date.parse(s.addedAt) <= endMs
+      && (s.doneAt === null || Date.parse(s.doneAt) <= endMs)
+      && (s.removedAt === null || Date.parse(s.removedAt) <= endMs),
+  );
+}
+
 export const trainingSessionSchema = z.object({
   id,
   kind: z.enum(SESSION_KINDS),
@@ -155,7 +167,7 @@ export const trainingSessionSchema = z.object({
   rest: restSchema.nullable(),
   history: z.array(historySchema),
   rev,
-});
+}).refine(setTimestampsWithinEnd, "set timestamps cannot be later than session endedAt");
 export type TrainingSession = z.infer<typeof trainingSessionSchema>;
 
 export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz">

@@ -7,9 +7,10 @@ import CardFrame from "@/components/ui/CardFrame";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Field from "@/components/ui/Field";
 import { clockText, dayText, kindText, timeInput, timeText, titleText } from "@/lib/training/figures";
+import { pastInstantAt } from "@/lib/training/past-instant";
 import type { SessionDetails, TrainingSession } from "@/lib/training/schema";
 import { activeMs, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
-import { dateInZone, instantAt } from "@/lib/zoned-time";
+import { dateInZone } from "@/lib/zoned-time";
 import type { Refusal, TrainingStore } from "./store";
 import { useElapsed } from "./useClock";
 
@@ -36,8 +37,8 @@ export default function SessionHeader({ store, session, given, finishDisabled = 
 }) {
   const [asking, setAsking] = useState<"finish" | "discard" | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(null);
-  const seconds = useElapsed((now) => Math.floor(activeMs(session, now) / 1000));
   const paused = session.status === "paused";
+  const seconds = useElapsed((now) => Math.floor(activeMs(session, now) / 1000), paused);
   const noun = kindText(session.kind).toLowerCase();
 
   async function pause() {
@@ -91,7 +92,7 @@ function EndTime({ session, disabled, onEnd }: { session: TrainingSession; disab
   const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
   const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
   const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
-  const end = day && time ? instantAt(day, time, session.tz) : null;
+  const end = day && time ? pastInstantAt(day, time, session.tz, new Date()) : null;
   return <div className="flex flex-col gap-3">
     <p className="m-0 text-caption">This has been open for more than a day. Enter when it really ended.</p>
     <div className="flex flex-wrap gap-2">
