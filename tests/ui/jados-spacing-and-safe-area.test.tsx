@@ -55,6 +55,8 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 afterEach(() => {
   cleanup();
+  delete document.documentElement.dataset.look;
+  delete document.documentElement.dataset.ground;
 });
 
 describe("mobile safe-area top scrim & primary shell breathing room", () => {
@@ -75,6 +77,16 @@ describe("mobile safe-area top scrim & primary shell breathing room", () => {
     const surfaces = read("app/jados-surfaces.css");
     expect(jados).toMatch(/\.sign-in-stage\s*\{[^}]*padding-top:\s*max\(24px,\s*calc\(var\(--safe-top\) \+ 16px\)\)/);
     expect(surfaces).toMatch(/\.jados-trip>div\s*\{[^}]*padding-block:\s*max\(16px,\s*calc\(var\(--safe-top\) \+ 12px\)\)/);
+  });
+
+  it("overrides or hides the white top safe-area scrim on dark and full-bleed routes", () => {
+    const jados = read("app/jados.css");
+    const ios = read("app/jados-ios.css");
+    expect(jados).toMatch(/body:has\(\.today-surface\)::before\s*\{[^}]*#070708/);
+    expect(jados).toMatch(/body:has\(\.community-top\)::before\s*\{[^}]*var\(--dash-paper\)/);
+    expect(jados).toMatch(/body:has\(\.live-coach\)::before\s*\{[^}]*#000000/);
+    expect(jados).toMatch(/body:has\(\.first-run\)::before\s*\{[^}]*display:\s*none/);
+    expect(ios).toMatch(/html\[data-ios\]\s*body:has\(\.sign-in-stage \.splash\)::before\s*\{[^}]*display:\s*none/);
   });
 
   it("applies .page-safe-top and 16px (gap-4) section stack rhythm across route shells", () => {
@@ -170,6 +182,30 @@ describe("card contrast hierarchy, JB-013 & JB-015 visual unification", () => {
     expect(contrastRatio(cardHex, insetHex)).toBeGreaterThanOrEqual(1.1);
   });
 
+  it("keeps dark-ink --hairline-card on light cards and sheets when data-ground=\"black\"", () => {
+    const surfaces = read("app/jados-surfaces.css");
+    const globals = read("app/globals.css");
+    const lookBlock = /html\[data-look\]\s*\{([^}]*)\}/.exec(surfaces)?.[1] ?? "";
+    expect(lookBlock).toMatch(/--hairline-card:\s*rgb\(20 26 25 \/ 0\.14\)/);
+    expect(lookBlock).not.toMatch(/--hairline-card:\s*rgb\(var\(--ink-rgb\)/);
+    expect(globals).toMatch(/html\[data-ground="black"\][\s\S]*?--hairline-card:\s*rgb\(20 26 25 \/ 0\.08\)/);
+
+    const removeStyles = installAppStyles();
+    document.documentElement.dataset.look = "c";
+    document.documentElement.dataset.ground = "black";
+    const { container } = render(
+      <>
+        <div className="surface card-md" data-testid="card" />
+        <div className="sheet-surface" data-testid="sheet" />
+      </>,
+    );
+    for (const id of ["card", "sheet"]) {
+      const el = container.querySelector(`[data-testid="${id}"]`)!;
+      expect(getComputedStyle(el).getPropertyValue("--hairline-card").trim()).toMatch(/^rgb\(20 26 25\s*\/\s*0\.14\)$/);
+    }
+    removeStyles();
+  });
+
   it("keeps Harvest token styling on .sheet-surface and rounded top corners on bottom .pass-sheet drawers", () => {
     const surfaces = read("app/jados-surfaces.css");
     const jados = read("app/jados.css");
@@ -204,7 +240,12 @@ describe("card contrast hierarchy, JB-013 & JB-015 visual unification", () => {
 });
 
 describe("narrow viewport chip wrapping and /train disclosure spacing", () => {
-  it("wraps .settings-shortcuts and multi-chip .pill-in[role=group] rows with 8px gaps", () => {
+  it("wraps .settings-shortcuts and layered .pill-in[role=group] rows without breaking #feed-filters or .gestureChips", () => {
+    const globals = read("app/globals.css");
+    const jados = read("app/jados.css");
+    expect(globals).toMatch(/@layer components\s*\{[\s\S]*?\.pill-in\[role="group"\]:not\(\.grid\):not\(\[class\*="gestureChips"\]\)\s*\{[^}]*flex-wrap:\s*wrap;/);
+    expect(jados).toMatch(/#feed-filters \[role=group\]\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*border-radius:\s*9999px/);
+
     const removeStyles = installAppStyles();
     const { container } = render(
       <>
@@ -220,6 +261,16 @@ describe("narrow viewport chip wrapping and /train disclosure spacing", () => {
           <button type="button">Moderate</button>
           <button type="button">Hard</button>
         </div>
+        <div id="feed-filters">
+          <div className="pill-in flex gap-1 rounded-full p-1" role="group" aria-label="Feed filter">
+            <button type="button">For You</button>
+            <button type="button">Following</button>
+          </div>
+        </div>
+        <div className="pill-in AppTour_gestureChips__demo" role="group" aria-label="Tour chips">
+          <button type="button">Log</button>
+          <button type="button">Swap</button>
+        </div>
       </>,
     );
 
@@ -230,10 +281,12 @@ describe("narrow viewport chip wrapping and /train disclosure spacing", () => {
       expect(px(getComputedStyle(link).minHeight)).toBeGreaterThanOrEqual(44);
     }
 
-    const group = container.querySelector('.pill-in[role="group"]')!;
-    expect(getComputedStyle(group).flexWrap).toBe("wrap");
-    expect(px(getComputedStyle(group).gap)).toBeGreaterThanOrEqual(8);
-    expect(px(getComputedStyle(group).borderRadius)).toBe(24);
+    const feedFilter = container.querySelector('#feed-filters [role="group"]')!;
+    expect(getComputedStyle(feedFilter).flexWrap).toBe("nowrap");
+    expect(px(getComputedStyle(feedFilter).borderRadius)).toBe(9999);
+
+    const tourChips = container.querySelector('[aria-label="Tour chips"]')!;
+    expect(getComputedStyle(tourChips).flexWrap).not.toBe("wrap");
     removeStyles();
   });
 

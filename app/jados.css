@@ -65,6 +65,8 @@ main:has(.today-surface) { padding-top:0;padding-bottom:16px;padding-inline:16px
 :root[data-ground="black"]:has(.today-surface) { --color-paper:#070708;--color-background:#070708 }
 [data-ground="white"] .today-surface { margin:0 -16px;padding:0 16px 16px;background:#070708;border-radius:0 0 32px 32px;box-shadow:0 12px 28px -16px rgba(20,26,25,0.28) }
 body:has(.today-surface)::before { background:linear-gradient(180deg,color-mix(in srgb,#070708 78%,transparent) 0%,transparent 100%) }
+body:has(.community-top)::before { background:linear-gradient(180deg,color-mix(in srgb,var(--dash-paper) 82%,transparent) 0%,transparent 100%) }
+body:has(.live-coach)::before { background:linear-gradient(180deg,color-mix(in srgb,#000000 82%,transparent) 0%,transparent 100%) }
 body:has(.first-run)::before { display:none }
 #day-controls { scroll-margin-top:calc(var(--safe-top) + 12px) }
 @media(max-width:365px) {
@@ -96,7 +98,7 @@ html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run,.jados-trip) .mor
 main:has(.community-top) { padding-inline:0;gap:0;padding-bottom:calc(136px + var(--safe-bottom));background:var(--dash-paper);color:white }
 main:has(.community-top)>:not(.community-top,[data-testid=community-feed],h1,.sheet-popover-root),.feed-meta,#feed-filters { margin:0 15px 16px }
 #feed-filters { padding-top:16px;scroll-margin-top:var(--safe-top) }
-#feed-filters [role=group] { overflow:auto;scrollbar-width:none }
+#feed-filters [role=group] { overflow:auto;scrollbar-width:none;flex-wrap:nowrap;gap:4px;border-radius:9999px }
 #feed-filters [role=group]>button { flex:none }
 main:has(.community-top) [data-testid=community-feed] { overflow:visible }
 /* The black feed runs under the dock, so it carries the clearance the body has on other pages. */

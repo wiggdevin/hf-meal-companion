@@ -13,7 +13,7 @@ html[data-look] {
   --grad-produce:var(--jados-art);
   --grad-recess:linear-gradient(#eff0f3,#eff0f3);
   --shadow-card:0 3px 14px #0001;
-  --hairline-card:rgb(var(--ink-rgb) / 0.14);
+  --hairline-card:rgb(20 26 25 / 0.14);
   --color-hairline:#71717c33;
   --color-gauge-protein-end:#3977ff;
   --color-gauge-carbs-end:#ffae0e;
@@ -33,6 +33,9 @@ html[data-look] :is(.surface,.sheet-surface,.card-ink,.card-olive) :is(h2,h3).te
   font:700 21px/1.12 var(--dash-text);letter-spacing:-.045em;
 }
 html[data-look] .surface:not(.matte,.card-ink,.card-olive) { color:var(--color-charcoal) }
+html[data-look] :is(.surface,.sheet-surface,.card-recess,.card-e0,.jados-metric>.surface):not(.matte,.card-ink,.card-olive) {
+  --hairline-card:rgb(20 26 25 / 0.14);
+}
 html[data-look] .sheet-surface {
   background:var(--grad-sheet);
   border:1px solid var(--hairline-card);
