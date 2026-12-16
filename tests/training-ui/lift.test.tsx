@@ -25,7 +25,7 @@ describe("start", () => {
   it("with nothing recorded and no plan the start area is there, and no plan is offered", async () => {
     await openTrain();
     await button("Log run");
-    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent)).toEqual(["Start lift"]);
+    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent)).toEqual(["Start lift", "Start ride"]);
   });
 });
 

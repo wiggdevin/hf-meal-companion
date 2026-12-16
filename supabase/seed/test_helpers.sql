@@ -44,6 +44,7 @@ begin
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;
+    grant execute on all functions in schema social to service_role;
   end if;
 end $$;
 
@@ -65,6 +66,9 @@ declare
 begin
   -- Clear JADAS social profile first (cascades circle_members, profile_badges, posts,
   -- follows, post_reactions, comments, blocks, conversation_members, messages, feed_events).
+  if to_regclass('social.activity_shares') is not null then
+    execute 'delete from social.activity_shares where owner_id = $1 or viewer_id = $1' using p_user_id;
+  end if;
   if to_regclass('social.profiles') is not null then
     execute 'delete from social.profiles where user_id = $1' using p_user_id;
   end if;
@@ -88,7 +92,7 @@ begin
     'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
-    'training_import_link_requests', 'training_import_links', 'training_routines',
+    'training_import_link_requests', 'training_import_links', 'training_routines', 'workout_tracks',
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
     'social_metric_consents', 'social_accounts'
   ] loop

@@ -5,6 +5,7 @@ import { adminClient, HAS_BRANCH, userClient } from "../helpers/supabase";
 import { pointRequestClientAtBranch, sessionCookieFor } from "../log/fixtures";
 import { GET, POST } from "@/app/api/training/shares/route";
 import { createSession, getSession } from "@/lib/server/training-sessions";
+import { saveWorkoutTrack } from "@/lib/server/workout-tracks";
 import { readSharedActivity } from "@/lib/server/activity-shares";
 import { requireAdultSocialUser } from "@/lib/server/social-auth";
 import { shareFeedSchema, shareCardResponseSchema, sharePreviewResponseSchema, type ShareDraft } from "@/lib/training/shares";
@@ -230,25 +231,8 @@ describe.skipIf(!HAS_BRANCH)("Activity sharing tenancy and Gate 07a isolation wi
     if (hasTracks) {
       for (const short of [true, false]) {
         const track = sampleTrack(short);
-        const workoutId = randomUUID();
-        ok(await db.from("health_workouts").insert({
-          id: workoutId,
-          user_id: owner.id,
-          source: "manual",
-          modality: "run",
-          start_time: track.start,
-          end_time: track.end,
-          tz: track.tz,
-        }));
-        ok(await db.from("workout_tracks").insert({
-          user_id: owner.id,
-          workout_id: workoutId,
-          source: track.source,
-          id: track.id,
-          start_time: track.start,
-          track,
-        }));
-        const { card: trackCard } = await publish({ kind: "track", id: workoutId, viewer: viewer.handle });
+        const savedTrack = await saveWorkoutTrack(owner.client, owner.id, track);
+        const { card: trackCard } = await publish({ kind: "track", id: savedTrack.workoutId, viewer: viewer.handle });
         const visible = await direct(viewer, trackCard.id);
         expect(visible.segments.length === 0).toBe(short);
         expect(JSON.stringify(visible)).not.toContain(track.start);

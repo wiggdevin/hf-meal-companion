@@ -13,7 +13,7 @@
 --
 -- Live-safe: one new empty service_role-only table and three functions in `social`. Safe to re-run.
 -- Deploy order: apply AFTER 20270120090000_jados_training_routines.sql and BEFORE merging app code.
--- Down: supabase/migrations/down/20270123090000_jados_activity_shares.sql.
+-- Down: supabase/migrations/down/20270123090000_jados_activity_shares.down.sql.
 
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';

@@ -87,6 +87,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("training_routines", "user_id", "id"),
   table("training_import_links", "user_id", "session_id", "workout_id"),
   table("training_import_link_requests", "user_id", "request_id"),
+  table("workout_tracks", "user_id", "workout_id"),
   table("dynamic_nutrition_preferences", "user_id"),
   // JADOS private social account state and per-metric consent toggles.
   table("social_accounts", "user_id"),
