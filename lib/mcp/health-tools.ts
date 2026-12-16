@@ -15,6 +15,7 @@ import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
 import { isCalendarDate } from "@/lib/server/validate";
+import { listSessions } from "@/lib/server/training-sessions";
 import {
   createManualSleep, createWorkout, listManualSleep, listWorkouts,
 } from "@/lib/server/workouts";
@@ -23,6 +24,7 @@ export type McpServerLike = Parameters<Parameters<typeof createMcpHandler>[0]>[0
 
 export const HEALTH_TOOL_SCOPES = {
   get_body_data: "read",
+  list_training_sessions: "read",
   get_workouts: "health:read",
   get_sleep: "health:read",
   get_dynamic_nutrition: "health:read",
@@ -86,6 +88,32 @@ export function registerHealthTools(server: McpServerLike,
     safeTool(async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
       return mergedDays(ctx.admin, ctx.userId, from, to);
+    }),
+  );
+
+  server.registerTool(
+    "list_training_sessions",
+    {
+      title: "List training sessions",
+      description:
+        "Read-only summary of the account's active training session (if any) and recent finished " +
+        "training sessions (lifts, runs, rides), strictly scoped to the token owner. Unknown " +
+        "energy or distance fields are returned as null, never estimated.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(20).optional(),
+      }),
+    },
+    safeTool(async (args?: { limit?: number }) => {
+      const limit = args?.limit;
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 20)) {
+        throw new HttpError(400, "invalid_arguments", "limit must be an integer between 1 and 20.");
+      }
+      const { active, unreadable, recent } = await listSessions(ctx.admin, ctx.userId);
+      return {
+        active,
+        unreadable,
+        recent: limit === undefined ? recent : recent.slice(0, limit),
+      };
     }),
   );
 

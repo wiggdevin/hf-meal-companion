@@ -11,11 +11,15 @@ const SW_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../public/sw.js"),
 
 function loadServiceWorker(fetchImpl: (req: unknown) => Promise<Response>) {
   const cacheStore = new Map<string, Response>();
+  const keyOf = (req: { url: string } | string) => {
+    const raw = typeof req === "string" ? req : req.url;
+    return new URL(raw, "https://hf.example").pathname;
+  };
   const cache = {
     put: async (req: { url: string } | string, res: Response) => {
-      cacheStore.set(typeof req === "string" ? req : req.url, res);
+      cacheStore.set(keyOf(req), res);
     },
-    match: async (req: { url: string } | string) => cacheStore.get(typeof req === "string" ? req : req.url),
+    match: async (req: { url: string } | string) => cacheStore.get(keyOf(req)),
   };
   const caches = {
     open: async () => cache,
@@ -35,17 +39,23 @@ function loadServiceWorker(fetchImpl: (req: unknown) => Promise<Response>) {
   const context = { self, caches, fetch: fetchImpl, URL, Response, Promise, console };
   vm.createContext(context);
   vm.runInContext(SW_SOURCE, context);
-  return listeners;
+  return { listeners, cacheStore };
 }
 
-function fakeGetRequest(url: string) {
-  return { method: "GET", url, mode: "same-origin" };
+function fakeGetRequest(url: string, mode = "same-origin") {
+  return { method: "GET", url, mode };
 }
 
 function dispatchFetch(listeners: Record<string, (event: unknown) => void>, request: unknown) {
   let respondWithPromise: Promise<Response> | undefined;
   listeners.fetch({ request, respondWith: (p: Promise<Response>) => { respondWithPromise = p; } });
   return respondWithPromise;
+}
+
+async function runInstall(listeners: Record<string, (event: unknown) => void>): Promise<void> {
+  let done: Promise<unknown> = Promise.resolve();
+  listeners.install({ waitUntil: (p: Promise<unknown>) => { done = p; } });
+  await done;
 }
 
 describe("the service worker's handling of /api/ requests", () => {
@@ -57,7 +67,7 @@ describe("the service worker's handling of /api/ requests", () => {
       if (calls === 1) return new Response(JSON.stringify({ fresh: true }), { status: 200 });
       throw new TypeError("network offline");
     };
-    const listeners = loadServiceWorker(fetchImpl);
+    const { listeners } = loadServiceWorker(fetchImpl);
 
     // First load: online. The response is real and gets a chance to be cached.
     const first = await dispatchFetch(listeners, fakeGetRequest(url));
@@ -68,5 +78,62 @@ describe("the service worker's handling of /api/ requests", () => {
     // the page's own fetch() needs to see a failure so its offline detection
     // (lib/health-client.ts) actually fires.
     await expect(dispatchFetch(listeners, fakeGetRequest(url))).rejects.toThrow();
+  });
+});
+
+describe("the service worker's offline-first /train shell after app updates", () => {
+  it("pre-caches /train and its chunks on install so /train opens offline without a prior visit", async () => {
+    let online = true;
+    const rootHtml = '<html><script src="/_next/static/chunks/app-root.js"></script></html>';
+    const trainHtml = '<html><script src="/_next/static/chunks/train-page.js"></script>'
+      + '<script>self.__next_f.push([1,"\\"/_next/static/chunks/train-client.js\\""])</script></html>';
+    const routes: Record<string, string> = {
+      "/": rootHtml,
+      "/train": trainHtml,
+      "/_next/static/chunks/app-root.js": "// root",
+      "/_next/static/chunks/train-page.js": "// train page",
+      "/_next/static/chunks/train-client.js": "// train client",
+    };
+
+    const { listeners, cacheStore } = loadServiceWorker(async (req) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      const raw = typeof req === "string" ? req : (req as { url: string }).url;
+      const pathname = new URL(raw, "https://hf.example").pathname;
+      if (pathname in routes) return new Response(routes[pathname], { status: 200 });
+      return new Response("not found", { status: 404 });
+    });
+
+    // Install after a fresh deploy while online (user has NOT visited /train yet).
+    await runInstall(listeners);
+    expect(cacheStore.has("/train")).toBe(true);
+    expect(cacheStore.has("/_next/static/chunks/train-page.js")).toBe(true);
+    expect(cacheStore.has("/_next/static/chunks/train-client.js")).toBe(true);
+
+    // Immediately go offline and navigate to /train.
+    online = false;
+    const nav = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/train", "navigate"));
+    expect(nav?.status).toBe(200);
+    expect(await nav?.text()).toBe(trainHtml);
+
+    // Train's JS chunks resolve from cache offline too.
+    const chunk = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/_next/static/chunks/train-client.js"));
+    expect(chunk?.status).toBe(200);
+    expect(await chunk?.text()).toBe("// train client");
+  });
+
+  it("never caches a redirected /train response (e.g., signed-out redirect to /sign-in)", async () => {
+    const { listeners, cacheStore } = loadServiceWorker(async (req) => {
+      const pathname = new URL(typeof req === "string" ? req : (req as { url: string }).url, "https://hf.example").pathname;
+      if (pathname === "/train") {
+        const redirected = new Response("<sign-in>", { status: 200 });
+        Object.defineProperty(redirected, "redirected", { value: true });
+        return redirected;
+      }
+      return new Response("<html>root</html>", { status: 200 });
+    });
+
+    await runInstall(listeners);
+    expect(cacheStore.has("/")).toBe(true);
+    expect(cacheStore.has("/train")).toBe(false);
   });
 });

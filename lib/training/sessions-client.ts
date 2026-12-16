@@ -31,6 +31,7 @@ import {
 } from "@/lib/training/schema";
 import { applyOp, applyOps, startSession } from "@/lib/training/session";
 import { TrainingRefused } from "@/lib/training/shared";
+import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
 
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 export { TrainingRefused };
@@ -60,7 +61,7 @@ type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 export type TrainingOpInput = Without<TrainingOp, "opId" | "at">;
 /** `at` is when the person did it; without it, the time it is stored. */
 export type TimedOpInput = TrainingOpInput & { at?: string };
-export type TrainingClientOptions = { fetchImpl?: typeof fetch; now?: () => Date };
+export type TrainingClientOptions = { fetchImpl?: typeof fetch; now?: () => Date; tabId?: string };
 
 const clock = (opts: TrainingClientOptions) => opts.now?.() ?? new Date();
 const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
@@ -100,7 +101,7 @@ function viewOf(e: Entry, now: Date): LocalTrainingSession {
 /** Every session this device holds: the live one, unsent ones, and those ended since the last start. */
 export async function localTrainingSessions(h: AccountHandle, opts: TrainingClientOptions = {}):
     Promise<LocalTrainingSession[]> {
-  const entries = await withLock(() => readEntries(h));
+  const entries = await withLock(() => readEntries(h), opts.tabId, "read");
   return entries.map((e) => viewOf(e, clock(opts)));
 }
 
@@ -108,10 +109,11 @@ export async function localTrainingSessions(h: AccountHandle, opts: TrainingClie
  * The entry with every operation of one action on top, or a refusal of them all: the caller stores the
  * answer in one write, so half an action is never kept.
  */
-function withOps(entry: Entry, build: (session: TrainingSession) => TimedOpInput[], now: Date): Entry {
+function withOps(entry: Entry, build: (session: TrainingSession) => TimedOpInput[], now: Date, tabId?: string): Entry {
   const session = sessionOf(entry, now);
+  const device = deviceTagForTab(tabId);
   const ops = build(session).map((input) =>
-    trainingOpSchema.parse({ at: now.toISOString(), ...input, opId: crypto.randomUUID() }));
+    trainingOpSchema.parse({ at: now.toISOString(), device, ...input, opId: crypto.randomUUID() }));
   const { rejection } = applyOps(session, ops, now);
   if (rejection) throw new TrainingRefused(rejection.code, rejection.message);
   return { ...entry, queue: [...entry.queue, ...ops] };
@@ -127,13 +129,16 @@ export async function startTrainingSession(h: AccountHandle,
   build: (session: TrainingSession) => TimedOpInput[] = () => []): Promise<LocalTrainingSession> {
   const now = clock(opts);
   const start = trainingStartSchema.parse({ startedAt: now.toISOString(), ...input, id: crypto.randomUUID() });
-  return changeEntries(h, (entries) => {
+  const local = await changeEntries(h, (entries) => {
     if (entries.some((e) => isLive(sessionOf(e, now)))) {
       throw new TrainingRefused("active_session", "Another session is in progress.");
     }
-    const entry = withOps(emptyEntry(start.id, start), build, now);
+    const entry = withOps(emptyEntry(start.id, start), build, now, opts.tabId);
     return { entries: [...entries.filter((e) => !settled(e)), entry], result: viewOf(entry, now) };
-  });
+  }, opts.tabId);
+  recordTabActivity({ userId: h.userId, sessionId: start.id,
+    action: isLive(local.session) ? "start" : "end", tabId: opts.tabId });
+  return local;
 }
 
 /**
@@ -143,13 +148,19 @@ export async function startTrainingSession(h: AccountHandle,
  */
 export async function recordTrainingOps(h: AccountHandle, sessionId: string,
   build: (session: TrainingSession) => TimedOpInput[], opts: TrainingClientOptions = {}): Promise<LocalTrainingSession> {
-  return changeEntries(h, (entries) => {
+  let ended = false;
+  const local = await changeEntries(h, (entries) => {
     const now = clock(opts);
     const entry = entries.find((e) => e.id === sessionId);
     if (!entry) throw new TrainingRefused("not_found", "This session is not on this device.");
-    const next = withOps(entry, build, now);
-    return { entries: entries.map((e) => (e === entry ? next : e)), result: viewOf(next, now) };
-  });
+    const wasLive = isLive(sessionOf(entry, now));
+    const next = withOps(entry, build, now, opts.tabId);
+    const view = viewOf(next, now);
+    ended = wasLive && !isLive(view.session);
+    return { entries: entries.map((e) => (e === entry ? next : e)), result: view };
+  }, opts.tabId);
+  recordTabActivity({ userId: h.userId, sessionId, action: ended ? "end" : "write", tabId: opts.tabId });
+  return local;
 }
 
 /** Records one change on this device, at the time of the call. */
@@ -220,20 +231,46 @@ export type LiveTraining = {
  */
 export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingClientOptions = {}):
     Promise<LiveTraining> {
-  const asked = new Map((await withLock(() => readEntries(h))).map((e) => [e.id, JSON.stringify(e)]));
+  const beforeEntries = await withLock(() => readEntries(h), opts.tabId, "read");
+  const asked = new Map(beforeEntries.map((e) => [e.id, JSON.stringify(e)]));
   const { active, unreadable, recent } = await call<{ active: TrainingSession | null; unreadable: string | null;
     recent: TrainingSummary[] }>(h, ENDPOINT, undefined, opts);
+  if (active === null && beforeEntries.length === 0) {
+    return { live: null, unreadable, recent };
+  }
+  // A session this device still believes live while holding an unresolved conflict has nothing queued
+  // to send, so a finish or discard made on another device must be fetched here to transition it out
+  // of live instead of leaving it looking active.
+  const staleLiveWithConflicts = beforeEntries.filter(
+    (e) => e.base !== null && isLive(e.base) && e.id !== active?.id && e.id !== unreadable
+      && e.queue.length === 0 && e.conflicts.length > 0,
+  );
+  const resolved = new Map<string, { session: TrainingSession } | { blocked: string }>();
+  for (const stale of staleLiveWithConflicts) {
+    try {
+      const { session } = await call<{ session: TrainingSession }>(h, `${ENDPOINT}/${stale.id}`, undefined, opts);
+      resolved.set(stale.id, { session });
+    } catch (e) {
+      rethrowAccountChanged(e);
+      if (isFinal(e) && TERMINAL.includes(e.code as string)) resolved.set(stale.id, { blocked: e.code as string });
+    }
+  }
   return changeEntries<LiveTraining>(h, (entries) => {
     const kept = entries.filter((e) => e.id === active?.id || e.id === unreadable || e.queue.length > 0
       || e.conflicts.length > 0 || e.base === null || !isLive(e.base) || asked.get(e.id) !== JSON.stringify(e))
-      .map((e) => (e.id === unreadable && !isOver(e) ? { ...e, blocked: "unreadable" } : e));
+      .map((e) => {
+        if (e.id === unreadable && !isOver(e)) return { ...e, blocked: "unreadable" };
+        const update = asked.get(e.id) === JSON.stringify(e) ? resolved.get(e.id) : undefined;
+        if (!update) return e;
+        return "session" in update ? rebased(e, update.session) : { ...e, blocked: update.blocked, refresh: false };
+      });
     if (active === null) return { entries: kept, result: { live: null, unreadable, recent } };
     const known = kept.find((e) => e.id === active.id)
       ?? emptyEntry(active.id, null);
     const entry = rebased(known, active);
     return { entries: [...kept.filter((e) => e !== known), entry],
       result: { live: viewOf(entry, clock(opts)), unreadable, recent } };
-  });
+  }, opts.tabId);
 }
 
 /**
@@ -289,7 +326,7 @@ function leftOut(session: TrainingSession, taken: TrainingOp[]): TrainingConflic
 /** Sends one entry until it has nothing left, or the server cannot be reached. */
 async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptions): Promise<void> {
   for (;;) {
-    const entry = (await withLock(() => readEntries(h))).find((e) => e.id === id);
+    const entry = (await withLock(() => readEntries(h), opts.tabId, "read")).find((e) => e.id === id);
     if (!entry || (entry.queue.length === 0 && (TERMINAL.includes(entry.blocked ?? "") || (entry.start === null && !entry.refresh)))) return;
     const ops = nextBatch(entry);
     try {
@@ -336,7 +373,7 @@ const inFlight = new Map<string, Promise<void>>();
  */
 export function drainTrainingSessions(h: AccountHandle, opts: TrainingClientOptions = {}): Promise<void> {
   const run = (inFlight.get(h.userId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-    for (const { id } of await withLock(() => readEntries(h))) {
+    for (const { id } of await withLock(() => readEntries(h), opts.tabId, "read")) {
       try {
         await sendEntry(h, id, opts);
       } catch (e) {

@@ -24,7 +24,7 @@
 const CACHE_VERSION = "v4";
 const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
-const SHELL_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
+const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 // Reload review r1 #7 / r2 #4: an install succeeds only with a usable offline shell: "/" itself
 // (not a redirect to /sign-in, which a signed-out visit gets) and every build chunk its HTML loads.
@@ -41,8 +41,8 @@ function requireOk(response) {
   return response;
 }
 
-function cacheShell(cache) {
-  return fetch("/")
+function cacheDocumentWithAssets(cache, pathname, required) {
+  const work = fetch(pathname)
     .then(requireOk)
     .then((response) =>
       response
@@ -54,8 +54,13 @@ function cacheShell(cache) {
             assets.map((url) => fetch(url).then(requireOk).then((asset) => cache.put(url, asset))),
           );
         })
-        .then(() => cache.put("/", response)),
+        .then(() => cache.put(pathname, response)),
     );
+  return required ? work : work.catch(() => undefined);
+}
+
+function cacheShell(cache) {
+  return cacheDocumentWithAssets(cache, "/", true);
 }
 
 self.addEventListener("install", (event) => {
@@ -65,7 +70,8 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.all([
           cacheShell(cache),
-          ...SHELL_URLS.filter((url) => url !== "/").map((url) =>
+          cacheDocumentWithAssets(cache, "/train", false),
+          ...SHELL_URLS.filter((url) => url !== "/" && url !== "/train").map((url) =>
             fetch(url)
               .then((response) => (response && response.ok ? cache.put(url, response) : undefined))
               .catch(() => undefined),

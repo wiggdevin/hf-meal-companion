@@ -21,7 +21,7 @@ const RETIRED_TOOLS = [
   "log_gut", "search_foods", "log_food", "rules",
 ];
 const READ_TOOLS = [
-  "get_body_data", "get_expenditure_status", "get_targets",
+  "get_body_data", "list_training_sessions", "get_expenditure_status", "get_targets",
   "get_constraints", "list_coach_messages", "get_today", "preview_day", "get_nutrition_totals",
   "get_target_history", "list_foods", "get_pending_proposals",
 ];
@@ -73,7 +73,7 @@ describe("the MCP scope gate", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("registers all 22 user-scoped tools and no others", async () => {
+  it("registers all 23 user-scoped tools and no others", async () => {
     const names = await listedTools();
     expect(names.sort()).toEqual([...READ_TOOLS, ...Object.keys(SPECIAL)].sort());
     expect(names).not.toEqual(expect.arrayContaining(RETIRED_TOOLS));
