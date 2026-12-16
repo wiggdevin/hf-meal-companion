@@ -1846,7 +1846,7 @@
     },
     {
       "name": "list_training_sessions",
-      "scope": "read",
+      "scope": "health:read",
       "ownerModule": "lib/mcp/health-tools.ts:92",
       "authorityClass": "automatic display",
       "existingTest": "tests/health/mcp-health-tools.test.ts"

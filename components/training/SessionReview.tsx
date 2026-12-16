@@ -47,20 +47,30 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
   const unit = preferredDistance(store.h);
   const distConflict = readOnly ? null : distanceConflictOf(session, conflicts);
 
-  // When a finished review stays open across an offline->online transition, trigger a fresh read
-  // so edits or watch-workout links made elsewhere appear cleanly.
+  // When a finished review stays open across an offline->online transition, trigger a single fresh
+  // session read. `ImportLinkRow` already reloads on `useOnline()` false->true, so `reconnectTick`
+  // only increments when an `"online"` event arrives without `navigator.onLine` changing.
+  const onlineRef = useRef(online);
   useEffect(() => {
-    if (readOnly || session.status !== "finished") return;
-    if (!prevOnline.current && online) {
-      setReconnectTick((n) => n + 1);
+    if (readOnly || session.status !== "finished") {
+      onlineRef.current = online;
+      prevOnline.current = online;
+      return;
+    }
+    const wasOffline = !prevOnline.current;
+    onlineRef.current = online;
+    prevOnline.current = online;
+    if (wasOffline && online) {
       void store.refreshSession(session.id);
     }
-    prevOnline.current = online;
   }, [online, readOnly, session.id, session.status, store]);
 
   useEffect(() => {
     if (readOnly || session.status !== "finished") return;
     const onOnline = () => {
+      // If `navigator.onLine` just transitioned false->true, the `online` effect above already
+      // triggers `store.refreshSession` and `ImportLinkRow`'s own `useOnline()` reloads once.
+      if (!onlineRef.current) return;
       setReconnectTick((n) => n + 1);
       void store.refreshSession(session.id);
     };

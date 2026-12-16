@@ -178,4 +178,48 @@ describe("<TrainingInsights />", () => {
     const { container } = render(<TrainingInsights view={{ sessions: [], recent: [] }} unit="mi" now={NOW} />);
     expect(container.firstChild).toBeNull();
   });
+
+  it("labels partial coverage honestly and calls summary-only durations 'Session time'", () => {
+    const fullLift = makeLocal({
+      kind: "lift",
+      startedAt: "2027-03-14T10:00:00.000Z",
+      endedAt: "2027-03-14T10:45:00.000Z",
+      sets: [makeSet({ exercise: "Squat", load: 100, unit: "kg", reps: 5 })],
+    });
+    const fullRun = makeLocal({
+      kind: "run",
+      startedAt: "2027-03-14T08:00:00.000Z",
+      endedAt: "2027-03-14T08:30:00.000Z",
+      details: { title: null, notes: null, rpe: null, activeKcal: null, distanceM: 5000 },
+    });
+    const summaryLift: TrainingSummary = {
+      id: randomUUID(),
+      kind: "lift",
+      title: "Earlier lift",
+      startedAt: "2027-03-12T10:00:00.000Z",
+      endedAt: "2027-03-12T11:00:00.000Z",
+      tz: "UTC",
+    };
+    const summaryRun: TrainingSummary = {
+      id: randomUUID(),
+      kind: "run",
+      title: "Earlier run",
+      startedAt: "2027-03-11T10:00:00.000Z",
+      endedAt: "2027-03-11T10:25:00.000Z",
+      tz: "UTC",
+    };
+
+    render(
+      <TrainingInsights
+        view={{ sessions: [fullLift, fullRun], recent: [summaryLift, summaryRun] }}
+        unit="km"
+        now={NOW}
+      />,
+    );
+
+    expect(screen.getByText("Session time")).toBeTruthy();
+    expect(screen.queryByText("Active time")).toBeNull();
+    expect(screen.getByText("500 kg (1 of 2 lifts)")).toBeTruthy();
+    expect(screen.getByText("5 km (1 of 2)")).toBeTruthy();
+  });
 });

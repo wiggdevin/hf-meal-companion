@@ -82,17 +82,22 @@ describe("the service worker's handling of /api/ requests", () => {
 });
 
 describe("the service worker's offline-first /train shell after app updates", () => {
-  it("pre-caches /train and its chunks on install so /train opens offline without a prior visit", async () => {
+  it("pre-caches /train, its HTML chunks, and dynamically imported JS chunks on install so /train opens offline without a prior visit", async () => {
     let online = true;
     const rootHtml = '<html><script src="/_next/static/chunks/app-root.js"></script></html>';
     const trainHtml = '<html><script src="/_next/static/chunks/train-page.js"></script>'
-      + '<script>self.__next_f.push([1,"\\"/_next/static/chunks/train-client.js\\""])</script></html>';
+      + '<script>self.__next_f.push([1,"\\"/_next/static/chunks/train-area.js\\""])</script></html>';
+    // Simulate Next.js/Turbopack chunk loader embedding dynamically imported chunks
+    // (AccountTraining + sessions-client) inside train-area.js rather than in SSR HTML.
+    const trainAreaJs = 'const chunks=["static/chunks/account-training-abc.js","/_next/static/chunks/sessions-client-def.js"];';
     const routes: Record<string, string> = {
       "/": rootHtml,
       "/train": trainHtml,
       "/_next/static/chunks/app-root.js": "// root",
       "/_next/static/chunks/train-page.js": "// train page",
-      "/_next/static/chunks/train-client.js": "// train client",
+      "/_next/static/chunks/train-area.js": trainAreaJs,
+      "/_next/static/chunks/account-training-abc.js": "// AccountTraining",
+      "/_next/static/chunks/sessions-client-def.js": "// sessions-client",
     };
 
     const { listeners, cacheStore } = loadServiceWorker(async (req) => {
@@ -107,7 +112,9 @@ describe("the service worker's offline-first /train shell after app updates", ()
     await runInstall(listeners);
     expect(cacheStore.has("/train")).toBe(true);
     expect(cacheStore.has("/_next/static/chunks/train-page.js")).toBe(true);
-    expect(cacheStore.has("/_next/static/chunks/train-client.js")).toBe(true);
+    expect(cacheStore.has("/_next/static/chunks/train-area.js")).toBe(true);
+    expect(cacheStore.has("/_next/static/chunks/account-training-abc.js")).toBe(true);
+    expect(cacheStore.has("/_next/static/chunks/sessions-client-def.js")).toBe(true);
 
     // Immediately go offline and navigate to /train.
     online = false;
@@ -115,10 +122,20 @@ describe("the service worker's offline-first /train shell after app updates", ()
     expect(nav?.status).toBe(200);
     expect(await nav?.text()).toBe(trainHtml);
 
-    // Train's JS chunks resolve from cache offline too.
-    const chunk = await dispatchFetch(listeners, fakeGetRequest("https://hf.example/_next/static/chunks/train-client.js"));
-    expect(chunk?.status).toBe(200);
-    expect(await chunk?.text()).toBe("// train client");
+    // Dynamically imported Train chunks resolve from cache offline too.
+    const accountChunk = await dispatchFetch(
+      listeners,
+      fakeGetRequest("https://hf.example/_next/static/chunks/account-training-abc.js"),
+    );
+    expect(accountChunk?.status).toBe(200);
+    expect(await accountChunk?.text()).toBe("// AccountTraining");
+
+    const clientChunk = await dispatchFetch(
+      listeners,
+      fakeGetRequest("https://hf.example/_next/static/chunks/sessions-client-def.js"),
+    );
+    expect(clientChunk?.status).toBe(200);
+    expect(await clientChunk?.text()).toBe("// sessions-client");
   });
 
   it("never caches a redirected /train response (e.g., signed-out redirect to /sign-in)", async () => {

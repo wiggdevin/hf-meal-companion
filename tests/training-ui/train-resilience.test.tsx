@@ -171,6 +171,40 @@ describe("finished SessionReview refresh on reconnect", () => {
     await waitFor(() => expect(recorded("Effort")).toBe("8 of 10"));
     await sees("Felt strong");
   });
+
+  it("fires only one import-link read on a real navigator.onLine false -> true transition", async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    let onLine = true;
+    Object.defineProperty(navigator, "onLine", { get: () => onLine, configurable: true });
+    try {
+      await lift();
+      await figures("60", "5");
+      await tap("Complete set 1");
+      await button("Complete set 2");
+      clock(30);
+      await tap("Finish lift");
+      await confirm("Finish");
+      await button("Correct details");
+      await sees(SAVED);
+
+      // Go offline via both navigator.onLine and event.
+      onLine = false;
+      await signal("offline");
+      net.requests.length = 0;
+
+      // Reconnect via both navigator.onLine and event.
+      onLine = true;
+      await signal("online");
+      await waitFor(() => expect(net.requests.some((r) => r.includes("/import-link"))).toBe(true));
+      // Give any accidental duplicate effect a turn to settle.
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      const importLinkGets = net.requests.filter((r) => r.startsWith("GET ") && r.includes("/import-link"));
+      expect(importLinkGets).toHaveLength(1);
+    } finally {
+      if (origOnLine) Object.defineProperty(navigator, "onLine", origOnLine);
+      else delete (navigator as { onLine?: unknown }).onLine;
+    }
+  });
 });
 
 describe("run and ride distance conflict handling", () => {
@@ -244,6 +278,42 @@ describe("run and ride distance conflict handling", () => {
     await tap("Use 7 km");
     await waitFor(() => expect(recorded("Distance")).toBe("7 km"));
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: 7000 }]));
+  });
+
+  it("preserves other refused fields (e.g. effort) bundled in the same conflicted op when resolving distance", async () => {
+    clock(30);
+    const { session } = await startTrainingSession(
+      h,
+      { kind: "run", origin: "web", tz: ZONE, startedAt: at(0).toISOString() },
+      opts(),
+      (s) => [{ type: "finish", at: at(30).toISOString(), baseRev: s.detailsRev, details: { distanceM: 5000 } }],
+    );
+    await sync();
+    await openTrain();
+    await tap(/Run.*Mar 10/);
+    await button("Correct details");
+    await sees(SAVED);
+
+    // Offline edit bundles BOTH distance (7 km) AND effort (9) in one details op at rev 2.
+    await signal("offline");
+    await tap("Correct details");
+    await tap("km");
+    type("Distance (optional)", "7");
+    type("Effort, 1 to 10 (optional)", "9");
+    await tap("Save details");
+    await waitFor(() => expect(recorded("Distance")).toBe("7 km"));
+
+    // Another device edits distance to 6 km at rev 2 first.
+    clock(35);
+    await elsewhere(session.id, op({ type: "details", baseRev: 2, patch: { distanceM: 6000 } }, at(35)));
+    await signal("online");
+
+    await sees("Two distances were entered for this run");
+    await tap("Keep 6 km");
+    await gone("Two distances were entered for this run");
+
+    // Distance conflict is resolved, while the refused effort (9) remains visible until dismissed!
+    await sees(/Not saved to your account: a correction to the session's details \(effort 9\)/);
   });
 });
 

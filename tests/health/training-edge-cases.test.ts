@@ -8,10 +8,14 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCountdownTracker, createElapsedTracker } from "@/components/training/useClock";
-import { setTimestampsWithinEnd, trainingSessionSchema } from "@/lib/training/schema";
+import { createTrainingStore, type TrainingClient } from "@/components/training/store";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { eraseAccountStorage } from "@/lib/device/erase";
+import { clampSetTimestamps, setTimestampsWithinEnd, trainingSessionSchema } from "@/lib/training/schema";
 import { applyOp, applyOps, startSession } from "@/lib/training/session";
 import {
-  createTabId, deviceTagForTab, isAnotherTabTag, recordTabActivity, wasTouchedByOtherTab, withCrossTabLock,
+  createTabId, deviceTagForTab, isAnotherTabTag, recordTabActivity, tabLedgerKey, tabLockKey,
+  wasTouchedByOtherTab, withCrossTabLock,
 } from "@/lib/training/tab-lock";
 import { at, op, ZONE } from "@/tests/fixtures/jados-health/training";
 
@@ -53,18 +57,38 @@ describe("multi-tab lock fallback without Web Locks", () => {
     expect([a, b]).toEqual(["A", "B"]);
     expect(maxConcurrent).toBe(1);
     expect(events).toEqual(["start:A", "end:A", "start:B", "end:B"]);
-    expect(localStorage.getItem("mc:training:lock:test-training-lock")).toBeNull();
+    expect(localStorage.getItem(tabLockKey("test-training-lock"))).toBeNull();
   });
 
   it("reclaims an expired lease left behind by a crashed tab", async () => {
     const tabB = createTabId();
     localStorage.setItem(
-      "mc:training:lock:stale-lock",
+      tabLockKey("stale-lock"),
       JSON.stringify({ owner: "crashed:1", tabId: "crashed", expiresAt: Date.now() - 1000 }),
     );
     const result = await withCrossTabLock("stale-lock", async () => "reclaimed", { tabId: tabB });
     expect(result).toBe("reclaimed");
-    expect(localStorage.getItem("mc:training:lock:stale-lock")).toBeNull();
+    expect(localStorage.getItem(tabLockKey("stale-lock"))).toBeNull();
+  });
+
+  it("isolates the tab ledger per account and clears it on eraseAccountStorage", () => {
+    const tabA = createTabId();
+    const tabB = createTabId();
+    const userA = "11111111-1111-4111-8111-111111111111";
+    const userB = "22222222-2222-4222-8222-222222222222";
+    recordTabActivity({ userId: userA, sessionId: "sess-a", action: "write", tabId: tabA });
+    recordTabActivity({ userId: userB, sessionId: "sess-b", action: "write", tabId: tabA });
+
+    expect(localStorage.getItem(tabLedgerKey(userA))).not.toBeNull();
+    expect(localStorage.getItem(tabLedgerKey(userB))).not.toBeNull();
+    expect(wasTouchedByOtherTab(userA, "sess-a", { myTabId: tabB })).toBe(true);
+    expect(wasTouchedByOtherTab(userB, "sess-b", { myTabId: tabB })).toBe(true);
+
+    // Deleting user A removes user A's ledger without touching user B's.
+    eraseAccountStorage(userA);
+    expect(localStorage.getItem(tabLedgerKey(userA))).toBeNull();
+    expect(wasTouchedByOtherTab(userA, "sess-a", { myTabId: tabB })).toBe(false);
+    expect(wasTouchedByOtherTab(userB, "sess-b", { myTabId: tabB })).toBe(true);
   });
 
   it("distinguishes another tab on this device from this tab and from another device", () => {
@@ -143,15 +167,56 @@ describe("set timestamp bounds against session endedAt", () => {
     expect(trainingSessionSchema.parse(updated)).toEqual(updated);
   });
 
-  it("rejects any finished session payload carrying a set timestamp later than endedAt in schema", () => {
+  it("backwards-compatibly normalizes pre-existing finished rows carrying set times after endedAt on read", () => {
     const { session } = liftWithTwoSets();
     const finished = applyOp(session, op({ type: "finish" }, at(45)), at(45)).session!;
-    const bad = {
+    const legacyRow = {
       ...finished,
-      endedAt: at(25).toISOString(), // set 2 still has addedAt=35m, doneAt=40m
+      endedAt: at(25).toISOString(), // set 2 still has addedAt=35m, doneAt=40m, removedAt=42m
     };
-    expect(setTimestampsWithinEnd(bad)).toBe(false);
-    expect(trainingSessionSchema.safeParse(bad).success).toBe(false);
+    expect(setTimestampsWithinEnd(legacyRow)).toBe(false);
+    const parsed = trainingSessionSchema.safeParse(legacyRow);
+    expect(parsed.success).toBe(true);
+    expect(setTimestampsWithinEnd(parsed.data!)).toBe(true);
+    expect(parsed.data!.sets[1].addedAt).toBe(at(25).toISOString());
+    expect(parsed.data!.sets[1].doneAt).toBe(at(25).toISOString());
+    expect(parsed.data!.sets[1].removedAt).toBe(at(25).toISOString());
+    expect(clampSetTimestamps(legacyRow)).toEqual(parsed.data);
+  });
+});
+
+describe("TrainingStore sync() reconnect microtask race", () => {
+  afterEach(() => { unbindAccount(); });
+
+  it("never drops a sync(true) arriving on the microtask boundary as an earlier sync(false) exits", async () => {
+    const h = bindAccount("33333333-3333-4333-8333-333333333333");
+    let drainCalls = 0;
+    let openLiveCalls = 0;
+    let releaseFirstDrain!: () => void;
+    const firstDrainDone = new Promise<void>((r) => { releaseFirstDrain = r; });
+
+    const client = {
+      localTrainingSessions: vi.fn(async () => []),
+      drainTrainingSessions: vi.fn(async () => {
+        drainCalls += 1;
+        if (drainCalls === 1) await firstDrainDone;
+      }),
+      openLiveTrainingSession: vi.fn(async () => {
+        openLiveCalls += 1;
+        return { live: null, unreadable: null, recent: [] };
+      }),
+    } as unknown as TrainingClient;
+
+    const store = createTrainingStore(h, client, createTabId());
+    const p1 = store.sync(false);
+    releaseFirstDrain();
+    // Schedule sync(true) on the microtask immediately after p1 settles — the exact window where
+    // a chained `.finally(() => { running = null })` used to drop `wanted = "send and read"`.
+    const p2 = p1.then(() => store.sync(true));
+    await p2;
+
+    expect(drainCalls).toBeGreaterThanOrEqual(2);
+    expect(openLiveCalls).toBe(1);
   });
 });
 

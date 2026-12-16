@@ -75,6 +75,19 @@ export default function TrainingInsights({
   if (summary === null) return null;
 
   const volume = volumeText(summary.volumeKg, summary.volumeLb);
+  const partialLifts = summary.liftDetailCount < summary.counts.lift;
+  const liftValue = volume !== null
+    ? (partialLifts ? `${volume} (${summary.liftDetailCount} of ${summary.counts.lift} lifts)` : volume)
+    : summary.completedSets !== null
+      ? (partialLifts
+        ? `${plural(summary.completedSets, "set", "sets")} (${summary.liftDetailCount} of ${summary.counts.lift} lifts)`
+        : plural(summary.completedSets, "set", "sets"))
+      : UNKNOWN;
+  const distanceValue = summary.totalDistanceM === null
+    ? UNKNOWN
+    : summary.distanceCount < summary.distanceKindCount
+      ? `${distanceText(summary.totalDistanceM, unit)} (${summary.distanceCount} of ${summary.distanceKindCount})`
+      : distanceText(summary.totalDistanceM, unit);
   const energyText = summary.recordedActiveKcal === null
     ? UNKNOWN
     : summary.activeKcalKnownCount < summary.totalSessions
@@ -96,7 +109,9 @@ export default function TrainingInsights({
           </dd>
         </div>
         <div>
-          <dt className="text-caption text-muted">Active time</dt>
+          <dt className="text-caption text-muted">
+            {summary.includesSummaryElapsed ? "Session time" : "Active time"}
+          </dt>
           <dd className="numeral m-0 text-body text-charcoal">
             {summary.totalActiveMinutes === null ? UNKNOWN : `${summary.totalActiveMinutes} min`}
           </dd>
@@ -104,17 +119,13 @@ export default function TrainingInsights({
         {summary.counts.lift > 0 && (
           <div>
             <dt className="text-caption text-muted">Lifting volume</dt>
-            <dd className="numeral m-0 text-body text-charcoal">
-              {volume ?? (summary.completedSets !== null ? plural(summary.completedSets, "set", "sets") : UNKNOWN)}
-            </dd>
+            <dd className="numeral m-0 text-body text-charcoal">{liftValue}</dd>
           </div>
         )}
-        {(summary.counts.run > 0 || summary.counts.ride > 0) && (
+        {summary.distanceKindCount > 0 && (
           <div>
             <dt className="text-caption text-muted">Weekly distance</dt>
-            <dd className="numeral m-0 text-body text-charcoal">
-              {distanceText(summary.totalDistanceM, unit)}
-            </dd>
+            <dd className="numeral m-0 text-body text-charcoal">{distanceValue}</dd>
           </div>
         )}
         <div>

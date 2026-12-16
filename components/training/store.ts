@@ -183,13 +183,21 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
   /** Sends what is stored here; with `read` it also asks the server what else the account holds. */
   function sync(read = false): Promise<void> {
     if (read || wanted === "nothing") wanted = read ? "send and read" : "send";
-    running ??= (async () => {
-      while (wanted !== "nothing" && isCurrent(h)) {
-        const now = wanted;
-        wanted = "nothing";
-        try { await sendOnce(now === "send and read"); } catch { /* the account is gone: then the loop ends */ }
+    if (running !== null) return running;
+    running = (async () => {
+      try {
+        while (wanted !== "nothing" && isCurrent(h)) {
+          const now = wanted;
+          wanted = "nothing";
+          try { await sendOnce(now === "send and read"); } catch { /* the account is gone: then the loop ends */ }
+        }
+      } finally {
+        running = null;
       }
-    })().finally(() => { running = null; });
+      if (wanted !== "nothing" && isCurrent(h)) {
+        return sync(wanted === "send and read");
+      }
+    })();
     return running;
   }
 
@@ -294,10 +302,10 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
       refreshing.set(id, job);
       return job;
     },
-    /** Resolves a run/ride distance conflict by either keeping the account's value or writing the local distance on the latest rev. */
+    /** Resolves a run/ride distance conflict by either keeping the account's value or writing the local distance on the latest rev, while preserving any other refused fields in the same op. */
     resolveDistanceConflict: (id: string, opId: string, choice: "keep_theirs" | "use_mine", mineM?: number | null): Promise<Refusal> => {
       if (choice === "keep_theirs") {
-        return one(() => client.dismissTrainingConflict(h, id, opId), id);
+        return one(() => client.resolveTrainingDistanceConflict(h, id, opId, clientOpts()), id);
       }
       const tapped = new Date();
       return oneThenSync(async () => {
@@ -306,16 +314,16 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
           baseRev: s.detailsRev,
           patch: { distanceM: mineM ?? null },
         })], clientOpts());
-        await client.dismissTrainingConflict(h, id, opId);
+        await client.resolveTrainingDistanceConflict(h, id, opId, clientOpts());
       }, false, id);
     },
-    dismissConflict: (id: string, opId: string) => one(() => client.dismissTrainingConflict(h, id, opId), id),
+    dismissConflict: (id: string, opId: string) => one(() => client.dismissTrainingConflict(h, id, opId, clientOpts()), id),
     dismissEnded: (id: string) => {
       const nextMeta = { ...view.endedMeta };
       delete nextMeta[id];
       set({ ended: view.ended.filter((x) => x !== id), endedMeta: nextMeta });
     },
-    remove: (id: string) => ends(id, () => client.dismissTrainingSession(h, id)),
+    remove: (id: string) => ends(id, () => client.dismissTrainingSession(h, id, clientOpts())),
     /** Needs a connection: there is no readable copy to change here. */
     discardUnreadable: (id: string) => ends(id, async () => {
       await client.discardUnreadableSession(h, id, clientOpts());
