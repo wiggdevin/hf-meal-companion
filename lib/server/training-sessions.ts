@@ -23,7 +23,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ianaTimeZoneSchema } from "@/lib/health/contract";
+import { localDateOf } from "@/lib/health/daily";
+import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
+import { fetchAllRows } from "@/lib/server/paged-read";
 import {
   trainingSessionSchema,
   type PriorPerformance, type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
@@ -168,6 +171,33 @@ export async function listSessions(client: SupabaseClient, userId: string):
       .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz,
         startedAt: utc(r.started_at), endedAt: r.ended_at === null ? null : utc(r.ended_at) })),
   };
+}
+
+/**
+ * Every live or finished session that started on `date` in its own zone, the day `listWorkouts` gives
+ * its workout, oldest first. Never cut short: `listSessions` holds only the newest few. `unreadable`
+ * names the rows that do not parse, also one whose zone cannot be read: it may belong to the date.
+ */
+export async function sessionsOnDate(client: SupabaseClient, userId: string, date: string):
+    Promise<{ sessions: TrainingSession[]; unreadable: { id: string; status: string; rev: number }[] }> {
+  // A day either side in UTC covers every zone; the exact day is each row's own.
+  const rows = await fetchAllRows<Row>(async (from, to) => {
+    const { data, error } = await client.from(TABLE).select(COLUMNS).eq("user_id", userId)
+      .in("status", ["active", "paused", "finished"])
+      .gte("started_at", `${addIsoDays(date, -1)}T00:00:00Z`).lt("started_at", `${addIsoDays(date, 2)}T00:00:00Z`)
+      .order("started_at").order("id").range(from, to);
+    if (error) failed("training_sessions read", error);
+    return { data: data as unknown as Row[] | null, error: null };
+  });
+  const sessions: TrainingSession[] = [];
+  const unreadable: { id: string; status: string; rev: number }[] = [];
+  for (const row of rows) {
+    if (isZone(row.tz) && localDateOf(row.started_at, row.tz) !== date) continue;
+    const session = parsed(row);
+    if (session) sessions.push(session);
+    else unreadable.push({ id: row.id, status: row.status, rev: row.rev });
+  }
+  return { sessions, unreadable };
 }
 
 /**
