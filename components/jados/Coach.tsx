@@ -1,21 +1,48 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import "@/app/jados-coach.css";
 import { localDate } from "@/lib/coach/chat-state";
+import { openProgramBuilder } from "@/lib/coach/program-intent";
 import { loadStore } from "@/lib/store";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import CompanionFace from "@/components/dash/DashFace";
-import { expressions } from "@/components/dash/companions";
-import { Art, Icon, Kit } from "./Kit";
+import { Art, Kit } from "./Kit";
 
-const previews = ["idle", "listen", "think", "done"] as const;
-const prompts = [
-  ["Read today’s log", "Summarize the meals I logged today."],
-  ["Find a dinner under $8", "What could I have for dinner under $8 after my run?"],
-  ["Check your protein", "How much protein have I logged today?"],
+type PromptTile = {
+  id: string;
+  eyebrow: string;
+  label: string;
+  prompt?: string;
+  kind: "program" | "prompt";
+};
+
+const PROMPT_TILES: readonly PromptTile[] = [
+  { id: "build-program", eyebrow: "TRAIN", label: "Build a training program", kind: "program" },
+  {
+    id: "today-log",
+    eyebrow: "TODAY",
+    label: "Read today's log",
+    prompt: "Summarize the meals I logged today.",
+    kind: "prompt",
+  },
+  {
+    id: "dinner-budget",
+    eyebrow: "DINNER",
+    label: "Find a dinner under $8",
+    prompt: "What could I have for dinner under $8 after my run?",
+    kind: "prompt",
+  },
+  {
+    id: "check-protein",
+    eyebrow: "MACROS",
+    label: "Check your protein",
+    prompt: "How much protein have I logged today?",
+    kind: "prompt",
+  },
 ];
 
 function readings(tz: string) {
@@ -43,34 +70,61 @@ export function ProteinChart({ week }: { week: ReturnType<typeof readings> }) {
     <div className="bars" aria-hidden="true">{week.map(({ date, label, value }) =>
       <div key={date} title={date}>
         <span>{value ?? "—"}</span>
-        <i style={{ height: 64 * (value ?? 0) / max }} /><small>{label}</small>
+        <i
+          className="protein-bar"
+          style={{ "--h": `${Math.round((64 * (value ?? 0)) / max)}px` } as CSSProperties}
+        /><small>{label}</small>
       </div>)}</div>
   </div>;
 }
 
-export default function Coach({ tz, send, disabled }: { tz: string; send: (text: string) => boolean; disabled: boolean }) {
-  const [index, setIndex] = useState(3);
+export default function Coach({
+  tz,
+  send,
+  disabled,
+  onBuildProgram,
+}: {
+  tz: string;
+  send: (text: string) => boolean;
+  disabled: boolean;
+  onBuildProgram?: () => void;
+}) {
   const [week] = useState(() => readings(tz));
-  const [question, setQuestion] = useState(1);
   return <Kit screen="coach" className="live-coach">
     <div className="coachContent">
-      <div className="coachTitle">JADOS / Dash</div>
-      <div className="orbSet" data-state={index}>
-        <div className="coachOrbWrap"><Art name="orb" className="orb" /><CompanionFace size={64} state={previews[index]} /></div>
-        <div className="stateRow" role="group" aria-label="Preview Dash expressions">
-          {previews.map((state, i) => <button key={state} type="button" aria-pressed={index === i}
-            className={i === index ? "selected" : ""} aria-label={"Preview " + expressions[state][0]}
-            onClick={() => setIndex(i)}><Icon name={["moon", "mic", "wave", "star"][i]} size={18} /></button>)}
+      <div className="orbSet">
+        <div className="coachOrbWrap">
+          <Art name="orb" className="orb" />
+          <CompanionFace size={64} state="idle" />
+        </div>
+        <div className="coach-empty-head">
+          <p className="coach-empty-prompt">What caught your eye?</p>
+          <p className="coach-empty-sub">Ask about a meal, send a photo, or build your week.</p>
         </div>
       </div>
-      <div className="request">{prompts[question][1]}</div>
-      <div className="tasks"><Icon name="tiles" size={26} /><div role="group" aria-label="Suggested prompts">{prompts.map(([label], i) =>
-        <button type="button" key={label} onClick={() => setQuestion(i)}
-          aria-pressed={question === i}>{label}</button>)}</div><div className="chips"><i>Preview</i></div></div>
-      <p className="reply">What caught your eye? Ask about a meal or send a photo.</p>
+      <div className="coach-prompt-tiles" role="group" aria-label="Suggested prompts">
+        {PROMPT_TILES.map((tile) => (
+          <button
+            key={tile.id}
+            type="button"
+            disabled={tile.kind === "prompt" && disabled}
+            data-primary={tile.kind === "program" ? "true" : undefined}
+            className="coach-prompt-tile min-h-11"
+            onClick={() => {
+              if (tile.kind === "program") {
+                if (onBuildProgram) onBuildProgram();
+                else openProgramBuilder();
+                return;
+              }
+              if (tile.prompt) send(tile.prompt);
+            }}
+          >
+            <span className="coach-prompt-eyebrow">{tile.eyebrow}</span>
+            <span>{tile.label}</span>
+          </button>
+        ))}
+      </div>
       <ProteinChart week={week} />
-      <div className="suggest"><button type="button" disabled={disabled}
-        onClick={() => send(prompts[question][1])}>Ask Dash <Icon name="send" size={16} /></button></div>
     </div>
   </Kit>;
 }

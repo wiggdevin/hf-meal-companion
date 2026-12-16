@@ -3,6 +3,7 @@
 /* The Coach tab's mount: the chat (components/coach/CoachConversation, shared with the dock's chat
    overlay) under the assistant header, or the unavailable card when the coach is off. */
 
+import { useRouter } from "next/navigation";
 import { MessagesSquare } from "lucide-react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
@@ -13,6 +14,7 @@ import Notice from "@/components/ui/Notice";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { UNREAD_SUFFIX, useHasUnread } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { ASSISTANT_NAME } from "@/lib/brand";
 import { COACH_UNAVAILABLE_COPY } from "@/lib/coach/chat-state";
 
 export {
@@ -27,14 +29,23 @@ function Bar({ children }: { children: React.ReactNode }) {
 }
 
 export default function CoachScreen() {
+  const router = useRouter();
   const { coach } = useCapabilities();
   const unread = useHasUnread();
 
   return (
     <main className="mx-auto w-full max-w-[390px]">
       {coach ? (
-        <CoachConversation scope={GLOBAL} variant="page" renderHeader={({ thinking, count, openConversations }) =>
+        <CoachConversation scope={GLOBAL} variant="page" renderHeader={({
+          thinking, count, openConversations, onNewThread, canNewThread, sourceTitle, clearSource, doneLabel,
+        }) =>
           <Bar><CoachHeader variant="page" scope={GLOBAL} thinking={thinking}
+            onBack={() => router.back()}
+            onNewThread={onNewThread}
+            newThreadDisabled={canNewThread === false}
+            source={sourceTitle ?? null}
+            onRemoveSource={sourceTitle ? clearSource : undefined}
+            doneLabel={doneLabel ?? null}
             trailing={<Button variant="secondary" size="sm" onClick={openConversations}
               aria-label={[count > 0 ? `Conversations, ${count} saved` : "Conversations",
                 unread ? UNREAD_SUFFIX : null].filter(Boolean).join(", ")}>
@@ -45,7 +56,8 @@ export default function CoachScreen() {
               <UnreadDot show={unread} className="ml-1.5" />
             </Button>} /></Bar>} />
       ) : (
-        <CoachFrame header={<Bar><CoachHeader variant="page" scope={GLOBAL} thinking={false} /></Bar>}
+        <CoachFrame header={<Bar><CoachHeader variant="page" scope={GLOBAL} thinking={false}
+          idleTitle={ASSISTANT_NAME} /></Bar>}
           transcript={<div className="px-4 py-5">
           <section className="shell">
           <Notice tone="attention" title={COACH_UNAVAILABLE_COPY} />
