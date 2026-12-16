@@ -61,28 +61,24 @@ describe.skipIf(!HAS_BRANCH)("shopping modes, saved areas, and handoff sessions 
   let a: { client: SupabaseClient; userId: string };
   let b: { client: SupabaseClient; userId: string };
   let admin: SupabaseClient;
-  let migrationApplied = false;
 
   beforeAll(async () => {
     ({ a, b, admin } = await createTestUsers());
     const probe = await admin.from("shopping_saved_areas").select("id").limit(1);
-    migrationApplied = !probe.error;
+    expect(probe.error, `20270124090000 migration missing or PostgREST schema stale: ${probe.error?.message ?? ""}`).toBeNull();
   });
 
   beforeEach(async () => {
-    if (!migrationApplied) return;
     await resetUser(a.userId);
     await resetUser(b.userId);
   });
 
   afterAll(async () => {
-    if (!migrationApplied) return;
     await resetUser(a.userId);
     await resetUser(b.userId);
   });
 
   it("persists price_mode on shopping_periods and isolates home/travel areas and handoff sessions by RLS", async () => {
-    if (!migrationApplied) return;
 
     const period = await createPeriod(
       a.client,
