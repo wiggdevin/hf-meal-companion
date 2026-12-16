@@ -9,19 +9,39 @@ struct HealthSection: View {
         Section {
             switch phase {
             case .idle: load("Choose from Apple Health")
-            case .loading: ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+            case .loading:
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel("Loading workouts from Apple Health")
             case let .loaded(workouts):
                 ForEach(workouts) { item in
+                    let dayText = Format.day(item.workout.startDate)
+                    let durationText = Format.duration(item.workout.duration)
+                    let sourceName = item.workout.sourceRevision.source.name
                     NavigationLink(value: item) {
                         Label {
                             VStack(alignment: .leading) {
-                                Text("\(item.sport.title), \(Format.day(item.workout.startDate))")
-                                Text("\(Format.duration(item.workout.duration)) · \(item.workout.sourceRevision.source.name)").note()
+                                Text("\(item.sport.title), \(dayText)")
+                                Text("\(durationText) · \(sourceName)").note()
                             }
                         } icon: {
                             Image(systemName: item.sport.symbol)
+                                .accessibilityHidden(true)
                         }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(
+                        RouteAccessibility.healthWorkoutSummary(
+                            sportTitle: item.sport.title,
+                            dateText: dayText,
+                            durationText: durationText,
+                            sourceName: sourceName
+                        )
+                    )
+                    .accessibilityHint("Opens route summary and export")
+                    .accessibilityAddTraits(.isButton)
                 }
                 if workouts.isEmpty {
                     Text("No runs or rides to show. If you expected some, allow Workouts and Workout Routes for Craft Routes in the Health app, under your profile, Apps.")
@@ -33,19 +53,24 @@ struct HealthSection: View {
             }
         } header: {
             Text("Apple Health")
+                .accessibilityAddTraits(.isHeader)
         } footer: {
             Text("Read only, and only when you ask. Shows the newest \(HealthRoutes.listLimit) runs and rides.")
         }
     }
 
     private func load(_ title: String) -> some View {
-        Button(title, systemImage: "heart") {
+        Button {
             phase = .loading
             Task {
                 do { phase = .loaded(try await HealthRoutes().workouts()) } catch { phase = .failed(error.localizedDescription) }
             }
+        } label: {
+            Label(title, systemImage: "heart")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .frame(minHeight: 44)
+        .accessibilityHint("Reads your newest runs and rides from Apple Health")
     }
 }
 

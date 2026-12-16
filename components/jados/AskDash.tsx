@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import { queueCoachDockText } from "@/components/coach/use-dock-submit";
 import { askInPage } from "@/components/dock/ask-in-page";
@@ -27,9 +27,21 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
   const [attached, setAttached] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const handoffRef = useRef(false);
+  const titleId = useId();
   const text = question.trim() + (attached ? "\n\nSource · " + title + "\n" + context : "");
+  function handleClose() {
+    const handedOff = handoffRef.current;
+    handoffRef.current = false;
+    if (handedOff) return;
+    const active = document.activeElement;
+    const movedOutside = active instanceof HTMLElement && active !== document.body && !dialog.current?.contains(active);
+    if (!movedOutside && triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
+  }
   return <>
-    <button type="button" className="ask-trigger" aria-label={label} onClick={() => {
+    <button ref={triggerRef} type="button" className="ask-trigger" aria-label={label} aria-haspopup="dialog" onClick={() => {
+      handoffRef.current = false;
       setError("");
       setIntent(flow);
       setQuestion(questions[flow]);
@@ -37,27 +49,29 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
       dialog.current?.showModal();
       tapFeedback("select");
     }}><Icon name="star" size={17} /><span>Ask</span></button>
-    <dialog ref={dialog} className="pass-sheet" aria-label={label}
+    <dialog ref={dialog} className="pass-sheet" aria-modal="true" aria-labelledby={titleId}
+      onClose={handleClose}
       onClick={(event) => { if (event.target === dialog.current) dismissSheet(dialog.current); }}>
       <div className="sheet">
-        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}>Ask Dash<button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
+        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={titleId}>{label}</span><button type="button" aria-label="Close" onClick={() => dismissSheet(dialog.current)}><Icon name="x" /></button></div>
         {attached && <div className="attached-post">
           <details><summary>{title}</summary><p>{context}</p></details>
           <button type="button" aria-label="Remove source" onClick={() => setAttached(false)}><Icon name="x" size={16} /></button>
         </div>}
-        <div className="dash-prompts">{(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) =>
+        <div className="dash-prompts" role="group" aria-label="Prompt templates">{(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) =>
           <button type="button" key={key} aria-pressed={intent === key} onClick={() => { setIntent(key); setQuestion(questions[key]); }}>
             {["Swap", "Workout", "Basket", "Compare", "Tonight"][i]}</button>)}</div>
         {intent === "plan" && <Training key={String(attached)} source={attached && flow === "plan" ? context.split("\n")[0] : undefined} />}
         <textarea rows={3} maxLength={2000} value={question} onChange={(event) => setQuestion(event.target.value)}
           aria-label="Question for Dash" />
         <p>Only your question{attached && " and the displayed source text"} will be added to your chat.</p>
-        {(!coach || text.length > 2000 || error) && <p role="alert">{!coach ? "Chat is unavailable." :
+        {(!coach || text.length > 2000 || error) && <p role="alert" aria-live="assertive">{!coach ? "Chat is unavailable." :
           text.length > 2000 ? "Shorten the question or remove the source." : error}</p>}
         {coach && question.trim() && text.length <= 2000 && <Link className="primary" href="/coach" prefetch={false}
           onNavigate={(event) => {
             if (!queueCoachDockText(text)) { event.preventDefault(); setError("Finish the pending question first."); }
             else {
+              handoffRef.current = true;
               dialog.current?.close();
               if (askInPage()) event.preventDefault();
             }

@@ -6,9 +6,51 @@ import type { CatalogRecipe, RecipeIngredient } from "@/lib/recipe-catalog/types
 import { dbFood } from "@/lib/food-db";
 import { identityKey, packageCount } from "./aggregate";
 import { normalizedNameKey } from "./name-key";
-import type {
-  IngredientIdentity, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow,
+import {
+  PRICE_MODES,
+  type IngredientIdentity, type PriceMode, type ShoppingLine, type ShoppingPeriod, type ShoppingPurchaseWindow,
 } from "./types";
+
+export { PRICE_MODES, type PriceMode };
+
+export const PRICE_MODE_OPTIONS: readonly {
+  value: PriceMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}[] = [
+  {
+    value: "save_money",
+    label: "Save money",
+    shortLabel: "Save money",
+    description: "Selects the lowest comparable total across priced stores without hiding missing prices.",
+  },
+  {
+    value: "balanced",
+    label: "Balanced",
+    shortLabel: "Balanced",
+    description: "Prefers one convenient stop within your budget using recent prices.",
+  },
+  {
+    value: "premium",
+    label: "Premium",
+    shortLabel: "Premium",
+    description: "Favors your chosen stores and preferred quality within budget; never invents prices.",
+  },
+];
+
+export function isPriceMode(value: unknown): value is PriceMode {
+  return typeof value === "string" && (PRICE_MODES as readonly string[]).includes(value);
+}
+
+export function normalizePriceMode(value: unknown): PriceMode {
+  return isPriceMode(value) ? value : "balanced";
+}
+
+export function priceModeLabel(mode: PriceMode | undefined): string {
+  const normalized = normalizePriceMode(mode);
+  return PRICE_MODE_OPTIONS.find((option) => option.value === normalized)?.label ?? "Balanced";
+}
 
 export type PriceUnit = "g" | "kg" | "oz" | "lb" | "ml" | "l" | "fl_oz" | "each";
 export type QuoteBasis = "package" | "per_weight" | "each";
@@ -129,8 +171,14 @@ export type PickOptions = {
   storeId?: string | null;
   /** When true (JD-007), only quotes for `storeId` count — never fall back to other stores. */
   strictStore?: boolean;
+  /** JADOS 04a price strategy. Ignored when `strictStore` is true with a single store's quotes. */
+  priceMode?: PriceMode;
   asOf: string;
   itemGrams: number | null;
+  /** Net grams needed for this line so `save_money` compares actual payable checkout cost (whole packages). */
+  netGrams?: number | null;
+  /** Per-window positive net grams for windowed lines so `save_money` compares summed checkout cost. */
+  windowNets?: readonly number[];
   /** A manual line without grams: any quote is compatible and costs its amount. */
   gramless?: boolean;
 };
@@ -156,10 +204,38 @@ function newestFirst(a: PriceBookQuote, b: PriceBookQuote): number {
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+function comparableCostOf(
+  quote: PriceBookQuote,
+  opts: Pick<PickOptions, "itemGrams" | "gramless" | "netGrams" | "windowNets">,
+): number {
+  if (opts.gramless === true) return quote.amount;
+  if (opts.windowNets && opts.windowNets.length > 0) {
+    let total = 0;
+    for (const wNet of opts.windowNets) {
+      if (wNet <= 0) continue;
+      const c = costOfNet(wNet, quote, opts.itemGrams);
+      if (c === null) return Number.POSITIVE_INFINITY;
+      total += money(c);
+    }
+    return total;
+  }
+  if (opts.netGrams != null && opts.netGrams > 0) {
+    const c = costOfNet(opts.netGrams, quote, opts.itemGrams);
+    return c === null ? Number.POSITIVE_INFINITY : money(c);
+  }
+  if (quote.basis === "each") {
+    return opts.itemGrams && opts.itemGrams > 0 ? quote.amount / opts.itemGrams : Number.POSITIVE_INFINITY;
+  }
+  return quote.gramsPerUnit && quote.gramsPerUnit > 0
+    ? quote.amount / quote.gramsPerUnit
+    : Number.POSITIVE_INFINITY;
+}
+
 /** D3. The same answer for any input order. */
 export function pickQuote(quotes: readonly PriceBookQuote[], opts: PickOptions): PickResult {
   const asOfDay = dayNumber(opts.asOf);
   const strict = opts.strictStore === true;
+  const mode = normalizePriceMode(opts.priceMode);
   const matching = quotes.filter((q) => q.key === opts.key && q.currency === opts.currency
     && q.amount > 0 && Number.isFinite(q.amount) && Boolean(q.source)
     && (!strict || (Boolean(opts.storeId) && q.storeId === opts.storeId)));
@@ -169,11 +245,18 @@ export function pickQuote(quotes: readonly PriceBookQuote[], opts: PickOptions):
   const old = dated.filter(({ age }) => age > STALE_AFTER_DAYS).map(({ q }) => q);
   const compatible = (q: PriceBookQuote) => opts.gramless === true
     || (q.basis === "each" ? (opts.itemGrams ?? 0) > 0 : (q.gramsPerUnit ?? 0) > 0);
+  const compareByMode = (a: PriceBookQuote, b: PriceBookQuote): number => {
+    if (mode === "save_money") {
+      const diff = comparableCostOf(a, opts) - comparableCostOf(b, opts);
+      if (Math.abs(diff) > 1e-9) return diff;
+    }
+    return newestFirst(a, b);
+  };
   const choose = (pool: PriceBookQuote[]): PriceBookQuote | null => {
     const ok = pool.filter(compatible);
     const sameStore = opts.storeId ? ok.filter((q) => q.storeId === opts.storeId) : [];
     const from = sameStore.length > 0 ? sameStore : ok;
-    return [...from].sort(newestFirst)[0] ?? null;
+    return [...from].sort(compareByMode)[0] ?? null;
   };
   const quote = choose(fresh);
   if (quote) return { quote, staleOnly: false, incompatible: false };
@@ -234,6 +317,7 @@ export function lineCost(input: {
   quotes: readonly PriceBookQuote[]; currency: string; storeId?: string | null;
   /** When true (JD-007), only quotes for `storeId` count (no fallback to other stores). */
   strictStore?: boolean;
+  priceMode?: PriceMode;
   asOf: string;
 }): LineCostResult {
   const { line, quotes, currency } = input;
@@ -244,8 +328,11 @@ export function lineCost(input: {
   const key = quoteKeyForLine(line);
   const strictStore = input.strictStore === true;
   const storeId = strictStore ? (input.storeId ?? null) : (input.storeId ?? line.storePlaceId ?? null);
-  const pick = pickQuote(quotes, { key, currency, storeId, strictStore, asOf: input.asOf,
-    itemGrams, gramless });
+  const windowNets = windows.length > 0
+    ? windows.map((w) => netGrams(w)).filter((n): n is number => n !== null && n > 0)
+    : undefined;
+  const pick = pickQuote(quotes, { key, currency, storeId, strictStore, priceMode: input.priceMode, asOf: input.asOf,
+    itemGrams, netGrams: net, windowNets, gramless });
   const quote = pick.quote;
   const unpriced = (reason: string): LineCostResult => ({ amount: null, knownAmount: 0,
     quoteId: null, stale: pick.staleOnly, reason });
@@ -312,7 +399,7 @@ function needsBuying(line: ShoppingLine, windows: readonly ShoppingPurchaseWindo
 
 /** D6. The whole list's price summary. */
 export function priceList(input: {
-  period: Pick<ShoppingPeriod, "currency" | "budgetAmount">;
+  period: Pick<ShoppingPeriod, "currency" | "budgetAmount"> & { priceMode?: PriceMode };
   lines: readonly ShoppingLine[];
   windows: readonly ShoppingPurchaseWindow[];
   quotes: readonly PriceBookQuote[];
@@ -320,10 +407,12 @@ export function priceList(input: {
   /** When true (JD-007), only quotes for `storeId` count — missing lines stay unpriced and the
    *  checkout total stays null so a partial single-store basket is never compared as complete. */
   strictStore?: boolean;
+  priceMode?: PriceMode;
   asOf: string;
   readComplete: boolean;
 }): PriceSummary {
   const { period, readComplete } = input;
+  const mode = normalizePriceMode(input.priceMode ?? period.priceMode);
   const currency = period.currency;
   const windowsByLine = new Map<string, ShoppingPurchaseWindow[]>();
   for (const w of input.windows) {
@@ -351,7 +440,7 @@ export function priceList(input: {
       continue;
     }
     const { reason, ...cost } = lineCost({ line, windows, quotes: input.quotes, currency,
-      storeId: input.storeId, strictStore: input.strictStore, asOf: input.asOf });
+      storeId: input.storeId, strictStore: input.strictStore, priceMode: mode, asOf: input.asOf });
     summary.lineCost[line.id] = cost;
     subtotal += cost.knownAmount;
     if (cost.stale) summary.staleLines++;

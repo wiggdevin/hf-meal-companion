@@ -49,8 +49,8 @@ struct JADASWebShellView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: bridge.isInitialLoading)
-        .animation(.easeOut(duration: 0.2), value: bridge.isAuthenticatingGoogle)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: bridge.isInitialLoading)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bridge.isAuthenticatingGoogle)
         .sheet(isPresented: $showNativeTools) {
             NativeDeviceToolsSheet(
                 model: model,
@@ -74,6 +74,7 @@ struct JADASWebShellView: View {
         VStack(spacing: HarvestTheme.S.md) {
             ProgressView()
                 .tint(.primary)
+                .accessibilityHidden(true)
             SwiftUI.Text("Signing in with Google…")
                 .typeStyle(HarvestTokens.Typography.labelMd)
                 .foregroundStyle(.primary)
@@ -85,6 +86,8 @@ struct JADASWebShellView: View {
             RoundedRectangle(cornerRadius: HarvestTheme.R.lg, style: .continuous)
                 .strokeBorder(HarvestTheme.hairline, lineWidth: 1)
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Signing in with Google")
     }
 
     private func offlineOverlay(_ message: String) -> some View {
@@ -92,24 +95,34 @@ struct JADASWebShellView: View {
             Spacer()
             VStack(alignment: .leading, spacing: HarvestTheme.S.md) {
                 Text("CONNECTION ISSUE").font(.caption.monospaced()).foregroundStyle(bridge.tint)
+                    .accessibilityHidden(true)
                 SwiftUI.Text("Could not load JADOS")
                     .typeStyle(HarvestTokens.Typography.headingSm)
                     .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
                 SwiftUI.Text(message)
                     .typeStyle(HarvestTokens.Typography.bodyMd)
                     .foregroundStyle(.secondary)
-                HStack(spacing: HarvestTheme.S.sm) {
-                    Button("Try again") {
+                AdaptiveStack(spacing: HarvestTheme.S.sm) {
+                    Button {
                         bridge.loadError = nil
                         bridge.isInitialLoading = true
                         bridge.reloadRequested += 1
+                    } label: {
+                        SwiftUI.Text("Try again")
+                            .accessibleTouchTarget()
                     }
                     .buttonStyle(.borderedProminent).tint(bridge.tint).foregroundStyle(.black)
+                    .accessibilityHint("Reloads the JADOS web app")
 
-                    Button("Apple Health & Tools") {
+                    Button {
                         showNativeTools = true
+                    } label: {
+                        SwiftUI.Text("Apple Health & Tools")
+                            .accessibleTouchTarget()
                     }
                     .buttonStyle(.bordered).tint(.white)
+                    .accessibilityHint("Opens Apple Health sync and server tools")
                 }
             }
             .padding(20)
@@ -759,7 +772,7 @@ private struct NativeDeviceToolsSheet: View {
             List {
                 Section("Apple Health") {
                     if model.health.isAvailable {
-                        Button(busyHealth ? "Syncing…" : "Connect Apple Health") {
+                        Button {
                             Task {
                                 busyHealth = true
                                 if !model.hasSecret(.healthIngest) {
@@ -769,10 +782,14 @@ private struct NativeDeviceToolsSheet: View {
                                 _ = await model.syncHealth()
                                 busyHealth = false
                             }
+                        } label: {
+                            SwiftUI.Text(busyHealth ? "Syncing…" : "Connect Apple Health")
+                                .accessibleTouchTarget()
                         }
                         .disabled(busyHealth)
+                        .accessibilityHint("Requests Apple Health permission and syncs recent activity")
 
-                        Button("Sync Apple Health now") {
+                        Button {
                             Task {
                                 busyHealth = true
                                 if !model.hasSecret(.healthIngest) {
@@ -781,8 +798,12 @@ private struct NativeDeviceToolsSheet: View {
                                 _ = await model.syncHealth()
                                 busyHealth = false
                             }
+                        } label: {
+                            SwiftUI.Text("Sync Apple Health now")
+                                .accessibleTouchTarget()
                         }
                         .disabled(busyHealth)
+                        .accessibilityHint("Uploads recent workouts, sleep, and water from Apple Health")
                     } else {
                         SwiftUI.Text("Apple Health is unavailable on this device.")
                             .foregroundStyle(.secondary)
@@ -800,14 +821,22 @@ private struct NativeDeviceToolsSheet: View {
                 }
 
                 Section("App") {
-                    Button("Reload JADOS") {
+                    Button {
                         onReloadWeb()
+                    } label: {
+                        SwiftUI.Text("Reload JADOS")
+                            .accessibleTouchTarget()
                     }
                     if model.isSignedIn {
                         LabeledContent("Health token", value: model.healthTokenStatus.isReady ? "Connected" : "Pending")
+                            .accessibilityElement(children: .combine)
                         LabeledContent("MCP token", value: model.mcpStatus.isReady ? "Connected" : "Pending")
-                        Button("Reconnect device tokens") {
+                            .accessibilityElement(children: .combine)
+                        Button {
                             Task { await model.reconnectTokens() }
+                        } label: {
+                            SwiftUI.Text("Reconnect device tokens")
+                                .accessibleTouchTarget()
                         }
                     }
                 }
@@ -817,11 +846,15 @@ private struct NativeDeviceToolsSheet: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Save server & reload") {
+                        .accessibilityLabel("JADOS server URL")
+                    Button {
                         let clean = serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
                         let target = clean.isEmpty ? MealServerDefaults.defaultServerURL : clean
                         model.saveServer(url: target, accountId: model.accountId ?? "")
                         onServerChanged()
+                    } label: {
+                        SwiftUI.Text("Save server & reload")
+                            .accessibleTouchTarget()
                     }
                 }
             }

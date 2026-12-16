@@ -24,6 +24,7 @@ struct HomeView: View {
                 Section {
                     Label("Routes stay on this iPhone until you save a file. Only import real routes into your own private account.", systemImage: "lock")
                         .font(.callout)
+                        .accessibilityElement(children: .combine)
                 }
                 RecordSection(recorder: recorder)
                 RecordingsSection(recorder: recorder)

@@ -108,7 +108,7 @@ function Remove({ label, remove }: { label: string; remove: () => Promise<void> 
   );
 }
 
-export function AiConnectorsSection() {
+function AiConnectorsSection() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [agents, setAgents] = useState<Connector[]>([]);
   const [agentsError, setAgentsError] = useState(false);

@@ -21,12 +21,12 @@ import { acceptShopping, addManualShoppingLine, confirmPantryForLine, createShop
   getShoppingPeriod, listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow,
   previewShopping, reconfirmPantryItem, removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision,
   type ShoppingSnapshot } from "@/lib/shopping-client";
-import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
+import type { PantryItem, PriceMode, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import Notice from "@/components/ui/Notice";
 import { ruleMarkKey } from "@/lib/rule-mark";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
-import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency } from "@/lib/shopping/list-client";
+import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodCurrency, setShoppingPeriodPriceMode } from "@/lib/shopping/list-client";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
 import { currentWindowChecked, localToday } from "@/lib/shopping/labels";
@@ -51,7 +51,9 @@ function draftFromPeriod(period: ShoppingPeriod): ShoppingDraft {
     timezone: period.timezone, people: period.people,
     ...(mealPeople ? { mealPeople } : {}),
     mealCoverage: period.mealCoverage,
-    mode: period.mode, effort: period.effort, maxActiveMinutes: period.maxActiveMinutes,
+    mode: period.mode,
+    ...(period.priceMode ? { priceMode: period.priceMode } : {}),
+    effort: period.effort, maxActiveMinutes: period.maxActiveMinutes,
     variety: period.variety, budgetAmount: period.budgetAmount, currency: period.currency,
     locale: period.locale, lockMode: period.lockMode, title: period.title ?? null };
 }
@@ -471,6 +473,18 @@ export default function ShoppingRoot() {
     // The planner's draft carries the list's currency to preview and accept: keep it in step.
     if (selectedId.current === saved.id) setDraft((current) => current ? { ...current, currency: saved.currency } : current);
   }
+  async function setPriceMode(priceMode: PriceMode) {
+    const account = accountHandle();
+    const row = snapshot.period;
+    if (!row) throw new Error("Open a list first.");
+    const saved = await setShoppingPeriodPriceMode(row.id, priceMode, row.revision, crypto.randomUUID())
+      .catch((cause) => recoverStaleEdit(account, cause));
+    assertCurrent(account);
+    savedPeriods.current.set(saved.id, saved);
+    setPeriods((current) => current.map((item) => item.id === saved.id ? saved : item));
+    setSnapshot((current) => current.period?.id === saved.id ? { ...current, period: saved } : current);
+    if (selectedId.current === saved.id) setDraft((current) => current ? { ...current, priceMode: saved.priceMode } : current);
+  }
   /** Hides the list at once and sends the delete after the Undo toast closes (Undo sends nothing).
    *  The delete is kept on the device first, so a reload or a closed page inside the hold still sends it. */
   function deleteList(id: string) {
@@ -692,7 +706,7 @@ export default function ShoppingRoot() {
       pantry={pantry} purchaseWindows={snapshot.purchaseWindows ?? []}
       initialDraft={draft ?? initialDraft()} actions={actions}
       extras={{ prices: extras.prices, overrides: extras.overrides, readComplete: snapshot.readComplete === true,
-        retryPrices: extras.retryPrices, moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency,
+        retryPrices: extras.retryPrices, moveSection: extras.moveSection, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote, setCurrency, setPriceMode,
         stores: extras.stores, editStore: extras.editStore }}
       storeNotes={storeNotes} onStoreNotesChange={(value) => {
         setStoreNotes(value); rememberStores(owner.userId, value);

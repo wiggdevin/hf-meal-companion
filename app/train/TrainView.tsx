@@ -59,8 +59,7 @@ export default function TrainView() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
-        style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}>
+      <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
 
         <TrainingArea />

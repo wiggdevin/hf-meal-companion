@@ -749,6 +749,9 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     );
     expect(failComment.status).toBe(503);
 
+    mocks.db!.tables["social.dm_preferences"] = [
+      { profile_id: PROF_B, allow_dms_from: "members", daily_cap: 20, cooldown_seconds: 30, updated_at: "2026-12-12T00:00:00Z" },
+    ];
     const failDm = await messagesRoute.POST(
       makeReq("http://localhost/api/social/messages", "POST", { recipientProfileId: PROF_B, body: "Great workout!" }),
     );

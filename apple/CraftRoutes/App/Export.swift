@@ -22,10 +22,14 @@ struct ExportButton: View {
     @State private var failure: String?
 
     var body: some View {
-        Button(synthetic ? "Export synthetic \(route.export.sport.rawValue)" : "Export to Files", systemImage: "square.and.arrow.down") {
+        Button {
             if synthetic { export() } else { warning = true }
+        } label: {
+            Label(synthetic ? "Export synthetic \(route.export.sport.rawValue)" : "Export to Files", systemImage: "square.and.arrow.down")
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .frame(minHeight: 44)
+        .accessibilityHint(synthetic ? "Saves a synthetic test route JSON file" : "Opens privacy confirmation before saving your route JSON file")
         .alert("This file is your real route", isPresented: $warning) {
             Button("Save the file") { export() }
             Button("Cancel", role: .cancel) {}
@@ -81,17 +85,38 @@ struct ExportButton: View {
 /// place to a server.
 struct RouteSummary: View {
     let route: PreparedRoute
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        LabeledContent("Distance", value: Format.distance(route.metres))
-        LabeledContent("Points", value: "\(route.kept)")
-        LabeledContent("Parts", value: "\(route.export.segments.count)")
-        LabeledContent("Time zone", value: route.export.tz)
+        let distanceText = Format.distance(route.metres)
+        Group {
+            metricRow("Distance", value: distanceText)
+            metricRow("Points", value: "\(route.kept)")
+            metricRow("Parts", value: "\(route.export.segments.count)")
+            metricRow("Time zone", value: route.export.tz)
+        }
+        .accessibilityElement(children: .combine)
         if route.thinned > 0 {
             Text("The file holds at most 10,000 points, so \(route.thinned) were left out evenly along the route.").note()
         }
         if route.dropped > 0 {
             Text("\(route.dropped) points were left out: repeated, alone in their part, or outside the activity’s time.").note()
+        }
+    }
+
+    @ViewBuilder
+    private func metricRow(_ title: String, value: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(.secondary)
+                Text(value).monospacedDigit()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title): \(value)")
+        } else {
+            LabeledContent(title, value: value)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(title): \(value)")
         }
     }
 }

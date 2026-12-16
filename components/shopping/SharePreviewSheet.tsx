@@ -4,8 +4,14 @@ import { useId, useState } from "react";
 import { Copy, Share } from "lucide-react";
 import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
+import Chip from "@/components/ui/Chip";
 import Notice from "@/components/ui/Notice";
-import { listAsText } from "@/lib/shopping/quick-add";
+import type { Aisle } from "@/lib/foods/aisle";
+import {
+  EXPORT_FORMAT_OPTIONS,
+  exportShoppingList,
+  type ExportFormat,
+} from "@/lib/shopping/export-roundtrip";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
@@ -13,6 +19,7 @@ export type SharePreviewSheetProps = {
   title: string;
   lines: readonly ShoppingLine[];
   stores: readonly Pick<SavedStore, "placeId" | "name">[];
+  overrides?: ReadonlyMap<string, Aisle>;
   onClose: () => void;
 };
 
@@ -25,24 +32,36 @@ export default function SharePreviewSheet({
   title,
   lines,
   stores,
+  overrides,
   onClose,
 }: SharePreviewSheetProps) {
+  const [format, setFormat] = useState<ExportFormat>("text");
   const [includeRuleMarks, setIncludeRuleMarks] = useState(false);
+  const [includeNotes, setIncludeNotes] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "success" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const toggleId = useId();
+  const notesToggleId = useId();
 
   const hasStoreGroups = stores.length > 0 && lines.some((line) => Boolean(line.storePlaceId));
   const hasChecked = lines.some((line) => line.checked);
   const hasRuleMarks = lines.some((line) => Boolean(line.ruleMark));
-  const text = listAsText(title, lines, { stores, includeRuleMarks });
+  const hasNotes = lines.some((line) => Boolean(line.note));
+  const text = exportShoppingList(title, lines, format, {
+    stores,
+    overrides,
+    includeRuleMarks,
+    includeNotes: format !== "text" && includeNotes,
+  });
 
   const includedParts = [
     "item names",
     "quantities with units and pack counts",
+    ...(format !== "text" ? ["aisles"] : []),
     ...(hasStoreGroups ? ["store groups"] : []),
     ...(hasChecked ? ["checked items"] : []),
-    ...(includeRuleMarks && hasRuleMarks ? ["food-rule marks"] : []),
+    ...(format === "text" && includeRuleMarks && hasRuleMarks ? ["food-rule marks"] : []),
+    ...(format !== "text" && includeNotes && hasNotes ? ["item notes"] : []),
   ];
   const includedSentence =
     includedParts.length === 2
@@ -113,17 +132,36 @@ export default function SharePreviewSheet({
       <div className="flex flex-col gap-3">
         {error && <Notice tone="error" title={error} />}
 
+        <div className="pill-in flex flex-wrap gap-1" role="group" aria-label="Export format">
+          {EXPORT_FORMAT_OPTIONS.map((option) => (
+            <Chip
+              key={option.value}
+              selected={format === option.value}
+              onClick={() => {
+                setFormat(option.value);
+                setCopyState("idle");
+              }}
+            >
+              {option.label}
+            </Chip>
+          ))}
+        </div>
+
         <div className="flex flex-col gap-1">
           <p className="m-0 text-caption text-charcoal">
             Includes {includedSentence}.
           </p>
           <p className="m-0 text-tiny text-muted">
             Leaves out your account details, targets, health data
-            {includeRuleMarks && hasRuleMarks ? ", and item notes." : ", diet or allergy marks, and item notes."}
+            {format === "text" && includeRuleMarks && hasRuleMarks
+              ? ", and item notes."
+              : format !== "text" && includeNotes && hasNotes
+                ? ", and diet or allergy marks."
+                : ", diet or allergy marks, and item notes."}
           </p>
         </div>
 
-        {hasRuleMarks && (
+        {format === "text" && hasRuleMarks && (
           <label
             htmlFor={toggleId}
             className="tap well flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 text-caption text-charcoal"
@@ -140,6 +178,27 @@ export default function SharePreviewSheet({
             />
             <span className="min-w-0 break-words">
               Include food-rule marks (may reveal diet or allergy rules)
+            </span>
+          </label>
+        )}
+
+        {format !== "text" && hasNotes && (
+          <label
+            htmlFor={notesToggleId}
+            className="tap well flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 text-caption text-charcoal"
+          >
+            <input
+              id={notesToggleId}
+              type="checkbox"
+              checked={includeNotes}
+              onChange={(event) => {
+                setIncludeNotes(event.target.checked);
+                setCopyState("idle");
+              }}
+              className="h-5 w-5 shrink-0"
+            />
+            <span className="min-w-0 break-words">
+              Include item notes in {format.toUpperCase()} export
             </span>
           </label>
         )}
