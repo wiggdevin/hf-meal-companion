@@ -53,6 +53,7 @@ export async function POST(req: Request): Promise<Response> {
       social.admin,
       social.publicProfileId,
       input,
+      social.userId,
     );
     return socialJson({ report, duplicate }, { status: duplicate ? 200 : 201 });
   } catch (err) {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
@@ -156,15 +157,16 @@ export default function PrivateLearningView({
                       {guide.title}
                     </h3>
                   </div>
-                  <button
-                    type="button"
-                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-3 text-caption font-medium text-link underline-offset-2 hover:underline"
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    className="shrink-0"
                     aria-expanded={expanded}
                     aria-controls={panelId}
                     onClick={() => setOpenId(expanded ? null : guide.id)}
                   >
                     {expanded ? "Hide" : "Read"}
-                  </button>
+                  </Button>
                 </div>
 
                 <p className="m-0 text-caption text-graphite">{guide.summary}</p>
@@ -181,16 +183,16 @@ export default function PrivateLearningView({
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-hairline pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center text-caption font-medium text-link underline-offset-2 hover:underline"
+            className={buttonClasses({ variant: "secondary", size: "md" })}
           >
             Open Today &amp; meal plan
           </Link>
           <Link
             href="/train"
-            className="inline-flex min-h-11 items-center text-caption font-medium text-link underline-offset-2 hover:underline"
+            className={buttonClasses({ variant: "secondary", size: "md" })}
           >
             Open Train &amp; recovery
           </Link>

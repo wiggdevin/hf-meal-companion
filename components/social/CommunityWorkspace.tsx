@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
-import Button from "@/components/ui/Button";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
 import Notice from "@/components/ui/Notice";
@@ -150,7 +150,7 @@ export default function CommunityWorkspace() {
               </div>
               <Link
                 href="/train"
-                className="text-caption font-medium text-link underline-offset-2 hover:underline"
+                className={buttonClasses({ variant: "ghost", size: "md" })}
               >
                 1-to-1 activity shares on Train
               </Link>

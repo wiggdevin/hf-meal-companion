@@ -4,8 +4,9 @@
  * Implements:
  *   1. Recipient DM opt-in (`none` default fail-closed, `mutuals`, `members`), per-recipient daily
  *      volume cap (1..100), and per-recipient cooldown (5..3600s).
- *   2. Community safety reporting (`social.moderation_reports`) with target validation, mutual
- *      isolation, and open-report deduplication.
+ *   2. Community safety reporting (`social.moderation_reports`) with full Gate 07a visibility,
+ *      published/active status, mutual-block isolation, open-report deduplication, and persistent
+ *      feed-hide sync (`social.post_reactions` kind='report') for reported posts.
  *
  * Note: Free-text comments and DMs stay launch-restricted (`JADOS_SOCIAL_FREE_TEXT !== "on"`) until
  * moderation ops staffing & escalation pass 07b release review.
@@ -13,6 +14,11 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import {
+  createOptInCache,
+  getMutualBlockedIds,
+  resolveVisibleProfileIdsStrict,
+} from "@/lib/server/social-store";
 import type {
   DmAllowScope,
   DmPreferencesView,
@@ -230,24 +236,32 @@ export async function assertDmDeliveryAllowed(
   }
 }
 
+/**
+ * Enforces full Gate 07a visibility, active/published status, and mutual-block isolation on every
+ * reportable target so arbitrary UUIDs for minor, suspended, opted-out, mutually-blocked,
+ * withdrawn, or rejected rows always return the same 404 `report_target_not_found`.
+ */
 async function assertReportTargetAccessible(
   admin: SupabaseClient,
   reporterProfileId: string,
   targetKind: ModerationReportTargetKind,
   targetId: string,
+  seedUserId?: string,
 ): Promise<void> {
+  const blockedIds = await getMutualBlockedIds(admin, reporterProfileId);
+  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
+
   if (targetKind === "profile") {
     if (targetId === reporterProfileId) {
       throw new HttpError(400, "cannot_report_self", "You cannot report your own profile.");
     }
-    const { data, error } = await admin
-      .schema("social")
-      .from("profiles")
-      .select("public_profile_id")
-      .eq("public_profile_id", targetId)
-      .maybeSingle();
-    if (error) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
-    if (!data) throw new HttpError(404, "report_target_not_found", "Reported profile not found.");
+    if (blockedIds.has(targetId)) {
+      throw new HttpError(404, "report_target_not_found", "Reported profile not found.");
+    }
+    const visible = await resolveVisibleProfileIdsStrict(admin, [targetId], optInCache);
+    if (!visible.has(targetId)) {
+      throw new HttpError(404, "report_target_not_found", "Reported profile not found.");
+    }
     return;
   }
 
@@ -255,11 +269,18 @@ async function assertReportTargetAccessible(
     const { data, error } = await admin
       .schema("social")
       .from("posts")
-      .select("id")
+      .select("id, author_profile_id, status")
       .eq("id", targetId)
       .maybeSingle();
     if (error) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
-    if (!data) throw new HttpError(404, "report_target_not_found", "Reported post not found.");
+    const post = (data ?? null) as { id: string; author_profile_id: string; status: string } | null;
+    if (!post || post.status !== "published" || blockedIds.has(post.author_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported post not found.");
+    }
+    const visible = await resolveVisibleProfileIdsStrict(admin, [post.author_profile_id], optInCache);
+    if (!visible.has(post.author_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported post not found.");
+    }
     return;
   }
 
@@ -267,11 +288,38 @@ async function assertReportTargetAccessible(
     const { data, error } = await admin
       .schema("social")
       .from("comments")
-      .select("id")
+      .select("id, post_id, author_profile_id, status")
       .eq("id", targetId)
       .maybeSingle();
     if (error) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
-    if (!data) throw new HttpError(404, "report_target_not_found", "Reported comment not found.");
+    const comment = (data ?? null) as {
+      id: string;
+      post_id: string;
+      author_profile_id: string;
+      status: string;
+    } | null;
+    if (!comment || comment.status !== "published" || blockedIds.has(comment.author_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported comment not found.");
+    }
+    const { data: postData, error: postErr } = await admin
+      .schema("social")
+      .from("posts")
+      .select("id, author_profile_id, status")
+      .eq("id", comment.post_id)
+      .maybeSingle();
+    if (postErr) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
+    const post = (postData ?? null) as { id: string; author_profile_id: string; status: string } | null;
+    if (!post || post.status !== "published" || blockedIds.has(post.author_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported comment not found.");
+    }
+    const visible = await resolveVisibleProfileIdsStrict(
+      admin,
+      [comment.author_profile_id, post.author_profile_id],
+      optInCache,
+    );
+    if (!visible.has(comment.author_profile_id) || !visible.has(post.author_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported comment not found.");
+    }
     return;
   }
 
@@ -279,25 +327,38 @@ async function assertReportTargetAccessible(
     const { data, error } = await admin
       .schema("social")
       .from("clubs")
-      .select("id")
+      .select("id, creator_profile_id, is_active")
       .eq("id", targetId)
       .maybeSingle();
     if (error) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
-    if (!data) throw new HttpError(404, "report_target_not_found", "Reported club not found.");
+    const club = (data ?? null) as { id: string; creator_profile_id: string; is_active: boolean } | null;
+    if (!club || !club.is_active || blockedIds.has(club.creator_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported club not found.");
+    }
+    const visible = await resolveVisibleProfileIdsStrict(admin, [club.creator_profile_id], optInCache);
+    if (!visible.has(club.creator_profile_id)) {
+      throw new HttpError(404, "report_target_not_found", "Reported club not found.");
+    }
     return;
   }
 
-  // targetKind === "message": reporter must belong to the message's conversation so foreign
-  // message UUIDs cannot be probed or leaked across accounts.
+  // targetKind === "message": reporter must belong to the message's conversation, sender must not
+  // be mutually blocked, and sender must still be an active/adult/opted-in member.
   const { data: msgData, error: msgErr } = await admin
     .schema("social")
     .from("messages")
-    .select("id, conversation_id")
+    .select("id, conversation_id, sender_profile_id")
     .eq("id", targetId)
     .maybeSingle();
   if (msgErr) throw new HttpError(503, "social_unavailable", "Could not verify report target.");
-  const msg = (msgData ?? null) as { id: string; conversation_id: string } | null;
-  if (!msg) throw new HttpError(404, "report_target_not_found", "Reported message not found.");
+  const msg = (msgData ?? null) as {
+    id: string;
+    conversation_id: string;
+    sender_profile_id: string;
+  } | null;
+  if (!msg || blockedIds.has(msg.sender_profile_id)) {
+    throw new HttpError(404, "report_target_not_found", "Reported message not found.");
+  }
 
   const { data: memberData, error: memErr } = await admin
     .schema("social")
@@ -310,6 +371,34 @@ async function assertReportTargetAccessible(
   if (!memberData) {
     throw new HttpError(404, "report_target_not_found", "Reported message not found.");
   }
+
+  const visible = await resolveVisibleProfileIdsStrict(admin, [msg.sender_profile_id], optInCache);
+  if (!visible.has(msg.sender_profile_id)) {
+    throw new HttpError(404, "report_target_not_found", "Reported message not found.");
+  }
+}
+
+async function hideReportedPostInFeed(
+  admin: SupabaseClient,
+  reporterProfileId: string,
+  postId: string,
+  reason: ModerationReportReason,
+): Promise<void> {
+  const { error } = await admin
+    .schema("social")
+    .from("post_reactions")
+    .upsert(
+      {
+        post_id: postId,
+        viewer_profile_id: reporterProfileId,
+        kind: "report",
+        reason,
+      },
+      { onConflict: "post_id,viewer_profile_id,kind" },
+    );
+  if (error) {
+    throw new HttpError(503, "social_unavailable", "Could not hide reported post from your feed.");
+  }
 }
 
 export async function submitModerationReport(
@@ -321,8 +410,15 @@ export async function submitModerationReport(
     reason: ModerationReportReason;
     detail?: string;
   },
+  seedUserId?: string,
 ): Promise<{ report: ModerationReportView; duplicate: boolean }> {
-  await assertReportTargetAccessible(admin, reporterProfileId, input.targetKind, input.targetId);
+  await assertReportTargetAccessible(
+    admin,
+    reporterProfileId,
+    input.targetKind,
+    input.targetId,
+    seedUserId,
+  );
 
   const { data: existingData, error: existingErr } = await admin
     .schema("social")
@@ -338,6 +434,9 @@ export async function submitModerationReport(
     throw new HttpError(503, "social_unavailable", "Could not submit safety report.");
   }
   if (existingData) {
+    if (input.targetKind === "post") {
+      await hideReportedPostInFeed(admin, reporterProfileId, input.targetId, input.reason);
+    }
     return { report: toReportView(existingData as ReportRow), duplicate: true };
   }
 
@@ -371,10 +470,17 @@ export async function submitModerationReport(
         .in("status", ["open", "reviewing"])
         .maybeSingle();
       if (raced) {
+        if (input.targetKind === "post") {
+          await hideReportedPostInFeed(admin, reporterProfileId, input.targetId, input.reason);
+        }
         return { report: toReportView(raced as ReportRow), duplicate: true };
       }
     }
     throw new HttpError(503, "social_unavailable", "Could not submit safety report.");
+  }
+
+  if (input.targetKind === "post") {
+    await hideReportedPostInFeed(admin, reporterProfileId, input.targetId, input.reason);
   }
 
   return { report: toReportView(inserted as ReportRow), duplicate: false };

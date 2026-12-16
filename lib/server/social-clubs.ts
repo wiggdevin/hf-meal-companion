@@ -2,18 +2,21 @@
  * JADOS Community 07a: Clubs & Challenges server store.
  *
  * Accessed exclusively through `service_role` AFTER `requireUser` -> `requireAdultSocialUser` ->
- * `assertSocialProfileReady`. Enforces mutual block filtering and active/adult/opted-in creator
- * visibility on every read and write. Never exposes `user_id` or private account fields.
+ * `assertSocialProfileReady`. Enforces mutual block filtering, strict active/adult/opted-in
+ * visibility (failing closed with 503 on visibility read errors), chunked queries, and atomic
+ * slug conflict handling. Never exposes `user_id` or private account fields.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { chunk, fetchAllRows, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
 import {
   createOptInCache,
   getMutualBlockedIds,
-  hydrateProfiles,
   moderateAndAuditText,
+  resolveVisibleProfileIdsStrict,
+  type OptInLookupCache,
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import type {
@@ -62,6 +65,12 @@ type ChallengeParticipantRow = {
   joined_at: string;
 };
 
+type CreatorSummary = {
+  publicProfileId: string;
+  handle: string;
+  displayName: string;
+};
+
 function slugifyClubName(input: string): string {
   const base = input
     .trim()
@@ -73,103 +82,176 @@ function slugifyClubName(input: string): string {
   return `club-${base || randomBytes(3).toString("hex")}`;
 }
 
-export async function listClubsAndChallenges(
+function withRandomSlugSuffix(baseSlug: string): string {
+  return `${baseSlug.slice(0, 41)}-${randomBytes(3).toString("hex")}`;
+}
+
+/**
+ * Loads lightweight handle/displayName for visible creators ONLY (no badges, no follow graph).
+ * Throws 503 `social_unavailable` if visibility or profile reads fail.
+ */
+async function loadVisibleCreatorSummaries(
   admin: SupabaseClient,
-  viewerProfileId: string,
-  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean } = {},
-  seedUserId?: string,
-): Promise<SocialClubView[]> {
-  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  profileIds: readonly string[],
+  cache: OptInLookupCache,
+): Promise<Map<string, CreatorSummary>> {
+  const uniqueIds = [...new Set(profileIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return new Map();
 
-  let clubsQuery = admin
-    .schema("social")
-    .from("clubs")
-    .select("id, slug, name, description, focus, creator_profile_id, is_active, created_at, updated_at")
-    .eq("is_active", true)
-    .order("created_at", { ascending: false })
-    .limit(100);
+  const visibleIds = await resolveVisibleProfileIdsStrict(admin, uniqueIds, cache);
+  const visibleList = [...visibleIds];
+  if (visibleList.length === 0) return new Map();
 
-  if (options.focus) {
-    clubsQuery = clubsQuery.eq("focus", options.focus);
-  }
-
-  const { data: clubData, error: clubErr } = await clubsQuery;
-  if (clubErr) {
-    throw new HttpError(503, "social_unavailable", "Could not load community clubs.");
-  }
-
-  const rawClubs = ((clubData ?? []) as ClubRow[]).filter(
-    (club) => !blockedIds.has(club.creator_profile_id),
+  const batches = await Promise.all(
+    chunk(visibleList, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("profiles")
+        .select("public_profile_id, handle, display_name")
+        .in("public_profile_id", batch),
+    ),
   );
-  if (rawClubs.length === 0) return [];
-
-  const q = options.q?.trim().toLowerCase() ?? "";
-  const textFiltered = q
-    ? rawClubs.filter(
-        (club) =>
-          club.name.toLowerCase().includes(q)
-          || club.description.toLowerCase().includes(q)
-          || club.slug.toLowerCase().includes(q),
-      )
-    : rawClubs;
-  if (textFiltered.length === 0) return [];
-
-  const clubIds = textFiltered.map((c) => c.id);
-  const [membersRes, challengesRes] = await Promise.all([
-    admin
-      .schema("social")
-      .from("club_members")
-      .select("club_id, profile_id, role, joined_at")
-      .in("club_id", clubIds),
-    admin
-      .schema("social")
-      .from("challenges")
-      .select("id, club_id, title, summary, metric_kind, starts_on, ends_on, created_by, is_active, created_at")
-      .in("club_id", clubIds)
-      .eq("is_active", true)
-      .order("starts_on", { ascending: false }),
-  ]);
-
-  if (membersRes.error || challengesRes.error) {
-    throw new HttpError(503, "social_unavailable", "Could not load club memberships and challenges.");
+  const map = new Map<string, CreatorSummary>();
+  for (const res of batches) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load club creator profiles.");
+    }
+    for (const row of (res.data ?? []) as {
+      public_profile_id: string;
+      handle: string;
+      display_name: string;
+    }[]) {
+      map.set(row.public_profile_id, {
+        publicProfileId: row.public_profile_id,
+        handle: row.handle,
+        displayName: row.display_name,
+      });
+    }
   }
+  return map;
+}
 
-  const rawMembers = (membersRes.data ?? []) as ClubMemberRow[];
-  const rawChallenges = ((challengesRes.data ?? []) as ChallengeRow[]).filter(
-    (ch) => !blockedIds.has(ch.created_by),
+async function fetchClubMembersChunked(
+  admin: SupabaseClient,
+  clubIds: readonly string[],
+): Promise<ClubMemberRow[]> {
+  if (clubIds.length === 0) return [];
+  const batches = await Promise.all(
+    chunk(clubIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("club_members")
+        .select("club_id, profile_id, role, joined_at")
+        .in("club_id", batch),
+    ),
   );
+  const out: ClubMemberRow[] = [];
+  for (const res of batches) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load club memberships.");
+    }
+    out.push(...((res.data ?? []) as ClubMemberRow[]));
+  }
+  return out;
+}
 
-  const challengeIds = rawChallenges.map((c) => c.id);
-  let rawParticipants: ChallengeParticipantRow[] = [];
-  if (challengeIds.length > 0) {
-    const { data: partData, error: partErr } = await admin
-      .schema("social")
-      .from("challenge_participants")
-      .select("challenge_id, profile_id, joined_at")
-      .in("challenge_id", challengeIds);
-    if (partErr) {
+async function fetchClubChallengesChunked(
+  admin: SupabaseClient,
+  clubIds: readonly string[],
+): Promise<ChallengeRow[]> {
+  if (clubIds.length === 0) return [];
+  const batches = await Promise.all(
+    chunk(clubIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("challenges")
+        .select("id, club_id, title, summary, metric_kind, starts_on, ends_on, created_by, is_active, created_at")
+        .in("club_id", batch)
+        .eq("is_active", true)
+        .order("starts_on", { ascending: false }),
+    ),
+  );
+  const out: ChallengeRow[] = [];
+  for (const res of batches) {
+    if (res.error) {
+      throw new HttpError(503, "social_unavailable", "Could not load club challenges.");
+    }
+    out.push(...((res.data ?? []) as ChallengeRow[]));
+  }
+  return out;
+}
+
+async function fetchChallengeParticipantsChunked(
+  admin: SupabaseClient,
+  challengeIds: readonly string[],
+): Promise<ChallengeParticipantRow[]> {
+  if (challengeIds.length === 0) return [];
+  const batches = await Promise.all(
+    chunk(challengeIds, IN_CHUNK_SIZE).map((batch) =>
+      admin
+        .schema("social")
+        .from("challenge_participants")
+        .select("challenge_id, profile_id, joined_at")
+        .in("challenge_id", batch),
+    ),
+  );
+  const out: ChallengeParticipantRow[] = [];
+  for (const res of batches) {
+    if (res.error) {
       throw new HttpError(503, "social_unavailable", "Could not load challenge participants.");
     }
-    rawParticipants = (partData ?? []) as ChallengeParticipantRow[];
+    out.push(...((res.data ?? []) as ChallengeParticipantRow[]));
   }
+  return out;
+}
 
-  const profileIdsToHydrate = [
+async function hydrateClubViews(
+  admin: SupabaseClient,
+  clubs: readonly ClubRow[],
+  viewerProfileId: string,
+  blockedIds: Set<string>,
+  optInCache: OptInLookupCache,
+  options: { joinedOnly?: boolean } = {},
+): Promise<SocialClubView[]> {
+  if (clubs.length === 0) return [];
+
+  const clubIds = clubs.map((c) => c.id);
+  const [rawMembers, allChallenges] = await Promise.all([
+    fetchClubMembersChunked(admin, clubIds),
+    fetchClubChallengesChunked(admin, clubIds),
+  ]);
+
+  const rawChallenges = allChallenges.filter((ch) => !blockedIds.has(ch.created_by));
+  const rawParticipants = await fetchChallengeParticipantsChunked(
+    admin,
+    rawChallenges.map((c) => c.id),
+  );
+
+  // Creators need lightweight handle/displayName; members & participants only need visibility counts.
+  const creatorIds = [
     ...new Set([
-      ...textFiltered.map((c) => c.creator_profile_id),
+      ...clubs.map((c) => c.creator_profile_id),
       ...rawChallenges.map((ch) => ch.created_by),
+    ]),
+  ];
+  const countOnlyProfileIds = [
+    ...new Set([
       ...rawMembers.map((m) => m.profile_id),
       ...rawParticipants.map((p) => p.profile_id),
     ]),
-  ];
-  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
-  const hydrated = await hydrateProfiles(admin, profileIdsToHydrate, viewerProfileId, optInCache);
+  ].filter((id) => !blockedIds.has(id));
 
-  const visibleClubs = textFiltered.filter((club) => hydrated.has(club.creator_profile_id));
+  const [creators, visibleCountIds] = await Promise.all([
+    loadVisibleCreatorSummaries(admin, creatorIds, optInCache),
+    resolveVisibleProfileIdsStrict(admin, countOnlyProfileIds, optInCache),
+  ]);
+
+  const visibleClubs = clubs.filter((club) => creators.has(club.creator_profile_id));
   if (visibleClubs.length === 0) return [];
 
   const membersByClub = new Map<string, ClubMemberRow[]>();
   for (const member of rawMembers) {
-    if (blockedIds.has(member.profile_id) || !hydrated.has(member.profile_id)) continue;
+    if (blockedIds.has(member.profile_id) || !visibleCountIds.has(member.profile_id)) continue;
     const list = membersByClub.get(member.club_id) ?? [];
     list.push(member);
     membersByClub.set(member.club_id, list);
@@ -177,7 +259,7 @@ export async function listClubsAndChallenges(
 
   const participantsByChallenge = new Map<string, Set<string>>();
   for (const part of rawParticipants) {
-    if (blockedIds.has(part.profile_id) || !hydrated.has(part.profile_id)) continue;
+    if (blockedIds.has(part.profile_id) || !visibleCountIds.has(part.profile_id)) continue;
     const set = participantsByChallenge.get(part.challenge_id) ?? new Set<string>();
     set.add(part.profile_id);
     participantsByChallenge.set(part.challenge_id, set);
@@ -185,7 +267,7 @@ export async function listClubsAndChallenges(
 
   const challengesByClub = new Map<string, SocialChallengeView[]>();
   for (const ch of rawChallenges) {
-    const creator = hydrated.get(ch.created_by);
+    const creator = creators.get(ch.created_by);
     if (!creator) continue;
     const parts = participantsByChallenge.get(ch.id) ?? new Set<string>();
     const list = challengesByClub.get(ch.club_id) ?? [];
@@ -207,7 +289,7 @@ export async function listClubsAndChallenges(
 
   const result: SocialClubView[] = [];
   for (const club of visibleClubs) {
-    const creator = hydrated.get(club.creator_profile_id);
+    const creator = creators.get(club.creator_profile_id);
     if (!creator) continue;
     const members = membersByClub.get(club.id) ?? [];
     const viewerRow = members.find((m) => m.profile_id === viewerProfileId) ?? null;
@@ -233,13 +315,61 @@ export async function listClubsAndChallenges(
   return result;
 }
 
+export async function listClubsAndChallenges(
+  admin: SupabaseClient,
+  viewerProfileId: string,
+  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean } = {},
+  seedUserId?: string,
+): Promise<SocialClubView[]> {
+  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+
+  let allActiveClubs: ClubRow[];
+  try {
+    allActiveClubs = await fetchAllRows<ClubRow>((from, to) => {
+      let query = admin
+        .schema("social")
+        .from("clubs")
+        .select("id, slug, name, description, focus, creator_profile_id, is_active, created_at, updated_at")
+        .eq("is_active", true);
+      if (options.focus) query = query.eq("focus", options.focus);
+      return query
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+    });
+  } catch {
+    throw new HttpError(503, "social_unavailable", "Could not load community clubs.");
+  }
+
+  const unblocked = allActiveClubs.filter((club) => !blockedIds.has(club.creator_profile_id));
+  if (unblocked.length === 0) return [];
+
+  const q = options.q?.trim().toLowerCase() ?? "";
+  const textFiltered = q
+    ? unblocked.filter(
+        (club) =>
+          club.name.toLowerCase().includes(q)
+          || club.description.toLowerCase().includes(q)
+          || club.slug.toLowerCase().includes(q),
+      )
+    : unblocked;
+  if (textFiltered.length === 0) return [];
+
+  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
+  return hydrateClubViews(admin, textFiltered, viewerProfileId, blockedIds, optInCache, {
+    joinedOnly: options.joinedOnly,
+  });
+}
+
 async function readVisibleClubOrThrow(
   admin: SupabaseClient,
   viewerProfileId: string,
   clubId: string,
   seedUserId?: string,
-): Promise<{ club: ClubRow; blockedIds: Set<string> }> {
-  const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
+  existingBlocked?: Set<string>,
+  existingCache?: OptInLookupCache,
+): Promise<{ club: ClubRow; blockedIds: Set<string>; optInCache: OptInLookupCache }> {
+  const blockedIds = existingBlocked ?? (await getMutualBlockedIds(admin, viewerProfileId));
   const { data, error } = await admin
     .schema("social")
     .from("clubs")
@@ -256,13 +386,13 @@ async function readVisibleClubOrThrow(
     throw new HttpError(404, "club_not_found", "Club not found.");
   }
 
-  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
-  const creatorMap = await hydrateProfiles(admin, [club.creator_profile_id], viewerProfileId, optInCache);
-  if (!creatorMap.has(club.creator_profile_id)) {
+  const optInCache = existingCache ?? createOptInCache(seedUserId ? [seedUserId] : undefined);
+  const visible = await resolveVisibleProfileIdsStrict(admin, [club.creator_profile_id], optInCache);
+  if (!visible.has(club.creator_profile_id)) {
     throw new HttpError(404, "club_not_found", "Club not found.");
   }
 
-  return { club, blockedIds };
+  return { club, blockedIds, optInCache };
 }
 
 export async function createClub(
@@ -283,13 +413,14 @@ export async function createClub(
   });
 
   const explicitSlug = input.slug?.trim().toLowerCase();
-  let slug = explicitSlug || slugifyClubName(cleanName);
+  const baseSlug = explicitSlug || slugifyClubName(cleanName);
+  let candidateSlug = baseSlug;
 
   const { data: existingSlug, error: slugErr } = await admin
     .schema("social")
     .from("clubs")
     .select("id")
-    .eq("slug", slug)
+    .eq("slug", candidateSlug)
     .maybeSingle();
   if (slugErr) {
     throw new HttpError(503, "social_unavailable", "Could not verify club slug.");
@@ -298,29 +429,48 @@ export async function createClub(
     if (explicitSlug) {
       throw new HttpError(409, "club_slug_taken", "A club with that slug already exists.");
     }
-    slug = `${slug.slice(0, 41)}-${randomBytes(3).toString("hex")}`;
+    candidateSlug = withRandomSlugSuffix(baseSlug);
   }
 
   const nowIso = new Date().toISOString();
-  const { data: insertedClub, error: insertErr } = await admin
-    .schema("social")
-    .from("clubs")
-    .insert({
-      id: clubId,
-      slug,
-      name: cleanName,
-      description: cleanDesc,
-      focus: input.focus,
-      creator_profile_id: ctx.publicProfileId,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-    })
-    .select("id, slug, name, description, focus, creator_profile_id, is_active, created_at, updated_at")
-    .single();
+  let insertedClub: ClubRow | null = null;
+  const maxAttempts = explicitSlug ? 1 : 4;
 
-  if (insertErr || !insertedClub) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { data, error: insertErr } = await admin
+      .schema("social")
+      .from("clubs")
+      .insert({
+        id: clubId,
+        slug: candidateSlug,
+        name: cleanName,
+        description: cleanDesc,
+        focus: input.focus,
+        creator_profile_id: ctx.publicProfileId,
+        is_active: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select("id, slug, name, description, focus, creator_profile_id, is_active, created_at, updated_at")
+      .single();
+
+    if (!insertErr && data) {
+      insertedClub = data as ClubRow;
+      break;
+    }
+    const errCode = (insertErr as { code?: string } | null)?.code;
+    if (errCode === "23505") {
+      if (explicitSlug) {
+        throw new HttpError(409, "club_slug_taken", "A club with that slug already exists.");
+      }
+      candidateSlug = withRandomSlugSuffix(baseSlug);
+      continue;
+    }
     throw new HttpError(503, "social_unavailable", "Could not create club.");
+  }
+
+  if (!insertedClub) {
+    throw new HttpError(409, "club_slug_taken", "A club with that slug already exists.");
   }
 
   const { error: memberErr } = await admin
@@ -339,20 +489,19 @@ export async function createClub(
     throw new HttpError(503, "social_unavailable", "Could not register club owner.");
   }
 
-  const club = insertedClub as ClubRow;
   return {
-    id: club.id,
-    slug: club.slug,
-    name: club.name,
-    description: club.description ?? "",
-    focus: club.focus,
+    id: insertedClub.id,
+    slug: insertedClub.slug,
+    name: insertedClub.name,
+    description: insertedClub.description ?? "",
+    focus: insertedClub.focus,
     creatorHandle: ctx.profile?.handle ?? "",
     creatorDisplayName: ctx.profile?.displayName ?? "",
     memberCount: 1,
     joined: true,
     viewerRole: "owner",
     challenges: [],
-    createdAt: club.created_at,
+    createdAt: insertedClub.created_at,
   };
 }
 
@@ -362,7 +511,12 @@ export async function joinClub(
   clubId: string,
   seedUserId?: string,
 ): Promise<SocialClubView> {
-  await readVisibleClubOrThrow(admin, viewerProfileId, clubId, seedUserId);
+  const { club, blockedIds, optInCache } = await readVisibleClubOrThrow(
+    admin,
+    viewerProfileId,
+    clubId,
+    seedUserId,
+  );
 
   const { data: existing, error: existingErr } = await admin
     .schema("social")
@@ -393,8 +547,8 @@ export async function joinClub(
     }
   }
 
-  const clubs = await listClubsAndChallenges(admin, viewerProfileId, {}, seedUserId);
-  const found = clubs.find((c) => c.id === clubId);
+  const views = await hydrateClubViews(admin, [club], viewerProfileId, blockedIds, optInCache);
+  const found = views[0];
   if (!found) {
     throw new HttpError(404, "club_not_found", "Club not found.");
   }
@@ -416,20 +570,27 @@ export async function leaveClub(
     throw new HttpError(503, "social_unavailable", "Could not leave club.");
   }
 
-  // Also exit any challenges belonging to that club so membership boundaries stay coherent.
-  const { data: clubChallenges } = await admin
+  // Exit any challenges belonging to that club; fail loudly on DB errors instead of silent partial state.
+  const { data: clubChallenges, error: chErr } = await admin
     .schema("social")
     .from("challenges")
     .select("id")
     .eq("club_id", clubId);
+  if (chErr) {
+    throw new HttpError(503, "social_unavailable", "Could not clean up club challenge memberships.");
+  }
+
   const challengeIds = ((clubChallenges ?? []) as { id: string }[]).map((c) => c.id);
-  if (challengeIds.length > 0) {
-    await admin
+  for (const batch of chunk(challengeIds, IN_CHUNK_SIZE)) {
+    const { error: partDelErr } = await admin
       .schema("social")
       .from("challenge_participants")
       .delete()
-      .in("challenge_id", challengeIds)
+      .in("challenge_id", batch)
       .eq("profile_id", viewerProfileId);
+    if (partDelErr) {
+      throw new HttpError(503, "social_unavailable", "Could not clean up club challenge memberships.");
+    }
   }
 
   return { clubId };
@@ -564,7 +725,20 @@ export async function joinChallenge(
     throw new HttpError(404, "challenge_not_found", "Challenge not found.");
   }
 
-  await readVisibleClubOrThrow(admin, viewerProfileId, challenge.club_id, seedUserId);
+  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
+  // Verify BOTH the parent club creator AND the challenge creator are visible BEFORE writing any participant row.
+  const { club } = await readVisibleClubOrThrow(
+    admin,
+    viewerProfileId,
+    challenge.club_id,
+    seedUserId,
+    blockedIds,
+    optInCache,
+  );
+  const creatorVisible = await resolveVisibleProfileIdsStrict(admin, [challenge.created_by], optInCache);
+  if (!creatorVisible.has(challenge.created_by)) {
+    throw new HttpError(404, "challenge_not_found", "Challenge not found.");
+  }
 
   const { data: membership, error: memErr } = await admin
     .schema("social")
@@ -599,9 +773,8 @@ export async function joinChallenge(
     throw new HttpError(503, "social_unavailable", "Could not join challenge.");
   }
 
-  const clubs = await listClubsAndChallenges(admin, viewerProfileId, {}, seedUserId);
-  const club = clubs.find((c) => c.id === challenge.club_id);
-  const view = club?.challenges.find((c) => c.id === challengeId);
+  const clubViews = await hydrateClubViews(admin, [club], viewerProfileId, blockedIds, optInCache);
+  const view = clubViews[0]?.challenges.find((c) => c.id === challengeId);
   if (!view) {
     throw new HttpError(404, "challenge_not_found", "Challenge not found.");
   }

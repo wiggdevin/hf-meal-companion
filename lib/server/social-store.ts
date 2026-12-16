@@ -497,6 +497,28 @@ async function loadVisibleProfileIds(
 }
 
 /**
+ * Resolves the subset of `profileIds` that are active, verified 18+, and currently opted into
+ * JADOS social (`public.social_accounts.social_opted_in === true`). Fails closed with HTTP 503
+ * `social_unavailable` if either `social.profiles` or `public.social_accounts` cannot be read.
+ */
+export async function resolveVisibleProfileIdsStrict(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+  cache?: OptInLookupCache,
+): Promise<Set<string>> {
+  const rows = await fetchProfileVisibilityRows(admin, profileIds);
+  if (rows === null) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+  const lookupCache = cache ?? createOptInCache();
+  const visible = await visibleOptedInProfileIds(admin, rows, lookupCache);
+  if (lookupCache.failed) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+  return visible;
+}
+
+/**
  * The profiles whose stored weight badge may still be shown. The badge is written only when its
  * owner opens their own profile, so a hold saved since (an eating-disorder answer, a minor profile)
  * is checked again on every read. A failed check hides the figure; it never shows it.
