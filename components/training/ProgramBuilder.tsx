@@ -1,5 +1,7 @@
 "use client";
 
+import Button from "@/components/ui/Button";
+
 export interface ProgramBuilderProps {
   variant: "sheet" | "inline";
   source?: { title?: string };
@@ -20,9 +22,9 @@ export default function ProgramBuilder({ variant, source, onClose }: ProgramBuil
         {source?.title ? `Build a program from ${source.title}` : "Build a training program"}
       </h2>
       {onClose && (
-        <button type="button" onClick={onClose} className="btn-secondary min-h-11 px-4">
+        <Button variant="secondary" onClick={onClose}>
           Close
-        </button>
+        </Button>
       )}
     </section>
   );
