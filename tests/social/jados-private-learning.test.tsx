@@ -165,10 +165,11 @@ describe("PrivateLearningView (07a fallback)", () => {
     await screen.findByTestId("private-learning-view");
     expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Date of birth (18+ check)"), {
+    fireEvent.click(screen.getByRole("button", { name: "Join the community" }));
+    fireEvent.change(await screen.findByLabelText("Date of birth (18+ check)"), {
       target: { value: "2014-06-01" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     await screen.findByText("Private planning stays active — JADOS Community requires 18+.");
     expect(screen.getByTestId("private-learning-view")).toBeTruthy();

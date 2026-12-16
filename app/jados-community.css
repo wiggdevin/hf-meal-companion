@@ -1,0 +1,803 @@
+/* Track 4: JADOS Community Editorial Redesign (Raya/TikTok full-bleed + Round 3 01 Community).
+ * Look-aware across Voltage (a), Alloy (b), and Wildtype (c) via existing tokens. */
+
+.community-profile-offset {
+  top: calc(var(--safe-top) + 20px);
+}
+
+.community-workspace-main {
+  padding-top: calc(var(--safe-top) + 20px);
+}
+
+/* ── Non-Member Gate Hero ───────────────────────────────────────────────── */
+
+.community-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.community-gate-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+}
+
+.community-gate-hero::after {
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0.36) 0%,
+    rgb(0 0 0 / 0.14) 30%,
+    rgb(0 0 0 / 0.44) 55%,
+    rgb(0 0 0 / 0.88) 100%
+  );
+}
+
+.community-gate-overline {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.68);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  font: 500 11px / 1 var(--dash-mono, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.community-gate-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.community-gate-title {
+  margin: 0;
+  font: 700 30px / 1.04 var(--dash-text, sans-serif);
+  letter-spacing: -0.055em;
+  color: #ffffff;
+}
+
+.community-gate-note {
+  margin: 0;
+  font: 400 14px / 1.38 var(--dash-text, sans-serif);
+  color: rgb(255 255 255 / 0.88);
+}
+
+.community-gate-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dash-hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  font: 700 15px / 1 var(--dash-text, sans-serif);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.community-gate-cta:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.community-gate-rules {
+  margin: 0;
+  padding: 0 2px;
+  font: 500 12px / 1.45 var(--dash-text, sans-serif);
+  color: var(--color-muted, #56565a);
+}
+
+html[data-ground="black"] .community-gate-rules {
+  color: rgb(255 255 255 / 0.72);
+}
+
+/* Sample Preview Rail (non-interactive, illustrated) */
+.community-sample-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.community-sample-card {
+  position: relative;
+  flex: 0 0 156px;
+  aspect-ratio: 4 / 5;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--jados-panel, #17181b);
+  color: #ffffff;
+  isolation: isolate;
+}
+
+.community-sample-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.22) 0%, transparent 38%, rgb(0 0 0 / 0.86) 100%);
+}
+
+.community-sample-card-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.community-sample-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  font: 500 10px / 1 var(--dash-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.community-sample-meta {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.community-sample-meta strong {
+  font: 700 14px / 1.16 var(--dash-text, sans-serif);
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.community-sample-meta span {
+  font: 500 11px / 1.25 var(--dash-mono, monospace);
+  color: rgb(255 255 255 / 0.84);
+}
+
+/* Loading Skeleton Hero */
+.community-skeleton-hero {
+  aspect-ratio: 4 / 5;
+  width: 100%;
+  border-radius: 26px;
+  background: var(--color-fog, #232529);
+}
+
+/* ── Private Learning Visual Guide Rail ─────────────────────────────────── */
+
+.learning-rail {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 4px;
+  scroll-snap-type: x proximity;
+}
+
+.learning-guide-card {
+  flex: 0 0 248px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--color-fog, #f0f0f3);
+}
+
+.learning-guide-art {
+  position: relative;
+  height: 116px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--jados-panel, #17181b);
+  isolation: isolate;
+}
+
+.learning-guide-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, transparent 35%, rgb(0 0 0 / 0.65) 100%);
+}
+
+.learning-guide-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.learning-guide-topic {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+}
+
+.learning-guide-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+}
+
+/* ── Member Header & Segment Bar ────────────────────────────────────────── */
+
+.jados .communityRow {
+  height: auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 8px;
+  padding: 8px;
+  border-radius: 24px;
+}
+
+.community-segments {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.jados .communityRow .community-segment-btn {
+  width: 100%;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.78);
+  white-space: nowrap;
+}
+
+.jados .communityRow .community-segment-btn[aria-pressed="true"] {
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  font-weight: 700;
+}
+
+.community-top-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0 2px;
+}
+
+.community-top-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jados .communityRow .community-action-pill {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.jados .communityRow .community-icon-btn {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+}
+
+.jados .communityRow .community-icon-btn[aria-pressed="true"] {
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+}
+
+/* ── Editorial Full-Bleed Post Media Card ───────────────────────────────── */
+
+.post-editorial {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.post-media-card {
+  margin: 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.post-media-card::after {
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0.56) 0%,
+    transparent 26%,
+    transparent 44%,
+    rgb(0 0 0 / 0.72) 72%,
+    rgb(0 0 0 / 0.9) 100%
+  );
+}
+
+.post-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.post-art-dish {
+  object-fit: contain;
+  padding: 14%;
+  background: radial-gradient(circle at 50% 42%, rgb(255 255 255 / 0.14), #131417 72%);
+}
+
+.post-art-cat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(150deg, var(--hot, #f2ff16), var(--warm, #ff7641));
+}
+
+.post-art-cat-svg {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+}
+
+.post-art-poster {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 72px 72px 136px 20px;
+  background: var(--jados-panel, #17181b);
+  color: #ffffff;
+}
+
+.post-art-poster[data-variant="hot"] {
+  background: var(--dash-hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+}
+
+.post-art-poster-eyebrow {
+  font: 600 11px / 1 var(--dash-mono, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.post-art-poster-headline {
+  margin: 0;
+  font: 800 32px / 1.02 var(--dash-head, sans-serif);
+  letter-spacing: -0.05em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.post-art-poster-compact {
+  padding: 14px 12px 44px;
+}
+
+.post-art-poster-compact .post-art-poster-headline {
+  font-size: 18px;
+  -webkit-line-clamp: 4;
+}
+
+.post-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 0;
+}
+
+.post-creator-pill {
+  min-width: 0;
+  max-width: calc(100% - 104px);
+  padding: 4px 12px 4px 5px;
+  gap: 8px;
+}
+
+.post-creator-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.post-creator-text b,
+.post-creator-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.post-creator-text b {
+  font-size: 14px;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.post-creator-text small {
+  font-size: 11px;
+  line-height: 1.2;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.post-top-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.jados .post-follow-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.jados .post-follow-btn[aria-pressed="true"] {
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  border-color: transparent;
+}
+
+.jados .post-more-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+
+.post-card-lower {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px 14px 14px;
+  margin-top: auto;
+}
+
+.post-bottom-scrim {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+}
+
+.post-editorial-title {
+  margin: 0;
+  font: 700 25px / 1.08 var(--body, sans-serif);
+  letter-spacing: -0.05em;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.post-editorial-caption {
+  margin: 0;
+  font: 500 14px / 1.32 var(--body, sans-serif);
+  color: rgb(255 255 255 / 0.92);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.post-editorial-caption-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.jados .post-more-caption-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hot, #f2ff16);
+}
+
+.post-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.post-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.78);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  font: 600 12px / 1.15 var(--dash-mono, monospace);
+  color: #ffffff;
+}
+
+.post-chip-hot {
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  border-color: transparent;
+}
+
+.post-action-rail {
+  flex: none;
+}
+
+.jados .post-action-rail > button,
+.jados .post-action-rail > a {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.jados .post-action-rail .post-like[aria-pressed="true"],
+.jados .post-action-rail button[aria-pressed="true"] {
+  color: var(--hot, #f2ff16);
+  border-color: var(--hot, #f2ff16);
+}
+
+.jados .post-action-rail .ask-trigger {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.post-video-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.post-video-transport {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.72);
+}
+
+/* ── Discover Masonry & Filter Chips ────────────────────────────────────── */
+
+.discover-chips-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 10px;
+}
+
+.discover-chips-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.jados .discover-chip {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.jados .discover-chip[aria-pressed="true"] {
+  background: var(--hot, #f2ff16);
+  color: var(--jados-ink, #0b0c0e);
+  border-color: transparent;
+}
+
+.discover-masonry {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.discover-masonry-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jados .discover-masonry-tile {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--jados-panel, #17181b);
+  color: #ffffff;
+  isolation: isolate;
+  padding: 0;
+}
+
+.jados .discover-masonry-tile-tall {
+  aspect-ratio: 3 / 4;
+}
+
+.jados .discover-masonry-tile-std {
+  aspect-ratio: 4 / 5;
+}
+
+.jados .discover-masonry-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 48%, rgb(0 0 0 / 0.82) 100%);
+}
+
+.discover-tile-pill {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  max-width: max-content;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.76);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* ── Art-Headed Club Cards ──────────────────────────────────────────────── */
+
+.club-card-editorial {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--color-fog, #f0f0f3);
+}
+
+.club-card-banner {
+  position: relative;
+  height: 112px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--jados-panel, #17181b);
+  isolation: isolate;
+}
+
+.club-card-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.18) 0%, rgb(0 0 0 / 0.78) 100%);
+}
+
+.club-card-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.club-card-banner-meta {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #ffffff;
+}
+
+.club-card-focus-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(14 15 18 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  font: 600 11px / 1 var(--dash-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.club-card-members-pill {
+  font: 600 12px / 1 var(--dash-mono, monospace);
+  color: rgb(255 255 255 / 0.92);
+}
+
+.club-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+/* ── Community Feed Bottom Link Row ─────────────────────────────────────── */
+
+.community-train-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 14px 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .community-gate-cta,
+  .jados .discover-chip,
+  .jados .communityRow .community-segment-btn {
+    transition: none;
+  }
+}

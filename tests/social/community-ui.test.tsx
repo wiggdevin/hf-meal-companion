@@ -319,20 +319,21 @@ describe("CommunityWorkspace", () => {
     });
   });
 
-  it("shows the 18+ opt-in card before opt-in and locks cleanly when under 18", async () => {
+  it("shows the 18+ opt-in gate before opt-in and locks cleanly when under 18", async () => {
     mockFetchRoutes({
       profileGet: () =>
         Response.json(makeMe({ adultVerified: false, hasProfile: false, socialOptedIn: false, profile: null })),
     });
     render(<CommunityWorkspace />);
 
-    await screen.findByRole("button", { name: "Join JADOS Community" });
+    const joinHero = await screen.findByRole("button", { name: "Join the community" });
     expect(screen.getByText(/18\+ only · Food, Fitness & Health · Swimwear OK · Zero Shaming/)).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Date of birth (18+ check)"), {
+    fireEvent.click(joinHero);
+    fireEvent.change(await screen.findByLabelText("Date of birth (18+ check)"), {
       target: { value: "2014-05-01" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     await screen.findByText("Private planning stays active — JADOS Community requires 18+.");
   });
@@ -1073,9 +1074,12 @@ describe("JF-013: Leave the community UI", () => {
     );
 
     render(<CommunityWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Join the community" }));
     fireEvent.change(await screen.findByLabelText("Date of birth (18+ check)"), { target: { value: "1991-04-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "return_chef" } });
     fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Return Chef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
 
@@ -1101,10 +1105,13 @@ describe("JF-013: Leave the community UI", () => {
     });
 
     render(<CommunityWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Join the community" }));
     const dob = await screen.findByLabelText("Date of birth (18+ check)");
     fireEvent.change(dob, { target: { value: "1991-04-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "return_chef" } });
     fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Return Chef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Join JADOS Community" }));
 
     await waitFor(() => expect(putBodies).toHaveLength(1));
