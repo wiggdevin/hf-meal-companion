@@ -61,6 +61,7 @@ html[data-ios] .jados .pass-sheet[data-closing]::backdrop { opacity:0 }
 html[data-ios] .jados .post-like svg { transform-origin:center }
 html[data-ios] .jados .post-like[aria-pressed=true] svg { fill:currentColor }
 html[data-ios] .jados .post-like span { font-variant-numeric:tabular-nums }
+html[data-ios] body:has(.sign-in-stage .splash)::before { display:none }
 html[data-ios] .sign-in-stage {
   padding:0 16px max(24px,calc(var(--safe-bottom) + 16px));gap:16px;justify-content:flex-start;
 }
