@@ -27,7 +27,7 @@ describe("registerHealthTools", () => {
     ]);
     expect(HEALTH_TOOL_SCOPES).toEqual({
       get_body_data: "read",
-      list_training_sessions: "read",
+      list_training_sessions: "health:read",
       get_workouts: "health:read",
       get_sleep: "health:read",
       get_dynamic_nutrition: "health:read",

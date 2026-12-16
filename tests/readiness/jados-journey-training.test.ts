@@ -16,7 +16,7 @@ describe("journey A5 helpers", () => {
     const body = watchPayload({ vendorId: "v1", start: "2026-12-12T18:00:00.000Z", end: "2026-12-12T18:45:00.000Z", kcal: 320 });
     expect(healthIngestBodySchema.safeParse(body).success).toBe(true);
   });
-  it("calls the workout and read-only session tools by their registered names; write session tools remain deferred (JG-026)", () => {
+  it("calls the workout tool by its registered name, exposes read-only training sessions, and defers write tools (JG-026)", () => {
     const names: string[] = [];
     registerTools({ registerTool: (name: string) => { names.push(name); } } as never,
       { admin: {}, userId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", scopes: [...TOKEN_SCOPES] } as never);

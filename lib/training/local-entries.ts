@@ -46,9 +46,13 @@ export function emptyEntry(id: string, start: TrainingStart | null): Entry {
   return { id, start, base: null, queue: [], conflicts: [], blocked: null, refresh: false };
 }
 
-/** One read-modify-write at a time across tabs (Web Locks, with localStorage/BroadcastChannel fallback). */
-export function withLock<T>(work: () => Promise<T>, tabId?: string, mode: "read" | "write" = "write"): Promise<T> {
-  return withCrossTabLock(LOCK_NAME, work, { ...(tabId ? { tabId } : {}), mode });
+/** One read-modify-write at a time per account across tabs (Web Locks, with localStorage/BroadcastChannel fallback). */
+export function withLock<T>(
+  work: () => Promise<T>,
+  opts: { userId?: string; tabId?: string; mode?: "read" | "write" } = {},
+): Promise<T> {
+  const lockName = opts.userId ? `${LOCK_NAME}:${opts.userId}` : LOCK_NAME;
+  return withCrossTabLock(lockName, work, { ...(opts.tabId ? { tabId: opts.tabId } : {}), mode: opts.mode ?? "write" });
 }
 
 const carriesDetails = (op: TrainingOp) => op.type === "details" || (op.type === "finish" && op.details !== undefined);
@@ -116,7 +120,7 @@ export function changeEntries<T>(h: AccountHandle, change: (entries: Entry[]) =>
     const { entries, result } = change(await readEntries(h));
     await putMeta(h, TRAINING_SESSIONS_KEY, entries);
     return result;
-  }, tabId);
+  }, { userId: h.userId, tabId, mode: "write" });
 }
 
 export function changeEntry(h: AccountHandle, id: string, change: (e: Entry) => Entry, tabId?: string): Promise<void> {

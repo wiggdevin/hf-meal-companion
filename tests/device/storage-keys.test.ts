@@ -87,6 +87,7 @@ const STORAGE_FILES: Record<string, string> = {
   "lib/profile/onboarding-state.ts": "account: smc:u:<id>:onboarding-invite-dismissed-at",
   "lib/recipes/session-checks.ts": "account (session): smc:u:<id>:recipe-checks:<revision>",
   "lib/sync/idb.ts": "account: IndexedDB smc-u-<id>",
+  "lib/training/tab-lock.ts": "device: smc:device:training-device-id, smc:device:training-lock:<name>; account: smc:u:<id>:training-tab-ledger",
   "components/AuthGate.tsx": "account id in key: meal-companion:onboarding-disposition:<id>",
   "components/DayNutrients.tsx": "account (session): smc:u:<id>:today-dismissed:*",
   "components/InstallPrompt.tsx": "device: meal-companion:install-prompt-*",

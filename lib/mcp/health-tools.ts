@@ -24,7 +24,7 @@ export type McpServerLike = Parameters<Parameters<typeof createMcpHandler>[0]>[0
 
 export const HEALTH_TOOL_SCOPES = {
   get_body_data: "read",
-  list_training_sessions: "read",
+  list_training_sessions: "health:read",
   get_workouts: "health:read",
   get_sleep: "health:read",
   get_dynamic_nutrition: "health:read",

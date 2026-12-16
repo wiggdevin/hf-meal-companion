@@ -30,12 +30,19 @@ export type ExerciseProgression = {
 export type WeeklyTrainingInsights = {
   totalSessions: number;
   counts: Record<SessionKind, number>;
+  /** How many weekly lift sessions have full set details loaded locally (may be less than `counts.lift`). */
+  liftDetailCount: number;
   completedSets: number | null;
   volumeKg: number | null;
   volumeLb: number | null;
   totalDistanceM: number | null;
+  /** Number of weekly run/ride sessions that carried a recorded distance. */
   distanceCount: number;
+  /** Total weekly run + ride sessions. */
+  distanceKindCount: number;
   totalActiveMinutes: number | null;
+  /** True when any session's duration came from summary start/end (which may include pauses). */
+  includesSummaryElapsed: boolean;
   recordedActiveKcal: number | null;
   activeKcalKnownCount: number;
   progression: ExerciseProgression[];
@@ -174,6 +181,7 @@ export function summarizeWeeklyTraining(
   if (weekly.length === 0) return null;
 
   const counts: Record<SessionKind, number> = { lift: 0, run: 0, ride: 0 };
+  let liftDetailCount = 0;
   let completedSets: number | null = null;
   let volumeKg: number | null = null;
   let volumeLb: number | null = null;
@@ -181,6 +189,7 @@ export function summarizeWeeklyTraining(
   let distanceCount = 0;
   let totalActiveMs = 0;
   let hasActiveMs = false;
+  let includesSummaryElapsed = false;
   let recordedActiveKcal: number | null = null;
   let activeKcalKnownCount = 0;
 
@@ -193,6 +202,7 @@ export function summarizeWeeklyTraining(
         hasActiveMs = true;
       }
       if (s.kind === "lift") {
+        liftDetailCount += 1;
         const doneSets = liveSets(s).filter((set) => set.done);
         completedSets = (completedSets ?? 0) + doneSets.length;
         for (const set of doneSets) {
@@ -214,18 +224,22 @@ export function summarizeWeeklyTraining(
       const delta = Math.max(0, Date.parse(item.endedAt) - Date.parse(item.startedAt));
       totalActiveMs += delta;
       hasActiveMs = true;
+      includesSummaryElapsed = true;
     }
   }
 
   return {
     totalSessions: weekly.length,
     counts,
+    liftDetailCount,
     completedSets,
     volumeKg: volumeKg === null ? null : Math.round(volumeKg),
     volumeLb: volumeLb === null ? null : Math.round(volumeLb),
     totalDistanceM,
     distanceCount,
+    distanceKindCount: counts.run + counts.ride,
     totalActiveMinutes: hasActiveMs ? Math.round(totalActiveMs / 60_000) : null,
+    includesSummaryElapsed,
     recordedActiveKcal: recordedActiveKcal === null ? null : Math.round(recordedActiveKcal),
     activeKcalKnownCount,
     progression: computeProgression(allCompleted),

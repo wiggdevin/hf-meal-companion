@@ -19,9 +19,8 @@
  * that doesn't match the current version.
  */
 
-// v3 (Phase 9 slice 1): a verified offline shell; the worker waits for the old build's tabs to
-// close instead of taking them over (see the activate handler).
-const CACHE_VERSION = "v4";
+// v5: pre-cache /train document, its HTML chunks, and dynamic-import JS chunks referenced by them.
+const CACHE_VERSION = "v5";
 const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
 const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
@@ -35,13 +34,27 @@ const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/i
 // backslash, that URL ends in `\`, which the browser fetches as `<id>.js/`; the server answers 308,
 // requireOk rejects it and the whole install fails. Stopping there still caches the chunk itself.
 const ASSET_PATTERN = /\/_next\/static\/[^"'\s)\\]+/g;
+// Matches dynamically imported chunk paths embedded in Next.js/Turbopack JS bundles (e.g.
+// TrainingArea's lazy imports of AccountTraining and sessions-client).
+const DYNAMIC_CHUNK_PATTERN = /(?:"|')(?:\/_next\/)?(static\/chunks\/[A-Za-z0-9_./-]+\.js)(?:"|')/g;
 
 function requireOk(response) {
   if (!response || !response.ok || response.redirected) throw new Error("shell_not_cached");
   return response;
 }
 
-function cacheDocumentWithAssets(cache, pathname, required) {
+function collectDynamicChunks(jsText) {
+  const found = [];
+  DYNAMIC_CHUNK_PATTERN.lastIndex = 0;
+  let match = DYNAMIC_CHUNK_PATTERN.exec(jsText);
+  while (match !== null) {
+    found.push(`/_next/${match[1]}`);
+    match = DYNAMIC_CHUNK_PATTERN.exec(jsText);
+  }
+  return found;
+}
+
+function cacheDocumentWithAssets(cache, pathname, required, followDynamicChunks) {
   const work = fetch(pathname)
     .then(requireOk)
     .then((response) =>
@@ -50,9 +63,36 @@ function cacheDocumentWithAssets(cache, pathname, required) {
         .text()
         .then((html) => {
           const assets = Array.from(new Set(html.match(ASSET_PATTERN) || []));
+          const seen = new Set(assets);
+          const dynamicUrls = new Set();
           return Promise.all(
-            assets.map((url) => fetch(url).then(requireOk).then((asset) => cache.put(url, asset))),
-          );
+            assets.map((url) =>
+              fetch(url)
+                .then(requireOk)
+                .then((asset) => {
+                  const putAsset = cache.put(url, asset.clone());
+                  if (!followDynamicChunks || !url.endsWith(".js")) return putAsset;
+                  return asset
+                    .text()
+                    .then((js) => {
+                      for (const nextUrl of collectDynamicChunks(js)) {
+                        if (!seen.has(nextUrl)) dynamicUrls.add(nextUrl);
+                      }
+                    })
+                    .catch(() => undefined)
+                    .then(() => putAsset);
+                }),
+            ),
+          ).then(() => {
+            if (!followDynamicChunks || dynamicUrls.size === 0) return undefined;
+            return Promise.all(
+              Array.from(dynamicUrls).map((url) =>
+                fetch(url)
+                  .then((asset) => (asset && asset.ok && !asset.redirected ? cache.put(url, asset) : undefined))
+                  .catch(() => undefined),
+              ),
+            );
+          });
         })
         .then(() => cache.put(pathname, response)),
     );
@@ -60,7 +100,7 @@ function cacheDocumentWithAssets(cache, pathname, required) {
 }
 
 function cacheShell(cache) {
-  return cacheDocumentWithAssets(cache, "/", true);
+  return cacheDocumentWithAssets(cache, "/", true, false);
 }
 
 self.addEventListener("install", (event) => {
@@ -70,7 +110,7 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.all([
           cacheShell(cache),
-          cacheDocumentWithAssets(cache, "/train", false),
+          cacheDocumentWithAssets(cache, "/train", false, true),
           ...SHELL_URLS.filter((url) => url !== "/" && url !== "/train").map((url) =>
             fetch(url)
               .then((response) => (response && response.ok ? cache.put(url, response) : undefined))

@@ -3,21 +3,24 @@
  *
  * Keeps a per-tab identity separate from the device id and account handle:
  * - Uses `navigator.locks` when available.
- * - Falls back to a `localStorage` lease lock + `BroadcastChannel`/`storage` wakeup when Web Locks
- *   are unavailable, so two tabs on one phone cannot interleave read-modify-writes.
- * - Tracks per-tab session activity on this device so conflict/active-session/ended notices can
- *   distinguish "another tab on this device" from "your other device".
+ * - Falls back to a `localStorage` lease lock with confirm-settle delay + `BroadcastChannel`/
+ *   `storage` wakeup when Web Locks are unavailable, so two tabs on one phone cannot interleave
+ *   read-modify-writes.
+ * - Stores per-account tab activity under `smc:u:<userId>:training-tab-ledger` (cleared on account
+ *   erasure by `lib/device/erase.ts`) and device-level keys under `smc:device:*` so conflict,
+ *   active-session, and ended notices distinguish "another tab on this device" from "your other device".
  *
  * Pure client utility: imports none of schema/session/sessions-client/local-entries so it never
  * duplicates the on-demand training bundle.
  */
 
-const CHANNEL_NAME = "mc-training-tabs";
-const DEVICE_ID_KEY = "mc:training:device-id";
-const LEDGER_KEY = "mc:training:tab-ledger";
-const LOCK_PREFIX = "mc:training:lock:";
+const CHANNEL_NAME = "smc:device:training-tabs";
+const DEVICE_ID_KEY = "smc:device:training-device-id";
+const LOCK_PREFIX = "smc:device:training-lock:";
+const LEDGER_SUFFIX = ":training-tab-ledger";
 const DEFAULT_TTL_MS = 5_000;
 const DEFAULT_MAX_WAIT_MS = 10_000;
+const DEFAULT_CONFIRM_MS = 15;
 const LEDGER_TTL_MS = 10 * 60_000;
 const MAX_LEDGER_ENTRIES = 24;
 
@@ -53,6 +56,16 @@ function randomId(): string {
 
 const THIS_TAB_ID = randomId();
 const fallbackDeviceId = randomId();
+
+/** Account-scoped storage key for this account's cross-tab training activity ledger. */
+export function tabLedgerKey(userId: string): string {
+  return `smc:u:${userId}${LEDGER_SUFFIX}`;
+}
+
+/** Device-level storage key for a training cross-tab lease lock. */
+export function tabLockKey(lockName: string): string {
+  return `${LOCK_PREFIX}${lockName}`;
+}
 
 /** Unique id for this browser tab/window, separate from account handle and device id. */
 export function currentTabId(): string {
@@ -209,10 +222,11 @@ async function withStorageLeaseLock<T>(
   tabId: string,
   ttlMs: number,
   maxWaitMs: number,
+  confirmMs: number,
 ): Promise<T> {
   const storage = safeStorage();
   if (!storage) return work();
-  const lockKey = `${LOCK_PREFIX}${lockName}`;
+  const lockKey = tabLockKey(lockName);
   const owner = `${tabId}:${randomId()}`;
   const startMono = typeof performance !== "undefined" ? performance.now() : Date.now();
   let acquired = false;
@@ -228,6 +242,9 @@ async function withStorageLeaseLock<T>(
         // Storage unavailable or full: proceed under the in-tab chain rather than deadlocking.
         return work();
       }
+      // Pause briefly before confirming ownership so two tabs racing without Web Locks do not both
+      // observe their own write before the rival write lands (matches lib/device/writer-lock.ts).
+      if (confirmMs > 0) await new Promise((r) => setTimeout(r, confirmMs));
       const verify = readLock(storage, lockKey);
       if (verify?.owner === owner) {
         acquired = true;
@@ -239,6 +256,7 @@ async function withStorageLeaseLock<T>(
       // Last resort if another tab wedged without advancing wall clock.
       try {
         storage.setItem(lockKey, JSON.stringify({ owner, tabId, expiresAt: Date.now() + ttlMs }));
+        if (confirmMs > 0) await new Promise((r) => setTimeout(r, confirmMs));
         acquired = readLock(storage, lockKey)?.owner === owner;
       } catch {
         acquired = false;
@@ -278,12 +296,13 @@ export type CrossTabLockOptions = {
   mode?: "read" | "write";
   ttlMs?: number;
   maxWaitMs?: number;
+  confirmMs?: number;
 };
 
 async function waitUntilWriteUnlocked(lockName: string, tabId: string, maxWaitMs: number): Promise<void> {
   const storage = safeStorage();
   if (!storage) return;
-  const lockKey = `${LOCK_PREFIX}${lockName}`;
+  const lockKey = tabLockKey(lockName);
   const startMono = typeof performance !== "undefined" ? performance.now() : Date.now();
   for (let attempt = 0; ; attempt += 1) {
     const existing = readLock(storage, lockKey);
@@ -296,8 +315,9 @@ async function waitUntilWriteUnlocked(lockName: string, tabId: string, maxWaitMs
 
 /**
  * Serializes `work` across browser tabs: uses Web Locks (`navigator.locks`) when present, and falls
- * back to a `localStorage` lease lock with BroadcastChannel/storage wakeup when Web Locks are absent.
- * Read-only callers wait for any active cross-tab writer without mutating `localStorage`.
+ * back to a `localStorage` lease lock with confirm-settle pause and BroadcastChannel/storage wakeup
+ * when Web Locks are absent. Read-only callers wait for any active cross-tab writer without mutating
+ * `localStorage`.
  */
 export function withCrossTabLock<T>(
   lockName: string,
@@ -318,15 +338,22 @@ export function withCrossTabLock<T>(
     });
   }
   return withLocalChain(chainKey, () =>
-    withStorageLeaseLock(lockName, work, tabId, opts.ttlMs ?? DEFAULT_TTL_MS, opts.maxWaitMs ?? DEFAULT_MAX_WAIT_MS),
+    withStorageLeaseLock(
+      lockName,
+      work,
+      tabId,
+      opts.ttlMs ?? DEFAULT_TTL_MS,
+      opts.maxWaitMs ?? DEFAULT_MAX_WAIT_MS,
+      opts.confirmMs ?? DEFAULT_CONFIRM_MS,
+    ),
   );
 }
 
-function readLedger(): TabActivity[] {
+function readLedger(userId: string): TabActivity[] {
   const storage = safeStorage();
   if (!storage) return [];
   try {
-    const raw = storage.getItem(LEDGER_KEY);
+    const raw = storage.getItem(tabLedgerKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -335,6 +362,7 @@ function readLedger(): TabActivity[] {
       (x): x is TabActivity =>
         typeof x === "object" && x !== null
         && typeof x.userId === "string"
+        && x.userId === userId
         && typeof x.sessionId === "string"
         && (x.action === "start" || x.action === "write" || x.action === "end")
         && typeof x.deviceId === "string"
@@ -348,7 +376,7 @@ function readLedger(): TabActivity[] {
   }
 }
 
-/** Announces a training mutation from this tab so sibling tabs on this device can identify it. */
+/** Announces a training mutation from this tab so sibling tabs of the same account on this device can identify it. */
 export function recordTabActivity(input: {
   userId: string;
   sessionId: string;
@@ -367,8 +395,8 @@ export function recordTabActivity(input: {
   const storage = safeStorage();
   if (storage) {
     try {
-      const next = [...readLedger(), activity].slice(-MAX_LEDGER_ENTRIES);
-      storage.setItem(LEDGER_KEY, JSON.stringify(next));
+      const next = [...readLedger(input.userId), activity].slice(-MAX_LEDGER_ENTRIES);
+      storage.setItem(tabLedgerKey(input.userId), JSON.stringify(next));
     } catch { /* best effort */ }
   }
   postChannel({ kind: "activity", activity });
@@ -376,7 +404,7 @@ export function recordTabActivity(input: {
 
 /**
  * True when another tab on this same device recently performed `action` (or any action) on `sessionId`
- * for `userId`. Never true for the current tab or for a different device.
+ * for `userId`. Never true for the current tab or for a different device or account.
  */
 export function wasTouchedByOtherTab(
   userId: string,
@@ -386,7 +414,7 @@ export function wasTouchedByOtherTab(
   const myDevice = readDeviceId();
   if (myDevice === null) return false;
   const myTab = opts.myTabId ?? THIS_TAB_ID;
-  return readLedger().some(
+  return readLedger(userId).some(
     (entry) =>
       entry.userId === userId
       && entry.deviceId === myDevice
@@ -402,6 +430,7 @@ export function onOtherTabActivity(
   fn: (activity: TabActivity) => void,
   myTabId: string = THIS_TAB_ID,
 ): () => void {
+  const key = tabLedgerKey(userId);
   const seen = new Set<string>();
   const deliver = (activity: TabActivity) => {
     const myDevice = readDeviceId();
@@ -417,7 +446,7 @@ export function onOtherTabActivity(
   };
   ch?.addEventListener("message", onMessage);
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== LEDGER_KEY || !event.newValue) return;
+    if (event.key !== key || !event.newValue) return;
     try {
       const list = JSON.parse(event.newValue);
       if (Array.isArray(list)) {

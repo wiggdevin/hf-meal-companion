@@ -21,7 +21,7 @@ const RETIRED_TOOLS = [
   "log_gut", "search_foods", "log_food", "rules",
 ];
 const READ_TOOLS = [
-  "get_body_data", "list_training_sessions", "get_expenditure_status", "get_targets",
+  "get_body_data", "get_expenditure_status", "get_targets",
   "get_constraints", "list_coach_messages", "get_today", "preview_day", "get_nutrition_totals",
   "get_target_history", "list_foods", "get_pending_proposals",
 ];
@@ -29,6 +29,7 @@ const READ_TOOLS = [
 const SPECIAL = {
   set_constraints: "constraints:write", log_water: "log:write", list_shopping_lists: "shopping:read",
   get_shopping_list: "shopping:read", add_shopping_item: "shopping:write", set_shopping_checked: "shopping:write",
+  list_training_sessions: "health:read",
   get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
   log_workout: "health:write", log_sleep: "health:write",
 };
