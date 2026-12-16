@@ -574,3 +574,41 @@ describe("public.workout_tracks integration and graceful fallback", () => {
     expect(rawText).not.toContain(startAt);
   });
 });
+
+describe("ownedShareIds DB error handling", () => {
+  const makeFailingAdmin = (error: { code?: string; message?: string }) =>
+    ({
+      schema: () => ({
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              is: () => ({
+                order: () => ({
+                  order: () => ({
+                    range: async () => ({ data: null, error }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    }) as unknown as SupabaseClient;
+
+  it.each(["42P01", "PGRST205", "3F000", "PGRST106"])(
+    "maps missing table/schema code %s to HTTP 503 unavailable",
+    async (code) => {
+      const { ownedShareIds } = await import("@/lib/server/activity-share-store");
+      await expect(
+        ownedShareIds(makeFailingAdmin({ code, message: "secret internal detail" }), OWNER),
+      ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+    },
+  );
+
+  it("redacts raw Postgres error.message on unexpected DB failures", async () => {
+    const { ownedShareIds } = await import("@/lib/server/activity-share-store");
+    await expect(
+      ownedShareIds(makeFailingAdmin({ code: "XX000", message: "sensitive_handle_leak" }), OWNER),
+    ).rejects.toThrow("activity_shares owned: database error (XX000)");
+  });
+});

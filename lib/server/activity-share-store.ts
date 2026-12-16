@@ -229,9 +229,19 @@ export async function saveShare(
 /** Never lose the owner's ability to withdraw older or inaccessible cards. No recipient or content. */
 export async function ownedShareIds(admin: SupabaseClient, userId: string): Promise<string[]> {
   const cleanUserId = parseUuid(userId, "userId").toLowerCase();
-  const rows = await fetchAllRows<{ id: string }>((from, to) => admin.schema(SCHEMA).from(TABLE)
-    .select("id").eq("owner_id", cleanUserId).is("revoked_at", null)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
+  const rows = await fetchAllRows<{ id: string }>(async (from, to) => {
+    const { data, error } = await admin
+      .schema(SCHEMA)
+      .from(TABLE)
+      .select("id")
+      .eq("owner_id", cleanUserId)
+      .is("revoked_at", null)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    if (error) handleDbError("activity_shares owned", error);
+    return { data: data as { id: string }[] | null, error: null };
+  });
   return rows.map((row) => row.id);
 }
 
