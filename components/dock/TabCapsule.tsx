@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import {
   AnimatePresence, animate, motion, useMotionTemplate, useMotionValue, useTransform, useVelocity,
 } from "motion/react";
 import { Dumbbell, House, ShoppingBasket, Users, type LucideIcon } from "lucide-react";
 import {
-  BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN, TAB_MOVE,
+  BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN,
   TRAIL_EDGE, lensVar, sheen, sheenOff,
 } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
@@ -74,7 +74,8 @@ function TabFace({ tab, active }: { tab: Tab; active: boolean }) {
 }
 
 /** The white selection lens: two edges on two springs, so it stretches in flight and lands soft. */
-function useLens(slots: Slot[] | null, active: number, reduce: boolean) {
+function useLens(slots: Slot[] | null, active: number, reduce: boolean, rowWidth: number) {
+  const previousWidth = useRef(rowWidth);
   const left = useMotionValue(0);
   const right = useMotionValue(0);
   const shown = useMotionValue(0);
@@ -84,12 +85,14 @@ function useLens(slots: Slot[] | null, active: number, reduce: boolean) {
   const targetR = target ? target.x + target.w : null;
 
   useLayoutEffect(() => {
+    const resized = previousWidth.current !== rowWidth;
+    previousWidth.current = rowWidth;
     if (targetX === null || targetR === null) {
       if (reduce) shown.jump(0); else animate(shown, 0, FADE);
       placed.current = false;
       return;
     }
-    if (!placed.current || reduce) {
+    if (!placed.current || reduce || resized) {
       left.jump(targetX); right.jump(targetR);
       if (reduce) shown.jump(1); else animate(shown, 1, { duration: 0.22 });
       placed.current = true;
@@ -99,7 +102,7 @@ function useLens(slots: Slot[] | null, active: number, reduce: boolean) {
     const l = animate(left, targetX, rightward ? TRAIL_EDGE : LEAD_EDGE);
     const r = animate(right, targetR, rightward ? LEAD_EDGE : TRAIL_EDGE);
     return () => { l.stop(); r.stop(); };
-  }, [targetX, targetR, reduce, left, right, shown]);
+  }, [targetX, targetR, reduce, rowWidth, left, right, shown]);
 
   const width = useTransform(() => right.get() - left.get());
   const speed = useVelocity(left);
@@ -116,14 +119,8 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
 }) {
   const measured = width > 0;
   const slots = measured ? tabSlots(width, TAB_ROOMS, compact ? COMPACT_TAB_GAP : TAB_GAP) : null;
-  // The first measured layout lands in place; only later changes travel.
-  const [live, setLive] = useState(false);
-  useEffect(() => {
-    if (!measured || live) return;
-    const frame = requestAnimationFrame(() => setLive(true));
-    return () => cancelAnimationFrame(frame);
-  }, [measured, live]);
-  const lens = useLens(slots, activeIndex, reduce);
+  // Only a change of destination moves the lens. A resize must reposition both faces together.
+  const lens = useLens(slots, activeIndex, reduce, width);
   const layerWidth = useMotionValue(width);
   useLayoutEffect(() => { layerWidth.set(width); }, [width, layerWidth]);
   const rightInset = useTransform(() => layerWidth.get() - lens.right.get());
@@ -138,17 +135,14 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
     const active = index === activeIndex;
     const slot = slots?.[index];
     const common = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${compact ? "px-0" : "px-1 max-[359px]:px-0"}`;
-    const position = slot
-      ? { initial: false as const, animate: { x: slot.x, width: slot.w }, transition: reduce || !live ? INSTANT : TAB_MOVE }
-      : {};
     const style = slot
-      ? { position: "absolute" as const, left: 0, top: PAD }
+      ? { position: "absolute" as const, left: slot.x, width: slot.w, top: PAD }
       : { flexGrow: tab.room ? 0 : 1, flexBasis: tab.room ?? 0 };
     if (face === "ink") return <motion.span key={measured ? `${tab.href}:placed` : tab.href} aria-hidden="true" className={common}
-      style={style} {...position}>
+      style={style}>
       <TabFace tab={tab} active={active} />
     </motion.span>;
-    return <motion.div key={measured ? `${tab.href}:placed` : tab.href} className="flex h-[52px] min-w-11" style={style} {...position}>
+    return <motion.div key={measured ? `${tab.href}:placed` : tab.href} className="flex h-[52px] min-w-11" style={style}>
       <Link href={tab.href} aria-current={active ? "page" : undefined}
         onClick={() => { lastTabIndex = index; }}
         className={`${styles.tab} ${common} tap w-full min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}>
@@ -162,8 +156,8 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
 
   return <motion.div data-dock-capsule="true" className={`${styles.glass} relative h-16 shrink-0 overflow-hidden`}
     style={{ ...lensVar(folded ? "round" : "pill"),
-      ...(measured ? { width: folded ? BUBBLE : width } : folded ? { width: BUBBLE } : { flex: "1 1 0", minWidth: 0 }) }}
-    initial={false} animate={measured ? { width: folded ? BUBBLE : width } : undefined}
+      flexBasis: BUBBLE, minWidth: 0 }}
+    initial={false} animate={{ flexGrow: folded ? 0 : 1 }}
     transition={reduce ? INSTANT : MORPH}
     whileTap={reduce || folded ? undefined : { scale: 0.985 }}
     onPointerMove={sheen} onPointerLeave={sheenOff}>

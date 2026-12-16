@@ -1,14 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
+import CorrectPortion, { type CorrectionMessage } from "@/components/CorrectPortion";
 import Sheet from "@/components/Sheet";
 import { MacroFigure, MacroLine } from "@/components/nutrition/MacroText";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Button from "@/components/ui/Button";
+import type { CorrectionOutcome } from "@/lib/log/correct-portion";
+import { amountLabel } from "@/lib/log/mass";
 import { canonicalNote } from "@/lib/log/note-text";
 import { useEntryPhoto } from "@/lib/media/thumbnail-client";
 import { eatenBound } from "@/lib/nutrition-display";
-import type { LoggedFood } from "@/lib/types";
+import type { LoggedFood, LoggedItem } from "@/lib/types";
 
 function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
@@ -17,6 +20,16 @@ function fmt(n: number): string {
 const LABEL = "text-tiny font-normal text-graphite";
 const ON_OLIVE = "text-caption font-normal text-charcoal";
 const ON_OLIVE_MUTED = "text-tiny font-normal text-muted";
+
+/** Correcting the grams of the entry's one food. */
+export type PortionCorrection = {
+  item: LoggedItem;
+  supported: () => Promise<boolean>;
+  correct: (grams: number) => Promise<CorrectionOutcome>;
+  /** The entry's note as stored now: a correction can bring back one written elsewhere. */
+  storedNote: () => string;
+  report: (message: CorrectionMessage) => void;
+};
 
 /**
  * A note on a meal — a plan slot or a logged entry — that the user can come back
@@ -36,6 +49,7 @@ export default function NoteSheet({
   onRemove,
   removeLabel = "Remove from this day",
   onLogAgain,
+  correction,
   onClose,
 }: {
   title: string;
@@ -50,13 +64,16 @@ export default function NoteSheet({
   removeLabel?: string;
   /** Log this entry again as a new one now (W123). Absent when the entry cannot be rebuilt. */
   onLogAgain?: () => void;
+  correction?: PortionCorrection;
   onClose: () => void;
 }) {
   const [text, setText] = useState(note);
+  /** What is typed right now, for work that outlives the render it started in. */
+  const typed = useRef(note);
   /** The note the store last took, in its stored form; an unchanged note is not written again. */
   const saved = useRef(canonicalNote(note));
   /** The note this sheet opened with (stored form); the prop follows the store after each save. */
-  const [opened] = useState(() => canonicalNote(note));
+  const [opened, setOpened] = useState(() => canonicalNote(note));
   const feedback = useActionFeedback();
   /** Remove asks once more before it deletes: a mis-tap on it used to delete a logged meal outright. */
   const [confirmingRemove, setConfirmingRemove] = useState(false);
@@ -64,18 +81,34 @@ export default function NoteSheet({
   const thumb = useEntryPhoto(entry?.id ?? null);
   /** A close tried to save this exact text and failed; the next close just leaves. */
   const closeFailed = useRef(false);
+  const [correcting, setCorrecting] = useState(false);
   const close = () => {
     if (saved.current !== opened) onSaved?.(opened, saved.current);
     onClose();
   };
   const save = async (closing = false) => {
     // Compared and sent in the stored form; the box keeps exactly what was typed.
-    const next = canonicalNote(text);
+    const next = canonicalNote(typed.current);
     if (next === saved.current) { if (closing) close(); return true; }
     const outcome = await feedback.run(async () => { await onSave(next); saved.current = next; },
       { kind: "commit", failureMessage: "Could not save your note. Please try again." });
     if (outcome.ok && closing) close();
     return outcome.ok;
+  };
+  const correctAmount = async (grams: number): Promise<CorrectionOutcome> => {
+    if (!correction) return { status: "not_sent", reason: "unsupported" };
+    // The typed note goes first, so the correction is built on it. A save already running may hold
+    // an earlier draft; the second one sends what was typed since.
+    if (!await save() || !await save()) return { status: "not_sent", reason: "note_waiting" };
+    const outcome = await correction.correct(grams);
+    const stored = canonicalNote(correction.storedNote());
+    // A draft typed meanwhile is the user's and stays; an untouched box follows the entry.
+    if (outcome.status !== "removed" && stored !== saved.current
+      && canonicalNote(typed.current) === saved.current) {
+      saved.current = stored; typed.current = stored;
+      setText(stored); setOpened(stored);
+    }
+    return outcome;
   };
   const dismiss = async () => {
     if (closeFailed.current) { close(); return; }
@@ -96,13 +129,13 @@ export default function NoteSheet({
             onClick={() => { void save(true); }}>
             Save note
           </Button>
-          {onLogAgain && <Button block onClick={onLogAgain}>Log again now</Button>}
-          {onRemove && !confirmingRemove && <Button variant="danger" block onClick={() => setConfirmingRemove(true)}>{removeLabel}</Button>}
+          {onLogAgain && <Button block disabled={correcting} onClick={onLogAgain}>Log again now</Button>}
+          {onRemove && !confirmingRemove && <Button variant="danger" block disabled={correcting} onClick={() => setConfirmingRemove(true)}>{removeLabel}</Button>}
           {onRemove && confirmingRemove && <div role="group" aria-label="Confirm remove" className="flex flex-col gap-2">
             <p className="m-0 px-0.5 text-caption text-graphite">Remove this entry? It comes off the day and its calories leave your totals.</p>
             <div className="flex gap-2.5">
               <Button block autoFocus onClick={() => setConfirmingRemove(false)}>Keep it</Button>
-              <Button variant="danger" block onClick={onRemove}>Remove</Button>
+              <Button variant="danger" block disabled={correcting} onClick={onRemove}>Remove</Button>
             </div>
           </div>}
         </div>
@@ -121,7 +154,7 @@ export default function NoteSheet({
                 <ul className="m-0 flex list-none flex-col gap-1 p-0">
                   {entry.items.map((i) => (
                     <li key={i.id} className={`flex justify-between gap-2 ${ON_OLIVE}`}>
-                      <span className="min-w-0 truncate">{fmt(i.qty)} × {i.portionLabel} {i.name}</span>
+                      <span className="min-w-0 truncate">{correction && i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
                       <span className={`shrink-0 tabular-nums ${ON_OLIVE_MUTED}`}>
                         <MacroFigure macro="kcal" value={i.macros.kcal} /></span>
                     </li>
@@ -141,11 +174,13 @@ export default function NoteSheet({
             )}
           </section>
         )}
+        {correction && <CorrectPortion item={correction.item} supported={correction.supported}
+          onCorrect={correctAmount} onReport={correction.report} onBusy={setCorrecting} />}
         <label className="flex flex-col gap-2">
           <span className={`pl-1.5 ${LABEL}`}>Note</span>
           <textarea
             value={text}
-            onChange={(e) => { closeFailed.current = false; setText(e.target.value); }}
+            onChange={(e) => { closeFailed.current = false; typed.current = e.target.value; setText(e.target.value); }}
             onBlur={() => { void save(); }}
             rows={4}
             autoFocus={!entry}
