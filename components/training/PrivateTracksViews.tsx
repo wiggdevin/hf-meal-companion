@@ -91,7 +91,7 @@ export function SavedTracksView({
 
     {list.tracks.length === 0 ? (
       <Notice tone="neutral" title="No private routes yet">
-        Import a route JSON file or open the example route to preview before saving.
+        Import a route JSON file to preview and save, or open the example route for a preview.
       </Notice>
     ) : (
       <ul className="m-0 flex list-none flex-col divide-y divide-hairline p-0">

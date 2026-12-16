@@ -30,6 +30,7 @@ struct HomeView: View {
                 #if !CRAFT_RECORDER_ONLY
                 HealthSection()
                 #endif
+                #if DEBUG
                 Section {
                     ForEach(Sport.allCases, id: \.self) { sport in
                         if let route = try? SyntheticRoute.prepare(sport) { ExportButton(route: route, synthetic: true) }
@@ -39,6 +40,7 @@ struct HomeView: View {
                 } footer: {
                     Text("Made up, in open ocean. Needs no permission and is safe for testing. The id never changes, so a second import should not add a second activity.")
                 }
+                #endif
             }
             .navigationTitle("Craft Routes")
             .navigationDestination(for: UUID.self) { id in

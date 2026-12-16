@@ -29,8 +29,9 @@ import { preferredDistance } from "./units";
 
 /**
  * Private routes (JADOS 05b): on-demand summary list, local SVG preview for imported route
- * JSON files or the built-in example before explicit saving, and on-demand detail preview for saved
- * routes. Keeps no cache across accounts or opens; unmounts immediately when the account changes.
+ * JSON files before explicit saving, read-only preview for the built-in example, and on-demand
+ * detail preview for saved routes. Keeps no cache across accounts or opens; unmounts immediately
+ * when the account changes.
  */
 export default function PrivateTracks({ h }: { h: AccountHandle }) {
   const here = useSyncExternalStore(onAccountGone, () => isCurrent(h), () => true);
@@ -156,7 +157,7 @@ function TracksPanel({ h }: { h: AccountHandle }) {
   };
 
   const onSave = async () => {
-    if (savingRef.current || candidate === null) return;
+    if (savingRef.current || candidate === null || candidate.origin === "example") return;
     savingRef.current = true;
     setSaving(true);
     setSaveTrouble(null);
@@ -225,7 +226,9 @@ function TracksPanel({ h }: { h: AccountHandle }) {
             </h3>
             <RouteDetails summary={candidate.summary} segments={candidate.track.segments} unit={unit} />
             <p className="m-0 text-caption text-muted">
-              Nothing is saved yet. Check the route above, then choose Save to keep it in your account.
+              {candidate.origin === "example"
+                ? "Preview only. Example routes are not saved to your account. Import a route JSON file to save a real route."
+                : "Nothing is saved yet. Check the route above, then choose Save to keep it in your account."}
             </p>
             {saveTrouble !== null && (
               <Notice
@@ -239,10 +242,14 @@ function TracksPanel({ h }: { h: AccountHandle }) {
               </Notice>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" status={saving ? "pending" : "idle"} disabled={saving}
-                onClick={() => { void onSave(); }}>Save</Button>
+              {candidate.origin === "file" && (
+                <Button variant="secondary" status={saving ? "pending" : "idle"} disabled={saving}
+                  onClick={() => { void onSave(); }}>Save</Button>
+              )}
               <Button variant="tertiary" disabled={saving}
-                onClick={() => closePreview(unsureSave)}>Cancel</Button>
+                onClick={() => closePreview(unsureSave)}>
+                {candidate.origin === "example" ? "Close preview" : "Cancel"}
+              </Button>
             </div>
           </section>
         ) : (

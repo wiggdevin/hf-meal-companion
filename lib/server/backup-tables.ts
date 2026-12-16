@@ -79,9 +79,9 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("client_timings"),
   // Tester feedback (A1).
   table("feedback"),
-  // Lane 4: workouts (after health_sources, which they reference), hand-logged sleep and the
-  // Liquid Dynamic Nutrition opt-in.
-  table("health_workouts"), table("manual_sleep_logs"),
+  // Lane 4: workouts (after health_sources, which they reference), workout tracks (after
+  // health_workouts), hand-logged sleep and the Liquid Dynamic Nutrition opt-in.
+  table("health_workouts"), table("workout_tracks", "user_id", "workout_id"), table("manual_sleep_logs"),
   // JADOS 05a: live and finished training sessions (sets, pauses and history are in the row).
   table("training_sessions", "user_id", "id"),
   table("training_import_links", "user_id", "session_id", "workout_id"),
