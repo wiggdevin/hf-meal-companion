@@ -29,7 +29,7 @@ import RecipeEatenConfirm from "@/components/RecipeEatenConfirm";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 import { LoggedExtraCard } from "@/components/LoggedExtras";
 import ShoppingTodayCard from "@/components/today/ShoppingTodayCard";
-import NoteSheet from "@/components/NoteSheet";
+import NoteSheet, { type PortionCorrection } from "@/components/NoteSheet";
 import AddFoodSheet from "@/components/AddFoodSheet";
 import NutrientBreakdown from "@/components/NutrientBreakdown";
 import Sheet from "@/components/Sheet";
@@ -92,6 +92,9 @@ import DayCompleteControl from "@/components/today/DayCompleteControl";
 import { outcomeFor } from "@/lib/log/outcome";
 import { logAgain } from "@/lib/log/log-again";
 import { canLogAgain } from "@/lib/log/recent-meals";
+import {
+  canCorrect, correctableItem, correctPortion, settleCardAmount,
+} from "@/lib/log/correct-portion";
 import { sameAsYesterdayKey, yesterdayInSlot } from "@/lib/log/quick-relog";
 import { useRelogBatches } from "@/components/today/useRelogBatches";
 import RelogReceipts from "@/components/today/RelogReceipts";
@@ -743,6 +746,31 @@ export default function Today() {
     refresh();
   }
 
+  /** Correct the grams of an entry that holds one synced, weighed food. */
+  function correctionFor(entry: LoggedFood): PortionCorrection | undefined {
+    const item = correctableItem(entry);
+    const account = currentAccountOrNull();
+    if (!item || !account) return undefined;
+    const shown = { entryId: entry.id, date: viewedDate, item };
+    return {
+      item,
+      supported: async () => {
+        const yes = await canCorrect(account, shown);
+        // Not awaited: a note still saving holds this entry's turn.
+        if (yes) void settleCardAmount(account, shown).then(refresh, () => undefined);
+        return yes;
+      },
+      correct: async (grams) => {
+        const outcome = await correctPortion(account, shown, grams);
+        if (outcome.status === "removed") setOpenEntry((open) => (open === entry.id ? null : open));
+        refresh();
+        return outcome;
+      },
+      storedNote: () => noteOf(shown.date, shown.entryId),
+      report: (message) => { if (isCurrent(account)) todayFeedback.notify(message); },
+    };
+  }
+
   /** The sheet closed on a saved, changed note: Today confirms it with Undo to the earlier note. */
   function noteSaved(id: string, before: string, after: string) {
     const account = currentAccountOrNull();
@@ -1367,6 +1395,7 @@ export default function Today() {
                 onRemove={() => unlogFood(openEntry)}
                 removeLabel={isToday ? "Remove from today" : "Remove from this day"}
                 onLogAgain={canLogAgain(e) ? () => { void logEntryAgain(e); } : undefined}
+                correction={correctionFor(e)}
                 onClose={() => setOpenEntry(null)}
               />
             ) : null;
