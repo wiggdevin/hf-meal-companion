@@ -40,4 +40,4 @@ All interaction checks used EGO Chromium with native mouse/touch/keyboard input 
 - Separate storage origins, localhost:3102 (development) and localhost:3103 (compiled build), show the same persisted synthetic coffee time and note after the second client pulls sync.
 - Production password login and session persistence after reload succeeded. No production account records were changed by these UI tests.
 
-Screenshots: [320 px Today](../readiness/2026-09-15/ui/today-320.png), [390 px Today](../readiness/2026-09-15/ui/today-390.png). Screenshots show synthetic QA data, not Sasha's production records.
+Screenshots: 320 px and 390 px Today captures were reviewed locally during the 2026-09-15 QA pass (not committed to git; see [2026-09-15 readiness summary](../readiness/2026-09-15/README.md)). Screenshots showed synthetic QA data, not Sasha's production records.

@@ -15,7 +15,7 @@ v2.2 (2026-10-17) adds §13 and §14 below: an architecture-level view of phases
 | Research B (adaptive TDEE) | The retained adaptive-TDEE research note |
 | Architecture v2 (superseded) | The retained 2026-09-10 v2 architecture note |
 
-Stack: Next.js 16.3.4, React 19, TypeScript, Tailwind 4, pnpm 11.25.0, Node 22, vitest 5, Vercel and Supabase.
+Stack: Next.js 16.4.5, React 19, TypeScript, Tailwind 4, pnpm 11.25.0, Node 22, vitest 5, Vercel and Supabase.
 
 ## 0. Decisions (the reviewer, 2026-09-10)
 
@@ -743,7 +743,7 @@ Runtime (production enablement, 2026-09-13): `gemini-3.6-flash` for every Coach 
 **paid tier** — health-context turns require `HEALTH_CONTEXT_PROVIDER=gemini` **and**
 `GEMINI_BILLING_ATTESTED=1` (R4); without both they return `503 nous_unconfirmed` instead of
 calling a model. `lib/ai/models.ts` pins the coach model and its fallback, `lib/ai/attestation.ts`
-owns the health-context gate, and `lib/server/coach.ts:coachProvider()` returns its client-visible answer (`"gemini"`), so the
+owns the health-context gate, `lib/server/coach.ts` exposes `coachModelId()`, and `lib/server/coach-turn/reply.ts` derives the client-visible `model.provider` (`"openrouter"` or `"gemini"`) from the answering `modelId`, so the
 stored `coach_messages.model_id` and the response's `model.provider` can never disagree with the
 call that made them. `@google/genai` stays bundled in the Coach function. Its exact version is
 embedded from `lib/ai/sdk-version.json`; the production build checks that pin against the installed
@@ -1153,9 +1153,9 @@ Merged to `main`:
 - **Scale tests:** sign-up load and a 1,000-account job-sweep soak script (W049, #170); no production load has been run.
 - **Care companions:** the shop's wearables widen to the companions that can wear them, and `docs/specs/companion-state.md` records the stored fields (W145, #165). The migration is applied.
 
-Ready and **awaiting apply by the Mac session** (migrations, not merged; this describes them as written in their PRs):
+Also merged and applied by the Mac session (Wave 4 follow-up migrations):
 
-- **#173, W044:** a daily `/api/jobs/retention-purge` cron deletes rows past their window from `client_timings` (90 days), `ai_calls` (90 days, except rows an unsettled spend hold or a coach message still cites), `job_runs` (60 days) and `recipe_plan_previews` (7 days past expiry), in bounded passes. It also builds four indexes concurrently. Apply the purge functions before the code deploys; the index file cannot run through `scripts/apply-migrations.py`.
-- **#178, W072:** shared catalog writes bump one `recipe_catalog_clock` row instead of every account's `recipe_plan_state`. A preview is fresh while the account revision plus the catalog revision is unchanged. Lock order becomes `evidence_clock`, `account_rules_clock`, `recipe_catalog_clock`, `recipe_plan_state`. The PR also adds a partition plan note (docs/plans/2026-10-17-partition-plan.md, not yet on main). Apply before deploy.
+- **#173, W044:** a daily `/api/jobs/retention-purge` cron deletes rows past their window from `client_timings` (90 days), `ai_calls` (90 days, except rows an unsettled spend hold or a coach message still cites), `job_runs` (60 days) and `recipe_plan_previews` (7 days past expiry), in bounded passes, alongside four concurrent indexes (`supabase/migrations/20270105100000_scale4_indexes_concurrently.sql` and `supabase/migrations/20270105100100_scale4_retention_purge.sql`).
+- **#178, W072:** shared catalog writes bump one `recipe_catalog_clock` row instead of every account's `recipe_plan_state` (`supabase/migrations/20270105110100_recipe_catalog_global_clock.sql`). A preview is fresh while the account revision plus the catalog revision is unchanged. Lock order is `evidence_clock`, `account_rules_clock`, `recipe_catalog_clock`, `recipe_plan_state`. Partition planning lives in `docs/plans/2026-10-17-partition-plan.md`.
 
-Not yet built: replay-receipt compaction and snapshots, retention purge and the catalog clock in production, partitioning of `ai_calls`, `change_log` and `client_timings`.
+Not yet built: replay-receipt compaction and snapshots, and partitioning of `ai_calls`, `change_log` and `client_timings`.
