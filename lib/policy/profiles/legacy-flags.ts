@@ -19,14 +19,13 @@
  * lists equal.
  */
 import { profileDefinition } from "@/lib/policy/profiles/catalog";
+import {
+  LEGACY_PREFERENCE_FLAGS, type LegacyPreferenceFlag,
+} from "@/lib/policy/profiles/legacy-flag-names";
 import { buildProfileInstance, type RuleItemConfirmation } from "@/lib/policy/profiles/loader";
 import { ruleId, type ProfileInstance, type RuleItem } from "@/lib/policy/profiles/types";
 
-export const LEGACY_PREFERENCE_FLAGS = [
-  "vegetarian", "vegan", "pescatarian", "no_pork", "no_beef", "no_shellfish",
-  "no_eggs", "no_soy", "no_peanuts", "low_fodmap", "halal", "kosher",
-] as const;
-export type LegacyPreferenceFlag = (typeof LEGACY_PREFERENCE_FLAGS)[number];
+export { LEGACY_PREFERENCE_FLAGS, type LegacyPreferenceFlag };
 
 type SyntheticRule = { profileId: string; facet: string };
 

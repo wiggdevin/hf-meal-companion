@@ -24,7 +24,7 @@ import {
 } from "@/lib/profile/instances-client";
 import {
   isMedicalItem, itemLabel, needsOwnConfirmation, type ProfileSummary,
-} from "@/lib/policy/profiles/catalog-summary";
+} from "@/lib/policy/profiles/confirm-item";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 
 const CAPTION = "text-tiny font-normal text-muted";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import {
   accountDisposition,
@@ -14,8 +15,9 @@ import {
   type ServerOnboardingRow,
 } from "@/lib/profile/onboarding-state";
 import { browserClient } from "@/lib/supabase/client";
-import OnboardingFlow from "./OnboardingFlow";
 import Button from "@/components/ui/Button";
+
+const OnboardingFlow = dynamic(() => import("./OnboardingFlow"), { ssr: false });
 
 export function OnboardingInviteCard({
   onSetUp,
