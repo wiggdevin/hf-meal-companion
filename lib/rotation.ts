@@ -11,7 +11,7 @@
  */
 
 import { composeMeal, eatsByRole, picksFromId, rotationPool, type Food } from "./foods";
-import { FLOOR_DAY_MEALS, getMealOptions, isMealSlot, SLOT_TARGETS } from "./meals";
+import { getMealOptions, isMealSlot, SLOT_TARGETS } from "./meals";
 import { dayTypeFor, slotListFor } from "./plan";
 import { ROTATION_EPOCH, type DayType, type Meal, type SlotId, type StoredDay } from "./types";
 
@@ -215,16 +215,4 @@ export function mealsForDay(
   }
 
   return out;
-}
-
-/**
- * Floor Day: one tap replaces the whole day. PRD §7.2.
- *
- * Floor-day meals deliberately sit OUTSIDE the rotation pools — they are not
- * normal rotation options; they are the escape hatch for a difficult day. So
- * this reads FLOOR_DAY_MEALS directly rather than scanning getMealOptions.
- * Historical: no app path calls this; `resolveDay` never renders the template.
- */
-export function floorDayMeals(): Meal[] {
-  return FLOOR_DAY_MEALS;
 }

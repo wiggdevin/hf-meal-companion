@@ -394,27 +394,6 @@
   place-items: center;
   border-radius: 9999px;
 }
-.bubbleText {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
-}
-/* The figure's subject under it (round 9: an unlabelled "0g" read as protein eaten). 12 px, the
-   kit's floor, tight to the figure so both sit inside the ring. */
-.bubbleSub {
-  margin-top: 1px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 12px;
-  letter-spacing: 0.02em;
-  color: rgb(255 255 255 / 0.78);
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
-}
-/* On a bright jelly bubble the ring is cream on a carved groove. */
-.arcOnJelly { color: rgb(255 255 255 / 0.92); }
 
 /* ---------------------------------------------------------------------------- the readings */
 
