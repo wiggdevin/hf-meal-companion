@@ -80,6 +80,7 @@ begin
   foreach t in array array[
     'recipe_plan_selections', 'recipe_plan_previews', 'recipe_consumed_undo_requests',
     'recipe_consumed_slot_state', 'recipe_consumed_requests',
+    'shopping_handoff_sessions', 'shopping_saved_areas',
     'shopping_purchase_window_edits', 'shopping_purchase_windows', 'shopping_lines',
     'shopping_pantry', 'shopping_periods',
     'care_points_ledger', 'care_inventory', 'care_equipped', 'care_purchase_receipts',
