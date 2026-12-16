@@ -92,7 +92,8 @@ Read the rows for the area you touch before you change it. Entry points:
 - `lib/policy/*` — food rules and allergy verdicts; `lib/server/candidate-foods.ts` — admission.
 - `lib/sync/*`, `app/api/sync/*` — op-log sync; `lib/store.ts` — the phone projection.
 - `lib/coach/*`, `lib/server/coach-turn/*` — the coach; `lib/ai/call.ts` — every model call.
-- `components/today/*`, `components/ui/*` — Today and the shared UI; `DESIGN.md` — the design contract.
+- `components/today/*`, `components/dock/*`, `components/jados/*`, `components/ui/*` — Today, the JADOS 4-destination shell (`/`, `/shop`, `/train`, `/community`) and shared UI; `DESIGN.md` — the design contract.
+- `app/train/*`, `components/training/*`, `lib/training/*` — Training sessions, routines, rides, plans, private GPS tracks, activity shares and Nutrition Review; `apple/MealCompanion/` & `apple/CraftRoutes/` — native Swift apps.
 - `supabase/migrations/` — schema; many migrations must reach production before or after their code (the map says which).
 
 ## Rules that tests guard — keep them green
@@ -229,7 +230,7 @@ class remaps the text roles to cream inside them and `.matte-reset` maps them ba
 the food photo in true colour with a sweeping 72 px curve, a cream Fraunces title and the calorie figure in the display numeral (`numeral text-numeral-md`), the diamond
 ornament, the olive spec panel (Protein / Carbs / Fat) and a beige tray curved at its upper left. Type is Fraunces
 over Plus Jakarta Sans, self-hosted through `next/font` in `app/layout.tsx`. **Bold & modern (2026-10-19):** deeper grounds (`lib/design/grounds.ts`), display numerals `text-numeral-xl|lg|md` (with `.numeral`: tabular), the `ink` CardFrame tone for hero cards and the contrast step (a card inside a card steps one shade, never repeats its parent). Muted harvest macros: persimmon, plum, sage,
-Dijon, slate. Yellow, orange and red each have a base, an ink and a wash token (DESIGN.md §Colors). The orbit's nutrient entities are food forms (apple, wheat, fried egg, avocado, water drop).
+Dijon, slate. Yellow, orange and red each have a base, an ink and a wash token (DESIGN.md §Colors).
 4 px rhythm; ≥ 44 px targets.
 **Liquid motion (2026-10-01):** nothing appears or vanishes in a cut. Four springs (smooth, snappy, bouncy, gentle) live in
 `lib/design/motion.ts` with CSS `linear()` twins (`--ease-spring-*`, `--dur-spring-*`) in `app/globals.css`; use them, never
@@ -254,11 +255,11 @@ This palette is specific to Meal Companion.
 ## Where the plan lives
 | Path | What |
 |---|---|
-| `docs/architecture.md` | System architecture, v2.1. |
+| `docs/architecture.md` | System architecture, v2.2. |
 | `docs/features.md` | Feature list. |
 | the phase spec files in `docs/specs/` | One spec file per phase. |
 | `docs/plans/2026-09-11-phase-3-4/` | Phase 3 + 4 lane plans and shared contracts (wave 3). |
-| `docs/audit/2026-09-13/` | Full audit (98 confirmed findings), rulings, and the three runnable fix workflows. Start at `HANDOFF.md`. Plan: `docs/plans/2026-09-13-audit-fix-plan.md`. Rulings: `docs/decisions/2026-09-13-audit-rulings.md`. |
+| `docs/audit/2026-09-13/` | Full audit (98 confirmed findings), rulings, and the three runnable fix workflows. Start at `docs/audit/2026-09-13/HANDOFF.md`. Plan: `docs/plans/2026-09-13-audit-fix-plan.md`. Rulings: `docs/decisions/2026-09-13-audit-rulings.md`. |
 
 The original PRD in the parent planning archive has target numbers for
 the original client; they are not defaults or acceptance targets for new accounts. The effective server
@@ -275,6 +276,8 @@ Full detail: `docs/CONTRIBUTING.md`.
 
 ## Phase status
 `docs/phase-status.md`.
+
+<!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
 
