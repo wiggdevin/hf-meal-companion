@@ -34,7 +34,12 @@ export default function ProcessorsSection() {
             </li>
           ))}
         </ul>
-        <Link href="/privacy" className={`tap inline-flex min-h-11 items-center self-start underline ${CAPTION}`}>Read the privacy page</Link>
+        <Link
+          href="/privacy"
+          className="tap inline-flex min-h-11 min-w-11 items-center self-start text-caption font-medium text-link underline underline-offset-2"
+        >
+          Read the privacy page
+        </Link>
       </Card>
     </SettingsSection>
   );

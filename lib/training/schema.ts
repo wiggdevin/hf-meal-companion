@@ -139,7 +139,41 @@ const historySchema = z.object({
 });
 export type HistoryEntry = z.infer<typeof historySchema>;
 
-export const trainingSessionSchema = z.object({
+/** True when every set timestamp is at or before `endedAt` (or the session has not ended). */
+export function setTimestampsWithinEnd(session: { endedAt: string | null; sets: Pick<TrainingSet, "addedAt" | "doneAt" | "removedAt">[] }): boolean {
+  if (session.endedAt === null) return true;
+  const endMs = Date.parse(session.endedAt);
+  return session.sets.every(
+    (s) =>
+      Date.parse(s.addedAt) <= endMs
+      && (s.doneAt === null || Date.parse(s.doneAt) <= endMs)
+      && (s.removedAt === null || Date.parse(s.removedAt) <= endMs),
+  );
+}
+
+/**
+ * Clamps any set timestamp later than `endedAt` back to `endedAt`. Used on read deserialization so
+ * pre-existing finished rows saved before set-timestamp clamping never fail with `unreadable_ended`
+ * or `malformed`, while still guaranteeing no parsed finished session carries post-end set times.
+ */
+export function clampSetTimestamps<T extends { endedAt: string | null; sets: TrainingSet[] }>(session: T): T {
+  if (session.endedAt === null) return session;
+  const endedAt = session.endedAt;
+  const endMs = Date.parse(endedAt);
+  const cap = (t: string) => (Date.parse(t) > endMs ? endedAt : t);
+  let changed = false;
+  const sets = session.sets.map((set) => {
+    const addedAt = cap(set.addedAt);
+    const doneAt = set.doneAt === null ? null : cap(set.doneAt);
+    const removedAt = set.removedAt === null ? null : cap(set.removedAt);
+    if (addedAt === set.addedAt && doneAt === set.doneAt && removedAt === set.removedAt) return set;
+    changed = true;
+    return { ...set, addedAt, doneAt, removedAt };
+  });
+  return changed ? { ...session, sets } : session;
+}
+
+const trainingSessionBaseSchema = z.object({
   id,
   kind: z.enum(SESSION_KINDS),
   origin: z.enum(["web", "ios"]),
@@ -156,6 +190,8 @@ export const trainingSessionSchema = z.object({
   history: z.array(historySchema),
   rev,
 });
+
+export const trainingSessionSchema = trainingSessionBaseSchema.transform(clampSetTimestamps);
 export type TrainingSession = z.infer<typeof trainingSessionSchema>;
 
 export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz">

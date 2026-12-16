@@ -5,9 +5,10 @@ import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { fromMetres, timeInput } from "@/lib/training/figures";
+import { pastInstantAt } from "@/lib/training/past-instant";
 import type { TrainingSession } from "@/lib/training/schema";
 import { DETAILS, refuseChanged } from "@/lib/training/shared";
-import { dateInZone, instantAt } from "@/lib/zoned-time";
+import { dateInZone } from "@/lib/zoned-time";
 import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy } from "./FigureFields";
 import type { Refusal, TimedOp, TrainingStore } from "./store";
 import { preferredDistance } from "./units";
@@ -45,8 +46,9 @@ export default function DetailsForm({ store, session, onDone }: {
   async function save(event: FormEvent) {
     event.preventDefault();
     setRefusal(null);
-    const start = now.startDay && now.startTime ? instantAt(now.startDay, now.startTime, session.tz) : null;
-    const end = now.endDay && now.endTime ? instantAt(now.endDay, now.endTime, session.tz) : null;
+    const nowDate = new Date();
+    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, nowDate) : null;
+    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, nowDate) : null;
     if (start === null || end === null) { setProblem("Enter a day and a time for the start and the end."); return; }
     setProblem(null);
     const patch: Patch = {

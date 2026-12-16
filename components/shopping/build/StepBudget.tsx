@@ -4,6 +4,8 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
+import PriceModeSelector from "@/components/shopping/PriceModeSelector";
+import { normalizePriceMode, type PriceMode } from "@/lib/shopping/pricing";
 import styles from "./build.module.css";
 
 export const CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD"] as const;
@@ -18,25 +20,27 @@ export function defaultCurrency(countryCode: string | null | undefined): string 
  * total against it; the amount and currency only ride on the plan's draft. A blank amount keeps
  * the chosen currency (Phase 20 1a D11), so the list can still be priced.
  */
-export default function StepBudget({ amount, currency, countryCode, onNext, onSkip }: {
+export default function StepBudget({ amount, currency, countryCode, priceMode, onNext, onSkip }: {
   amount: number | null;
   currency: string | null;
   countryCode: string | null;
-  onNext: (amount: number | null, currency: string | null) => void;
+  priceMode?: PriceMode;
+  onNext: (amount: number | null, currency: string | null, priceMode: PriceMode) => void;
   onSkip: () => void;
 }) {
   const [text, setText] = useState(amount === null ? "" : String(amount));
   const [chosen, setChosen] = useState<string | null>(currency ?? defaultCurrency(countryCode));
+  const [mode, setMode] = useState<PriceMode>(normalizePriceMode(priceMode));
   const [error, setError] = useState<string | null>(null);
 
   function next() {
     const trimmed = text.trim();
     // A blank amount keeps the chosen currency: the list is priced in it even with no budget.
-    if (!trimmed) { onNext(null, chosen); return; }
+    if (!trimmed) { onNext(null, chosen, mode); return; }
     const value = Number(trimmed);
     if (!Number.isFinite(value) || value < 0 || value > 1_000_000) { setError("Enter an amount, like 120."); return; }
     if (!chosen) { setError("Pick a currency."); return; }
-    onNext(Math.round(value * 100) / 100, chosen);
+    onNext(Math.round(value * 100) / 100, chosen, mode);
   }
 
   return (
@@ -50,6 +54,7 @@ export default function StepBudget({ amount, currency, countryCode, onNext, onSk
           <Chip key={code} selected={chosen === code} onClick={() => { setChosen(code); setError(null); }}>{code}</Chip>
         ))}
       </div>
+      <PriceModeSelector value={mode} onChange={setMode} />
       <p className="m-0 text-caption text-muted">Prices aren&apos;t available yet.</p>
       <div className="flex gap-2">
         <Button variant="tertiary" onClick={onSkip}>Skip</Button>

@@ -7,7 +7,7 @@ import { clockText } from "@/lib/training/figures";
 import type { TrainingSession } from "@/lib/training/schema";
 import { restRemainingMs } from "@/lib/training/shared";
 import type { Refusal, TrainingStore } from "./store";
-import { useClock } from "./useClock";
+import { useCountdown } from "./useClock";
 
 const EXTRA_SECONDS = 30;
 const MAX_REST_SECONDS = 3600;
@@ -15,14 +15,20 @@ const secondsLeft = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(r
 
 /**
  * The rest after a set. The end of it is a stored instant, so the time left is right after a lock or a
- * reload. Only its end is announced; the running number is a `timer`, which screen readers leave quiet.
+ * reload; monotonic deltas keep it counting down if the wall clock jumps backwards. Only its end is
+ * announced; the running number is a `timer`, which screen readers leave quiet.
  */
 export default function RestTimer({ store, session }: { store: TrainingStore; session: TrainingSession }) {
-  const left = useClock((now) => secondsLeft(session, now));
+  const restKey = session.rest ? `${session.rest.endsAt}:${session.rest.seconds}` : "";
+  const maxMs = session.rest ? session.rest.seconds * 1000 : 0;
+  const rawRemainingMs = (now: Date) => (session.rest === null ? 0 : Date.parse(session.rest.endsAt) - now.getTime());
+  const left = useCountdown(rawRemainingMs, restKey, maxMs);
   const over = session.rest !== null && left === 0;
   const [refusal, setRefusal] = useState<Refusal>(null);
-  const add = async () => setRefusal(await store.change(session.id, (s, now) => [{ type: "rest_start",
-    seconds: Math.min(MAX_REST_SECONDS, secondsLeft(s, now) + EXTRA_SECONDS) }]));
+  const add = async () => setRefusal(await store.change(session.id, (s, now) => {
+    const baseLeft = s.rest?.endsAt === session.rest?.endsAt ? Math.min(secondsLeft(s, now), left) : secondsLeft(s, now);
+    return [{ type: "rest_start", seconds: Math.min(MAX_REST_SECONDS, Math.max(0, baseLeft) + EXTRA_SECONDS) }];
+  }));
   const skip = async () => setRefusal(await store.change(session.id,
     (s) => (s.rest === null ? [] : [{ type: "rest_clear" }])));
   return <>

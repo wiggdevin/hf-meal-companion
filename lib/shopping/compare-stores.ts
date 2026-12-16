@@ -8,10 +8,12 @@
  */
 import {
   lineCost,
+  normalizePriceMode,
   priceList,
   quoteKeyForLine,
   STALE_AFTER_DAYS,
   type PriceBookQuote,
+  type PriceMode,
 } from "./pricing";
 import type { SavedStore } from "./saved-stores";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
@@ -56,6 +58,10 @@ export type WholeListWinner =
   | { kind: "tied"; storeIds: string[]; storeNames: string[]; total: number };
 
 export type StoreComparison = {
+  /** Active price mode used to frame the comparison; never relaxes `strictStore` honesty. */
+  priceMode: PriceMode;
+  /** Plain-language note describing how the active price mode frames this comparison. */
+  modeNote: string;
   /** Currency used for subtotals, or null when unset and quotes span 0 or multiple currencies. */
   currency: string | null;
   /** Distinct currencies found among fresh quotes for the compared stores and lines (plus list currency if set and mismatched). */
@@ -98,15 +104,17 @@ function quoteAgeDays(observedAt: string, asOf: string): number | null {
  * Never treats an unknown price as 0 and never names a winner on partial or mixed-currency baskets.
  */
 export function compareStores(input: {
-  period: Pick<ShoppingPeriod, "currency" | "budgetAmount"> | null;
+  period: (Pick<ShoppingPeriod, "currency" | "budgetAmount"> & { priceMode?: PriceMode }) | null;
   openLines: readonly ShoppingLine[];
   windows?: readonly ShoppingPurchaseWindow[];
   stores: readonly SavedStore[];
   quotes: readonly PriceBookQuote[];
+  priceMode?: PriceMode;
   asOf: string;
   readComplete: boolean;
 }): StoreComparison {
   const windows = input.windows ?? [];
+  const priceMode = normalizePriceMode(input.priceMode ?? input.period?.priceMode);
   const periodCurrency = input.period?.currency ?? null;
   const budgetAmount = input.period?.budgetAmount ?? null;
   const stores = [...input.stores].sort(
@@ -171,12 +179,13 @@ export function compareStores(input: {
 
   const entries: StoreComparisonEntry[] = stores.map((store) => {
     const summary = priceList({
-      period: { currency, budgetAmount },
+      period: { currency, budgetAmount, priceMode },
       lines: requiredLines,
       windows,
       quotes: input.quotes,
       storeId: store.placeId,
       strictStore: true,
+      priceMode,
       asOf: input.asOf,
       readComplete: input.readComplete,
     });
@@ -343,7 +352,16 @@ export function compareStores(input: {
           )
       : [];
 
+  const modeNote =
+    priceMode === "save_money"
+      ? "Save money mode: highlights the lowest complete basket total across stores with full pricing."
+      : priceMode === "premium"
+        ? "Premium mode: keeps your preferred store picks visible and checks complete totals against your budget."
+        : "Balanced mode: prefers one complete stop within your budget.";
+
   return {
+    priceMode,
+    modeNote,
     currency,
     currencies,
     mixedCurrency,

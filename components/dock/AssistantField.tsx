@@ -3,67 +3,35 @@
 import CompanionFace from "@/components/dash/DashFace";
 
 import {
-  useEffect, useLayoutEffect, useRef, useState,
+  useEffect, useId, useLayoutEffect, useRef, useState,
   type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject,
 } from "react";
 import {
   AnimatePresence, animate, motion, useMotionValue, useTransform, type PanInfo,
 } from "motion/react";
-import {
-  Camera, ChevronDown, ImagePlus, MessageCircle, Plus, Weight, X, type LucideIcon,
-} from "lucide-react";
+import { ChevronDown, Plus, X } from "lucide-react";
+import AssistantTray from "@/components/dock/AssistantTray";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import CoachMic from "@/components/CoachMic";
 import { useComposerInput } from "@/components/coach/use-composer-input";
 import { clearCoachDockText, deliverDockText } from "@/components/coach/use-dock-submit";
 import { deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
-import WeighInField, { type WeightUnit } from "@/components/coach/attachments/WeighInField";
+import WeighInField from "@/components/coach/attachments/WeighInField";
 import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { Round, SendGlyph } from "@/components/coach/round-button";
 import {
   BUBBLE, FADE, GROW, INSTANT, MORPH, PRESS, TRAY_OPEN, lensVar, rubber, sheen, sheenOff,
 } from "@/components/dock/dock-motion";
-import { loadStore } from "@/lib/store";
-import { SETTINGS_CHANGED_EVENT } from "@/lib/settings-events";
+import {
+  INPUT_MIN, INPUT_PAD, textHeight, useDockWeightUnit,
+} from "@/components/dock/assistant-field-helpers";
 import styles from "@/components/TabBar.module.css";
 import { ASK_INPUT_CLASS, AskPop, AskSkin } from "@/components/dock/AskShell";
 import { spring } from "@/lib/design/motion";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { UNREAD_SUFFIX, useHasUnread } from "@/components/coach/unread-threads";
-
-type TileKey = "camera" | "upload" | "weigh-in" | "chat";
-type Tile = { key: TileKey; label: string; name: string; icon: LucideIcon };
-/* Camera and Upload send a photo to the chat, read for a barcode first (U18, 2026-10-04: the Scan
-   tile is gone, the camera covers plates, menus, labels and barcodes); Weigh in opens its own small
-   card (WeighInField); Chat opens the conversation, handing over any typed draft the same way the
-   field's own Send does. */
-const TILES: Tile[] = [
-  { key: "camera", label: "Camera", name: "Take a photo", icon: Camera },
-  { key: "upload", label: "Upload", name: "Upload a photo", icon: ImagePlus },
-  { key: "weigh-in", label: "Weigh in", name: "Weigh in", icon: Weight },
-  { key: "chat", label: "Chat", name: "Open chat", icon: MessageCircle },
-];
-
-function preferredWeightUnit(): WeightUnit {
-  const settings = loadStore().settings as unknown as { weightUnit?: unknown };
-  return settings.weightUnit === "kg" ? "kg" : "lb";
-}
-
-/** The text box: one 24 px line inside 10 px padding, growing to four lines before it scrolls. */
-const INPUT_PAD = 10;
-const INPUT_LINE = 24;
-const INPUT_MIN = INPUT_LINE + 2 * INPUT_PAD;
-const INPUT_MAX = 4 * INPUT_LINE + 2 * INPUT_PAD;
-/** The height the box's text needs, between one line and INPUT_MAX. */
-function textHeight(box: HTMLTextAreaElement): number {
-  const kept = box.style.height;
-  box.style.height = "0px";
-  const needed = box.scrollHeight;
-  box.style.height = kept;
-  return Math.min(INPUT_MAX, Math.max(INPUT_MIN, needed));
-}
 
 /** Below this field width (a 320-359 px phone) Send stands in for Record while typing at the end, so
  *  the text keeps a usable width; Record comes back once the box is empty or the caret moves. */
@@ -90,40 +58,16 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   onDraft?: (begun: boolean) => void;
 }) {
   const capabilities = useCapabilities();
+  const trayId = useId();
   // A delivered weekly review waits unopened (components/coach/unread-threads.ts): the bubble and
   // the Chat tile carry a dot and say so in their names.
   const unread = useHasUnread();
   const askName = unread ? `Ask ${ASSISTANT_NAME}, ${UNREAD_SUFFIX}` : `Ask ${ASSISTANT_NAME}`;
-  // Camera and Upload both resolve to a "photo" capture (Grok audit 2026-10-02, finding 4: the
-  // deleted page composer's own camera button gated on captureMethods.includes("photo"), and these
-  // two tiles never carried that gate forward). Camera, Upload and Chat all hand over to the coach,
-  // so with it off only Weigh-in, which writes no chat turn, stays (PR #300 review of E2E-4).
-  const tiles = TILES.filter((tile) => {
-    if (tile.key === "weigh-in") return true;
-    if (!capabilities.coach) return false;
-    if (tile.key === "camera" || tile.key === "upload") return capabilities.captureMethods.includes("photo");
-    return true;
-  });
   /** A chat is listening: /coach itself, or the overlay over this page. */
   const live = onCoach || chatOpen;
   const dockState = useDockComposerState(live);
-  const [weightUnit, setWeightUnit] = useState<WeightUnit>(preferredWeightUnit);
-  // A unit switched from chat (and its Undo) shows in an open weigh-in field at once (W060).
-  // The typed weight outlives the weigh-in card, so closing it mid-entry keeps the number.
-  const [weightDraft, setWeightDraft] = useState("");
+  const { weightUnit, weightDraft, setWeightDraft, refreshWeightUnit } = useDockWeightUnit();
   const [coachOff, setCoachOff] = useState(false);
-  const shownUnit = useRef(weightUnit);
-  useEffect(() => {
-    const reread = () => {
-      const next = preferredWeightUnit();
-      // A number typed in one unit is not the same weight in the other: drop it, never reinterpret it.
-      if (next !== shownUnit.current) setWeightDraft("");
-      shownUnit.current = next;
-      setWeightUnit(next);
-    };
-    window.addEventListener(SETTINGS_CHANGED_EVENT, reread);
-    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, reread);
-  }, []);
   /** Shared by the field's own Send, the Chat tile and Weigh-in's follow-ups: a dock question goes
    *  to the chat that is listening (/coach, or the overlay over this page); on any other page it
    *  opens the overlay, which sends it once its thread is ready (U22, 2026-10-04: no route change).
@@ -242,9 +186,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
 
   function openWeighIn() {
     setTrayFor(false);
-    // Grok audit 2026-10-02, finding 5: weightUnit was only ever read at mount, so a kg/lb change
-    // made in Settings was ignored until the dock remounted. Read it again each time the field opens.
-    setWeightUnit(preferredWeightUnit());
+    refreshWeightUnit();
     setWeighing(true);
   }
 
@@ -346,39 +288,10 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
     <input ref={library} type="file" accept="image/*" className="sr-only" tabIndex={-1}
       aria-hidden="true" onChange={(event) => { picked(event.target.files); event.target.value = ""; }} />
 
-    <motion.div role="group" aria-label="Add to your question" inert={!tray}
-      className={`${styles.tray} absolute inset-x-0 top-0 grid gap-2 px-3 pt-3`}
-      style={{ opacity: trayReveal, y: trayRise, bottom: trayBottom,
-        gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }}>
-      {tiles.map((tile, index) => {
-        const Icon = tile.icon;
-        // Every tile but Chat (it only opens the conversation) follows the field's own disable.
-        const tileDisabled = tile.key !== "chat" && dockState.disabled;
-        const tileUnread = tile.key === "chat" && unread;
-        return <motion.button key={tile.key} type="button"
-          aria-label={tileUnread ? `${tile.name}, ${UNREAD_SUFFIX}` : tile.name}
-          aria-current={tile.key === "chat" && live ? "page" : undefined}
-          disabled={tileDisabled}
-          onClick={() => {
-            if (tile.key === "chat") chat();
-            else if (tile.key === "weigh-in") openWeighIn();
-            else pick(tile.key);
-          }}
-          // Grok audit 2026-10-02, finding 4: five tiles side by side with an icon and a label in a
-          // row overflowed a 320-390 px phone. Stacking the label under the icon lets each tile keep
-          // the full column width for its own text instead of splitting it with the glyph.
-          className={`${styles.trayTile} tap flex min-h-11 flex-col items-center justify-center gap-1 disabled:opacity-40`}
-          initial={false} animate={tray ? { scale: 1 } : { scale: 0.85 }}
-          transition={reduce ? INSTANT : { ...PRESS, delay: tray ? 0.04 * index : 0 }}
-          whileTap={reduce ? undefined : { scale: 0.92 }}>
-          <span className="relative flex">
-            <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
-            {tile.key === "chat" && <UnreadDot show={unread} className="absolute -right-1 -top-1" />}
-          </span>
-          <span className="whitespace-nowrap text-caption font-medium">{tile.label}</span>
-        </motion.button>;
-      })}
-    </motion.div>
+    <AssistantTray id={trayId} tray={tray} coachEnabled={capabilities.coach}
+      photoEnabled={capabilities.captureMethods.includes("photo")} disabled={dockState.disabled}
+      unread={unread} live={live} reduce={reduce} opacity={trayReveal} y={trayRise} bottom={trayBottom}
+      onPick={pick} onWeighIn={openWeighIn} onChat={chat} />
 
     <motion.form role="search" aria-label={`Ask ${ASSISTANT_NAME}`} aria-current={live ? "page" : undefined}
       inert={!open} onSubmit={submit} onBlur={blurred}
@@ -387,6 +300,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
       style={{ height: formHeight }}>
       {/* One glyph slot for both states: the closed bubble's mark becomes the + control. */}
       <button ref={attach} type="button" aria-label={tray ? "Hide attach options" : "Attach"} aria-expanded={tray}
+        aria-controls={trayId}
         tabIndex={open ? 0 : -1} onClick={() => { setWeighing(false); setTrayFor((out) => !out); }}
         className={`${styles.tab} tap flex size-11 shrink-0 items-center justify-center rounded-full`}>
         <AnimatePresence initial={false} mode="popLayout">
@@ -471,7 +385,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
      *  (components/coach/Composer.tsx), one line, role="status" so it's announced without stealing
      *  focus. It sits over the page, not the charcoal dock, so it carries its own light pill and
      *  ink (matte-reset): the dock's cream text roles were near-invisible there (UI audit 2026-10-18). */}
-    {notice && !weighVisible && <p role="status"
+    {notice && !weighVisible && <p role="status" aria-live="polite" aria-atomic="true"
       className="matte-reset pointer-events-none absolute inset-x-0 bottom-full z-10 m-0 mb-2 flex justify-center px-3">
       <span className="pill-in elev-1 px-3 py-1.5 text-center text-caption text-charcoal">{notice}</span>
     </p>}

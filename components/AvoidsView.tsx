@@ -52,7 +52,7 @@ export function DietStyleCard() {
     });
     setSaving(false);
   }
-  return <section className={`surface flex flex-col gap-2 p-4 ${feedback.controlProps.className}`}
+  return <section className={`surface flex flex-col gap-3 p-4 ${feedback.controlProps.className}`}
     aria-label="Diet style" data-feedback-state={feedback.controlProps["data-feedback-state"]}>
     <h2 className="m-0 text-caption font-medium text-charcoal">Diet style</h2>
     {!state && !error && <p className="m-0 text-caption text-graphite">Checking your diet settings…</p>}
@@ -109,7 +109,7 @@ export default function AvoidsView() {
       <RuleReviewCard onCompleted={() => setRulesVersion((value) => value + 1)} />
       {/* The one copy of the diet and rules editors; the affected-meals sheet scrolls here. */}
       <div id={FOOD_SETTINGS_ID} tabIndex={-1} aria-label="Food settings"
-        className="flex scroll-mt-4 flex-col gap-5 outline-none">
+        className="flex scroll-mt-4 flex-col gap-4 outline-none">
         <div className="shell"><DietStyleCard /></div>
         <AvoidRules key={rulesVersion} />
       </div>

@@ -60,10 +60,10 @@ function SleepLogger({ onLog }: { onLog: (hours: number, quality: number | null)
   };
   return (
     <CardFrame as="div" size="sm" title="Log last night" titleAs="h3">
-      <div className="pill-in flex gap-1 p-1" role="group" aria-label="Hours slept">
+      <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="Hours slept">
         {SLEEP_HOUR_PRESETS.map((h) => <Chip key={h} selected={hours === h} onClick={() => setHours(h)}>{h} h</Chip>)}
       </div>
-      <div className="pill-in flex gap-1 p-1" role="group" aria-label="How it felt (optional)">
+      <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="How it felt (optional)">
         {SLEEP_QUALITIES.map((q) => (
           <Chip key={q} selected={quality === q} onClick={() => setQuality(quality === q ? null : q)}>{QUALITY_LABELS[q]}</Chip>
         ))}

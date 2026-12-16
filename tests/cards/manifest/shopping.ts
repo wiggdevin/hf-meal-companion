@@ -40,4 +40,13 @@ export const SHOPPING_CARDS: CardManifestEntry[] = [
     states: ["opens a preview first", "leaves out rule marks", "toggles rule marks",
       "falls back to clipboard", "clipboard failure"],
     renderTest: "tests/shopping/share-preview-ui.test.tsx" },
+  // JADOS 04a A4: nearby lunch & saved home/travel areas panel, rendered through ShoppingView.
+  { path: "components/shopping/NearbyLunchPanel.tsx", card: "NearbyLunchPanel",
+    states: ["denied location manual fallback", "independent home/travel area save & erase",
+      "honest fallback"],
+    renderTest: "tests/shopping/jados-nearby-lunch.test.ts" },
+  // JADOS 04b: on-demand retailer handoff sheet, rendered through ShoppingList.
+  { path: "components/shopping/RetailerHandoffSheet.tsx", card: "RetailerHandoffSheet",
+    states: ["explicit non-order warning", "matched/uncovered breakdown", "unsupported channel"],
+    renderTest: "tests/shopping/jados-modes-areas-handoff.test.ts" },
 ];

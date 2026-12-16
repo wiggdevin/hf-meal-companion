@@ -86,6 +86,7 @@ struct QuickLogMenu: View {
         Divider()
         ForEach([250, 500, 750], id: \.self) { ml in
             Button("Log \(ml) ml") { Task { await model.logWater(Double(ml)) } }
+                .accessibilityLabel("Log \(ml) milliliters of water")
         }
         if model.pendingCount > 0 {
             Text("\(model.pendingCount) waiting to sync")

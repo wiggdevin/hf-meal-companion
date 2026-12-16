@@ -19,6 +19,7 @@ import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { readWeightSharingAllowed } from "@/lib/server/target-eligibility";
 import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
+import { assertDmDeliveryAllowed } from "@/lib/server/social-moderation-07b";
 import {
   JadasQualityGateError,
   ModerationUnavailableError,
@@ -493,6 +494,28 @@ async function loadVisibleProfileIds(
   const rows = await fetchProfileVisibilityRows(admin, profileIds);
   if (!rows) return new Set();
   return visibleOptedInProfileIds(admin, rows, cache);
+}
+
+/**
+ * Resolves the subset of `profileIds` that are active, verified 18+, and currently opted into
+ * JADOS social (`public.social_accounts.social_opted_in === true`). Fails closed with HTTP 503
+ * `social_unavailable` if either `social.profiles` or `public.social_accounts` cannot be read.
+ */
+export async function resolveVisibleProfileIdsStrict(
+  admin: SupabaseClient,
+  profileIds: readonly string[],
+  cache?: OptInLookupCache,
+): Promise<Set<string>> {
+  const rows = await fetchProfileVisibilityRows(admin, profileIds);
+  if (rows === null) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+  const lookupCache = cache ?? createOptInCache();
+  const visible = await visibleOptedInProfileIds(admin, rows, lookupCache);
+  if (lookupCache.failed) {
+    throw new HttpError(503, "social_unavailable", "Could not verify community visibility.");
+  }
+  return visible;
 }
 
 /**
@@ -2976,6 +2999,8 @@ export async function sendDirectMessage(
   if (input.sharedPostId) {
     await readPublishedPostRow(admin, input.sharedPostId, senderId, optInCache);
   }
+
+  await assertDmDeliveryAllowed(admin, senderId, recipientId);
 
   const messageId = randomUUID();
   const mod = await moderateAndAuditText(admin, {

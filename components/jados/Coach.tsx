@@ -38,9 +38,9 @@ export function ProteinChart({ week }: { week: ReturnType<typeof readings> }) {
   const max = Math.max(...logged, 1);
   if (!logged.length) return null;
   const mean = Math.round(logged.reduce((a, b) => a + b, 0) / logged.length);
-  return <div className="chart">
-    <div className="row"><b>Protein</b><small>{logged.length} of 7 days · {mean} g avg</small></div>
-    <div className="bars">{week.map(({ date, label, value }) =>
+  return <div className="chart" role="img" aria-label={`Protein: ${logged.length} of 7 days, ${mean} grams average`}>
+    <div className="row" aria-hidden="true"><b>Protein</b><small>{logged.length} of 7 days · {mean} g avg</small></div>
+    <div className="bars" aria-hidden="true">{week.map(({ date, label, value }) =>
       <div key={date} title={date}>
         <span>{value ?? "—"}</span>
         <i style={{ height: 64 * (value ?? 0) / max }} /><small>{label}</small>
@@ -64,7 +64,7 @@ export default function Coach({ tz, send, disabled }: { tz: string; send: (text:
         </div>
       </div>
       <div className="request">{prompts[question][1]}</div>
-      <div className="tasks"><Icon name="tiles" size={26} /><div>{prompts.map(([label], i) =>
+      <div className="tasks"><Icon name="tiles" size={26} /><div role="group" aria-label="Suggested prompts">{prompts.map(([label], i) =>
         <button type="button" key={label} onClick={() => setQuestion(i)}
           aria-pressed={question === i}>{label}</button>)}</div><div className="chips"><i>Preview</i></div></div>
       <p className="reply">What caught your eye? Ask about a meal or send a photo.</p>

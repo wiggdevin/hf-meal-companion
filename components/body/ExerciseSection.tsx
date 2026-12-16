@@ -71,17 +71,17 @@ function Logger({ onLog }: { onLog: (input: WorkoutLogInput) => Promise<boolean>
   };
   return (
     <CardFrame as="div" size="sm" title="Log a session" titleAs="h3">
-      <div className="pill-in flex flex-wrap gap-1 p-1" role="group" aria-label="Type">
+      <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="Type">
         {WORKOUT_MODALITIES.map((m) => (
           <Chip key={m} selected={modality === m} onClick={() => setModality(m)}>{MODALITY_LABELS[m]}</Chip>
         ))}
       </div>
-      <div className="pill-in flex gap-1 p-1" role="group" aria-label="Minutes">
+      <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="Minutes">
         {WORKOUT_PRESET_MINUTES.map((m) => (
           <Chip key={m} selected={minutes === m} onClick={() => setMinutes(m)}>{m} m</Chip>
         ))}
       </div>
-      <div className="pill-in flex gap-1 p-1" role="group" aria-label="Effort (optional)">
+      <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label="Effort (optional)">
         {EFFORTS.map((e) => (
           <Chip key={e.rpe} selected={rpe === e.rpe} onClick={() => setRpe(rpe === e.rpe ? null : e.rpe)}>{e.label}</Chip>
         ))}
@@ -112,7 +112,7 @@ function RecentRow({ workout, onDelete, onRpe }: { workout: Workout;
             <Tag tone={workout.source === "manual" ? "olive" : "sage"}>{sourceLabel(workout.source)}</Tag>
             {workout.activeKcal !== null && <Tag>{Math.round(workout.activeKcal)} kcal</Tag>}
           </div>
-          <div className="pill-in flex gap-1 p-1" role="group" aria-label={`Effort for ${title}`}>
+          <div className="pill-in flex flex-wrap gap-2 rounded-[24px] p-1" role="group" aria-label={`Effort for ${title}`}>
             {EFFORTS.map((e) => (
               <Chip key={e.rpe} selected={workout.rpe === e.rpe} disabled={busy}
                 onClick={() => { void run(() => onRpe(workout, workout.rpe === e.rpe ? null : e.rpe)); }}>

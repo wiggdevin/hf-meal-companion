@@ -120,8 +120,8 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
       <div className="sheetTitle">Review basket<button type="button" aria-label="Discard basket" disabled={busy}
         onClick={() => stage(null)}><Icon name="x" /></button></div>
       <h3>{recipe.name}</h3>
-      {stopped ? <p role="alert">Your rules changed. Close this basket and check the recipe again.</p>
-        : stale ? <p role="status">{RECIPE_RECHECK}</p> : <>
+      {stopped ? <p role="alert" aria-live="assertive">Your rules changed. Close this basket and check the recipe again.</p>
+        : stale ? <p role="status" aria-live="polite">{RECIPE_RECHECK}</p> : <>
         <div className="row">
           <button type="button" aria-label="Fewer servings" disabled={busy || count === 1} onClick={() => setCount(count - 1)}>−</button>
           <b>{count} {count === 1 ? "serving" : "servings"}</b>
@@ -133,7 +133,7 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
             onChange={() => setChoices({ ...choices, [row.id]: !row.checked })} />
         </label>)}
         <p>Recipe amounts. Check pack sizes before buying.</p>
-        {message && <p role="alert">{message}</p>}
+        {message && <p role="alert" aria-live="assertive">{message}</p>}
         <button type="button" className="primary" disabled={busy || !selected.length || selected.some((s) => s.length > 160)}
           onClick={() => void confirm()}>{busy ? "Adding…" : "Add " + Math.min(selected.length, MAX_QUICK_ITEMS) + " to list"}</button>
       </>}

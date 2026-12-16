@@ -192,9 +192,9 @@ describe("JADOS shopping: stale, missing and unknown prices", () => {
     expect(inCedar.amount).toBe(4);
   });
 
-  it.fails("JD-010 rejects stale quotes, zero-dollar quotes and unpriced manual lines in aggregateShopping.price", () => {
-    // Legacy aggregateShopping.price (active when PRICE_BOOK_ENABLED is off) accepts a 2020 stale
-    // quote, accepts a $0 quote, and ignores unpriced manual lines when declaring budgetMet: true.
+  it("JD-010 rejects stale quotes, zero-dollar quotes and unpriced manual lines in aggregateShopping.price", () => {
+    // Legacy aggregateShopping.price (active when PRICE_BOOK_ENABLED is off) must reject stale
+    // (>30 day) quotes, $0 quotes, and unpriced manual lines before declaring budgetMet: true.
     const use: RecipeUse = {
       recipe: syntheticRecipe({
         ingredients: [
@@ -223,17 +223,76 @@ describe("JADOS shopping: stale, missing and unknown prices", () => {
     });
     expect(res.price.estimatedCheckoutAmount).toBeNull();
     expect(res.price.budgetMet).toBeNull();
+
+    // Fresh positive quote still refuses complete/budgetMet when an unpriced manual item is present.
+    const withManual = aggregateShopping(syntheticPeriod({ budgetAmount: 20 }), [use], {
+      identityFor: syntheticIdentityFor,
+      asOf: SYNTHETIC_AS_OF,
+      existingLines: [syntheticManualLine({ id: "m1", name: "Unpriced manual item" })],
+      prices: [
+        {
+          identity: syntheticIdentity("ref-chickpeas"),
+          packageGrams: 500,
+          amount: 4,
+          currency: "USD",
+          locale: "US-SYNTH",
+          source: "manual",
+          observedAt: "2026-12-10",
+        },
+      ],
+    });
+    expect(withManual.price.estimatedCheckoutAmount).toBeNull();
+    expect(withManual.price.budgetMet).toBeNull();
+
+    // Stale quote alone (>30 days) is rejected even without manual lines.
+    const staleOnly = aggregateShopping(syntheticPeriod({ budgetAmount: 20 }), [use], {
+      identityFor: syntheticIdentityFor,
+      asOf: SYNTHETIC_AS_OF,
+      prices: [
+        {
+          identity: syntheticIdentity("ref-chickpeas"),
+          packageGrams: 500,
+          amount: 4,
+          currency: "USD",
+          locale: "US-SYNTH",
+          source: "manual",
+          observedAt: "2026-11-10",
+        },
+      ],
+    });
+    expect(staleOnly.price.estimatedCheckoutAmount).toBeNull();
+    expect(staleOnly.price.budgetMet).toBeNull();
+
+    // $0 quote alone is rejected even when fresh.
+    const zeroOnly = aggregateShopping(syntheticPeriod({ budgetAmount: 20 }), [use], {
+      identityFor: syntheticIdentityFor,
+      asOf: SYNTHETIC_AS_OF,
+      prices: [
+        {
+          identity: syntheticIdentity("ref-chickpeas"),
+          packageGrams: 500,
+          amount: 0,
+          currency: "USD",
+          locale: "US-SYNTH",
+          source: "manual",
+          observedAt: "2026-12-11",
+        },
+      ],
+    });
+    expect(zeroOnly.price.estimatedCheckoutAmount).toBeNull();
+    expect(zeroOnly.price.budgetMet).toBeNull();
   });
 });
 
-describe("JADOS shopping: Save money / Balanced / Premium mode capability check", () => {
-  it("records that ShoppingPeriod.mode only supports simple|balanced (no Save money/Balanced/Premium modes exist yet)", () => {
+describe("JADOS shopping: Save money / Balanced / Premium price modes", () => {
+  it("validates priceMode (save_money | balanced | premium) alongside ShoppingPeriod.mode (simple | balanced)", () => {
     const base = {
       startDate: "2026-12-14",
       endDate: "2026-12-20",
       timezone: "UTC",
       people: 2,
       mealCoverage: ["dinner"],
+      mode: "balanced" as const,
       effort: "standard" as const,
       maxActiveMinutes: null,
       variety: "balanced" as const,
@@ -245,18 +304,20 @@ describe("JADOS shopping: Save money / Balanced / Premium mode capability check"
 
     expect(periodDraft.safeParse({ ...base, mode: "simple" }).success).toBe(true);
     expect(periodDraft.safeParse({ ...base, mode: "balanced" }).success).toBe(true);
-    expect(periodDraft.safeParse({ ...base, mode: "save_money" }).success).toBe(false);
-    expect(periodDraft.safeParse({ ...base, mode: "premium" }).success).toBe(false);
+    expect(periodDraft.safeParse({ ...base, priceMode: "save_money" }).success).toBe(true);
+    expect(periodDraft.safeParse({ ...base, priceMode: "balanced" }).success).toBe(true);
+    expect(periodDraft.safeParse({ ...base, priceMode: "premium" }).success).toBe(true);
+    expect(periodDraft.safeParse({ ...base, priceMode: "invalid" }).success).toBe(false);
 
     // Controlled fixture has Harbor ($16.50 complete), Cedar (partial 2/3), Valley ($13.25 complete).
     const { lines, quotes } = controlledMultiStoreFixture();
     const harbor = priceList({
-      period: { currency: "USD", budgetAmount: null },
-      lines, windows: [], quotes, storeId: STORE_HARBOR.placeId, asOf: SYNTHETIC_AS_OF, readComplete: true,
+      period: { currency: "USD", budgetAmount: null, priceMode: "premium" },
+      lines, windows: [], quotes, storeId: STORE_HARBOR.placeId, strictStore: true, asOf: SYNTHETIC_AS_OF, readComplete: true,
     });
     const valley = priceList({
-      period: { currency: "USD", budgetAmount: null },
-      lines, windows: [], quotes, storeId: STORE_VALLEY.placeId, asOf: SYNTHETIC_AS_OF, readComplete: true,
+      period: { currency: "USD", budgetAmount: null, priceMode: "save_money" },
+      lines, windows: [], quotes, storeId: STORE_VALLEY.placeId, strictStore: true, asOf: SYNTHETIC_AS_OF, readComplete: true,
     });
     expect(harbor.estimatedCheckoutAmount).toBe(16.5);
     expect(valley.estimatedCheckoutAmount).toBe(13.25);

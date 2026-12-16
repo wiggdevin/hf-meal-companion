@@ -48,6 +48,7 @@ export default function FirstRun({ children }: { children: ReactNode }) {
   if (!active) return <div className="jados-setup">{children}</div>;
   const second = guide === owner.epoch;
   return <main className="first-run matte">
+    <h1 className="sr-only">JADOS Setup</h1>
     <Kit screen="setupPhone">
       <div key={String(second)} className={"setupStep " + (second ? "s1" : "s0")}>
         {second && <div className="setupTop"><button type="button" aria-label="Back" onClick={() => setGuide(undefined)}>
