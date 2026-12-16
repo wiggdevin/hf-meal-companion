@@ -315,7 +315,7 @@ describe("PrivateTracks UI", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it("previews the example route without saving, saves only on confirmation, and keeps one row on replay", async () => {
+  it("previews the example route read-only without saving, while imported files save on confirmation and keep one row on replay", async () => {
     render(<PrivateTracks h={hA} />);
     fireEvent.click(screen.getByRole("button", { name: "Private routes" }));
     await screen.findByText("No private routes yet");
@@ -330,25 +330,37 @@ describe("PrivateTracks UI", () => {
     expect(within(preview).getByText("Run")).toBeTruthy();
     expect(within(preview).getByText("16 min 8 s")).toBeTruthy();
     expect(within(preview).getByText("Recorder")).toBeTruthy();
+    expect(within(preview).getByText(/Example routes are not saved to your account/i)).toBeTruthy();
+    expect(within(preview).queryByRole("button", { name: "Save" })).toBeNull();
     expect(preview.textContent).not.toContain("0.003");
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
 
-    // Cancel saves nothing.
-    fireEvent.click(within(preview).getByRole("button", { name: "Cancel" }));
+    // Closing the example preview writes nothing to /api/training/tracks.
+    fireEvent.click(within(preview).getByRole("button", { name: "Close preview" }));
+    await screen.findByText("No private routes yet");
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    expect(storeByAccount[ACCOUNT_A]).toEqual([]);
+
+    // Importing a real file previews without saving; Cancel saves nothing.
+    const runFile = () => makeJsonFile(JSON.stringify(exampleTrack()), "run.json");
+    fireEvent.change(screen.getByLabelText("Import route JSON file"), { target: { files: [runFile()] } });
+    await screen.findByRole("heading", { name: "Preview route" });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByText("No private routes yet");
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
 
-    // Preview again and explicitly Save.
-    fireEvent.click(screen.getByRole("button", { name: "Preview example route" }));
-    await screen.findByRole("heading", { name: "Preview example route" });
+    // Import again and explicitly Save.
+    fireEvent.change(screen.getByLabelText("Import route JSON file"), { target: { files: [runFile()] } });
+    await screen.findByRole("heading", { name: "Preview route" });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Run route saved.");
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
 
-    // Replay the exact same example track: duplicate server response still produces only ONE row.
-    fireEvent.click(screen.getByRole("button", { name: "Preview example route" }));
-    await screen.findByRole("heading", { name: "Preview example route" });
+    // Replay the exact same imported file: duplicate server response still produces only ONE row.
+    fireEvent.change(screen.getByLabelText("Import route JSON file"), { target: { files: [runFile()] } });
+    await screen.findByRole("heading", { name: "Preview route" });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Run route saved.");
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
@@ -444,8 +456,10 @@ describe("PrivateTracks UI", () => {
     await screen.findByRole("img", { name: /Ride route trace/i });
 
     // 3. Save network failure keeps preview; retry replays the same Track and saves once.
-    fireEvent.click(screen.getByRole("button", { name: "Preview example route" }));
-    await screen.findByRole("heading", { name: "Preview example route" });
+    fireEvent.change(screen.getByLabelText("Import route JSON file"), {
+      target: { files: [makeJsonFile(JSON.stringify(exampleTrack()), "run.json")] },
+    });
+    await screen.findByRole("heading", { name: "Preview route" });
     intercept = lost;
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("We couldn't confirm that this route was saved");
