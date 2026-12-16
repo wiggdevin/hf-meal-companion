@@ -67,6 +67,7 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
             {["Swap", "Workout", "Basket", "Compare", "Tonight"][i]}</button>)}</div>
         {intent === "plan" && (
           <div className="flex flex-col gap-2">
+            <p className="m-0 text-overline uppercase text-muted">Plan a training week</p>
             <Button
               variant="secondary"
               block
