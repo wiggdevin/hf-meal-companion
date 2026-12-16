@@ -1,13 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import { queueCoachDockText } from "@/components/coach/use-dock-submit";
 import { askInPage } from "@/components/dock/ask-in-page";
+import Button from "@/components/ui/Button";
 import { Icon } from "./Kit";
-import Training from "./Training";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
+
+const ProgramBuilder = dynamic(() => import("@/components/training/ProgramBuilder"), { ssr: false });
 
 export const questions = {
   swap: "What could I swap in this recipe? Compare portions and macro changes.",
@@ -26,6 +29,7 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
   const [question, setQuestion] = useState("");
   const [attached, setAttached] = useState(false);
   const [error, setError] = useState("");
+  const [builderOpen, setBuilderOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const handoffRef = useRef(false);
@@ -61,7 +65,21 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
         <div className="dash-prompts" role="group" aria-label="Prompt templates">{(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) =>
           <button type="button" key={key} aria-pressed={intent === key} onClick={() => { setIntent(key); setQuestion(questions[key]); }}>
             {["Swap", "Workout", "Basket", "Compare", "Tonight"][i]}</button>)}</div>
-        {intent === "plan" && <Training key={String(attached)} source={attached && flow === "plan" ? context.split("\n")[0] : undefined} />}
+        {intent === "plan" && (
+          <div className="flex flex-col gap-2">
+            <Button
+              variant="secondary"
+              block
+              onClick={() => {
+                setBuilderOpen(true);
+                dismissSheet(dialog.current);
+                tapFeedback("select");
+              }}
+            >
+              Build a program from this
+            </Button>
+          </div>
+        )}
         <textarea rows={3} maxLength={2000} value={question} onChange={(event) => setQuestion(event.target.value)}
           aria-label="Question for Dash" />
         <p>Only your question{attached && " and the displayed source text"} will be added to your chat.</p>
@@ -78,5 +96,12 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
           }}>Send to Dash <Icon name="send" size={16} /></Link>}
       </div>
     </dialog>
+    {builderOpen && (
+      <ProgramBuilder
+        variant="sheet"
+        source={attached ? { title } : undefined}
+        onClose={() => setBuilderOpen(false)}
+      />
+    )}
   </>;
 }
