@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GET, POST } from "@/app/api/training/shares/route";
-import type { ShareRow } from "@/lib/server/activity-share-store";
+import { ownedShareIds, type ShareRow } from "@/lib/server/activity-share-store";
 import type { SharePreview } from "@/lib/training/shares";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -53,6 +53,7 @@ const state = vi.hoisted(() => ({
   tracksTableMissing: false,
   tracks: new Map<string, { user_id: string; workout_id: string; track: unknown }>(),
   shares: new Map<string, StoredShare>(),
+  sharesError: null as { code?: string; message?: string } | null,
   rateLimit: vi.fn(),
 }));
 
@@ -159,6 +160,9 @@ function makeQuery(table: string, schemaName = "public") {
       return { data: matches, error: null };
     }
     if (schemaName === "social" && table === "activity_shares") {
+      if (state.sharesError) {
+        return { data: null, error: state.sharesError };
+      }
       const id = eq("id");
       const ownerId = eq("owner_id");
       const rows = [...state.shares.values()].filter((s) => {
@@ -320,6 +324,7 @@ beforeEach(() => {
   state.tracksTableMissing = false;
   state.tracks.clear();
   state.shares.clear();
+  state.sharesError = null;
   state.rateLimit.mockReset();
 
   state.accounts.set(OWNER, makeAdultAccount(OWNER, OWNER_PROFILE));
@@ -510,6 +515,41 @@ describe("Gate 07a peer, block, outsider, revocation, and owner withdrawal bound
 
     const afterManage = await get(OWNER, "?manage=1");
     await expect(afterManage.json()).resolves.toEqual({ owned: [] });
+  });
+
+  it("maps ownedShareIds DB errors through handleDbError (503 unavailable and redacted raw errors)", async () => {
+    for (const code of ["42P01", "PGRST205", "3F000", "PGRST106"]) {
+      state.sharesError = {
+        code,
+        message: `relation "social.activity_shares" missing secret_pg_canary (${code})`,
+      };
+      const res = await get(OWNER, "?manage=1");
+      expect(res.status, code).toBe(503);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      const raw = await res.text();
+      expect(raw).not.toContain("secret_pg_canary");
+      expect(JSON.parse(raw)).toMatchObject({ error: "unavailable" });
+    }
+
+    state.sharesError = {
+      code: "XX000",
+      message: "raw postgres internal secret_pg_canary detail",
+    };
+    await expect(ownedShareIds(makeFakeClient(), OWNER)).rejects.toThrow(
+      "activity_shares owned: database error (XX000)",
+    );
+    try {
+      await ownedShareIds(makeFakeClient(), OWNER);
+      expect.unreachable("expected ownedShareIds to throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).not.toContain("secret_pg_canary");
+    }
+
+    const res = await get(OWNER, "?manage=1");
+    expect(res.status).toBe(500);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.text()).not.toContain("secret_pg_canary");
   });
 });
 

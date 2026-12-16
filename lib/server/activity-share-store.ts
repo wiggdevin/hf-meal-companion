@@ -240,7 +240,7 @@ export async function ownedShareIds(admin: SupabaseClient, userId: string): Prom
       .order("id", { ascending: false })
       .range(from, to);
     if (error) handleDbError("activity_shares owned", error);
-    return { data: data as { id: string }[] | null, error: null };
+    return { data: data ?? [], error: null };
   });
   return rows.map((row) => row.id);
 }
