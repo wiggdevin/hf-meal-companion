@@ -509,6 +509,11 @@ html[data-card-step] .surface.card-ink .surface :where(.surface):not(.matte, .me
   gap: 8px;
   border-radius: 24px;
 }
+.pill-in[role="group"]:not(.grid) > .tap {
+  flex: 1 0 auto;
+  min-width: max(44px, fit-content);
+  max-width: 100%;
+}
 
 /* Meal card: an eaten plan slot takes a light tint of the section hue. */
 .meal-card {

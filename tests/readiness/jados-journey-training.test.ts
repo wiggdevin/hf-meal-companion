@@ -16,11 +16,16 @@ describe("journey A5 helpers", () => {
     const body = watchPayload({ vendorId: "v1", start: "2026-12-12T18:00:00.000Z", end: "2026-12-12T18:45:00.000Z", kcal: 320 });
     expect(healthIngestBodySchema.safeParse(body).success).toBe(true);
   });
-  it("calls the workout tool by its registered name, and no training-session tool exists yet", () => {
+  it("calls the workout and read-only session tools by their registered names; write session tools remain deferred (JG-026)", () => {
     const names: string[] = [];
     registerTools({ registerTool: (name: string) => { names.push(name); } } as never,
       { admin: {}, userId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", scopes: [...TOKEN_SCOPES] } as never);
     expect(names).toContain("log_workout");
-    expect(missingIntents(names, TRAINING_INTENTS)).toEqual(Object.keys(TRAINING_INTENTS));
+    expect(names).toContain("list_training_sessions");
+    expect(missingIntents(names, TRAINING_INTENTS)).toEqual([
+      "start a training session",
+      "record or correct a set",
+      "pause, resume or finish a session",
+    ]);
   });
 });

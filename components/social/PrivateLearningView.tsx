@@ -127,7 +127,7 @@ export default function PrivateLearningView({
         <div
           role="group"
           aria-label="Learning topic filter"
-          className="mt-3 flex flex-wrap gap-1.5"
+          className="pill-in mt-3 flex flex-wrap gap-2 p-1"
         >
           {TOPIC_FILTERS.map((item) => (
             <Chip
@@ -158,7 +158,7 @@ export default function PrivateLearningView({
                   </div>
                   <button
                     type="button"
-                    className="shrink-0 text-caption font-medium text-link underline-offset-2 hover:underline"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-3 text-caption font-medium text-link underline-offset-2 hover:underline"
                     aria-expanded={expanded}
                     aria-controls={panelId}
                     onClick={() => setOpenId(expanded ? null : guide.id)}
@@ -181,16 +181,16 @@ export default function PrivateLearningView({
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-hairline pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-hairline pt-3">
           <Link
-            href="/today"
-            className="text-caption font-medium text-link underline-offset-2 hover:underline"
+            href="/"
+            className="inline-flex min-h-11 items-center text-caption font-medium text-link underline-offset-2 hover:underline"
           >
             Open Today &amp; meal plan
           </Link>
           <Link
             href="/train"
-            className="text-caption font-medium text-link underline-offset-2 hover:underline"
+            className="inline-flex min-h-11 items-center text-caption font-medium text-link underline-offset-2 hover:underline"
           >
             Open Train &amp; recovery
           </Link>

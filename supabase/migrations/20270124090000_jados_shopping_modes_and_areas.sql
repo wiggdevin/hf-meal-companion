@@ -71,7 +71,7 @@ grant all on table public.shopping_saved_areas to service_role;
 create table if not exists public.shopping_handoff_sessions (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
-  period_id uuid not null references public.shopping_periods(id) on delete cascade,
+  period_id uuid not null,
   retailer_key text not null check (char_length(btrim(retailer_key)) between 1 and 64),
   store_place_id text check (store_place_id is null or char_length(btrim(store_place_id)) between 1 and 200),
   channel text not null check (channel in ('pickup', 'delivery', 'in_store')),
@@ -79,7 +79,9 @@ create table if not exists public.shopping_handoff_sessions (
   uncovered_count integer not null default 0 check (uncovered_count >= 0),
   is_order_receipt boolean not null default false check (is_order_receipt = false),
   created_at timestamptz not null default now(),
-  primary key (user_id, id)
+  primary key (user_id, id),
+  constraint shopping_handoff_sessions_period_owner_fk
+    foreign key (period_id, user_id) references public.shopping_periods(id, user_id) on delete cascade
 );
 
 comment on table public.shopping_handoff_sessions is
@@ -101,7 +103,13 @@ create policy shopping_handoff_sessions_owner_select on public.shopping_handoff_
 drop policy if exists shopping_handoff_sessions_owner_insert on public.shopping_handoff_sessions;
 create policy shopping_handoff_sessions_owner_insert on public.shopping_handoff_sessions
   for insert to authenticated
-  with check (user_id = (select auth.uid()));
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1 from public.shopping_periods p
+       where p.id = period_id and p.user_id = (select auth.uid())
+    )
+  );
 
 drop policy if exists shopping_handoff_sessions_owner_delete on public.shopping_handoff_sessions;
 create policy shopping_handoff_sessions_owner_delete on public.shopping_handoff_sessions

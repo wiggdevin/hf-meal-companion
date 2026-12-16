@@ -204,7 +204,7 @@ export default function RetailerHandoffSheet({
               <CardFrame as="section" size="sm" tone="recess" title="Uncovered items" titleAs="h3">
                 <ul className="m-0 mt-1.5 flex list-none flex-col gap-1.5 p-0 text-caption text-charcoal">
                   {prepared.handoff.uncovered.map((item) => (
-                    <li key={item.lineId} className="border-t border-hairline pt-1.5 first:border-t-0 first:pt-0">
+                    <li key={item.lineId} className="border-t border-hairline pt-1.5 first:border-none first:pt-0">
                       <p className="m-0 font-medium">{item.name}</p>
                       <p className="m-0 text-tiny text-muted">{item.reason}</p>
                     </li>

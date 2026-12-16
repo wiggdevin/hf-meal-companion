@@ -155,5 +155,17 @@ describe.skipIf(!HAS_BRANCH)("shopping modes, saved areas, and handoff sessions 
       is_order_receipt: true,
     });
     expect(badReceipt.error).not.toBeNull();
+
+    // Composite (period_id, user_id) FK blocks cross-account references even via service_role.
+    const crossOwner = await admin.from("shopping_handoff_sessions").insert({
+      user_id: b.userId,
+      period_id: period.id,
+      retailer_key: "instacart_handoff",
+      channel: "pickup",
+      matched_count: 1,
+      uncovered_count: 0,
+      is_order_receipt: false,
+    });
+    expect(crossOwner.error).not.toBeNull();
   });
 });

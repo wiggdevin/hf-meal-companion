@@ -120,7 +120,7 @@ describe("PrivateLearningView (07a fallback)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
     expect(screen.getByText(/scale back workout intensity before cutting nutrition/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Open Today/i }).getAttribute("href")).toBe("/today");
+    expect(screen.getByRole("link", { name: /Open Today/i }).getAttribute("href")).toBe("/");
     expect(screen.getByRole("link", { name: /Open Train/i }).getAttribute("href")).toBe("/train");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
