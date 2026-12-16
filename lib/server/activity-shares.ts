@@ -114,14 +114,14 @@ function currentProfile(ctx: AdultSocialContext) {
   return ctx.profile;
 }
 
-async function recipient(ctx: AdultSocialContext, handle: string) {
+async function recipient(ctx: AdultSocialContext, handle: string, preloadedBlocked?: Set<string>) {
   const me = currentProfile(ctx);
   const { data, error } = await ctx.admin.schema("social").from("profiles")
     .select("user_id, public_profile_id").eq("handle", handle)
     .eq("is_active", true).eq("is_adult", true).maybeSingle();
   if (error) throw unavailable();
   if (!data || data.user_id === ctx.userId) throw missing();
-  const blocked = await getMutualBlockedIds(ctx.admin, me.publicProfileId);
+  const blocked = preloadedBlocked ?? await getMutualBlockedIds(ctx.admin, me.publicProfileId);
   if (blocked.has(data.public_profile_id)) throw missing();
   try {
     const { account } = await resolveVerifiedAdultBirthDate(ctx.admin, data.user_id, isoDateIn("Etc/GMT+12"));
@@ -144,11 +144,11 @@ function card(row: ShareRow, userId: string): ActivityCard {
   return { ...row.preview, id: row.id, mine: row.owner_id === userId, kudos: row.kudos, copied: row.copied };
 }
 
-async function visible(ctx: AdultSocialContext, row: ShareRow) {
+async function visible(ctx: AdultSocialContext, row: ShareRow, preloadedBlocked?: Set<string>) {
   const me = currentProfile(ctx);
   const mine = row.owner_id === ctx.userId;
   if ((!mine && row.viewer_id !== ctx.userId) || me.handle !== (mine ? row.preview.owner : row.preview.viewer)) throw missing();
-  const peer = await recipient(ctx, mine ? row.preview.viewer : row.preview.owner);
+  const peer = await recipient(ctx, mine ? row.preview.viewer : row.preview.owner, preloadedBlocked);
   if (peer.userId !== (mine ? row.viewer_id : row.owner_id)) throw missing();
   await requireLive(ctx, row.owner_id, row.source_kind, row.source_id);
   return card(row, ctx.userId);
@@ -159,7 +159,8 @@ export async function readSharedActivity(ctx: AdultSocialContext, id: string) {
 }
 
 export async function activityFeed(ctx: AdultSocialContext) {
-  const { handle } = currentProfile(ctx);
+  const me = currentProfile(ctx);
+  const { handle } = me;
   const [sessions, tracks, rows] = await Promise.all([
     listSessions(ctx.client, ctx.userId),
     listOwnTracks(ctx.client, ctx.userId),
@@ -178,9 +179,11 @@ export async function activityFeed(ctx: AdultSocialContext) {
       label: (t.sport === "ride" ? "Ride" : "Run") + " · " + t.distanceM + " m · " + t.start.slice(0, 16),
     });
   }
+  // Hoist the caller's mutual block set once per feed request (eliminates bounded N+1 block queries).
+  const blocked = rows.length > 0 ? await getMutualBlockedIds(ctx.admin, me.publicProfileId) : new Set<string>();
   const cards = await Promise.all(rows.map(async (row) => {
     try {
-      return await visible(ctx, row);
+      return await visible(ctx, row, blocked);
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) return null;
       throw e;

@@ -212,10 +212,7 @@ export default function WeekPage() {
   const weekHasTargets = weekDays.some((day) => day.targets !== null);
 
   return (
-    <main
-      className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-8"
-      style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
-    >
+    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
       <header className="jados-week flex flex-col gap-2.5 px-1">
         <PageTitle title="Week" back={{ href: returnDate ? `/?d=${returnDate}` : "/", label: "Today" }} trailing={<HeaderAvatar />} />
 

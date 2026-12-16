@@ -53,7 +53,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
     <label>Start date<input type="date" value={start} onChange={(e) => {
       if (/^\d{4}-\d\d-\d\d$/.test(e.target.value)) setStart(e.target.value);
     }} /></label>
-    <div className="options">{([2, 3, 4] as const).map((n) => <button key={n} type="button"
+    <div className="options" role="group" aria-label="Training days per week">{([2, 3, 4] as const).map((n) => <button key={n} type="button"
       aria-pressed={count === n} onClick={() => setCount(n)}>{n} days</button>)}</div>
     <div className="row">
       <button type="button" aria-label="Previous training week" disabled={!week} onClick={() => setWeek(week - 1)}><Icon name="back" /></button>
@@ -63,8 +63,8 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
     <div className="weekStrip">{dates.map((date, i) => <div key={date} className={SCHEDULE_LAYOUTS[count].includes(i) ? "lit" : ""}>
       <small>{new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "narrow" })}</small>{date.slice(8)}</div>)}</div>
     <p>Highlighted training dates repeat for four weeks. Saving here won’t log a workout or change your calorie targets.</p>
-    {error && <p role="alert">{error}</p>}
-    {before && before.written === raw && (raw === null || JSON.stringify({ count, start, name: name.trim() }) === raw) ? <div className="row"><b role="status">{raw ? "Saved in Train on this device" : "Schedule removed"}</b>
+    {error && <p role="alert" aria-live="assertive">{error}</p>}
+    {before && before.written === raw && (raw === null || JSON.stringify({ count, start, name: name.trim() }) === raw) ? <div className="row"><b role="status" aria-live="polite">{raw ? "Saved in Train on this device" : "Schedule removed"}</b>
       <button type="button" onClick={() => commit(before.original, true)}>Undo</button></div>
       : <div className="row">{saved && <button type="button" onClick={() => commit(null)}>Clear</button>}
         <button type="button" className="mainAction" disabled={!name.trim()}

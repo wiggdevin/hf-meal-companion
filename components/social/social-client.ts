@@ -208,7 +208,7 @@ type ErrorPayload = {
   reasonCodes?: string[];
 };
 
-async function parseSocialResponse<T>(h: AccountHandle, res: Response): Promise<T> {
+export async function parseSocialResponse<T>(h: AccountHandle, res: Response): Promise<T> {
   if (res.ok) {
     return accountJson<T>(h, res);
   }

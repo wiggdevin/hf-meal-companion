@@ -100,7 +100,7 @@ export default function FoodsTabs() {
         role="tabpanel"
         id={PANEL_ID}
         aria-labelledby={tabId(tab)}
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-4"
       >
         {tab === "eats" ? <EatsView recipeAccess={recipeAccess} /> : <AvoidsView />}
       </div>

@@ -11,14 +11,17 @@ struct JadosLaunch: View {
     var body: some View {
         ZStack {
             Color("LaunchGround")
+                .accessibilityHidden(true)
             RadialGradient(colors: [tint.opacity(0.22), tint.opacity(0)],
                            center: .center, startRadius: 0, endRadius: 250)
                 .opacity(arrived ? 1 : 0)
+                .accessibilityHidden(true)
             Image("Wordmark")
                 .resizable().scaledToFit()
                 .frame(maxWidth: 264)
-                .scaleEffect(arrived ? 1 : 0.95)
+                .scaleEffect(reduceMotion || arrived ? 1 : 0.95)
                 .accessibilityLabel("JADOS")
+                .accessibilityAddTraits(.isHeader)
             if slow {
                 ProgressView("Opening JADOS…")
                     .font(.footnote).foregroundStyle(.secondary)

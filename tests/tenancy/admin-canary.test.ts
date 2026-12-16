@@ -78,7 +78,7 @@ async function readAllTools(userId: string): Promise<string> {
     get_dynamic_nutrition: { date: DATE },
   };
   const reads = [
-    "get_body_data", "get_workouts", "get_sleep", "get_dynamic_nutrition",
+    "get_body_data", "list_training_sessions", "get_workouts", "get_sleep", "get_dynamic_nutrition",
     "get_expenditure_status", "get_targets", "get_constraints", "list_coach_messages",
   ];
   const writes = ["set_constraints", "log_workout", "log_sleep"];

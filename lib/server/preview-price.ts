@@ -38,7 +38,7 @@ export function previewWindows(periodId: string, lines: readonly ShoppingLine[],
 
 /** The summary for a list read from the database (accept) or built from a preview. */
 export async function summarizePrice(client: SupabaseClient, userId: string, input: {
-  period: Pick<ShoppingPeriod, "currency" | "budgetAmount" | "timezone">;
+  period: Pick<ShoppingPeriod, "currency" | "budgetAmount" | "timezone" | "priceMode">;
   lines: readonly ShoppingLine[]; windows: readonly ShoppingPurchaseWindow[];
   readComplete: boolean; purpose: string;
 }): Promise<PriceSummary> {

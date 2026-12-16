@@ -13,7 +13,7 @@
  *   neutral    beige, a muted dot: nothing here yet ("No ready meal options yet")
  * Text is always ink on the light wash, so it stays readable inside a matte card too.
  */
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { spring } from "@/lib/design/motion";
 
@@ -53,12 +53,14 @@ export default function Notice({ tone = "info", title, children, action, onDismi
   className?: string;
 }) {
   const reduce = useReducedMotion();
-  return <motion.div role={noticeRole(tone)} data-tone={tone}
+  const present = useIsPresent();
+  return <motion.div role={noticeRole(tone)} aria-live={tone === "error" ? "assertive" : "polite"}
+    aria-atomic="true" inert={!present} aria-hidden={present ? undefined : true} data-tone={tone}
     className={`notice flex min-w-0 items-start gap-3 p-3 ${className}`.trim()}
     initial={reduce ? false : { opacity: 0, y: 6, scale: 0.98 }}
     animate={{ opacity: 1, y: 0, scale: 1 }}
     transition={spring("smooth", reduce)}>
-    <span className="notice-mark mt-px">{icon ?? <ToneIcon tone={tone} />}</span>
+    <span className="notice-mark mt-px" aria-hidden="true">{icon ?? <ToneIcon tone={tone} />}</span>
     <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
       {title && <p className="notice-title m-0 text-caption font-semibold">{title}</p>}
       {children && <p className="m-0 text-caption text-graphite">{children}</p>}

@@ -43,8 +43,8 @@ function errorWords(e: unknown, action: "load" | "link" | "unlink"): string {
  * Quiet row on a finished session's review to explicitly link or unlink one same-account watch
  * workout within a day of the session. Always online-only: never queues offline.
  */
-export default function ImportLinkRow({ h, session, synced }: {
-  h: AccountHandle; session: TrainingSession; synced: boolean;
+export default function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
+  h: AccountHandle; session: TrainingSession; synced: boolean; refreshKey?: number;
 }) {
   const online = useOnline();
   const [open, setOpen] = useState(false);
@@ -70,7 +70,7 @@ export default function ImportLinkRow({ h, session, synced }: {
       },
     );
     return () => { active = false; };
-  }, [h, session.id, online, synced, reloadCount]);
+  }, [h, session.id, online, synced, reloadCount, refreshKey]);
 
   const requestIdFor = (action: "link" | "unlink", workoutId: string): string => {
     const key = `${action}:${workoutId}`;

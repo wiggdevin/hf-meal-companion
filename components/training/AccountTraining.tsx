@@ -23,6 +23,8 @@ import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
 import StrengthProgram from "./StrengthProgram";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
+import TrainingInsights from "./TrainingInsights";
+import { preferredDistance } from "./units";
 import { useTrainingStore } from "./useTrainingStore";
 
 /**
@@ -36,9 +38,9 @@ function shownSession(sessions: LocalTrainingSession[], chosen: string | null): 
 }
 
 /** Everything of one account's training: the messages, the live or opened session, the start card and the list. */
-export default function AccountTraining({ h, client }: { h: AccountHandle; client: TrainingClient }) {
-  const { store, view } = useTrainingStore(h, client);
+export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
   const [chosen, setChosen] = useState<string | null>(null);
+  const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
   const [logging, setLogging] = useState<DistanceKind | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const logRun = useRef<HTMLButtonElement>(null);
@@ -50,7 +52,8 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
     wasLogging.current = logging;
   }, [logging]);
   const sessions = view.sessions ?? [];
-  const shown = shownSession(sessions, chosen);
+  const effectiveChosen = chosen !== null && !view.ended.includes(chosen) ? chosen : null;
+  const shown = shownSession(sessions, effectiveChosen);
   const live = shown !== null && isLive(shown.session);
   const liveId = live ? shown.session.id : null;
   // A session that ends elsewhere takes its long form, the keyboard and the scroll place with it, so
@@ -105,19 +108,25 @@ export default function AccountTraining({ h, client }: { h: AccountHandle; clien
         <NutritionReview h={h} />
       </div>
     </div>
+    {shown === null && !logging && <TrainingInsights view={view} unit={preferredDistance(h)} />}
     {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }
 
-/** A session that was live here ended on another device. Say which way, when it is known. */
+/** A session that was live here ended in another tab or on another device. Say which way, when it is known. */
 function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
   view: TrainingView; id: string; shown: boolean; onOpen: () => void; onDismiss: () => void;
 }) {
-  const finished = view.recent.some((r) => r.id === id)
-    || view.sessions?.some((s) => s.session.id === id && s.session.status === "finished");
+  const local = view.sessions?.find((s) => s.session.id === id);
+  const finished = view.recent.some((r) => r.id === id) || local?.session.status === "finished";
+  const meta = view.endedMeta[id];
+  const where = meta?.source === "other_tab" ? "in another tab on this device" : "on your other device";
+  const hasConflict = Boolean(meta?.hadConflict) || (local?.conflicts.length ?? 0) > 0;
   return <Notice tone="info" onDismiss={onDismiss}
-    title={finished ? "Your session was finished on your other device" : "Your session was ended on your other device"}
-    action={finished && !shown ? { label: "See what was recorded", onClick: onOpen } : undefined} />;
+    title={finished ? `Your session was finished ${where}` : `Your session was ended ${where}`}
+    action={finished && !shown ? { label: "See what was recorded", onClick: onOpen } : undefined}>
+    {hasConflict ? "Your unresolved edits from this phone are listed above so you can review or dismiss them." : undefined}
+  </Notice>;
 }
 
 /** Where the session is kept right now, in one line. */

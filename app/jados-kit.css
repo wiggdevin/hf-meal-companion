@@ -447,7 +447,7 @@
 .jados .sheet .warp,.jados .sheet .tribe{height:225px}
 .jados .r13 .sheet .warp{height:110px}
 .jados .r13 .globe{width:76px}
-.jados .sheet .choice{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}
+.jados .sheet .choice{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .jados .sheet .choice button{font-size:14px;padding:0 10px;border-radius:30px;border:1px solid #666}
 .jados .sheet .choice .selected{color:var(--hot);border-color:var(--hot)}
 .jados .sheet .scanFood{height:212px;overflow:hidden}
@@ -560,7 +560,7 @@
 .jados .setupReceipt{margin-top:26px;border-top:1px solid #ffffff30;padding-top:14px}
 .jados .setupReceipt .row,.jados .planItems .row{font-size:14px;min-height:34px}
 .jados .setupReceipt .row span:first-child,.jados .planItems .row span:first-child{color:#c0c3c5}
-.jados .options{display:flex;border-radius:26px;background:#252629;padding:3px;gap:1px}
+.jados .options{display:flex;flex-wrap:wrap;border-radius:24px;background:#252629;padding:4px;gap:8px}
 .jados .options button{min-width:44px;padding:0 12px;flex:1;border-radius:24px;font-size:14px;font-weight:650;white-space:nowrap}
 .jados .options button[aria-pressed=true],.jados .foodGroup button[aria-pressed=true]{color:#101112;background:white}
 .jados .stepNumber{display:flex;justify-content:space-around;align-items:center;text-align:center;margin:70px 0 48px}
@@ -573,7 +573,7 @@
 .jados .pickSetup[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--hot)}
 .jados .pickSetup[aria-pressed=true] i,.jados .grocery [aria-pressed=true] span,.jados .grocery>div span{color:#080809;background:var(--hot);border-color:var(--hot)}
 .jados .foodGroup{margin-bottom:17px}
-.jados .foodGroup>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.jados .foodGroup>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .jados .foodGroup button{padding:0 16px;border-radius:32px;background:#232426;font-size:14px}
 .jados .healthHero,.jados .socialDemo{display:flex;align-items:center;justify-content:center;gap:25px;margin:40px 0}
 .jados .healthHero .wave{width:164px;height:60px;color:var(--hot)}
@@ -590,7 +590,7 @@
 .jados .rulePill .ico,.jados .ruleAlert .ico{color:var(--hot)}
 .jados .ruleAlert span{flex:1;min-width:140px}
 .jados .honestNote{background:#232528;border-left:3px solid var(--hot);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.42;color:#eceef1}
-.jados .ruleRow{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.jados .ruleRow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .jados .ruleRow button{flex:1;min-height:44px;padding:0 12px;border-radius:24px;border:1px solid #ffffff30;font-size:13px;font-weight:600;color:#e5e7eb}
 .jados .ruleRow button[aria-pressed=true]{background:var(--hot);color:#080808;border-color:var(--hot)}
 .jados .inlineBtn{border-radius:24px;border:1px solid var(--hot);color:var(--hot);padding:0 14px;font-size:13px;font-weight:650;min-height:44px}

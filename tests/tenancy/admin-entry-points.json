@@ -499,6 +499,14 @@
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/feed/route"
   },
+  "lib/server/social-clubs.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/clubs/route"
+  },
+  "lib/server/social-moderation-07b.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/reports/route"
+  },
   "lib/server/social-store.ts": {
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/posts/route"

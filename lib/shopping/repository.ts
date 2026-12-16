@@ -4,8 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { normalizeMealPeople, type MealPeople } from "./diners";
 import { readAllPages, type PageOf } from "./period-read";
+import { isPriceMode } from "./pricing";
 import { unknownStore } from "./saved-store-check";
-import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
+import type { PantryItem, PriceMode, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
 
 type Db = Record<string, unknown>;
 function number(value: unknown): number | null { return value == null ? null : Number(value); }
@@ -38,6 +39,7 @@ function period(row: Db): ShoppingPeriod {
     timezone: String(row.timezone), people: Number(row.people),
     ...(mealPeople ? { mealPeople } : {}),
     mealCoverage: row.meal_coverage as string[], mode: row.mode as ShoppingPeriod["mode"],
+    priceMode: isPriceMode(row.price_mode) ? row.price_mode : "balanced",
     effort: row.effort as ShoppingPeriod["effort"],
     maxActiveMinutes: number(row.max_active_minutes),
     variety: row.variety as ShoppingPeriod["variety"],
@@ -74,8 +76,8 @@ function purchaseWindow(row: Db): ShoppingPurchaseWindow {
     note: row.note as string | null, revision: Number(row.rev) };
 }
 
-export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt" | "mealPeople">
-  & { title?: string | null; mealPeople?: MealPeople | null };
+export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt" | "mealPeople" | "priceMode">
+  & { title?: string | null; mealPeople?: MealPeople | null; priceMode?: PriceMode };
 export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark" | "pantryCheck">;
 export type PantryDraft = Omit<PantryItem, "id" | "userId" | "confirmedAt" | "revision" | "ruleMark" | "source">;
 
@@ -106,6 +108,7 @@ export async function createPeriod(client: SupabaseClient, userId: string,
     variety: draft.variety, budget_amount: draft.budgetAmount,
     currency: draft.currency, locale: draft.locale, lock_mode: draft.lockMode,
     ...(draft.mealPeople !== undefined ? { meal_people: normalizeMealPeople(draft.mealPeople) ?? null } : {}),
+    ...(draft.priceMode !== undefined ? { price_mode: draft.priceMode } : {}),
     ...(draft.title !== undefined ? { title: draft.title } : {}),
     request_id: requestId }).select("*").single();
   if (insert.error) {
@@ -179,7 +182,7 @@ export async function patchPurchaseWindow(client: SupabaseClient, userId: string
 }
 
 export type PeriodPatch = Partial<Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" |
-  "people" | "mealCoverage" | "mode" | "effort" | "maxActiveMinutes" | "variety" |
+  "people" | "mealCoverage" | "mode" | "priceMode" | "effort" | "maxActiveMinutes" | "variety" |
   "budgetAmount" | "currency" | "locale" | "lockMode" | "planRevision" | "title">>
   & { mealPeople?: MealPeople | null };
 
@@ -194,6 +197,7 @@ export async function patchPeriod(client: SupabaseClient, userId: string, id: st
   if (patch.mealPeople !== undefined) p.meal_people = normalizeMealPeople(patch.mealPeople) ?? null;
   if (patch.mealCoverage !== undefined) p.meal_coverage = patch.mealCoverage;
   if (patch.mode !== undefined) p.mode = patch.mode;
+  if (patch.priceMode !== undefined) p.price_mode = patch.priceMode;
   if (patch.effort !== undefined) p.effort = patch.effort;
   if (patch.maxActiveMinutes !== undefined) p.max_active_minutes = patch.maxActiveMinutes;
   if (patch.variety !== undefined) p.variety = patch.variety;

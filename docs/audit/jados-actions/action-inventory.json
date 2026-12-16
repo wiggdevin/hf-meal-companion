@@ -1845,6 +1845,13 @@
       "existingTest": "tests/health/mcp-health-tools.test.ts"
     },
     {
+      "name": "list_training_sessions",
+      "scope": "health:read",
+      "ownerModule": "lib/mcp/health-tools.ts:92",
+      "authorityClass": "automatic display",
+      "existingTest": "tests/health/mcp-health-tools.test.ts"
+    },
+    {
       "name": "get_workouts",
       "scope": "health:read",
       "ownerModule": "lib/mcp/health-tools.ts:70",
