@@ -96,7 +96,7 @@ export default function TrainHero({
             <>
               <div className="flex flex-col gap-1">
                 <h2 className="train-hero-title m-0">Pick a program</h2>
-                <p className="m-0 text-body opacity-85">
+                <p className="m-0 text-body opacity-70">
                   Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week.
                 </p>
               </div>

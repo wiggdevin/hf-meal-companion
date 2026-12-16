@@ -78,7 +78,7 @@ export default function ProgramBuilderSteps({
                 }}
               >
                 <span className="text-body-md font-semibold">{tile.title}</span>
-                <span className="text-caption opacity-80">{tile.subtitle}</span>
+                <span className="text-caption opacity-70">{tile.subtitle}</span>
               </button>
             ))}
           </div>
@@ -100,7 +100,7 @@ export default function ProgramBuilderSteps({
                 onClick={() => onChange({ level: tile.value })}
               >
                 <span className="text-body-md font-semibold">{tile.title}</span>
-                <span className="text-caption opacity-80">{tile.subtitle}</span>
+                <span className="text-caption opacity-70">{tile.subtitle}</span>
               </button>
             ))}
           </div>

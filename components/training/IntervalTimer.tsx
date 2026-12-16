@@ -165,12 +165,12 @@ export default function IntervalTimer({
     <CardFrame size="sm" tone="ink">
       <p role="status" className="sr-only">{announcement}</p>
       <div className="train-rest-ring-row">
-        <div className="ring-timer" style={ringStyle}>
+        <div className="timer-ring" style={ringStyle}>
           <svg viewBox="0 0 104 104" aria-hidden="true">
-            <circle className="ring-track" cx="52" cy="52" r={RING_RADIUS} />
-            <circle className="ring-progress" cx="52" cy="52" r={RING_RADIUS} />
+            <circle className="timer-ring-track" cx="52" cy="52" r={RING_RADIUS} />
+            <circle className="timer-ring-progress" cx="52" cy="52" r={RING_RADIUS} />
           </svg>
-          <div className="ring-timer-readout">
+          <div className="timer-ring-readout">
             <span className="train-mono-meta">{phaseLabel}</span>
             <p role="timer" aria-label="Interval time left" className="numeral m-0 text-numeral-md">
               {clockText(state ? left : workSeconds)}

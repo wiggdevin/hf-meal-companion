@@ -70,8 +70,8 @@ export default function ProgramLibrary({
                   {`${template.weeks} WEEKS · ${template.defaultDays} DAYS · ${template.minutesRange}`}
                 </p>
                 <h3 className="m-0 text-body-md font-semibold">{template.name}</h3>
-                <p className="m-0 text-caption opacity-80">{template.tagline}</p>
-                <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-tiny opacity-75">
+                <p className="m-0 text-caption opacity-70">{template.tagline}</p>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-tiny opacity-70">
                   <span>{`${template.level} · ${equipLine}`}</span>
                   {isActive && progress && (
                     <span className="train-active-badge">

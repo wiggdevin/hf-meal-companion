@@ -50,7 +50,7 @@ export default function ProgramReview({
             <span className="train-cut-numeral">{`${doc.schedule.count}×`}</span>
             <div className="flex flex-col">
               <strong className="text-body-md font-semibold">{`${doc.minutesPerSession} min per session`}</strong>
-              <span className="text-caption opacity-80">
+              <span className="text-caption opacity-70">
                 {`${LEVEL_COPY[doc.level]} · ${equipLabel} · Rest built in`}
               </span>
             </div>
@@ -101,7 +101,7 @@ export default function ProgramReview({
                   </span>
                   <span className="train-mono-meta">{guideSummary(day.guide)}</span>
                 </div>
-                <span className="text-caption opacity-75">
+                <span className="text-caption opacity-70">
                   {`${day.name}: ${day.exercises.join(", ")}`}
                 </span>
               </li>
@@ -109,7 +109,7 @@ export default function ProgramReview({
           })}
         </ol>
 
-        <p className="m-0 text-caption opacity-80">{doc.progressionNote}</p>
+        <p className="m-0 text-caption opacity-70">{doc.progressionNote}</p>
       </div>
 
       {checklist.length > 0 && (
