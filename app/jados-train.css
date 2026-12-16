@@ -25,6 +25,9 @@
   letter-spacing: 0.04em;
   color: var(--color-success, #3ba55d);
 }
+html[data-ground="white"] .train-success-overline {
+  color: #1f6a3b;
+}
 
 .train-using-line {
   font-family: var(--dash-mono, var(--font-mono-face, monospace));
@@ -140,7 +143,7 @@ html[data-ground="white"] .train-equip-tag {
   color: var(--jados-ink, currentColor);
   flex: none;
 }
-html[data-ground="ink"] .train-breakdown-thumb {
+html[data-ground="black"] .train-breakdown-thumb {
   color: #f4f4f6;
   background: rgb(255 255 255 / 0.07);
 }
