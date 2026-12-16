@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { AnimatePresence } from "motion/react";
+import { Kit, Runner } from "@/components/jados/Kit";
+import Sheet from "@/components/Sheet";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
-import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Tag from "@/components/ui/Tag";
+import { LEARNING_GUIDE_ART } from "@/lib/social/post-art";
 
 type LearningTopic = "all" | "nutrition" | "training" | "recovery" | "adaptation";
 
@@ -95,18 +98,39 @@ const LEARNING_GUIDES: readonly LearningGuide[] = [
   },
 ];
 
+function GuideArt({ guideId }: { guideId: string }) {
+  const art = LEARNING_GUIDE_ART[guideId];
+  if (!art || art.kind === "runner") {
+    return (
+      <div className="learning-guide-art" aria-hidden="true">
+        <Kit screen="community">
+          <Runner />
+        </Kit>
+      </div>
+    );
+  }
+  return (
+    <div className="learning-guide-art" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- local static guide art */}
+      <img src={art.src} alt="" />
+    </div>
+  );
+}
+
 export default function PrivateLearningView({
   eyebrow = "Private learning hub",
 }: {
   eyebrow?: string;
 }) {
   const [topic, setTopic] = useState<LearningTopic>("all");
-  const [openId, setOpenId] = useState<string | null>(LEARNING_GUIDES[0].id);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const visibleGuides =
     topic === "all"
       ? LEARNING_GUIDES
       : LEARNING_GUIDES.filter((guide) => guide.topic === topic);
+
+  const activeGuide = visibleGuides.find((guide) => guide.id === openId) ?? null;
 
   return (
     <section
@@ -141,26 +165,29 @@ export default function PrivateLearningView({
           ))}
         </div>
 
-        <div className="mt-3 flex flex-col gap-2">
+        <div className="learning-rail mt-3" data-testid="learning-guide-rail">
           {visibleGuides.map((guide) => {
             const expanded = openId === guide.id;
             const panelId = `learning-guide-${guide.id}`;
             return (
-              <article
-                key={guide.id}
-                className="flex flex-col gap-2 rounded-[16px] bg-fog p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-col gap-1">
+              <article key={guide.id} className="learning-guide-card">
+                <div className="relative">
+                  <GuideArt guideId={guide.id} />
+                  <div className="learning-guide-topic">
                     <Tag tone="neutral">{guide.topicLabel}</Tag>
+                  </div>
+                </div>
+                <div className="learning-guide-body">
+                  <div className="flex flex-col gap-1">
                     <h3 className="m-0 text-body-md font-semibold text-charcoal">
                       {guide.title}
                     </h3>
+                    <p className="m-0 text-caption text-graphite">{guide.summary}</p>
                   </div>
                   <Button
                     variant="ghost"
                     size="md"
-                    className="shrink-0"
+                    className="self-start"
                     aria-expanded={expanded}
                     aria-controls={panelId}
                     onClick={() => setOpenId(expanded ? null : guide.id)}
@@ -168,16 +195,6 @@ export default function PrivateLearningView({
                     {expanded ? "Hide" : "Read"}
                   </Button>
                 </div>
-
-                <p className="m-0 text-caption text-graphite">{guide.summary}</p>
-
-                <DisclosurePanel id={panelId} open={expanded} keepMounted={false}>
-                  <ul className="m-0 flex list-disc flex-col gap-1.5 pl-4 pt-1 text-caption text-graphite">
-                    {guide.takeaways.map((point) => (
-                      <li key={point}>{point}</li>
-                    ))}
-                  </ul>
-                </DisclosurePanel>
               </article>
             );
           })}
@@ -198,6 +215,29 @@ export default function PrivateLearningView({
           </Link>
         </div>
       </CardFrame>
+
+      <AnimatePresence>
+        {activeGuide && (
+          <Sheet
+            key={activeGuide.id}
+            title={activeGuide.title}
+            subtitle={activeGuide.topicLabel}
+            onClose={() => setOpenId(null)}
+          >
+            <div id={`learning-guide-${activeGuide.id}`} className="flex flex-col gap-3">
+              <div className="overflow-hidden rounded-[16px]">
+                <GuideArt guideId={activeGuide.id} />
+              </div>
+              <p className="m-0 text-body-md text-graphite">{activeGuide.summary}</p>
+              <ul className="m-0 flex list-disc flex-col gap-2 pl-4 text-caption text-graphite">
+                {activeGuide.takeaways.map((point) => (
+                  <li key={point}>{point}</li>
+                ))}
+              </ul>
+            </div>
+          </Sheet>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

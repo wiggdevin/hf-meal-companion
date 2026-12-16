@@ -4,46 +4,63 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
+import Discover from "@/components/jados/Discover";
+import ClubsPanel from "@/components/social/ClubsPanel";
+import CommunityFeed from "@/components/social/CommunityFeed";
+import CommunityFeedFilters from "@/components/social/CommunityFeedFilters";
+import CommunityGateHero from "@/components/social/CommunityGateHero";
+import CommunityMemberSheets from "@/components/social/CommunityMemberSheets";
+import type { CommunitySegment } from "@/components/social/CommunitySegments";
+import PrivateLearningView from "@/components/social/PrivateLearningView";
+import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
+import { useCommunityWorkspace } from "@/components/social/useCommunityWorkspace";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
-import Chip from "@/components/ui/Chip";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
-import ClubsPanel from "@/components/social/ClubsPanel";
-import CommentsSheet from "@/components/social/CommentsSheet";
-import CommunityFeed from "@/components/social/CommunityFeed";
-import CommunityFeedFilters from "@/components/social/CommunityFeedFilters";
-import CommunityOptInCard from "@/components/social/CommunityOptInCard";
-import MessagesSheet from "@/components/social/MessagesSheet";
-import PostComposerSheet from "@/components/social/PostComposerSheet";
-import PrivateLearningView from "@/components/social/PrivateLearningView";
-import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
-import ReportSheet from "@/components/social/ReportSheet";
-import { useCommunityWorkspace } from "@/components/social/useCommunityWorkspace";
 import { currentAccountOrNull } from "@/lib/device/account";
 
-const AdaptRecipeSheet = lazySheet(
-  () => import("@/components/social/AdaptRecipeSheet"),
-  "Adapt for me",
+const OptInSheet = lazySheet(
+  () => import("@/components/social/OptInSheet"),
+  "Join JADOS Community",
 );
-const LAZY_SHEETS = [AdaptRecipeSheet];
+const GATE_LAZY_SHEETS = [OptInSheet];
 
 export default function CommunityWorkspace() {
   const ws = useCommunityWorkspace();
   const leftNoticeRef = useRef<HTMLDivElement | null>(null);
-  useIdlePreload(LAZY_SHEETS);
+  useIdlePreload(GATE_LAZY_SHEETS);
 
   useEffect(() => {
     if (ws.leftNotice) leftNoticeRef.current?.focus();
   }, [ws.leftNotice]);
 
+  const activeSegment: CommunitySegment =
+    ws.section === "clubs"
+      ? "clubs"
+      : ws.section === "discover"
+        ? "discover"
+        : ws.tab === "following"
+          ? "following"
+          : "for_you";
+
+  function handleSelectSegment(next: CommunitySegment) {
+    if (next === "clubs" || next === "discover") {
+      ws.setSection(next);
+      return;
+    }
+    ws.setSection("feed");
+    const targetTab = next === "following" ? "following" : "for_you";
+    if (ws.tab !== targetTab) {
+      ws.resetFeedState();
+      ws.setTab(targetTab);
+    }
+  }
+
   return (
     <MotionConfig reducedMotion="user">
-      <main
-        className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12"
-        style={{ paddingTop: "calc(var(--safe-top) + 20px)" }}
-      >
+      <main className="community-workspace-main mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12">
         {ws.isMember ? (
           <h1 className="sr-only">JADOS Community</h1>
         ) : (
@@ -77,7 +94,7 @@ export default function CommunityWorkspace() {
 
         {ws.meLoading && !ws.me && (
           <div className="shell" role="status" aria-label="Loading JADOS Community">
-            <div className="surface h-48 rounded-[24px] bg-fog" />
+            <div className="community-skeleton-hero" />
           </div>
         )}
 
@@ -94,15 +111,7 @@ export default function CommunityWorkspace() {
 
         {!ws.meLoading && !ws.minorLocked && !ws.isMember && (
           <>
-            <CommunityOptInCard
-              tribe={ws.tribe}
-              onTribeChange={ws.setTribe}
-              getSessionEpoch={ws.getSessionEpoch}
-              onMinorLocked={() => ws.setMinorLocked(true)}
-              onClearAccessError={() => ws.setAccessError(null)}
-              onJoined={ws.applySocialMe}
-              onRefetchAccount={ws.fetchAccountSocial}
-            />
+            <CommunityGateHero onJoinClick={() => ws.setOptInOpen(true)} />
             <PrivateLearningView eyebrow="Private learning · No opt-in needed" />
           </>
         )}
@@ -115,23 +124,46 @@ export default function CommunityWorkspace() {
           </CardFrame>
         )}
 
+        {!ws.meLoading && !ws.minorLocked && !ws.isMember && (
+          <AnimatePresence>
+            {ws.optInOpen && (
+              <OptInSheet
+                tribe={ws.tribe}
+                onTribeChange={ws.setTribe}
+                getSessionEpoch={ws.getSessionEpoch}
+                onMinorLocked={() => ws.setMinorLocked(true)}
+                onClearAccessError={() => ws.setAccessError(null)}
+                onJoined={ws.applySocialMe}
+                onRefetchAccount={ws.fetchAccountSocial}
+                onClose={() => ws.setOptInOpen(false)}
+              />
+            )}
+          </AnimatePresence>
+        )}
+
         {ws.isMember && ws.me && (
           <>
             <CommunityTop
               posts={ws.visiblePosts}
               me={ws.me.profile}
               saved={ws.savedOnly}
-              messages={() => { ws.setDmPost(null); ws.setDmRecipient(null); ws.setDmOpen(true); }}
+              activeSegment={activeSegment}
+              onSelectSegment={handleSelectSegment}
+              messages={() => {
+                ws.setDmPost(null);
+                ws.setDmRecipient(null);
+                ws.setDmOpen(true);
+              }}
               create={() => ws.setComposerOpen(true)}
-              profile={() => { ws.setShowProfile((prev) => !prev); window.scrollTo({ top: 0 }); }}
+              profile={() => {
+                ws.setShowProfile((prev) => !prev);
+                window.scrollTo({ top: 0 });
+              }}
               discover={() => {
-                ws.setSection("feed");
-                document.getElementById("feed-filters")?.scrollIntoView({ block: "start" });
+                ws.setSection("discover");
+                window.scrollTo({ top: 0 });
               }}
-              following={() => {
-                ws.setSection("feed");
-                if (ws.tab !== "following") { ws.resetFeedState(); ws.setTab("following"); }
-              }}
+              following={() => handleSelectSegment("following")}
               showSaved={() => {
                 ws.setSection("feed");
                 ws.setSavedOnly((prev) => !prev);
@@ -139,15 +171,7 @@ export default function CommunityWorkspace() {
               }}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div role="group" aria-label="Community view" className="pill-in flex gap-1 rounded-full p-1">
-                <Chip selected={ws.section === "feed"} onClick={() => ws.setSection("feed")}>
-                  Feed
-                </Chip>
-                <Chip selected={ws.section === "clubs"} onClick={() => ws.setSection("clubs")}>
-                  Clubs &amp; Challenges
-                </Chip>
-              </div>
+            <div className="community-train-row">
               <Link
                 href="/train"
                 className={buttonClasses({ variant: "ghost", size: "md" })}
@@ -189,6 +213,16 @@ export default function CommunityWorkspace() {
                     label: `club "${club.name}"`,
                   })
                 }
+              />
+            ) : ws.section === "discover" ? (
+              <Discover
+                posts={ws.visiblePosts}
+                onSelectPost={(post) => {
+                  ws.setSection("feed");
+                  requestAnimationFrame(() => {
+                    document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" });
+                  });
+                }}
               />
             ) : (
               <>
@@ -237,22 +271,29 @@ export default function CommunityWorkspace() {
                 <CommunityFeed
                   posts={ws.visiblePosts}
                   afterFirst={
-                    <CommunityFeedFilters
-                      visiblePosts={ws.visiblePosts}
-                      profile={ws.me.profile}
-                      tab={ws.tab}
-                      circles={ws.circles}
-                      activeCircle={ws.activeCircle}
-                      searchQuery={ws.searchQuery}
-                      onTabChange={(next) => {
-                        if (next !== ws.tab) { ws.resetFeedState(); ws.setTab(next); }
-                      }}
-                      onCircleToggle={(slug) => {
-                        ws.resetFeedState();
-                        ws.setActiveCircle((prev) => (prev === slug ? null : slug));
-                      }}
-                      onSearchChange={(value) => { ws.resetFeedState(); ws.setSearchQuery(value); }}
-                    />
+                    ws.tab !== "following" ? (
+                      <CommunityFeedFilters
+                        profile={ws.me.profile}
+                        tab={ws.tab}
+                        circles={ws.circles}
+                        activeCircle={ws.activeCircle}
+                        searchQuery={ws.searchQuery}
+                        onTabChange={(next) => {
+                          if (next !== ws.tab) {
+                            ws.resetFeedState();
+                            ws.setTab(next);
+                          }
+                        }}
+                        onCircleToggle={(slug) => {
+                          ws.resetFeedState();
+                          ws.setActiveCircle((prev) => (prev === slug ? null : slug));
+                        }}
+                        onSearchChange={(value) => {
+                          ws.resetFeedState();
+                          ws.setSearchQuery(value);
+                        }}
+                      />
+                    ) : undefined
                   }
                   loading={ws.feedLoading}
                   viewerProfileId={ws.me.profile?.publicProfileId ?? null}
@@ -279,7 +320,10 @@ export default function CommunityWorkspace() {
                     })
                   }
                   onWithdraw={(post) => { void ws.handleWithdraw(post); }}
-                  onTagClick={(clickedTag) => { ws.resetFeedState(); ws.setSearchQuery(clickedTag); }}
+                  onTagClick={(clickedTag) => {
+                    ws.resetFeedState();
+                    ws.setSearchQuery(clickedTag);
+                  }}
                   onCreatePost={() => ws.setComposerOpen(true)}
                 />
 
@@ -298,70 +342,29 @@ export default function CommunityWorkspace() {
                 )}
               </>
             )}
-          </>
-        )}
 
-        {ws.isMember && (
-          <AnimatePresence>
-            {ws.composerOpen && (
-              <PostComposerSheet
-                defaultTribe={ws.me?.profile?.tribe ?? "sweet"}
-                defaultCity={ws.me?.profile?.city ?? ""}
-                onClose={() => ws.setComposerOpen(false)}
-                onPublished={(created) => { ws.setPosts((prev) => [created, ...prev]); }}
-              />
-            )}
-            {ws.commentPost && (
-              <CommentsSheet
-                post={ws.commentPost}
-                onClose={() => ws.setCommentPost(null)}
-                onCommentAdded={(postId) => {
-                  ws.setPosts((prev) =>
-                    prev.map((p) => (p.id === postId ? { ...p, commentCount: p.commentCount + 1 } : p)),
-                  );
-                }}
-              />
-            )}
-            {ws.adaptPost && (
-              <AdaptRecipeSheet
-                key={ws.adaptPost.id}
-                post={ws.adaptPost}
-                onClose={() => ws.setAdaptPost(null)}
-                onSaved={(postId) => {
-                  ws.setPosts((prev) =>
-                    prev.map((p) =>
-                      p.id === postId && !p.viewerSaved
-                        ? { ...p, viewerSaved: true, saveCount: p.saveCount + 1 }
-                        : p,
-                    ),
-                  );
-                }}
-              />
-            )}
-            {ws.dmOpen && (
-              <MessagesSheet
-                initialSharedPost={ws.dmPost}
-                initialRecipient={ws.dmRecipient}
-                onClose={() => {
-                  ws.setDmOpen(false);
-                  ws.setDmPost(null);
-                  ws.setDmRecipient(null);
-                }}
-              />
-            )}
-            {ws.reportTarget && (
-              <ReportSheet
-                target={ws.reportTarget}
-                onClose={() => ws.setReportTarget(null)}
-                onSubmitted={() => {
-                  if (ws.reportTarget?.targetKind === "post") {
-                    const id = ws.reportTarget.targetId;
-                    ws.setPosts((prev) => prev.filter((p) => p.id !== id));
-                  }
-                }}
-              />
-            )}
-          </AnimatePresence>
+            <CommunityMemberSheets
+              defaultTribe={ws.me.profile?.tribe ?? "sweet"}
+              defaultCity={ws.me.profile?.city ?? ""}
+              composerOpen={ws.composerOpen}
+              onCloseComposer={() => ws.setComposerOpen(false)}
+              commentPost={ws.commentPost}
+              onCloseComments={() => ws.setCommentPost(null)}
+              adaptPost={ws.adaptPost}
+              onCloseAdapt={() => ws.setAdaptPost(null)}
+              dmOpen={ws.dmOpen}
+              dmPost={ws.dmPost}
+              dmRecipient={ws.dmRecipient}
+              onCloseDm={() => {
+                ws.setDmOpen(false);
+                ws.setDmPost(null);
+                ws.setDmRecipient(null);
+              }}
+              reportTarget={ws.reportTarget}
+              onCloseReport={() => ws.setReportTarget(null)}
+              setPosts={ws.setPosts}
+            />
+          </>
         )}
       </main>
     </MotionConfig>

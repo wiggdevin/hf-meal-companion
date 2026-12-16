@@ -23,7 +23,7 @@ import {
 } from "@/lib/device/account";
 import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
-export type CommunitySection = "feed" | "clubs";
+export type CommunitySection = "feed" | "discover" | "clubs";
 
 function feedQueryParams(tab: FeedTab, activeCircle: string | null, rawSearch: string) {
   const trimmed = rawSearch.trim();
@@ -68,6 +68,7 @@ export function useCommunityWorkspace() {
 
   const [savedOnly, setSavedOnly] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [optInOpen, setOptInOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [commentPost, setCommentPost] = useState<SocialPostView | null>(null);
   const [adaptPost, setAdaptPost] = useState<SocialPostView | null>(null);
@@ -99,6 +100,7 @@ export function useCommunityWorkspace() {
     setCircles([]);
     setSection("feed");
     setShowProfile(false);
+    setOptInOpen(false);
     setSavedOnly(false);
     setComposerOpen(false);
     setCommentPost(null);
@@ -321,7 +323,7 @@ export function useCommunityWorkspace() {
     circles, setCircles, sessionEpoch, getSessionEpoch,
     section, setSection, tab, setTab, activeCircle, setActiveCircle,
     searchQuery, setSearchQuery, tribe, setTribe, minorLocked, setMinorLocked,
-    savedOnly, setSavedOnly, showProfile, setShowProfile,
+    savedOnly, setSavedOnly, showProfile, setShowProfile, optInOpen, setOptInOpen,
     composerOpen, setComposerOpen, commentPost, setCommentPost,
     adaptPost, setAdaptPost, dmOpen, setDmOpen, dmPost, setDmPost,
     dmRecipient, setDmRecipient, reportTarget, setReportTarget,
