@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, CardFrame } from "@/components/ui";
 import type { MealReminderMessage } from "@/components/settings/use-meal-reminders";
 import { SYNCED_EVENT } from "@/lib/sync/client";
+import { sanitizeUserErrorMessage } from "@/lib/errors/user-message";
 
 type NativeHealthDetail = {
   available?: boolean;
@@ -70,7 +71,12 @@ export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => v
 
   const statusLine = detail.syncing
     ? "Syncing workouts, sleep and movement from Apple Health…"
-    : detail.status || "Connect Apple Health to sync workouts, sleep, steps and weight automatically.";
+    : detail.status
+      ? sanitizeUserErrorMessage(detail.status, {
+          subject: "Apple Health",
+          fallback: "Apple Health couldn't sync right now. Try again in a moment.",
+        })
+      : "Connect Apple Health to sync workouts, sleep, steps and weight automatically.";
 
   return (
     <CardFrame as="section" className="jados-health" size="sm" title="Apple Health" meta={detail.authorized ? "Connected" : "iPhone"}>

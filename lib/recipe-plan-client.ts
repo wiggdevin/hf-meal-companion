@@ -8,6 +8,7 @@ import type { AcceptedRecipeSelection, RecipePreviewResult } from "@/lib/shoppin
 import { ruleMarkFromWire } from "@/lib/foods/rule-mark-wire";
 import { RECIPE_UNCHECKED } from "@/lib/foods/rule-marks";
 import { RecipeRulesUncheckedError, withRecipeRuleMark } from "@/lib/recipes/rule-mark-wire";
+import { formatUserError } from "@/lib/errors/user-message";
 
 export { RecipeRulesUncheckedError };
 
@@ -38,7 +39,14 @@ export async function previewRecipePlan(recipeId: string, date: string, slotId: 
     }
     throw new Error(message);
   }
-  if (!response.ok) throw new Error(`Recipe preview failed (${response.status}).`);
+  if (!response.ok) {
+    throw new Error(formatUserError({
+      status: response.status,
+      retryAfterHeader: response.headers.get("retry-after"),
+      subject: "Recipe preview",
+      fallback: "Recipe preview couldn't load. Try again.",
+    }));
+  }
   return withRecipeRuleMark(await accountJson<RecipePreviewResult>(h, response));
 }
 
@@ -50,6 +58,13 @@ export async function acceptRecipePlan(recipeId: string, previewId: string,
     body: JSON.stringify({ previewId, requestId, acceptApproximate }),
   }, { budget: "commit" });
   if (response.status === 409) throw new Error("This preview is stale. Preview the recipe again.");
-  if (!response.ok) throw new Error(`Recipe could not be added (${response.status}).`);
+  if (!response.ok) {
+    throw new Error(formatUserError({
+      status: response.status,
+      retryAfterHeader: response.headers.get("retry-after"),
+      subject: "This recipe",
+      fallback: "This recipe couldn't be added. Try again.",
+    }));
+  }
   return withRecipeRuleMark((await accountJson<{ selection: AcceptedRecipeSelection }>(h, response)).selection);
 }

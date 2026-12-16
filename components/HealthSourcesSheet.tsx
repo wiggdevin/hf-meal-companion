@@ -14,6 +14,7 @@ import Button, { buttonClasses } from "@/components/ui/Button";
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { lastSeen } from "@/lib/health/last-seen";
 import { useOnline } from "@/lib/use-online";
+import { formatUserError } from "@/lib/errors/user-message";
 
 /** Opened from Train (or its old address, /body), Oura brings the person back to the same view, query
  *  and section included; elsewhere the server's default stands (unchanged for Settings and
@@ -90,8 +91,20 @@ export function healthSourceLabel(source: DailyHealthResponse["sources"][number]
  *  Matched by shape so a test that mocks `lib/health-client` keeps working. */
 function serverFailure(e: unknown): string | null {
   if (!(e instanceof Error) || e.name !== "HealthRequestError") return null;
-  const { status, serverMessage } = e as Error & { status?: number; serverMessage?: string | null };
-  return serverMessage ?? `That did not go through (error ${status ?? "unknown"}). Try again.`;
+  const { status, code, serverMessage, retryAfterSeconds } = e as Error & {
+    status?: number;
+    code?: string | null;
+    serverMessage?: string | null;
+    retryAfterSeconds?: number | null;
+  };
+  return formatUserError({
+    status,
+    code,
+    message: serverMessage,
+    retryAfterSeconds,
+    subject: "Apple Health",
+    fallback: "That did not go through. Try again.",
+  });
 }
 
 /** The issued code, shown in the section whose button made it: scrolled into view and focused

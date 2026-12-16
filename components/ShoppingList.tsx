@@ -18,6 +18,7 @@ import AisleChips from "@/components/shopping/AisleChips";
 import StoreGroups from "@/components/shopping/StoreGroups";
 import Segmented, { tabId } from "@/components/Segmented";
 import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
+import { formatUnknownError } from "@/lib/errors/user-message";
 
 const StoreCompareSheet = lazySheet(() => import("@/components/shopping/StoreCompareSheet"), "Compare stores");
 const SharePreviewSheet = lazySheet(() => import("@/components/shopping/SharePreviewSheet"), "Share list");
@@ -154,7 +155,7 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
         return rest;
       });
       // Only the newest tick speaks: an older failure must not sit over a newer success.
-      if (tickSeq.current === seq) setError(cause instanceof Error ? cause.message : "That tick did not save.");
+      if (tickSeq.current === seq) setError(formatUnknownError(cause, { subject: "Shopping", fallback: "That tick did not save." }));
       return;
     }
     const queued = inFlight.current.get(line.id)?.queued ?? null;
@@ -185,12 +186,12 @@ export default function ShoppingList({ title, lines, actions, switcher, empty,
     if (!onMoveSection) return;
     setError(null);
     try { await onMoveSection(line, section === defaultAisle(line) ? null : section); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
+    catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: `${line.name} did not move. Try again.` })); }
   }
   async function moveStore(line: ShoppingLine, placeId: string | null) {
     setError(null);
     try { await actions.patchLine(line, { storePlaceId: placeId }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : `${line.name} did not move. Try again.`); }
+    catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: `${line.name} did not move. Try again.` })); }
   }
   async function chooseStore(placeId: string) {
     const targets = open.filter((line) => line.storePlaceId !== placeId);

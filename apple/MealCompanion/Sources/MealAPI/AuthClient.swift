@@ -442,7 +442,18 @@ public struct MealAuthClient: Sendable {
         guard (200..<300).contains(response.status) else {
             let json = try? JSONValue.parse(response.body)
             let code = json?["error"]?.stringValue ?? json?["code"]?.stringValue ?? "http_\(response.status)"
-            let message = json?["message"]?.stringValue ?? "Sign-in failed."
+            let rawMsg = json?["message"]?.stringValue
+            let retrySeconds = UserErrorFormatter.extractRetrySeconds(
+                retryAfterSeconds: json?["retryAfterSeconds"]?.intValue,
+                retryAfterHeader: response.header("Retry-After"),
+                message: rawMsg
+            )
+            let message: String
+            if response.status == 429 || code == "rate_limited" || code == "auth_rate_limited", let retrySeconds {
+                message = "Try again in \(retrySeconds) s."
+            } else {
+                message = rawMsg ?? "Sign-in failed."
+            }
             throw MealAPIError.http(status: response.status, code: code, message: message)
         }
         return (url, response)

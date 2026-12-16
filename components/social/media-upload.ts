@@ -1,3 +1,5 @@
+import { formatUserError } from "@/lib/errors/user-message";
+
 /**
  * Uploads a media blob or file directly to a pre-signed Supabase Storage upload URL.
  * Kept separate from `social-client.ts` so `accountFetch` enforcement applies cleanly to every
@@ -15,6 +17,11 @@ export async function uploadMediaToSignedUrl(
     body: file,
   });
   if (!res.ok) {
-    throw new Error(`Media upload failed (${res.status}). Try again.`);
+    throw new Error(formatUserError({
+      status: res.status,
+      retryAfterHeader: res.headers.get("retry-after"),
+      subject: "Media upload",
+      fallback: "Media upload failed. Try again.",
+    }));
   }
 }

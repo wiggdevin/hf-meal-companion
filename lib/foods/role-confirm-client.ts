@@ -20,6 +20,7 @@ import { currentPrefStatus } from "@/lib/foods/prefs-client";
 import { syncOnce } from "@/lib/sync/client";
 import { allOps, type OutboxOp } from "@/lib/sync/idb";
 import type { CoachAction } from "@/lib/coach/actions";
+import { formatUserError } from "@/lib/errors/user-message";
 
 export type StoredRole = "protein" | "carb" | "fat";
 
@@ -166,5 +167,10 @@ export async function confirmFoodRole(
   if (res.status === 409 && body.error === "role_changed") {
     return { status: "changed", fresh: await reread(true) };
   }
-  throw new Error(`Could not save the food group (${res.status}).`);
+  throw new Error(formatUserError({
+    status: res.status,
+    code: typeof body.error === "string" ? body.error : null,
+    retryAfterHeader: res.headers.get("retry-after"),
+    fallback: "Could not save the food group. Try again.",
+  }));
 }

@@ -207,7 +207,7 @@ public struct SocialProfileView: SwiftUI.View {
                 errorMessage = apiError.description
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't update your profile. Try again.")
         }
 
         do {
@@ -264,7 +264,7 @@ public struct SocialProfileView: SwiftUI.View {
             if apiError.isAuthFailure { model.noteAPIError(apiError) }
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't update your profile. Try again.")
         }
     }
 
@@ -281,7 +281,7 @@ public struct SocialProfileView: SwiftUI.View {
         } catch let apiError as MealAPIError {
             errorMessage = apiError.description
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserErrorFormatter.format(error, subject: "Community", fallback: "Couldn't update your profile. Try again.")
         }
     }
 }

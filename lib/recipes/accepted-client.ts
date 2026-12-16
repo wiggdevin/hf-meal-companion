@@ -4,6 +4,7 @@ import { accountFetch, accountHandle, accountJson } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
+import { formatUserError } from "@/lib/errors/user-message";
 
 /** Load the server selection overlay before resolving a visible day or week. */
 export async function loadAcceptedRecipeSelections(start: string,
@@ -15,7 +16,17 @@ export async function loadAcceptedRecipeSelections(start: string,
   const params = new URLSearchParams({ start, end });
   const response = await accountFetch(h, `/api/recipes/plan?${params}`,
     { cache: "no-store" }, { budget: "prefs" });
-  if (!response.ok) throw new Error(`Accepted recipes could not load (${response.status}).`, { cause: response.status });
+  if (!response.ok) {
+    throw new Error(
+      formatUserError({
+        status: response.status,
+        retryAfterHeader: response.headers.get("retry-after"),
+        subject: "Accepted recipes",
+        fallback: "Accepted recipes couldn't load. Try again.",
+      }),
+      { cause: response.status },
+    );
+  }
   const body = await accountJson<{ selections: AcceptedRecipeSelection[]; ruleFlags?: unknown }>(h, response);
   // The verdicts hold only under the diet flags the server judged them with (round 3 BLOCK).
   const flags = Array.isArray(body.ruleFlags)

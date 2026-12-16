@@ -148,15 +148,11 @@ public enum MealAPIError: Error, LocalizedError, Sendable, Hashable, CustomStrin
     case transport(String)
 
     public var description: String {
-        switch self {
-        case .notConfigured(let what): "Not set up: \(what)."
-        case .notSignedIn(let kind): "No \(kind.title) saved on this device."
-        case .http(let status, let code, let message): "Server answered \(status) \(code): \(message)"
-        case .jadasQualityGate(let message): message.isEmpty ? Self.jadasQualityGateMessage : message
-        case .notDeployed(let path): "\(path) is not on this server yet."
-        case .decoding(let detail): "Unexpected answer: \(detail)"
-        case .transport(let detail): "Network error: \(detail)"
-        }
+        userMessage()
+    }
+
+    public func userMessage(subject: String? = nil, fallback: String? = nil) -> String {
+        UserErrorFormatter.formatAPIError(self, subject: subject, fallback: fallback)
     }
 
     public var errorDescription: String? { description }

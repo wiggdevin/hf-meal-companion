@@ -18,6 +18,7 @@ import ShoppingPreview, { type ShoppingPreviewData } from "@/components/Shopping
 import ShoppingIngredientPicker from "@/components/ShoppingIngredientPicker";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import ShoppingPurchaseWindowCard, { type PurchaseWindowPatch } from "@/components/ShoppingPurchaseWindowCard";
+import { formatUnknownError } from "@/lib/errors/user-message";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { ShoppingDraft, ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod,
@@ -198,14 +199,14 @@ export default function ShoppingView({ period, lines, pantry = [], initialDraft,
     setPreview(null);
     setBusy(true); setError(null);
     try { setPreview(await actions.preview({ draft, basket })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Shopping could not update. Try again."); }
+    catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: "Shopping could not update. Try again." })); }
     finally { setBusy(false); setRevealSerial((value) => value + 1); }
   }
   async function removePantry(item: PantryItem) {
     if (!actions.removePantry || removing.has(item.id)) return;
     setRemoving((current) => new Set(current).add(item.id)); setPantryError(null);
     try { await actions.removePantry(item); }
-    catch (cause) { setPantryError(cause instanceof Error ? cause.message : `${item.name} was not removed. Try again.`); }
+    catch (cause) { setPantryError(formatUnknownError(cause, { subject: "Shopping", fallback: `${item.name} was not removed. Try again.` })); }
     finally { setRemoving((current) => { const next = new Set(current); next.delete(item.id); return next; }); }
   }
   const today = localToday();

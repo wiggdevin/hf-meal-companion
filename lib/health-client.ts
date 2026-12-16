@@ -9,6 +9,7 @@ import {
 } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
+import { formatUserError, parseRetryAfterHeader } from "@/lib/errors/user-message";
 
 export { isHealthFeatureOff };
 
@@ -26,15 +27,29 @@ function relativeHealthTime(iso: string, now: Date): string {
 
 /** A non-2xx answer from a health route, with the server's own words when it sent any. */
 export class HealthRequestError extends Error {
-  constructor(public status: number, public code: string | null, public serverMessage: string | null) {
-    super(serverMessage ?? `health request failed with ${status}`);
+  constructor(
+    public status: number,
+    public code: string | null,
+    public serverMessage: string | null,
+    public retryAfterSeconds: number | null = null,
+  ) {
+    super(
+      serverMessage ?? formatUserError({
+        status,
+        code,
+        retryAfterSeconds,
+        subject: "Health sync",
+        fallback: "That did not go through. Try again.",
+      }),
+    );
     this.name = "HealthRequestError";
   }
 }
 
 async function requestError(res: Response): Promise<HealthRequestError> {
   const { code, message } = await readErrorBody(res);
-  return new HealthRequestError(res.status, code, message);
+  const retryAfterSeconds = parseRetryAfterHeader(res.headers.get("retry-after"));
+  return new HealthRequestError(res.status, code, message, retryAfterSeconds);
 }
 
 export type AppleHealthConnectionState = {

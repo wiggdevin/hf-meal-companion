@@ -402,20 +402,8 @@ public struct SignInView: SwiftUI.View {
 
     static func friendlyError(_ error: Error) -> String {
         if let googleError = error as? GoogleAuthError {
-            return googleError.errorDescription ?? googleError.localizedDescription
+            return googleError.errorDescription ?? "Google sign-in didn't finish. Please try again."
         }
-        if let apiError = error as? MealAPIError {
-            switch apiError {
-            case .http(_, _, let message) where !message.isEmpty:
-                return message
-            case .decoding(let detail) where !detail.isEmpty:
-                return detail
-            case .notConfigured(let detail):
-                return detail
-            default:
-                return apiError.description
-            }
-        }
-        return error.localizedDescription
+        return UserErrorFormatter.format(error, subject: "Sign-in", fallback: "Sign-in didn't finish. Please try again.")
     }
 }

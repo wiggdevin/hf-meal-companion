@@ -1,4 +1,5 @@
 import Foundation
+import MealAPI
 #if canImport(AuthenticationServices)
 import AuthenticationServices
 #endif
@@ -70,7 +71,11 @@ public final class GoogleWebAuthSession: NSObject, ASWebAuthenticationPresentati
                             }
                             finish(.failure(GoogleAuthError.serverError(
                                 code: "auth_session",
-                                message: error.localizedDescription
+                                message: UserErrorFormatter.format(
+                                    error,
+                                    subject: "Google sign-in",
+                                    fallback: "Couldn't complete Google sign-in. Try again or use email sign-in."
+                                )
                             )))
                             return
                         }
@@ -143,7 +148,7 @@ public final class GoogleWebAuthSession: NSObject, ASWebAuthenticationPresentati
         case "invalid_request", "invalid_state", "missing_code":
             return "Sign-in couldn't be completed. Please try again."
         default:
-            return "Google sign-in failed (\(code)). Please try again or use email sign-in."
+            return "Google sign-in didn't finish. Please try again or use email sign-in."
         }
     }
 

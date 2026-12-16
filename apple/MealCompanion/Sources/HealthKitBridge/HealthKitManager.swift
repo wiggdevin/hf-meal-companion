@@ -6,18 +6,23 @@ import MealPersistence
 // `HKHealthStore` provider exists only on iPhone and Watch (HealthKitLive.swift). On the Mac the
 // app gets `UnavailableHealthProvider` and degrades to manual entry; tests use the fixture.
 
-public enum HealthBridgeError: Error, Sendable, Hashable, CustomStringConvertible {
+public enum HealthBridgeError: Error, LocalizedError, Sendable, Hashable, CustomStringConvertible {
     case unavailable
     case notAuthorized
     case healthKit(String)
 
     public var description: String {
         switch self {
-        case .unavailable: "Apple Health is not available on this device."
-        case .notAuthorized: "JADOS does not have access to Apple Health."
-        case .healthKit(let detail): "Apple Health error: \(detail)"
+        case .unavailable:
+            "Apple Health is not available on this device."
+        case .notAuthorized:
+            "JADOS does not have access to Apple Health. Allow access in the Health app and try again."
+        case .healthKit:
+            "Apple Health couldn't be read right now. Check Health permissions in Settings and try again."
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// What the app writes back to Apple Health when a meal or water is logged.

@@ -13,6 +13,7 @@ import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
 import RecipeFilterChips from "@/components/RecipeFilterChips";
 import { anyChip, carriesQuery, chipResults, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
+import { formatUnknownError } from "@/lib/errors/user-message";
 
 type Found = { recipes: RecipeCandidate[]; limitations: string[];
   /** False when no recipe carries every searched word: `recipes` is the closest match, not exact. */
@@ -83,7 +84,7 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
         if (outcome.status === "superseded") return;
         setBusy(false);
         if (outcome.status === "failed") {
-          setError(outcome.error instanceof Error ? outcome.error.message : "Favorite recipe could not load.");
+          setError(formatUnknownError(outcome.error, { subject: "Favorite recipe", fallback: "Favorite recipe could not load." }));
           return;
         }
         const name = outcome.value.recipes[0]?.name ?? "";
@@ -129,7 +130,7 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
     setBusy(false);
     if (outcome.status === "failed") {
       const cause = outcome.error;
-      setError(cause instanceof Error ? cause.message : "Recipes could not load.");
+      setError(formatUnknownError(cause, { subject: "Recipes", fallback: "Recipes could not load." }));
       setErrorCode(cause instanceof RecipeSearchError ? cause.code : null);
     }
   }
