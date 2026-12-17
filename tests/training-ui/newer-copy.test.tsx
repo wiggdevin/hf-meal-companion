@@ -268,8 +268,14 @@ describe("another device moved on", () => {
     await confirm("Discard");
     await tap("Start lift");
     await sees(SAVED);
-    db.tables.training_sessions = [];
+    // The pause waits on this phone before the account loses the session: a read the discard asked for
+    // may still be on its way, and a session the account no longer lists with nothing left to send is
+    // one that ended elsewhere.
+    await signal("offline");
     await tap("Pause");
+    await button("Resume");
+    db.tables.training_sessions = [];
+    await signal("online");
     await tap("Remove from this phone");
     await confirm("Remove");
     await button("Start lift");
