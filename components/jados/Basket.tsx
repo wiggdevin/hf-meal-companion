@@ -25,14 +25,11 @@ const staged = (draft: Draft) => {
   return now !== null && now.owner === draft.owner && now.recipe.revisionId === draft.recipe.revisionId;
 };
 if (typeof window !== "undefined") onAccountGone(() => stage(null));
-
 const plannable = (r: RecipeCandidate) => r.eligibility.status === "eligible" && r.publicationState === "published";
 const judgedNow = (next: RecipeCandidate | null) => !next || next.ruleMarkRulesKey === phoneRulesKey();
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-
 export function BasketLink({ recipe }: { recipe: RecipeCandidate }) {
-  const changed = useAvoidChanged(recipe), mark = useShownRecipeRuleMark(recipe);
-  const [error, setError] = useState("");
+  const changed = useAvoidChanged(recipe), mark = useShownRecipeRuleMark(recipe), [error, setError] = useState("");
   if (changed || mark || !plannable(recipe) || !recipe.ingredients.length || recipe.servings <= 0
     || recipe.source.rightsKind === "link_only") return null;
   return <><Link href="/shop" prefetch={false} className="basket-link" onNavigate={(event) => {
@@ -44,13 +41,11 @@ export function BasketLink({ recipe }: { recipe: RecipeCandidate }) {
     stage({ owner, recipe, rules: recipeRuleInputs() });
   }}><Icon name="foods" size={17} /> Review basket</Link>{error && <small role="alert">{error}</small>}</>;
 }
-
 type Props = { lines: ShoppingLine[]; pantry: PantryItem[]; add: (items: string[]) => Promise<void> };
 export default function Basket(props: Props) {
   const draft = useSyncExternalStore(subscribe, snapshot, () => null);
   return draft && <Review {...props} key={draft.owner.epoch + draft.recipe.revisionId} draft={draft} />;
 }
-
 function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   const { recipe } = draft, rules = useRecipeRuleInputs(), avoided = useAvoidChanged(recipe);
   const [count, setCount] = useState(1), [choices, setChoices] = useState<Record<number, boolean>>({});
@@ -67,10 +62,9 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   useEffect(() => {
     if (stale) void reader.read((signal) => getCatalogRecipe(recipe.recipeId, signal).catch(goneRecipe));
   }, [stale, recipe.recipeId, reader]);
-
   const stopped = refused || avoided || localAvoidMark(recipe.ingredients) !== null;
   const rows = recipe.ingredients.map((item) => {
-    const text = `${item.name} · ${displayAmount(item.quantity * count / recipe.servings, 2)} ${item.unit}`;
+    const qty = item.quantity * count / recipe.servings, text = `${item.name} · ${displayAmount(qty, 2)} ${item.unit}`;
     const listed = lines.some((l) => key(l.name) === key(text));
     const have = pantry.some((p) => !p.ruleMark && key(p.name) === key(item.name)
       && p.confirmedGrams !== null && item.grams !== null && p.confirmedGrams >= item.grams * count / recipe.servings);
@@ -84,9 +78,8 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
     try {
       await add(selected.slice(0, MAX_QUICK_ITEMS));
       if (staged(draft) && selected.length <= MAX_QUICK_ITEMS) stage(null);
-    } catch (error) {
-      if (staged(draft)) setMessage(error instanceof Error ? error.message : "Could not save the basket.");
-    } finally { setBusy(false); }
+    } catch (error) { if (staged(draft)) setMessage(error instanceof Error ? error.message : "Could not save the basket."); }
+    finally { setBusy(false); }
   }
   return <Kit className="shopping-basket"><div className="sheet">
     <div className="sheetTitle">Review basket<button type="button" aria-label="Discard basket" disabled={busy}

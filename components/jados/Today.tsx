@@ -13,7 +13,7 @@ import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
 import RuleMark from "@/components/ui/RuleMark";
 import GeneratedMeal from "./MealPanel";
 import AskDash from "./AskDash";
-import { dismissSheet, pullSheet, restoreDialogFocus, tapFeedback } from "./phone-motion";
+import { restoreDialogFocus, tapFeedback } from "./phone-motion";
 import { nextMeal } from "@/lib/today/board";
 import { plannedRuleMark } from "@/lib/rule-mark";
 import { dayHasPartialNutrition } from "@/lib/resolve";
@@ -22,7 +22,7 @@ import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { loggedMeals } from "@/lib/today/jados";
 import { openSlotCard } from "@/lib/today/open-slot-card";
 import { clock, useSettledMeal } from "@/components/today/overview/NextMealRow";
-import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
+import { Art, Avatar, Icon, Kit, PassSheet, Wordmark } from "./Kit";
 import Nutrition from "./Nutrition";
 import Score, { useTraining } from "./Score";
 
@@ -96,29 +96,27 @@ export default function Today(props: Props) {
     el.open = true; el.scrollIntoView({ block: "start" }); el.querySelector("summary")?.focus({ preventScroll: true });
   };
   const openPlan = () => { if (!next) { openDayControls(); return; } closeForHandoff(); openSlotCard(next.slot); };
+  const MORE_SECTION: Partial<Record<(typeof MORE_ITEMS)[number][0], Section>> = {
+    details: "Meal details", logged: "Meals logged", score: "Daily score", widgets: "Live widgets", share: "Share",
+  };
   const onMore = (id: (typeof MORE_ITEMS)[number][0]) => {
     if (id === "scan" && onScan) leaveFor(onScan);
     else if (id === "water") leaveFor(onWater);
     else if (id === "settings") openDayControls();
-    else if (id === "details") show("Meal details");
-    else if (id === "logged") show("Meals logged");
-    else if (id === "score") show("Daily score");
-    else if (id === "widgets") show("Live widgets");
-    else if (id === "share") show("Share");
+    else if (MORE_SECTION[id]) show(MORE_SECTION[id]);
   };
-  const settled = useSettledMeal(next);
-  const primary = needsTargets ? "setup" : next ? "meal" : "log";
+  const settled = useSettledMeal(next), primary = needsTargets ? "setup" : next ? "meal" : "log";
   const control = next && primary === "meal" ? props.logMealControl?.(next.slot) : undefined;
-  const text = `JADOS · ${day.date} · ${partial ? "At least " : ""}${n(day.consumed.kcal)} kcal logged · ${n(day.consumed.protein)} g protein`;
+  const kcalText = `${partial ? "At least " : ""}${n(day.consumed.kcal)} kcal logged`;
+  const text = `JADOS · ${day.date} · ${kcalText} · ${n(day.consumed.protein)} g protein`;
 
   return <Kit screen={`today ${section === "Meal details" ? "lower" : ""}`} className="today-surface">
     <div className="todayScroll">
       <div className="passArea">
         <div className="aura" aria-hidden="true" />
         <Link href="/settings" className="leftAvatar" aria-label="Profile"><Avatar /></Link>
-        <div className="passButton" aria-hidden="true">
-          <span className="pass foil"><Wordmark /><Art name={`stamp-${look}`} className="stamp" /><small>Day {day.date.slice(8)}</small></span>
-        </div>
+        <div className="passButton" aria-hidden="true"><span className="pass foil">
+          <Wordmark /><Art name={`stamp-${look}`} className="stamp" /><small>Day {day.date.slice(8)}</small></span></div>
         <div className="balance"><small>{left == null ? "Calories logged" : left < 0 ? "Calories over" : "Calories left"}</small>
           <div>{partial && (left == null || left < 0 ? "≥" : "≤")}{n(Math.abs(left ?? day.consumed.kcal))}</div></div>
       </div>
@@ -151,51 +149,46 @@ export default function Today(props: Props) {
       <Score row={health.row} minutes={minutes} protein={day.consumed.protein} partial={partial} />
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>
-    <dialog ref={panel} aria-modal="true" aria-labelledby={section ? sheetTitleId : undefined}
-      aria-label={section ? undefined : "Day details"} className="pass-sheet"
-      onClose={() => { setSection(null); const t = returnFocus.current; returnFocus.current = null; restoreDialogFocus(panel, t); }}
-      onClick={(e) => { if (e.target === panel.current) dismissSheet(panel.current); }}>
-      <div className={`sheet${section === "Live widgets" ? " widget-sheet" : ""}`}>
-        <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={sheetTitleId}>{section}</span>
-          <button type="button" aria-label="Close" onClick={() => dismissSheet(panel.current)}><Icon name="x" /></button></div>
-        {section === "More" && MORE_ITEMS.map(([id, label, icon]) => {
-          if (id === "scan" && !onScan) return null;
-          if (id === "cook") return <Link key={id} className="row" href="/foods#recipes">{label} <Icon name={icon} /></Link>;
-          if (id === "week") return <Link key={id} className="row"
-            href={day.date === props.today ? "/week" : `/week?d=${day.date}`}>{label} <Icon name={icon} /></Link>;
-          return <button key={id} className="row" type="button" onClick={() => onMore(id)}>{label} <Icon name={icon} /></button>;
-        })}
-        {section === "Meals logged" && <MealRows {...props} onLeave={closeForHandoff} />}
-        {section === "Meal details" && <>
-          {next && planned ? <>
-            <SlotRuleMarkLine mark={next.mark ?? null} />
-            <GeneratedMeal heading="h3" node={{ type: "meal", view: "plate", name: next.name,
-              eyebrow: `${day.date} · ${clock(next.time)}`, ...planned.macros,
-              items: planned.ruleMark === null && !plannedRuleMark(planned)
-                ? planned.components.map((c) => `${formatCount(c.qty)} ${c.unit} ${c.name}`) : undefined }} />
-          </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}
-          <button className="primary" type="button" onClick={openPlan}>Open {next ? "meal" : "plan"}</button>
-        </>}
-        {section === "Share" && <>
-          <p>{text}</p>
-          <button type="button" className="primary" onClick={async () => {
-            try {
-              if (navigator.share) { await navigator.share({ text }); panel.current?.close(); }
-              else { await navigator.clipboard.writeText(text); setCopied("Copied"); }
-            } catch (e) { if ((e as Error).name !== "AbortError") setCopied("Select the text above to copy it."); }
-          }}>Share summary</button>
-          <p role="status" aria-live="polite" aria-atomic="true">{copied}</p>
-        </>}
-        {section === "Daily score" && <>
-          <p>{health.row?.readiness_score == null ? "No readiness reading for this day."
-            : "Readiness from your connected health source. Dots show available readings."}</p>
-          {health.offline && <p>Showing saved readings while offline.</p>}
-          <Link href="/train" className="primary">Activity and sleep</Link>
-        </>}
-        {section === "Live widgets" && <Widgets row={health.row} minutes={minutes} water={water} next={next}
-          protein={day.consumed.protein} partial={partial} onScore={() => show("Daily score")} onPlan={openPlan}
-          onWater={() => leaveFor(onWater)} />}
-      </div>
-    </dialog>
+    <PassSheet dialogRef={panel} title={section} titleId={sheetTitleId} ariaLabel="Day details"
+      sheetClass={section === "Live widgets" ? "widget-sheet" : ""}
+      onClose={() => { setSection(null); const t = returnFocus.current; returnFocus.current = null; restoreDialogFocus(panel, t); }}>
+      {section === "More" && MORE_ITEMS.map(([id, label, icon]) => {
+        if (id === "scan" && !onScan) return null;
+        if (id === "cook") return <Link key={id} className="row" href="/foods#recipes">{label} <Icon name={icon} /></Link>;
+        if (id === "week") return <Link key={id} className="row"
+          href={day.date === props.today ? "/week" : `/week?d=${day.date}`}>{label} <Icon name={icon} /></Link>;
+        return <button key={id} className="row" type="button" onClick={() => onMore(id)}>{label} <Icon name={icon} /></button>;
+      })}
+      {section === "Meals logged" && <MealRows {...props} onLeave={closeForHandoff} />}
+      {section === "Meal details" && <>
+        {next && planned ? <>
+          <SlotRuleMarkLine mark={next.mark ?? null} />
+          <GeneratedMeal heading="h3" node={{ type: "meal", view: "plate", name: next.name,
+            eyebrow: `${day.date} · ${clock(next.time)}`, ...planned.macros,
+            items: planned.ruleMark === null && !plannedRuleMark(planned)
+              ? planned.components.map((c) => `${formatCount(c.qty)} ${c.unit} ${c.name}`) : undefined }} />
+        </> : <><h3>Day plan</h3><div className="row">{day.date}</div></>}
+        <button className="primary" type="button" onClick={openPlan}>Open {next ? "meal" : "plan"}</button>
+      </>}
+      {section === "Share" && <>
+        <p>{text}</p>
+        <button type="button" className="primary" onClick={async () => {
+          try {
+            if (navigator.share) { await navigator.share({ text }); panel.current?.close(); }
+            else { await navigator.clipboard.writeText(text); setCopied("Copied"); }
+          } catch (e) { if ((e as Error).name !== "AbortError") setCopied("Select the text above to copy it."); }
+        }}>Share summary</button>
+        <p role="status" aria-live="polite" aria-atomic="true">{copied}</p>
+      </>}
+      {section === "Daily score" && <>
+        <p>{health.row?.readiness_score == null ? "No readiness reading for this day."
+          : "Readiness from your connected health source. Dots show available readings."}</p>
+        {health.offline && <p>Showing saved readings while offline.</p>}
+        <Link href="/train" className="primary">Activity and sleep</Link>
+      </>}
+      {section === "Live widgets" && <Widgets row={health.row} minutes={minutes} water={water} next={next}
+        protein={day.consumed.protein} partial={partial} onScore={() => show("Daily score")} onPlan={openPlan}
+        onWater={() => leaveFor(onWater)} />}
+    </PassSheet>
   </Kit>;
 }

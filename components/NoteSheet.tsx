@@ -30,15 +30,10 @@ export default function NoteSheet({
   onRemove?: () => void; removeLabel?: string; onLogAgain?: () => void;
   correction?: PortionCorrection; onClose: () => void;
 }) {
-  const [text, setText] = useState(note);
-  const typed = useRef(note);
-  const saved = useRef(canonicalNote(note));
-  const [opened, setOpened] = useState(() => canonicalNote(note));
-  const feedback = useActionFeedback();
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const thumb = useEntryPhoto(entry?.id ?? null);
-  const closeFailed = useRef(false);
-  const [correcting, setCorrecting] = useState(false);
+  const [text, setText] = useState(note), typed = useRef(note), saved = useRef(canonicalNote(note));
+  const [opened, setOpened] = useState(() => canonicalNote(note)), feedback = useActionFeedback();
+  const [confirmingRemove, setConfirmingRemove] = useState(false), thumb = useEntryPhoto(entry?.id ?? null);
+  const closeFailed = useRef(false), [correcting, setCorrecting] = useState(false);
 
   const close = () => { if (saved.current !== opened) onSaved?.(opened, saved.current); onClose(); };
   const save = async (closing = false) => {

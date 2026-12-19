@@ -26,36 +26,35 @@ function useTimers() {
     return () => window.clearInterval(id);
   }, [running]);
   return {
-    now, end: (key: string) => ends[key],
-    start: (key: string, minutes: number) => {
-      const at = Date.now(); setNow(at); setEnds((cur) => ({ ...cur, [key]: at + minutes * 60_000 }));
+    now, ends,
+    start: (key: string, min: number) => {
+      const at = Date.now(); setNow(at); setEnds((c) => ({ ...c, [key]: at + min * 60_000 }));
     },
   };
 }
-
+type LockState = { shown?: number; pending?: number; failed?: number };
 function useLockTimer() {
-  const [shown, setShown] = useState<number>(), [pending, setPending] = useState<number>(), [failed, setFailed] = useState<number>();
+  const [state, setState] = useState<LockState>({});
   useEffect(() => {
-    if (pending === undefined) return;
-    const finish = (ok: boolean) => { setPending(undefined); if (ok) setShown(pending); else setFailed(pending); };
+    const target = state.pending;
+    if (target === undefined) return;
+    const finish = (ok: boolean) => setState((s) => ({ ...s, pending: undefined, [ok ? "shown" : "failed"]: target }));
     const receive = (e: Event) => {
       const detail = (e as CustomEvent<{ end: number; ok: boolean }>).detail;
-      if (detail?.end === pending) finish(detail.ok);
+      if (detail?.end === target) finish(detail.ok);
     };
     window.addEventListener("jados:cook-timer", receive);
     const timeout = window.setTimeout(() => finish(false), 5000);
     return () => { window.clearTimeout(timeout); window.removeEventListener("jados:cook-timer", receive); };
-  }, [pending]);
+  }, [state.pending]);
   return {
-    shown, failed, pending: pending !== undefined,
+    ...state,
     toggle(end: number, step: number, total: number) {
-      setFailed(undefined);
-      if (shown === end) { window.jadasNative?.hideCookTimer?.(); setShown(undefined); }
-      else { setPending(end); window.jadasNative?.showCookTimer?.(end, step, total); }
+      if (state.shown === end) { window.jadasNative?.hideCookTimer?.(); setState({ shown: undefined }); }
+      else { setState((s) => ({ ...s, failed: undefined, pending: end })); window.jadasNative?.showCookTimer?.(end, step, total); }
     },
   };
 }
-
 function TimerRow({ timer, end, now, onStart, step, total, mirror }: {
   mirror: ReturnType<typeof useLockTimer>; step: number; total: number; timer: StepTimer;
   end: number | undefined; now: number; onStart: () => void;
@@ -68,37 +67,35 @@ function TimerRow({ timer, end, now, onStart, step, total, mirror }: {
   return <>
     <p role="status" className="m-0 flex min-h-11 items-center text-body font-medium tabular-nums">
       {left > 0 ? `${timeLeft(left)} left` : `Timer done: ${timer.phrase}`}</p>
-    {left > 0 && typeof window !== "undefined" && window.jadasNative?.showCookTimer && <div className="flex flex-col gap-2">
-      <Button variant="secondary" disabled={mirror.pending} onClick={() => mirror.toggle(end, step, total)}>
+    {left > 0 && window.jadasNative?.showCookTimer && <div className="flex flex-col gap-2">
+      <Button variant="secondary" disabled={mirror.pending !== undefined} onClick={() => mirror.toggle(end, step, total)}>
         {mirror.shown === end ? "Hide from Lock Screen" : "Show timer on Lock Screen"}</Button>
       {mirror.failed === end && <p role="status">Live Activity unavailable. The timer is still running here.</p>}
     </div>}
   </>;
 }
-
 /** Full-screen cook dialog with ingredients, step paging, timers, wake lock, and focus trap. */
 export default function CookMode({ title, lines, steps, note, onExit }: {
   title: string; lines: readonly Line[]; steps: readonly CookStep[]; note?: string | null; onExit: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null), onExitRef = useRef(onExit);
-  const [page, setPage] = useState(0);
-  const wake = useWakeLock(), timers = useTimers(), mirror = useLockTimer();
+  const [page, setPage] = useState(0), wake = useWakeLock(), timers = useTimers(), mirror = useLockTimer();
   const ordered = [...steps].sort((a, b) => a.seq - b.seq);
   useLayoutEffect(() => { onExitRef.current = onExit; }, [onExit]);
   useEffect(() => lockBodyScroll(document.body), []);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-      ? document.activeElement : null;
+    const ae = document.activeElement, opener = ae instanceof HTMLElement && ae !== document.body ? ae : null;
     root.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (!keyBelongsTo(event.target, root)) return;
       if (isSheetCloseKey(event.key)) { event.stopImmediatePropagation(); onExitRef.current(); return; }
       if (event.key !== "Tab") return;
       event.stopImmediatePropagation();
-      const list = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => !el.hasAttribute("disabled"));
-      const next = nextTrapFocus(list, document.activeElement as HTMLElement | null, event.shiftKey);
+      const raw = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      const cur = document.activeElement as HTMLElement | null;
+      const next = nextTrapFocus(raw.filter((el) => !el.hasAttribute("disabled")), cur, event.shiftKey);
       if (next) { event.preventDefault(); next.focus(); }
     };
     document.addEventListener("keydown", onKeyDown, true);
@@ -124,7 +121,8 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
           <h3 className="m-0 text-overline uppercase text-muted">Ingredients</h3>
           {note && <p className="m-0 text-caption text-graphite">{note}</p>}
           <ul className="m-0 flex list-none flex-col p-0">{lines.map((line) =>
-            <li key={line.seq} className="flex min-h-11 items-center justify-between gap-3 border-b border-hairline last:border-transparent">
+            <li key={line.seq}
+              className="flex min-h-11 items-center justify-between gap-3 border-b border-hairline last:border-transparent">
               <span className="flex min-w-0 flex-col"><span className={CARD_BODY}>{line.name}</span>
                 {line.swappedFrom && <span className="text-tiny text-muted">Swapped for {line.swappedFrom}</span>}</span>
               <span className={`shrink-0 text-right ${CARD_AMOUNT}`}>{displayAmount(line.quantity, 2)} {line.unit}</span>
@@ -136,11 +134,9 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
             {swapped.map((l) => <p key={l.seq} className="m-0">Use {l.name} where a step says {l.swappedFrom}.</p>)}
             <p className="m-0">{STEP_AMOUNTS_NOTE}</p>
           </div>
-          {stepTimers(step.text).map((timer, i) => {
-            const key = `${step.seq}:${i}`;
-            return <TimerRow key={key} mirror={mirror} step={page} total={ordered.length} timer={timer}
-              end={timers.end(key)} now={timers.now} onStart={() => timers.start(key, timer.minutes)} />;
-          })}
+          {stepTimers(step.text).map((timer, i) => <TimerRow key={`${step.seq}:${i}`} mirror={mirror} step={page}
+            total={ordered.length} timer={timer} end={timers.ends[`${step.seq}:${i}`]} now={timers.now}
+            onStart={() => timers.start(`${step.seq}:${i}`, timer.minutes)} />)}
         </section>}
       </AutoHeight>
       <nav aria-label="Cook steps" className="mt-auto flex items-center justify-between gap-3 pt-2">

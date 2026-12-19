@@ -21,11 +21,9 @@ export default function ShoppingLineCard({ line, selected = true, showBought = t
   const [noteDraft, setNoteDraft] = useState({ base: line.note ?? "", value: line.note ?? "" });
   const [nameDraft, setNameDraft] = useState({ base: line.name, value: line.name });
   const [stockDraft, setStockDraft] = useState({ base: initialStock, value: initialStock });
-  const [busy, setBusy] = useState(false);
-  const stockRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false), stockRef = useRef<HTMLInputElement>(null);
   const nameFb = useActionFeedback(), noteFb = useActionFeedback(), stateFb = useActionFeedback();
   useEffect(() => { if (focusStock > 0) stockRef.current?.focus(); }, [focusStock]);
-
   const note = noteDraft.base === (line.note ?? "") ? noteDraft.value : (line.note ?? "");
   const name = nameDraft.base === line.name ? nameDraft.value : line.name;
   const stock = stockDraft.base === initialStock ? stockDraft.value : initialStock;

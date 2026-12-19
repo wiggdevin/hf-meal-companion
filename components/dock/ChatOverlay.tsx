@@ -15,46 +15,36 @@ import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { keyBelongsTo } from "@/lib/dom/sheet-a11y";
 import styles from "./ChatOverlay.module.css";
 
-export const CHAT_OVERLAY_LABEL = `Chat with ${ASSISTANT_NAME}`;
-
 function opensThisPage(event: MouseEvent<HTMLElement>): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
   return Boolean(link && (!link.target || link.target === "_self")
     && link.origin === window.location.origin && link.pathname === window.location.pathname);
 }
-
 /** Full-height ink sheet rising above the dock while the page underneath stays inert. */
 export default function ChatOverlay({ scope, dock, onClose, onLeaveForPage, onOpenFull }: {
   scope: ChatScope; dock: RefObject<HTMLElement | null>;
   onClose: () => void; onLeaveForPage: () => void; onOpenFull: () => void;
 }) {
-  const reduce = useReducedMotion() === true;
-  const present = useIsPresent();
-  const root = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose), presentRef = useRef(present);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useEffect(() => { presentRef.current = present; }, [present]);
-
+  const reduce = useReducedMotion() === true, present = useIsPresent(), root = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onClose, present });
+  useEffect(() => { latest.current = { onClose, present }; }, [onClose, present]);
   useLayoutEffect(() => {
     if (!present) return;
-    const release = inertOutside([root.current, dock.current]);
-    const unlock = lockBodyScroll(document.body);
+    const release = inertOutside([root.current, dock.current]), unlock = lockBodyScroll(document.body);
     return () => { release(); unlock(); };
   }, [dock, present]);
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !presentRef.current) return;
+      if (event.key !== "Escape" || event.defaultPrevented || !latest.current.present) return;
       if (!keyBelongsTo(event.target, root.current) || root.current?.querySelector(".sheet-popover-root")) return;
-      onCloseRef.current();
+      latest.current.onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-
   const frame = reduce ? INSTANT : SPRINGS.smooth;
-  return <div ref={root} className={styles.root} role="dialog" aria-label={CHAT_OVERLAY_LABEL}
+  return <div ref={root} className={styles.root} role="dialog" aria-label={`Chat with ${ASSISTANT_NAME}`}
     onClick={(e) => { if (opensThisPage(e)) onLeaveForPage(); }}
     data-chat-overlay={present ? "true" : "leaving"} inert={!present} aria-hidden={present ? undefined : true}>
     <motion.button type="button" tabIndex={-1} aria-label="Close chat" className={styles.scrim} onClick={onClose}

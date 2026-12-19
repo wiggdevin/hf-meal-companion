@@ -1,7 +1,10 @@
 "use client";
 
 import CompanionFace from "@/components/dash/DashFace";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import {
+  useEffect, useId, useLayoutEffect, useRef, useState,
+  type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject,
+} from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type MotionValue, type PanInfo } from "motion/react";
 import { Camera, ChevronDown, ImagePlus, MessageCircle, Plus, Weight, X, type LucideIcon } from "lucide-react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
@@ -34,9 +37,15 @@ function textHeight(box: HTMLTextAreaElement): number {
   return Math.min(INPUT_MAX, Math.max(INPUT_MIN, needed));
 }
 
+function useSpringTo(value: MotionValue<number>, target: number, reduce: boolean) {
+  useEffect(() => {
+    if (reduce) { value.jump(target); return; }
+    const run = animate(value, target, GROW);
+    return () => run.stop();
+  }, [value, target, reduce]);
+}
 const preferredWeightUnit = (): WeightUnit =>
   ((loadStore().settings as unknown as { weightUnit?: unknown }).weightUnit === "kg" ? "kg" : "lb");
-
 function useDockWeightUnit() {
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(preferredWeightUnit);
   const [weightDraft, setWeightDraft] = useState("");
@@ -45,49 +54,39 @@ function useDockWeightUnit() {
     const reread = () => {
       const next = preferredWeightUnit();
       if (next !== shownUnit.current) setWeightDraft("");
-      shownUnit.current = next;
-      setWeightUnit(next);
+      shownUnit.current = next; setWeightUnit(next);
     };
     window.addEventListener(SETTINGS_CHANGED_EVENT, reread);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, reread);
   }, []);
   return { weightUnit, weightDraft, setWeightDraft, refreshWeightUnit: () => setWeightUnit(preferredWeightUnit()) };
 }
-
-type TileKey = "camera" | "upload" | "weigh-in" | "chat";
-const TILES: { key: TileKey; label: string; name: string; icon: LucideIcon }[] = [
+const TILES: { key: "camera" | "upload" | "weigh-in" | "chat"; label: string; name: string; icon: LucideIcon }[] = [
   { key: "camera", label: "Camera", name: "Take a photo", icon: Camera },
   { key: "upload", label: "Upload", name: "Upload a photo", icon: ImagePlus },
   { key: "weigh-in", label: "Weigh in", name: "Weigh in", icon: Weight },
   { key: "chat", label: "Chat", name: "Open chat", icon: MessageCircle },
 ];
-
 function Tray({ id, tray, coachEnabled, photoEnabled, disabled, unread, live, reduce, opacity, y, bottom, onPick, onWeighIn, onChat }: {
-  id: string; tray: boolean; coachEnabled: boolean; photoEnabled: boolean; disabled: boolean; unread: boolean; live: boolean; reduce: boolean;
-  opacity: MotionValue<number>; y: MotionValue<number>; bottom: MotionValue<number>;
+  id: string; tray: boolean; coachEnabled: boolean; photoEnabled: boolean; disabled: boolean; unread: boolean;
+  live: boolean; reduce: boolean; opacity: MotionValue<number>; y: MotionValue<number>; bottom: MotionValue<number>;
   onPick: (tile: "camera" | "upload") => void; onWeighIn: () => void; onChat: () => void;
 }) {
-  const tiles = TILES.filter((t) =>
-    t.key === "weigh-in" || (coachEnabled && (t.key === "chat" || photoEnabled)));
+  const tiles = TILES.filter((t) => t.key === "weigh-in" || (coachEnabled && (t.key === "chat" || photoEnabled)));
   return <motion.div id={id} role="group" aria-label="Add to your question" inert={!tray} aria-hidden={tray ? undefined : true}
     className={`${styles.tray} absolute inset-x-0 top-0 grid gap-2 px-3 pt-3`}
     style={{ opacity, y, bottom, gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }}>
-    {tiles.map((tile, i) => {
-      const Icon = tile.icon;
-      const isChat = tile.key === "chat";
-      return <motion.button key={tile.key} type="button"
-        aria-label={isChat && unread ? `${tile.name}, ${UNREAD_SUFFIX}` : tile.name}
+    {tiles.map(({ key, label, name, icon: Icon }, i) => {
+      const isChat = key === "chat";
+      return <motion.button key={key} type="button" aria-label={isChat && unread ? `${name}, ${UNREAD_SUFFIX}` : name}
         aria-current={isChat && live ? "page" : undefined} disabled={!isChat && disabled}
-        onClick={() => isChat ? onChat() : tile.key === "weigh-in" ? onWeighIn() : onPick(tile.key as "camera" | "upload")}
+        onClick={() => isChat ? onChat() : key === "weigh-in" ? onWeighIn() : onPick(key)}
         className={`${styles.trayTile} tap flex min-h-11 flex-col items-center justify-center gap-1 disabled:opacity-40`}
-        initial={false} animate={{ scale: tray ? 1 : 0.85 }}
-        transition={reduce ? INSTANT : { ...PRESS, delay: tray ? 0.04 * i : 0 }}
-        whileTap={reduce ? undefined : { scale: 0.92 }}>
-        <span className="relative flex">
-          <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
-          {isChat && <UnreadDot show={unread} className="absolute -right-1 -top-1" />}
-        </span>
-        <span className="whitespace-nowrap text-caption font-medium">{tile.label}</span>
+        initial={false} animate={{ scale: tray ? 1 : 0.85 }} whileTap={reduce ? undefined : { scale: 0.92 }}
+        transition={reduce ? INSTANT : { ...PRESS, delay: tray ? 0.04 * i : 0 }}>
+        <span className="relative flex"><Icon size={20} strokeWidth={1.6} aria-hidden="true" />
+          {isChat && <UnreadDot show={unread} className="absolute -right-1 -top-1" />}</span>
+        <span className="whitespace-nowrap text-caption font-medium">{label}</span>
       </motion.button>;
     })}
   </motion.div>;
@@ -138,7 +137,9 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   const tray = open && trayFor, weighVisible = open && weighing;
 
   const [inputHeight, setInputHeight] = useState(INPUT_MIN);
-  useLayoutEffect(() => { if (input.current) setInputHeight(textHeight(input.current)); }, [draft, width, open, input, showClear, showMic, canSend]);
+  useLayoutEffect(() => {
+    if (input.current) setInputHeight(textHeight(input.current));
+  }, [draft, width, open, input, showClear, showMic, canSend]);
   const textGrow = open ? inputHeight - INPUT_MIN : 0;
   const base = useMotionValue(BUBBLE), pull = useMotionValue(0), grow = useMotionValue(textGrow);
   const trayHeight = useTransform(() => base.get() + pull.get());
@@ -146,17 +147,8 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   const trayBottom = useTransform(grow, (v) => BUBBLE + v);
   const trayReveal = useTransform(trayHeight, [BUBBLE + 20, TRAY_OPEN], [0, 1]);
   const trayRise = useTransform(trayReveal, [0, 1], [12, 0]);
-  useEffect(() => {
-    const target = tray ? TRAY_OPEN : BUBBLE;
-    if (reduce) { base.jump(target); return; }
-    const run = animate(base, target, GROW);
-    return () => run.stop();
-  }, [tray, reduce, base]);
-  useEffect(() => {
-    if (reduce) { grow.jump(textGrow); return; }
-    const run = animate(grow, textGrow, GROW);
-    return () => run.stop();
-  }, [textGrow, reduce, grow]);
+  useSpringTo(base, tray ? TRAY_OPEN : BUBBLE, reduce);
+  useSpringTo(grow, textGrow, reduce);
 
   const wasDisabled = useRef(dockState.disabled);
   useEffect(() => {
@@ -205,8 +197,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
     animate(pull, 0, reduce ? INSTANT : { ...GROW, velocity: -info.velocity.y });
   };
 
-  const leading = !open ? "chat" : tray ? "hide" : "plus";
-  const Leading = leading === "hide" ? ChevronDown : Plus;
+  const leading = !open ? "chat" : tray ? "hide" : "plus", Leading = leading === "hide" ? ChevronDown : Plus;
   return <motion.div data-dock-assistant="true" data-open={open ? "true" : undefined} data-tray={tray ? "true" : undefined}
     data-current={onCoach ? "true" : undefined} className="relative shrink-0" style={{ height, flexBasis: BUBBLE, minWidth: 0 }}
     initial={false} animate={{ flexGrow: open ? 1 : 0 }} transition={reduce ? INSTANT : MORPH}
@@ -217,10 +208,9 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
       className={`${styles.glass} ${styles.assistant} absolute inset-0 overflow-hidden`}
       style={{ ...lensVar(open ? "pill" : "round"), borderRadius: 32 }}>
       <AskSkin open={open} reduce={reduce} />
-      {([["camera", camera, "environment"], ["library", library, undefined]] as const).map(([key, ref, cap]) => (
+      {([["camera", camera, "environment"], ["library", library, undefined]] as const).map(([key, ref, cap]) =>
         <input key={key} ref={ref} type="file" accept="image/*" capture={cap} className="sr-only" tabIndex={-1}
-          aria-hidden="true" onChange={(e) => { picked(e.target.files); e.target.value = ""; }} />
-      ))}
+          aria-hidden="true" onChange={(e) => { picked(e.target.files); e.target.value = ""; }} />)}
       <Tray id={trayId} tray={tray} coachEnabled={capabilities.coach} photoEnabled={capabilities.captureMethods.includes("photo")}
         disabled={dockState.disabled} unread={unread} live={live} reduce={reduce} opacity={trayReveal} y={trayRise} bottom={trayBottom}
         onPick={(tile) => (tile === "camera" ? camera : library).current?.click()}
@@ -236,8 +226,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
               animate={{ opacity: 1, rotate: 0, scale: 1 }} transition={reduce ? INSTANT : PRESS}
               exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, rotate: 90, scale: 0.6, transition: { duration: 0.12 } }}>
               {leading === "chat" ? <CompanionFace size={28} state={dockState.expression ?? "idle"} />
-                : <Leading size={22} strokeWidth={1.6} aria-hidden="true" />}
-            </motion.span>
+                : <Leading size={22} strokeWidth={1.6} aria-hidden="true" />}</motion.span>
           </AnimatePresence>
         </button>
         {open && listening && <span className="flex h-11 shrink-0 items-center"><CompanionFace size={30} state="listen" /></span>}
@@ -251,41 +240,31 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
         </motion.div>
         <AskPop show={showClear} popKey="clear" label="Clear text" reduce={reduce}
           onClick={() => { micEvents.writeBox(""); input.current?.focus({ preventScroll: true }); }}>
-          <X size={16} strokeWidth={1.8} aria-hidden="true" />
-        </AskPop>
+          <X size={16} strokeWidth={1.8} aria-hidden="true" /></AskPop>
         <AskPop show={open && canSend} popKey="send-message" label="Send message" composerAction
           disabled={dockState.disabled} onClick={() => send(readBox())} reduce={reduce}><Round><SendGlyph /></Round></AskPop>
         {showMic && <motion.div className={`${styles.micButton} flex size-11 shrink-0 items-center justify-center`} initial={false}
           animate={open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.6 }}
           transition={reduce ? INSTANT : open ? { ...PRESS, delay: 0.16 } : { duration: 0.1 }}>
           <CoachMic {...micEvents} disabled={dockState.disabled}
-            sendFeedbackState={dockState.sendFeedbackState} sendFeedbackClassName={dockState.sendFeedbackClassName} />
-        </motion.div>}
+            sendFeedbackState={dockState.sendFeedbackState} sendFeedbackClassName={dockState.sendFeedbackClassName} /></motion.div>}
       </motion.form>
-      <AnimatePresence initial={false}>
-        {!open && <motion.button key="ask" type="button" onClick={onOpen} data-dock-ask="" aria-label={askName} title={askName}
-          className={`${styles.tab} tap absolute inset-0 flex items-center justify-center rounded-full`}
-          initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: reduce ? INSTANT : { duration: 0.08 } }}>
-          <UnreadDot show={unread} className="absolute right-4 top-4" />
-        </motion.button>}
-      </AnimatePresence>
+      <AnimatePresence initial={false}>{!open && <motion.button key="ask" type="button" onClick={onOpen} data-dock-ask=""
+        aria-label={askName} title={askName} className={`${styles.tab} tap absolute inset-0 flex items-center justify-center rounded-full`}
+        initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
+        exit={{ opacity: 0, transition: reduce ? INSTANT : { duration: 0.08 } }}>
+        <UnreadDot show={unread} className="absolute right-4 top-4" /></motion.button>}</AnimatePresence>
     </div>
-    <AnimatePresence>
-      {weighVisible && <motion.div key="weigh" className="absolute bottom-full right-0 z-10 mb-2"
-        style={{ left: -(BUBBLE + split), transformOrigin: "50% 100%" }}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, y: 12, scale: 0.98 }}
-        transition={spring("smooth", reduce)}>
-        <WeighInField unit={weightUnit} disabled={dockState.disabled} value={weightDraft}
-          onValueChange={setWeightDraft} onClose={closeWeighIn}
-          onAsk={(text) => { setWeighing(false); submitText(text, true); }} />
-      </motion.div>}
-    </AnimatePresence>
+    <AnimatePresence>{weighVisible && <motion.div key="weigh" className="absolute bottom-full right-0 z-10 mb-2"
+      style={{ left: -(BUBBLE + split), transformOrigin: "50% 100%" }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, y: 12, scale: 0.98 }}
+      transition={spring("smooth", reduce)}>
+      <WeighInField unit={weightUnit} disabled={dockState.disabled} value={weightDraft}
+        onValueChange={setWeightDraft} onClose={closeWeighIn} onAsk={(text) => { setWeighing(false); submitText(text, true); }} />
+    </motion.div>}</AnimatePresence>
     {notice && !weighVisible && <p role="status" aria-live="polite" aria-atomic="true"
       className="matte-reset pointer-events-none absolute inset-x-0 bottom-full z-10 m-0 mb-2 flex justify-center px-3">
-      <span className="pill-in elev-1 px-3 py-1.5 text-center text-caption text-charcoal">{notice}</span>
-    </p>}
+      <span className="pill-in elev-1 px-3 py-1.5 text-center text-caption text-charcoal">{notice}</span></p>}
   </motion.div>;
 }

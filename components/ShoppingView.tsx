@@ -3,15 +3,15 @@
 import dynamic from "next/dynamic";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Basket from "@/components/jados/Basket";
-import Segmented, { tabId } from "@/components/ui/Segmented";
-import ListTab from "@/components/shopping/tabs/ListTab";
-import PlanTab from "@/components/shopping/tabs/PlanTab";
-import PantryTab from "@/components/shopping/tabs/PantryTab";
-import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
 import { runBatch } from "@/components/ShoppingList";
 import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
+import ListTab from "@/components/shopping/tabs/ListTab";
+import PantryTab from "@/components/shopping/tabs/PantryTab";
+import PlanTab from "@/components/shopping/tabs/PlanTab";
+import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
 import type { ShoppingExtras, ShoppingViewActions, ShoppingViewProps, ShopTab } from "@/components/shopping/view-types";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
+import Segmented, { tabId } from "@/components/ui/Segmented";
 import { formatUnknownError } from "@/lib/errors/user-message";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { ShoppingPreviewInput } from "@/lib/shopping/contracts";
@@ -20,7 +20,6 @@ import type { IngredientIdentity, PantryItem, ShoppingLine } from "@/lib/shoppin
 import { pantryNeedsReconfirm } from "@/lib/shopping/value";
 
 export type { ShoppingExtras, ShoppingPreviewInput, ShoppingViewActions, ShopTab };
-
 const StoresTab = dynamic(() => import("@/components/shopping/tabs/StoresTab"), {
   ssr: false, loading: () => <p role="status" className="ground-muted m-0 text-sm">Loading stores…</p>,
 });
@@ -30,6 +29,7 @@ const SHOP_TABS: { value: ShopTab; label: string }[] = [
 const PANEL_ID = "panel-shopping";
 const daysBetween = (s: string, e: string) => Math.round((new Date(`${e}T12:00:00Z`).getTime() - new Date(`${s}T12:00:00Z`).getTime()) / 86400000);
 const reveal = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "start", behavior: "smooth" }); el?.focus({ preventScroll: true }); };
+const identitiesOf = (lines: ShoppingLine[]) => lines.flatMap((l) => (l.identity ? [l.identity] : []));
 
 export default function ShoppingView({
   period, lines, pantry = [], initialDraft, actions, purchaseWindows = [], invalidateRevision = 0,
@@ -37,72 +37,60 @@ export default function ShoppingView({
   buildSlot, onPantryPhoto, extras, recipeSearch,
 }: ShoppingViewProps) {
   const [draft, setDraft] = useState(initialDraft);
-  const [seenExternal, setSeenExternal] = useState({ title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount });
-  if (seenExternal.title !== initialDraft.title || seenExternal.currency !== initialDraft.currency || seenExternal.budgetAmount !== initialDraft.budgetAmount) {
-    setSeenExternal({ title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount });
-    setDraft((cur) => ({ ...cur, title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount }));
+  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount };
+  const [seenExt, setSeenExt] = useState(ext);
+  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount) {
+    setSeenExt(ext); setDraft((cur) => ({ ...cur, ...ext }));
   }
-
-  const [tab, setTab] = useState<ShopTab>("list");
+  const [tab, setTab] = useState<ShopTab>("list"), [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null), [pantryError, setPantryError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(() => new Set());
-  const [pantryError, setPantryError] = useState<string | null>(null);
-  const [pantryFocusSerial, setPantryFocusSerial] = useState(0);
-  const [revealSerial, setRevealSerial] = useState(0);
-  const [acceptedSerial, setAcceptedSerial] = useState(0);
-  const [basket, setBasket] = useState<IngredientIdentity[]>(() => lines.flatMap((l) => (l.identity ? [l.identity] : [])));
+  const [serials, setSerials] = useState({ pantryFocus: 0, reveal: 0, accepted: 0 });
+  const [basket, setBasket] = useState<IngredientIdentity[]>(() => identitiesOf(lines));
   const listScroll = useRef(0), resultRef = useRef<HTMLDivElement>(null), topRef = useRef<HTMLDivElement>(null);
   const pantryRef = useRef<HTMLDivElement>(null), pantryFocusId = useRef<string | null>(null);
-  const basketSource = useRef({ periodId: period?.id ?? null, planRevision: period?.planRevision ?? null, lineIds: new Set(lines.filter((l) => l.identity).map((l) => l.id)) });
-  const feedback = useActionFeedback();
-  const recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
-
+  const basketSource = useRef({ periodId: period?.id ?? null, planRevision: period?.planRevision ?? null,
+    lineIds: new Set(lines.filter((l) => l.identity).map((l) => l.id)) });
+  const feedback = useActionFeedback(), recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
   const preview = prepared?.revision === invalidateRevision ? prepared.data : null;
   const setPreview = (next: ShoppingPreviewData | null) => setPrepared(next ? { revision: invalidateRevision, data: next } : null);
   const selectTab = (next: ShopTab) => { if (tab === "list" && next !== "list") listScroll.current = window.scrollY; setTab(next); };
-  const after = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => { const r = await fn(...args); setPreview(null); return r; };
-
+  const after = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    const r = await fn(...args); setPreview(null); return r;
+  };
   useLayoutEffect(() => {
     if (tab !== "list" || listScroll.current <= 0) return;
-    window.scrollTo({ top: listScroll.current, behavior: "instant" });
-    listScroll.current = 0;
+    window.scrollTo({ top: listScroll.current, behavior: "instant" }); listScroll.current = 0;
   }, [tab]);
   useEffect(() => {
-    const id = pantryFocusId.current;
-    if (tab !== "pantry" || !id || !pantryRef.current) return;
+    const id = pantryFocusId.current; if (tab !== "pantry" || !id || !pantryRef.current) return;
     pantryFocusId.current = null;
     reveal([...pantryRef.current.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")].find((el) => el.dataset.pantryReconfirm === id) ?? pantryRef.current);
-  }, [tab, pantryFocusSerial]);
-  useEffect(() => { if (revealSerial) reveal(resultRef.current); }, [revealSerial]);
+  }, [tab, serials.pantryFocus]);
+  useEffect(() => { if (serials.reveal) reveal(resultRef.current); }, [serials.reveal]);
   useEffect(() => {
-    if (!acceptedSerial || !topRef.current) return;
+    if (!serials.accepted || !topRef.current) return;
     const top = topRef.current;
     reveal([...(top.parentElement?.querySelectorAll<HTMLElement>("[data-tone=error]") ?? [])].find((el) => !top.contains(el)) ?? top);
-  }, [acceptedSerial]);
+  }, [serials.accepted]);
   useEffect(() => {
-    const cur = basketSource.current;
-    const lineIds = new Set(lines.filter((l) => l.identity).map((l) => l.id));
+    const cur = basketSource.current, lineIds = new Set(lines.filter((l) => l.identity).map((l) => l.id));
     const replanned = cur.periodId !== (period?.id ?? null) || cur.planRevision !== (period?.planRevision ?? null) || [...lineIds].some((id) => !cur.lineIds.has(id));
     basketSource.current = { periodId: period?.id ?? null, planRevision: period?.planRevision ?? null, lineIds };
-    if (replanned) { setBasket(lines.flatMap((l) => (l.identity ? [l.identity] : []))); setPrepared(null); }
+    if (replanned) { setBasket(identitiesOf(lines)); setPrepared(null); }
   }, [period?.id, period?.planRevision, lines]);
 
-  const selectedKeys = new Set(basket.map(identityKey));
-  const monthly = period !== null && daysBetween(period.startDate, period.endDate) >= 27;
-  const windowed = monthly && purchaseWindows.length > 0;
-  const today = localToday();
+  const selectedKeys = new Set(basket.map(identityKey)), monthly = period !== null && daysBetween(period.startDate, period.endDate) >= 27;
+  const windowed = monthly && purchaseWindows.length > 0, today = localToday();
   const weekChecked = (l: ShoppingLine) => currentWindowChecked(l.id, purchaseWindows, today);
   const openLines = lines.filter((l) => !(windowed && l.origin === "plan" ? (weekChecked(l) ?? l.checked) : l.checked));
-
   async function prepare() {
     setPreview(null); setBusy(true); setError(null);
     try { setPreview(await actions.preview({ draft, basket })); }
     catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: "Shopping could not update. Try again." })); }
-    finally { setBusy(false); setRevealSerial((v) => v + 1); }
+    finally { setBusy(false); setSerials((s) => ({ ...s, reveal: s.reveal + 1 })); }
   }
-
   async function removePantry(item: PantryItem) {
     if (!actions.removePantry || removing.has(item.id)) return;
     setRemoving((cur) => new Set(cur).add(item.id)); setPantryError(null);
@@ -110,14 +98,11 @@ export default function ShoppingView({
     catch (cause) { setPantryError(formatUnknownError(cause, { subject: "Shopping", fallback: `${item.name} was not removed. Try again.` })); }
     finally { setRemoving((cur) => { const next = new Set(cur); next.delete(item.id); return next; }); }
   }
-
   const pantryCheckAction = (line: ShoppingLine) => {
     if (!actions.reconfirmPantry || !line.identity) return undefined;
-    const key = identityKey(line.identity);
-    const match = pantry.find((i) => identityKey(i.identity) === key && pantryNeedsReconfirm(i, today));
-    return match ? () => { pantryFocusId.current = match.id; setPantryFocusSerial((c) => c + 1); selectTab("pantry"); } : undefined;
+    const key = identityKey(line.identity), match = pantry.find((i) => identityKey(i.identity) === key && pantryNeedsReconfirm(i, today));
+    return match ? () => { pantryFocusId.current = match.id; setSerials((s) => ({ ...s, pantryFocus: s.pantryFocus + 1 })); selectTab("pantry"); } : undefined;
   };
-
   async function chooseStoreForOpenLines(placeId: string) {
     const targets = openLines.filter((l) => l.storePlaceId !== placeId);
     if (!targets.length) return;
@@ -126,7 +111,6 @@ export default function ShoppingView({
     setPreview(null);
     if (failed.length) throw new Error(`${failed.length} items could not be moved to that store. Try again.`);
   }
-
   return (
     <div ref={topRef} className="jados-shopping flex flex-col gap-4" aria-label="Shopping">
       {heading && <h1 className="m-0 text-title font-semibold">Shopping</h1>}
@@ -170,7 +154,7 @@ export default function ShoppingView({
             storeNotes={storeNotes} onStoreNotesChange={onStoreNotesChange}
             basket={basket} onBasketChange={(next) => { setBasket(next); setPreview(null); }}
             preview={preview} onPreview={() => void prepare()} onCancelPreview={() => setPreview(null)}
-            onAccepted={() => { setPreview(null); listScroll.current = 0; setTab("list"); feedback.notify({ tone: "success", message: "Plan accepted." }); setAcceptedSerial((v) => v + 1); }}
+            onAccepted={() => { setPreview(null); listScroll.current = 0; setTab("list"); feedback.notify({ tone: "success", message: "Plan accepted." }); setSerials((s) => ({ ...s, accepted: s.accepted + 1 })); }}
             busy={busy} error={error} planNotice={planNotice} resultRef={resultRef} onAddItems={actions.addItems} recipeSearch={recipeSearch} buildSlot={buildSlot} />
         </div>
         <div ref={pantryRef} hidden={tab !== "pantry"} className="flex flex-col gap-4">
@@ -179,12 +163,10 @@ export default function ShoppingView({
             onUpdateGrams={actions.updatePantry} onReconfirm={actions.reconfirmPantry} onPantryPhoto={onPantryPhoto}
             lines={lines} windows={windowed ? purchaseWindows : []} prices={extras?.prices} currency={period?.currency ?? null} today={today} />
         </div>
-        {tab === "stores" && (
-          <StoresTab period={period} lines={lines} openLines={openLines} windows={windowed ? purchaseWindows : []}
-            stores={extras?.stores ?? []} prices={extras?.prices ?? { status: "off", quotes: [] }} today={today}
-            readComplete={extras?.readComplete ?? true} weekChecked={windowed ? weekChecked : undefined}
-            onRetryPrices={extras?.retryPrices} onChooseStore={chooseStoreForOpenLines} onChangePriceMode={extras?.setPriceMode} />
-        )}
+        {tab === "stores" && <StoresTab period={period} lines={lines} openLines={openLines} windows={windowed ? purchaseWindows : []}
+          stores={extras?.stores ?? []} prices={extras?.prices ?? { status: "off", quotes: [] }} today={today}
+          readComplete={extras?.readComplete ?? true} weekChecked={windowed ? weekChecked : undefined}
+          onRetryPrices={extras?.retryPrices} onChooseStore={chooseStoreForOpenLines} onChangePriceMode={extras?.setPriceMode} />}
       </div>
       <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
     </div>

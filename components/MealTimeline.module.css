@@ -16,3 +16,11 @@
 .preview strong { font-size: 14px; font-weight: 400; }
 .preview span { font-size: 14px; font-variant-numeric: tabular-nums; }
 .swapHint { position: absolute; left: -64px; top: 50%; transform: translateY(-50%); color: var(--color-primary); font-size: 12px; }
+.pill { container-type: inline-size; }
+.labels { display: grid; place-items: center; }
+.label { grid-area: 1 / 1; white-space: nowrap; opacity: 0; transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+@container (min-width: 128px) { .releaseLong { opacity: 1; } }
+@container (min-width: 64px) and (max-width: 127.98px) { .releaseShort { opacity: 1; } }
+@container (min-width: 56px) { .deleteLabel { opacity: 1; } }
+@container (min-width: 48px) { .clearLabel { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .label { transition: none; } }

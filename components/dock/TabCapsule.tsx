@@ -55,14 +55,12 @@ function useLens(slots: Slot[] | null, active: number, reduce: boolean, rowWidth
     prevWidth.current = rowWidth;
     if (targetX === null || targetR === null) {
       if (reduce) shown.jump(0); else animate(shown, 0, FADE);
-      placed.current = false;
-      return;
+      placed.current = false; return;
     }
     if (!placed.current || reduce || resized) {
       left.jump(targetX); right.jump(targetR);
       if (reduce) shown.jump(1); else animate(shown, 1, { duration: 0.22 });
-      placed.current = true;
-      return;
+      placed.current = true; return;
     }
     const rightward = targetX > left.get();
     const l = animate(left, targetX, rightward ? TRAIL_EDGE : LEAD_EDGE);
@@ -73,37 +71,33 @@ function useLens(slots: Slot[] | null, active: number, reduce: boolean, rowWidth
   const scaleY = useTransform(useVelocity(left), [-2600, 0, 2600], [0.86, 1, 0.86]);
   return { left, right, width, scaleY, shown, scale: useTransform(shown, [0, 1], [0.7, 1]) };
 }
-
 /** Four-tab liquid-lens capsule; collapses to the active tab icon while the assistant is open. */
 export default function TabCapsule({ activeIndex, folded, width, compact, reduce, onUnfold }: {
   activeIndex: number; folded: boolean; width: number; compact: boolean; reduce: boolean; onUnfold: () => void;
 }) {
   const measured = width > 0;
   const slots = measured ? tabSlots(width, TAB_ROOMS, compact ? COMPACT_TAB_GAP : TAB_GAP) : null;
-  const lens = useLens(slots, activeIndex, reduce, width);
-  const layerWidth = useMotionValue(width);
+  const lens = useLens(slots, activeIndex, reduce, width), layerWidth = useMotionValue(width);
   useLayoutEffect(() => { layerWidth.set(width); }, [width, layerWidth]);
   const rightInset = useTransform(() => layerWidth.get() - lens.right.get());
   const reveal = useMotionTemplate`inset(0px ${rightInset}px 0px ${lens.left}px round 26px)`;
   const activeSlot = slots && activeIndex >= 0 ? slots[activeIndex] : null;
   const still = activeSlot ? `inset(0px ${width - activeSlot.x - activeSlot.w}px 0px ${activeSlot.x}px round 26px)` : "inset(0px 100%)";
   const FoldedIcon = TABS[activeIndex >= 0 ? activeIndex : lastTabIndex].icon;
-  const tabClass = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${compact ? "px-0" : "px-1 max-[359px]:px-0"}`;
-
+  const pad = compact ? "px-0" : "px-1 max-[359px]:px-0";
+  const tabClass = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${pad}`;
+  const linkClass = `${styles.tab} ${tabClass} tap w-full min-w-0 `
+    + "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
   const renderTabs = (face: "base" | "ink") => TABS.map((tab, index) => {
-    const active = index === activeIndex, slot = slots?.[index];
-    const key = measured ? `${tab.href}:placed` : tab.href;
+    const active = index === activeIndex, slot = slots?.[index], key = measured ? `${tab.href}:placed` : tab.href;
     const style = slot ? { position: "absolute" as const, left: slot.x, width: slot.w, top: PAD }
       : { flexGrow: tab.room ? 0 : 1, flexBasis: tab.room ?? 0 };
     if (face === "ink") return <motion.span key={key} aria-hidden="true" className={tabClass} style={style}>
       <TabFace tab={tab} active={active} /></motion.span>;
     return <motion.div key={key} className="flex h-[52px] min-w-11" style={style}>
-      <Link href={tab.href} aria-current={active ? "page" : undefined} onClick={() => { lastTabIndex = index; }}
-        className={`${styles.tab} ${tabClass} tap w-full min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}>
+      <Link href={tab.href} aria-current={active ? "page" : undefined} onClick={() => { lastTabIndex = index; }} className={linkClass}>
         <motion.span className="flex max-w-full flex-col items-center justify-center gap-0.5"
-          whileTap={reduce ? undefined : { scale: 0.86 }} transition={PRESS}>
-          <TabFace tab={tab} active={active} />
-        </motion.span>
+          whileTap={reduce ? undefined : { scale: 0.86 }} transition={PRESS}><TabFace tab={tab} active={active} /></motion.span>
       </Link>
     </motion.div>;
   });

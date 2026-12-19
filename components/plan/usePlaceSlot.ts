@@ -12,10 +12,8 @@ export function usePlaceSlot({ tz, account, onPlaced, onClose, onError }: {
   tz: string; account: () => AccountHandle | null;
   onPlaced: () => void; onClose: () => void; onError: (message: string | null) => void;
 }) {
-  const [placing, setPlacing] = useState(false);
-  const [savePending, setSavePending] = useState(false);
+  const [placing, setPlacing] = useState(false), [savePending, setSavePending] = useState(false);
   const placed = useRef(false), inFlight = useRef(false);
-
   async function place(action: CoachAction | null, title: string, rules: RulesStamp | null): Promise<void> {
     if (inFlight.current || placed.current || !action || action.kind !== "set_slot_meal") return;
     const h = account();

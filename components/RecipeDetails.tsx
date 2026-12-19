@@ -1,80 +1,64 @@
 "use client";
 
 import { Check, MoreHorizontal } from "lucide-react";
-import { RecipeArt, RecipeLabel } from "@/components/jados/Recipe";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { DisclosurePanel } from "@/components/ui/Disclosure";
-import Button from "@/components/ui/Button";
-import { setFoodMembership } from "@/lib/foods/prefs-client";
-import { foodMarkQueued } from "@/lib/sync/queued-marks";
-import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
-import { readRecipeChecks, writeRecipeChecks } from "@/lib/recipes/session-checks";
-import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient } from "@/lib/recipe-catalog/types";
-import { macroFacts, recipePhoto } from "@/lib/recipes-hub/hub";
-import { displayAmount, displayMinutes } from "@/lib/recipes/preview-display";
+import { RecipeCookButton } from "@/components/cook/CookButtons";
+import { RecipeArt, RecipeLabel } from "@/components/jados/Recipe";
 import DietBadge from "@/components/nutrition/DietBadge";
 import RecipeFacets from "@/components/nutrition/RecipeFacets";
 import RecipeNutrition, { ServingKcal } from "@/components/nutrition/RecipeNutrition";
-import RuleMark from "@/components/ui/RuleMark";
-import { useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
-import { recipeDietFacts } from "@/lib/recipes-hub/diet";
-import { CARD_AMOUNT, CARD_BODY, CARD_META, CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
 import { SwapFooter, SwapSection, useRecipeSwaps, type RecipeSwaps } from "@/components/recipes-hub/IngredientSwap";
-import { RecipeCookButton } from "@/components/cook/CookButtons";
+import Button from "@/components/ui/Button";
+import { DisclosurePanel } from "@/components/ui/Disclosure";
+import RuleMark from "@/components/ui/RuleMark";
+import { CARD_AMOUNT, CARD_BODY, CARD_META, CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
+import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
+import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient } from "@/lib/recipe-catalog/types";
+import { recipeDietFacts } from "@/lib/recipes-hub/diet";
+import { macroFacts, recipePhoto } from "@/lib/recipes-hub/hub";
+import { displayAmount, displayMinutes } from "@/lib/recipes/preview-display";
+import { useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
+import { readRecipeChecks, writeRecipeChecks } from "@/lib/recipes/session-checks";
 import { swappedServing, type ServingMacros } from "@/lib/recipes/swap-contract";
+import { foodMarkQueued } from "@/lib/sync/queued-marks";
 
 const nutrient = (label: string, ev: RecipeNutrient) =>
   ev.status === "unknown" || ev.value === null ? `${label}: unknown` : `${label}: ${displayAmount(ev.value)}${ev.status === "estimated" ? " (estimated)" : ""}`;
-
 const SectionTitle = ({ children, count }: { children: ReactNode; count?: string }) => (
   <div className="flex items-baseline justify-between gap-3">
-    <h4 className={`m-0 ${CARD_SECTION}`}>{children}</h4>
-    {count && <span className={`${CARD_META} tabular-nums`}>{count}</span>}
+    <h4 className={`m-0 ${CARD_SECTION}`}>{children}</h4>{count && <span className={`${CARD_META} tabular-nums`}>{count}</span>}
   </div>
 );
 
-function useSessionChecks(revisionId: string) {
-  const [checked, setChecked] = useState<number[]>(() => readRecipeChecks(revisionId));
+function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: RecipeSwaps }) {
+  const [openSeq, setOpenSeq] = useState<number | null>(null), [avoiding, setAvoiding] = useState<string | null>(null);
+  const [avoidMessage, setAvoidMessage] = useState<string | null>(null);
+  const [checked, setChecked] = useState<number[]>(() => readRecipeChecks(recipe.revisionId));
   const toggle = (seq: number) => setChecked((was) => {
     const next = was.includes(seq) ? was.filter((v) => v !== seq) : [...was, seq];
-    writeRecipeChecks(revisionId, next);
-    return next;
+    writeRecipeChecks(recipe.revisionId, next); return next;
   });
-  return { checked, toggle };
-}
-
-function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: RecipeSwaps }) {
-  const [openSeq, setOpenSeq] = useState<number | null>(null);
-  const [avoiding, setAvoiding] = useState<string | null>(null);
-  const [avoidMessage, setAvoidMessage] = useState<string | null>(null);
-  const checks = useSessionChecks(recipe.revisionId);
-  const ingredients = [...recipe.ingredients].sort((a, b) => a.seq - b.seq);
-  const instance = useId();
-
+  const ingredients = [...recipe.ingredients].sort((a, b) => a.seq - b.seq), instance = useId();
   function avoid(name: string) {
-    const account = currentAccountOrNull();
-    const same = () => (account === null ? currentAccountOrNull() === null : isCurrent(account));
+    const account = currentAccountOrNull(), same = () => (account === null ? currentAccountOrNull() === null : isCurrent(account));
     setAvoiding(name); setAvoidMessage(null);
     void setFoodMembership(name, "avoid", { acknowledge: true, ...(account ? { account } : {}) }).then(async (ack) => {
       if (!same()) return;
-      setOpenSeq(null);
-      window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name }));
+      setOpenSeq(null); window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: name }));
       const queued = ack === null && account !== null && await foodMarkQueued(account, name);
       if (same()) setAvoidMessage(queued ? `${name} is on Avoid on this phone and will sync. Then search again for updated results.` : `${name} added to your Avoid rules. Search again for updated results.`);
     }).catch(() => { if (same()) setAvoidMessage(`${name} could not be added to Avoid. Try again.`); }).finally(() => setAvoiding(null));
   }
-
   return <section aria-label="Ingredients" className="flex flex-col gap-1">
     <SectionTitle count={ingredients.length ? `${ingredients.length} items` : undefined}>Ingredients</SectionTitle>
     {ingredients.length ? <ul className="m-0 flex list-none flex-col p-0">{ingredients.map((item) => {
-      const open = openSeq === item.seq;
-      const id = `${instance}-more-${item.seq}`;
-      const swap = swaps.swaps.find((r) => r.seq === item.seq);
+      const open = openSeq === item.seq, id = `${instance}-more-${item.seq}`, swap = swaps.swaps.find((r) => r.seq === item.seq);
       const flags = [!item.required ? "optional" : null, item.purchaseConversionStatus === "unknown" ? "purchase amount unknown" : null].filter(Boolean).join(" · ");
       return <li key={item.seq} data-ingredient={item.name} className="border-b border-hairline last:border-transparent">
         <div className="flex min-h-11 items-center gap-2">
           <label className="relative flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
-            <input type="checkbox" className="peer sr-only" checked={checks.checked.includes(item.seq)} onChange={() => checks.toggle(item.seq)} />
+            <input type="checkbox" className="peer sr-only" checked={checked.includes(item.seq)} onChange={() => toggle(item.seq)} />
             <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-charcoal/20 text-transparent peer-checked:border-primary peer-checked:bg-primary peer-checked:text-on-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary">
               <Check className="size-3.5" strokeWidth={2} aria-hidden="true" />
             </span>
@@ -101,23 +85,8 @@ function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: Recipe
   </section>;
 }
 
-function Method({ recipe }: { recipe: RecipeCandidate }) {
-  const steps = [...recipe.steps].sort((a, b) => a.seq - b.seq);
-  return <section aria-label="Method" className="flex flex-col gap-2">
-    <SectionTitle count={steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : undefined}>Method</SectionTitle>
-    {steps.length ? <ol role="list" className="m-0 flex list-none flex-col gap-2 p-0">{steps.map((step, i) => (
-      <li key={step.seq} data-step-tone={i % 4} className="step-card flex gap-3 rounded-2xl p-3">
-        <span aria-hidden="true" className="step-num flex size-7 shrink-0 items-center justify-center rounded-full text-tiny font-semibold tabular-nums">{i + 1}</span>
-        <span className="sr-only">Step {i + 1}. </span>
-        <p className={`m-0 min-w-0 pt-0.5 ${CARD_BODY}`}>{step.text}</p>
-      </li>
-    ))}</ol> : <p className="m-0 text-caption text-graphite">Method missing. Find another recipe.</p>}
-  </section>;
-}
-
 function Footer({ recipe }: { recipe: RecipeCandidate }) {
-  const entries = Object.entries(recipe.nutritionPerServing);
-  const macros = new Set<string>(RECIPE_MACROS);
+  const entries = Object.entries(recipe.nutritionPerServing), macros = new Set<string>(RECIPE_MACROS);
   const others = entries.filter(([k]) => !macros.has(k));
   const missing = entries.some(([, v]) => v.status === "unknown" || v.value === null);
   const estimated = entries.some(([, v]) => v.status === "estimated");
@@ -141,29 +110,22 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
   recipe: RecipeCandidate; titled?: boolean; actions?: ReactNode; date?: string; showRuleMark?: boolean;
   onSwapsActive?: (active: boolean, serving: ServingMacros) => void;
 }) {
-  const ruleMark = useShownRecipeRuleMark(recipe);
-  const sourceOnly = recipe.source.rightsKind === "link_only";
-  const facts = macroFacts(recipe);
-  const swaps = useRecipeSwaps(recipe);
+  const ruleMark = useShownRecipeRuleMark(recipe), sourceOnly = recipe.source.rightsKind === "link_only";
+  const facts = macroFacts(recipe), swaps = useRecipeSwaps(recipe), swapped = swaps.swaps.length > 0;
   const published = { kcal: facts.kcal.value, protein: facts.protein.value, carbs: facts.carbs.value, fat: facts.fat.value };
-  const swapped = swaps.swaps.length > 0;
   const serving = swapped ? swappedServing(published, recipe.ingredients, recipe.servings, swaps.swaps) : published;
   const estimated = { kcal: swapped || facts.kcal.estimated, protein: swapped || facts.protein.estimated, carbs: swapped || facts.carbs.estimated, fat: swapped || facts.fat.estimated };
-  const diet = swapped ? [] : recipeDietFacts(recipe);
+  const diet = swapped ? [] : recipeDietFacts(recipe), steps = [...recipe.steps].sort((a, b) => a.seq - b.seq);
   const tell = useRef(onSwapsActive);
   useEffect(() => { tell.current = onSwapsActive; });
   const { kcal, protein, carbs, fat } = serving;
   useEffect(() => { tell.current?.(swapped, { kcal, protein, carbs, fat }); }, [swapped, kcal, protein, carbs, fat]);
   useEffect(() => () => tell.current?.(false, published), []); // eslint-disable-line react-hooks/exhaustive-deps
-
   return <div data-recipe-details className="flex min-w-0 flex-col gap-4">
     <header className="flex flex-col gap-3">
       {titled && <>
         <RecipeArt name={recipe.name} photo={recipePhoto(recipe)} />
-        <div className="flex items-start justify-between gap-3">
-          <h3 className={`m-0 ${MEAL_TITLE.hero}`}>{recipe.name}</h3>
-          <ServingKcal kcal={serving.kcal} />
-        </div>
+        <div className="flex items-start justify-between gap-3"><h3 className={`m-0 ${MEAL_TITLE.hero}`}>{recipe.name}</h3><ServingKcal kcal={serving.kcal} /></div>
       </>}
       <RecipeFacets cuisine={recipe.cuisine} minutes={recipe.totalMinutes} servings={recipe.servings} variant="line" />
       {showRuleMark && <RuleMark mark={ruleMark} />}
@@ -172,8 +134,19 @@ export default function RecipeDetails({ recipe, titled = true, actions, date, sh
     <RecipeNutrition serving={serving} estimated={estimated} date={date}
       badges={diet.length > 0 ? <ul aria-label="Diet" className="m-0 flex list-none flex-wrap gap-1.5 p-0">{diet.map((f) => <li key={f}><DietBadge fact={f} /></li>)}</ul> : undefined} />
     {actions}
-    {!sourceOnly && recipe.steps.length > 0 && <div className="flex"><RecipeCookButton recipe={recipe} date={date} swaps={swaps} /></div>}
-    {sourceOnly ? <p className="m-0 text-caption text-graphite">This source permits a link only. Open it for the full recipe.</p> : <><Ingredients recipe={recipe} swaps={swaps} /><Method recipe={recipe} /></>}
+    {!sourceOnly && steps.length > 0 && <div className="flex"><RecipeCookButton recipe={recipe} date={date} swaps={swaps} /></div>}
+    {sourceOnly ? <p className="m-0 text-caption text-graphite">This source permits a link only. Open it for the full recipe.</p> : <>
+      <Ingredients recipe={recipe} swaps={swaps} />
+      <section aria-label="Method" className="flex flex-col gap-2">
+        <SectionTitle count={steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : undefined}>Method</SectionTitle>
+        {steps.length ? <ol role="list" className="m-0 flex list-none flex-col gap-2 p-0">{steps.map((step, i) => (
+          <li key={step.seq} data-step-tone={i % 4} className="step-card flex gap-3 rounded-2xl p-3">
+            <span aria-hidden="true" className="step-num flex size-7 shrink-0 items-center justify-center rounded-full text-tiny font-semibold tabular-nums">{i + 1}</span>
+            <span className="sr-only">Step {i + 1}. </span><p className={`m-0 min-w-0 pt-0.5 ${CARD_BODY}`}>{step.text}</p>
+          </li>
+        ))}</ol> : <p className="m-0 text-caption text-graphite">Method missing. Find another recipe.</p>}
+      </section>
+    </>}
     <Footer recipe={recipe} />
   </div>;
 }

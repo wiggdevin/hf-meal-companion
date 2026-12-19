@@ -45,17 +45,12 @@ function mealSlotsOn(date: string): SlotChoice[] {
 export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSlotId, onPlanned }: {
   recipe: RecipeCandidate; onClose: () => void; initialDate?: string; initialSlotId?: string; onPlanned?: () => void;
 }) {
-  const [date, setDate] = useState(initialDate ?? localDate);
-  const slots = useMemo(() => mealSlotsOn(date), [date]);
+  const [date, setDate] = useState(initialDate ?? localDate), slots = useMemo(() => mealSlotsOn(date), [date]);
   const [slotId, setSlotId] = useState(() => firstSlot(mealSlotsOn(initialDate ?? localDate()), initialDate ?? localDate(), initialSlotId));
-  const [fraction, setFraction] = useState<number | undefined>(undefined);
-  const [preview, setPreview] = useState<RecipePreviewResult | null>(null);
-  const [requestId, setRequestId] = useState<string | null>(null);
-  const [saved, setSaved] = useState<SavedPlan | null>(null);
-  const [unchecked, setUnchecked] = useState<RuleMarkValue | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fraction, setFraction] = useState<number | undefined>(undefined), [preview, setPreview] = useState<RecipePreviewResult | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null), [saved, setSaved] = useState<SavedPlan | null>(null);
+  const [unchecked, setUnchecked] = useState<RuleMarkValue | null>(null), [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
   const savedMark = useSavedPlanMark(saved, recipe.ingredients);
   const { reader, stale: previewStale } = useRecipeReader<RecipePreviewResult>({
     apply: (result) => { setFraction(result.servingFraction); setPreview(result); setRequestId(null); },
@@ -68,6 +63,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
   const when = /^(Today|Yesterday|Tomorrow)$/.test(day) ? day.toLowerCase() : day;
   const slotLabel = slots.find((s) => s.slotId === slotId)?.label ?? `Meal ${slotId.slice(5)}`;
   const dropPreview = () => { reader.clear(); setPreview(null); setBusy(false); };
+  const errOf = (e: unknown, fb: string) => (e instanceof Error ? e.message : fb);
 
   async function prepare() {
     setBusy(true); setError(null); setUnchecked(null); setPreview(null); setRequestId(null);
@@ -80,7 +76,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
     setBusy(false);
     if (outcome.status === "failed") {
       const mark = rulesUncheckedMark(outcome.error);
-      if (mark) setUnchecked(mark); else setError(outcome.error instanceof Error ? outcome.error.message : "Preview failed.");
+      if (mark) setUnchecked(mark); else setError(errOf(outcome.error, "Preview failed."));
     }
   }
 
@@ -95,7 +91,7 @@ export default function RecipePlanFlow({ recipe, onClose, initialDate, initialSl
       setSaved({ id: selection?.id, date, ruleMark: selection?.ruleMark ?? null, inputs });
       window.dispatchEvent(new Event("recipe-plan-accepted"));
       onPlanned?.();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add the recipe."); }
+    } catch (cause) { setError(errOf(cause, "Could not add the recipe.")); }
     finally { setSaving(false); }
   }
 

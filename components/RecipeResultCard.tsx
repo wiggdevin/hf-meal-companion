@@ -39,14 +39,14 @@ export const canFit = (recipe: RecipeCandidate): boolean =>
   && recipe.ingredients.length > 0 && recipe.steps.length > 0 && recipe.source.rightsKind !== "link_only"
   && hasAllMacros(recipe.nutritionPerServing) && recipe.ingredients.every((i) => hasAllMacros(i.nutrition));
 
-export function ServingLine({ recipe, className = "" }: { recipe: RecipeCandidate; className?: string }) {
+function ServingLine({ recipe, className = "" }: { recipe: RecipeCandidate; className?: string }) {
   const facts = servingFacts(recipe);
   return <span className={`tabular-nums ${className}`}>
     <MacroLine only={["kcal", "protein"]} values={{ kcal: facts.kcal, protein: facts.protein, carbs: null, fat: null }} />
   </span>;
 }
 
-export function alertStatesMark(recipe: Pick<RecipeCandidate, "eligibility">, mark: RuleMarkValue | null | undefined): boolean {
+function alertStatesMark(recipe: Pick<RecipeCandidate, "eligibility">, mark: RuleMarkValue | null | undefined): boolean {
   if (!mark || recipe.eligibility.status === "eligible") return false;
   return recipe.eligibility.reasons.some((r) => r.message.trim() !== "" && (mark.reason === r.message || mark.reason.endsWith(` ${r.message}`)));
 }
@@ -56,19 +56,14 @@ export default function RecipeResultCard({ recipe, expanded, onExpandedChange, f
   favorite?: boolean; actions?: RecipeActions; placement?: Placement; nested?: boolean;
 }) {
   const reduce = useReducedMotion();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   const [swapped, setSwapped] = useState<{ kcal: number | null } | null>(null);
   const onSwapsActive = useCallback((active: boolean, serving: ServingMacros) => setSwapped(active ? { kcal: serving.kcal } : null), []);
-  const rulesChanged = useAvoidChanged(recipe);
-  const ruleMark = useShownRecipeRuleMark(recipe);
+  const rulesChanged = useAvoidChanged(recipe), ruleMark = useShownRecipeRuleMark(recipe);
   const complete = recipe.ingredients.length > 0 && recipe.steps.length > 0 && recipe.source.rightsKind !== "link_only";
-  const plannable = !rulesChanged && canFit(recipe);
-  const facts = servingFacts(recipe);
-  const detailId = `recipe-detail-${recipe.revisionId}`;
-  const hasActions = Boolean(placement || actions.onFavorite || actions.onFit);
-  const fitPanel = actions.fitPanel?.(recipe) ?? null;
-  const photoSrc = recipePhoto(recipe);
+  const plannable = !rulesChanged && canFit(recipe), facts = servingFacts(recipe);
+  const detailId = `recipe-detail-${recipe.revisionId}`, photoSrc = recipePhoto(recipe);
+  const hasActions = Boolean(placement || actions.onFavorite || actions.onFit), fitPanel = actions.fitPanel?.(recipe) ?? null;
 
   async function run(label: string, action: RecipeActions[keyof RecipeActions]) {
     if (!action) return;

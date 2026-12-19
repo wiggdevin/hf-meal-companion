@@ -10,15 +10,16 @@ import { Icon, Kit, Runner } from "./Kit";
 
 const mark = { c: "pounce", b: "press", a: "breakaway" };
 const checklist = [
-  ["Basics", "Set your weekly training goal."],
-  ["Foods", "Check your rules and pick favourites."],
+  ["Basics", "Set your weekly training goal."], ["Foods", "Check your rules and pick favourites."],
   ["Profile", "Choose Health access and privacy."],
+];
+const benefits = [
+  ["foods", "Turn a post into dinner."], ["weight", "Build a week around your time."], ["group", "Choose what your circle sees."],
 ];
 const subscribe = (refresh: () => void) => {
   const ready = onAccountReady(refresh), gone = onAccountGone(refresh);
   return () => { ready(); gone(); };
 };
-
 export function Splash({ compact = false }: { compact?: boolean }) {
   const { look } = useAppearance();
   return <Kit className={compact ? "compact-splash" : "setup-splash"}><div className="splash">
@@ -28,20 +29,17 @@ export function Splash({ compact = false }: { compact?: boolean }) {
     {!compact && <div className="splashFoot"><small>FOOD, FITNESS &amp; HEALTH</small><h2>Make it yours.</h2></div>}
   </div></Kit>;
 }
-
 /** Intro shown once for new first-run accounts without a legacy onboarding draft. */
 export default function FirstRun({ children }: { children: ReactNode }) {
   const epoch = useSyncExternalStore(subscribe, () => currentAccountOrNull()?.epoch, () => undefined);
   const owner = epoch === undefined ? null : currentAccountOrNull();
-  const [finished, setFinished] = useState<number>(), [guide, setGuide] = useState<number>();
-  const signOut = useOnboardingSignOut();
+  const [finished, setFinished] = useState<number>(), [guide, setGuide] = useState<number>(), signOut = useOnboardingSignOut();
   const active = owner && finished !== owner.epoch && !readAccountItem(owner, "setup-intro")
     && !readAccountItem(owner, "onboarding-legacy-draft");
   if (!active) return <div className="jados-setup">{children}</div>;
   const second = guide === owner.epoch;
-  return <main className="first-run matte">
-    <h1 className="sr-only">JADOS Setup</h1>
-    <Kit screen="setupPhone"><div key={String(second)} className={"setupStep " + (second ? "s1" : "s0")}>
+  return <main className="first-run matte"><h1 className="sr-only">JADOS Setup</h1>
+    <Kit screen="setupPhone"><div key={String(second)} className={`setupStep ${second ? "s1" : "s0"}`}>
       {second && <div className="setupTop"><button type="button" aria-label="Back" onClick={() => setGuide(undefined)}>
         <Icon name="back" /></button><b>Your setup</b><small>01</small></div>}
       <div className="setupScroll"><div className="stepContent">{second ? <>
@@ -49,14 +47,8 @@ export default function FirstRun({ children }: { children: ReactNode }) {
         <h2>Hi, I’m Dash.</h2><p>I’ll help you build a plan. You choose what I can use.</p>
         {checklist.map(([name, desc], i) => <div className="checkItem" key={name}>
           <i>{i + 1}</i><div><b>{name}</b><span>{desc}</span></div></div>)}
-      </> : <>
-        <Splash />
-        <div className="benefits">
-          <div><Icon name="foods" size={20} />Turn a post into dinner.</div>
-          <div><Icon name="weight" size={20} />Build a week around your time.</div>
-          <div><Icon name="group" size={20} />Choose what your circle sees.</div>
-        </div>
-      </>}</div></div>
+      </> : <><Splash /><div className="benefits">
+        {benefits.map(([ic, label]) => <div key={ic}><Icon name={ic} size={20} />{label}</div>)}</div></>}</div></div>
       <div className="setupBottom">
         <button type="button" className="mainAction" disabled={signOut.busy} onClick={() => {
           if (!isCurrent(owner)) return;
@@ -67,6 +59,5 @@ export default function FirstRun({ children }: { children: ReactNode }) {
         <OnboardingSignOutButton state={signOut} />
         <OnboardingSignOutNotice notice={signOut.notice} className="mt-1" />
       </div>
-    </div></Kit>
-  </main>;
+    </div></Kit></main>;
 }

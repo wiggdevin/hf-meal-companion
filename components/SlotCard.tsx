@@ -1,34 +1,33 @@
 "use client";
 
-import ReasonChips from "@/components/meals/ReasonChips";
-import Button from "@/components/ui/Button";
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion, useReducedMotionConfig } from "motion/react";
 import MealTimeline from "./MealTimeline";
 import styles from "./MealTimeline.module.css";
 import dark from "./AfterDarkCards.module.css";
 import { useMealReschedule } from "./useMealReschedule";
-import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion, useReducedMotionConfig } from "motion/react";
-import { MealEatenButton } from "@/components/ui/MealNutritionDivider";
-import { MealPanel } from "@/components/jados/MealPanel";
-import MealFavoriteHeart, { type MealFavorite } from "@/components/MealFavoriteHeart";
-import { ASSISTANT_NAME } from "@/lib/brand";
-import AutoHeight from "@/components/ui/AutoHeight";
-import Fold from "@/components/ui/Fold";
-import { INSTANT, MORPH, SWAP } from "@/lib/design/motion";
-import { springScrollIntoView } from "@/lib/dom/spring-scroll";
-import type { ResolvedSlot, FoodComponent } from "@/lib/types";
-import type { Food } from "@/lib/foods";
 import MealCardActions, { SWIPE_SETTLE } from "./MealCardActions";
 import { useIngredientDraft, useMealDetail, type DayTotals } from "./SlotCardDetail";
-import { feedbackStateProps, type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
+import { MealPanel } from "@/components/jados/MealPanel";
+import MealFavoriteHeart, { type MealFavorite } from "@/components/MealFavoriteHeart";
+import ReasonChips from "@/components/meals/ReasonChips";
 import { InsetSheetHost } from "@/components/Sheet";
 import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
-import Notice from "@/components/ui/Notice";
 import MealDayNote from "@/components/today/MealDayNote";
+import { feedbackStateProps, type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
+import AutoHeight from "@/components/ui/AutoHeight";
+import Button from "@/components/ui/Button";
+import Fold from "@/components/ui/Fold";
+import { MealEatenButton } from "@/components/ui/MealNutritionDivider";
+import Notice from "@/components/ui/Notice";
+import { ASSISTANT_NAME } from "@/lib/brand";
+import { INSTANT, MORPH, SWAP } from "@/lib/design/motion";
+import { springScrollIntoView } from "@/lib/dom/spring-scroll";
+import type { Food } from "@/lib/foods";
+import type { FoodComponent, ResolvedSlot } from "@/lib/types";
 
-const ENTRANCE_EASE = [0.2, 0.8, 0.2, 1] as const;
+const ENTRANCE_EASE = [0.2, 0.8, 0.2, 1] as const, FOLD_SECONDS = 0.24;
 const boxHeight = (el: Element | null | undefined) => (el instanceof HTMLElement ? el.offsetHeight : 0);
-export const FOLD_SECONDS = 0.24;
 export const ALERT_PILL = "bg-alert text-charcoal";
 /** compact: coffee / hot chocolate render as one line. */
 export type SlotVariant = "focus" | "standard" | "compact";
@@ -38,7 +37,7 @@ function attachShrink(group: HTMLElement): number {
   const hero = group.querySelector("[data-meal-header]")?.parentElement;
   if (hero?.parentElement) shrink += boxHeight(hero.parentElement) - boxHeight(hero);
   const divider = group.querySelector<HTMLElement>("[data-after-dark-nutrition]");
-  if (divider) shrink += [...divider.children].reduce((sum, child) => sum + boxHeight(child), 0);
+  if (divider) shrink += [...divider.children].reduce((sum, c) => sum + boxHeight(c), 0);
   const tray = group.querySelector<HTMLElement>("[data-card-tray]");
   if (tray) {
     const s = getComputedStyle(tray);
@@ -46,58 +45,37 @@ function attachShrink(group: HTMLElement): number {
   }
   return shrink;
 }
-
 function useCardAttachScroll(group: RefObject<HTMLElement | null>, attached: boolean, reduce: boolean) {
   const was = useRef(attached);
   useLayoutEffect(() => {
-    const opened = attached && !was.current;
-    was.current = attached;
-    const el = group.current;
-    if (!opened || !el) return;
-    return springScrollIntoView(el, reduce, attachShrink(el));
+    const opened = attached && !was.current; was.current = attached;
+    if (opened && group.current) return springScrollIntoView(group.current, reduce, attachShrink(group.current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attached, group]);
 }
-
 function TrayFace({ children, className }: { children: ReactNode; className?: string }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const present = useIsPresent();
+  const reduce = useReducedMotionConfig() ?? false, present = useIsPresent();
   return <motion.div inert={!present} aria-hidden={present ? undefined : true} className={className}
     initial={reduce ? false : SWAP.hidden} animate={{ ...SWAP.shown, transitionEnd: { filter: "none" } }}
     exit={{ ...SWAP.hidden, transition: reduce ? INSTANT : MORPH.contentOut }} transition={reduce ? INSTANT : MORPH.contentIn}>
     {children}
   </motion.div>;
 }
-
-const EmptyCardFlow = ({ open, children }: { open: boolean; children: ReactNode }) => (
-  <AutoHeight spring="gentle"><AnimatePresence mode="wait" initial={false}>{open && children}</AnimatePresence></AutoHeight>
-);
-
 export function SlotCardEnter({ index, children }: { index: number; children: ReactNode }) {
-  const reduceMotion = useReducedMotion();
-  if (reduceMotion) return <>{children}</>;
-  return (
-    <motion.div className="relative has-[[data-rescheduling=true]]:z-20"
-      initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.6, ease: ENTRANCE_EASE, delay: index * 0.12 }}>
-      {children}
-    </motion.div>
-  );
+  if (useReducedMotion()) return <>{children}</>;
+  return <motion.div className="relative has-[[data-rescheduling=true]]:z-20"
+    initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+    transition={{ duration: 0.6, ease: ENTRANCE_EASE, delay: index * 0.12 }}>{children}</motion.div>;
 }
-
 export function formatTime(time: string): string {
   const [h, m] = time.split(":").map(Number);
   if (!Number.isFinite(h) || !Number.isFinite(m)) return time;
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
 }
-
-export const slotStatus = (slot: Pick<ResolvedSlot, "label" | "eaten">, focusLabel?: "Now" | "Next") =>
+const slotStatus = (slot: Pick<ResolvedSlot, "label" | "eaten">, focusLabel?: "Now" | "Next") =>
   slot.eaten ? "Eaten" : (focusLabel ?? slot.label);
-
 function MealSlotPill({ slot, time, focusLabel }: { slot: Pick<ResolvedSlot, "slot" | "label" | "eaten">; time: string; focusLabel?: "Now" | "Next" }) {
-  const formatted = formatTime(time);
-  const [clock, meridiem = ""] = formatted.split(" ");
-  const status = slotStatus(slot, focusLabel);
+  const formatted = formatTime(time), [clock, meridiem = ""] = formatted.split(" "), status = slotStatus(slot, focusLabel);
   return <span role="img" aria-label={`${slot.label}${status === slot.label ? "" : `, ${status.toLowerCase()}`}, scheduled for ${formatted}`}
     data-meal-time="true" data-meal-status={slot.eaten ? "eaten" : focusLabel ? focusLabel.toLowerCase() : "later"} className="meal-schedule">
     <span aria-hidden="true">{status}</span><span aria-hidden="true">·</span>
@@ -118,21 +96,14 @@ export default function SlotCard({
   dayTotals?: DayTotals; eatenFeedback?: ActionFeedbackPhase; mealFeedback?: ActionFeedbackPhase; attachment?: ReactNode;
   emptyReason?: string | null; planMiss?: string | null; favorite?: MealFavorite;
 }) {
-  const reduceMotion = useReducedMotion();
-  const { editor, draftMacros } = useIngredientDraft(slot.components, foods, onSaveComponents);
-  const attached = attachment != null && attachment !== false;
-  const groupRef = useRef<HTMLDivElement | null>(null);
-  const [footerFocus, setFooterFocus] = useState(false);
-  const wasAttached = useRef(attached);
-  const planButton = useRef<HTMLButtonElement | null>(null);
-  const logButton = useRef<HTMLButtonElement | null>(null);
-  const openedBy = useRef<"plan" | "log" | "swap" | "other">("plan");
-  const [returnTo, setReturnTo] = useState<"swap" | "toggle">("toggle");
-
+  const reduceMotion = useReducedMotion(), { editor, draftMacros } = useIngredientDraft(slot.components, foods, onSaveComponents);
+  const attached = attachment != null && attachment !== false, groupRef = useRef<HTMLDivElement | null>(null);
+  const [footerFocus, setFooterFocus] = useState(false), wasAttached = useRef(attached);
+  const planButton = useRef<HTMLButtonElement | null>(null), logButton = useRef<HTMLButtonElement | null>(null);
+  const openedBy = useRef<"plan" | "log" | "swap" | "other">("plan"), [returnTo, setReturnTo] = useState<"swap" | "toggle">("toggle");
   useLayoutEffect(() => {
     if (wasAttached.current && !attached) {
-      const active = document.activeElement;
-      const handOff = !active || active === document.body || !!groupRef.current?.contains(active);
+      const active = document.activeElement, handOff = !active || active === document.body || !!groupRef.current?.contains(active);
       setFooterFocus(handOff);
       if (handOff && slot.meal === null) {
         (openedBy.current === "log" && logButton.current ? logButton : planButton).current?.focus({ preventScroll: true });
@@ -148,22 +119,15 @@ export default function SlotCard({
   const meal = useMealDetail(slot, onOpenEdit, dayTotals, onPlanWithCoach, editor, draftMacros, slot.eaten ? undefined : onAteSomethingElse, footerFocus, {
     eatenControl, onSwap: canSwap && !slot.eaten ? () => { openedBy.current = "swap"; onOpenSwap(); } : undefined, returnTo,
   });
-  const expanded = meal.expanded && !attached;
-  const shownMacros = (expanded && draftMacros) || slot.macros;
+  const expanded = meal.expanded && !attached, shownMacros = (expanded && draftMacros) || slot.macros;
   const flowKey = isValidElement(attachment) && attachment.key != null ? String(attachment.key) : "flow";
-  const [folding, setFolding] = useState(false);
-  const [wasExpanded, setWasExpanded] = useState(expanded);
+  const [folding, setFolding] = useState(false), [wasExpanded, setWasExpanded] = useState(expanded);
   if (wasExpanded !== expanded) { setWasExpanded(expanded); setFolding(!expanded && !reduceMotion); }
-  useEffect(() => {
-    if (!folding) return;
-    const timer = setTimeout(() => setFolding(false), FOLD_SECONDS * 1000);
-    return () => clearTimeout(timer);
-  }, [folding]);
+  useEffect(() => { if (!folding) return; const t = setTimeout(() => setFolding(false), FOLD_SECONDS * 1000); return () => clearTimeout(t); }, [folding]);
   useCardAttachScroll(groupRef, attached, !!reduceMotion);
 
   const gesture = useMealReschedule(slot.time, onTimeChange, canSwap && !slot.eaten ? onOpenSwap : undefined, slot.eaten ? undefined : onDelete);
-  const shownTime = gesture.preview ?? slot.time;
-  const mealProps = feedbackStateProps(mealFeedback);
+  const shownTime = gesture.preview ?? slot.time, mealProps = feedbackStateProps(mealFeedback);
   const cardProps = {
     ref: gesture.ref, "data-meal-card": true, "data-feedback-state": mealProps["data-feedback-state"],
     "data-rescheduling": gesture.preview !== null ? "true" : undefined,
@@ -176,11 +140,9 @@ export default function SlotCard({
   const withActions = (card: ReactNode) => (
     <div ref={groupRef} data-card-group="true" data-slot-card={slot.slot} data-card-attached={attached ? "true" : undefined}
       className="min-w-0 w-full max-w-full scroll-mt-3">
-      {!canAct ? card : (
-        <MealCardActions label={slot.label} revealed={-gesture.swipeX} settle={gesture.dragging ? undefined : SWIPE_SETTLE}
-          onClear={() => { gesture.closeActions(); onClear?.(); }} onDelete={() => { gesture.closeActions(); onDelete?.(); }}
-          onToggle={gesture.toggleActions}>{card}</MealCardActions>
-      )}
+      {!canAct ? card : <MealCardActions label={slot.label} revealed={-gesture.swipeX} settle={gesture.dragging ? undefined : SWIPE_SETTLE}
+        onClear={() => { gesture.closeActions(); onClear?.(); }} onDelete={() => { gesture.closeActions(); onDelete?.(); }}
+        onToggle={gesture.toggleActions}>{card}</MealCardActions>}
     </div>
   );
   const reasonLine = <AnimatePresence initial={false}>
@@ -203,8 +165,7 @@ export default function SlotCard({
               : !attached && <Button ref={planButton} onClick={planEmpty}>Plan</Button>}
           </div>
           {focus && !attached && <>
-            <p className="m-0 text-caption text-muted">Nothing planned yet.</p>
-            {reasonLine}
+            <p className="m-0 text-caption text-muted">Nothing planned yet.</p>{reasonLine}
             <div className="flex flex-col gap-2">
               <Button ref={planButton} block variant="primary" onClick={planEmpty}>{`Plan with ${ASSISTANT_NAME}`}</Button>
               <Button ref={logButton} block variant="tertiary" onClick={logEmpty}>Log what you ate</Button>
@@ -212,12 +173,11 @@ export default function SlotCard({
             </div>
           </>}
           {!focus && reasonLine}
-          <EmptyCardFlow open={attached}>{flowFace("")}</EmptyCardFlow>
+          <AutoHeight spring="gentle"><AnimatePresence mode="wait" initial={false}>{attached && flowFace("")}</AnimatePresence></AutoHeight>
         </div>
       </div>,
     );
   }
-
   const compact = variant !== "focus" || meal.expanded || folding || attached;
   return withActions(
     <div className={`${slot.eaten ? "meal-card" : "shell"} min-w-0 w-full max-w-full ${styles.card} ${mealProps.className}`}

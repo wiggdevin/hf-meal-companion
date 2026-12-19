@@ -14,10 +14,9 @@ export default function HowItWorksCard() {
   return <SettingsSection title={`How ${APP_NAME} works`}>
     <Card>
       <p className={`m-0 ${CAPTION}`}>A short tour of your meal cards, what each tap does, and the swipe shortcuts.</p>
-      <Button ref={button} variant="secondary" className="self-start" aria-haspopup="dialog"
-        onClick={() => setOpening({ origin: button.current?.getBoundingClientRect() ?? null, returnFocusTo: button.current, seq: ++seq.current })}>
-        Show me how it works
-      </Button>
+      <Button ref={button} variant="secondary" className="self-start" aria-haspopup="dialog" onClick={() =>
+        setOpening({ origin: button.current?.getBoundingClientRect() ?? null, returnFocusTo: button.current, seq: ++seq.current })}>
+        Show me how it works</Button>
     </Card>
     <TourLayer opening={opening} onClose={() => setOpening(null)} />
   </SettingsSection>;

@@ -21,7 +21,7 @@ export const UNJUDGED_RETRY_MS = [30_000, 120_000] as const;
 export const EATS_NOT_CHECKED = "Not checked against your food rules yet.";
 
 type ReadState = { set: StampedEligibleSet | null; failed: boolean; pending: boolean };
-export type EatsRuleMarks = { markFor: (food: Food) => RuleMark | null; notice: { tone: "neutral" | "attention"; title: string } | null };
+type EatsRuleMarks = { markFor: (food: Food) => RuleMark | null; notice: { tone: "neutral" | "attention"; title: string } | null };
 
 export function eatsRuleMark(
   food: Food, view: (Pick<EligibleView, "marks"> & Partial<Pick<EligibleView, "ids">>) | undefined,
@@ -36,7 +36,7 @@ export function eatsRuleMark(
   return null;
 }
 
-export function eligibleInputsKey(
+function eligibleInputsKey(
   foods: Record<string, Food>, refs: ReturnType<typeof readPrefRefCache>,
   settings: Pick<Settings, "dietPrefs">, epoch: number,
 ): string {

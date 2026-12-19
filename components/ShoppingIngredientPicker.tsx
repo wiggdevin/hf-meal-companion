@@ -13,7 +13,7 @@ import type { IngredientIdentity, PantryItem, ShoppingLine } from "@/lib/shoppin
 import { worseRuleMark } from "@/lib/rule-mark";
 import type { RuleMark as RuleMarkValue } from "@/lib/types";
 
-export type IngredientOption = { name: string; identity: IngredientIdentity; source: "favorite" | "list" | "pantry" | "search"; ruleMark?: RuleMarkValue | null };
+type IngredientOption = { name: string; identity: IngredientIdentity; source: "favorite" | "list" | "pantry" | "search"; ruleMark?: RuleMarkValue | null };
 const dbByName = new Map(FOOD_DB.map((f) => [f.name.toLowerCase(), f]));
 const dbIdentity = (id: string, purchaseState: IngredientIdentity["purchaseState"] = "raw"): IngredientIdentity =>
   ({ foodRefId: null, foodDbId: id, catalogFoodRevisionId: null, purchaseState, variantKey: purchaseState });

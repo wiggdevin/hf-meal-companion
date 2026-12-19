@@ -1,12 +1,7 @@
 /** One-piece SVG silhouette for the paper ask pill and its rising attach tab. Pure, no DOM. */
-export const RISE = 30;
-export const FLANK = 40;
-export const TAB_GLYPH = 22;
-export const TAB_SHARE = 52;
-export const PILL_HEIGHT = 56;
-
+export const RISE = 30, FLANK = 40, TAB_GLYPH = 22, PILL_HEIGHT = 56;
+const TAB_SHARE = 52;
 export type TabGeometry = { width: number; height: number; rise: number; spread: number; plateau: number };
-
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const n = (value: number) => Number(value.toFixed(2));
 

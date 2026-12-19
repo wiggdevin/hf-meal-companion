@@ -11,39 +11,29 @@ import { MealCalories, macroLabel } from "@/components/ui/MealNutritionDivider";
 import MealFigureLine from "@/components/MealFigureLine";
 
 const NUTRIENTS = ["protein", "carbs", "fat"] as const;
-
 export function MealPanel({ node, compact = false, expanded = false, schedule, favorite, titleClass, heading = "h3" }: {
   node: UiMealNode; compact?: boolean; expanded?: boolean;
   schedule?: ReactNode; favorite?: ReactNode; titleClass?: string; heading?: "h3" | "h4";
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotion(), Heading = heading, transition = reduce ? { duration: 0 } : SPRINGS.gentle;
   const photo = node.partialItems ? null : illustrativeMealImage(node.name, (node.items ?? []).map((name) => ({ name })));
-  const Heading = heading;
-  const transition = reduce ? { duration: 0 } : SPRINGS.gentle;
   return <div className="meal-print" data-long={node.name.length > 24 || undefined}
     data-print={compact ? "small" : "cover"} data-meal-header="true" data-after-dark-hero="true">
     <div className="meal-copy">
       <Heading className={titleClass}>{node.name}</Heading>
       <div className="meal-time">{schedule ?? node.eyebrow}</div>
       <div data-meal-figures="" className="meal-energy" role="img" aria-label={macroLabel(node)}>
-        <MealCalories kcal={node.kcal} />
-        {compact && <MealFigureLine macros={node} full={expanded} />}
-      </div>
+        <MealCalories kcal={node.kcal} />{compact && <MealFigureLine macros={node} full={expanded} />}</div>
     </div>
     <motion.div className="meal-disc" aria-hidden="true" layout={reduce ? false : "position"}
       initial={false} animate={{ rotate: compact && !reduce ? -10 : 0 }} transition={transition}>
-      <MealPhoto src={photo} className="meal-cutout" compact={compact} transition={transition} />
-      <span className="meal-seal" />
+      <MealPhoto src={photo} className="meal-cutout" compact={compact} transition={transition} /><span className="meal-seal" />
     </motion.div>
     {favorite}
-    <div className="meal-data" data-after-dark-nutrition="true">
-      {!compact && <dl data-macro-legend="true" aria-hidden="true">
-        {NUTRIENTS.map((k) => <div key={k}><dt>{k}</dt><dd>{Math.round(node[k])}g</dd></div>)}
-      </dl>}
-    </div>
+    <div className="meal-data" data-after-dark-nutrition="true">{!compact && <dl data-macro-legend="true" aria-hidden="true">
+      {NUTRIENTS.map((k) => <div key={k}><dt>{k}</dt><dd>{Math.round(node[k])}g</dd></div>)}</dl>}</div>
   </div>;
 }
-
 function PrepList({ items, startOpen, partial }: { items: string[]; startOpen: boolean; partial?: boolean }) {
   const [checked, setChecked] = useState<number[]>([]);
   return <details className="meal-prep" open={startOpen || undefined}>
@@ -55,7 +45,6 @@ function PrepList({ items, startOpen, partial }: { items: string[]; startOpen: b
       <span aria-hidden="true"><Check size={15} strokeWidth={3} /></span>{item}</label></li>)}</ul>
   </details>;
 }
-
 export default function GeneratedMeal({ node, heading = "h4" }: { node: UiMealNode; heading?: "h3" | "h4" }) {
   return <section className="generated-meal" data-ui-meal="true">
     <MealPanel node={node} heading={heading} />

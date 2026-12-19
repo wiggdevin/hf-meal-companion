@@ -6,7 +6,7 @@ import type { ResolvedDay } from "@/lib/types";
 import Button from "@/components/ui/Button";
 import { CONFIRM_MS, ERROR_MS } from "@/components/ui/useButtonStatus";
 
-export type ShareStatus = "idle" | "empty" | "copied" | "error";
+type ShareStatus = "idle" | "empty" | "copied" | "error";
 
 export const statusForEmptyShare = (text: string): ShareStatus | null => (text ? null : "empty");
 

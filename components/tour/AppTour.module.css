@@ -7,7 +7,6 @@
   box-shadow: inset 0 1px 2px rgb(var(--ink-rgb) / 0.06); overflow: hidden;
 }
 .rig { position: absolute; top: 8px; left: 50%; width: 240px; margin-left: -120px; }
-
 .card { position: relative; width: 240px; border-radius: 24px; background: var(--grad-matte); overflow: hidden; box-shadow: var(--shadow-card); }
 .photo { position: relative; height: 56px; overflow: hidden; }
 .photoImg { object-fit: cover; }
@@ -23,14 +22,12 @@
 .title, .rowName, .dayTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kcal, .macros, .row, .glyph, .search, .undo, .behindPill, .dayTime, .food, .reply { font-size: 12px; }
 .kcal, .rowAmount, .glyph, .undoAction, .behindPill, .callout { font-weight: 600; }
-
 .strip { position: relative; height: 36px; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgb(var(--ink-rgb) / 0.12); }
 .zone { display: flex; align-items: center; justify-content: center; }
 .zone + .zone { border-left: 1px solid rgb(var(--ink-rgb) / 0.12); }
 .zone[data-on], .undoAction { color: var(--color-gauge-carbs-end); }
 .heart { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; background: var(--grad-card); color: var(--color-text-primary); }
 .heart[data-on] { color: var(--color-red); }
-
 .openHead { height: 48px; padding: 0 10px; display: flex; align-items: center; gap: 10px; }
 .macros { white-space: nowrap; }
 .tray { margin: 0 8px 8px; padding: 6px 8px; border-radius: 16px; background: var(--color-fog); overflow: hidden; }
@@ -46,13 +43,11 @@
   position: absolute; left: 50%; bottom: 12px; width: 200px; margin-left: -100px; height: 32px; border-radius: 9999px;
   display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: var(--grad-matte); color: var(--color-on-charcoal);
 }
-
 .behind { position: absolute; top: 0; height: 132px; display: flex; align-items: center; gap: 6px; }
 .behindLeft { left: 0; }
 .behindRight { right: 0; flex-direction: row-reverse; }
 .behindPill { height: 116px; width: 64px; border-radius: 24px; display: flex; align-items: center; justify-content: center; }
 .behindDelete { background: var(--color-red); color: var(--color-on-primary); }
-
 .finger {
   position: absolute; top: 0; left: 0; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 9999px;
   background: rgb(var(--ink-rgb) / 0.2); box-shadow: 0 0 0 2px var(--color-field), var(--shadow-card); pointer-events: none; z-index: 3;
@@ -60,7 +55,6 @@
 .ripple { position: absolute; inset: -6px; border-radius: 9999px; box-shadow: 0 0 0 2px var(--color-primary); }
 .holdRing { position: absolute; inset: -8px; border-radius: 9999px; box-shadow: 0 0 0 3px var(--color-gauge-carbs); }
 .arrow { position: absolute; top: 0; left: 0; z-index: 3; color: var(--color-primary); pointer-events: none; }
-
 .dayList, .points { display: flex; flex-direction: column; }
 .dayList { gap: 8px; }
 .dayRow {
@@ -74,14 +68,12 @@
 .tick[data-on] { box-shadow: none; }
 .foods { margin-top: 10px; display: flex; justify-content: center; gap: 6px; }
 .food { height: 24px; padding: 0 10px; background: var(--grad-card); box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.12); color: var(--color-text-secondary); }
-
 .highlight {
   position: absolute; border-radius: 16px; pointer-events: none; z-index: 2;
   box-shadow: 0 0 0 2px var(--color-gauge-fat), 0 0 0 6px rgb(var(--ink-rgb) / 0.08);
 }
 .callout { position: absolute; left: 0; right: 0; top: 152px; text-align: center; color: var(--color-text-primary); }
 .gestureChips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; justify-content: center; gap: 2px; padding: 2px; }
-
 .composer {
   position: absolute; left: 50%; bottom: 14px; width: 260px; margin-left: -130px; height: 40px; border-radius: 9999px;
   background: var(--grad-card); box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.12), var(--shadow-card);
@@ -95,7 +87,6 @@
   position: absolute; left: 50%; bottom: 62px; width: 220px; margin-left: -110px; padding: 8px 12px; border-radius: 16px;
   background: var(--grad-bubble); background-color: var(--color-field); color: var(--color-text-primary);
 }
-
 .dots { display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 9999px; background: rgb(var(--ink-rgb) / 0.2); }
 .dot[data-on] { background: var(--color-primary); }

@@ -39,12 +39,11 @@ function lensMapDataUrl(w: number, h: number, o: LensOptions = LENS_DEFAULTS): s
 }
 
 const DISPERSION = [1, 0.965, 0.93] as const;
-const CHANNEL = [0, 1, 2].map((c) => {
-  const row = (r: number) => (r === c ? "0 0 0 0 0" : "0 0 0 0 0");
-  return [0, 1, 2].map((r) => (r === c ? (c === 0 ? "1 0 0 0 0" : c === 1 ? "0 1 0 0 0" : "0 0 1 0 0") : row(r)))
-    .concat("0 0 0 1 0").join("  ");
-});
-
+const CHANNEL = [
+  "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0",
+  "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0",
+  "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0",
+];
 const LensFilter = ({ id, map }: { id: string; map: string }) => (
   <filter id={id} x="0" y="0" width="1" height="1" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
     <feImage href={map} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map" />
@@ -65,7 +64,6 @@ export function useLensing(): boolean {
   }, []);
   return lensing;
 }
-
 export function LiquidLensFilters({ pillWidth, height }: { pillWidth: number; height: number }) {
   const [maps, setMaps] = useState<{ key: string; pill: string; round: string } | null>(null);
   const key = `${Math.round(pillWidth)}x${height}`;
@@ -77,8 +75,6 @@ export function LiquidLensFilters({ pillWidth, height }: { pillWidth: number; he
     });
     return () => cancelAnimationFrame(frame);
   }, [key, pillWidth, height, maps?.key]);
-  if (!maps) return null;
-  return <svg aria-hidden="true" width="0" height="0" style={{ position: "absolute" }}>
-    <LensFilter id={LENS_PILL_ID} map={maps.pill} /><LensFilter id={LENS_ROUND_ID} map={maps.round} />
-  </svg>;
+  return maps ? <svg aria-hidden="true" width="0" height="0" style={{ position: "absolute" }}>
+    <LensFilter id={LENS_PILL_ID} map={maps.pill} /><LensFilter id={LENS_ROUND_ID} map={maps.round} /></svg> : null;
 }

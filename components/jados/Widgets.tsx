@@ -15,8 +15,7 @@ type Props = {
 };
 
 function LockPreview({ row, minutes, protein, partial, onScore }: Props) {
-  const [hidden, setHidden] = useState(true);
-  const [now, setNow] = useState(() => new Date());
+  const [hidden, setHidden] = useState(true), [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const tick = window.setInterval(() => setNow(new Date()), 15_000);
     return () => window.clearInterval(tick);
@@ -24,18 +23,15 @@ function LockPreview({ row, minutes, protein, partial, onScore }: Props) {
   return <div className="lockwall metal">
     <div className="lockclock">
       <small>{now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</small>
-      <b>{now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/ [AP]M$/, "")}</b>
-    </div>
+      <b>{now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/ [AP]M$/, "")}</b></div>
     <button className="privacySwitch" type="button" aria-pressed={hidden} onClick={() => setHidden(!hidden)}>
       {hidden ? "Show readings" : "Hide readings"}</button>
     <div className="lockset">{hidden ? <div className="pill">Readings hidden <Icon name="moon" /></div>
       : <Score row={row} minutes={minutes} protein={protein} partial={partial} onOpen={onScore} />}</div>
   </div>;
 }
-
 export default function Widgets(props: Props) {
-  const { row, minutes, water, next, onPlan, onWater } = props;
-  const [locked, setLocked] = useState(false);
+  const { row, minutes, water, next, onPlan, onWater } = props, [locked, setLocked] = useState(false);
   return <Kit screen="widgets"><div className="screen">
     <div className="widgetTitle"><Wordmark />
       <button type="button" aria-pressed={locked} onClick={() => setLocked(!locked)}>
@@ -44,8 +40,7 @@ export default function Widgets(props: Props) {
       <Link href="/foods#recipes" className="pill timer"><Icon name="timer" size={38} />
         <span>Cook mode<small>Start a timer in a recipe</small></span><Icon name="next" /></Link>
       <Link href="/train" className="pill run"><div><Icon name="walk" size={48} /><small>Training</small></div>
-        <div><b>{minutes == null ? "—" : `${minutes} min`}</b>
-          <small>{row?.steps?.toLocaleString() ?? "—"} steps</small>
+        <div><b>{minutes == null ? "—" : `${minutes} min`}</b><small>{row?.steps?.toLocaleString() ?? "—"} steps</small>
           <small>{row?.active_kcal == null ? "—" : Math.round(row.active_kcal)} active kcal</small></div></Link>
       <Link href="/train" className="pill heart"><Icon name="heart" size={25} />
         <b>{row?.resting_heart_rate == null ? "—" : Math.round(row.resting_heart_rate)}</b> bpm
@@ -53,8 +48,7 @@ export default function Widgets(props: Props) {
       <button type="button" className="pill water" onClick={onWater}>
         <span className="row"><b>{water ? formatWater(water.cups, water.unit) : "—"}</b>Water</span>
         {water && water.goal > 0 && <span className="track" aria-hidden="true">
-          <i style={{ width: `${Math.min(100, water.cups * 100 / water.goal)}%` }} /></span>}
-      </button>
+          <i style={{ width: `${Math.min(100, water.cups * 100 / water.goal)}%` }} /></span>}</button>
       <Link className="pill friend" href="/community"><span className="row"><b>Community</b><Icon name="send" /></span></Link>
       <button type="button" className="pill sunset" onClick={onPlan}>
         <span className="row"><b>Next meal</b><span>{next ? clock(next.time) : "Plan"}</span></span>

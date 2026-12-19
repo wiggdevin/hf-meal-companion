@@ -3,9 +3,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-let reloadRequested = false;
-let controllerReloaded = false;
-let dismissedWorker: ServiceWorker | null = null;
+let reloadRequested = false, controllerReloaded = false, dismissedWorker: ServiceWorker | null = null;
 const reloadPage = () => window.location.reload();
 const settled = (worker: ServiceWorker) => worker.state === "activated" || worker.state === "redundant";
 
@@ -16,16 +14,13 @@ function reloadOnce(reload: () => void): void {
 }
 
 export default function ServiceWorkerRegistrar({ reload = reloadPage }: { reload?: () => void } = {}) {
-  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
-  const [requested, setRequested] = useState(false);
+  const [waiting, setWaiting] = useState<ServiceWorker | null>(null), [requested, setRequested] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     const container = navigator.serviceWorker;
-    let live = true;
-    let installing: ServiceWorker | null = null;
-    let watched: ServiceWorker | null = null;
+    let live = true, installing: ServiceWorker | null = null, watched: ServiceWorker | null = null;
 
     const watch = (next: ServiceWorker | null) => {
       if (watched === next) return;

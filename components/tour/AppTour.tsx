@@ -7,20 +7,16 @@ import Button from "@/components/ui/Button";
 import AutoHeight from "@/components/ui/AutoHeight";
 import { SproutFigure } from "@/components/today/island/SproutFigure";
 import { MASCOTS, type MascotKey } from "@/components/today/island/mascots";
-import TourDemo from "@/components/tour/TourDemos";
-import { TourIcon } from "@/components/tour/TourIcons";
+import TourDemo, { TourIcon } from "@/components/tour/TourDemos";
 import { TOUR_STEPS } from "@/components/tour/tour-steps";
 import { INSTANT, SPRINGS } from "@/lib/design/motion";
-import { isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
+import { FOCUSABLE_SELECTOR, isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import styles from "@/components/tour/AppTour.module.css";
 
 export type TourCloseReason = "skip" | "done" | "escape" | "scrim";
-const FOCUSABLE = 'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-const originOffset = (origin: DOMRect | null | undefined) => !origin || typeof window === "undefined"
-  ? { x: 0, y: 120 }
+const originOffset = (origin: DOMRect | null | undefined) => !origin || typeof window === "undefined" ? { x: 0, y: 120 }
   : { x: origin.left + origin.width / 2 - window.innerWidth / 2, y: origin.top + origin.height / 2 - window.innerHeight / 2 };
-
 export const tourSlideVariants = (reduce: boolean): Variants => reduce
   ? { enter: { opacity: 0 }, center: { opacity: 1, x: 0, transition: INSTANT }, exit: { opacity: 0, transition: INSTANT } }
   : {
@@ -28,19 +24,15 @@ export const tourSlideVariants = (reduce: boolean): Variants => reduce
     center: { opacity: 1, x: 0, transition: { x: SPRINGS.smooth, opacity: { duration: 0.2 } } },
     exit: (dir: 1 | -1) => ({ opacity: 0, x: -32 * dir, transition: { x: SPRINGS.snappy, opacity: { duration: 0.15 } } }),
   };
-
 /** First-run modal overview; grows from `origin` and traps focus. */
 export default function AppTour({ onClose, origin, mascot = "sprout", guide = true, returnFocusTo }: {
   onClose: (reason: TourCloseReason) => void;
   origin?: DOMRect | null; mascot?: MascotKey; guide?: boolean; returnFocusTo?: HTMLElement | null;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const [step, setStep] = useState(0), [direction, setDirection] = useState<1 | -1>(1);
+  const reduce = useReducedMotionConfig() ?? false, [step, setStep] = useState(0), [direction, setDirection] = useState<1 | -1>(1);
   const rootRef = useRef<HTMLDivElement>(null), scrollerRef = useRef<HTMLDivElement>(null);
-  const nextRef = useRef<HTMLButtonElement>(null), onCloseRef = useRef(onClose);
-  const [from] = useState(() => originOffset(origin));
-  const titleId = useId(), leadId = useId();
-  const current = TOUR_STEPS[step], last = step === TOUR_STEPS.length - 1;
+  const nextRef = useRef<HTMLButtonElement>(null), onCloseRef = useRef(onClose), [from] = useState(() => originOffset(origin));
+  const titleId = useId(), leadId = useId(), current = TOUR_STEPS[step], last = step === TOUR_STEPS.length - 1;
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => lockBodyScroll(document.body), []);
   useLayoutEffect(() => {
@@ -56,7 +48,7 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
     const onKeyDown = (e: KeyboardEvent) => {
       if (isSheetCloseKey(e.key)) { e.preventDefault(); onCloseRef.current("escape"); return; }
       if (e.key !== "Tab") return;
-      const list = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const list = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => !el.hasAttribute("disabled"));
       const next = nextTrapFocus(list, document.activeElement as HTMLElement | null, e.shiftKey);
       if (next) { e.preventDefault(); next.focus(); }
     };
@@ -88,19 +80,14 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-overline uppercase text-muted">{eyebrow}</span>
         <h2 id={titleId} className="m-0 font-display text-heading font-light leading-none tracking-display-md text-charcoal">
-          {current.title}</h2>
-      </div>
-    </div>
+          {current.title}</h2></div></div>
     <div className="flex flex-col gap-2">
       <p id={leadId} className="m-0 text-body font-normal leading-body-sm text-charcoal">{current.lead}</p>
       <ul className={`text-caption leading-body-sm text-graphite ${styles.points}`}>
-        {current.points.map((pt) => typeof pt === "string"
-          ? <li key={pt} className={styles.point}>{pt}</li>
+        {current.points.map((pt) => typeof pt === "string" ? <li key={pt} className={styles.point}>{pt}</li>
           : <li key={pt.text} className={styles.iconPoint}>
             <span className={`text-charcoal ${styles.pointIcon}`}><TourIcon name={pt.icon} size={16} /></span>
-            <span>{pt.text}</span></li>)}
-      </ul>
-    </div>
+            <span>{pt.text}</span></li>)}</ul></div>
   </motion.div>;
   const closed = reduce ? { opacity: 0, transition: INSTANT }
     : { opacity: 0, scale: 0.3, x: from.x, y: from.y, transition: { ...SPRINGS.smooth, opacity: { duration: 0.2, delay: 0.1 } } };
@@ -122,17 +109,13 @@ export default function AppTour({ onClose, origin, mascot = "sprout", guide = tr
               initial={false} animate={{ width: i === step ? 20 : 8 }} transition={reduce ? INSTANT : SPRINGS.snappy} />
           </button>)}</div>
           <span className="sr-only" aria-live="polite">{`Step ${step + 1} of ${TOUR_STEPS.length}: ${current.title}`}</span>
-          <Button variant="ghost" size="sm" onClick={() => onClose("skip")}>Skip</Button>
-        </div>
+          <Button variant="ghost" size="sm" onClick={() => onClose("skip")}>Skip</Button></div>
         <div ref={scrollerRef} className={styles.scroller}><AutoHeight spring="smooth">
           {reduce ? slide : <AnimatePresence mode="wait" initial={false} custom={direction}>{slide}</AnimatePresence>}
         </AutoHeight></div>
         <div className="flex items-center gap-2">
           {step > 0 && <Button variant="tertiary" onClick={() => show(step - 1)}>Back</Button>}
           <Button ref={nextRef} variant="primary" className="flex-1" onClick={() => show(step + 1)}>
-            {last ? `Start using ${APP_NAME}` : "Next"}</Button>
-        </div>
-      </div>
-    </motion.div>
-  </div>;
+            {last ? `Start using ${APP_NAME}` : "Next"}</Button></div></div>
+    </motion.div></div>;
 }

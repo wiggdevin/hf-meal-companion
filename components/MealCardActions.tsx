@@ -3,7 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { CLEAR_AT, DELETE_AT, trayStrength } from "@/lib/today/swipe-detents";
-import styles from "@/components/MealCardActions.module.css";
+import styles from "@/components/MealTimeline.module.css";
 
 export const SWIPE_SETTLE = "translate 280ms cubic-bezier(0.2, 0.9, 0.3, 1.12), width 280ms cubic-bezier(0.2, 0.9, 0.3, 1.12)";
 const mix = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;

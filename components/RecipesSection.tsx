@@ -26,13 +26,10 @@ const loadForAccount = async (work: (h: NonNullable<ReturnType<typeof currentAcc
 export default function RecipesSection({ recipeAccess = { enabled: false, loading: false } }: {
   recipeAccess?: Pick<RecipeAccess, "enabled" | "loading"> & Partial<Pick<RecipeAccess, "unavailable" | "retry">>;
 }) {
-  const [recipes, setRecipes] = useState<RecipeRow[]>([]);
-  const [open, setOpen] = useState<RecipeRow | null>(null);
-  const [cardOpen, setCardOpen] = useState(false);
-  const [hubMounted, setHubMounted] = useState(false);
+  const [recipes, setRecipes] = useState<RecipeRow[]>([]), [open, setOpen] = useState<RecipeRow | null>(null);
+  const [cardOpen, setCardOpen] = useState(false), [hubMounted, setHubMounted] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
-  const [starError, setStarError] = useState<string | null>(null);
-  const [revealDiscovery, setRevealDiscovery] = useState(0);
+  const [starError, setStarError] = useState<string | null>(null), [revealDiscovery, setRevealDiscovery] = useState(0);
 
   const refresh = useCallback(() => loadForAccount(async (h) => { const rows = await listRecipes(); if (isCurrent(h)) setRecipes(rows); }), []);
   const refreshFavorites = useCallback(() => loadForAccount(async (h) => {
@@ -51,9 +48,7 @@ export default function RecipesSection({ recipeAccess = { enabled: false, loadin
     const reveal = (discovery: boolean) => { setCardOpen(true); setHubMounted(true); if (discovery) setRevealDiscovery((c) => c + 1); };
     const fromHash = () => { const h = window.location.hash; if (h === "#recipes" || h === "#discover-recipes") reveal(h === "#discover-recipes"); };
     const fromFav = () => reveal(true);
-    fromHash();
-    window.addEventListener("hashchange", fromHash);
-    window.addEventListener("catalog-recipe-open", fromFav);
+    fromHash(); window.addEventListener("hashchange", fromHash); window.addEventListener("catalog-recipe-open", fromFav);
     return () => { window.removeEventListener("hashchange", fromHash); window.removeEventListener("catalog-recipe-open", fromFav); };
   }, []);
   useEffect(() => {
@@ -65,8 +60,7 @@ export default function RecipesSection({ recipeAccess = { enabled: false, loadin
     const load = () => { void refresh(); void refreshFavorites(); };
     load();
     const offGone = onAccountGone(() => { setRecipes([]); setFavoriteIds(new Set()); setOpen(null); setCardOpen(false); setHubMounted(false); setStarError(null); });
-    const offReady = onAccountReady(load);
-    window.addEventListener(SYNCED_EVENT, load);
+    const offReady = onAccountReady(load); window.addEventListener(SYNCED_EVENT, load);
     return () => { offGone(); offReady(); window.removeEventListener(SYNCED_EVENT, load); };
   }, [refresh, refreshFavorites]);
 

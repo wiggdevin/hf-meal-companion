@@ -11,20 +11,15 @@ import { PILL_HEIGHT, RISE, TAB_GLYPH, plateauWidth, tabBox, tabPath, tabRegionP
   from "@/components/plan/composer/tab-shape";
 import styles from "@/components/plan/PlanComposer.module.css";
 
-export const PLAN_HINT = "Snap your plate to log it, or a menu and I’ll pick for you.";
-export const ATTACH_LABEL = "Add a photo or file";
+const PLAN_HINT = "Snap your plate to log it, or a menu and I’ll pick for you.";
+const ATTACH_LABEL = "Add a photo or file";
 const REDUCED_FADE = { duration: 0.2, ease: "easeOut" } as const;
-
 type Picker = "camera" | "upload" | "document";
 type ShapeIds = { fill: string; tabFill: string; rim: string; shade: string; shadeFocus: string };
-
 const SendIcon = () => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
-  stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-  <path d="M12 19V5m-6 6 6-6 6 6" /></svg>;
-
+  stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>;
 function useAttachTab(boundary: RefObject<HTMLElement | null>) {
-  const [open, setOpen] = useState(false);
-  const toggleRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false), toggleRef = useRef<HTMLButtonElement>(null);
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false);
     if (returnFocus) toggleRef.current?.focus({ preventScroll: true });
@@ -41,7 +36,6 @@ function useAttachTab(boundary: RefObject<HTMLElement | null>) {
   };
   return { open, toggleRef, toggle: () => setOpen((was) => !was), close, onKeyDown };
 }
-
 function useBoxSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -57,7 +51,6 @@ function useBoxSize(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
   return size;
 }
-
 function ShapeLayers({ d, region, clip, ids }: {
   d: string | MotionValue<string>; region: string | MotionValue<string>; clip: string; ids: ShapeIds;
 }) {
@@ -71,12 +64,13 @@ function ShapeLayers({ d, region, clip, ids }: {
     <motion.path d={d} className={styles.tabFocusFill} filter={`url(#${ids.shadeFocus})`} clipPath={`url(#${clip})`} />
   </>;
 }
-
 function ComposerShape({ width, height, plateau, open, reduce }: {
   width: number; height: number; plateau: number; open: boolean; reduce: boolean;
 }) {
   const uid = useId().replace(/:/g, "");
-  const ids: ShapeIds = { fill: `${uid}-fill`, tabFill: `${uid}-tab-fill`, rim: `${uid}-rim`, shade: `${uid}-shade`, shadeFocus: `${uid}-shade-focus` };
+  const ids: ShapeIds = {
+    fill: `${uid}-fill`, tabFill: `${uid}-tab-fill`, rim: `${uid}-rim`, shade: `${uid}-shade`, shadeFocus: `${uid}-shade-focus`,
+  };
   const w = useMotionValue(width), h = useMotionValue(height), top = useMotionValue(plateau);
   const rise = useMotionValue(open ? RISE : 0), spread = useMotionValue(open ? 1 : 0);
   const now = (): TabGeometry => ({ width: w.get(), height: h.get(), rise: rise.get(), spread: spread.get(), plateau: top.get() });
@@ -91,21 +85,21 @@ function ComposerShape({ width, height, plateau, open, reduce }: {
   return <svg aria-hidden="true" focusable="false" className={styles.shape} width={width} height={height}
     viewBox={`0 0 ${width} ${height}`} data-tab-motion={reduce ? "fade" : "morph"}>
     <defs>
-      <linearGradient id={ids.fill} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={height}>
-        <stop offset="0" className={styles.stopTop} /><stop offset="1" className={styles.stopBottom} />
-      </linearGradient>
-      <linearGradient id={ids.tabFill} gradientUnits="userSpaceOnUse" x1="0" y1={-RISE} x2="0" y2="0">
-        <stop offset="0" className={styles.tabStopTop} /><stop offset="1" className={styles.tabStopBottom} />
-      </linearGradient>
-      <linearGradient id={ids.rim} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={width} y2="0">
-        <stop offset="0" className={styles.rimOlive} /><stop offset="0.55" className={styles.rimSage} />
-        <stop offset="1" className={styles.rimWheat} />
-      </linearGradient>
-      {[{ id: ids.shade, flood: styles.shade }, { id: ids.shadeFocus, flood: styles.shadeFocus }].map((s) =>
-        <filter key={s.id} id={s.id} x="-10%" y="-60%" width="120%" height="220%" colorInterpolationFilters="sRGB">
+      {[
+        [ids.fill, 0, height, 0, [[0, styles.stopTop], [1, styles.stopBottom]]],
+        [ids.tabFill, -RISE, 0, 0, [[0, styles.tabStopTop], [1, styles.tabStopBottom]]],
+        [ids.rim, 0, 0, width, [[0, styles.rimOlive], [0.55, styles.rimSage], [1, styles.rimWheat]]],
+      ].map(([id, y1, y2, x2, stops]) => (
+        <linearGradient key={id as string} id={id as string} gradientUnits="userSpaceOnUse"
+          x1="0" y1={y1 as number} x2={x2 as number} y2={y2 as number}>
+          {(stops as [number, string][]).map(([o, c]) => <stop key={o} offset={o} className={c} />)}
+        </linearGradient>
+      ))}
+      {[[ids.shade, styles.shade], [ids.shadeFocus, styles.shadeFocus]].map(([id, flood]) =>
+        <filter key={id} id={id} x="-10%" y="-60%" width="120%" height="220%" colorInterpolationFilters="sRGB">
           <feComponentTransfer in="SourceAlpha" result="outside"><feFuncA type="table" tableValues="1 0" /></feComponentTransfer>
           <feGaussianBlur in="outside" stdDeviation={1} result="soft" /><feOffset in="soft" dy={1} result="dropped" />
-          <feFlood className={s.flood} result="ink" /><feComposite in="ink" in2="dropped" operator="in" result="shadow" />
+          <feFlood className={flood} result="ink" /><feComposite in="ink" in2="dropped" operator="in" result="shadow" />
           <feComposite in="shadow" in2="SourceAlpha" operator="in" result="inner" />
           <feMerge><feMergeNode in="SourceGraphic" /><feMergeNode in="inner" /></feMerge>
         </filter>)}
@@ -129,10 +123,10 @@ export default function PlanComposer({ draft, onDraft, onSubmit, onPhoto, onDocu
   const reduce = !!useReducedMotion(), form = useRef<HTMLFormElement>(null), tabId = useId();
   const { open, toggleRef, toggle, close, onKeyDown } = useAttachTab(form);
   const size = useBoxSize(form);
-  const cameraInput = useRef<HTMLInputElement>(null), uploadInput = useRef<HTMLInputElement>(null), docInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null), docInput = useRef<HTMLInputElement>(null);
   const take = (handle: (file: File) => void) => (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const file = e.target.files?.[0]; e.target.value = "";
     if (!file) return;
     if (open) close(true);
     handle(file);
@@ -150,28 +144,30 @@ export default function PlanComposer({ draft, onDraft, onSubmit, onPhoto, onDocu
   ];
   const box = tabBox(size.height || PILL_HEIGHT, actions.length), shaped = size.width > 0;
   const ready = !busy && draft.trim().length > 0;
+  const inputs = [
+    ["camera", cameraInput, "image/*", picked, true],
+    ["upload", uploadInput, "image/*", picked, !onDocument],
+    ["document", docInput, DOCUMENT_ACCEPT, onDocument ? take(onDocument) : picked, Boolean(onDocument)],
+  ] as const;
   return <div className="flex min-w-0 flex-col gap-2">
     {cameraFirst && <Button variant="primary" size="lg" block disabled={busy} leading={<CameraIcon size={20} />}
       onClick={() => cameraInput.current?.click()}>{cameraFirst}</Button>}
     <form ref={form} aria-label={label} onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); onSubmit(); }}
       className={`plan-ask ${styles.form} ${shaped ? styles.shaped : ""} mt-6 flex min-h-14 min-w-0 items-center gap-1 pl-1.5 pr-1.5`}>
-      {shaped && <ComposerShape width={size.width} height={size.height} plateau={plateauWidth(actions.length)} open={open} reduce={reduce} />}
+      {shaped && <ComposerShape width={size.width} height={size.height}
+        plateau={plateauWidth(actions.length)} open={open} reduce={reduce} />}
       <Button ref={toggleRef} variant="ghost" shape="circle" aria-label={ATTACH_LABEL} aria-expanded={open}
         aria-controls={tabId} disabled={busy} onClick={toggle} className="text-graphite">
         <motion.span className="flex" initial={false} animate={{ rotate: open ? 45 : 0 }} transition={reduce ? INSTANT : PRESS}>
-          <PlusIcon size={20} />
-        </motion.span>
-      </Button>
+          <PlusIcon size={20} /></motion.span></Button>
       <div id={tabId} role="group" aria-label={ATTACH_LABEL} inert={!open} data-open={open || undefined}
         className={styles.tab} style={{ left: box.left, top: box.top, width: box.width, height: box.height }}>
-        <AnimatePresence initial={false}>
-          {open && actions.map((action, i) => <motion.button key={action.key} type="button"
-            aria-label={action.label} disabled={busy} data-picker={action.key} onClick={openPicker} className={styles.tabButton}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reduce ? { opacity: 0, transition: REDUCED_FADE } : { opacity: 0, scale: 0.6, y: 8, transition: { duration: 0.1 } }}
-            transition={reduce ? REDUCED_FADE : { ...PRESS, delay: 0.06 + 0.04 * i }}
-            whileTap={reduce ? undefined : { scale: 0.9 }}>{action.icon}</motion.button>)}
-        </AnimatePresence>
+        <AnimatePresence initial={false}>{open && actions.map((action, i) => <motion.button key={action.key} type="button"
+          aria-label={action.label} disabled={busy} data-picker={action.key} onClick={openPicker} className={styles.tabButton}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={reduce ? { opacity: 0, transition: REDUCED_FADE } : { opacity: 0, scale: 0.6, y: 8, transition: { duration: 0.1 } }}
+          transition={reduce ? REDUCED_FADE : { ...PRESS, delay: 0.06 + 0.04 * i }}
+          whileTap={reduce ? undefined : { scale: 0.9 }}>{action.icon}</motion.button>)}</AnimatePresence>
       </div>
       <input aria-label={label} value={draft} maxLength={500} enterKeyHint="send" autoComplete="off"
         onChange={(e) => onDraft(e.target.value)} placeholder={placeholder}
@@ -180,16 +176,10 @@ export default function PlanComposer({ draft, onDraft, onSubmit, onPhoto, onDocu
         whileTap={reduce || !ready ? undefined : { scale: 0.92 }} transition={reduce ? INSTANT : PRESS}>
         <Button type="submit" variant="primary" shape="circle" aria-label="Send" disabled={!ready}><SendIcon /></Button>
       </motion.span>
-      {([
-        ["camera", cameraInput, "image/*", picked, true],
-        ["upload", uploadInput, "image/*", picked, !onDocument],
-        ["document", docInput, DOCUMENT_ACCEPT, onDocument ? take(onDocument) : picked, Boolean(onDocument)],
-      ] as const).map(([kind, ref, accept, onChange, show]) => show && (
+      {inputs.map(([kind, ref, accept, onChange, show]) => show &&
         <input key={kind} ref={ref} type="file" accept={accept} hidden aria-hidden="true"
-          tabIndex={-1} data-photo-input={kind} onChange={onChange} />
-      ))}
+          tabIndex={-1} data-photo-input={kind} onChange={onChange} />)}
     </form>
-    <p className="m-0 px-1 text-tiny text-muted">{hint}</p>
-    {photoNotice}
+    <p className="m-0 px-1 text-tiny text-muted">{hint}</p>{photoNotice}
   </div>;
 }

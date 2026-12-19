@@ -10,18 +10,15 @@ import { MacroLine } from "@/components/nutrition/MacroText";
 import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
-import AiLabel from "@/components/ui/AiLabel";
-import { PLAN_CARD } from "@/components/plan/IdeaCard";
+import { PLAN_CARD, PlanHead } from "@/components/plan/IdeaCard";
 import type { Provenance } from "@/lib/types";
 import { CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
 
 export const readOf = (kind: InspireResult["kind"]): PhotoRead =>
   (kind === "plate" ? "plate" : kind === "menu" ? "menu" : "ingredients");
-
 const SWITCHES: { read: PhotoRead; label: string }[] = [
   { read: "plate", label: "Log it" }, { read: "menu", label: "Pick from menu" }, { read: "ingredients", label: "Cook from it" },
 ];
-
 export function SwitchLine({ current, busy, onSwitch }: {
   current: PhotoRead; busy: boolean; onSwitch: (read: PhotoRead) => void;
 }) {
@@ -35,17 +32,13 @@ export function SwitchLine({ current, busy, onSwitch }: {
     </span>)}
   </p>;
 }
-
 function PlateResult({ plate, label, busy, logging, onLog, provenance }: {
   plate: PlateEstimate; label: string; busy: boolean; logging: boolean; onLog: (factor: number) => void; provenance?: Provenance;
 }) {
   const [factor, setFactor] = useState(1);
   return <section aria-label={`Log this as ${label}?`} className={PLAN_CARD}>
     <div className="flex flex-col gap-1">
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <h3 className={`m-0 min-w-0 ${CARD_SECTION}`}>Log this as {label}?</h3>
-        <AiLabel provenance={provenance} className="mt-0.5" />
-      </div>
+      <PlanHead title={`Log this as ${label}?`} className={CARD_SECTION} provenance={provenance} />
       {plate.title && <p className={`m-0 ${MEAL_TITLE.standard}`}>{plate.title}</p>}
       <p className="m-0 text-caption text-graphite">About <MacroLine values={scaleMacros(plate, factor)} /></p>
       <p className="m-0 text-tiny text-muted">
@@ -60,17 +53,13 @@ function PlateResult({ plate, label, busy, logging, onLog, provenance }: {
       onClick={() => onLog(factor)}>Check and log</Button>
   </section>;
 }
-
 function MenuResult({ picks, targetKcal, busy, logging, onPick, provenance }: {
   picks: MenuPick[]; targetKcal: number | undefined; busy: boolean; logging: string | null;
   onPick: (pick: MenuPick) => void; provenance?: Provenance;
 }) {
   const heading = targetKcal ? `Best picks for the ${Math.round(targetKcal)} kcal left` : "Best picks from this menu";
   return <section aria-label={heading} className="flex min-w-0 flex-col gap-2">
-    <div className="flex min-w-0 items-start justify-between gap-2">
-      <h3 className="m-0 min-w-0 text-body-md font-medium"><KcalText text={heading} /></h3>
-      <AiLabel provenance={provenance} className="mt-0.5" />
-    </div>
+    <PlanHead title={<KcalText text={heading} />} className="text-body-md font-medium" provenance={provenance} />
     {picks.length === 0 ? <Notice tone="neutral" title="Nothing I could read here fits your food rules.">
       Try a clearer photo of the menu.</Notice>
       : <SuggestionCarousel label="Menu picks" nested items={picks.map((pick) => ({
@@ -85,7 +74,6 @@ function MenuResult({ picks, targetKcal, busy, logging, onPick, provenance }: {
       }))} />}
   </section>;
 }
-
 export default function PhotoResult({ result, label, targetKcal, busy, logging, onLogPlate, onPick, onSwitch }: {
   result: InspireResult; label: string; targetKcal: number | undefined; busy: boolean; logging: string | null;
   onLogPlate: (factor: number) => void; onPick: (pick: MenuPick) => void; onSwitch?: (read: PhotoRead) => void;
@@ -93,10 +81,9 @@ export default function PhotoResult({ result, label, targetKcal, busy, logging, 
   const shown = result.kind === "plate" && result.plate
     ? <PlateResult plate={result.plate} label={label} busy={busy} logging={logging === "plate"}
       onLog={onLogPlate} provenance={result.provenance} />
-    : result.kind === "menu"
-      ? <MenuResult picks={result.menu ?? []} targetKcal={targetKcal} busy={busy} logging={logging}
-        onPick={onPick} provenance={result.provenance} />
-      : null;
+    : result.kind === "menu" ? <MenuResult picks={result.menu ?? []} targetKcal={targetKcal} busy={busy} logging={logging}
+      onPick={onPick} provenance={result.provenance} /> : null;
   if (!shown || !onSwitch) return shown;
-  return <div className="flex min-w-0 flex-col gap-2">{shown}<SwitchLine current={readOf(result.kind)} busy={busy} onSwitch={onSwitch} /></div>;
+  return <div className="flex min-w-0 flex-col gap-2">
+    {shown}<SwitchLine current={readOf(result.kind)} busy={busy} onSwitch={onSwitch} /></div>;
 }

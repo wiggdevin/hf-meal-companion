@@ -5,13 +5,11 @@ export const phoneMotion = () => inPhone() && !window.matchMedia?.("(prefers-red
 export const tapFeedback = (kind: "select" | "light") => { if (inPhone()) window.jadasNative?.feedback?.(kind); };
 
 const END_EVENTS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
-
 export function restoreDialogFocus(dialog: RefObject<HTMLDialogElement | null>, target: HTMLElement | null) {
   const active = document.activeElement;
   const movedOutside = active instanceof HTMLElement && active !== document.body && !dialog.current?.contains(active);
   if (!movedOutside && target?.isConnected) target.focus({ preventScroll: true });
 }
-
 /** Closes native dialog after slide-out animation when phone motion is enabled. */
 export function dismissSheet(panel: HTMLDialogElement | null, offset = 0) {
   if (!panel?.open) return;
@@ -24,7 +22,6 @@ export function dismissSheet(panel: HTMLDialogElement | null, offset = 0) {
   const finish = () => { delete panel.dataset.closing; if (panel.open) panel.close(); anim.cancel(); };
   anim.finished.then(finish, finish);
 }
-
 /** Pull-to-dismiss gesture for sheet grabber/title handles on native iOS. */
 export function pullSheet(event: ReactPointerEvent<HTMLDivElement>) {
   if (!inPhone() || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("button,a,input")) return;
@@ -35,15 +32,13 @@ export function pullSheet(event: ReactPointerEvent<HTMLDivElement>) {
   handle.setPointerCapture(id);
   const move = (e: PointerEvent) => {
     if (e.pointerId !== id) return;
-    y = Math.max(0, e.clientY - origin);
-    velocity = (e.clientY - last) / Math.max(1, e.timeStamp - when);
-    when = e.timeStamp; last = e.clientY;
-    sheet.style.transform = `translateY(${y}px)`;
+    y = Math.max(0, e.clientY - origin); velocity = (e.clientY - last) / Math.max(1, e.timeStamp - when);
+    when = e.timeStamp; last = e.clientY; sheet.style.transform = `translateY(${y}px)`;
   };
   const finish = (e: PointerEvent) => {
     if (e.pointerId !== id) return;
     handle.removeEventListener("pointermove", move);
-    for (const type of END_EVENTS) handle.removeEventListener(type, finish);
+    END_EVENTS.forEach((type) => handle.removeEventListener(type, finish));
     sheet.style.removeProperty("transform");
     if (e.type === "pointerup" && (y > limit || (y > 28 && velocity > 0.65 && e.timeStamp - when < 90))) {
       tapFeedback("light"); dismissSheet(dialog, y);
@@ -53,5 +48,5 @@ export function pullSheet(event: ReactPointerEvent<HTMLDivElement>) {
     }
   };
   handle.addEventListener("pointermove", move);
-  for (const type of END_EVENTS) handle.addEventListener(type, finish);
+  END_EVENTS.forEach((type) => handle.addEventListener(type, finish));
 }

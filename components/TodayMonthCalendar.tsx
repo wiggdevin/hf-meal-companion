@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { MONTHS, WEEKDAYS, shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { SPRINGS } from "@/lib/design/motion";
 
-export type TodayMonthCalendarProps = {
+type TodayMonthCalendarProps = {
   date: string; start: string; today: string;
   onSelect(date: string, at: number): void; onClose(): void;
   dayStatus(date: string): { label: string; dot: string }; reducedMotion?: boolean;

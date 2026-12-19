@@ -1,10 +1,10 @@
 import type { MascotPose } from "@/components/today/island/mascots";
 import { APP_NAME, ASSISTANT_NAME } from "@/lib/brand";
-import type { TourIconName } from "@/components/tour/TourIcons";
 
+export type TourIconName = "check" | "checked" | "swap" | "expand" | "heart" | "hearted";
 export type TourDemoKind = "meet" | "glance" | "taps" | "gestures" | "coach";
-export type TourPoint = string | { icon: TourIconName; text: string };
-export type TourStep = { id: TourDemoKind; title: string; lead: string; points: TourPoint[]; pose: MascotPose };
+type TourPoint = string | { icon: TourIconName; text: string };
+type TourStep = { id: TourDemoKind; title: string; lead: string; points: TourPoint[]; pose: MascotPose };
 
 export const TOUR_STEPS: readonly TourStep[] = [
   { id: "meet", title: `Meet ${APP_NAME}`, lead: `${APP_NAME} tells you what to eat and when.`, pose: "wave",

@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useAppearance } from "@/components/dash/use-appearance";
+import { dismissSheet, pullSheet } from "./phone-motion";
 
 export const Kit = ({ children, screen = "", className = "" }: { children: ReactNode; screen?: string; className?: string }) => {
   const { look } = useAppearance();
@@ -28,3 +29,13 @@ export const Avatar = ({ seed = "" }: { seed?: string }) => (
   <span className="avatar">
     <Art name={`avatar-${Array.from(seed).reduce((n, c) => (n + c.charCodeAt(0)) % 6, 0)}`} className="portrait" /></span>
 );
+export const PassSheet = ({ dialogRef, title, titleId, ariaLabel, sheetClass = "", onClose, children }: {
+  dialogRef: RefObject<HTMLDialogElement | null>; title: ReactNode; titleId: string;
+  ariaLabel?: string; sheetClass?: string; onClose: () => void; children: ReactNode;
+}) => <dialog ref={dialogRef} className="pass-sheet" aria-modal="true" aria-labelledby={title ? titleId : undefined}
+  aria-label={title ? undefined : ariaLabel} onClose={onClose}
+  onClick={(e) => { if (e.target === dialogRef.current) dismissSheet(dialogRef.current); }}>
+  <div className={sheetClass ? `sheet ${sheetClass}` : "sheet"}>
+    <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={titleId}>{title}</span>
+      <button type="button" aria-label="Close" onClick={() => dismissSheet(dialogRef.current)}><Icon name="x" /></button></div>
+    {children}</div></dialog>;

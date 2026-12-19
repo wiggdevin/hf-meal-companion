@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import CaptureRow, { closeThenCapture } from "@/components/CaptureRow";
 import CatalogSearch from "@/components/CatalogSearch";
@@ -47,76 +47,66 @@ import { localIsoDate } from "@/lib/settings/date";
 import { beginRun } from "@/lib/timing";
 import type { LoggedFood, Macros, SlotId, StoredDay } from "@/lib/types";
 
-const FLAG_LABEL: Record<string, string> = { gluten: "gluten", dairy: "dairy", apple: "apple" };
 const WRAP_CHIP = "h-auto max-w-full shrink-0 flex-col items-start whitespace-normal py-1.5 text-left";
+const LOG_ERROR = "That did not log. Try again.";
 
-export function canConfirmPortion(grams: number, foodRefId: string | null, submitting: boolean): boolean {
-  return grams > 0 && foodRefId !== null && !submitting;
-}
-
-export function canSaveMeal(itemCount: number, submitting: boolean): boolean {
-  return itemCount > 0 && !submitting;
-}
+export const canConfirmPortion = (grams: number, foodRefId: string | null, submitting: boolean): boolean =>
+  grams > 0 && foodRefId !== null && !submitting;
+export const canSaveMeal = (itemCount: number, submitting: boolean): boolean =>
+  itemCount > 0 && !submitting;
 
 type View = "search" | "portion" | "meal";
 type CatalogRef =
   | { status: "pending" }
   | { status: "ready"; foodRefId: string }
   | { status: "error"; reason: FoodRefFailureReason | null };
-
-// Discriminated union keeps selection, loading, error, and food_ref resolution coherent (A21).
 type PickerState =
   | { kind: "idle"; blocked?: string | null; favoriteNote?: string | null }
   | { kind: "loading" }
   | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number }
   | {
-      kind: "catalog";
-      revision: CachedRevision;
-      offPlan: string[];
-      portion: CachedPortion | null;
-      qty: number;
-      grams: number;
-      gramsText: string;
-      typedPer: number | null;
-      detail: FoodDetail | null;
-      detailsOpen: boolean;
-      ref: CatalogRef;
+      kind: "catalog"; revision: CachedRevision; offPlan: string[]; portion: CachedPortion | null;
+      qty: number; grams: number; gramsText: string; typedPer: number | null;
+      detail: FoodDetail | null; detailsOpen: boolean; ref: CatalogRef;
     };
 
 const offPlanLine = (flags: string[]) =>
-  `Off-plan: ${flags.map((f) => FLAG_LABEL[f] ?? f).join(", ")}. Logging it is still the right call.`;
-const newId = (tag: string) => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${tag}`;
+  `Off-plan: ${flags.join(", ")}. Logging it is still the right call.`;
+const newId = (tag: string) =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${tag}`;
 const stepQty = (q: number) => Math.max(0.25, Math.round(q * 4) / 4);
 const usablePortions = (rev: CachedRevision): CachedRevision => {
   const portions = rev.portions.filter((p) => Number.isFinite(p.gramWeight) && p.gramWeight > 0);
   return portions.length === rev.portions.length ? rev : { ...rev, portions };
 };
+const catalogHint = (ref: CatalogRef) => ref.status === "pending" ? "Getting this food ready…"
+  : ref.status === "error" && ref.reason === "rpc_error" ? "Could not save that pick. Try again."
+    : ref.status === "error" && ref.reason === "signed_out" ? "Sign in to log from the catalog." : null;
 
 function RecentMealsRow({ days, slot, at, busy, onRelog }: {
   days: Record<string, StoredDay>; slot: SlotId; at?: Date; busy: boolean;
   onRelog: (entries: LoggedFood[], durableKey?: string) => void;
 }) {
-  const id = useId();
-  const day = localIsoDate(at ?? new Date());
-  const today = localIsoDate(new Date());
+  const id = useId(), day = localIsoDate(at ?? new Date()), today = localIsoDate(new Date());
   const { recents, yesterday } = useMemo(() => ({
     recents: recentMeals(days, { limit: 6 }),
     yesterday: day <= today ? yesterdayInSlot(days, day, slot) : { copy: [], omitted: [] },
   }), [days, day, slot, today]);
-  if (recents.length === 0 && yesterday.copy.length === 0) return null;
+  if (!recents.length && !yesterday.copy.length) return null;
   return (
     <div className="flex flex-col gap-1.5">
       <span className={`pl-1.5 ${SECTION_LABEL_CLASS}`} id={`${id}-label`}>Log again</span>
-      <div role="group" aria-labelledby={`${id}-label`} className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1">
+      <div role="group" aria-labelledby={`${id}-label`} className="flex gap-2 overflow-x-auto pb-1">
         {yesterday.copy.length > 0 && (
-          <Button variant="tertiary" size="sm" className={WRAP_CHIP} disabled={busy} aria-describedby={`${id}-copy`}
-            onClick={() => onRelog(yesterday.copy, sameAsYesterdayKey(day, slot))}>
+          <Button variant="tertiary" size="sm" className={WRAP_CHIP} disabled={busy}
+            aria-describedby={`${id}-copy`} onClick={() => onRelog(yesterday.copy, sameAsYesterdayKey(day, slot))}>
             Same as yesterday
           </Button>
         )}
         {recents.map((meal) => (
           <Button key={meal.entry.id} variant="tertiary" size="sm" className={WRAP_CHIP} disabled={busy}
-            aria-label={`Log ${meal.entry.name} again, ${relogDetail(meal, day)}`} onClick={() => onRelog([meal.entry])}>
+            aria-label={`Log ${meal.entry.name} again, ${relogDetail(meal, day)}`}
+            onClick={() => onRelog([meal.entry])}>
             <span>{meal.entry.name}</span>
             <span className="text-caption text-text-hint">{relogDetail(meal, day)}</span>
           </Button>
@@ -131,37 +121,15 @@ function RecentMealsRow({ days, slot, at, busy, onRelog }: {
   );
 }
 
-function QtyStepper({ qty, onChange, children }: { qty: number; onChange: (next: number) => void; children?: ReactNode }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="pill inline-flex"><div className="pill-in flex items-center">
-        <button type="button" onClick={() => onChange(stepQty(qty - 0.25))} aria-label="Less"
-          className="tap flex h-11 w-11 items-center justify-center rounded-full text-subheading font-semibold text-graphite">−</button>
-        <span className="min-w-11 text-center text-caption font-normal text-charcoal tabular-nums">{fmt(qty)}</span>
-        <button type="button" onClick={() => onChange(stepQty(qty + 0.25))} aria-label="More"
-          className="tap flex h-11 w-11 items-center justify-center rounded-full text-subheading font-semibold text-graphite">+</button>
-      </div></div>
-      {children}
-    </div>
-  );
-}
-
 export default function LogFoodSheet({
-  mode, mine, slot, projection, onAdd, onSomethingElse, onClose, onCapture, onScan, at, days, onRelog, relogPending = false,
+  mode, mine, slot, projection, onAdd, onSomethingElse, onClose, onCapture, onScan,
+  at, days, onRelog, relogPending = false,
 }: {
-  mode: "food" | "meal";
-  mine: Record<string, Food>;
-  slot: SlotId;
-  projection?: DayProjection;
+  mode: "food" | "meal"; mine: Record<string, Food>; slot: SlotId; projection?: DayProjection;
   onAdd: (entry: LoggedFood, date?: string, notice?: string, saved?: string) => void;
-  at?: Date;
-  onSomethingElse: () => void;
-  onClose: () => void;
-  onCapture: (method: CaptureMethod) => void;
-  onScan?: () => void;
-  days?: Record<string, StoredDay>;
-  onRelog?: RelogStart;
-  relogPending?: boolean;
+  at?: Date; onSomethingElse: () => void; onClose: () => void;
+  onCapture: (method: CaptureMethod) => void; onScan?: () => void;
+  days?: Record<string, StoredDay>; onRelog?: RelogStart; relogPending?: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>(mode === "meal" ? "meal" : "search");
@@ -171,10 +139,7 @@ export default function LogFoodSheet({
   const [mealNote, setMealNote] = useState("");
   const [mealPicks, setMealPicks] = useState<LogPick[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const inFlight = useRef(false);
-  const addedToMeal = useRef(false);
-  // Stale-response guard: every pick increments pickSeq and ignores older async continuations.
-  const pickSeq = useRef(0);
+  const inFlight = useRef(false), addedToMeal = useRef(false), pickSeq = useRef(0);
   useEffect(() => { addedToMeal.current = false; }, [view]);
 
   const items = mealPicks.map((p) => p.card);
@@ -191,23 +156,19 @@ export default function LogFoodSheet({
   const committed = (send: () => ReturnType<typeof commitLogEntry>) => commitFeedback.run(async () => {
     const result = await send();
     const outcome = outcomeFor(result);
-    if (!outcome.keep) throw new Error(outcome.message ?? "That did not log. Try again.");
+    if (!outcome.keep) throw new Error(outcome.message ?? LOG_ERROR);
     return result;
-  }, { kind: "commit", failureMessage: (cause) => (cause instanceof Error ? cause.message : "That did not log. Try again.") });
+  }, { kind: "commit", failureMessage: (cause) => (cause instanceof Error ? cause.message : LOG_ERROR) });
 
-  const patchCatalog = (fn: (cur: Extract<PickerState, { kind: "catalog" }>) => Extract<PickerState, { kind: "catalog" }>) =>
-    setPicker((c) => (c.kind === "catalog" ? fn(c) : c));
+  const patchCatalog = (
+    fn: (cur: Extract<PickerState, { kind: "catalog" }>) => Extract<PickerState, { kind: "catalog" }>,
+  ) => setPicker((c) => (c.kind === "catalog" ? fn(c) : c));
   const useCatalog = catalogSearchEnabled();
   const hits = useMemo(() => searchFoods(query, mine), [query, mine]);
   const blocked = picker.kind === "idle" ? picker.blocked ?? null : null;
   const favoriteNote = picker.kind === "idle" ? picker.favoriteNote ?? null : null;
 
-  function backToSearch() {
-    pickSeq.current += 1;
-    setPicker({ kind: "idle" });
-    setView("search");
-  }
-
+  const backToSearch = () => { pickSeq.current += 1; setPicker({ kind: "idle" }); setView("search"); };
   function pick(id: string, source: "db" | "mine") {
     const food = source === "mine" ? mineAsDb(mine[id]) : dbFood(id);
     if (!food) return;
@@ -216,8 +177,7 @@ export default function LogFoodSheet({
   }
 
   async function attachFoodRef(catalogFoodId: number, seq: number) {
-    let ref: string | null = null;
-    let reason: FoodRefFailureReason | null = null;
+    let ref: string | null = null, reason: FoodRefFailureReason | null = null;
     try { ref = await resolveFoodRef(catalogFoodId, (r) => { reason = r; }); }
     catch { ref = null; reason = "rpc_error"; }
     if (seq !== pickSeq.current) return;
@@ -230,15 +190,21 @@ export default function LogFoodSheet({
     const seq = ++pickSeq.current;
     setPicker({ kind: "loading" });
     if (row.offline || row.catalogFoodId === null) {
-      if (!row.offlineFoodId) { setPicker({ kind: "idle", blocked: "That result cannot be opened. Try another." }); return; }
+      if (!row.offlineFoodId) {
+        setPicker({ kind: "idle", blocked: "That result cannot be opened. Try another." });
+        return;
+      }
       pick(row.offlineFoodId, row.offlineSource ?? "db");
       return;
     }
     const result = await getFoodDetail(row.catalogFoodId, { revisionId: row.revisionId ?? undefined });
     if (seq !== pickSeq.current) return;
-    if (result.kind === "not_found") { setPicker({ kind: "idle", blocked: "That food is no longer in the catalog." }); return; }
-    if (result.kind === "blocked") {
-      setPicker({ kind: "idle", blocked: "No signal, and this food is not saved on the phone yet. Pick another, or log it when you are back online." });
+    if (result.kind !== "ok" && result.kind !== "cached") {
+      setPicker({
+        kind: "idle",
+        blocked: result.kind === "not_found" ? "That food is no longer in the catalog."
+          : "No signal, and this food is not saved on the phone yet. Pick another, or log it when you are back online.",
+      });
       return;
     }
     const revision = usablePortions(result.kind === "ok" ? toCachedRevision(result.detail) : result.revision);
@@ -256,80 +222,80 @@ export default function LogFoodSheet({
   async function handleFavoritePick(fav: FavoriteRow) {
     if (relogs.canRelog(fav) && await relogs.relogFavorite(fav)) return;
     if (fav.kind === "recipe") { router.push("/foods#recipes"); return; }
-    if (fav.kind === "meal") {
-      setPicker({ kind: "idle", favoriteNote: "Saved meals are offered in each meal's swap list on Today." });
-      return;
-    }
-    if (fav.catalogFoodId == null) {
-      setPicker({ kind: "idle", favoriteNote: `Search for ${fav.name} once on this phone, then the star logs it from here.` });
+    if (fav.kind === "meal" || fav.catalogFoodId == null) {
+      setPicker({
+        kind: "idle",
+        favoriteNote: fav.kind === "meal" ? "Saved meals are offered in each meal's swap list on Today."
+          : `Search for ${fav.name} once on this phone, then the star logs it from here.`,
+      });
       return;
     }
     void pickCatalogRow({
-      key: `fav:${fav.id}`, catalogFoodId: fav.catalogFoodId, revisionId: fav.revisionId ?? null, description: fav.name,
-      brand: null, sourceTile: "USDA", prefStatus: null, qualityFlags: [], offPlan: [], offline: false, score: 1,
+      key: `fav:${fav.id}`, catalogFoodId: fav.catalogFoodId, revisionId: fav.revisionId ?? null,
+      description: fav.name, brand: null, sourceTile: "USDA", prefStatus: null,
+      qualityFlags: [], offPlan: [], offline: false, score: 1,
     } as CatalogRow);
   }
 
   async function logPicks(picks: LogPick[], local: LoggedFood, meal?: { name: string; note: string }) {
     if (inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
+    inFlight.current = true; setSubmitting(true);
     try {
       let prepared: Awaited<ReturnType<typeof preparePickedCommit>>;
       try { prepared = await preparePickedCommit({ picks, slot, meal, at }); }
       catch (e) {
-        if (!(e instanceof AccountChanged)) commitFeedback.notify({ tone: "error", message: "That did not log. Try again." });
+        if (!(e instanceof AccountChanged)) commitFeedback.notify({ tone: "error", message: LOG_ERROR });
         return;
       }
       if (prepared.status !== "ready") { onAdd(localOnlyCard(local), undefined, localOnlyMessage(prepared)); return; }
       const { req, entry, account } = prepared;
       const filed = req.local_date;
       const path = meal ? "meal-log" : "search-log";
-      const outcome = await committed(() => commitLogEntry(req, { optimistic: { date: filed, entry }, account, timingPath: path, run: beginRun(path) }));
+      const outcome = await committed(() =>
+        commitLogEntry(req, { optimistic: { date: filed, entry }, account, timingPath: path, run: beginRun(path) }));
       if (!outcome.ok) return;
       if (commitNutritionUnchecked(outcome.value)) onAdd(committedEntry(filed, entry), filed, undefined, NUTRITION_UNCHECKED_COPY);
       else onAdd(committedEntry(filed, entry), filed);
-    } finally {
-      inFlight.current = false;
-      setSubmitting(false);
-    }
+    } finally { inFlight.current = false; setSubmitting(false); }
   }
 
-  function addToMeal(next: LogPick) {
-    if (addedToMeal.current) return;
-    addedToMeal.current = true;
-    setMealPicks((list) => [...list, next]);
-    setQuery("");
-    setView("meal");
+  async function commitPick(next: LogPick, entry: LoggedFood) {
+    if (mode === "meal") {
+      if (addedToMeal.current) return;
+      addedToMeal.current = true;
+      setMealPicks((list) => [...list, next]); setQuery(""); setView("meal");
+      return;
+    }
+    await logPicks([next], entry);
   }
 
   async function confirmCatalogPortion() {
     if (picker.kind !== "catalog" || picker.ref.status !== "ready" || submitting) return;
     const { revision, portion, qty, grams, offPlan, ref } = picker;
-    const entryId = crypto.randomUUID();
-    const itemId = crypto.randomUUID();
-    const entry = catalogCard({ revision, entryId, itemId, foodRefId: ref.foodRefId, grams, qty, portion, at: at ?? new Date(), flags: offPlan });
-    const next: LogPick = {
-      source: "catalog", card: entry, itemId, foodRefId: ref.foodRefId, revision, grams, qty: entry.qty,
-      unit: portion ? "portion" : "g", portionId: portion?.id ?? null,
-    };
-    if (mode === "meal") { addToMeal(next); return; }
-    await logPicks([next], entry);
+    const entryId = crypto.randomUUID(), itemId = crypto.randomUUID();
+    const entry = catalogCard({
+      revision, entryId, itemId, foodRefId: ref.foodRefId, grams, qty, portion, at: at ?? new Date(), flags: offPlan,
+    });
+    await commitPick({
+      source: "catalog", card: entry, itemId, foodRefId: ref.foodRefId, revision, grams,
+      qty: entry.qty, unit: portion ? "portion" : "g", portionId: portion?.id ?? null,
+    }, entry);
   }
 
   async function confirmPortion() {
     if (picker.kind !== "bundled" || submitting) return;
     const entry = sheetCard(picker.food, picker.portion, picker.qty, { id: newId("f"), at: (at ?? new Date()).toISOString() }, mine);
-    const chosen = pickForCard(picker.food, entry, mine);
-    if (mode === "meal") { addToMeal(chosen); return; }
-    await logPicks([chosen], entry);
+    await commitPick(pickForCard(picker.food, entry, mine), entry);
   }
 
   async function saveMeal() {
-    if (mealPicks.length === 0 || submitting) return;
+    if (!mealPicks.length || submitting) return;
     setPicker({ kind: "idle" });
-    const local = mealCard({ entryId: crypto.randomUUID(), at: at ?? new Date(), items, catalogItems: [], name: mealName, note: mealNote });
-    await logPicks(mealPicks, local, { name: mealName, note: mealNote });
+    await logPicks(
+      mealPicks,
+      mealCard({ entryId: crypto.randomUUID(), at: at ?? new Date(), items, catalogItems: [], name: mealName, note: mealNote }),
+      { name: mealName, note: mealNote },
+    );
   }
 
   const captureRow = (
@@ -338,20 +304,19 @@ export default function LogFoodSheet({
   );
 
   if (view === "meal") {
-    const totals = sumMacros(items);
     return (
-      <Sheet title="Log a meal" subtitle="Name it, add what was in it, leave a note. You can come back to the note later." onClose={onClose}
+      <Sheet title="Log a meal" onClose={onClose}
+        subtitle="Name it, add what was in it, leave a note. You can come back to the note later."
         footer={
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between px-1.5">
               <span className={ROW_META_CLASS}>Meal so far</span>
-              <span className={`tabular-nums ${ROW_TITLE_CLASS}`}><MacroLine values={totals} /></span>
+              <span className={`tabular-nums ${ROW_TITLE_CLASS}`}><MacroLine values={sumMacros(items)} /></span>
             </div>
             <Button variant="tertiary" block onClick={() => setView("search")}>Add a food to this meal</Button>
             <Button variant="primary" size="lg" block confirmLabel="Logged" {...commitFeedback.controlProps}
               disabled={!canSaveMeal(items.length, submitting)} onClick={saveMeal}>Log this meal</Button>
-            <WorkingLine active={submitting} step="commit" />
-            {commitNotice}
+            <WorkingLine active={submitting} step="commit" />{commitNotice}
           </div>
         }>
         <div className="flex flex-col gap-4">
@@ -360,20 +325,24 @@ export default function LogFoodSheet({
           <label className="flex flex-col gap-1.5">
             <span className={`pl-1.5 ${SECTION_LABEL_CLASS}`}>Meal name</span>
             <input value={mealName} onChange={(e) => setMealName(e.target.value)} aria-label="Meal name"
-              placeholder="Meal name, e.g. Chipotle bowl" className="well h-12 w-full px-4 text-body font-medium text-charcoal placeholder:text-muted" />
+              placeholder="Meal name, e.g. Chipotle bowl"
+              className="well h-12 w-full px-4 text-body font-medium text-charcoal placeholder:text-muted" />
           </label>
           <div className="flex flex-col gap-2.5">
             <span className={`pl-1.5 ${SECTION_LABEL_CLASS}`}>In this meal</span>
-            {items.length === 0 ? <Notice tone="neutral" title="Nothing in it yet. Tap “Add a food to this meal”." /> : (
+            {!items.length ? <Notice tone="neutral" title="Nothing in it yet. Tap “Add a food to this meal”." /> : (
               <ul className="flex flex-col gap-2">
                 {items.map((i) => (
                   <li key={i.id} className={`flex items-center gap-3 px-3.5 py-3 ${ROW_CLASS}`} style={ROW_STYLE}>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className={`truncate ${ROW_TITLE_CLASS}`}>{i.name}</span>
-                      <span className={`tabular-nums ${ROW_META_CLASS}`}>{fmt(i.qty)} × {i.portionLabel} · <MacroLine values={i.macros} /></span>
+                      <span className={`tabular-nums ${ROW_META_CLASS}`}>
+                        {fmt(i.qty)} × {i.portionLabel} · <MacroLine values={i.macros} />
+                      </span>
                     </span>
                     <button type="button" onClick={() => setMealPicks((l) => l.filter((x) => x.card.id !== i.id))}
-                      aria-label={`Remove ${i.name}`} className="tap -mr-2 flex shrink-0 items-center justify-center text-graphite">
+                      aria-label={`Remove ${i.name}`}
+                      className="tap -mr-2 flex shrink-0 items-center justify-center text-graphite">
                       <X size={16} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </li>
@@ -383,7 +352,8 @@ export default function LogFoodSheet({
             <label className="flex flex-col gap-1.5">
               <span className={`pl-1.5 ${SECTION_LABEL_CLASS}`}>Note</span>
               <textarea value={mealNote} onChange={(e) => setMealNote(e.target.value)} rows={3} aria-label="Note"
-                placeholder="e.g. felt fine after" className="well w-full resize-none px-4 py-3 text-caption font-normal text-charcoal placeholder:text-muted" />
+                placeholder="e.g. felt fine after"
+                className="well w-full resize-none px-4 py-3 text-caption font-normal text-charcoal placeholder:text-muted" />
             </label>
           </div>
         </div>
@@ -393,21 +363,21 @@ export default function LogFoodSheet({
 
   if (view === "portion" && picker.kind === "catalog") {
     if (picker.detail && picker.detailsOpen) {
-      return <FoodDetailSheet detail={picker.detail} onClose={() => patchCatalog((c) => ({ ...c, detailsOpen: false }))} />;
+      return <FoodDetailSheet detail={picker.detail}
+        onClose={() => patchCatalog((c) => ({ ...c, detailsOpen: false }))} />;
     }
     const foodRefId = picker.ref.status === "ready" ? picker.ref.foodRefId : null;
-    const hint = picker.ref.status === "pending" ? "Getting this food ready…"
-      : picker.ref.status === "error" && picker.ref.reason === "rpc_error" ? "Could not save that pick. Try again."
-        : picker.ref.status === "error" && picker.ref.reason === "signed_out" ? "Sign in to log from the catalog." : null;
     return (
-      <LogFoodPortion revision={picker.revision} subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : undefined}
-        portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText} mode={mode}
-        projection={projection} mealSoFar={mealSoFar} canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)}
-        saving={submitting} hint={hint} notice={commitNotice} onBack={backToSearch} onClose={onClose} onConfirm={confirmCatalogPortion}
+      <LogFoodPortion revision={picker.revision}
+        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : undefined}
+        portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText}
+        mode={mode} projection={projection} mealSoFar={mealSoFar}
+        canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)} saving={submitting}
+        hint={catalogHint(picker.ref)} notice={commitNotice} onBack={backToSearch} onClose={onClose}
+        onConfirm={confirmCatalogPortion}
         onDetails={picker.detail ? () => patchCatalog((c) => ({ ...c, detailsOpen: true })) : undefined}
         onPortion={(p) => patchCatalog((c) => {
-          const qty = c.qty || 1;
-          const grams = gramsForPortion({ gramWeight: p.gramWeight }, qty);
+          const qty = c.qty || 1, grams = gramsForPortion({ gramWeight: p.gramWeight }, qty);
           return { ...c, portion: p, typedPer: null, qty, grams, gramsText: String(grams) };
         })}
         onQty={(nextQty) => patchCatalog((c) => {
@@ -426,6 +396,14 @@ export default function LogFoodSheet({
   if (view === "portion" && picker.kind === "bundled") {
     const shown = (p: DbPortion, q: number) => sheetCard(picker.food, p, q, { id: "shown", at: "" }, mine);
     const { grams, macros, massUnknown } = shown(picker.portion, picker.qty);
+    const { sr, per100g } = picker.food;
+    const stepBtn = (delta: number, label: string, glyph: string) => (
+      <button type="button" aria-label={label}
+        onClick={() => setPicker((c) => (c.kind === "bundled" ? { ...c, qty: stepQty(c.qty + delta) } : c))}
+        className="tap flex h-11 w-11 items-center justify-center rounded-full text-subheading font-semibold text-graphite">
+        {glyph}
+      </button>
+    );
     return (
       <Sheet title={picker.food.name} onClose={onClose}
         footer={
@@ -433,8 +411,7 @@ export default function LogFoodSheet({
             <Button variant="primary" size="lg" block disabled={submitting} onClick={confirmPortion}>
               {mode === "meal" ? "Add to meal" : "Add"} · <MacroFigure macro="kcal" value={macros.kcal} />
             </Button>
-            <WorkingLine active={submitting} step="commit" />
-            {commitNotice}
+            <WorkingLine active={submitting} step="commit" />{commitNotice}
             <Button variant="tertiary" block onClick={backToSearch}>Back to search</Button>
           </div>
         }>
@@ -452,24 +429,33 @@ export default function LogFoodSheet({
           </div>
           <div className="flex flex-col gap-2.5">
             <span className={`pl-1.5 ${SECTION_LABEL_CLASS}`}>How many</span>
-            <QtyStepper qty={picker.qty} onChange={(qty) => setPicker((c) => (c.kind === "bundled" ? { ...c, qty } : c))}>
+            <div className="flex items-center gap-3">
+              <div className="pill inline-flex"><div className="pill-in flex items-center">
+                {stepBtn(-0.25, "Less", "−")}
+                <span className="min-w-11 text-center text-caption font-normal text-charcoal tabular-nums">
+                  {fmt(picker.qty)}
+                </span>
+                {stepBtn(0.25, "More", "+")}
+              </div></div>
               {(massUnknown || grams > 0) && (
                 <span className={`tabular-nums ${ROW_META_CLASS}`}>
                   {massUnknown ? `= ${fmt(picker.qty)} × ${picker.portion.label}` : `= ${fmt(grams)} g`}
                 </span>
               )}
-            </QtyStepper>
+            </div>
           </div>
           <section className={`flex flex-col gap-1 px-3.5 py-3.5 ${ROW_CLASS}`} style={ROW_STYLE}>
             <span className="text-title tabular-nums">
-              <span className="kcal">{macros.kcal}</span> <span className="text-caption font-medium text-muted">kcal</span>
+              <span className="kcal">{macros.kcal}</span>{" "}
+              <span className="text-caption font-medium text-muted">kcal</span>
             </span>
             <span className="text-caption font-normal text-graphite tabular-nums">
               {fmt(macros.protein)}P · {fmt(macros.carbs)}C · {fmt(macros.fat)}F
             </span>
             <span className={ROW_META_CLASS}>
-              {picker.food.sr === "their list" ? "from your list, the numbers you entered"
-                : <KcalText text={`per 100 g: ${picker.food.per100g.kcal} kcal · ${picker.food.per100g.protein}P ${picker.food.per100g.carbs}C ${picker.food.per100g.fat}F · ${picker.food.sr.startsWith("label") ? picker.food.sr : "USDA"}`} />}
+              {sr === "their list" ? "from your list, the numbers you entered"
+                : <KcalText text={`per 100 g: ${per100g.kcal} kcal · ${per100g.protein}P `
+                    + `${per100g.carbs}C ${per100g.fat}F · ${sr.startsWith("label") ? sr : "USDA"}`} />}
               {massUnknown && <span className="text-muted" data-partial=""> · {PARTIAL_NOTE}</span>}
             </span>
           </section>
@@ -484,7 +470,9 @@ export default function LogFoodSheet({
       subtitle="Search ~460 common foods and your own list. Any amount." onClose={onClose}
       footer={
         <div className="flex flex-col gap-2.5">
-          {mode === "meal" && <Button variant="tertiary" block onClick={() => setView("meal")}>Back to the meal</Button>}
+          {mode === "meal" && (
+            <Button variant="tertiary" block onClick={() => setView("meal")}>Back to the meal</Button>
+          )}
           <Button variant="tertiary" block onClick={onSomethingElse}>Not here? Type it from the label…</Button>
           {commitNotice}
         </div>
@@ -510,25 +498,31 @@ export default function LogFoodSheet({
                 placeholder="e.g. chicken, banana, chkn brst" autoFocus />
             </label>
             <div className="flex flex-col gap-2">
-              {query.trim() && hits.length === 0 && (
-                <p className={`px-1.5 py-2 ${ROW_META_CLASS}`}>Nothing matches. Try fewer letters, or type it from the label below.</p>
+              {query.trim() && !hits.length && (
+                <p className={`px-1.5 py-2 ${ROW_META_CLASS}`}>
+                  Nothing matches. Try fewer letters, or type it from the label below.
+                </p>
               )}
-              {hits.map((h) => (
-                <button key={`${h.source}:${h.id}`} type="button" onClick={() => pick(h.id, h.source)}
-                  className={`tap flex w-full items-center gap-3 px-3.5 py-3 text-left ${ROW_CLASS}`} style={ROW_STYLE}>
-                  <span className={`flex items-center justify-center ${h.source === "mine" ? BADGE_MINE_CLASS : BADGE_USDA_CLASS}`}
-                    style={h.source === "mine" ? BADGE_MINE_STYLE : BADGE_USDA_STYLE}>
-                    {h.source === "mine" ? "MINE" : "USDA"}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className={`truncate ${ROW_TITLE_CLASS}`}>{h.name}</span>
-                    <span className={`tabular-nums ${ROW_META_CLASS}`}>
-                      <KcalText text={rowServingLine({ offline: true, offlineSource: h.source, offlineFoodId: h.id }, mine)
-                        ?? (h.source === "mine" ? "Your food" : "USDA")} />
+              {hits.map((h) => {
+                const mineHit = h.source === "mine";
+                return (
+                  <button key={`${h.source}:${h.id}`} type="button" onClick={() => pick(h.id, h.source)}
+                    className={`tap flex w-full items-center gap-3 px-3.5 py-3 text-left ${ROW_CLASS}`}
+                    style={ROW_STYLE}>
+                    <span className={`flex items-center justify-center ${mineHit ? BADGE_MINE_CLASS : BADGE_USDA_CLASS}`}
+                      style={mineHit ? BADGE_MINE_STYLE : BADGE_USDA_STYLE}>
+                      {mineHit ? "MINE" : "USDA"}
                     </span>
-                  </span>
-                </button>
-              ))}
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className={`truncate ${ROW_TITLE_CLASS}`}>{h.name}</span>
+                      <span className={`tabular-nums ${ROW_META_CLASS}`}>
+                        <KcalText text={rowServingLine({ offline: true, offlineSource: h.source, offlineFoodId: h.id }, mine)
+                          ?? (mineHit ? "Your food" : "USDA")} />
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </>
         )}

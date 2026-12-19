@@ -40,22 +40,16 @@ export default function RecipeEatenConfirm({ selection, currentSelection, date, 
   selection: AcceptedRecipeSelection; date: string; slotId: SlotId;
   currentSelection?: AcceptedRecipeSelection | null; ruleMark?: RuleMarkValue | null; onClose: () => void; onLogged: () => void;
 }) {
-  const [fraction, setFraction] = useState(String(selection.servingFraction));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [logged, setLogged] = useState<SavedPlan | null>(null);
+  const [fraction, setFraction] = useState(String(selection.servingFraction)), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null), [logged, setLogged] = useState<SavedPlan | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const loggedMark = useSavedPlanMark(logged, selection.ingredientSnapshot);
-  const loggedRef = useRef(false);
-  const visibleSelection = useRef(currentSelection);
-  const mounted = useRef(true);
-  const requestId = useRef(crypto.randomUUID());
+  const loggedMark = useSavedPlanMark(logged, selection.ingredientSnapshot), loggedRef = useRef(false);
+  const visibleSelection = useRef(currentSelection), mounted = useRef(true), requestId = useRef(crypto.randomUUID());
   const close = () => (loggedRef.current ? onLogged() : onClose());
 
   useEffect(() => {
     if (!confirming) return;
-    const timer = setTimeout(() => setConfirming(false), COMMIT_FEEDBACK_MS);
-    return () => clearTimeout(timer);
+    const t = setTimeout(() => setConfirming(false), COMMIT_FEEDBACK_MS); return () => clearTimeout(t);
   }, [confirming]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {

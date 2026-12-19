@@ -37,7 +37,7 @@ export function labelCard(food: Food, at: Date): LoggedFood {
   return sheetCard(db, db.portions[0], 1, { id, at: at.toISOString() }, { [food.id]: food });
 }
 
-export type LabelLog =
+type LabelLog =
   | { kind: "committed"; date: string; entry: LoggedFood; message: string | null }
   | { kind: "local"; entry: LoggedFood; message: string }
   | { kind: "refused"; message: string }

@@ -15,20 +15,15 @@ export default function DayRings({ items }: UiProgressNode) {
   const active = rows[index] ? index : 0, selected = rows[active];
   if (!selected) return null;
   return <div data-ui-progress="true" className="gen-progress">
-    <div className="gen-dial" aria-hidden="true">
-      <svg viewBox="0 0 120 120" fill="none">{rows.map(({ nutrient, percent }, i) =>
+    <div className="gen-dial" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none">
+      {rows.map(({ nutrient, percent }, i) =>
         <g key={i} data-nutrient={nutrient} stroke="currentColor" strokeWidth={active === i ? 7 : 5} transform="rotate(-90 60 60)">
           <circle cx="60" cy="60" r={55 - i * 8} opacity=".14" />
           {percent > 0 && <circle cx="60" cy="60" r={55 - i * 8} pathLength="100" strokeLinecap="round"
-            strokeDasharray={`${Math.min(100, percent)} 100`} />}
-        </g>)}</svg>
-      <strong>{selected.percent > 999 ? "999+" : selected.percent}%</strong>
-    </div>
+            strokeDasharray={`${Math.min(100, percent)} 100`} />}</g>)}</svg>
+      <strong>{selected.percent > 999 ? "999+" : selected.percent}%</strong></div>
     <div className="gen-goals">{rows.map(({ nutrient, name, value, target, unit, percent }, i) =>
-      <div key={i} data-nutrient={nutrient}>
-        <button type="button" aria-pressed={active === i} onClick={() => select(i)}
-          aria-label={`${name} ${value} / ${target} ${unit} ${percent}%`}>
-          <b>{name}</b><span>{value} / {target} {unit}</span></button>
-      </div>)}</div>
-  </div>;
+      <div key={i} data-nutrient={nutrient}><button type="button" aria-pressed={active === i} onClick={() => select(i)}
+        aria-label={`${name} ${value} / ${target} ${unit} ${percent}%`}><b>{name}</b><span>{value} / {target} {unit}</span></button>
+      </div>)}</div></div>;
 }

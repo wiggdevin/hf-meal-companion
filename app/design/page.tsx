@@ -1,7 +1,3 @@
 import { notFound } from "next/navigation";
 import DesignGallery from "@/app/design/DesignGallery";
-import CardsGallery from "@/app/design/CardsGallery";
-export default function DesignPage() {
-  if (process.env.NODE_ENV === "production") notFound();
-  return <><DesignGallery /><div className="mx-auto flex w-full max-w-md flex-col px-4 pb-8"><CardsGallery /></div></>;
-}
+export default function DesignPage() { if (process.env.NODE_ENV === "production") notFound(); return <DesignGallery />; }

@@ -1,12 +1,11 @@
 import { MEAL_SLOT_IDS, type CoachScope, type MealSlotId, type SlotId } from "@/lib/coach/types";
 
 export type ComponentScope = Extract<CoachScope, { kind: "component" }>;
-export type PlanTurnContract = "scope" | "legacy";
-export const PLAN_TURN_CONTRACT: PlanTurnContract = "scope";
-export type PlanTurnFields =
+type PlanTurnContract = "scope" | "legacy";
+const PLAN_TURN_CONTRACT: PlanTurnContract = "scope";
+type PlanTurnFields =
   | { scope: ComponentScope; now: string }
   | { surface: "plan"; now: string; planningSlot?: MealSlotId; planSlot?: MealSlotId };
-
 const isMealSlot = (slot: string): slot is MealSlotId => (MEAL_SLOT_IDS as readonly string[]).includes(slot);
 
 export function planTurnFields(slot: SlotId, date: string, initialPlan: boolean,

@@ -19,42 +19,40 @@ const examples = {
   unsure: ["Which bowl?", "Review the proposed change before confirming."],
   error: ["The post didn’t load.", "Try again or choose another post."],
 };
-
 export function DashPicker({ initial, onSave, onCancel }: {
   initial: Selection; onSave: (skin: Companion, look: Look) => boolean; onCancel: () => void;
 }) {
   const [skin, setSkin] = useState(initial.skin), [look, setLook] = useState(initial.look);
   const [detail, setDetail] = useState(false), [index, setIndex] = useState(0), [failed, setFailed] = useState(false);
-  const state = states[index];
-  const change = (by: number) => setIndex((v) => (states.length + v + by) % states.length);
-  const previous = <button type="button" aria-label="Previous expression" onClick={() => change(-1)}><ChevronLeft aria-hidden="true" /></button>;
-  const next = <button type="button" aria-label="Next expression" onClick={() => change(1)}><ChevronRight aria-hidden="true" /></button>;
-  if (detail) return <div className="dash-picker dash-detail" data-look={look}>
-    <div className="dash-title">{companions[skin].name.toLowerCase()}<span>.</span></div>
-    <div className="dash-orbit"><DashFace skin={skin} state={state} size={146} /></div>
-    <div className="dash-example" aria-live="polite" aria-atomic="true">
-      <StateName state={state} /><strong>{examples[state][0]}</strong><p>{examples[state][1]}</p></div>
-    <button type="button" className="dash-back" onClick={() => setDetail(false)}>Back to companions</button>
-    <div className="dash-steps">{previous}<span>Preview · 0{index + 1} / 09</span>{next}</div>
-  </div>;
-  return <div className="dash-picker" data-look={look}>
-    <div className="dash-top"><strong>Choose your companion</strong>
-      <button type="button" aria-label="Cancel" onClick={onCancel}><X size={20} aria-hidden="true" /></button></div>
-    <div className="dash-looks" role="group" aria-label="App look">{(Object.keys(looks) as Look[]).map((key) =>
-      <button key={key} type="button" aria-pressed={look === key} onClick={() => setLook(key)}>{looks[key]}</button>)}</div>
-    <div className="dash-stage">{previous}
-      <button type="button" className="dash-orbit" aria-label="Preview expressions" onClick={() => setDetail(true)}>
-        <DashFace key={skin} skin={skin} state={state} size={146} /></button>{next}</div>
-    <div className="dash-caption" aria-live="polite" aria-atomic="true">
-      <b>{companions[skin].name}</b><StateName state={state} /><span>0{index + 1} / 09</span></div>
-    <div className="dash-grid" role="group" aria-label="Companion">{skins.map((id) =>
-      <button key={id} type="button" aria-pressed={skin === id} onClick={() => setSkin(id)}>
-        {skin === id && <Check size={14} strokeWidth={3} aria-hidden="true" />}<DashFace skin={id} size={48} />{companions[id].name}
-      </button>)}</div>
-    {failed && <p role="alert">Couldn’t save on this device. Check storage and try again.</p>}
-    <button type="button" className="dash-choose" onClick={() => setFailed(!onSave(skin, look))}>
-      Use {companions[skin].name}</button>
-  </div>;
+  const state = states[index], change = (by: number) => setIndex((v) => (states.length + v + by) % states.length);
+  const btn = (by: number, label: string, Arrow: typeof ChevronLeft) =>
+    <button type="button" aria-label={label} onClick={() => change(by)}><Arrow aria-hidden="true" /></button>;
+  const previous = btn(-1, "Previous expression", ChevronLeft), next = btn(1, "Next expression", ChevronRight);
+  const counter = `0${index + 1} / 09`, name = companions[skin].name;
+  return <div className={detail ? "dash-picker dash-detail" : "dash-picker"} data-look={look}>
+    {detail ? <>
+      <div className="dash-title">{name.toLowerCase()}<span>.</span></div>
+      <div className="dash-orbit"><DashFace skin={skin} state={state} size={146} /></div>
+      <div className="dash-example" aria-live="polite" aria-atomic="true">
+        <StateName state={state} /><strong>{examples[state][0]}</strong><p>{examples[state][1]}</p></div>
+      <button type="button" className="dash-back" onClick={() => setDetail(false)}>Back to companions</button>
+      <div className="dash-steps">{previous}<span>Preview · {counter}</span>{next}</div>
+    </> : <>
+      <div className="dash-top"><strong>Choose your companion</strong>
+        <button type="button" aria-label="Cancel" onClick={onCancel}><X size={20} aria-hidden="true" /></button></div>
+      <div className="dash-looks" role="group" aria-label="App look">{(Object.keys(looks) as Look[]).map((key) =>
+        <button key={key} type="button" aria-pressed={look === key} onClick={() => setLook(key)}>{looks[key]}</button>)}</div>
+      <div className="dash-stage">{previous}
+        <button type="button" className="dash-orbit" aria-label="Preview expressions" onClick={() => setDetail(true)}>
+          <DashFace key={skin} skin={skin} state={state} size={146} /></button>{next}</div>
+      <div className="dash-caption" aria-live="polite" aria-atomic="true">
+        <b>{name}</b><StateName state={state} /><span>{counter}</span></div>
+      <div className="dash-grid" role="group" aria-label="Companion">{skins.map((id) =>
+        <button key={id} type="button" aria-pressed={skin === id} onClick={() => setSkin(id)}>
+          {skin === id && <Check size={14} strokeWidth={3} aria-hidden="true" />}<DashFace skin={id} size={48} />{companions[id].name}
+        </button>)}</div>
+      {failed && <p role="alert">Couldn’t save on this device. Check storage and try again.</p>}
+      <button type="button" className="dash-choose" onClick={() => setFailed(!onSave(skin, look))}>Use {name}</button></>}</div>;
 }
 
 export default function CompanionPicker() {

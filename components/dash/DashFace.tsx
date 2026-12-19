@@ -22,12 +22,10 @@ export function DashFace({ skin, state = "idle", size = 42 }: { skin: Companion;
       <defs>
         <radialGradient id={id + "eye"} cx=".4" cy=".27" r=".78">
           <stop stopColor="white" /><stop offset=".43" stopColor="var(--dash-cream)" />
-          <stop offset=".8" stopColor="var(--tint)" /><stop offset="1" stopColor="var(--dash-edge)" />
-        </radialGradient>
+          <stop offset=".8" stopColor="var(--tint)" /><stop offset="1" stopColor="var(--dash-edge)" /></radialGradient>
         <linearGradient id={id + "rim"} x2=".75" y2="1">
           <stop stopColor="white" /><stop offset=".53" stopColor="var(--tint)" /><stop offset="1" stopColor="var(--dash-edge)" />
-        </linearGradient>
-      </defs>
+        </linearGradient></defs>
       <g className="satellite">
         <ellipse cx="52" cy="52" rx="48" ry="46" stroke={`url(#${id}rim)`} strokeWidth="1.4" strokeDasharray="206 17 32 40" />
         <circle r="4" cx="10" cy="30" fill="var(--tint)" />

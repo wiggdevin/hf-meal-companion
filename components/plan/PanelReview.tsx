@@ -5,7 +5,7 @@ import { useReducedMotionConfig } from "motion/react";
 import CaptureDraftEditor from "@/components/coach/editors/CaptureDraftEditor";
 import { useCaptureRevisions } from "@/components/coach/editors/useCaptureRevisions";
 import Button from "@/components/ui/Button";
-import AiLabel from "@/components/ui/AiLabel";
+import { PlanHead } from "@/components/plan/IdeaCard";
 import { CONFIRM_MS, useButtonStatus } from "@/components/ui/useButtonStatus";
 import { DOCK_CLEARANCE, springScrollTo } from "@/lib/dom/spring-scroll";
 import type { DraftEdits } from "@/lib/capture-client";
@@ -36,37 +36,28 @@ export default function PanelReview({ pending, label, onConfirm, onCancel, onDon
   onConfirm: (edits: DraftEdits) => Promise<PanelLogResult | null>; onCancel: () => void; onDone: (filedDate: string) => void;
 }) {
   const { portions, revisions, alternativeRevisions } = useCaptureRevisions(pending.draft);
-  const reduce = useReducedMotionConfig() ?? false;
-  const commitRow = useRef<HTMLDivElement | null>(null);
+  const reduce = useReducedMotionConfig() ?? false, commitRow = useRef<HTMLDivElement | null>(null);
   useCommitAboveDock(commitRow, reduce);
-  const status = useButtonStatus();
-  const [message, setMessage] = useState<string | null>(null);
-  const [filed, setFiled] = useState<string | null>(null);
-  const onDoneRef = useRef(onDone);
+  const status = useButtonStatus(), [message, setMessage] = useState<string | null>(null);
+  const [filed, setFiled] = useState<string | null>(null), onDoneRef = useRef(onDone);
   useEffect(() => { onDoneRef.current = onDone; }, [onDone]);
   useEffect(() => {
     if (!filed) return;
     const timer = setTimeout(() => onDoneRef.current(filed), CONFIRM_MS);
     return () => clearTimeout(timer);
   }, [filed]);
-
   async function commit(edits: DraftEdits) {
     setMessage(null);
     const outcome = await status.run(async () => {
       const out = await onConfirm(edits);
-      if (!out) throw new NotLogged("");
-      if (!out.ok) throw new NotLogged(out.message);
+      if (!out?.ok) throw new NotLogged(out ? out.message : "");
       return out.date;
     });
     if (outcome.ok) setFiled(outcome.value);
     else if (outcome.error instanceof NotLogged && outcome.error.message) setMessage(outcome.error.message);
   }
-
   return <section aria-label={`Check before logging to ${label}`} data-panel-review="" className="flex min-w-0 flex-col gap-3">
-    <div className="flex min-w-0 items-start justify-between gap-2">
-      <h3 className={`m-0 min-w-0 ${CARD_SECTION}`}>Check before it’s logged to {label}</h3>
-      <AiLabel provenance={pending.draft.provenance} className="mt-0.5" />
-    </div>
+    <PlanHead title={`Check before it’s logged to ${label}`} className={CARD_SECTION} provenance={pending.draft.provenance} />
     {filed ? <Button variant="primary" size="lg" block status="success" confirmLabel="Logged">Log it</Button>
       : <CaptureDraftEditor
         draft={{ proposal: pending.draft, portions, revisions, alternativeRevisions, slot: pending.slot,

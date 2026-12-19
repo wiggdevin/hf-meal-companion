@@ -5,12 +5,11 @@ import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAcc
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { companions, looks, type Companion, type Look } from "./companions";
 
-const KEY = "dash-appearance", CHANGED = "dash:appearance";
+const KEY = "dash-appearance", CHANGED = "dash:appearance", EVENTS = [CHANGED, "storage"] as const;
 function subscribe(refresh: () => void) {
   const ready = onAccountReady(refresh), gone = onAccountGone(refresh);
-  window.addEventListener(CHANGED, refresh);
-  window.addEventListener("storage", refresh);
-  return () => { ready(); gone(); window.removeEventListener(CHANGED, refresh); window.removeEventListener("storage", refresh); };
+  EVENTS.forEach((e) => window.addEventListener(e, refresh));
+  return () => { ready(); gone(); EVENTS.forEach((e) => window.removeEventListener(e, refresh)); };
 }
 const snapshot = () => {
   const owner = currentAccountOrNull();

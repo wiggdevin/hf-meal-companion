@@ -43,10 +43,8 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
   current: ShoppingLine[]; basket?: IngredientIdentity[]; confirmedPantry?: IngredientIdentity[];
   preview: ShoppingPreviewData; onAccepted: () => void; onCancel: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const oldById = new Map(current.map((l) => [lineKey(l), l]));
-  const nextById = new Map(preview.lines.map((l) => [lineKey(l), l]));
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const oldById = new Map(current.map((l) => [lineKey(l), l])), nextById = new Map(preview.lines.map((l) => [lineKey(l), l]));
   const added = preview.lines.filter((l) => !oldById.has(lineKey(l)));
   const amountsChanged = (old: ShoppingLine, l: ShoppingLine) => old.needGrams !== l.needGrams || old.buyGrams !== l.buyGrams || old.checked !== l.checked;
   const changed = preview.lines.filter((l) => { const old = oldById.get(lineKey(l)); return old && (amountsChanged(old, l) || !sameRuleMark(old.ruleMark, l.ruleMark)); });

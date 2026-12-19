@@ -5,30 +5,24 @@ import { MacroLine } from "@/components/nutrition/MacroText";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import AiLabel from "@/components/ui/AiLabel";
-import { PLAN_CARD } from "@/components/plan/IdeaCard";
+import { PLAN_CARD, PlanHead } from "@/components/plan/IdeaCard";
 import type { Provenance } from "@/lib/types";
 import { CARD_SECTION, MEAL_TITLE } from "@/lib/design/meal-type";
 
 const PREVIEW_DAYS = 3;
-
 export function DocumentOther({ provenance }: { provenance?: Provenance }) {
   return <Notice tone="neutral" title="I couldn’t find a meal plan, recipe or menu in that file.">
     Try another one.<AiLabel provenance={provenance} className="ml-1.5 align-middle" />
   </Notice>;
 }
-
 /** Preview of an uploaded meal plan document matched to one slot before confirming. */
 export default function DocumentPlan({ result, label, busy, placing, onUse }: {
   result: DocumentPlanResult & { provenance?: Provenance }; label: string; busy: boolean; placing: boolean; onUse: () => void;
 }) {
-  const { days, match } = result;
-  const meal = match ? days[match.day]?.meals[match.meal] : undefined;
+  const { days, match } = result, meal = match ? days[match.day]?.meals[match.meal] : undefined;
   return <section aria-label="Meal plan" className={PLAN_CARD}>
     <div className="flex flex-col gap-1">
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <h3 className={`m-0 min-w-0 ${MEAL_TITLE.standard}`}>{result.title ?? "Your meal plan"}</h3>
-        <AiLabel provenance={result.provenance} className="mt-0.5" />
-      </div>
+      <PlanHead title={result.title ?? "Your meal plan"} className={MEAL_TITLE.standard} provenance={result.provenance} />
       <ul aria-label="Plan days" className="m-0 flex list-none flex-col gap-1 p-0">
         {days.slice(0, PREVIEW_DAYS).map((day, i) => <li key={`${day.label}-${i}`} className="text-caption text-graphite">
           <span className="font-medium text-charcoal">{day.label}:</span>{" "}

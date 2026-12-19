@@ -16,7 +16,7 @@ export type TdeeLine = {
   range?: string | null; dataWeight?: number | null; attention?: boolean; stale?: boolean; note?: string | null;
   action?: { label: string; href: string } | null; cycle?: string | null;
 };
-export type TdeeLinesInput = { estimate: ExpenditureResponse | null; profile: ProfileState; days: readonly DailyHealthRow[]; localDate?: string };
+type TdeeLinesInput = { estimate: ExpenditureResponse | null; profile: ProfileState; days: readonly DailyHealthRow[]; localDate?: string };
 type Phase = NonNullable<ExpenditureResponse["phase"]>;
 
 const DETAIL = "text-tiny font-normal text-muted";
@@ -27,7 +27,7 @@ const clause = (text: string | null | undefined) => (text ? text.charAt(0).toLow
 const sentence = (reason: string | null | undefined, fallback: string) => { const t = (reason ?? fallback).trim(); return /[.!?]$/.test(t) ? t : `${t}.`; };
 const profileLine = (label: string, value: number): TdeeLine => ({ key: "profile", label, value: kcal(value), kcal: value, detail: "Your profile is the starting estimate." });
 
-export function phaseOf(estimate: ExpenditureResponse): Phase | null {
+function phaseOf(estimate: ExpenditureResponse): Phase | null {
   return estimate.phase === "starting" || estimate.phase === "provisional" || estimate.phase === "adaptive" ? estimate.phase : null;
 }
 

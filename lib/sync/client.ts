@@ -1,10 +1,10 @@
 /** Network halves of sync: pull change feed into IDB, push outbox. Guards every hop with `AccountHandle`. */
-import { AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import {
-  allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, hasDueOp,
+  AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson, type AccountHandle,
+} from "@/lib/device/account";
+import {allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, hasDueOp,
   hasPendingEntity, outboxOpIds, pendingOnboardingCounts, putRow, releaseEntityOps, setCursor,
-  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp, type OwnedOp,
-} from "./idb";
+  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp, type OwnedOp,} from "./idb";
 import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import type { Food } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
@@ -20,45 +20,45 @@ import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
 import { newestQueuedMarks } from "./queued-marks";
 import { gutDayOf, projectGutDays } from "./gut-days";
-import { applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline, settingsAwaitingBaseline, USER_SETTINGS_KEY } from "./settings";
-import { ENTITIES, type ChangesResponse, type Entity, type OpsResponse } from "./types";
+import {applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline, settingsAwaitingBaseline, USER_SETTINGS_KEY,
+} from "./settings";
+import { ENTITIES, type ChangeRow, type ChangesResponse, type Entity, type OpsResponse } from "./types";
 import { settingsProfileFromRow, type UserSettingsProfileRow } from "./user-settings";
-import { dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery, type SettingsRecovery } from "./settings-recovery";
+import {
+  dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery, type SettingsRecovery,
+} from "./settings-recovery";
 import type { TargetProfile } from "../api-types";
-import { settingsFromTargetMirror, settingsWithoutTargetRevision, settingsWithTargetRevision, targetDayFor, targetRevisionFromProfile } from "../targets/revision";
+import {settingsFromTargetMirror, settingsWithoutTargetRevision, settingsWithTargetRevision, targetDayFor, targetRevisionFromProfile,
+} from "../targets/revision";
 import type { Settings, TargetRevision } from "../types";
-
 export const SYNCED_EVENT = "meal-companion:synced";
 export class SyncHttpError extends Error {
   constructor(public readonly status: number, message: string) { super(message); this.name = "SyncHttpError"; }
 }
-
 const [PAGE_LIMIT, DEFAULT_MAX_PAGES, PLAN_REPLAY_PAGES] = [500, 50, 5];
 const SYNCED = new Set<string>(ENTITIES);
 const isWholeRowSettings = (op: OutboxOp) => op.kind === "create" || op.kind === "update";
 const NOTHING_PUSHED: DrainResult = { pushed: 0, applied: 0, conflicts: 0, dropped: 0, errored: 0, failed: false, retryAfterMs: null };
-
 export type SyncOptions = { fetchFn?: typeof fetch; maxPages?: number };
-export type PullResult = { applied: number; skipped: number; cursor: number; hasMore: boolean; pages: number; projectionError?: string; projected?: number };
+export type PullResult = {
+  applied: number; skipped: number; cursor: number; hasMore: boolean; pages: number; projectionError?: string; projected?: number;
+};
 export type OnboardingDelivery = { delivered: boolean; pending: { userSettings: number; foodMembership: number } };
 type PullProgress = { applied: number; pull?: PullResult };
 type SyncPass = { promise: Promise<{ pull: PullResult; push: DrainResult }>; runAgain: boolean };
-
 const shortMessage = (e: unknown) => (e instanceof Error ? e.message : "something went wrong").replace(/^sync: /, "").slice(0, 90);
 const deviceTimeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } };
 const errorLine = (h: AccountHandle) => getLastError(h).catch(() => undefined);
-
+const rethrowIfGone = (h: AccountHandle, e: unknown) => { if (e instanceof AccountChanged || !isCurrent(h)) throw e; };
 function addressable(entity: Entity, key: string, seq: number): boolean {
   try { decodeKey(entity, key); return true; }
   catch { console.warn(`sync: skipping change ${seq} (${entity} ${key}) — this client cannot address it`); return false; }
 }
-
 async function getJson<T>(h: AccountHandle, url: string, fetchFn: typeof fetch): Promise<T> {
   const res = await accountFetch(h, url, { method: "GET", headers: { accept: "application/json" } }, { fetchImpl: fetchFn });
   if (!res.ok) throw new SyncHttpError(res.status, `sync: GET ${url} failed with ${res.status}`);
   return accountJson<T>(h, res);
 }
-
 /** Structural equality matching JSON semantics (`undefined` object props ignored). */
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -71,7 +71,6 @@ function jsonEqual(a: unknown, b: unknown): boolean {
   for (const k of Object.keys(ao)) if (ao[k] !== undefined) { aDefined += 1; if (!jsonEqual(ao[k], bo[k])) return false; }
   return aDefined === Object.keys(bo).filter((k) => bo[k] !== undefined).length;
 }
-
 function saveSettingsIfChanged(h: AccountHandle, nextOf: (s: Settings) => Settings): number {
   const store = loadStore();
   const settings = nextOf(store.settings);
@@ -79,65 +78,65 @@ function saveSettingsIfChanged(h: AccountHandle, nextOf: (s: Settings) => Settin
   saveStoreFor(h, { ...store, settings }, { silent: true });
   return 1;
 }
-
+type Days = ReturnType<typeof loadStore>["days"];
+const saveDaysIfChanged = (h: AccountHandle, nextDays: (d: Days) => Days) => {
+  const store = loadStore();
+  const days = nextDays(store.days);
+  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+};
 async function dropDeletedEntry(h: AccountHandle, entryId: string, current: Record<string, unknown> | null): Promise<void> {
   const mirror = (await getRow(h, "log_entries", entryId)) as { local_date?: unknown } | undefined;
   await retireExactDelete(h, entryId);
-  if (current === null) await deleteRow(h, "log_entries", entryId);
-  else await putRow(h, "log_entries", entryId, current);
-  const hint = typeof current?.local_date === "string" ? current.local_date : typeof mirror?.local_date === "string" ? mirror.local_date : null;
-  const store = loadStore();
-  const dates = hint && store.days[hint]?.extras?.some((e) => e.id === entryId) ? [hint] : Object.keys(store.days);
-  let days = store.days;
-  for (const date of dates) {
-    const day = days[date];
-    if (day?.extras?.some((e) => e.id === entryId)) days = { ...days, [date]: { ...day, extras: day.extras.filter((e) => e.id !== entryId) } };
-  }
-  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+  await (current === null ? deleteRow(h, "log_entries", entryId) : putRow(h, "log_entries", entryId, current));
+  const hint = typeof current?.local_date === "string" ? current.local_date
+    : typeof mirror?.local_date === "string" ? mirror.local_date : null;
+  saveDaysIfChanged(h, (init) => {
+    const dates = hint && init[hint]?.extras?.some((e) => e.id === entryId) ? [hint] : Object.keys(init);
+    let days = init;
+    for (const date of dates) {
+      const day = days[date];
+      if (day?.extras?.some((e) => e.id === entryId)) {
+        days = { ...days, [date]: { ...day, extras: day.extras.filter((e) => e.id !== entryId) } };
+      }
+    }
+    return days;
+  });
 }
-
 async function projectPulledLogEntry(h: AccountHandle, entryId: string, current: Record<string, unknown>): Promise<void> {
   const mirror = await getRow(h, "log_entries", entryId);
   const mirrorRev = typeof mirror?.rev === "number" ? mirror.rev : null;
   if (mirrorRev !== null && typeof current.rev === "number" && current.rev < mirrorRev) return;
   await putRow(h, "log_entries", entryId, current);
   if (await isCommitting(entryId) || (await hasQueuedOp(h, entryId)) !== false || await recordFor(h, entryId)) return;
-  const store = loadStore();
-  const days = projectPulledEntry(store.days, entryId, current, mirrorRev);
-  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+  saveDaysIfChanged(h, (days) => projectPulledEntry(days, entryId, current, mirrorRev));
 }
-
 async function applyAndMirrorPulledUserSettings(h: AccountHandle, row: Record<string, unknown>, rev: number): Promise<void> {
   await applyPulledUserSettings(h, row, rev);
   const mirror = await getRow(h, "user_settings", USER_SETTINGS_KEY);
   if (mirror) saveSettingsIfChanged(h, (s) => ({ ...s, ...settingsProfileFromRow(mirror as UserSettingsProfileRow) }));
 }
-
 export async function applyServerUserSettings(h: AccountHandle, row: Record<string, unknown>): Promise<boolean> {
   if (typeof row.rev !== "number" || !Number.isInteger(row.rev)) return false;
   await applyAndMirrorPulledUserSettings(h, row, row.rev);
   return true;
 }
-
 async function applyAndMirrorTargetProfile(h: AccountHandle, key: string, row: Record<string, unknown>): Promise<void> {
   await putRow(h, "target_profiles", key, row);
   const revision = targetRevisionFromProfile(row as TargetProfile);
   if (revision) saveSettingsIfChanged(h, (s) => settingsWithTargetRevision(s, revision));
 }
-
 async function deleteMirroredTargetProfile(h: AccountHandle, key: string): Promise<void> {
   await deleteRow(h, "target_profiles", key);
   saveSettingsIfChanged(h, (s) => settingsWithoutTargetRevision(s, key));
 }
-
 async function refreshTargetHistory(h: AccountHandle): Promise<number> {
   const rows = await allRows(h, "target_profiles");
   const heldIds = rows.map((r) => (r as { id?: unknown }).id).filter((id): id is string => typeof id === "string");
   const revisions = rows.map((r) => targetRevisionFromProfile(r as TargetProfile)).filter((r): r is TargetRevision => r !== null);
   return saveSettingsIfChanged(h, (s) =>
-    s.activeTargetProfile && typeof s.activeTargetProfile.revision !== "number" ? s : settingsFromTargetMirror(s, revisions, undefined, heldIds));
+    s.activeTargetProfile && typeof s.activeTargetProfile.revision !== "number"
+      ? s : settingsFromTargetMirror(s, revisions, undefined, heldIds));
 }
-
 function keepLateChanges(foods: Record<string, Food>, before: Record<string, Food>, now: Record<string, Food>): void {
   for (const id of new Set([...Object.keys(before), ...Object.keys(now)])) {
     if (jsonEqual(before[id], now[id])) continue;
@@ -151,13 +150,11 @@ function keepLateChanges(foods: Record<string, Food>, before: Record<string, Foo
     }
   }
 }
-
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
-  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } = await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } =
+    await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
-  const writeMark = foodMembershipWriteMark();
-  const before = loadStore().foods;
-  const snapshot = await loadAccountFoodSnapshot(h);
+  const [writeMark, before, snapshot] = [foodMembershipWriteMark(), loadStore().foods, await loadAccountFoodSnapshot(h)];
   const rowIds = new Map<string, string>();
   for (const food of Object.values(before)) {
     if (food.nutritionUnknown) continue;
@@ -168,16 +165,14 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   const adopted = (snapshot.memberships ? adoptServerMemberships(h, snapshot.memberships, queuedNames, writeMark) : 0)
     + await restoreQueuedMemberships(h);
   // Final outbox + store read with no awaits before save so concurrent local edits survive.
-  const pending = await allOps(h);
-  const store = loadStore();
+  const [pending, store] = [await allOps(h), loadStore()];
   const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs), store.foods, rowIds);
   const membership = newestQueuedMarks(pending);
   const foodNames = new Set(Object.values(foods).map((item) => normalizeFoodName(item.name)));
   for (const [id, food] of Object.entries(store.foods)) {
     const name = normalizeFoodName(food.name);
     if (!membership.has(name) || foodNames.has(name)) continue;
-    foods[id] = food;
-    foodNames.add(name);
+    foods[id] = food; foodNames.add(name);
   }
   const foodIdByRef = new Map(snapshot.refs.map((ref) => [ref.id, ref.user_food_id]));
   for (const op of pending) {
@@ -199,13 +194,24 @@ async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   saveStoreFor(h, { ...store, foods }, { silent: true });
   return adopted + (jsonEqual(foods, store.foods) ? 0 : 1);
 }
-
+async function applyPulledChange(h: AccountHandle, change: ChangeRow, recovery: SettingsRecovery | null): Promise<SettingsRecovery | null> {
+  if (change.entity === "user_settings" && recovery) return noteSettingsChange(recovery, change);
+  if (change.entity === "log_entries") {
+    if (change.current === null || (change.current as { deleted_at?: unknown }).deleted_at) {
+      await dropDeletedEntry(h, change.entity_key, change.current);
+    } else await projectPulledLogEntry(h, change.entity_key, change.current);
+  } else if (change.entity === "user_settings") {
+    await (change.current === null ? clearPulledUserSettings(h) : applyAndMirrorPulledUserSettings(h, change.current, change.rev));
+  } else if (change.entity === "target_profiles") {
+    await (change.current === null ? deleteMirroredTargetProfile(h, change.entity_key)
+      : applyAndMirrorTargetProfile(h, change.entity_key, change.current));
+  } else await putPulledRow(h, change);
+  return recovery;
+}
 /** Pull feed pages; cursor is saved only after a whole page applies so mid-page crashes replay. */
-export async function pullChanges(
-  h: AccountHandle, since?: number, options: SyncOptions = {}, progress?: PullProgress,
+export async function pullChanges(h: AccountHandle, since?: number, options: SyncOptions = {}, progress?: PullProgress,
 ): Promise<PullResult> {
-  const fetchFn = options.fetchFn ?? globalThis.fetch;
-  const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
+  const [fetchFn, maxPages] = [options.fetchFn ?? globalThis.fetch, options.maxPages ?? DEFAULT_MAX_PAGES];
   const storedCursor = since === undefined ? await getCursor(h) : null;
   let cursor = since ?? await releasePullHolds(h, storedCursor ?? 0);
   let [applied, skipped, pages, hasMore] = [0, 0, 0, true];
@@ -213,7 +219,6 @@ export async function pullChanges(
   let recovery: SettingsRecovery | null = recovering ? await loadSettingsRecovery(h) : null;
   if (recovery) cursor = Math.min(cursor, recovery.cursor);
   else await dropSettingsRecovery(h);
-
   const gutDays = new Set<string>();
   while (hasMore && pages < maxPages) {
     const page = await getJson<ChangesResponse>(h, `/api/sync/changes?since=${cursor}&limit=${PAGE_LIMIT}`, fetchFn);
@@ -221,27 +226,17 @@ export async function pullChanges(
       if (!SYNCED.has(change.entity as Entity)) continue;
       if (!addressable(change.entity, change.entity_key, change.seq)) { skipped += 1; continue; }
       if (change.entity === "gut_log") { const day = await gutDayOf(h, change); if (day) gutDays.add(day); }
-      if (change.entity === "user_settings" && recovery) recovery = noteSettingsChange(recovery, change);
-      else if (change.entity === "plan_days") { if (!(await applyPulledPlanDay(h, change))) { skipped += 1; continue; } }
-      else if (change.entity === "log_entries" && (change.current === null || (change.current as { deleted_at?: unknown }).deleted_at)) await dropDeletedEntry(h, change.entity_key, change.current);
-      else if (change.entity === "log_entries" && change.current !== null) await projectPulledLogEntry(h, change.entity_key, change.current);
-      else if (change.current === null) {
-        if (change.entity === "user_settings") await clearPulledUserSettings(h);
-        else if (change.entity === "target_profiles") await deleteMirroredTargetProfile(h, change.entity_key);
-        else await putPulledRow(h, change);
-      } else if (change.entity === "user_settings") await applyAndMirrorPulledUserSettings(h, change.current, change.rev);
-      else if (change.entity === "target_profiles") await applyAndMirrorTargetProfile(h, change.entity_key, change.current);
-      else await putPulledRow(h, change);
+      if (change.entity === "plan_days") {
+        if (!(await applyPulledPlanDay(h, change))) { skipped += 1; continue; }
+      } else recovery = await applyPulledChange(h, change, recovery);
       applied += 1;
       if (progress) progress.applied += 1;
     }
     cursor = page.next_cursor;
     await setCursor(h, cursor);
     if (recovery) recovery = await saveSettingsRecovery(h, recovery, cursor);
-    pages += 1;
-    hasMore = page.has_more;
+    pages += 1; hasMore = page.has_more;
   }
-
   let replayed = 0;
   if (recovery && !hasMore) {
     replayed += 1;
@@ -253,9 +248,11 @@ export async function pullChanges(
     replayed += await replayPlanDays(h, storedCursor, Math.min(PLAN_REPLAY_PAGES, maxPages - pages), fetchFn);
   }
   const { failure: projectionError, changed } = await projectAfterPull(h, gutDays, !hasMore);
-  return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed, ...(projectionError === null ? {} : { projectionError }) };
+  return {
+    applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
+    ...(projectionError === null ? {} : { projectionError }),
+  };
 }
-
 async function replayPlanDays(h: AccountHandle, storedCursor: number, pageBudget: number, fetchFn: typeof fetch): Promise<number> {
   let replayed = 0;
   try {
@@ -264,80 +261,65 @@ async function replayPlanDays(h: AccountHandle, storedCursor: number, pageBudget
       const page = await getJson<ChangesResponse>(h, `/api/sync/changes?since=${replay.cursor}&limit=${PAGE_LIMIT}`, fetchFn);
       for (const change of newestPlanDays(page.changes, replay.through)) {
         if (!addressable(change.entity, change.entity_key, change.seq)) continue;
-        await applyReplayedPlanDay(h, change);
-        replayed += 1;
+        await applyReplayedPlanDay(h, change); replayed += 1;
       }
       replay = { ...replay, cursor: page.has_more ? page.next_cursor : replay.through };
       await savePlanReplay(h, replay);
     }
-  } catch (e) {
-    if (e instanceof AccountChanged || !isCurrent(h)) throw e;
-    console.warn(`sync: plan day replay paused: ${shortMessage(e)}`);
-  }
+  } catch (e) { rethrowIfGone(h, e); console.warn(`sync: plan day replay paused: ${shortMessage(e)}`); }
   return replayed;
 }
-
-async function projectAfterPull(h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean): Promise<{ failure: string | null; changed: number }> {
+async function projectAfterPull(h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean,
+): Promise<{ failure: string | null; changed: number }> {
   let [failure, changed]: [string | null, number] = [null, 0];
-  const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
   const readTargets = async (x: AccountHandle) => {
     const made = await refreshTargetHistory(x);
     if (!whole || (await getTargetsReadAt(x)) !== null) return made;
-    await setTargetsReadAt(x, new Date().toISOString());
-    return made + 1;
+    await setTargetsReadAt(x, new Date().toISOString()); return made + 1;
   };
-  for (const project of [refreshFoodProjection, readTargets, projectGut]) {
+  for (const project of [refreshFoodProjection, readTargets, (x: AccountHandle) => projectGutDays(x, gutDays)]) {
     try { changed += await project(h); }
     catch (e) {
-      if (e instanceof AccountChanged || !isCurrent(h)) throw e;
+      rethrowIfGone(h, e);
       console.warn(`sync: ${project.name} failed after the pull: ${shortMessage(e)}`);
       failure ??= shortMessage(e);
     }
   }
   return { failure, changed };
 }
-
 export const lastSyncAt = (h: AccountHandle) => getLastSyncAt(h);
 export const targetsReadAt = (h: AccountHandle) => getTargetsReadAt(h);
 export const lastError = (h: AccountHandle) => getLastError(h);
-
 export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): Promise<DrainResult> {
   const fetchFn = options.fetchFn ?? globalThis.fetch;
   const gut = await hasPendingEntity(h, "gut_log");
   const result = await drainOutbox(h, async (ops: OwnedOp[]) => {
-    const res = await accountFetch(h, "/api/sync/ops", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ops, local_date: targetDayFor(), time_zone: deviceTimeZone() }),
-    }, { fetchImpl: fetchFn });
+    const res = await accountFetch(h, "/api/sync/ops", {method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ops, local_date: targetDayFor(), time_zone: deviceTimeZone() }),}, { fetchImpl: fetchFn });
     if (!res.ok) throw new SyncHttpError(res.status, `sync: POST /api/sync/ops failed with ${res.status}`);
     return accountJson<OpsResponse>(h, res);
   });
-  if (gut) await projectGutDays(h).catch((e: unknown) => {
-    if (e instanceof AccountChanged || !isCurrent(h)) throw e;
-    console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
-  });
+  if (gut) {
+    await projectGutDays(h).catch((e: unknown) => {
+      rethrowIfGone(h, e); console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
+    });
+  }
   return result;
 }
-
 export async function flushOutboxNow(h: AccountHandle, options: SyncOptions = {}): Promise<boolean> {
   try {
     const queued = () => hasPendingEntity(h, "user_settings", isWholeRowSettings);
-    if (!(await queued())) return true;
-    await syncOnce(h, options);
-    if (await queued()) await syncOnce(h, options);
+    for (let i = 0; i < 2; i += 1) { if (!(await queued())) return true; await syncOnce(h, options); }
     return !(await queued());
   } catch { return false; }
 }
-
-export async function flushOnboardingWritesNow(
-  h: AccountHandle, options: SyncOptions & { now?: () => number } = {},
+export async function flushOnboardingWritesNow(h: AccountHandle, options: SyncOptions & { now?: () => number } = {},
 ): Promise<OnboardingDelivery> {
   const now = options.now ?? Date.now;
   const unknown: OnboardingDelivery = { delivered: false, pending: { userSettings: -1, foodMembership: -1 } };
   const settled = (p: OnboardingDelivery["pending"]) => p.userSettings === 0 && p.foodMembership === 0;
   try {
     let pending = await pendingOnboardingCounts(h);
-    if (settled(pending)) return { delivered: true, pending };
     for (let pass = 0; pass < 2 && !settled(pending); pass += 1) {
       await releaseEntityOps(h, "food_membership", now());
       try { await syncOnce(h, options); }
@@ -347,21 +329,14 @@ export async function flushOnboardingWritesNow(
     return { delivered: settled(pending), pending };
   } catch { return unknown; }
 }
-
 const passes = new Map<number, SyncPass>();
 const announcedEpochs = new Set<number>();
 let announcements = 0;
-
 export const syncedAnnouncements = () => announcements;
 export const announceSynced = (): void => { announcements += 1; globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); };
 export const resetSyncPasses = (): void => { passes.clear(); announcedEpochs.clear(); };
 export const passChangedData = ({ pull, push }: { pull: PullResult; push: DrainResult }) =>
   pull.applied > 0 || (pull.projected ?? 1) > 0 || push.applied + push.conflicts + push.dropped > 0;
-
-async function recordFailure(h: AccountHandle, e: unknown): Promise<void> {
-  if (!(e instanceof AccountChanged) && isCurrent(h)) await setLastError(h, shortMessage(e));
-}
-
 async function runPass(h: AccountHandle, options: SyncOptions, seen: PullProgress): Promise<{ pull: PullResult; push: DrainResult }> {
   try {
     const pull = await pullChanges(h, undefined, options, seen);
@@ -370,9 +345,11 @@ async function runPass(h: AccountHandle, options: SyncOptions, seen: PullProgres
     if (push.failed) await setLastError(h, "some changes could not be sent");
     else { await setLastSyncAt(h, new Date().toISOString()); await setLastError(h, pull.projectionError ?? null); }
     return { pull, push };
-  } catch (e) { await recordFailure(h, e); throw e; }
+  } catch (e) {
+    if (!(e instanceof AccountChanged) && isCurrent(h)) await setLastError(h, shortMessage(e));
+    throw e;
+  }
 }
-
 /** Pull before push, coalesced per account epoch. */
 export async function syncOnce(h: AccountHandle, options: SyncOptions = {}): Promise<{ pull: PullResult; push: DrainResult }> {
   assertCurrent(h);
@@ -382,18 +359,15 @@ export async function syncOnce(h: AccountHandle, options: SyncOptions = {}): Pro
   let queuedAtStart: ReadonlySet<string> | null = null;
   pass.promise = (async () => {
     queuedAtStart = await outboxOpIds(h).catch(() => null);
-    const errorBefore = await errorLine(h);
-    const seen: PullProgress = { applied: 0 };
+    const [errorBefore, seen] = [await errorLine(h), { applied: 0 } as PullProgress];
     let changed = false;
     try {
       const result = await runPass(h, options, seen);
-      changed = passChangedData(result);
-      return result;
+      changed = passChangedData(result); return result;
     } catch (e) {
       changed = seen.applied > 0 || (seen.pull !== undefined && passChangedData({ pull: seen.pull, push: NOTHING_PUSHED }));
       throw e;
-    } finally {
-      if (passes.get(h.epoch) === pass) passes.delete(h.epoch);
+    } finally { if (passes.get(h.epoch) === pass) passes.delete(h.epoch);
       const first = !announcedEpochs.has(h.epoch);
       announcedEpochs.add(h.epoch);
       if (first || changed || errorBefore === undefined || (await errorLine(h)) !== errorBefore) announceSynced();
@@ -409,9 +383,8 @@ export async function syncOnce(h: AccountHandle, options: SyncOptions = {}): Pro
   }, () => { pass.runAgain = false; });
   return pass.promise;
 }
-
 async function dueAfterProgress(h: AccountHandle, queuedAtStart: ReadonlySet<string> | null): Promise<boolean> {
-  if (!queuedAtStart || queuedAtStart.size === 0) return false;
+  if (!queuedAtStart || !queuedAtStart.size) return false;
   const left = await outboxOpIds(h);
   return [...queuedAtStart].some((id) => !left.has(id)) && hasDueOp(h, Date.now());
 }

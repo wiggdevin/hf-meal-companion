@@ -3,9 +3,7 @@ import type { ChatAction } from "@/lib/coach/chat-state";
 import type { Expression } from "./companions";
 
 export function coachExpression(
-  state: CoachShellState,
-  actions: readonly Pick<ChatAction, "status" | "messageId">[],
-  replyJustArrived = false,
+  state: CoachShellState, actions: readonly Pick<ChatAction, "status" | "messageId">[], replyJustArrived = false,
 ): Expression {
   const latest = state.messages.at(-1);
   if (state.typing) return latest?.attachments?.length ? "look" : "think";

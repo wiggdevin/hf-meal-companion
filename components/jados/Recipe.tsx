@@ -9,20 +9,14 @@ import AskDash from "./AskDash";
 import { BasketLink } from "./Basket";
 
 export function RecipeArt({ name, photo }: { name: string; photo: string | null | undefined }) {
-  const { look } = useAppearance();
-  const words = name.toUpperCase().split(/\s+/).filter(Boolean).slice(-2);
+  const { look } = useAppearance(), words = name.toUpperCase().split(/\s+/).filter(Boolean).slice(-2);
   const size = Math.max(...words.map((w) => w.length));
-  return <span className="jados recipe-print" aria-hidden="true"><span className={`kit ${look}`}>
-    <span className="recipeArt">
-      {photo ? <Image src={photo} width={736} height={920} alt="" sizes="400px" className="foodArt rounded-2xl" />
-        : <Art name={/\brice bowl\b/i.test(name) ? "dish" : `stamp-${look}`} className="foodArt rounded-2xl" />}
-      <span className={`bigType${size > 7 ? " long" : size > 4 ? " medium" : ""}`}>
-        {words.map((w, i) => <span key={i}>{w}</span>)}</span>
-      <small>JADOS / 07<br />RUN CLUB<br />KITCHEN</small>
-    </span>
-  </span></span>;
+  return <span className="jados recipe-print" aria-hidden="true"><span className={`kit ${look}`}><span className="recipeArt">
+    {photo ? <Image src={photo} width={736} height={920} alt="" sizes="400px" className="foodArt rounded-2xl" />
+      : <Art name={/\brice bowl\b/i.test(name) ? "dish" : `stamp-${look}`} className="foodArt rounded-2xl" />}
+    <span className={`bigType${size > 7 ? " long" : size > 4 ? " medium" : ""}`}>{words.map((w, i) => <span key={i}>{w}</span>)}</span>
+    <small>JADOS / 07<br />RUN CLUB<br />KITCHEN</small></span></span></span>;
 }
-
 export function RecipeLabel({ recipe, serving, swapped, estimated }: {
   recipe: RecipeCandidate; serving: ServingMacros; swapped: boolean; estimated: boolean;
 }) {
@@ -37,10 +31,8 @@ export function RecipeLabel({ recipe, serving, swapped, estimated }: {
       <div className="codeGrid" aria-hidden="true">
         {Array.from({ length: 100 }, (_, i) => <i key={i} className={Math.sin(i * 241) > 0.05 ? "printed" : ""} />)}</div>
     </div>
-    {!swapped && <div className="recipeActions row">
-      <BasketLink recipe={recipe} />
+    {!swapped && <div className="recipeActions row"><BasketLink recipe={recipe} />
       <AskDash flow="basket" title={recipe.name} label="Ask Dash about this recipe"
-        context={recipe.ingredients.map((item) => `${item.name} · ${item.quantity} ${item.unit}`).join("\n")} />
-    </div>}
+        context={recipe.ingredients.map((item) => `${item.name} · ${item.quantity} ${item.unit}`).join("\n")} /></div>}
   </Kit>;
 }

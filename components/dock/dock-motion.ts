@@ -2,23 +2,10 @@ import type { CSSProperties, PointerEvent } from "react";
 import { LENS_PILL_ID, LENS_ROUND_ID } from "@/components/dock/liquid-lens";
 import { FADES, INSTANT, SPRINGS } from "@/lib/design/motion";
 
-export const BUBBLE = 64;
-export const SPLIT = 10;
-export const PAD = 6;
-export const TAB_GAP = 4;
-export const COMPACT_SPLIT = 4;
-export const COMPACT_TAB_GAP = 0;
-export const TAB_MIN = 44;
-export const TRAY_OPEN = 136;
-export const DOCK_BOTTOM_OFFSET = 12;
-export const COACH_HREF = "/coach";
-
-export const MORPH = SPRINGS.bouncy;
-export const LEAD_EDGE = SPRINGS.snappy;
-export const TRAIL_EDGE = SPRINGS.bouncy;
-export const PRESS = SPRINGS.snappy;
-export const GROW = SPRINGS.snappy;
-export const FADE = FADES.quick;
+export const BUBBLE = 64, SPLIT = 10, PAD = 6, TAB_GAP = 4, COMPACT_SPLIT = 4, COMPACT_TAB_GAP = 0;
+export const TAB_MIN = 44, TRAY_OPEN = 136, DOCK_BOTTOM_OFFSET = 12, COACH_HREF = "/coach";
+export const MORPH = SPRINGS.bouncy, LEAD_EDGE = SPRINGS.snappy, TRAIL_EDGE = SPRINGS.bouncy;
+export const PRESS = SPRINGS.snappy, GROW = SPRINGS.snappy, FADE = FADES.quick;
 export { INSTANT };
 
 export const lensVar = (shape: "pill" | "round") =>

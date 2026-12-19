@@ -6,7 +6,7 @@ import { shotTimeOf } from "@/lib/media/exif-time";
 import type { PhotoTimes } from "@/lib/capture/shot-time";
 import Button from "@/components/ui/Button";
 
-export const THUMBNAIL_RESIZE = { longEdge: 512, quality: 0.7 } as const;
+const THUMBNAIL_RESIZE = { longEdge: 512, quality: 0.7 } as const;
 export type PhotoMeta = { times: PhotoTimes; thumbnail: Blob | null };
 
 export default function PhotoCapture({ label, onReady, busy = false, withThumbnail = false }: {

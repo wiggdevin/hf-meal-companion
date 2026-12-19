@@ -8,24 +8,18 @@ import { requestTour } from "@/components/tour/tour-seen";
 import styles from "@/components/tour/TourOffer.module.css";
 
 export const OFFER_MS = 6000;
-
 /** "How <app> works?" bubble beside the companion; stays open while focused. */
 export default function TourOffer({ shown, origin, floating = false }: {
   shown: number; origin: () => Element | null; floating?: boolean;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const [open, setOpen] = useState(false);
-  const [lastShown, setLastShown] = useState(shown);
-  const self = useRef<HTMLButtonElement>(null);
+  const reduce = useReducedMotionConfig() ?? false, [open, setOpen] = useState(false);
+  const [lastShown, setLastShown] = useState(shown), self = useRef<HTMLButtonElement>(null);
   if (lastShown !== shown) { setLastShown(shown); if (shown > 0) setOpen(true); }
   useEffect(() => {
     if (!open) return;
     let timer: ReturnType<typeof setTimeout>;
     const arm = () => {
-      timer = setTimeout(() => {
-        if (self.current && self.current === document.activeElement) arm();
-        else setOpen(false);
-      }, OFFER_MS);
+      timer = setTimeout(() => { if (self.current && self.current === document.activeElement) arm(); else setOpen(false); }, OFFER_MS);
     };
     arm();
     return () => clearTimeout(timer);

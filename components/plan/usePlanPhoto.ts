@@ -21,12 +21,9 @@ export function usePlanPhoto({ slot, date, time, targetKcal, where, onLogged, on
   where?: () => PhotoWhere;
   onLogged: (filedDate: string) => void; onError: (message: string | null) => void; onAccountChanged: () => void;
 }) {
-  const [photo, setPhoto] = useState<UploadedPhoto | null>(null);
-  const [shown, setShown] = useState<InspireResult | null>(null);
-  const [logging, setLogging] = useState<string | null>(null);
-  const [review, setReview] = useState<PanelDraft | null>(null);
-  const loggingRef = useRef(false);
-  const now = (): PhotoWhere => where?.() ?? { slot, date, time, targetKcal };
+  const [photo, setPhoto] = useState<UploadedPhoto | null>(null), [shown, setShown] = useState<InspireResult | null>(null);
+  const [logging, setLogging] = useState<string | null>(null), [review, setReview] = useState<PanelDraft | null>(null);
+  const loggingRef = useRef(false), now = (): PhotoWhere => where?.() ?? { slot, date, time, targetKcal };
 
   async function read(h: AccountHandle, source: PhotoSource): Promise<InspireResult | null> {
     try {
@@ -34,8 +31,7 @@ export function usePlanPhoto({ slot, date, time, targetKcal, where, onLogged, on
       if (!uploaded) return null;
       assertCurrent(h);
       if ("file" in source) { setPhoto(uploaded); setShown(null); }
-      const at = now();
-      const result = await readPlanPhoto(h, uploaded.mediaPath, at.date, { as: source.as, targetKcal: at.targetKcal });
+      const at = now(), result = await readPlanPhoto(h, uploaded.mediaPath, at.date, { as: source.as, targetKcal: at.targetKcal });
       assertCurrent(h);
       return result;
     } catch (caught) {
@@ -43,7 +39,6 @@ export function usePlanPhoto({ slot, date, time, targetKcal, where, onLogged, on
       throw caught;
     }
   }
-
   async function run<T>(h: AccountHandle, key: string, work: () => Promise<T>,
     onResult: (out: T) => void, onFail: () => T | undefined): Promise<T | undefined> {
     if (loggingRef.current) return undefined;
@@ -59,33 +54,28 @@ export function usePlanPhoto({ slot, date, time, targetKcal, where, onLogged, on
       return onFail();
     } finally { loggingRef.current = false; setLogging(null); }
   }
-
-  const withWhere = <T,>(fn: (at: PhotoWhere, viewed: { date: string; time: string }) => Promise<T>) => () => {
-    const at = now();
-    return fn(at, { date: at.date, time: at.time });
-  };
-  const propose = (h: AccountHandle, key: string, work: () => Promise<PanelProposal>) =>
-    void run(h, key, work, (out) => (out.ok ? setReview(out.pending) : onError(out.message)),
-      () => { onError(PROPOSE_FAIL); return undefined; });
+  const runAt = <T,>(h: AccountHandle, key: string,
+    fn: (at: PhotoWhere, v: { date: string; time: string }) => Promise<T>, onOk: (out: T) => void, failMsg: string) =>
+    run(h, key, () => { const at = now(); return fn(at, { date: at.date, time: at.time }); }, onOk,
+      () => { onError(failMsg); return undefined; });
+  const propose = (h: AccountHandle, key: string, fn: (at: PhotoWhere, v: { date: string; time: string }) => Promise<PanelProposal>) =>
+    void runAt(h, key, fn, (out) => (out.ok ? setReview(out.pending) : onError(out.message)), PROPOSE_FAIL);
 
   return {
     photo, shown, setShown, logging, read, review,
-    cancelReview: () => setReview(null),
-    forget: () => setPhoto(null),
-    busy: () => loggingRef.current,
+    cancelReview: () => setReview(null), forget: () => setPhoto(null), busy: () => loggingRef.current,
     confirm: async (h: AccountHandle, edits: DraftEdits): Promise<PanelLogResult | null> =>
       !review ? null : (await run(h, "review", () => commitPanelDraft(h, review, edits), () => {},
         () => ({ ok: false, message: LOG_FAIL }))) ?? null,
     reviewPlate: (h: AccountHandle, factor: number) =>
-      photo && propose(h, "plate", withWhere((at, viewed) => proposePlate(h, photo.image, at.slot, factor, viewed))),
+      photo && propose(h, "plate", (at, viewed) => proposePlate(h, photo.image, at.slot, factor, viewed)),
     reviewPick: (h: AccountHandle, pick: MenuPick) =>
-      propose(h, pick.name, withWhere((at, viewed) => proposeDescribed(h, pick.name, at.slot, viewed))),
+      propose(h, pick.name, (at, viewed) => proposeDescribed(h, pick.name, at.slot, viewed)),
     reviewText: (h: AccountHandle, text: string) =>
-      propose(h, "text", withWhere((at, viewed) => proposeDescribed(h, text, at.slot, viewed))),
+      propose(h, "text", (at, viewed) => proposeDescribed(h, text, at.slot, viewed)),
     logText: async (h: AccountHandle, text: string): Promise<void> => {
-      await run(h, "text", withWhere((at, viewed) => logDescribed(h, text, at.slot, viewed)),
-        (out) => (out.ok ? onLogged(out.date) : onError(out.message)),
-        () => { onError(LOG_FAIL); return undefined; });
+      await runAt(h, "text", (at, viewed) => logDescribed(h, text, at.slot, viewed),
+        (out) => (out.ok ? onLogged(out.date) : onError(out.message)), LOG_FAIL);
     },
   };
 }

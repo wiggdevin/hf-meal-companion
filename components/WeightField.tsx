@@ -5,7 +5,7 @@ import { useContext, useId, useState } from "react";
 import { CommitWhileTyping } from "@/components/HeightField";
 import { kgToLb, lbToKg, type WeightUnit } from "@/lib/health/units";
 
-export type WeightFieldProps = {
+type WeightFieldProps = {
   valueKg: number | null; unit: WeightUnit; onChange: (kg: number | null) => void;
   onUnitChange: (unit: WeightUnit) => void; commitWhileTyping?: boolean;
 };

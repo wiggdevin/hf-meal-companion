@@ -10,7 +10,7 @@ import { quarterHours } from "@/lib/today/presentation";
 import Button from "@/components/ui/Button";
 import CloseButton from "@/components/ui/CloseButton";
 
-export type TimeWheelSheetProps = { value: string; onChange(value: string): void; onClose(): void };
+type TimeWheelSheetProps = { value: string; onChange(value: string): void; onClose(): void };
 
 const HOURS = quarterHours();
 const ROW_PX = 44;
