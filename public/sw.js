@@ -1,22 +1,10 @@
 /**
- * Service worker for JADOS.
- *
- * Offline-capable app shell (PRD acceptance criterion 4). All of JADOS's data
- * lives in localStorage, which this worker never touches — only network
- * responses (HTML, JS/CSS chunks, icons, manifest) are cached here.
- *
- * Strategy:
- *   - Navigations and HTML: NETWORK FIRST, cache as the offline fallback. A
- *     deploy is visible on the next open with signal; with no signal she gets
- *     the last shell she saw.
- *   - Hashed build assets under /_next/static/: cache first. Their URLs change
- *     on every build, so a cached one is never stale.
- *   - Same-origin /api/ requests: network only, never cached, never served
- *     stale. The app layer relies on these failing when the network is down.
- *   - Everything else same-origin: network first, cache fallback.
- *
- * Bump CACHE_VERSION on any strategy change; activate() clears every cache
- * that doesn't match the current version.
+ * Service worker for JADOS — offline-capable app shell.
+ *   - Navigations / HTML: network first, cache fallback.
+ *   - /_next/static/: cache first (content-hashed in production; skipped on localhost).
+ *   - /api/: network only (app layer detects offline via fetch rejection).
+ *   - Other same-origin GETs: network first, cache fallback.
+ * Bump CACHE_VERSION on any strategy change so activate() purges older caches.
  */
 
 // v6: pre-cache /train document, dynamic JS chunks, and cache-first local /training-art/ + /jados/ assets.
@@ -25,17 +13,11 @@ const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
 const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
-// Reload review r1 #7 / r2 #4: an install succeeds only with a usable offline shell: "/" itself
-// (not a redirect to /sign-in, which a signed-out visit gets) and every build chunk its HTML loads.
-// Otherwise install fails and the old worker keeps its cache. Activation deletes the old cache, and
-// every account change ends in a reload that may be offline. The icons stay best effort.
-// A match stops at a backslash too: Next 16 repeats each chunk URL inside the inline RSC flight
-// strings (`self.__next_f.push(...)`) as `\"/_next/static/chunks/<id>.js\"`. Read through the
-// backslash, that URL ends in `\`, which the browser fetches as `<id>.js/`; the server answers 308,
-// requireOk rejects it and the whole install fails. Stopping there still caches the chunk itself.
+// Install requires "/" (not a /sign-in redirect) and all its build chunks so a failed update
+// leaves the old cache intact; icons stay best effort.
+// Stop at backslash so Next 16 RSC flight strings (`\"/_next/static/chunks/id.js\"`) don't capture `\`.
 const ASSET_PATTERN = /\/_next\/static\/[^"'\s)\\]+/g;
-// Matches dynamically imported chunk paths embedded in Next.js/Turbopack JS bundles (e.g.
-// TrainingArea's lazy imports of AccountTraining and sessions-client).
+// Dynamically imported chunk paths embedded in Next.js/Turbopack JS bundles.
 const DYNAMIC_CHUNK_PATTERN = /(?:"|')(?:\/_next\/)?(static\/chunks\/[A-Za-z0-9_./-]+\.js)(?:"|')/g;
 
 function requireOk(response) {
@@ -121,12 +103,8 @@ self.addEventListener("install", (event) => {
   );
 });
 
-// Reload reviews r4 #1, r5 #1/#5/#6 (decision 2026-09-23): this worker never drives open tabs. It
-// does not skip waiting on its own (only on a page's explicit SKIP_WAITING, below) or claim, and it
-// never navigates, reloads or messages a window, because a forced navigation can lose a tab's
-// unsaved in-memory edit. It activates once the old build's
-// tabs are closed; an old tab keeps the old build until its next natural load or launch, as
-// production behaves today. Only then are the older shell caches deleted.
+// Never auto skipWaiting, claim, navigate, reload, or message open tabs (protects unsaved edits).
+// Activates once old tabs close, then deletes older shell caches.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -135,11 +113,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// FluidVoice update availability (2026-09-28): the one exception to "never drives open tabs" is a
-// page's own explicit Reload. That page posts SKIP_WAITING to this waiting worker, which activates;
-// the page that asked reloads itself once on its controller change (components/ServiceWorkerRegistrar
-// .tsx). This worker still never claims, navigates, reloads or messages a window, and ignores any
-// other message.
+// Explicit Reload exception: page posts SKIP_WAITING, then reloads on controllerchange
+// (components/ServiceWorkerRegistrar.tsx). All other messages are ignored.
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
@@ -165,9 +140,8 @@ function networkFirst(request, fallbackToRoot) {
     );
 }
 
-// The `/log` deep link (home-screen shortcuts) is a server redirect to Today. Offline there is no
-// server, so the worker sends it on itself: to `/?log=…`, which the cached shell answers and Today
-// reads (lib/log/log-intent.ts). Only known values travel; Today validates them again.
+// Offline `/log` shortcut redirects to `/?log=…` so the cached shell answers (lib/log/log-intent.ts).
+// Only known values travel; Today validates them again.
 const LOG_MODES = ["voice", "photo", "label", "barcode", "text"];
 const SLOT_PATTERN = /^[a-z0-9-]{1,32}$/;
 
@@ -218,10 +192,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(request));
     return;
   }
-  // API responses must never be served stale-from-cache: the app layer
-  // (e.g. lib/health-client.ts) tells "offline" from "live" by whether its
-  // own fetch() rejects. Pass these straight through so a network failure
-  // stays a failure instead of resolving with an old cached 200.
+  // Pass /api/ straight through so network failures stay rejections (offline detection relies on it).
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(fetch(request));
     return;

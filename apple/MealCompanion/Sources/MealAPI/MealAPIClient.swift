@@ -1,780 +1,319 @@
 import Foundation
 import MealCore
-
 public struct MealServerConfig: Sendable, Hashable, Codable {
-    /// e.g. https://<your-deployment>; no default ships, so no account points at anyone's server.
-    public var baseURL: URL
-    /// The signed-in account id (`x-smc-account`).
-    public var accountId: String
-
-    public init(baseURL: URL, accountId: String) {
-        self.baseURL = baseURL
-        self.accountId = accountId
-    }
-
-    /// Normalized server origin (`scheme://host[:port]`, lowercased, no trailing slash).
+    public var baseURL: URL, accountId: String
+    public init(baseURL: URL, accountId: String) { (self.baseURL, self.accountId) = (baseURL, accountId) }
     public var origin: String { ServerOrigin.normalize(baseURL) }
-
-    /// Origin-namespaced Keychain account key so switching servers never leaks credentials.
-    public var credentialKey: String {
-        ServerOrigin.credentialAccount(baseURL: baseURL, accountId: accountId)
-    }
+    public var credentialKey: String { ServerOrigin.credentialAccount(baseURL: baseURL, accountId: accountId) }
 }
-
-/// Serializes cookie read -> merge -> SecretStore write cycles per account+origin so concurrent
-/// HTTP responses across `MealAPIClient` instances can never overwrite each other's refreshed cookies.
+/// Serializes cookie read -> merge -> write per origin+account so concurrent replies never clobber chunks.
 public actor CookieRefreshCoordinator {
     public static let shared = CookieRefreshCoordinator()
-
-    private var lockedKeys: Set<String> = []
-    private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
-
+    private var locked: Set<String> = [], waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     public init() {}
-
     public func mergeAndPersist(
-        credentialKey: String,
-        expectedAccountId: String,
-        baseURL: URL,
-        secrets: any SecretStore,
-        responseHeaders: [String: String],
-        responseCookies: [HTTPCookiePair],
-        requestURL: URL?,
-        usedCredential: SecretKind
+        credentialKey: String, expectedAccountId: String, baseURL: URL, secrets: any SecretStore,
+        responseHeaders: [String: String], responseCookies: [HTTPCookiePair], requestURL: URL?, usedCredential: SecretKind
     ) async -> String? {
-        await withExclusiveAccess(for: credentialKey) {
-            guard usedCredential == .session || secrets.has(.session, account: credentialKey) else {
-                return nil
-            }
-            let existing = (try? secrets.read(.session, account: credentialKey)) ?? nil
-            guard let merged = SupabaseSessionCookieParser.mergeSessionCookies(
-                existingHeader: existing,
-                responseCookies: responseCookies,
-                responseHeaders: responseHeaders,
-                url: requestURL ?? baseURL,
-                expectedAccountId: expectedAccountId
-            ) else {
-                return nil
-            }
-            do {
-                try secrets.write(merged, kind: .session, account: credentialKey)
-                return merged
-            } catch {
-                // Preserve the existing session if SecretStore write fails.
-                return nil
-            }
-        }
-    }
-
-    private func withExclusiveAccess<T: Sendable>(
-        for key: String,
-        _ operation: () -> T
-    ) async -> T {
-        while lockedKeys.contains(key) {
-            await withCheckedContinuation { continuation in
-                waiters[key, default: []].append(continuation)
-            }
-        }
-        lockedKeys.insert(key)
+        while locked.contains(credentialKey) { await withCheckedContinuation { waiters[credentialKey, default: []].append($0) } }
+        locked.insert(credentialKey)
         defer {
-            lockedKeys.remove(key)
-            if var queue = waiters[key], !queue.isEmpty {
-                let next = queue.removeFirst()
-                if queue.isEmpty {
-                    waiters.removeValue(forKey: key)
-                } else {
-                    waiters[key] = queue
-                }
-                next.resume()
+            locked.remove(credentialKey)
+            if var q = waiters[credentialKey], !q.isEmpty {
+                let next = q.removeFirst(); waiters[credentialKey] = q.isEmpty ? nil : q; next.resume()
             }
         }
-        return operation()
+        guard usedCredential == .session || secrets.has(.session, account: credentialKey),
+              let merged = SupabaseSessionCookieParser.mergeSessionCookies(
+                  existingHeader: (try? secrets.read(.session, account: credentialKey)) ?? nil,
+                  responseCookies: responseCookies, responseHeaders: responseHeaders,
+                  url: requestURL ?? baseURL, expectedAccountId: expectedAccountId) else { return nil }
+        do { try secrets.write(merged, kind: .session, account: credentialKey); return merged } catch { return nil }
     }
 }
-
-/// The native app's one door to the server. Every call reads its own origin-scoped credential kind.
 public actor MealAPIClient {
     public let config: MealServerConfig
-    private let transport: any HTTPTransport
-    private let secrets: any SecretStore
+    private let transport: any HTTPTransport, secrets: any SecretStore
     private let cookieCoordinator: CookieRefreshCoordinator
     private let onCookiesRefreshed: (@Sendable (String) -> Void)?
     public let mcp: MCPHTTPClient
-
-    public init(config: MealServerConfig, transport: any HTTPTransport = URLSessionTransport(),
-                secrets: any SecretStore,
+    static let encoder = NetUtil.encoder
+    public init(config: MealServerConfig, transport: any HTTPTransport = URLSessionTransport(), secrets: any SecretStore,
                 cookieCoordinator: CookieRefreshCoordinator = .shared,
                 onCookiesRefreshed: (@Sendable (String) -> Void)? = nil) {
-        self.config = config
-        self.transport = transport
-        self.secrets = secrets
-        self.cookieCoordinator = cookieCoordinator
-        self.onCookiesRefreshed = onCookiesRefreshed
-        let credentialKey = config.credentialKey
-        self.mcp = MCPHTTPClient(baseURL: config.baseURL, transport: transport) {
-            try secrets.read(.mcp, account: credentialKey)
-        }
+        self.config = config; self.transport = transport; self.secrets = secrets
+        self.cookieCoordinator = cookieCoordinator; self.onCookiesRefreshed = onCookiesRefreshed
+        let key = config.credentialKey
+        mcp = MCPHTTPClient(baseURL: config.baseURL, transport: transport) { try secrets.read(.mcp, account: key) }
     }
-
-    // MARK: Targets (authority: the server revision)
-
-    /// `GET /api/targets?date=` with the session; nil session falls back to the MCP `get_targets` tool.
     public func targets(on day: CalendarDay) async throws -> TargetsStatus {
-        if secrets.has(.session, account: config.credentialKey) {
-            return try await get(.targets, query: ["date": day.description], as: TargetsStatus.self)
+        guard secrets.has(.session, account: config.credentialKey) else {
+            return try await mcp.callTool(MealMCPTool.getTargets.rawValue).decode(TargetsStatus.self)
         }
-        let value = try await mcp.callTool(MealMCPTool.getTargets.rawValue)
-        return try value.decode(TargetsStatus.self)
+        return try await send(.targets, query: ["date": day.description], as: TargetsStatus.self)
     }
-
-    /// `POST /api/targets` (`deriveSchema`) for native onboarding target revision creation.
     public func deriveTargets(_ input: TargetDeriveRequestDTO) async throws -> TargetsResponse {
-        struct Wrapped: Decodable {
-            var target: TargetsResponse?
-        }
-        let body = try Self.encoder.encode(input)
-        let data = try await sendRaw(.targets, method: "POST", body: body)
-        if let direct = try? JSONDecoder().decode(TargetsResponse.self, from: data) {
-            return direct
-        }
-        if let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data), let target = wrapped.target {
-            return target
-        }
-        throw MealAPIError.decoding("/api/targets: invalid derive target response")
+        struct W: Decodable { var target: TargetsResponse? }
+        return try await unwrap(.targets, method: "POST", body: try NetUtil.encoder.encode(input), directFirst: true) {
+            (w: W) in w.target }
     }
-
-    /// Today's full server DTO from session `GET /api/today?date=YYYY-MM-DD`, falling back to MCP
-    /// `get_today` only when no session exists or `/api/today` is 404 and an MCP token is available.
     public func todayDTO(on day: CalendarDay? = nil) async throws -> ServerTodayDTO {
-        if secrets.has(.session, account: config.credentialKey) {
-            let query = day.map { ["date": $0.description] } ?? [:]
-            do {
-                return try await get(.today, query: query, as: ServerTodayDTO.self)
-            } catch let error as MealAPIError {
-                if case .http(let status, _, _) = error, status == 404 {
-                    if secrets.has(.mcp, account: config.credentialKey) {
-                        do {
-                            return try await todayViaMCP(on: day)
-                        } catch let mcpError as MealAPIError {
-                            if case .http(let mcpStatus, _, _) = mcpError, mcpStatus == 404 {
-                                throw MealAPIError.notDeployed(MealEndpoint.today.path)
-                            }
-                            throw mcpError
-                        }
-                    }
-                    throw MealAPIError.notDeployed(MealEndpoint.today.path)
-                }
-                throw error
-            }
-        }
-        return try await todayViaMCP(on: day)
-    }
-
-    private func todayViaMCP(on day: CalendarDay?) async throws -> ServerTodayDTO {
-        let arguments: JSONValue = day.map { ["date": .string($0.description)] } ?? [:]
-        let value = try await mcp.callTool(MealMCPTool.getToday.rawValue, arguments: arguments)
-        do {
-            return try value.decode(ServerTodayDTO.self)
-        } catch {
-            throw MealAPIError.decoding("get_today: \(error)")
+        try await withMCPFallback(.today, {
+            try await send(.today, query: day.map { ["date": $0.description] } ?? [:], as: ServerTodayDTO.self)
+        }) {
+            let value = try await mcp.callTool(MealMCPTool.getToday.rawValue,
+                                               arguments: day.map { ["date": .string($0.description)] } ?? [:])
+            do { return try value.decode(ServerTodayDTO.self) } catch { throw MealAPIError.decoding("get_today: \(error)") }
         }
     }
-
-    /// Today's targets, logged meals, totals, and water for `day`.
-    public func today(on day: CalendarDay? = nil) async throws -> DayPlan {
-        try await todayDTO(on: day).toDayPlan()
+    public func today(on day: CalendarDay? = nil) async throws -> DayPlan { try await todayDTO(on: day).toDayPlan() }
+    public func logWater(cups: Int, on day: CalendarDay, requestId: String = UUID().uuidString.lowercased()) async throws {
+        let args: JSONValue = ["date": .string(day.description), "cups": .number(Double(WaterUnits.clampedCups(cups))),
+                               "requestId": .string(requestId)]
+        try await withMCPFallback(.todayWater, { _ = try await send(.todayWater, method: "POST", body: args.data(), as: JSONValue.self) }) {
+            _ = try await mcp.callTool(MealMCPTool.logWater.rawValue, arguments: args) }
     }
-
-    /// Sets total water cups (`0...30`) for `day` via session `POST /api/today/water` (falling back
-    /// to MCP `log_water` when no session exists or `/api/today/water` returns 404 with an MCP token).
-    public func logWater(cups: Int, on day: CalendarDay,
-                         requestId: String = UUID().uuidString.lowercased()) async throws {
-        let clamped = WaterUnits.clampedCups(cups)
-        let args: JSONValue = [
-            "date": .string(day.description),
-            "cups": .number(Double(clamped)),
-            "requestId": .string(requestId),
-        ]
-        if secrets.has(.session, account: config.credentialKey) {
-            do {
-                _ = try await send(.todayWater, method: "POST", body: args.data(), as: JSONValue.self)
-                return
-            } catch let error as MealAPIError {
-                if case .http(let status, _, _) = error, status == 404 {
-                    if secrets.has(.mcp, account: config.credentialKey) {
-                        _ = try await mcp.callTool(MealMCPTool.logWater.rawValue, arguments: args)
-                        return
-                    }
-                    throw MealAPIError.notDeployed(MealEndpoint.todayWater.path)
-                }
-                throw error
-            }
-        }
-        _ = try await mcp.callTool(MealMCPTool.logWater.rawValue, arguments: args)
-    }
-
-    // MARK: Health
-
-    /// Posts a single already-bounded batch, enforcing the 2 MiB wire cap.
     public func ingestBatch(_ batch: HealthIngestV2Payload, mode: HealthIngestMode) async throws -> HealthIngestResult? {
         let body: Data
-        switch mode {
-        case .v1Compatible:
-            let v1 = batch.v1Envelope()
-            if v1.samples.isEmpty { return nil }
-            body = try Self.encoder.encode(v1)
-        case .v2:
-            if batch.isEmpty { return nil }
-            body = try batch.encoded()
-        }
-        guard body.count <= HealthContract.maxIngestBytes else {
-            throw MealAPIError.decoding("ingest body over 2 MiB")
-        }
+        if mode == .v1Compatible {
+            let v1 = batch.v1Envelope(); if v1.samples.isEmpty { return nil }; body = try NetUtil.encoder.encode(v1)
+        } else { if batch.isEmpty { return nil }; body = try batch.encoded() }
+        guard body.count <= HealthContract.maxIngestBytes else { throw MealAPIError.decoding("ingest body over 2 MiB") }
         return try await send(.healthIngest, method: "POST", body: body, as: HealthIngestResult.self)
     }
-
     public func ingest(_ payload: HealthIngestV2Payload, mode: HealthIngestMode = .v2) async throws -> [HealthIngestResult] {
-        var results: [HealthIngestResult] = []
-        for batch in payload.batches() {
-            if let result = try await ingestBatch(batch, mode: mode) {
-                results.append(result)
-            }
-        }
-        return results
-    }
-
+        var out: [HealthIngestResult] = []
+        for b in payload.batches() { if let r = try await ingestBatch(b, mode: mode) { out.append(r) } }
+        return out }
     public func dynamicNutrition(on day: CalendarDay, today: CalendarDay? = nil,
                                  timeZone: TimeZone = .current) async throws -> LiquidDynamicState {
-        let todayDay = today ?? CalendarDay(Date(), in: timeZone)
-        let dto = try await get(.dynamicNutrition, query: [
-            "date": day.description,
-            "today": todayDay.description,
-            "tz": timeZone.identifier,
+        let dto = try await send(.dynamicNutrition, query: [
+            "date": day.description, "today": (today ?? CalendarDay(Date(), in: timeZone)).description, "tz": timeZone.identifier,
         ], as: ServerLiquidDynamicDTO.self)
-        do {
-            return try dto.toState()
-        } catch {
-            throw MealAPIError.decoding("dynamicNutrition: \(error)")
-        }
+        do { return try dto.toState() } catch { throw MealAPIError.decoding("dynamicNutrition: \(error)") }
     }
-
-    /// `POST /api/health/workouts` matching `workoutCreateSchema` (`lib/health/workouts.ts`).
-    public func logWorkout(_ workout: ManualWorkoutCreateDTO) async throws {
-        guard workout.isValid else {
-            throw MealAPIError.decoding("invalid manual workout payload")
-        }
-        _ = try await send(.workouts, method: "POST", body: try Self.encoder.encode(workout), as: JSONValue.self)
-    }
-
-    /// `POST /api/health/sleep` matching `sleepCreateSchema` (`lib/health/workouts.ts`).
-    public func logSleep(_ sleep: ManualSleepCreateDTO) async throws {
-        guard sleep.isValid else {
-            throw MealAPIError.decoding("invalid manual sleep payload")
-        }
-        _ = try await send(.sleep, method: "POST", body: try Self.encoder.encode(sleep), as: JSONValue.self)
-    }
-
-    // MARK: Token provisioning (cookie session)
-
-    /// Issues an `apple_healthkit` ingest token via `POST /api/health/tokens`.
+    public func logWorkout(_ w: ManualWorkoutCreateDTO) async throws {
+        guard w.isValid else { throw MealAPIError.decoding("invalid manual workout payload") }
+        _ = try await encSend(.workouts, w, as: JSONValue.self) }
+    public func logSleep(_ s: ManualSleepCreateDTO) async throws {
+        guard s.isValid else { throw MealAPIError.decoding("invalid manual sleep payload") }
+        _ = try await encSend(.sleep, s, as: JSONValue.self) }
     public func provisionHealthToken(deviceLabel: String) async throws -> String {
-        struct Body: Encodable {
-            var kind: String
-            var device_label: String
-        }
-        struct Reply: Decodable {
-            var token: String
-        }
-        let body = try Self.encoder.encode(Body(kind: "apple_healthkit", device_label: deviceLabel))
-        return try await send(.healthTokens, method: "POST", body: body, as: Reply.self).token
-    }
-
-    /// Issues a personal MCP bearer token via `POST /api/connectors/tokens`.
-    public func provisionMCPToken(
-        label: String,
-        scopes: [String] = ["read", "log:write", "shopping:read", "shopping:write", "health:read", "health:write"]
-    ) async throws -> String {
-        struct Body: Encodable {
-            var label: String
-            var scopes: [String]
-        }
-        struct Reply: Decodable {
-            var raw: String
-        }
-        let body = try Self.encoder.encode(Body(label: label, scopes: scopes))
-        return try await send(.connectorTokens, method: "POST", body: body, as: Reply.self).raw
-    }
-
-    // MARK: Shopping (`requireRecipeUser`)
-
+        struct B: Encodable { var kind: String; var device_label: String }; struct R: Decodable { var token: String }
+        return try await encSend(.healthTokens, B(kind: "apple_healthkit", device_label: deviceLabel), as: R.self).token }
+    public func provisionMCPToken(label: String, scopes: [String] = [
+        "read", "log:write", "shopping:read", "shopping:write", "health:read", "health:write",
+    ]) async throws -> String {
+        struct B: Encodable { var label: String; var scopes: [String] }; struct R: Decodable { var raw: String }
+        return try await encSend(.connectorTokens, B(label: label, scopes: scopes), as: R.self).raw }
     public func shoppingPeriods(from start: CalendarDay, to end: CalendarDay) async throws -> [ShoppingList] {
-        struct Reply: Decodable { var periods: [ShoppingList] }
-        return try await get(.shoppingPeriods, query: ["start": start.description, "end": end.description],
-                             as: Reply.self).periods
-    }
-
-    /// One period with its lines, purchase windows, and `readComplete` flag (`lib/shopping/repository.ts`).
+        struct R: Decodable { var periods: [ShoppingList] }
+        return try await send(.shoppingPeriods, query: ["start": start.description, "end": end.description], as: R.self).periods }
     public func shoppingList(id: String) async throws -> ShoppingList {
-        let dto = try await get(.shoppingPeriod, ids: ["id": id], query: ["partial": "1"],
-                                as: ShoppingPeriodDetailDTO.self)
-        return dto.toShoppingList()
+        try await send(.shoppingPeriod, ids: ["id": id], query: ["partial": "1"], as: ShoppingPeriodDetailDTO.self).toShoppingList()
     }
-
     public func addShoppingLine(periodId: String, name: String, grams: Double?, note: String?,
                                 requestId: String = UUID().uuidString.lowercased()) async throws -> ShoppingItem {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...160).contains(trimmed.count) else { throw MealAPIError.decoding("name must be 1-160 characters") }
+        let g = grams.map(JSONValue.number) ?? .null
         let line: JSONValue = [
-            "origin": "manual", "name": .string(trimmed), "identity": .null, "category": "manual",
-            "needGrams": grams.map(JSONValue.number) ?? .null, "confirmedStockGrams": .null,
-            "buyGrams": grams.map(JSONValue.number) ?? .null, "packageGrams": .null,
-            "purchaseConversionStatus": "unknown", "sources": [], "pinned": false, "checked": false,
-            "note": note.map(JSONValue.string) ?? .null,
-        ]
-        struct Reply: Decodable { var line: ShoppingItem }
-        return try await send(.shoppingLines, ids: ["id": periodId], method: "POST",
-                              body: (["requestId": .string(requestId), "line": line] as JSONValue).data(),
-                              as: Reply.self).line
+            "origin": "manual", "name": .string(trimmed), "identity": .null, "category": "manual", "needGrams": g,
+            "confirmedStockGrams": .null, "buyGrams": g, "packageGrams": .null, "purchaseConversionStatus": "unknown",
+            "sources": [], "pinned": false, "checked": false, "note": note.map(JSONValue.string) ?? .null,]
+        return try await lineOp(.shoppingLines, ["id": periodId], "POST", ["requestId": .string(requestId), "line": line])
     }
-
     public func setShoppingChecked(periodId: String, lineId: String, expectedRevision: Int, checked: Bool,
                                    requestId: String = UUID().uuidString.lowercased()) async throws -> ShoppingItem {
-        struct Reply: Decodable { var line: ShoppingItem }
-        let body: JSONValue = ["expectedRevision": .number(Double(expectedRevision)), "requestId": .string(requestId),
-                               "patch": ["checked": .bool(checked)]]
-        return try await send(.shoppingLine, ids: ["id": periodId, "lineId": lineId], method: "PATCH",
-                              body: body.data(), as: Reply.self).line
+        try await lineOp(.shoppingLine, ["id": periodId, "lineId": lineId], "PATCH", [
+            "expectedRevision": .number(Double(expectedRevision)), "requestId": .string(requestId), "patch": ["checked": .bool(checked)],
+        ])
     }
-
     public func deleteShoppingLine(periodId: String, lineId: String, expectedRevision: Int,
                                    requestId: String = UUID().uuidString.lowercased()) async throws {
-        let body: JSONValue = ["expectedRevision": .number(Double(expectedRevision)), "requestId": .string(requestId)]
-        _ = try await send(.shoppingLine, ids: ["id": periodId, "lineId": lineId], method: "DELETE",
-                           body: body.data(), as: JSONValue.self)
+        let b: JSONValue = ["expectedRevision": .number(Double(expectedRevision)), "requestId": .string(requestId)]
+        _ = try await send(.shoppingLine, ids: ["id": periodId, "lineId": lineId], method: "DELETE", body: b.data(), as: JSONValue.self)
     }
-
-    // MARK: JADOS Social & Media Upload
-
-    /// Fetches the signed-in user's JADOS social onboarding/profile envelope (`GET /api/social/profile`),
-    /// or another member's public profile when `handle` is provided (`GET /api/social/profiles/{handle}`).
     public func fetchSocialProfile(handle: String? = nil) async throws -> SocialProfile {
-        if let handle = handle?.trimmingCharacters(in: .whitespacesAndNewlines), !handle.isEmpty {
-            let clean = SocialProfileUpdateDTO.sanitizeHandle(handle)
-            let publicResp = try await fetchSocialPublicProfile(handle: clean)
-            let p = publicResp.profile
-            return SocialProfile(
-                id: p.publicProfileId,
-                hasProfile: true,
-                socialOptedIn: true,
-                handle: p.handle,
-                displayName: p.displayName,
-                bio: p.bio,
-                city: p.city,
-                tribe: p.tribe,
-                isAdult: true,
-                verifiedFlexChips: p.badges,
-                followersCount: p.followerCount,
-                followingCount: p.followingCount,
-                postsCount: publicResp.posts.count,
-                isFollowing: p.isFollowing ?? false
-            )
+        guard let h = handle?.trimmingCharacters(in: .whitespacesAndNewlines), !h.isEmpty else {
+            return try await send(.socialProfile, as: SocialProfile.self)
         }
-        return try await get(.socialProfile, as: SocialProfile.self)
+        let resp = try await fetchSocialPublicProfile(handle: h), p = resp.profile
+        return SocialProfile(id: p.publicProfileId, hasProfile: true, socialOptedIn: true, handle: p.handle, displayName: p.displayName,
+                             bio: p.bio, city: p.city, tribe: p.tribe, isAdult: true, verifiedFlexChips: p.badges,
+                             followersCount: p.followerCount, followingCount: p.followingCount,
+                             postsCount: resp.posts.count, isFollowing: p.isFollowing ?? false)
     }
-
     public func fetchSocialPublicProfile(handle: String) async throws -> SocialPublicProfileResponse {
-        let clean = SocialProfileUpdateDTO.sanitizeHandle(handle)
-        return try await get(.socialProfileByHandle, ids: ["handle": clean], as: SocialPublicProfileResponse.self)
+        try await send(.socialProfileByHandle, ids: ["handle": SocialProfileUpdateDTO.sanitizeHandle(handle)],
+                       as: SocialPublicProfileResponse.self)
     }
-
-    public func upsertSocialProfile(_ update: SocialProfileUpdateDTO) async throws -> SocialProfile {
-        try await send(.socialProfile, method: "PUT", body: try Self.encoder.encode(update), as: SocialProfile.self)
+    public func upsertSocialProfile(_ u: SocialProfileUpdateDTO) async throws -> SocialProfile {
+        try await encSend(.socialProfile, u, method: "PUT", as: SocialProfile.self)
     }
-
-    public func fetchSocialFeed(
-        filter: SocialFeedFilter = .forYou,
-        circle: String? = nil,
-        city: String? = nil,
-        tag: String? = nil,
-        cursor: String? = nil,
-        limit: Int? = nil
-    ) async throws -> SocialFeedResponse {
-        let serverFilter = filter == .circles ? SocialFeedFilter.forYou.rawValue : filter.rawValue
-        var query: [String: String] = ["filter": serverFilter]
-        if let circle = circle?.trimmingCharacters(in: .whitespacesAndNewlines), !circle.isEmpty {
-            query["circle"] = circle
-        }
-        if let city = city?.trimmingCharacters(in: .whitespacesAndNewlines), !city.isEmpty {
-            query["city"] = city
-        }
-        if let tag = tag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty {
-            query["tag"] = tag
-        }
-        if let cursor, !cursor.isEmpty {
-            query["cursor"] = cursor
-        }
-        if let limit {
-            query["limit"] = String(limit)
-        }
-        return try await get(.socialFeed, query: query, as: SocialFeedResponse.self)
+    public func fetchSocialFeed(filter: SocialFeedFilter = .forYou, circle: String? = nil, city: String? = nil,
+                                tag: String? = nil, cursor: String? = nil, limit: Int? = nil) async throws -> SocialFeedResponse {
+        var q = ["filter": filter == .circles ? SocialFeedFilter.forYou.rawValue : filter.rawValue]
+        let opt = [("circle", circle), ("city", city), ("tag", tag), ("cursor", cursor), ("limit", limit.map(String.init))]
+        for (k, raw) in opt { if let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { q[k] = v } }
+        return try await send(.socialFeed, query: q, as: SocialFeedResponse.self)
     }
-
     public func requestSocialUploadURL(_ req: SocialUploadURLRequest) async throws -> SocialUploadURLResponse {
-        try await send(.socialMediaUploadURL, method: "POST", body: try Self.encoder.encode(req), as: SocialUploadURLResponse.self)
+        try await encSend(.socialMediaUploadURL, req, as: SocialUploadURLResponse.self)
     }
-
-    /// Uploads raw photo/video/thumbnail bytes directly to the signed storage URL (`PUT`),
-    /// never attaching JADOS cookies or `x-smc-account`.
-    public func uploadBinaryToSignedURL(
-        data: Data,
-        uploadURL: URL,
-        contentType: String,
-        headers: [String: String] = [:]
-    ) async throws {
-        guard let scheme = uploadURL.scheme?.lowercased(),
-              let host = uploadURL.host?.lowercased(),
-              scheme == "https" || (scheme == "http" && (host == "localhost" || host == "127.0.0.1")) else {
-            throw MealAPIError.notConfigured("signed upload URL")
-        }
-        var request = URLRequest(url: uploadURL)
-        request.httpMethod = "PUT"
-        request.httpShouldHandleCookies = false
-        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        for (key, value) in headers where !key.isEmpty {
-            request.setValue(value, forHTTPHeaderField: key)
-        }
-        request.httpBody = data
-        let response: HTTPResponse
-        do {
-            response = try await transport.send(request)
-        } catch let error as MealAPIError {
-            throw error
-        } catch {
-            throw MealAPIError.transport(error.localizedDescription)
-        }
-        guard (200..<300).contains(response.status) else {
-            throw Self.httpError(from: response)
-        }
+    public func uploadBinaryToSignedURL(data: Data, uploadURL: URL, contentType: String, headers: [String: String] = [:]) async throws {
+        _ = try NetUtil.validatedBaseURL(uploadURL, errorMessage: "signed upload URL")
+        var req = URLRequest(url: uploadURL); req.httpMethod = "PUT"; req.httpShouldHandleCookies = false; req.httpBody = data
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        for (k, v) in headers where !k.isEmpty { req.setValue(v, forHTTPHeaderField: k) }
+        let res = try await NetUtil.send(req, via: transport)
+        guard (200..<300).contains(res.status) else { throw Self.httpError(from: res) }
     }
-
     public func createSocialPost(_ post: SocialPostCreateDTO) async throws -> SocialPost {
-        struct Wrapped: Decodable { var post: SocialPost? }
-        let data = try await sendRaw(.socialPosts, method: "POST", body: try Self.encoder.encode(post))
-        if let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data), let created = wrapped.post {
-            return created
-        }
-        do {
-            return try JSONDecoder().decode(SocialPost.self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialPosts.path): \(error)")
-        }
+        struct W: Decodable { var post: SocialPost? }
+        return try await unwrapEnc(.socialPosts, post) { (w: W) in w.post }
     }
-
     public func interactSocialPost(postId: String, request: SocialInteractionRequest) async throws -> SocialInteractionResponse {
-        try await send(.socialPostInteract, ids: ["id": postId], method: "POST",
-                       body: try Self.encoder.encode(request), as: SocialInteractionResponse.self)
+        try await encSend(.socialPostInteract, request, ids: ["id": postId], as: SocialInteractionResponse.self)
     }
-
     public func fetchSocialComments(postId: String) async throws -> [SocialComment] {
-        let data = try await sendRaw(.socialPostComments, ids: ["id": postId], method: "GET", body: nil)
-        if let wrapped = try? JSONDecoder().decode(SocialCommentsResponse.self, from: data) {
-            return wrapped.items
-        }
-        do {
-            return try JSONDecoder().decode([SocialComment].self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialPostComments.path): \(error)")
-        }
+        try await unwrap(.socialPostComments, method: "GET", ids: ["id": postId]) { (w: SocialCommentsResponse) in w.items }
     }
-
     public func createSocialComment(postId: String, body: String) async throws -> SocialComment {
-        let payload = try Self.encoder.encode(SocialCommentCreateDTO(body: body))
-        let data = try await sendRaw(.socialPostComments, ids: ["id": postId], method: "POST", body: payload)
-        if let wrapped = try? JSONDecoder().decode(SocialCommentEnvelope.self, from: data) {
-            return wrapped.comment
-        }
-        do {
-            return try JSONDecoder().decode(SocialComment.self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialPostComments.path): \(error)")
-        }
+        try await unwrapEnc(.socialPostComments, SocialCommentCreateDTO(body: body), ids: ["id": postId]) {
+            (w: SocialCommentEnvelope) in w.comment }
     }
-
     public func fetchSocialMessages(conversationId: String? = nil) async throws -> SocialMessagesResponse {
-        var query: [String: String] = [:]
-        if let conversationId, !conversationId.isEmpty {
-            query["conversationId"] = conversationId
-        }
-        return try await get(.socialMessages, query: query, as: SocialMessagesResponse.self)
+        try await send(.socialMessages, query: conversationId.flatMap { $0.isEmpty ? nil : ["conversationId": $0] } ?? [:],
+                       as: SocialMessagesResponse.self)
     }
-
     public func sendSocialMessage(_ message: SocialMessageSendDTO) async throws -> SocialMessage {
-        struct Wrapped: Decodable { var message: SocialMessage? }
-        let data = try await sendRaw(.socialMessages, method: "POST", body: try Self.encoder.encode(message))
-        if let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data), let sent = wrapped.message {
-            return sent
-        }
-        do {
-            return try JSONDecoder().decode(SocialMessage.self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialMessages.path): \(error)")
-        }
+        struct W: Decodable { var message: SocialMessage? }
+        return try await unwrapEnc(.socialMessages, message) { (w: W) in w.message }
     }
-
     public func fetchSocialCircles() async throws -> [SocialCircle] {
-        struct Wrapped: Decodable { var circles: [SocialCircle] }
-        let data = try await sendRaw(.socialCircles, method: "GET", body: nil)
-        if let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data) {
-            return wrapped.circles
-        }
-        do {
-            return try JSONDecoder().decode([SocialCircle].self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialCircles.path): \(error)")
-        }
+        struct W: Decodable { var circles: [SocialCircle] }
+        return try await unwrap(.socialCircles, method: "GET") { (w: W) in w.circles }
     }
-
     public func circleAction(_ action: SocialCircleActionDTO) async throws -> SocialCircle {
-        struct Wrapped: Decodable { var circle: SocialCircle? }
-        let data = try await sendRaw(.socialCircles, method: "POST", body: try Self.encoder.encode(action))
-        if let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data), let circle = wrapped.circle {
-            return circle
-        }
-        do {
-            return try JSONDecoder().decode(SocialCircle.self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(MealEndpoint.socialCircles.path): \(error)")
-        }
+        struct W: Decodable { var circle: SocialCircle? }
+        return try await unwrapEnc(.socialCircles, action) { (w: W) in w.circle }
     }
-
-    // MARK: Coach (AG-UI 1.0)
-
     public func runAgent(_ input: RunAgentInput) async throws -> AsyncThrowingStream<AGUIEvent, Error> {
-        var (request, usedCredential) = try makeRequestWithCredential(.agUI, ids: [:], query: [:], method: "POST")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONEncoder().encode(input)
-        let (status, headers, lines) = try await transport.lines(request)
-        await persistRefreshedCookiesIfNeeded(
-            responseHeaders: headers,
-            responseCookies: [],
-            requestURL: request.url,
-            usedCredential: usedCredential
-        )
-        if status == 404 {
-            throw MealAPIError.notDeployed(MealEndpoint.agUI.path)
-        }
+        var (req, cred) = try makeRequestWithCredential(.agUI, ids: [:], query: [:], method: "POST")
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept"); req.httpBody = try NetUtil.encoder.encode(input)
+        let (status, headers, lines) = try await transport.lines(req)
+        await persistCookies(headers: headers, cookies: [], url: req.url, cred: cred)
+        if status == 404 { throw MealAPIError.notDeployed(MealEndpoint.agUI.path) }
         guard (200..<300).contains(status) else {
-            var chunks: [String] = []
-            for try await line in lines {
-                chunks.append(line)
-            }
-            let bodyData = Data(chunks.joined(separator: "\n").utf8)
-            let retryAfter = headers.first { $0.key.caseInsensitiveCompare("Retry-After") == .orderedSame }?.value
-            throw Self.httpError(
-                fromStatus: status,
-                body: bodyData,
-                retryAfterHeader: retryAfter,
-                fallbackMessage: "Coach couldn't finish that reply. Try again."
-            )
+            var chunks: [String] = []; for try await l in lines { chunks.append(l) }
+            let retry = headers.first { $0.key.caseInsensitiveCompare("Retry-After") == .orderedSame }?.value
+            throw Self.httpError(fromStatus: status, body: Data(chunks.joined(separator: "\n").utf8),
+                                 retryAfterHeader: retry, fallbackMessage: "Coach couldn't finish that reply. Try again.")
         }
-        return AsyncThrowingStream { continuation in
+        return AsyncThrowingStream { cont in
             let task = Task {
-                var parser = SSEParser()
-                var sawTerminal = false
+                var parser = SSEParser(), sawTerminal = false
                 do {
                     for try await line in lines {
-                        if let frame = parser.feed(line), let event = AGUIEvent.decode(frame.data) {
-                            continuation.yield(event)
-                            if event.isTerminal {
-                                sawTerminal = true
-                                break
-                            }
+                        if let f = parser.feed(line), let ev = AGUIEvent.decode(f.data) {
+                            cont.yield(ev); if ev.isTerminal { sawTerminal = true; break }
                         }
                     }
-                    if !sawTerminal, let frame = parser.finish(), let event = AGUIEvent.decode(frame.data) {
-                        continuation.yield(event)
-                        if event.isTerminal {
-                            sawTerminal = true
-                        }
-                    }
+                    if !sawTerminal, let f = parser.finish(), let ev = AGUIEvent.decode(f.data) {
+                        cont.yield(ev); sawTerminal = ev.isTerminal }
                     guard sawTerminal else {
-                        continuation.finish(throwing: MealAPIError.http(
-                            status: status,
-                            code: "incomplete_stream",
-                            message: "Coach stream ended before RUN_FINISHED or RUN_ERROR."
-                        ))
-                        return
+                        return cont.finish(throwing: MealAPIError.http(
+                            status: status, code: "incomplete_stream", message: "Coach stream ended before RUN_FINISHED or RUN_ERROR."))
                     }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
             }
-            continuation.onTermination = { @Sendable _ in task.cancel() }
+            cont.onTermination = { @Sendable _ in task.cancel() }
         }
     }
-
-    // MARK: Plumbing
-
-    static let encoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return e
-    }()
-
-    func makeRequest(_ endpoint: MealEndpoint, ids: [String: String], query: [String: String],
-                     method: String) throws -> URLRequest {
-        try makeRequestWithCredential(endpoint, ids: ids, query: query, method: method).request
+    private func lineOp(_ ep: MealEndpoint, _ ids: [String: String], _ method: String, _ body: JSONValue) async throws -> ShoppingItem {
+        struct R: Decodable { var line: ShoppingItem }
+        return try await send(ep, ids: ids, method: method, body: body.data(), as: R.self).line }
+    private func encSend<B: Encodable, R: Decodable>(_ ep: MealEndpoint, _ body: B, ids: [String: String] = [:],
+                                                     method: String = "POST", as type: R.Type) async throws -> R {
+        try await send(ep, ids: ids, method: method, body: try NetUtil.encoder.encode(body), as: type)
     }
-
-    private func makeRequestWithCredential(
-        _ endpoint: MealEndpoint,
-        ids: [String: String],
-        query: [String: String],
-        method: String
-    ) throws -> (request: URLRequest, credential: SecretKind) {
-        var path = endpoint.path
-        for (key, value) in ids {
-            let safe = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? value
-            path = path.replacingOccurrences(of: "{\(key)}", with: safe)
-        }
-        var components = URLComponents(url: config.baseURL.appending(path: path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
-        guard let url = components?.url else { throw MealAPIError.notConfigured("server URL") }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if method != "GET" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        var resolved: (SecretKind, String)?
-        for kind in endpoint.acceptedCredentials {
-            if let secret = try secrets.read(kind, account: config.credentialKey), !secret.isEmpty {
-                resolved = (kind, secret)
-                break
-            }
-        }
-        guard let (kind, secret) = resolved else {
-            throw MealAPIError.notSignedIn(endpoint.credential)
-        }
-        switch kind {
-        case .session:
-            // `requireUser` reads the Supabase cookie and checks `x-smc-account` against it.
-            request.httpShouldHandleCookies = false
-            request.setValue(secret, forHTTPHeaderField: "Cookie")
-            request.setValue(config.accountId, forHTTPHeaderField: "x-smc-account")
-        case .healthIngest, .mcp:
-            request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
-        }
-        return (request, kind)
+    private func unwrapEnc<B: Encodable, W: Decodable, T: Decodable>(
+        _ ep: MealEndpoint, _ body: B, ids: [String: String] = [:], _ pick: (W) -> T?
+    ) async throws -> T { try await unwrap(ep, method: "POST", ids: ids, body: try NetUtil.encoder.encode(body), pick) }
+    func makeRequest(_ endpoint: MealEndpoint, ids: [String: String], query: [String: String], method: String) throws -> URLRequest {
+        try makeRequestWithCredential(endpoint, ids: ids, query: query, method: method).request }
+    private func makeRequestWithCredential(_ ep: MealEndpoint, ids: [String: String], query: [String: String],
+                                           method: String) throws -> (request: URLRequest, credential: SecretKind) {
+        let path = ids.reduce(ep.path) { $0.replacingOccurrences(of: "{\($1.key)}", with: Endpoints.encodeSegment($1.value)) }
+        var comps = URLComponents(url: config.baseURL.appending(path: path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { comps?.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        guard let url = comps?.url else { throw MealAPIError.notConfigured("server URL") }
+        var req = URLRequest(url: url); req.httpMethod = method; req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if method != "GET" { req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        guard let (kind, secret) = try ep.acceptedCredentials.lazy.compactMap({ k in
+            (try secrets.read(k, account: config.credentialKey)).flatMap { $0.isEmpty ? nil : (k, $0) }
+        }).first else { throw MealAPIError.notSignedIn(ep.credential) }
+        if kind == .session {
+            req.httpShouldHandleCookies = false; req.setValue(secret, forHTTPHeaderField: "Cookie")
+            req.setValue(config.accountId, forHTTPHeaderField: "x-smc-account")
+        } else { req.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
+        return (req, kind)
     }
-
-    private func get<T: Decodable>(_ endpoint: MealEndpoint, ids: [String: String] = [:], query: [String: String] = [:],
-                                   as type: T.Type) async throws -> T {
-        try await send(endpoint, ids: ids, query: query, method: "GET", body: nil, as: type)
-    }
-
-    private func send<T: Decodable>(_ endpoint: MealEndpoint, ids: [String: String] = [:], query: [String: String] = [:],
-                                    method: String, body: Data?, as type: T.Type) async throws -> T {
-        let data = try await sendRaw(endpoint, ids: ids, query: query, method: method, body: body)
-        do {
-            return try JSONDecoder().decode(T.self, from: data)
-        } catch {
-            throw MealAPIError.decoding("\(endpoint.path): \(error)")
+    private func withMCPFallback<T>(_ ep: MealEndpoint, _ sessionOp: () async throws -> T,
+                                    _ mcpOp: () async throws -> T) async throws -> T {
+        guard secrets.has(.session, account: config.credentialKey) else { return try await mcpOp() }
+        do { return try await sessionOp() } catch let err as MealAPIError {
+            guard case .http(404, _, _) = err else { throw err }
+            guard secrets.has(.mcp, account: config.credentialKey) else { throw MealAPIError.notDeployed(ep.path) }
+            do { return try await mcpOp() } catch let m as MealAPIError {
+                if case .http(404, _, _) = m { throw MealAPIError.notDeployed(ep.path) }; throw m }
         }
     }
-
-    private func sendRaw(
-        _ endpoint: MealEndpoint,
-        ids: [String: String] = [:],
-        query: [String: String] = [:],
-        method: String,
-        body: Data?
-    ) async throws -> Data {
-        var (request, usedCredential) = try makeRequestWithCredential(endpoint, ids: ids, query: query, method: method)
-        request.httpBody = body
-        let response: HTTPResponse
-        do {
-            response = try await transport.send(request)
-        } catch let error as MealAPIError {
-            throw error
-        } catch {
-            throw MealAPIError.transport(error.localizedDescription)
-        }
-        await persistRefreshedCookiesIfNeeded(
-            responseHeaders: response.headers,
-            responseCookies: response.cookies,
-            requestURL: request.url,
-            usedCredential: usedCredential
-        )
-        if response.status == 404, !endpoint.verified {
-            throw MealAPIError.notDeployed(endpoint.path)
-        }
-        guard (200..<300).contains(response.status) else {
-            throw Self.httpError(from: response)
-        }
-        return response.body
+    private func unwrap<W: Decodable, T: Decodable>(_ ep: MealEndpoint, method: String, ids: [String: String] = [:],
+                                                    body: Data? = nil, directFirst: Bool = false, _ pick: (W) -> T?) async throws -> T {
+        let data = try await sendRaw(ep, ids: ids, method: method, body: body)
+        if directFirst, let d = try? NetUtil.decoder.decode(T.self, from: data) { return d }
+        if let w = try? NetUtil.decoder.decode(W.self, from: data), let v = pick(w) { return v }
+        if directFirst { throw MealAPIError.decoding("\(ep.path): invalid response") }
+        do { return try NetUtil.decoder.decode(T.self, from: data) } catch { throw MealAPIError.decoding("\(ep.path): \(error)") }
     }
-
-    private func persistRefreshedCookiesIfNeeded(
-        responseHeaders: [String: String],
-        responseCookies: [HTTPCookiePair],
-        requestURL: URL?,
-        usedCredential: SecretKind
-    ) async {
+    private func send<T: Decodable>(_ ep: MealEndpoint, ids: [String: String] = [:], query: [String: String] = [:],
+                                    method: String = "GET", body: Data? = nil, as type: T.Type) async throws -> T {
+        let data = try await sendRaw(ep, ids: ids, query: query, method: method, body: body)
+        do { return try NetUtil.decoder.decode(T.self, from: data) } catch { throw MealAPIError.decoding("\(ep.path): \(error)") }
+    }
+    private func sendRaw(_ ep: MealEndpoint, ids: [String: String] = [:], query: [String: String] = [:],
+                         method: String, body: Data?) async throws -> Data {
+        var (req, cred) = try makeRequestWithCredential(ep, ids: ids, query: query, method: method); req.httpBody = body
+        let res = try await NetUtil.send(req, via: transport)
+        await persistCookies(headers: res.headers, cookies: res.cookies, url: req.url, cred: cred)
+        if res.status == 404, !ep.verified { throw MealAPIError.notDeployed(ep.path) }
+        guard (200..<300).contains(res.status) else { throw Self.httpError(from: res) }
+        return res.body }
+    private func persistCookies(headers: [String: String], cookies: [HTTPCookiePair], url: URL?, cred: SecretKind) async {
         if let merged = await cookieCoordinator.mergeAndPersist(
-            credentialKey: config.credentialKey,
-            expectedAccountId: config.accountId,
-            baseURL: config.baseURL,
-            secrets: secrets,
-            responseHeaders: responseHeaders,
-            responseCookies: responseCookies,
-            requestURL: requestURL,
-            usedCredential: usedCredential
-        ) {
-            onCookiesRefreshed?(merged)
-        }
+            credentialKey: config.credentialKey, expectedAccountId: config.accountId, baseURL: config.baseURL,
+            secrets: secrets, responseHeaders: headers, responseCookies: cookies, requestURL: url, usedCredential: cred
+        ) { onCookiesRefreshed?(merged) }
     }
-
-    static func httpError(from response: HTTPResponse) -> MealAPIError {
-        httpError(
-            fromStatus: response.status,
-            body: response.body,
-            retryAfterHeader: response.header("Retry-After")
-        )
+    static func httpError(from res: HTTPResponse, fallbackMessage: String = "request failed") -> MealAPIError {
+        httpError(fromStatus: res.status, body: res.body, retryAfterHeader: res.header("Retry-After"), fallbackMessage: fallbackMessage)
     }
-
-    static func httpError(
-        fromStatus status: Int,
-        body: Data,
-        retryAfterHeader: String? = nil,
-        fallbackMessage: String = "request failed"
-    ) -> MealAPIError {
+    static func httpError(fromStatus status: Int, body: Data, retryAfterHeader: String? = nil,
+                          fallbackMessage: String = "request failed") -> MealAPIError {
         let json = try? JSONValue.parse(body)
-        let code = json?["error"]?.stringValue
-            ?? json?["code"]?.stringValue
-            ?? "http_\(status)"
-        if status == 422 && code == "jadas_quality_gate" {
-            return .jadasQualityGate(MealAPIError.jadasQualityGateMessage)
-        }
-        let rawText = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        let jsonMsg = json?["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let retrySeconds = UserErrorFormatter.extractRetrySeconds(
-            retryAfterSeconds: json?["retryAfterSeconds"]?.intValue,
-            retryAfterHeader: retryAfterHeader,
-            message: jsonMsg ?? rawText
-        )
-        let message: String
-        if status == 429 || code == "rate_limited" || code == "auth_rate_limited" {
-            if let retrySeconds {
-                message = "Try again in \(retrySeconds) s."
-            } else {
-                message = jsonMsg ?? fallbackMessage
-            }
-        } else if let jsonMsg, !jsonMsg.isEmpty {
-            message = jsonMsg
-        } else if !rawText.isEmpty && !rawText.hasPrefix("<") && rawText.count <= 280 && json == nil {
-            message = rawText
-        } else {
-            message = fallbackMessage
-        }
-        return .http(status: status, code: code, message: message)
+        let code = json?["error"]?.stringValue ?? json?["code"]?.stringValue ?? "http_\(status)"
+        if status == 422 && code == "jadas_quality_gate" { return .jadasQualityGate(MealAPIError.jadasQualityGateMessage) }
+        let raw = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let jMsg = json?["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let retry = UserErrorFormatter.extractRetrySeconds(
+            retryAfterSeconds: json?["retryAfterSeconds"]?.intValue, retryAfterHeader: retryAfterHeader, message: jMsg ?? raw)
+        let msg = (status == 429 || code == "rate_limited" || code == "auth_rate_limited")
+            ? (retry.map { "Try again in \($0) s." } ?? jMsg ?? fallbackMessage)
+            : (jMsg?.isEmpty == false ? jMsg!
+               : (!raw.isEmpty && !raw.hasPrefix("<") && raw.count <= 280 && json == nil ? raw : fallbackMessage))
+        return .http(status: status, code: code, message: msg)
     }
 }

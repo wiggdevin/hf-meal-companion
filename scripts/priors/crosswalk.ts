@@ -1,175 +1,106 @@
-/**
- * The FNDDS-to-universe crosswalk (Phase 18 D10, W1b). Offline build only.
- *
- * A recalled FNDDS food code is expanded through its documented ingredients (`input_food.csv`),
- * recursively when an ingredient is itself a survey food, into SR ingredient shares by gram weight.
- * Each SR ingredient maps to one universe food key, or to none:
- *   1. exact: the ingredient's SR number is a universe item's own SR row;
- *   2. family: the ingredient's description, with preparation words removed and words made
- *      singular, shares the longest leading run of comma-separated parts with a universe item's
- *      (see `createMatcher` for the full rule).
- * A documented recipe is an estimate of what a dish contained, never the respondent's recipe; the
- * shares ignore cooking yield. A share credited to several tied keys counts once toward coverage. Water, salt, sugar, oils outside the universe and the rest stay
- * unmapped and are reported (mapping coverage = share of recalled grams mapped).
- */
-
+/** FNDDS-to-universe ingredient crosswalk (exact SR id, family parts, loose overlap) and expander. */
+import { add } from "@/scripts/priors/artifact-io";
 export type UniverseRef = { key: string; ndb: string | null; sr: string; order: number };
 export type Ingredient = { code: string; description: string; grams: number };
 export type FnddsRelease = { label: string; ingredients: Map<string, Ingredient[]> };
 export type Match = { keys: string[]; how: "exact" | "family" | "loose"; depth: number; jaccard: number };
-/** Universe-key shares of a food code's grams; `unmapped` (of which `drink`) is the rest. */
 export type Expansion = { shares: Map<string, number>; unmapped: number; drink: number };
+export type Leaf = { ingredient: Ingredient; share: number };
 
-/** Comma parts that say how a food was prepared, packed or graded, not what it is. */
-const PREP = /^(raw|cooked|uncooked|boiled|roasted|broiled|baked|braised|grilled|fried|pan-fried|pan-browned|steamed|stewed|simmered|microwaved|poached|scrambled|hard-boiled|soft-boiled|drained|drained solids|solids and liquids|without salt|with salt|without added salt|with added salt|unprepared|prepared|frozen|canned|fresh|dry heat|moist heat|ready-to-eat|ready-to-serve|commercial|commercially prepared|regular pack|enriched|unenriched|not fortified|fortified|all grades|choice|select|patty|crumbles|boneless|skinless|year round average|grade a|large|medium|small|extra large|jumbo|nfs)\b/;
-
-/** First parts that name a category, not a food: they never match on one part alone. */
-const GENERIC = new Set(["beverage", "snack", "nut", "seed", "fish", "crustacean", "mollusk", "spice", "oil",
-  "cereal", "alcoholic beverage", "fast food", "restaurant", "soup", "sauce", "candy", "baby food", "infant formula",
+const PREP = new RegExp(`^(${[
+  "raw|cooked|uncooked|boiled|roasted|broiled|baked|braised|grilled|fried|pan-fried|pan-browned|steamed|stewed|simmered",
+  "microwaved|poached|scrambled|hard-boiled|soft-boiled|drained|drained solids|solids and liquids",
+  "without salt|with salt|without added salt|with added salt|unprepared|prepared|frozen|canned|fresh|dry heat|moist heat",
+  "ready-to-eat|ready-to-serve|commercial|commercially prepared|regular pack|enriched|unenriched|not fortified|fortified",
+  "all grades|choice|select|patty|crumbles|boneless|skinless|year round average|grade a|large|medium|small|extra large|jumbo|nfs",
+].join("|")})\\b`);
+const GENERIC = new Set(["beverage", "snack", "nut", "seed", "fish", "crustacean", "mollusk", "spice", "oil", "cereal",
+  "alcoholic beverage", "fast food", "restaurant", "soup", "sauce", "candy", "baby food", "infant formula",
   "vegetable", "fruit", "game meat", "bread", "cheese", "milk"]);
-
-/** Processing an item must share before a description that names it can map to the item. */
-const PROCESSED = /\b(cured|smoked|breaded|battered|sweetened|candied|pickled|syrup|juice|dehydrated|powder|flavou?red)\b/;
-
-function processing(text: string): string[] {
-  return (text.toLowerCase().match(new RegExp(PROCESSED.source, "g")) ?? []).sort();
-}
-
-/** A one-part match needs this much word overlap with the item's whole description. */
+const PROCESSED = /\b(cured|smoked|breaded|battered|sweetened|candied|pickled|syrup|juice|dehydrated|powder|flavou?red)\b/g;
 export const LOOSE_JACCARD = 0.35;
+export const DRINK = /^(beverages?|water|alcoholic|coffee|tea|soft drink)\b|\bjuice\b/i;
 
-const WORD = /[a-z0-9%]+/g;
-
-function singular(word: string): string {
-  if (word.length > 3 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
-  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss") && !word.endsWith("us")) return word.slice(0, -1);
-  return word;
-}
-
-export function familyParts(description: string): string[] {
-  return description.toLowerCase().split(/,\s*/)
-    .map((part) => part.replace(/\(.*?\)/g, "").trim().split(/\s+/).map(singular).join(" "))
-    .filter((part) => part && !PREP.test(part));
-}
-
-function words(description: string): Set<string> {
-  return new Set((description.toLowerCase().match(WORD) ?? []).map(singular));
-}
-
-function sharedLead(a: readonly string[], b: readonly string[]): number {
-  let depth = 0;
-  while (depth < a.length && depth < b.length && a[depth] === b[depth]) depth += 1;
-  return depth;
-}
-
-function jaccard(a: Set<string>, b: Set<string>): number {
+const processing = (s: string): string[] => (s.toLowerCase().match(PROCESSED) ?? []).sort();
+const singular = (w: string) => (w.length > 3 && w.endsWith("ies") ? `${w.slice(0, -3)}y`
+  : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") ? w.slice(0, -1) : w);
+const words = (s: string) => new Set((s.toLowerCase().match(/[a-z0-9%]+/g) ?? []).map(singular));
+export const familyParts = (desc: string): string[] => desc.toLowerCase().split(/,\s*/)
+  .map((p) => p.replace(/\(.*?\)/g, "").trim().split(/\s+/).map(singular).join(" ")).filter((p) => p && !PREP.test(p));
+const sharedLead = (a: readonly string[], b: readonly string[]) => {
+  let d = 0;
+  while (d < a.length && d < b.length && a[d] === b[d]) d += 1;
+  return d;
+};
+const jaccard = (a: Set<string>, b: Set<string>) => {
   let both = 0;
-  for (const word of a) if (b.has(word)) both += 1;
+  for (const w of a) if (b.has(w)) both += 1;
   return both / (a.size + b.size - both || 1);
-}
-
-/**
- * Exact SR number first; else the longest shared lead of family parts (two or more, or every part
- * of the item); else one shared non-generic first part with word overlap of at least
- * LOOSE_JACCARD. A full family match credits every item of the same family (the same parts once
- * preparation words are gone: raw egg counts for each egg preparation). A description naming a processing (cured, smoked, sweetened, juice ...) the item
- * lacks never maps to it. Among equals the highest word overlap wins; a tie credits every tied item (eggs
- * count for each egg preparation), and is listed in the audit.
- */
+};
 export function createMatcher(universe: readonly UniverseRef[]) {
   const byNdb = new Map<string, UniverseRef[]>();
   for (const ref of universe) if (ref.ndb) byNdb.set(ref.ndb, [...(byNdb.get(ref.ndb) ?? []), ref]);
-  const prepared = universe.map((ref) => ({ ref, parts: familyParts(ref.sr), words: words(ref.sr) }));
+  const prepared = universe.map((ref) => ({ ref, parts: familyParts(ref.sr), words: words(ref.sr), proc: processing(ref.sr) }));
   const cache = new Map<string, Match | null>();
-  return function match(ingredient: Pick<Ingredient, "code" | "description">): Match | null {
-    const cacheKey = `${ingredient.code}|${ingredient.description}`;
-    const cached = cache.get(cacheKey);
-    if (cached !== undefined) return cached;
-    const exact = byNdb.get(ingredient.code);
-    let result: Match | null = exact
-      ? { keys: exact.map((ref) => ref.key), how: "exact", depth: Infinity, jaccard: 1 } : null;
+  return function match(ing: Pick<Ingredient, "code" | "description">): Match | null {
+    const key = `${ing.code}|${ing.description}`;
+    if (cache.has(key)) return cache.get(key)!;
+    const exact = byNdb.get(ing.code);
+    let result: Match | null = exact ? { keys: exact.map((r) => r.key), how: "exact", depth: Infinity, jaccard: 1 } : null;
     if (!result) {
-      const parts = familyParts(ingredient.description);
-      const own = words(ingredient.description);
-      const processed = processing(ingredient.description);
+      const parts = familyParts(ing.description), own = words(ing.description), proc = processing(ing.description);
       let best: { depth: number; score: number; refs: UniverseRef[] } | null = null;
       for (const item of prepared) {
         const depth = sharedLead(parts, item.parts);
-        if (depth === 0 || processed.some((word) => !processing(item.ref.sr).includes(word))) continue;
-        const score = jaccard(own, item.words);
-        const full = depth >= Math.min(2, item.parts.length);
+        if (!depth || proc.some((w) => !item.proc.includes(w))) continue;
+        const score = jaccard(own, item.words), full = depth >= Math.min(2, item.parts.length);
         if (!full && (GENERIC.has(parts[0]) || score < LOOSE_JACCARD)) continue;
         if (!best || depth > best.depth || (depth === best.depth && score > best.score + 1e-12)) {
           best = { depth, score, refs: [item.ref] };
         } else if (depth === best.depth && Math.abs(score - best.score) <= 1e-12) best.refs.push(item.ref);
       }
       if (best) {
-        const parts0 = familyParts(best.refs[0].sr);
-        const full = best.depth >= Math.min(2, parts0.length);
-        const same = prepared.filter((item) => item.parts.join("|") === parts0.join("|")).map((item) => item.ref);
+        const p0 = familyParts(best.refs[0].sr), full = best.depth >= Math.min(2, p0.length);
+        const same = prepared.filter((i) => i.parts.join("|") === p0.join("|")).map((i) => i.ref);
         const refs = full ? [...new Set([...best.refs, ...same])] : best.refs;
-        result = { keys: [...refs].sort((a, b) => a.order - b.order).map((ref) => ref.key),
+        result = { keys: [...refs].sort((a, b) => a.order - b.order).map((r) => r.key),
           how: full ? "family" : "loose", depth: best.depth, jaccard: best.score };
       }
     }
-    cache.set(cacheKey, result);
+    cache.set(key, result);
     return result;
   };
 }
-
-export type Leaf = { ingredient: Ingredient; share: number };
-
-/** Unmapped grams of a drink (water, coffee, juice, alcohol): out of the universe by design (D1). */
-export const DRINK = /^(beverages?|water|alcoholic|coffee|tea|soft drink)\b|\bjuice\b/i;
-
-/**
- * Expands a survey food code into its leaf ingredients with their shares of its gram weight
- * (summing to 1), through sub-recipes looked up in the releases in order. A cycle, or a code with no
- * documented ingredients, is one unmapped leaf of its own.
- */
 export function createExpander(releases: readonly FnddsRelease[], match: ReturnType<typeof createMatcher>) {
-  const leafCache = new Map<string, Leaf[]>();
-  const shareCache = new Map<string, Expansion>();
-  function ingredientsOf(code: string): Ingredient[] | null {
-    for (const release of releases) {
-      const list = release.ingredients.get(code);
-      if (list?.length) return list;
-    }
-    return null;
-  }
+  const leafCache = new Map<string, Leaf[]>(), shareCache = new Map<string, Expansion>();
+  const ingOf = (code: string) => releases.find((r) => r.ingredients.get(code)?.length)?.ingredients.get(code) ?? null;
   function leaves(code: string, seen: ReadonlySet<string>): Leaf[] {
-    const hit = leafCache.get(code);
-    if (hit) return hit;
-    const list = ingredientsOf(code);
-    const total = list?.reduce((sum, item) => sum + Math.max(0, item.grams), 0) ?? 0;
-    if (!list || total <= 0 || seen.has(code)) return [{ ingredient: { code, description: `(no ingredients: ${code})`, grams: 0 }, share: 1 }];
-    const nextSeen = new Set(seen).add(code);
-    const out: Leaf[] = [];
+    if (leafCache.has(code)) return leafCache.get(code)!;
+    const list = ingOf(code), total = list?.reduce((s, i) => s + Math.max(0, i.grams), 0) ?? 0;
+    if (!list || total <= 0 || seen.has(code)) {
+      return [{ ingredient: { code, description: `(no ingredients: ${code})`, grams: 0 }, share: 1 }];
+    }
+    const next = new Set(seen).add(code), out: Leaf[] = [];
     for (const item of list) {
       const share = Math.max(0, item.grams) / total;
-      if (share === 0) continue;
-      if (item.code.length === 8 && ingredientsOf(item.code)) {
-        for (const leaf of leaves(item.code, nextSeen)) out.push({ ingredient: leaf.ingredient, share: share * leaf.share });
+      if (!share) continue;
+      if (item.code.length === 8 && ingOf(item.code)) {
+        for (const l of leaves(item.code, next)) out.push({ ...l, share: share * l.share });
       } else out.push({ ingredient: item, share });
     }
     if (!seen.size) leafCache.set(code, out);
     return out;
   }
   function expand(code: string): Expansion {
-    const hit = shareCache.get(code);
-    if (hit) return hit;
-    const result: Expansion = { shares: new Map(), unmapped: 0, drink: 0 };
-    for (const leaf of leaves(code, new Set())) {
-      const matched = match(leaf.ingredient);
-      if (!matched) {
-        result.unmapped += leaf.share;
-        if (DRINK.test(leaf.ingredient.description)) result.drink += leaf.share;
-        continue;
-      }
-      for (const key of matched.keys) result.shares.set(key, (result.shares.get(key) ?? 0) + leaf.share);
+    if (shareCache.has(code)) return shareCache.get(code)!;
+    const res: Expansion = { shares: new Map(), unmapped: 0, drink: 0 };
+    for (const l of leaves(code, new Set())) {
+      const m = match(l.ingredient);
+      if (!m) { res.unmapped += l.share; if (DRINK.test(l.ingredient.description)) res.drink += l.share; }
+      else for (const k of m.keys) add(res.shares, k, l.share);
     }
-    shareCache.set(code, result);
-    return result;
+    shareCache.set(code, res);
+    return res;
   }
   return { expand, leaves: (code: string) => leaves(code, new Set()) };
 }

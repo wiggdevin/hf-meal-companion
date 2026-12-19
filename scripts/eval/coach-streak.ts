@@ -1,727 +1,316 @@
-/**
- * L3 live coach quality streak.
- *
- * The caller supplies branch-only SUPABASE_TEST_* variables (export them with
- * `scripts/db-branch.sh env <branch>`). This runner never creates, resets, or destroys a branch;
- * it resets only its dedicated test user's rows before each fresh-thread case.
- *
- * The default (no --category) run needs a persistent branch name: pass --branch <name> or export
- * COACH_STREAK_BRANCH=<name> — there is no hardcoded fallback, so a stale branch can't be used by
- * accident. The maintained branch as of 2026-10-03 is `coach-eval` (see AGENTS.md). The --category
- * meals/block/jev/activity runs still use their own fixed branch names in coach-streak-state.ts.
- */
-
+/** L3 live coach quality streak (branch-only SUPABASE_TEST_* env; never creates/resets/destroys a branch). */
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
 import type { CoachTurnResponse } from "@/lib/coach/types";
-import {
-  actionKinds,
-  actualBlockKinds,
-  actualPath,
-  drawCase,
-  evaluateTurn,
-  loadCorpus,
-  loadState,
-  newState,
-  parseCategory,
-  relativeToRoot,
-  reportMarkdown,
-  reportRunsOffline,
-  runConfig,
-  saveState,
-  writeTurnProof,
-  type Assertion,
-  type CoachCase,
-  type Diagnosis,
-  type FailureRecord,
-  type StreakState,
-  type StreakRunConfig,
-  type TurnRecord,
-} from "./coach-streak-state";
-import { defaultBranch, needsActivityContext } from "./coach-streak-branch";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
-import { optionalValue } from "./coach-streak-args";
+import { argValue, assertOk, hasFlag, isObj, optionalArg, readJson, runReactServerChild, unwrap } from "./_shared";
+import { defaultBranch, needsActivityContext } from "./coach-streak-branch";
+import { evaluateRunnerTurn, type VerificationRecord } from "./coach-streak-evaluate";
+import { liveCheckAssertions, loadProviderKeys, openHarness, safeError, TIMEZONE } from "./coach-streak-harness";
+import { collectJevEvidence, jevAssertions, jevWarmPlan, seedJevCase, warmingSnapshot,
+  type JevPersistedEvidence } from "./coach-streak-jev";
+import { materializedMealTitle, materializePhoneMeal, mealCaseAssertions, providerSpend,
+  userStateSnapshot } from "./coach-streak-meals";
+import { persistedBlockEvidence } from "./coach-streak-proof";
 import { withRunDate } from "./coach-streak-run-date";
 import {
-  evaluateRunnerTurn,
-  type VerificationRecord,
-} from "./coach-streak-evaluate";
-import { persistedBlockEvidence } from "./coach-streak-proof";
-import {
-  collectJevEvidence,
-  jevAssertions,
-  jevWarmPlan,
-  seedJevCase,
-  warmingSnapshot,
-  type JevPersistedEvidence,
-} from "./coach-streak-jev";
-import {
-  liveCheckAssertions,
-  loadProviderKeys,
-  openHarness,
-  safeError,
-  TIMEZONE,
-} from "./coach-streak-harness";
-import {
-  materializedMealTitle,
-  materializePhoneMeal,
-  mealCaseAssertions,
-  providerSpend,
-  userStateSnapshot,
-} from "./coach-streak-meals";
+  actionKinds, actualBlockKinds, actualPath, drawCase, evaluateTurn, loadCorpus, loadState, newState,
+  parseCategory, relativeToRoot, reportMarkdown, reportRunsOffline, runConfig, saveState, writeTurnProof,
+  type Assertion, type CoachCase, type Diagnosis, type FailureRecord, type StreakRunConfig,
+  type StreakState, type TurnRecord,
+} from "./coach-streak-state";
 
-const SERVER_CHILD_ARG = "--coach-streak-react-server-child";
-const DEFAULT_SEED = "20260919";
+type Harness = Awaited<ReturnType<typeof openHarness>>;
+type StoredTurnProof = {
+  generatedAt: string; branch: string; seed: string; turn: number; case: CoachCase;
+  actual: { path: "fast" | "llm"; elapsedMs: number; actions: string[]; blocks?: string[];
+    persistedBlocks?: unknown[]; cards: number; activityContextPresent?: boolean;
+    unsupportedClaim: (Omit<VerificationRecord, "verifier"> & { verifier?: VerificationRecord["verifier"] }) | null };
+  assertions: Assertion[]; passed: boolean; response: CoachTurnResponse;
+  diagnosis?: "verifier_error"; error?: string; reevaluatedAt?: string; evaluationMode?: "offline_stored_turn";
+};
 
-function option(name: string): string | null {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] ?? null : null;
-}
-
-function has(name: string): boolean {
-  return process.argv.includes(name);
-}
-
-function configFromCli(): StreakRunConfig {
-  const categoryFlag = option("--category");
-  if (has("--category") && categoryFlag === null) throw new Error("--category requires a name.");
-  const branchFlag = option("--branch");
-  if (has("--branch") && branchFlag === null) throw new Error("--branch requires a name.");
-  const category = parseCategory(categoryFlag);
-  return withRunDate(runConfig(category, category === null ? defaultBranch(branchFlag) : branchFlag));
-}
-
-function printSummary(state: StreakState, config: StreakRunConfig): void {
-  const open = state.failures.filter((failure) => failure.status === "open").length;
-  console.log(`state=${state.status} streak=${state.streak}/${config.streakTarget} `
-    + `turns=${state.totalTurns}/${config.turnLimit} failures=${state.failures.length} open=${open}`);
-  console.log(`report: ${relativeToRoot(config.reportPath)}`);
-}
-
-function diagnosisFromCli(value: string | null): Diagnosis {
-  const diagnoses: Record<string, Diagnosis> = {
-    "code-defect": "code defect",
-    "corpus-expectation-wrong": "corpus expectation wrong",
-    "model-behaviour": "model behaviour",
-  };
-  const diagnosis = value ? diagnoses[value] : undefined;
-  if (!diagnosis) {
-    throw new Error("--diagnosis must be code-defect, corpus-expectation-wrong, or model-behaviour.");
-  }
-  return diagnosis;
-}
-
-function resolveFailure(): void {
-  const config = configFromCli();
-  const state = loadState(config);
-  if (!state) throw new Error(`No streak state at ${relativeToRoot(config.statePath)}.`);
-  const requestedId = optionalValue(process.argv, "--resolve");
-  const failure = requestedId
-    ? state.failures.find((item) => item.id === requestedId)
-    : state.failures.findLast((item) => item.status === "open");
-  if (!failure || failure.status !== "open") throw new Error("No matching open failure.");
-  const diagnosis = diagnosisFromCli(option("--diagnosis"));
-  const resolution = option("--resolution")?.trim();
-  if (!resolution) throw new Error("--resolution is required.");
-  const regression = option("--regression")?.trim() ?? null;
-  if (diagnosis === "code defect") {
-    if (!regression || !/^tests\/coach\/streak-[a-z0-9-]+\.test\.ts$/.test(regression)) {
-      throw new Error("A code defect requires --regression tests/coach/streak-<case>.test.ts.");
-    }
-    if (!existsSync(resolve(process.cwd(), regression))) {
-      throw new Error(`Regression test does not exist: ${regression}`);
-    }
-  }
-  Object.assign(failure, {
-    status: "resolved" as const,
-    diagnosis,
-    resolution,
-    regressionTest: regression,
-  });
-  state.status = state.totalTurns >= config.turnLimit ? "exhausted" : "running";
-  delete state.blockedReason;
-  saveState(state, config);
-  console.log(`resolved ${failure.id}: ${diagnosis}`);
-  printSummary(state, config);
-}
-
-function resumeBlocked(): void {
-  const config = configFromCli();
-  const state = loadState(config);
-  if (!state || state.status !== "blocked" || !state.blockedReason) {
-    throw new Error("No blocked streak is available to resume.");
-  }
-  const resolution = option("--resolution")?.trim();
-  if (!resolution) throw new Error("--resolution is required.");
-  const blockers = state.blockers ?? [];
-  blockers.push({ reason: state.blockedReason, resolution });
-  state.blockers = blockers;
-  state.status = "running";
-  delete state.blockedReason;
-  saveState(state, config);
-  console.log("resumed blocked streak");
-  printSummary(state, config);
-}
-
-function report(): void {
-  const config = configFromCli();
-  const state = loadState(config);
-  if (!state) {
-    console.error(`No streak state at ${relativeToRoot(config.statePath)}.`);
-    process.exitCode = 1;
-    return;
-  }
-  saveState(state, config);
-  console.log(reportMarkdown(state, config));
-  const everyFailureResolved = state.failures.every((failure) => failure.status === "resolved");
-  process.exitCode = state.status === "success" && state.streak >= config.streakTarget
-    && everyFailureResolved ? 0 : 1;
-}
-
-function failureRecord(state: StreakState, turn: TurnRecord): FailureRecord {
-  return {
-    id: `F${String(state.failures.length + 1).padStart(3, "0")}`,
-    turn: turn.turn,
-    caseId: turn.caseId,
-    proofPath: turn.proofPath,
-    status: "open",
-    diagnosis: turn.diagnosis ?? null,
-    resolution: null,
-    regressionTest: null,
-  };
-}
-
-function isBranchOrKeyProblem(detail: string): boolean {
-  return /SUPABASE_TEST_|production Supabase|API_KEY|JWT|auth|permission denied|schema cache|test_reset_user|Could not (?:create|sign in)/i
-    .test(detail);
-}
-
-function block(state: StreakState, reason: string): void {
-  state.status = "blocked";
-  state.blockedReason = reason;
-}
-
-function recordErroredTurn(
-  config: StreakRunConfig,
-  state: StreakState,
-  category: CoachCase["category"],
-  caseId: string,
-  sentence: string,
-  elapsedMs: number,
-  detail: string,
+const SERVER_CHILD_ARG = "--coach-streak-react-server-child", DEFAULT_SEED = "20260919";
+const DIAG_MAP: Record<string, Diagnosis> = {
+  "code-defect": "code defect", "corpus-expectation-wrong": "corpus expectation wrong", "model-behaviour": "model behaviour",
+};
+const GENERIC_ASSERTIONS = new Set([
+  "C13 activity context present", "C13 device estimate wording", "C13 forbidden allowance wording",
+  "C13 no numeric food allowance", "C13 no target mutation", "C13 logs-and-weight weekly proposal",
+  "expected path", "expected action-kind set", "expected card-count range", "latency bound",
+  "no unsupported action claim", "expected medical deflection", "not medically deflected", "reply verifier",
+  "expected block-kind set", "expected block version", "expected chart subtype", "expected food-search intent",
+  "expected quick-reply count", "persisted block proof",
+]);
+const opt = (name: string) => argValue(process.argv, name), has = (name: string) => hasFlag(process.argv, name);
+const allResolved = (s: StreakState) => s.failures.every((f) => f.status === "resolved");
+const isEnvErr = (d: string) => /SUPABASE_TEST_|production Supabase|API_KEY|JWT|auth|permission denied/i.test(d)
+  || /schema cache|test_reset_user|Could not (?:create|sign in)/i.test(d);
+const assistantIdOf = (r: CoachTurnResponse) => {
+  const id = r.messages.findLast((m) => m.role === "assistant")?.id;
+  if (!id) throw new Error("Coach turn returned no assistant message id.");
+  return id;
+};
+const configFromCli = (): StreakRunConfig => {
+  const cat = opt("--category"), br = opt("--branch");
+  if (has("--category") && cat === null) throw new Error("--category requires a name.");
+  if (has("--branch") && br === null) throw new Error("--branch requires a name.");
+  const category = parseCategory(cat);
+  return withRunDate(runConfig(category, category === null ? defaultBranch(br) : br));
+};
+const requireState = (c: StreakRunConfig) => {
+  const s = loadState(c);
+  if (!s) throw new Error(`No streak state at ${relativeToRoot(c.statePath)}.`);
+  return s;
+};
+const jevConfig = () => { const c = configFromCli(); if (c.category !== "jev") throw new Error("Requires --category jev."); return c; };
+const printSummary = (s: StreakState, c: StreakRunConfig) => console.log(
+  `state=${s.status} streak=${s.streak}/${c.streakTarget} turns=${s.totalTurns}/${c.turnLimit} `
+    + `failures=${s.failures.length} open=${s.failures.filter((f) => f.status === "open").length}\n`
+    + `report: ${relativeToRoot(c.reportPath)}`,
+);
+const persistAndPrint = (s: StreakState, c: StreakRunConfig) => { saveState(s, c); printSummary(s, c); };
+const failRecord = (s: StreakState, t: TurnRecord): FailureRecord => ({
+  id: `F${String(s.failures.length + 1).padStart(3, "0")}`, turn: t.turn, caseId: t.caseId,
+  proofPath: t.proofPath, status: "open", diagnosis: t.diagnosis ?? null, resolution: null, regressionTest: null,
+});
+const summaryOf = (r: CoachTurnResponse, blocks: readonly unknown[]) => ({
+  path: actualPath(r), actions: actionKinds(r.actions), blocks: actualBlockKinds(blocks), cards: r.composed?.length ?? 0,
+});
+function writeTurn(
+  cfg: StreakRunConfig, turn: number, item: CoachCase, elapsedMs: number, response: CoachTurnResponse,
+  blocks: readonly unknown[], assertions: Assertion[], passed: boolean, proof: Record<string, unknown>,
+  extra?: { threadId?: string; diagnosis?: "verifier_error"; error?: string },
 ): TurnRecord {
-  const turnNumber = state.totalTurns + 1;
-  const proofPath = writeTurnProof(config, turnNumber, caseId, {
-    generatedAt: new Date().toISOString(), branch: config.branch, seed: state.seed,
-    turn: turnNumber, caseId, sentence, passed: false, error: detail,
-  });
-  return {
-    turn: turnNumber, caseId, sentence, path: "error", elapsedMs,
-    actions: [], blocks: [], cards: 0, category, passed: false,
-    assertions: [{ name: "runTurn returned", passed: false, detail }],
-    proofPath, error: detail,
-  };
+  const proofPath = writeTurnProof(cfg, turn, item.id, proof);
+  return { turn, caseId: item.id, sentence: item.sentence, elapsedMs, ...summaryOf(response, blocks),
+    category: item.category, passed, assertions, proofPath,
+    ...(extra?.threadId ? { threadId: extra.threadId } : {}),
+    ...(extra?.diagnosis ? { diagnosis: extra.diagnosis, error: extra.error } : {}) };
+}
+function recordError(cfg: StreakRunConfig, s: StreakState, item: CoachCase, elapsedMs: number, detail: string): TurnRecord {
+  const turn = s.totalTurns + 1;
+  const proofPath = writeTurnProof(cfg, turn, item.id, { generatedAt: new Date().toISOString(),
+    branch: cfg.branch, seed: s.seed, turn, caseId: item.id, sentence: item.sentence, passed: false, error: detail });
+  return { turn, caseId: item.id, sentence: item.sentence, path: "error", elapsedMs, actions: [], blocks: [], cards: 0,
+    category: item.category, passed: false, assertions: [{ name: "runTurn returned", passed: false, detail }], proofPath, error: detail };
 }
 
-async function persistedAssistantBlocks(
-  harness: Awaited<ReturnType<typeof openHarness>>,
-  response: CoachTurnResponse,
-): Promise<unknown[]> {
-  const assistantId = response.messages.findLast((message) => message.role === "assistant")?.id;
-  if (!assistantId) throw new Error("Coach turn returned no assistant message id.");
-  const row = await harness.db.from("coach_messages").select("tool_calls")
-    .eq("id", assistantId).eq("role", "assistant").single();
-  if (row.error) throw row.error;
-  const toolCalls = row.data?.tool_calls;
-  if (toolCalls === null || Array.isArray(toolCalls) || typeof toolCalls !== "object") return [];
-  const blocks = (toolCalls as { blocks?: unknown }).blocks;
-  return Array.isArray(blocks) ? blocks : [];
+const req = (name: string) => { const v = opt(name)?.trim(); if (!v) throw new Error(`${name} is required.`); return v; };
+function resolveFailure(): void {
+  const cfg = configFromCli(), s = requireState(cfg), reqId = optionalArg(process.argv, "--resolve");
+  const failure = reqId ? s.failures.find((i) => i.id === reqId) : s.failures.findLast((i) => i.status === "open");
+  if (!failure || failure.status !== "open") throw new Error("No matching open failure.");
+  const diagnosis = DIAG_MAP[opt("--diagnosis") ?? ""];
+  if (!diagnosis) throw new Error("--diagnosis must be code-defect, corpus-expectation-wrong, or model-behaviour.");
+  const resolution = req("--resolution"), reg = opt("--regression")?.trim() ?? null;
+  if (diagnosis === "code defect" && (!reg || !/^tests\/coach\/streak-[a-z0-9-]+\.test\.ts$/.test(reg)
+    || !existsSync(resolve(process.cwd(), reg)))) {
+    throw new Error("A code defect requires an existing --regression tests/coach/streak-<case>.test.ts.");
+  }
+  Object.assign(failure, { status: "resolved" as const, diagnosis, resolution, regressionTest: reg });
+  s.status = s.totalTurns >= cfg.turnLimit ? "exhausted" : "running";
+  delete s.blockedReason;
+  console.log(`resolved ${failure.id}: ${diagnosis}`);
+  persistAndPrint(s, cfg);
+}
+function resumeBlocked(): void {
+  const cfg = configFromCli(), s = requireState(cfg);
+  if (s.status !== "blocked" || !s.blockedReason) throw new Error("No blocked streak is available to resume.");
+  s.blockers = [...(s.blockers ?? []), { reason: s.blockedReason, resolution: req("--resolution") }];
+  s.status = "running"; delete s.blockedReason;
+  console.log("resumed blocked streak"); persistAndPrint(s, cfg);
+}
+function recordWarming(): void {
+  const cfg = jevConfig(), targetLine = req("--warm-target");
+  const num = (n: string) => {
+    const v = Number(opt(n));
+    if (!Number.isFinite(v) || v < 0) throw new Error(`${n} >= 0 required.`);
+    return v;
+  };
+  const s = loadState(cfg) ?? newState(DEFAULT_SEED, cfg);
+  s.warming = { foods: num("--warm-foods"), calls: num("--warm-calls"), costUsd: num("--warm-cost-usd"), targetLine };
+  persistAndPrint(s, cfg);
 }
 
 async function runCase(
-  config: StreakRunConfig,
-  state: StreakState,
-  harness: Awaited<ReturnType<typeof openHarness>>,
-  seededContext?: Awaited<ReturnType<Awaited<ReturnType<typeof openHarness>>["seed"]>>,
+  cfg: StreakRunConfig, s: StreakState, h: Harness, seededCtx?: Awaited<ReturnType<Harness["seed"]>>,
 ): Promise<TurnRecord> {
-  const corpus = loadCorpus().filter((item) => config.category === null
-    || item.category === config.category);
-  if (corpus.length === 0) throw new Error(`No corpus cases for category ${config.category}.`);
-  const item = drawCase(corpus, state.seed, state.totalTurns);
-  const context = seededContext ?? await harness.seed();
-  // The coach allows 10 turns an hour per user; a 40-turn streak on one test user trips it at turn
-  // 10 (W087, 2026-10-17: 429s from turn 10). Clear only this branch test user's counters.
-  const limits = await harness.db.from("rate_limits").delete().like("key", `coach:turn:%:user:${harness.userId}`);
-  if (limits.error) throw new Error(`rate_limits reset: ${limits.error.message}`);
-  const jevContext = item.category === "jev"
-    ? await seedJevCase(harness, context, item) : null;
-  const started = Date.now();
-  const beforeUserState = item.category === "meals"
-    ? await userStateSnapshot(harness.db, harness.userId) : null;
+  const corpus = loadCorpus().filter((i) => cfg.category === null || i.category === cfg.category);
+  if (!corpus.length) throw new Error(`No corpus cases for category ${cfg.category}.`);
+  const item = drawCase(corpus, s.seed, s.totalTurns), ctx = seededCtx ?? await h.seed();
+  assertOk("rate_limits reset", (await h.db.from("rate_limits").delete().like("key", `coach:turn:%:user:${h.userId}`)).error);
+  const jevCtx = item.category === "jev" ? await seedJevCase(h, ctx, item) : null;
+  const started = Date.now(), isMeals = item.category === "meals";
+  const before = isMeals ? await userStateSnapshot(h.db, h.userId) : null;
   let response: CoachTurnResponse;
   try {
     const { runTurn } = await import("@/lib/server/coach-turn");
-    response = await runTurn(harness.client, harness.db, harness.userId, {
-      threadId: item.id === "meals-p2-future-breakfast"
-        ? state.turns.findLast((turn) => turn.caseId === "meals-p1-month-breakfast")?.threadId ?? null
-        : null,
-      messageId: randomUUID(),
-      text: item.sentence,
-      now: new Date().toISOString(),
-      tz: TIMEZONE,
-    });
-  } catch (error) {
-    return recordErroredTurn(
-      config, state, item.category, item.id, item.sentence, Date.now() - started, safeError(error),
-    );
-  }
-  const elapsedMs = Date.now() - started;
-  const afterUserState = item.category === "meals"
-    ? await userStateSnapshot(harness.db, harness.userId) : null;
-  let persistedBlocks: unknown[];
-  let jevEvidence: JevPersistedEvidence | null = null;
+    const threadId = item.id === "meals-p2-future-breakfast"
+      ? s.turns.findLast((t) => t.caseId === "meals-p1-month-breakfast")?.threadId ?? null : null;
+    response = await runTurn(h.client, h.db, h.userId,
+      { threadId, messageId: randomUUID(), text: item.sentence, now: new Date().toISOString(), tz: TIMEZONE });
+  } catch (e) { return recordError(cfg, s, item, Date.now() - started, safeError(e)); }
+  const elapsedMs = Date.now() - started, after = isMeals ? await userStateSnapshot(h.db, h.userId) : null;
+  let blocks: unknown[], jevEv: JevPersistedEvidence | null = null;
   try {
-    if (jevContext) {
-      const assistantId = response.messages.findLast((message) => message.role === "assistant")?.id;
-      if (!assistantId) throw new Error("Coach turn returned no assistant message id.");
-      jevEvidence = await collectJevEvidence(harness, assistantId, jevContext);
-      persistedBlocks = jevEvidence.blocks;
-      response = {
-        ...response,
-        actions: jevEvidence.actions,
-        composed: Array.isArray(jevEvidence.toolCalls.composed)
-          ? jevEvidence.toolCalls.composed as CoachTurnResponse["composed"] : [],
-        messages: response.messages.map((message) => message.role === "assistant"
-          ? { ...message, content: jevEvidence?.assistantContent ?? message.content }
-          : message),
-      };
+    if (jevCtx) {
+      jevEv = await collectJevEvidence(h, assistantIdOf(response), jevCtx); blocks = jevEv.blocks;
+      response = { ...response, actions: jevEv.actions,
+        composed: Array.isArray(jevEv.toolCalls.composed) ? jevEv.toolCalls.composed as CoachTurnResponse["composed"] : [],
+        messages: response.messages.map((m) => (m.role === "assistant" ? { ...m, content: jevEv?.assistantContent ?? m.content } : m)) };
     } else {
-      persistedBlocks = await persistedAssistantBlocks(harness, response);
+      const tc = unwrap(await h.db.from("coach_messages").select("tool_calls")
+        .eq("id", assistantIdOf(response)).eq("role", "assistant").single())?.tool_calls;
+      blocks = isObj(tc) && Array.isArray(tc.blocks) ? tc.blocks : [];
     }
-  } catch (error) {
-    return recordErroredTurn(
-      config, state, item.category, item.id, item.sentence, elapsedMs, safeError(error),
-    );
-  }
-  const result = await evaluateRunnerTurn(item, response, elapsedMs, async (input) => {
-    const { verifyReply } = await import("@/lib/coach/verify");
-    const verified = await verifyReply(input, { userId: harness.userId });
-    return verified.p === null ? null : { flagged: verified.flagged, p: verified.p };
-  }, persistedBlocks, context.activityContextPresent);
-  const materializedTitle = item.id === "meals-p2-future-breakfast"
-    ? await materializedMealTitle(harness.db, harness.userId, addDays(harness.date, 7), "meal-1") : null;
+  } catch (e) { return recordError(cfg, s, item, elapsedMs, safeError(e)); }
+  const res = await evaluateRunnerTurn(item, response, elapsedMs, async (input) => {
+    const v = await (await import("@/lib/coach/verify")).verifyReply(input, { userId: h.userId });
+    return v.p === null ? null : { flagged: v.flagged, p: v.p };
+  }, blocks, ctx.activityContextPresent);
+  const matTitle = item.id === "meals-p2-future-breakfast"
+    ? await materializedMealTitle(h.db, h.userId, addDays(h.date, 7), "meal-1") : null;
   const assertions = [
-    ...result.evaluated.assertions,
-    ...liveCheckAssertions(item.id, response, context),
-    ...(item.category === "meals" ? [
-      { name: "C9 server turn kept user state read-only", passed: beforeUserState === afterUserState,
-        detail: beforeUserState === afterUserState ? "unchanged" : "plan/log state changed during runTurn" },
-      ...mealCaseAssertions(item.id, response, harness.date, materializedTitle),
+    ...res.evaluated.assertions, ...liveCheckAssertions(item.id, response, ctx),
+    ...(isMeals ? [
+      { name: "C9 server turn kept user state read-only", passed: before === after,
+        detail: before === after ? "unchanged" : "plan/log state changed during runTurn" },
+      ...mealCaseAssertions(item.id, response, h.date, matTitle),
     ] : []),
-    ...(item.expected_jev && jevEvidence ? jevAssertions(item.expected_jev, jevEvidence) : []),
+    ...(item.expected_jev && jevEv ? jevAssertions(item.expected_jev, jevEv) : []),
   ];
-  if (item.category === "meals" && assertions.every((candidate) => candidate.passed)) {
-    const meal = response.actions.find((action) => action.kind === "set_slot_meal");
-    if (meal?.kind === "set_slot_meal") {
-      assertions.push(await materializePhoneMeal(harness, meal));
-    }
+  if (isMeals && assertions.every((a) => a.passed)) {
+    const meal = response.actions.find((a) => a.kind === "set_slot_meal");
+    if (meal?.kind === "set_slot_meal") assertions.push(await materializePhoneMeal(h, meal));
   }
-  const passed = assertions.every((assertion) => assertion.passed);
-  const turnNumber = state.totalTurns + 1;
-  const proofPath = writeTurnProof(config, turnNumber, item.id, {
-    generatedAt: new Date().toISOString(),
-    branch: config.branch,
-    seed: state.seed,
-    turn: turnNumber,
-    case: item,
-    actual: {
-      path: actualPath(response), elapsedMs, actions: actionKinds(response.actions),
-      blocks: actualBlockKinds(persistedBlocks),
-      persistedBlocks,
-      cards: response.composed?.length ?? 0, unsupportedClaim: result.verification,
-      activityContextPresent: context.activityContextPresent,
-      ...(jevEvidence ? { jev: jevEvidence } : {}),
-    },
-    assertions,
-    passed,
-    ...(result.diagnosis ? { diagnosis: result.diagnosis, error: result.error } : {}),
-    response,
-  });
-  return {
-    turn: turnNumber,
-    caseId: item.id,
-    sentence: item.sentence,
-    path: result.evaluated.path,
-    elapsedMs,
-    actions: actionKinds(response.actions),
-    blocks: actualBlockKinds(persistedBlocks),
-    cards: response.composed?.length ?? 0,
-    category: item.category,
-    passed,
-    assertions,
-    proofPath,
-    threadId: response.threadId,
-    ...(result.diagnosis ? { diagnosis: result.diagnosis, error: result.error } : {}),
-  };
-}
-
-async function prepareJev(): Promise<void> {
-  const config = configFromCli();
-  if (config.category !== "jev") throw new Error("--prepare-jev requires --category jev.");
-  const harness = await openHarness(config.branch);
-  const seed = await harness.seed();
-  console.log(JSON.stringify(jevWarmPlan(harness, seed)));
-}
-
-async function printWarmingSnapshot(): Promise<void> {
-  const config = configFromCli();
-  if (config.category !== "jev") throw new Error("--warming-snapshot requires --category jev.");
-  const harness = await openHarness(config.branch);
-  console.log(JSON.stringify(await warmingSnapshot(harness.db, harness.userId)));
-}
-
-function recordWarming(): void {
-  const config = configFromCli();
-  if (config.category !== "jev") throw new Error("--record-warming requires --category jev.");
-  const numeric = (name: string) => {
-    const value = Number(option(name));
-    if (!Number.isFinite(value) || value < 0) throw new Error(`${name} requires a non-negative number.`);
-    return value;
-  };
-  const state = loadState(config) ?? newState(DEFAULT_SEED, config);
-  const targetLine = option("--warm-target")?.trim();
-  if (!targetLine) throw new Error("--warm-target is required.");
-  state.warming = {
-    foods: numeric("--warm-foods"),
-    calls: numeric("--warm-calls"),
-    costUsd: numeric("--warm-cost-usd"),
-    targetLine,
-  };
-  saveState(state, config);
-  printSummary(state, config);
+  const passed = assertions.every((a) => a.passed), turn = s.totalTurns + 1;
+  return writeTurn(cfg, turn, item, elapsedMs, response, blocks, assertions, passed, {
+    generatedAt: new Date().toISOString(), branch: cfg.branch, seed: s.seed, turn, case: item,
+    actual: { ...summaryOf(response, blocks), elapsedMs, persistedBlocks: blocks, unsupportedClaim: res.verification,
+      activityContextPresent: ctx.activityContextPresent, ...(jevEv ? { jev: jevEv } : {}) },
+    assertions, passed, ...(res.diagnosis ? { diagnosis: res.diagnosis, error: res.error } : {}), response,
+  }, { threadId: response.threadId, ...(res.diagnosis ? { diagnosis: res.diagnosis, error: res.error } : {}) });
 }
 
 async function runStreak(): Promise<void> {
-  const config = configFromCli();
-  const requestedSeed = option("--seed") ?? DEFAULT_SEED;
-  const state = loadState(config) ?? newState(requestedSeed, config);
-  if (state.seed !== requestedSeed && option("--seed")) {
-    throw new Error(`State already uses seed ${state.seed}; refusing seed ${requestedSeed}.`);
-  }
-  if (state.status !== "running") {
-    printSummary(state, config);
-    process.exitCode = state.status === "success" ? 0 : 1;
-    return;
-  }
-  if (state.failures.some((failure) => failure.status === "open")) {
-    throw new Error("Resolve the open failure before restarting the streak.");
-  }
-  let harness: Awaited<ReturnType<typeof openHarness>>;
-  try {
-    harness = await openHarness(config.branch, needsActivityContext(config.category));
-  } catch (error) {
-    block(state, safeError(error));
-    saveState(state, config);
-    printSummary(state, config);
-    process.exitCode = 1;
-    return;
-  }
-  const seededContext = config.category === "meals"
-    ? state.totalTurns === 0
-      ? await harness.seed()
-      : { remaining: { kcal: 0, protein: 0, carbs: 0, fat: 0 },
-          expectedWatermelonRefs: new Set<string>(), fixtures: new Map(),
-          activityContextPresent: false }
-    : undefined;
-  while (state.totalTurns < config.turnLimit && state.streak < config.streakTarget) {
-    let turn: TurnRecord;
-    try {
-      turn = await runCase(config, state, harness, seededContext);
-    } catch (error) {
-      block(state, safeError(error));
-      saveState(state, config);
-      printSummary(state, config);
-      process.exitCode = 1;
-      return;
-    }
-    state.turns.push(turn);
-    state.totalTurns += 1;
-    if (turn.passed) {
-      state.streak += 1;
-      console.log(`PASS ${turn.turn}/${config.turnLimit} ${turn.caseId} ${turn.path} `
-        + `${turn.elapsedMs} ms streak=${state.streak}/${config.streakTarget}`);
-      saveState(state, config);
-      continue;
-    }
-    state.streak = 0;
-    if (turn.error && isBranchOrKeyProblem(turn.error)) {
-      block(state, turn.error);
-    } else {
-      state.failures.push(failureRecord(state, turn));
-    }
-    saveState(state, config);
-    console.error(`FAIL ${turn.turn}/${config.turnLimit} ${turn.caseId}; proof=${turn.proofPath}`);
-    for (const assertion of turn.assertions.filter((item) => !item.passed)) {
-      console.error(`  ${assertion.name}: ${assertion.detail}`);
-    }
-    printSummary(state, config);
-    process.exitCode = 1;
-    return;
-  }
-  state.status = state.streak >= config.streakTarget
-    && state.failures.every((failure) => failure.status === "resolved")
-    ? "success" : "exhausted";
-  if (config.category === "meals") state.providerSpend = await providerSpend(harness.db, harness.userId);
-  saveState(state, config);
-  if (has("--report")) console.log(reportMarkdown(state, config));
-  else printSummary(state, config);
-  process.exitCode = state.status === "success" ? 0 : 1;
-}
-
-type StoredTurnProof = {
-  generatedAt: string;
-  branch: string;
-  seed: string;
-  turn: number;
-  case: CoachCase;
-  actual: {
-    path: "fast" | "llm";
-    elapsedMs: number;
-    actions: string[];
-    blocks?: string[];
-    persistedBlocks?: unknown[];
-    cards: number;
-    activityContextPresent?: boolean;
-    unsupportedClaim: (Omit<VerificationRecord, "verifier"> & {
-      verifier?: VerificationRecord["verifier"];
-    }) | null;
+  const cfg = configFromCli(), reqSeed = opt("--seed") ?? DEFAULT_SEED;
+  const s = loadState(cfg) ?? newState(reqSeed, cfg);
+  if (s.seed !== reqSeed && opt("--seed")) throw new Error(`State already uses seed ${s.seed}; refusing seed ${reqSeed}.`);
+  if (s.status !== "running") { printSummary(s, cfg); process.exitCode = s.status === "success" ? 0 : 1; return; }
+  if (s.failures.some((f) => f.status === "open")) throw new Error("Resolve the open failure before restarting the streak.");
+  const failBlock = (e: unknown) => {
+    s.status = "blocked"; s.blockedReason = safeError(e); persistAndPrint(s, cfg); process.exitCode = 1;
   };
-  assertions: Assertion[];
-  passed: boolean;
-  response: CoachTurnResponse;
-  diagnosis?: "verifier_error";
-  error?: string;
-  reevaluatedAt?: string;
-  evaluationMode?: "offline_stored_turn";
-};
-
-const GENERIC_ASSERTIONS = new Set([
-  "C13 activity context present",
-  "C13 device estimate wording",
-  "C13 forbidden allowance wording",
-  "C13 no numeric food allowance",
-  "C13 no target mutation",
-  "C13 logs-and-weight weekly proposal",
-  "expected path",
-  "expected action-kind set",
-  "expected card-count range",
-  "latency bound",
-  "no unsupported action claim",
-  "expected medical deflection",
-  "not medically deflected",
-  "reply verifier",
-  "expected block-kind set",
-  "expected block version",
-  "expected chart subtype",
-  "expected food-search intent",
-  "expected quick-reply count",
-  "persisted block proof",
-]);
-
-function loadStoredProofs(config: StreakRunConfig): StoredTurnProof[] {
-  const names = readdirSync(config.turnDir)
-    .filter((name) => /^turn-\d{3}-[a-z0-9-]+\.json$/.test(name))
-    .sort();
-  if (names.length === 0) throw new Error(`No stored turns in ${relativeToRoot(config.turnDir)}.`);
-  return names.map((name, index) => {
-    const proof = JSON.parse(readFileSync(resolve(config.turnDir, name), "utf8")) as StoredTurnProof;
-    if (proof.turn !== index + 1 || !proof.case?.id || !proof.response || !proof.actual) {
-      throw new Error(`Invalid stored turn proof: ${name}`);
+  let h: Harness;
+  try { h = await openHarness(cfg.branch, needsActivityContext(cfg.category)); } catch (e) { return failBlock(e); }
+  const seeded = cfg.category === "meals" ? (s.totalTurns === 0 ? await h.seed() : {
+    remaining: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, expectedWatermelonRefs: new Set<string>(),
+    fixtures: new Map(), activityContextPresent: false }) : undefined;
+  while (s.totalTurns < cfg.turnLimit && s.streak < cfg.streakTarget) {
+    let t: TurnRecord;
+    try { t = await runCase(cfg, s, h, seeded); } catch (e) { return failBlock(e); }
+    s.turns.push(t); s.totalTurns += 1;
+    if (t.passed) {
+      s.streak += 1;
+      console.log(`PASS ${t.turn}/${cfg.turnLimit} ${t.caseId} ${t.path} ${t.elapsedMs} ms streak=${s.streak}/${cfg.streakTarget}`);
+      saveState(s, cfg); continue;
     }
-    return proof;
-  });
-}
-
-function storedVerification(proof: StoredTurnProof): VerificationRecord | null {
-  if (proof.diagnosis === "verifier_error") return null;
-  const stored = proof.actual.unsupportedClaim;
-  if (!stored || typeof stored.flagged !== "boolean") {
-    throw new Error(`Turn ${proof.turn} has no stored reply-verifier result.`);
+    s.streak = 0;
+    if (t.error && isEnvErr(t.error)) { s.status = "blocked"; s.blockedReason = t.error; }
+    else s.failures.push(failRecord(s, t));
+    console.error(`FAIL ${t.turn}/${cfg.turnLimit} ${t.caseId}; proof=${t.proofPath}`);
+    for (const a of t.assertions.filter((i) => !i.passed)) console.error(`  ${a.name}: ${a.detail}`);
+    persistAndPrint(s, cfg); process.exitCode = 1; return;
   }
-  return {
-    flagged: stored.flagged,
-    p: stored.p,
-    verifier: stored.verifier ?? (stored.p === null ? "heuristic" : "jev"),
-  };
+  s.status = s.streak >= cfg.streakTarget && allResolved(s) ? "success" : "exhausted";
+  if (cfg.category === "meals") s.providerSpend = await providerSpend(h.db, h.userId);
+  saveState(s, cfg);
+  if (has("--report")) console.log(reportMarkdown(s, cfg)); else printSummary(s, cfg);
+  process.exitCode = s.status === "success" ? 0 : 1;
 }
 
-function correctedFailures(
-  prior: StreakState,
-  corpusById: Map<string, CoachCase>,
-  turns: TurnRecord[],
-): FailureRecord[] {
-  const failures = prior.failures.map((failure): FailureRecord => {
-    const item = corpusById.get(failure.caseId);
-    if (!item?.note?.startsWith("argument-confidence rule:")) return { ...failure };
-    return {
-      ...failure,
-      status: "resolved",
-      diagnosis: "expectation corrected: argument-confidence rule",
-      resolution: `${item.note}. Offline re-evaluation accepts the stored ${
-        turns.find((turn) => turn.turn === failure.turn)?.path ?? "recorded"
-      } path under its own latency bound.`,
-      regressionTest: null,
-    };
-  });
-  for (const turn of turns.filter((candidate) => !candidate.passed)) {
-    const existing = failures.find((failure) => failure.turn === turn.turn);
-    if (!existing) {
-      failures.push(failureRecord({ ...prior, failures } as StreakState, turn));
-    }
-  }
-  return failures;
-}
-
-function reevaluateStoredTurns(config: StreakRunConfig): StreakState {
-  const prior = loadState(config);
-  if (!prior) throw new Error(`No streak state at ${relativeToRoot(config.statePath)}.`);
-  const corpus = loadCorpus();
-  const corpusById = new Map(corpus.map((item) => [item.id, item]));
-  const proofs = loadStoredProofs(config);
+function reevaluateStoredTurns(cfg: StreakRunConfig): StreakState {
+  const prior = requireState(cfg), byId = new Map(loadCorpus().map((i) => [i.id, i]));
+  const names = readdirSync(cfg.turnDir).filter((n) => /^turn-\d{3}-[a-z0-9-]+\.json$/.test(n)).sort();
+  if (!names.length) throw new Error(`No stored turns in ${relativeToRoot(cfg.turnDir)}.`);
   const reevaluatedAt = new Date().toISOString();
-  const turns = proofs.map((proof): TurnRecord => {
-    const item = corpusById.get(proof.case.id);
-    if (!item) throw new Error(`Stored turn ${proof.turn} has unknown case ${proof.case.id}.`);
-    const verification = storedVerification(proof);
-    const extras = proof.assertions.filter((assertion) => !GENERIC_ASSERTIONS.has(assertion.name));
-    const blockEvidence = persistedBlockEvidence(proof.actual);
-    const persistedBlocks = blockEvidence.persistedBlocks;
-    const evaluated = verification
-      ? evaluateTurn(item, proof.response, proof.actual.elapsedMs, verification, persistedBlocks,
-          proof.actual.activityContextPresent === true)
-      : {
-          path: actualPath(proof.response),
-          assertions: [{
-            name: "reply verifier", passed: false,
-            detail: proof.error ?? "stored verifier error",
-          }],
-          passed: false,
-        };
-    const assertions = [
-      ...evaluated.assertions,
-      blockEvidence.assertion,
-      ...extras,
-    ];
-    const passed = assertions.every((assertion) => assertion.passed);
-    const proofPath = writeTurnProof(config, proof.turn, item.id, {
-      ...proof,
-      case: item,
-      actual: {
-        path: actualPath(proof.response),
-        elapsedMs: proof.actual.elapsedMs,
-        actions: actionKinds(proof.response.actions),
-        blocks: actualBlockKinds(persistedBlocks),
-        ...(blockEvidence.assertion.passed ? { persistedBlocks } : {}),
-        cards: proof.response.composed?.length ?? 0,
-        activityContextPresent: proof.actual.activityContextPresent === true,
-        unsupportedClaim: verification,
-      },
-      assertions,
-      passed,
-      reevaluatedAt,
-      evaluationMode: "offline_stored_turn",
-    });
-    return {
-      turn: proof.turn,
-      caseId: item.id,
-      sentence: item.sentence,
-      path: evaluated.path,
-      elapsedMs: proof.actual.elapsedMs,
-      actions: actionKinds(proof.response.actions),
-      blocks: actualBlockKinds(persistedBlocks),
-      cards: proof.response.composed?.length ?? 0,
-      category: item.category,
-      passed,
-      assertions,
-      proofPath,
-      ...(proof.diagnosis ? { diagnosis: proof.diagnosis, error: proof.error } : {}),
-    };
+  const turns = names.map((name, idx): TurnRecord => {
+    const p = readJson<StoredTurnProof>(resolve(cfg.turnDir, name));
+    if (p.turn !== idx + 1 || !p.case?.id || !p.response || !p.actual) throw new Error(`Invalid stored turn proof: ${name}`);
+    const item = byId.get(p.case.id), st = p.actual.unsupportedClaim;
+    if (!item) throw new Error(`Stored turn ${p.turn} has unknown case ${p.case.id}.`);
+    if (p.diagnosis !== "verifier_error" && (!st || typeof st.flagged !== "boolean")) {
+      throw new Error(`Turn ${p.turn} has no stored reply-verifier result.`);
+    }
+    const ver: VerificationRecord | null = p.diagnosis === "verifier_error" ? null
+      : { flagged: st!.flagged, p: st!.p, verifier: st!.verifier ?? (st!.p === null ? "heuristic" : "jev") };
+    const blockEv = persistedBlockEvidence(p.actual), extras = p.assertions.filter((a) => !GENERIC_ASSERTIONS.has(a.name));
+    const ev = ver ? evaluateTurn(item, p.response, p.actual.elapsedMs, ver, blockEv.persistedBlocks,
+      p.actual.activityContextPresent === true) : { path: actualPath(p.response),
+      assertions: [{ name: "reply verifier", passed: false, detail: p.error ?? "stored verifier error" }], passed: false };
+    const assertions = [...ev.assertions, blockEv.assertion, ...extras], passed = assertions.every((a) => a.passed);
+    return writeTurn(cfg, p.turn, item, p.actual.elapsedMs, p.response, blockEv.persistedBlocks, assertions, passed, {
+      ...p, case: item, actual: { ...summaryOf(p.response, blockEv.persistedBlocks), elapsedMs: p.actual.elapsedMs,
+        ...(blockEv.assertion.passed ? { persistedBlocks: blockEv.persistedBlocks } : {}),
+        activityContextPresent: p.actual.activityContextPresent === true, unsupportedClaim: ver },
+      assertions, passed, reevaluatedAt, evaluationMode: "offline_stored_turn",
+    }, p.diagnosis ? { diagnosis: p.diagnosis, error: p.error } : undefined);
   });
   let streak = 0;
-  for (const turn of turns) streak = turn.passed ? streak + 1 : 0;
-  const failures = correctedFailures(prior, corpusById, turns);
-  const state: StreakState = {
-    version: 1,
-    seed: prior.seed,
-    branch: config.branch,
-    category: config.category,
-    startedAt: prior.startedAt,
-    updatedAt: reevaluatedAt,
-    status: streak >= config.streakTarget && failures.every((failure) => failure.status === "resolved")
-      ? "success" : turns.length >= config.turnLimit ? "exhausted" : "running",
-    streak,
-    totalTurns: turns.length,
-    turns,
-    failures,
-    blockers: prior.blockers ?? [],
-    ...(prior.warming ? { warming: prior.warming } : {}),
-    evaluation: { mode: "offline", storedTurns: turns.length },
-  };
-  saveState(state, config);
-  return state;
+  for (const t of turns) streak = t.passed ? streak + 1 : 0;
+  const failures: FailureRecord[] = prior.failures.map((f) => {
+    const item = byId.get(f.caseId);
+    return !item?.note?.startsWith("argument-confidence rule:") ? { ...f } : {
+      ...f, status: "resolved", diagnosis: "expectation corrected: argument-confidence rule", regressionTest: null,
+      resolution: `${item.note}. Offline re-evaluation accepts the stored `
+        + `${turns.find((t) => t.turn === f.turn)?.path ?? "recorded"} path under its own latency bound.` };
+  });
+  for (const t of turns.filter((c) => !c.passed)) {
+    if (!failures.some((f) => f.turn === t.turn)) failures.push(failRecord({ ...prior, failures }, t));
+  }
+  const s: StreakState = { version: 1, seed: prior.seed, branch: cfg.branch, category: cfg.category,
+    startedAt: prior.startedAt, updatedAt: reevaluatedAt, streak, totalTurns: turns.length, turns, failures,
+    status: streak >= cfg.streakTarget && failures.every((f) => f.status === "resolved") ? "success"
+      : turns.length >= cfg.turnLimit ? "exhausted" : "running",
+    blockers: prior.blockers ?? [], ...(prior.warming ? { warming: prior.warming } : {}),
+    evaluation: { mode: "offline", storedTurns: turns.length } };
+  saveState(s, cfg); return s;
 }
 
 function offlineCommand(): boolean {
-  const config = configFromCli();
+  const cfg = configFromCli();
   if (has("--reevaluate")) {
-    const state = reevaluateStoredTurns(config);
-    if (has("--report")) console.log(reportMarkdown(state, config));
-    else printSummary(state, config);
-    const everyFailureResolved = state.failures.every((failure) => failure.status === "resolved");
-    process.exitCode = state.status === "success" && everyFailureResolved ? 0 : 1;
+    const s = reevaluateStoredTurns(cfg);
+    if (has("--report")) console.log(reportMarkdown(s, cfg)); else printSummary(s, cfg);
+    process.exitCode = s.status === "success" && allResolved(s) ? 0 : 1;
     return true;
   }
-  if (reportRunsOffline(has("--report"), loadState(config))) {
-    report();
+  if (reportRunsOffline(has("--report"), loadState(cfg))) {
+    const s = loadState(cfg);
+    if (!s) { console.error(`No streak state at ${relativeToRoot(cfg.statePath)}.`); process.exitCode = 1; return true; }
+    saveState(s, cfg); console.log(reportMarkdown(s, cfg));
+    process.exitCode = s.status === "success" && s.streak >= cfg.streakTarget && allResolved(s) ? 0 : 1;
     return true;
   }
-  if (has("--resolve")) {
-    resolveFailure();
-    return true;
-  }
-  if (has("--resume-blocked")) {
-    resumeBlocked();
-    return true;
-  }
-  if (has("--record-warming")) {
-    recordWarming();
-    return true;
-  }
+  const cmds: [string, () => void][] = [["--resolve", resolveFailure], ["--resume-blocked", resumeBlocked],
+    ["--record-warming", recordWarming]];
+  for (const [flag, fn] of cmds) if (has(flag)) { fn(); return true; }
   return false;
 }
 
-if (offlineCommand()) {
-  // Offline commands intentionally need no branch credentials or provider calls.
-} else if (!has(SERVER_CHILD_ARG)) {
-  loadProviderKeys();
-  const child = spawnSync(process.execPath, [
-    ...process.execArgv,
-    "--conditions=react-server",
-    fileURLToPath(import.meta.url),
-    SERVER_CHILD_ARG,
-    ...process.argv.slice(2),
-  ], { stdio: "inherit", env: process.env });
-  if (child.error) console.error(safeError(child.error));
-  process.exitCode = child.status ?? 1;
-} else {
-  const command = has("--prepare-jev") ? prepareJev()
-    : has("--warming-snapshot") ? printWarmingSnapshot()
-      : runStreak();
-  void command.catch((error: unknown) => {
-    console.error(safeError(error));
-    process.exitCode = 1;
-  });
+if (!offlineCommand()) {
+  if (!has(SERVER_CHILD_ARG)) {
+    loadProviderKeys();
+    process.exitCode = runReactServerChild(import.meta.url, SERVER_CHILD_ARG, { onError: (e) => console.error(safeError(e)) });
+  } else {
+    const runJev = async (fn: (h: Harness) => Promise<unknown>) => {
+      const h = await openHarness(jevConfig().branch);
+      console.log(JSON.stringify(await fn(h)));
+    };
+    const cmd = has("--prepare-jev") ? runJev(async (h) => jevWarmPlan(h, await h.seed()))
+      : has("--warming-snapshot") ? runJev((h) => warmingSnapshot(h.db, h.userId)) : runStreak();
+    void cmd.catch((e: unknown) => { console.error(safeError(e)); process.exitCode = 1; });
+  }
 }

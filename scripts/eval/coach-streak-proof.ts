@@ -1,23 +1,10 @@
 import type { Assertion } from "./coach-streak-state";
 
-type StoredBlockActual = {
-  blocks?: readonly unknown[];
-  persistedBlocks?: readonly unknown[];
-};
-
-export function persistedBlockEvidence(actual: StoredBlockActual): {
-  persistedBlocks: readonly unknown[];
-  assertion: Assertion;
+export function persistedBlockEvidence(actual: { blocks?: readonly unknown[]; persistedBlocks?: readonly unknown[] }): {
+  persistedBlocks: readonly unknown[]; assertion: Assertion;
 } {
-  const hasPersistedBlocks = Array.isArray(actual.persistedBlocks);
-  return {
-    persistedBlocks: hasPersistedBlocks ? actual.persistedBlocks ?? [] : [],
-    assertion: {
-      name: "persisted block proof",
-      passed: hasPersistedBlocks,
-      detail: hasPersistedBlocks
-        ? "actual.persistedBlocks is present"
-        : "actual.persistedBlocks is missing; client-view blocks are not accepted",
-    },
-  };
+  const ok = Array.isArray(actual.persistedBlocks);
+  return { persistedBlocks: ok ? actual.persistedBlocks ?? [] : [], assertion: {
+    name: "persisted block proof", passed: ok, detail: ok ? "actual.persistedBlocks is present"
+      : "actual.persistedBlocks is missing; client-view blocks are not accepted" } };
 }

@@ -1,12 +1,4 @@
-/**
- * Downloads the W1b inputs (sources.ts) and the W4 Foundation list (input-sources.ts) into the
- * offline workspace (workspace.ts). Existing files are kept unless --force. Run once before
- * `build.ts` or `scripts/import-fndds-inputs.ts`:
- *
- *   pnpm exec tsx scripts/priors/fetch.ts [--force]
- *
- * Public files from the official CDC and USDA sites only. Nothing here touches the repository.
- */
+/** Downloads public W1b and W4 USDA/CDC inputs into the offline workspace. */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -15,29 +7,24 @@ import { SOURCES } from "@/scripts/priors/sources";
 import { resolveWorkspace } from "@/scripts/priors/workspace";
 
 async function download(url: string, to: string): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   mkdirSync(dirname(to), { recursive: true });
-  writeFileSync(to, Buffer.from(await response.arrayBuffer()));
+  writeFileSync(to, Buffer.from(await res.arrayBuffer()));
 }
-
 async function main(): Promise<void> {
-  const force = process.argv.includes("--force");
-  const workspace = resolveWorkspace(process.cwd());
-  for (const source of [...SOURCES, FOUNDATION_SOURCE]) {
-    const missing = source.files.filter((file) => force || !existsSync(join(workspace, file)));
-    if (!missing.length) { console.log(`${source.id}: present`); continue; }
-    if (source.kind === "nhanes") {
-      for (const file of missing) await download(`${source.url}${basename(file)}`, join(workspace, file));
-    } else {
-      const zip = join(workspace, "downloads", basename(source.url));
-      await download(source.url, zip);
-      const into = join(workspace, dirname(source.files[0]));
+  const force = process.argv.includes("--force"), ws = resolveWorkspace(process.cwd());
+  for (const s of [...SOURCES, FOUNDATION_SOURCE]) {
+    const missing = s.files.filter((f) => force || !existsSync(join(ws, f)));
+    if (!missing.length) { console.log(`${s.id}: present`); continue; }
+    if (s.kind === "nhanes") for (const f of missing) await download(`${s.url}${basename(f)}`, join(ws, f));
+    else {
+      const zip = join(ws, "downloads", basename(s.url)), into = join(ws, dirname(s.files[0]));
+      await download(s.url, zip);
       mkdirSync(into, { recursive: true });
       execFileSync("unzip", ["-o", "-j", "-q", zip, "*.csv", "-d", into]);
     }
-    console.log(`${source.id}: fetched`);
+    console.log(`${s.id}: fetched`);
   }
 }
-
-main().catch((error) => { console.error(error); process.exit(1); });
+main().catch((e) => { console.error(e); process.exit(1); });
