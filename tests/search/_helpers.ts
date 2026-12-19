@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect } from "vitest";
@@ -6,10 +5,6 @@ import { resolveLabels, type LabelledQuery } from "@/lib/search/eval";
 import { parseQuery } from "@/lib/search/query";
 import { sql } from "./fixtures";
 
-export const runLoadSynonyms = (): void => {
-  execFileSync("pnpm", ["exec", "tsx", "scripts/load-synonyms.ts"], { encoding: "utf8", env: { ...process.env,
-    SUPABASE_URL: process.env.SUPABASE_TEST_URL, SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_TEST_SERVICE_ROLE_KEY } });
-};
 export async function loadLabelledQueries(client: SupabaseClient): Promise<LabelledQuery[]> {
   const raw = readFileSync("docs/catalog/labelled-queries.jsonl", "utf8")
     .trim().split("\n").map((line) => JSON.parse(line) as LabelledQuery);

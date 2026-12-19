@@ -22,9 +22,11 @@ function sync(u: string, ent: string, key: string, kind: string, rev: number | n
 const insUndo = (u: string, act: string, kind: string, inv = "'{}'", mode = "receipt_v1", sc = "match") =>
   ret(`insert into coach_action_undos (user_id, action_id, kind, inverse, record_mode, source_check)
     values ('${u}', '${act}', '${kind}', ${inv}, '${mode}', '${sc}') returning id`);
-const seedRec = (u: string, act: string, kind: string, ent: string, eid: string, app: object, sc = "match", src?: object) => {
+const insRec = (u: string, act: string, kind: string, ent: string, eid: string, app: object, sc = "match", src?: object) =>
   runSql(`insert into coach_action_receipts (user_id, action_id, kind, op_id, entity, entity_id, source, source_check, applied)
     values ('${u}', '${act}', '${kind}', gen_random_uuid(), '${ent}', '${eid}', ${src ? q(src) : "null"}, '${sc}', ${q(app)})`);
+const seedRec = (u: string, act: string, kind: string, ent: string, eid: string, app: object, sc = "match", src?: object) => {
+  insRec(u, act, kind, ent, eid, app, sc, src);
   return insUndo(u, act, kind, "'{}'", "receipt_v1", sc);
 };
 
@@ -102,6 +104,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB || !localTargets())("coach Undo receipts 
       { kind: "log_meal", date: DATE, entryId: m.entryId, baseRev: 1 }, ", expected_rev, bind", `, 1, ${bind}`);
     preOp(mealUndo); expect(await undo(mealUndo)).toBe("undone");
     expect(runSql(`select rev || '|' || (deleted_at is not null) from log_entries where id = '${m.entryId}'`)).toBe("2|true");
+    await resetUser(a.id);
     sync(a.id, "water_log", DATE, "create", null, { local_date: DATE, cups: 4 });
     sync(a.id, "water_log", DATE, "update", 1, { local_date: DATE, cups: 6 });
     const waterUndo = legacyUndo("act-water", "log_water",
@@ -151,7 +154,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB || !localTargets())("coach Undo receipts 
       where user_id = '${a.id}' and entity_key = '${ok.recipeId}' and op = 'delete'`)).toBe("recipes,user_foods");
   });
   it("enforces uniqueness, immutability, RLS (T1), and blocks legacy close paths (R2-1)", async () => {
-    const m = logEggs(); const id = seedRec(a.id, "act-log", "log_meal", "log_entries", m.entryId, m.applied);
+    const m = logEggs(); insRec(a.id, "act-log", "log_meal", "log_entries", m.entryId, m.applied);
     const admin = adminClient(); const where = { user_id: a.id, action_id: "act-log" };
     expect((await admin.from("coach_action_receipts").insert({ user_id: a.id, action_id: "act-log", kind: "log_meal",
       op_id: crypto.randomUUID(), entity: "log_entries", entity_id: m.entryId, source_check: "match", applied: m.applied }))
@@ -167,6 +170,9 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB || !localTargets())("coach Undo receipts 
     expect(await undo(wrong)).toEqual({ status: 422, code: "undo_receipt_inconsistent" });
     expect((await admin.from("coach_action_undos").update({ record_mode: "legacy" }).eq("id", wrong))
       .error?.message).toMatch(/record_mode_immutable/);
+    expect(runSql(`select deleted_at is null from log_entries where id = '${m.entryId}'`)).toBe("t");
+    await resetUser(a.id);
+    const m2 = logEggs(); const id = seedRec(a.id, "act-log", "log_meal", "log_entries", m2.entryId, m2.applied);
     expect([(await asA.from("coach_action_receipts").select("action_id")).data,
       (await asB.from("coach_action_receipts").select("action_id")).data]).toEqual([[{ action_id: "act-log" }], []]);
     await expect(performUndo(asB, b.id, id)).rejects.toMatchObject({ status: 404 });
@@ -175,7 +181,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB || !localTargets())("coach Undo receipts 
     expect((await asA.rpc("perform_coach_undo", { p_undo_id: id, p_local: true })).error?.message).toContain("undo_receipt_record");
     await expect(recordUndo(asA, a.id, { actionId: "act-log", kind: "log_meal", token: { kind: "log_meal" }, undone: true }))
       .rejects.toMatchObject({ status: 409, code: "undo_receipt_record" });
-    expect([open(id), runSql(`select deleted_at is null from log_entries where id = '${m.entryId}'`)]).toEqual(["t", "t"]);
+    expect([open(id), runSql(`select deleted_at is null from log_entries where id = '${m2.entryId}'`)]).toEqual(["t", "t"]);
   });
   it("R1-5/U1: lists 500 complete cards and lists legacy set_slot_meal bound to meal-3 once", async () => {
     const body = `jsonb_build_object('entryId', gen_random_uuid(), 'date', '${DATE}', 'slot', 'snack',

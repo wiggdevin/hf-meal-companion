@@ -83,12 +83,16 @@ describe.skipIf(!HAS_BRANCH)("training import links on a real database", () => {
     await unlinkSessionImport(a.client, a.userId, s1.id, w1, randomUUID());
     expect([await getSessionImportLink(a.client, a.userId, s1.id), await count()]).toEqual([expect.objectContaining({ linked: null }), 4]);
 
+    await resetUser(a.userId);
+    const sGone = start();
+    await createSession(a.client, a.userId, sGone, [op("finish", 60)], NOW);
+    const gone = await seed(a.userId);
     const next = await seed(a.userId, 5, 55);
-    await link(s1.id, w1);
-    const del = await adminClient().from("health_workouts").update({ deleted_at: at(90) }).eq("id", w1);
+    await link(sGone.id, gone);
+    const del = await adminClient().from("health_workouts").update({ deleted_at: at(90) }).eq("id", gone);
     if (del.error) throw del.error;
-    expect(await getSessionImportLink(a.client, a.userId, s1.id)).toMatchObject({ linked: null, candidates: [{ id: next }] });
-    expect(await link(s1.id, next)).toMatchObject({ status: "applied", linked: { id: next } });
+    expect(await getSessionImportLink(a.client, a.userId, sGone.id)).toMatchObject({ linked: null, candidates: [{ id: next }] });
+    expect(await link(sGone.id, next)).toMatchObject({ status: "applied", linked: { id: next } });
   });
 
   it("another account cannot link or unlink a session or import through the function", async () => {

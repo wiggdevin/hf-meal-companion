@@ -12,7 +12,7 @@ const seeded = (...stmts: string[]) => seededR({ mig: UP, has, users: [[A, "w11-
 const setInto = (n: number, u: string) => `insert into acts select ${n}, (public.shopping_focus_set('${A}', ${u}) ->> 'actionId')::uuid;`;
 const undo = (n: number) => `public.shopping_focus_undo('${A}', (select a from acts where n = ${n})) ->> 'status'`;
 const until = `(select shopping_focus_until::text from user_settings where user_id = '${A}')`;
-const col = (c: string, v: string) => `do $$ begin begin ${asRole(A)} update public.user_settings set ${c} = ${v} ` +
+const col = (c: string, v: string) => `do $$ begin begin ${asRole(A, "authenticated", "perform")} update public.user_settings set ${c} = ${v} ` +
   `where user_id = '${A}'; reset role; insert into r values ('${c}:allowed'); ` +
   `exception when insufficient_privilege then insert into r values ('${c}:refused'); end; end $$;`;
 describe.skipIf(!HAS_DB)("shopping focus migration (rolled back)", () => {

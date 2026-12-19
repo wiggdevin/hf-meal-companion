@@ -52,7 +52,8 @@ export async function probe(c: SupabaseClient, seedId: string, op: Op, owner: st
   const f = await build(seedId, owner);
   if (op === "insert") {
     await clear(f);
-    return { affected: (await find(f)) ? 1 : 0, error: (await c.from(f.table).insert(f.row)).error?.message ?? null };
+    const { error } = await c.from(f.table).insert(f.row);
+    return { affected: (await find(f)) ? 1 : 0, error: error?.message ?? null };
   }
   await seedFixture(f);
   const before = await find(f);

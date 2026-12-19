@@ -42,7 +42,8 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     const starts = await Promise.allSettled([start(), start(1)].map((x) => create(x)));
     expect([starts.filter((r) => r.status === "fulfilled").length, starts.find((r) => r.status === "rejected")])
       .toEqual([1, expect.objectContaining({ reason: expect.objectContaining({ status: 409, code: "active_session" }) })]);
-    const s2 = start(2); await create(s2);
+    await resetUser(a.userId);
+    const s2 = start(); await create(s2);
     await Promise.all(["Row", "Press", "Deadlift"].map((exercise, i) =>
       apply(s2.id, [op("set_add", i + 1, { setId: randomUUID(), exercise })])));
     const merged = await get(s2.id);
@@ -95,7 +96,8 @@ describe.skipIf(!HAS_BRANCH)("the training session store on a real database", ()
     const offline = start(60);
     await expect(create(offline, [op("finish", 90)], spoiled)).rejects.toThrow("training_sessions store");
     await expect(get(offline.id)).rejects.toMatchObject({ status: 404 });
-    const s2 = start(120); await create(s2);
+    await resetUser(a.userId);
+    const s2 = start(); await create(s2);
     expect((await a.client.from("health_workouts").insert({ user_id: a.userId, request_id: `training:${s2.id}`,
       modality: "hiit", start_time: at(-200), end_time: at(-100), tz: "UTC" })).error).toBeNull();
     const ops = [op("set_add", 1, { setId: randomUUID(), exercise: "Row" }), op("finish", 30)];

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { captureProposal } from "@/tests/coach/editors/fixtures";
 import { DOCUMENT_ACCEPT, UNSUPPORTED_FILE } from "@/lib/plan/document-files";
+import { resetTimings } from "@/lib/timing";
 import type { DocumentPlanResult } from "@/lib/plan/document-types";
 import type { InspireResult } from "@/lib/plan/inspire-types";
 import { LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
@@ -112,7 +113,7 @@ beforeEach(async () => {
   mocks.foodSignal.mockReset().mockImplementation((input) => ({ ...input, clientEventId: "evt", at: "2026-10-06T18:00:00Z" }));
   mocks.sendFoodSignals.mockReset().mockResolvedValue(true);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { resetTimings(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("Plan sheet photos", () => {
   it("logs plate with portion adjuster, handles menu picks/dismiss/failures, and switches ingredients to plate", async () => {

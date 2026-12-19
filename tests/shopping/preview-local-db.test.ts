@@ -28,10 +28,14 @@ const targetRow = (userId: string, date: string, rev: number, kcal: number, carb
   protein_g: 120, fat_g: 70, carb_g: carb, protein_g_min: 120,
   training_macros: { kcal, protein: 120, fat: 70, carbs: carb }, rest_macros: { kcal, protein: 120, fat: 70, carbs: carb },
 });
-const runPsql = (args: string[], stdin?: string) => spawn("psql", ["-At", "-v", "ON_ERROR_STOP=1", ...args], {
-  env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL!) },
-  stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-});
+const runPsql = (args: string[], stdin?: string) => {
+  const child = spawn("psql", ["-At", "-v", "ON_ERROR_STOP=1", ...args], {
+    env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL!) },
+    stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+  });
+  if (stdin !== undefined) child.stdin?.end(stdin);
+  return child;
+};
 const must = async <T>(p: PromiseLike<{ data: T | null; error: unknown }>): Promise<T> => {
   const { data, error } = await p; expect(error).toBeNull(); return data as T;
 };

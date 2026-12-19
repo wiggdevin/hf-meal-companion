@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { runSql } from "../helpers/supabase";
-import { pgProc, runLoadSynonyms } from "./_helpers";
+import { execFileSync } from "node:child_process";
+import { pgProc } from "./_helpers";
+const runLoadSynonyms = (): void => {
+  execFileSync("pnpm", ["exec", "tsx", "scripts/load-synonyms.ts"], { encoding: "utf8", env: { ...process.env,
+    SUPABASE_URL: process.env.SUPABASE_TEST_URL, SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_TEST_SERVICE_ROLE_KEY } });
+};
 import { exec, HAS_DB, sql } from "./fixtures";
 import { HAS_SQL, readSynonymsCsv } from "./recall-shared";
 

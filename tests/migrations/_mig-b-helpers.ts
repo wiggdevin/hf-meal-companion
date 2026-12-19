@@ -9,9 +9,9 @@ export const attempt = (l: string, sql: string, ex = "others") => `do $$ begin $
   `exception when ${ex} then insert into r values ('${l}:refused'); end $$;`;
 export const tryPriv = (l: string, sql: string) => `begin ${sql} insert into r values ('${l}:allowed'); ` +
   `exception when insufficient_privilege then insert into r values ('${l}:refused'); end;`;
-export const asRole = (u: string, role = "authenticated") =>
-  `select set_config('request.jwt.claims', '{"sub":"${u}","role":"${role}"}', true); set local role ${role};`;
-export const asUser = (u: string, body: string) => `do $$ begin ${asRole(u)} ${body} reset role; end $$;`;
+export const asRole = (u: string, role = "authenticated", verb: "select" | "perform" = "select") =>
+  `${verb} set_config('request.jwt.claims', '{"sub":"${u}","role":"${role}"}', true); set local role ${role};`;
+export const asUser = (u: string, body: string) => `do $$ begin ${asRole(u, "authenticated", "perform")} ${body} reset role; end $$;`;
 export const fnExec = (role: string, fn: string) => `has_function_privilege('${role}', '${fn}', 'execute')`;
 export const tblPriv = (role: string, tbl: string, priv: string) => `has_table_privilege('${role}', '${tbl}', '${priv}')`;
 export const sqlJson = (v: unknown) => `'${JSON.stringify(v).replaceAll("'", "''")}'::jsonb`;

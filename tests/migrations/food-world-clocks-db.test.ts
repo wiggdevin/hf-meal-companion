@@ -12,8 +12,8 @@ const crud = (t: string, cols: string, vals: string, set: string, w: string): [s
 
 describe.skipIf(!HAS_DB)("admission-input versions on the migrated schema (W2b acceptance 9)", () => {
   afterAll(dropAccounts);
-  it("tracks rule inputs, key swaps, I/U/D on account tables, cross-account move, batching & concurrency", async () => {
-    const [a, b, rev] = [account(), account(), catalogRevision()];
+  it("each rule input moves rulesVersion by exactly 1", () => {
+    const a = account();
     const ops: [boolean, string][] = [
       [true, `update ${P}constraint_profiles set avoid_allergens='{peanut}',rev=rev+1 where user_id='${a}'`],
       [true, `select ${P}set_food_membership('${a}','chicken','avoid',null,1)`],
@@ -25,13 +25,20 @@ describe.skipIf(!HAS_DB)("admission-input versions on the migrated schema (W2b a
       [false, `update ${P}user_settings set food_world='open' where user_id='${a}'`],
       [false, `update ${P}user_settings set food_world='closed' where user_id='${a}'`]];
     for (const [asA, sql] of ops) expect(moves(a, () => (asA ? asUser(a, sql) : Q(sql)))).toBe(1);
-    const [rice, chicken, food] = [userFood(a, "Rice, brown"), userFood(a, "Chicken breast"), userFood(a, "W2b oats")];
+  });
+  it("an Avoid mark's food_ref_id swap and a family mark's name_norm change each move it by 1 (Sol r2)", () => {
+    const a = account();
+    const [rice, chicken] = [userFood(a, "Rice, brown"), userFood(a, "Chicken breast")];
     Q(`insert into ${P}user_food_prefs (user_id,food_ref_id,status) values ('${a}','${rice.refId}','avoid'); ` +
       `insert into ${P}food_membership_revisions (user_id,name_norm,status,rev) values ('${a}','rice','avoid',1)`);
     expect(moves(a, () => Q(`update ${P}user_food_prefs set food_ref_id='${chicken.refId}' ` +
       `where user_id='${a}' and food_ref_id='${rice.refId}'`))).toBe(1);
     expect(moves(a, () => Q(`update ${P}food_membership_revisions set name_norm='chicken' ` +
       `where user_id='${a}' and name_norm='rice'`))).toBe(1);
+  });
+  it("every account inventory table moves it on insert, update and delete", () => {
+    const [a, rev] = [account(), catalogRevision()];
+    const food = userFood(a, "W2b oats");
     const u = `user_id='${a}'`;
     const cases: [string, ...string[]][] = [
       crud("user_foods", "user_id,name,kind", `'${a}','W2b extra','custom'`, "per_100g='{\"protein\":1}'", `${u} and name='W2b extra'`),
@@ -47,10 +54,18 @@ describe.skipIf(!HAS_DB)("admission-input versions on the migrated schema (W2b a
         `update ${P}user_settings set diet_prefs=jsonb_set(diet_prefs,'{water}','{"unit":"ml"}') where ${u}`,
         `delete from ${P}user_settings where ${u}`]];
     for (const [t, ...ws] of cases) expect([t, ws.map((s) => moves(a, () => Q(s)))]).toEqual([t, [1, 1, 1]]);
+    rev.drop();
+  });
+  it("an update that moves a row to another account moves both counters", () => {
+    const [a, b] = [account(), account()];
     Q(`insert into ${P}food_world_condition_confirmations (user_id,condition_key,choice) values ('${a}','gout','no_limit')`);
     const [bA, bB] = [rules(a), rules(b)];
     Q(`update ${P}food_world_condition_confirmations set user_id='${b}' where user_id='${a}'`);
     expect([rules(a) - bA, rules(b) - bB]).toEqual([1, 1]);
+  });
+  it("one transaction writing several inventory tables moves each counter once", () => {
+    const [a, rev] = [account(), catalogRevision()];
+    const u = `user_id='${a}'`;
     const before = [rules(a), evidence()];
     Q(`begin; update ${P}user_settings set meals_per_day=4 where ${u}; update ${P}constraint_profiles set notes='one' where ${u}; ` +
       `insert into ${P}food_membership_revisions (user_id,name_norm,status,rev) values ('${a}','kale','avoid',1); ` +
@@ -63,6 +78,9 @@ describe.skipIf(!HAS_DB)("admission-input versions on the migrated schema (W2b a
       `(food_key,allergen,level,source) values ('catalog_revision:${rev.id}','sesame','no_evidence','legacy'); commit;`);
     expect(evidence() - mid).toBe(1);
     Q(`delete from ${P}food_allergen_evidence where food_key='catalog_revision:${rev.id}'`); rev.drop();
+  });
+  it("two concurrent Avoid writes on different families, from two connections, move it by 2", async () => {
+    const a = account();
     const r0 = rules(a);
     const w = (n: string) => background(`begin; set local role authenticated; set local request.jwt.claim.sub='${a}'; ` +
       `set local request.jwt.claims='{"sub":"${a}","role":"authenticated"}'; ` +
@@ -73,14 +91,19 @@ describe.skipIf(!HAS_DB)("admission-input versions on the migrated schema (W2b a
 });
 
 describe.skipIf(!HAS_DB)("the shared admission-input version (evidenceVersion)", () => {
-  it("moves once per statement on revision/nutrient edits and every shared inventory table", () => {
-    const [rev, owner, tag] = [catalogRevision(), account(), crypto.randomUUID()];
-    const [key, rw] = [`catalog_revision:${rev.id}`, `food_revision_id=${rev.id}`];
-    const foodId = Q(`select catalog_food_id from ${P}catalog_food_revisions where id=${rev.id}`);
+  it("a revision description change and a nutrient amount change each move it by 1 (Sol r2)", () => {
+    const rev = catalogRevision();
     expect(step(`insert into ${P}catalog_food_nutrients (food_revision_id,nutrient_code,amount_per_100g) ` +
       `values (${rev.id},'protein',12)`)).toBe(1);
     expect(step(`update ${P}catalog_food_revisions set description='W2b bread, white' where id=${rev.id}`)).toBe(1);
-    expect(step(`update ${P}catalog_food_nutrients set amount_per_100g=null where ${rw} and nutrient_code='protein'`)).toBe(1);
+    expect(step(`update ${P}catalog_food_nutrients set amount_per_100g=null ` +
+      `where food_revision_id=${rev.id} and nutrient_code='protein'`)).toBe(1);
+    rev.drop();
+  });
+  it("every shared inventory table moves it on insert, update and delete, once per statement", () => {
+    const [rev, owner, tag] = [catalogRevision(), account(), crypto.randomUUID()];
+    const [key, rw] = [`catalog_revision:${rev.id}`, `food_revision_id=${rev.id}`];
+    const foodId = Q(`select catalog_food_id from ${P}catalog_food_revisions where id=${rev.id}`);
     const cases: [string, ...string[]][] = [
       ["food_allergen_evidence", `insert into ${P}food_allergen_evidence (food_key,allergen,level,source) values ` +
         `('${key}','peanut','no_evidence','legacy'),('${key}','sesame','no_evidence','legacy')`,

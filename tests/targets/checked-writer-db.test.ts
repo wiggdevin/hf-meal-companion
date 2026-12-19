@@ -307,8 +307,9 @@ run("approve_target_proposal through the checked writer (database)", () => {
     await seedRevision(admin, userId);
     const id = await proposal({ kcalTrain: 1430, kcalRest: 1430, proteinG: 145, fatG: 50, carbG: 100 });
     const out = await admin.rpc("approve_target_proposal", { p_user_id: userId, p_proposal_id: id });
-    expect([out.error, out.data]).toEqual([null,
-      expect.objectContaining({ status: "approved", profile: { kcal_min: 1430, kcal_min_source: "macro_minimum" } })]);
+    expect(out.error).toBeNull();
+    expect(out.data).toMatchObject({ status: "approved",
+      profile: { kcal_min: 1430, kcal_min_source: "macro_minimum" } });
   });
   it("refuses a proposal below the floor and leaves it pending", async () => {
     await seedRevision(admin, userId);

@@ -5,7 +5,12 @@ import { combine, featuresFromRow } from "@/lib/search/features";
 import { expandQuery } from "@/lib/search/query";
 import type { FoodSearchHit } from "@/lib/server/catalog";
 import { anonClient, ensureUser, HAS_BRANCH, userClient } from "../helpers/supabase";
-import { loadLabelledQueries, runLoadSynonyms, searchCatalog } from "./_helpers";
+import { execFileSync } from "node:child_process";
+import { loadLabelledQueries, searchCatalog } from "./_helpers";
+const runLoadSynonyms = (): void => {
+  execFileSync("pnpm", ["exec", "tsx", "scripts/load-synonyms.ts"], { encoding: "utf8", env: { ...process.env,
+    SUPABASE_URL: process.env.SUPABASE_TEST_URL, SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_TEST_SERVICE_ROLE_KEY } });
+};
 import { sql } from "./fixtures";
 import { type Hit, HAS_SQL, MISS_QUERIES, RUN_CATALOG, synonymMap } from "./recall-shared";
 
