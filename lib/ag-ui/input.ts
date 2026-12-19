@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { AGUI_PROTOCOL_VERSION } from "./events";
-
 const id = z.string().trim().min(1).max(256);
 const part = z.union([z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.enum(["image", "document", "audio", "video", "binary"]) })]);
@@ -19,8 +18,6 @@ export const runAgentInputSchema = z.object({
     payload: z.unknown().optional(), metadata: z.record(z.string(), z.unknown()).optional() })).nullish(),
 });
 export type RunAgentInput = z.output<typeof runAgentInputSchema>;
-
-/** This endpoint accepts a new text turn only. A replayed tool result cannot trigger a turn. */
 export function userText(input: RunAgentInput): string | null {
   const last = input.messages.at(-1);
   if (last?.role !== "user") return null;

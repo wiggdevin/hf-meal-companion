@@ -1,18 +1,5 @@
-/**
- * The client half of the media pipeline — architecture §4.2: 1600 px on the long edge, JPEG q 0.8,
- * EXIF dropped. Nothing strips the metadata explicitly: a canvas re-encode carries none forward,
- * which is why the resize is mandatory before any photo leaves the phone.
- *
- * `targetSize` is the whole of the arithmetic and is unit-tested. `resizeImage` is the DOM around
- * it and is covered by the phone gate in Task 12 — vitest runs with `environment: "node"`, so
- * there is no canvas to exercise here and none is faked.
- */
-
 export type ResizeOptions = { longEdge: number; quality: number };
-
 export const DEFAULT_RESIZE: ResizeOptions = { longEdge: 1600, quality: 0.8 };
-
-/** Fit-inside, never enlarge. A dimension we cannot read collapses to 1 px rather than NaN. */
 export function targetSize(
   width: number,
   height: number,
@@ -28,8 +15,6 @@ export function targetSize(
   const scale = longEdge / longest;
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
-
-/** Re-encodes to JPEG at `quality`. Throws when the browser gives us no 2D context or no blob. */
 export async function resizeImage(file: Blob, options: ResizeOptions = DEFAULT_RESIZE): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   try {

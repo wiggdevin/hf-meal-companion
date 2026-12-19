@@ -9,7 +9,6 @@ export const EventType = {
   ACTIVITY_SNAPSHOT: "ACTIVITY_SNAPSHOT", ACTIVITY_DELTA: "ACTIVITY_DELTA", CUSTOM: "CUSTOM",
 } as const;
 export type EventType = keyof typeof EventType;
-
 type Run = { threadId: string; runId: string };
 type Patch = { path: string } & (
   | { op: "add" | "replace" | "test"; value: unknown }
@@ -36,12 +35,9 @@ type Payload = {
   CUSTOM: { name: string; value: unknown };
 };
 export type AgUiEvent = { [K in EventType]: { type: K; timestamp?: number } & Payload[K] }[EventType];
-
 export function event<K extends EventType>(type: K, payload: Payload[K]) {
   return { type, ...payload };
 }
-
-/** Omit absent envelope fields. Keep nulls in state, patch values and card data. */
 export function encodeSseEvent(input: AgUiEvent): string {
   const fields = Object.entries(input).filter(([key, value]) =>
     value != null || key === "value" || key === "snapshot");

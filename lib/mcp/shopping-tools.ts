@@ -7,12 +7,10 @@ import { id, requestId, revision } from "@/lib/shopping/validation";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import type { McpServer, ToolContext } from "./expenditure-tools";
 import { tool } from "./tool";
-
 export const SHOPPING_TOOL_SCOPES = {
   list_shopping_lists: "shopping:read", get_shopping_list: "shopping:read",
   add_shopping_item: "shopping:write", set_shopping_checked: "shopping:write",
 } as const;
-
 export function registerShoppingTools(server: McpServer, ctx: ToolContext) {
   const { admin, userId } = ctx;
   function requireAccess() {
@@ -22,7 +20,6 @@ export function registerShoppingTools(server: McpServer, ctx: ToolContext) {
     const [line] = await markShoppingItems(admin, userId, [saved]);
     return { line };
   }
-
   tool(server, "list_shopping_lists", "Recent saved shopping periods.", {}, async () => {
     requireAccess();
     return { periods: await listPeriods(admin, userId) };

@@ -1,19 +1,4 @@
-/**
- * Server loader of the W1c pairing table (Phase 18 D10). It loads the table only when its identity
- * checks out (W1c round 2), and otherwise refuses with null, so every pair scores its curated B:
- *   - the table file's sha256 equals the manifest's `table.sha256` (a stale or edited table, even a
- *     schema-valid one, is refused);
- *   - the manifest's curated hash equals the pinned PAIRING_CURATED_SHA256, and the rows' own
- *     curated hash equals the manifest's `table.rowsHash`;
- *   - the table and the manifest parse under their strict schemas (each stored `pair` must equal
- *     its formula);
- *   - the activation invariant holds (./gate.ts): no non-curated term carries a weight or a row
- *     without its validation evidence, even when every hash matches.
- * Then the NCHS gate: the NHANES `co` part is kept only while the ruling file exists at its
- * approved hash (lib/foods/universe/artifacts.ts `rulingHash`) and the manifest names it (./gate.ts).
- *
- * Nothing in the app reads it yet: W8 wires the table into `pairScore` for open-world accounts.
- */
+/** Server loader for the W1c pairing table with strict hash, schema, activation, and NCHS ruling gates. */
 import "server-only";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -26,24 +11,12 @@ import {
 import { rulingHash } from "@/lib/foods/universe/artifacts";
 import { NHANES_RULING_SHA256 } from "@/lib/foods/universe/prior";
 
-export type PairingRefusal = "table_missing" | "table_invalid" | "manifest_invalid" | "table_hash" | "curated_hash" | "rows_hash"
-  | "activation_unauthorized";
+export type PairingRefusal =
+  | "table_missing" | "table_invalid" | "manifest_invalid" | "table_hash"
+  | "curated_hash" | "rows_hash" | "activation_unauthorized";
 
-function readText(path: string): string | null {
-  try {
-    return existsSync(path) ? readFileSync(path, "utf8") : null;
-  } catch {
-    return null;
-  }
-}
-
-function parseJson(text: string | null): unknown {
-  try {
-    return text === null ? undefined : JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
+const readText = (path: string) => { try { return existsSync(path) ? readFileSync(path, "utf8") : null; } catch { return null; } };
+const parseJson = (text: string | null) => { try { return text === null ? undefined : JSON.parse(text); } catch { return undefined; } };
 
 export function loadPairing(root: string = process.cwd()): { table: PairingTable } | { refused: PairingRefusal } {
   const text = readText(join(root, PAIRING_DIR, TABLE_FILE));
@@ -60,8 +33,6 @@ export function loadPairing(root: string = process.cwd()): { table: PairingTable
 }
 
 const logged = new Set<string>();
-
-/** The verified, gated table, or null (refused: logged once, every pair scores its curated B). */
 export function loadPairingTable(root: string = process.cwd()): PairingTable | null {
   const result = loadPairing(root);
   if ("table" in result) return result.table;

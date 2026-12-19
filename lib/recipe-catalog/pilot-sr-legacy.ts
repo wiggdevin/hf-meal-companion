@@ -1,12 +1,6 @@
 import { FOOD_DB } from "@/lib/food-db";
 
-/**
- * Reviewed against Backups/usda/sr_legacy/food.csv (data_type=sr_legacy_food).
- * Each of the 30 original pilot FoodDB descriptions has exactly one SR Legacy FDC ID
- * (sirloin-steak-broiled added 2026-10-03, FDC 168635, checked against the same food.csv).
- * The description is a drift guard, never a database join key. This contains public USDA
- * catalog provenance only; it contains no account or personal food data.
- */
+// Public USDA SR Legacy FDC IDs for the 30 pilot FoodDB rows; description is a drift guard.
 const PILOT_SR_LEGACY = [
   ["2-milk", "171267", "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D"],
   ["banana", "173944", "Bananas, raw"],
@@ -41,19 +35,14 @@ const PILOT_SR_LEGACY = [
 ] as const;
 
 const reviewed = new Map<string, { sourceId: string; description: string }>(
-  PILOT_SR_LEGACY.map(([foodDbId, sourceId, description]) =>
-    [foodDbId, { sourceId, description }]));
-const foods = new Map(FOOD_DB.map((food) => [food.id, food]));
+  PILOT_SR_LEGACY.map(([id, sourceId, description]) => [id, { sourceId, description }]),
+);
+const foods = new Map(FOOD_DB.map((f) => [f.id, f]));
 
-export function pilotSrLegacySource(foodDbId: string): {
-  source: "fdc_sr_legacy"; sourceId: string; description: string;
-} | null {
+export function pilotSrLegacySource(foodDbId: string): { source: "fdc_sr_legacy"; sourceId: string; description: string } | null {
   const entry = reviewed.get(foodDbId);
-  if (!entry || foods.get(foodDbId)?.sr !== entry.description) return null;
-  return { source: "fdc_sr_legacy", sourceId: entry.sourceId,
-    description: entry.description };
+  return entry && foods.get(foodDbId)?.sr === entry.description
+    ? { source: "fdc_sr_legacy", sourceId: entry.sourceId, description: entry.description } : null;
 }
 
-export function reviewedPilotFoodDbIds(): string[] {
-  return [...reviewed.keys()];
-}
+export const reviewedPilotFoodDbIds = (): string[] => [...reviewed.keys()];

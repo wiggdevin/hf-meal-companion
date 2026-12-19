@@ -1,131 +1,68 @@
 import "server-only";
-
 import { gatePlanActions } from "@/lib/coach/plan-item-policy";
 import { judgeEatsMarks } from "@/lib/coach/eats-clearance";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CoachAction, GroundedRoleAdvice } from "@/lib/coach/actions";
-import {
-  adviseMealComponentRole,
-  MEAL_COMPONENT_ROLES,
-  type RolePort,
-  type StoredMealRole,
-} from "@/lib/coach/role-advice";
+import { adviseMealComponentRole, MEAL_COMPONENT_ROLES, type RolePort, type StoredMealRole } from "@/lib/coach/role-advice";
 import { systemOne } from "@/lib/ai/typesafe";
 import { markLoggedActions } from "@/lib/coach/log-policy";
 import { filterRecipeActions } from "@/lib/coach/recipe-policy";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 
-export type RoleAdvicePorts = {
-  storedRoles: (foodRefIds: string[]) => Promise<Map<string, StoredMealRole | null>>;
-  systemOne: RolePort;
-};
-
+export type RoleAdvicePorts = { storedRoles: (foodRefIds: string[]) => Promise<Map<string, StoredMealRole | null>>; systemOne: RolePort };
 type AddListAction = CoachAction & {
-  kind: "add_to_eats" | "add_to_avoid";
-  foodRefId: string;
-  name: string;
-  proteinPer100g: number | null;
-  carbsPer100g: number | null;
-  fatPer100g: number | null;
+  kind: "add_to_eats" | "add_to_avoid"; foodRefId: string; name: string;
+  proteinPer100g: number | null; carbsPer100g: number | null; fatPer100g: number | null;
 };
 
-function isAddListAction(action: CoachAction): action is AddListAction {
-  return action.kind === "add_to_eats" || action.kind === "add_to_avoid";
-}
+const isAddListAction = (a: CoachAction): a is AddListAction => a.kind === "add_to_eats" || a.kind === "add_to_avoid";
+const confirmationFallback = (action: AddListAction): GroundedRoleAdvice => ({
+  foodRefId: action.foodRefId, suggestedRole: "mixed_dish", proposedRole: null, currentRole: null,
+  reason: `No role was saved. ${MEAL_COMPONENT_ROLES.mixed_dish}`, confidence: 0, requiresConfirmation: true,
+});
 
-function confirmationFallback(action: AddListAction): GroundedRoleAdvice {
-  return {
-    foodRefId: action.foodRefId,
-    // mixed_dish is deliberately non-storable in confirmMealComponentRole. Confidence zero makes
-    // this a schema-safe confirmation sentinel, not a guessed meal-component role.
-    suggestedRole: "mixed_dish",
-    proposedRole: null,
-    currentRole: null,
-    reason: `No role was saved. ${MEAL_COMPONENT_ROLES.mixed_dish}`,
-    confidence: 0,
-    requiresConfirmation: true,
-  };
-}
-
-export async function adviseGroundedListActions(
-  userId: string,
-  actions: readonly CoachAction[],
-  ports: RoleAdvicePorts,
-): Promise<CoachAction[]> {
+export async function adviseGroundedListActions(userId: string, actions: readonly CoachAction[], ports: RoleAdvicePorts): Promise<CoachAction[]> {
   const candidates = actions.filter(isAddListAction);
-  if (candidates.length === 0) return [...actions];
+  if (!candidates.length) return [...actions];
   try {
-    const roles = await ports.storedRoles(candidates.map((action) => action.foodRefId));
+    const roles = await ports.storedRoles(candidates.map((a) => a.foodRefId));
     const output: CoachAction[] = [];
     for (const action of actions) {
-      if (!isAddListAction(action)) {
-        output.push(action);
-        continue;
-      }
+      if (!isAddListAction(action)) { output.push(action); continue; }
       const storedRole = roles.get(action.foodRefId) ?? null;
       const advice = await adviseMealComponentRole({
-        foodRefId: action.foodRefId,
-        name: action.name,
-        description: null,
-        prepState: null,
-        proteinPer100g: action.proteinPer100g,
-        carbsPer100g: action.carbsPer100g,
-        fatPer100g: action.fatPer100g,
-        storedRole,
+        foodRefId: action.foodRefId, name: action.name, description: null, prepState: null,
+        proteinPer100g: action.proteinPer100g, carbsPer100g: action.carbsPer100g, fatPer100g: action.fatPer100g, storedRole,
       }, { userId, systemOne: ports.systemOne });
-      if (advice) {
-        output.push({ ...action, roleAdvice: advice });
-      } else if (storedRole === null) {
+      if (advice) output.push({ ...action, roleAdvice: advice });
+      else if (storedRole === null) {
         console.warn("[coach-role-advice] advice unavailable; requiring confirmation");
         output.push({ ...action, roleAdvice: confirmationFallback(action) });
-      } else {
-        output.push(action);
-      }
+      } else output.push(action);
     }
     return output;
   } catch (error) {
-    console.warn("[coach-role-advice] advice failed; requiring confirmation", {
-      error: { name: error instanceof Error ? error.name : "UnknownError" },
-    });
-    return actions.map((action) => isAddListAction(action)
-      ? { ...action, roleAdvice: confirmationFallback(action) }
-      : action);
+    console.warn("[coach-role-advice] advice failed; requiring confirmation", { error: { name: error instanceof Error ? error.name : "UnknownError" } });
+    return actions.map((a) => isAddListAction(a) ? { ...a, roleAdvice: confirmationFallback(a) } : a);
   }
 }
 
-export function roleAdvicePorts(admin: SupabaseClient, userId: string): RoleAdvicePorts {
-  return {
-    storedRoles: async (foodRefIds) => {
-      const rows = await admin.from("user_food_prefs").select("food_ref_id,role")
-        .eq("user_id", userId).in("food_ref_id", foodRefIds);
-      if (rows.error) throw rows.error;
-      return new Map((rows.data ?? []).map((row) => [
-        String(row.food_ref_id),
-        row.role === "protein" || row.role === "carb" || row.role === "fat" ? row.role : null,
-      ]));
-    },
-    systemOne,
-  };
-}
+export const roleAdvicePorts = (admin: SupabaseClient, userId: string): RoleAdvicePorts => ({
+  storedRoles: async (foodRefIds) => {
+    const rows = await admin.from("user_food_prefs").select("food_ref_id,role").eq("user_id", userId).in("food_ref_id", foodRefIds);
+    if (rows.error) throw rows.error;
+    return new Map((rows.data ?? []).map((r) => [String(r.food_ref_id), r.role === "protein" || r.role === "carb" || r.role === "fat" ? r.role : null]));
+  },
+  systemOne,
+});
 
 export async function applyGroundedActionPolicies(
-  admin: SupabaseClient,
-  userId: string,
-  actions: readonly CoachAction[],
-  profile: ConstraintProfile,
+  admin: SupabaseClient, userId: string, actions: readonly CoachAction[], profile: ConstraintProfile,
 ): Promise<{ actions: CoachAction[]; logNotices: string[]; recipeRefusals: string[] }> {
   const marked = await markLoggedActions(userId, actions, profile);
-  // F-119: a Favored mark's verdict is the full policy's; one a hard rule blocks is refused here.
   const eats = await judgeEatsMarks(userId, marked.actions, profile);
-  const advised = await adviseGroundedListActions(
-    userId, eats.actions, roleAdvicePorts(admin, userId),
-  );
+  const advised = await adviseGroundedListActions(userId, eats.actions, roleAdvicePorts(admin, userId));
   const recipes = await filterRecipeActions(userId, advised, profile);
-  // A plan write runs the full policy pass first — diet flags, profile hard rules and the
-  // human-food check, which grounding does not read (W014, lib/coach/plan-item-policy.ts). One
-  // with a blocked or unchecked item is then refused whole; its reason rides with the recipe
-  // refusals, which both action paths already show as clarifications.
   const plans = await gatePlanActions(userId, recipes.actions, profile);
-  return { actions: plans.actions, logNotices: marked.notices,
-    recipeRefusals: [...eats.refusals, ...recipes.refusals, ...plans.refusals] };
+  return { actions: plans.actions, logNotices: marked.notices, recipeRefusals: [...eats.refusals, ...recipes.refusals, ...plans.refusals] };
 }

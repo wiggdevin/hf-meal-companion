@@ -1,49 +1,15 @@
-/**
- * Shared Shopping contracts (UI makeover W0). The planner draft, its checks and the preview input
- * live here so the Shopping components, the client and later workstreams read one definition;
- * `components/ShoppingControls.tsx` and `components/ShoppingView.tsx` re-export them for older
- * importers. These exports are frozen: add to them, never remove or change one.
- */
-import type { IngredientIdentity, PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { isValidDinerCount, MAX_DINERS, type MealPeople } from "@/lib/shopping/diners";
+import type { IngredientIdentity, PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
 
-/**
- * The planner's editable period fields. `title` is optional (1-60 characters, null untitled);
- * the period routes store it, the preview's strict draft never carries it.
- * `mealPeople` (optional, JD-009) overrides `people` for specific meals.
- */
 export type ShoppingDraft = Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" | "people" |
   "mealCoverage" | "mode" | "effort" | "maxActiveMinutes" | "variety" |
   "budgetAmount" | "currency" | "locale" | "lockMode"> & {
-  title?: string | null;
-  mealPeople?: MealPeople;
-  priceMode?: PriceMode;
+  title?: string | null; mealPeople?: MealPeople; priceMode?: PriceMode;
 };
-
-/**
- * What a preview is asked for. `excludeRecipeIds` (optional) names recipes the planner drops
- * before scoring; `previewShopping` sends it only when it is non-empty.
- */
-export type ShoppingPreviewInput = {
-  draft: ShoppingDraft;
-  basket: IngredientIdentity[];
-  excludeRecipeIds?: string[];
-};
-
-/** One saved, named and dated list, as the saved-list switcher shows it. */
-export type SavedListSummary = {
-  id: string;
-  title: string | null;
-  startDate: string;
-  endDate: string;
-  itemCount: number;
-  checkedCount: number;
-};
-
-/** A nearby store on the build flow's map. `distanceM` is metres from the searched point. */
+export type ShoppingPreviewInput = { draft: ShoppingDraft; basket: IngredientIdentity[]; excludeRecipeIds?: string[] };
+export type SavedListSummary = { id: string; title: string | null; startDate: string; endDate: string; itemCount: number; checkedCount: number };
 export type PlaceStore = { id: string; name: string; lat: number; lon: number; distanceM: number };
-
-/** A typed place resolved to a point. */
 export type GeocodeResult = { lat: number; lon: number; label: string };
 
 export function realCalendarDate(date: string): boolean {
@@ -52,36 +18,19 @@ export function realCalendarDate(date: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
-/**
- * Why a draft cannot be previewed (or saved as a blank list, which needs no meals), in the words
- * the planner shows beside its button; null when it can.
- */
 export function draftProblem(draft: ShoppingDraft, { needMeals = true }: { needMeals?: boolean } = {}): string | null {
   if (!realCalendarDate(draft.startDate) || !realCalendarDate(draft.endDate)) return "Enter real calendar dates.";
   if (draft.endDate < draft.startDate) return "Through must be on or after From.";
   if (!Number.isInteger(draft.people) || draft.people < 1) return "People must be a whole number, 1 or more.";
   if (draft.people > MAX_DINERS) return `People can be at most ${MAX_DINERS}.`;
-  if (draft.mealPeople) {
-    for (const value of Object.values(draft.mealPeople)) {
-      if (value !== undefined && !isValidDinerCount(value)) {
-        return `Diners for each meal must be a whole number from 1 to ${MAX_DINERS}.`;
-      }
-    }
+  if (draft.mealPeople && Object.values(draft.mealPeople).some((v) => v !== undefined && !isValidDinerCount(v))) {
+    return `Diners for each meal must be a whole number from 1 to ${MAX_DINERS}.`;
   }
-  if (needMeals && !draft.mealCoverage.length) return "Pick at least one meal.";
-  return null;
+  return needMeals && !draft.mealCoverage.length ? "Pick at least one meal." : null;
 }
 
-function shiftDate(date: string, days: number): string {
-  if (!realCalendarDate(date)) return "";
-  const value = new Date(`${date}T12:00:00Z`);
-  if (Number.isNaN(value.getTime())) return "";
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
-export function defaultShoppingDraft(startDate: string, timezone: string): ShoppingDraft {
-  return { startDate, endDate: shiftDate(startDate, 6), timezone, people: 1,
-    mealCoverage: ["dinner"], mode: "balanced", effort: "standard", maxActiveMinutes: null,
-    variety: "balanced", budgetAmount: null, currency: null, locale: null, lockMode: "none" };
-}
+export const defaultShoppingDraft = (startDate: string, timezone: string): ShoppingDraft => ({
+  startDate, endDate: realCalendarDate(startDate) ? addDays(startDate, 6) : "", timezone, people: 1,
+  mealCoverage: ["dinner"], mode: "balanced", effort: "standard", maxActiveMinutes: null,
+  variety: "balanced", budgetAmount: null, currency: null, locale: null, lockMode: "none",
+});

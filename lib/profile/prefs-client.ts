@@ -1,141 +1,125 @@
 "use client";
-
-import {
-  accountHandle, rethrowAccountChanged, accountFetch, accountJson, type AccountHandle,
-} from "@/lib/device/account";
+/** Preference flag classification (local keyword fallback for kept text) and taste-chip suggestions. */
+import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { PREFERENCE_FLAGS, type PreferenceFlag } from "./onboarding-state";
-import { localDietSuggestion } from "./local-diet-flags";
 import { localOffer, type TasteSuggestion } from "./taste-chips";
-import { tasteTextRoute } from "./taste-safety";
+import { mentionsSymptom, normalizeTasteText, tasteTextRoute } from "./taste-safety";
 
-export type PrefsResponse = {
-  flags: Partial<Record<PreferenceFlag | "no_nuts", number>>;
-  mentionsFoods: number;
-  /**
-   * True when `flags` (and `cookingEffortSuggestion`) are a classifier answer for the field to apply:
-   * Jev's, or — for text the safety check keeps from any model — the phone's own keyword suggester
-   * (`source: "local"`, lib/profile/local-diet-flags.ts; no model was called).
-   */
-  jev: boolean;
-  cookingEffortSuggestion?: "none" | "minimal" | "full" | null;
-  source?: "jev" | "local";
-  /** Phase 18 W5b: "local" when the safety check kept the text on the phone (no Jev call). */
-  route?: "local" | "send";
-  reason?: "rules" | "symptom" | "unsure";
-  offer?: "rule_editor" | "plain_prefs";
+export type CookingEffortChoice = "none" | "minimal" | "full";
+export type LocalDietSuggestion = { flags: Partial<Record<PreferenceFlag, number>>; cookingEffort: CookingEffortChoice | null };
+const MEDICAL = /disease|disorder|syndrome|\bibs\b|\bibd\b|crohn|colitis|celiac|coeliac|diabet|\bdoctors?\b|\bdr\b|physician|dietit|nutritionist|medic|\bmeds\b|\bpills?\b|insulin|warfarin|statin|pregnan|cancer|chemo|kidney|renal|\bgout\b|cholesterol|blood|hypertens|surger|eating disorder|anorexi|bulimi|epilep|thyroid|diagnos|condition|prescri|hospital|therap|nause|vomit|sick|reaction|react|rash|hives|swell|cramp|bloat|pain|ache|stomach|tummy|gut|reflux|heartburn|diarrh|constipat/;
+const FOODS: readonly [PreferenceFlag, string][] = [
+  ["no_pork", "pork|bacon|ham|prosciutto|pig"], ["no_beef", "beef|steak|veal"],
+  ["no_shellfish", "shellfish|shrimps?|prawns?|crabs?|lobsters?|scallops?|clams?|mussels?|oysters?"],
+  ["no_eggs", "eggs?"], ["no_soy", "soya?|tofu|edamame|tempeh"], ["no_peanuts", "peanuts?"],
+];
+const BEFORE = "(?:no|without|avoid|avoiding|avoids|skip|skipping|exclude|excluding|allergic to|allergy to|intolerant to|"
+  + "can'?t (?:eat|have|do|touch)|cannot (?:eat|have)|can not (?:eat|have)|don'?t (?:eat|have)|do not (?:eat|have)|"
+  + "won'?t (?:eat|have)|never (?:eat|have)|not eating|stay away from|staying away from|cut out|cutting out)";
+const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
+  ["vegan", /\bvegan\b|plant-? ?based|no animal products/],
+  ["vegetarian", /\bvegetarian\b|\bveggie\b(?! burgers?)|\b(no|without) meat\b|\bdon'?t eat meat\b|\bmeat-? ?free\b|\bmeatless\b/],
+  ["pescatarian", /\bpesc[ae]tarian\b|\bonly (eat )?fish\b|\bfish but no (other )?meat\b|\bno meat (except|but) fish\b/],
+  ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
+];
+const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
+const ENJOYS = /\b(love|loves|like|likes|enjoy|enjoys|prefer|prefers|adore)\b/;
+const governed = (clause: string, foods: string) => {
+  const food = `(?:${foods})`;
+  const list = `(?:(?:any|the|a|an) )?(?:[a-z'-]+ or )*${food}\\b`;
+  return new RegExp(`\\b${BEFORE} ${list}`).test(clause)
+    || (!ENJOYS.test(clause) && new RegExp(`\\b${food} ?-?free(?:$| (?:diet|lifestyle|please|only|for me|household)\\b)`).test(clause))
+    || new RegExp(`\\b${food} (?:allerg(?:y|ies)|intoleran(?:ce|t))\\b`).test(clause);
 };
 
-export function suggestedPreferenceFlags(
-  flags: Partial<Record<PreferenceFlag | "no_nuts", number>>,
-): PreferenceFlag[] {
-  return PREFERENCE_FLAGS.filter((flag) => {
-    const confidence = flag === "no_peanuts"
-      ? Math.max(flags.no_peanuts ?? 0, flags.no_nuts ?? 0)
-      : flags[flag] ?? 0;
-    return confidence >= 0.8;
-  });
+function cookingEffort(text: string): CookingEffortChoice | null {
+  if (/\b(no|zero) cook(ing)?\b|\b(don'?t|can'?t|won'?t|never|do not) cook\b|\bno time to cook\b|\bwithout cooking\b/.test(text)) return "none";
+  if (/\b(quick|easy|simple|fast|minimal|little|light)\b.{0,20}\bcook|\b(quick|easy|simple|fast)( and (quick|easy|simple|fast))? (meals?|food|recipes?)\b|\b(10|15|20)[- ]?min(ute)?s?\b/.test(text)) return "minimal";
+  if (/\b(love|like|enjoy|happy|willing|glad) to cook\b|\bcook (from scratch|full meals)\b|\bcook every (day|night)\b/.test(text)) return "full";
+  return null;
 }
 
+export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "unsure"): LocalDietSuggestion {
+  const text = normalizeTasteText(raw);
+  if (kept === "symptom" || mentionsSymptom(text) || MEDICAL.test(text)) return { flags: {}, cookingEffort: null };
+  const flags: Partial<Record<PreferenceFlag, number>> = {};
+  if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
+  for (const clause of text.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
+    for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !ENJOYS.test(clause)) flags[flag] = 1;
+    for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
+  }
+  return { flags, cookingEffort: cookingEffort(text) };
+}
+export type PrefsResponse = {
+  flags: Partial<Record<PreferenceFlag | "no_nuts", number>>; mentionsFoods: number; jev: boolean;
+  cookingEffortSuggestion?: "none" | "minimal" | "full" | null;
+  source?: "jev" | "local"; route?: "local" | "send";
+  reason?: "rules" | "symptom" | "unsure"; offer?: "rule_editor" | "plain_prefs";
+};
+export const suggestedPreferenceFlags = (flags: Partial<Record<PreferenceFlag | "no_nuts", number>>): PreferenceFlag[] =>
+  PREFERENCE_FLAGS.filter((f) => (f === "no_peanuts" ? Math.max(flags.no_peanuts ?? 0, flags.no_nuts ?? 0) : flags[f] ?? 0) >= 0.8);
 export async function classifyDietaryPreferences(
-  text: string,
-  opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
+  text: string, opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
 ): Promise<PrefsResponse | null> {
   if (!text.trim()) return { flags: {}, mentionsFoods: 0, jev: false };
-  // The local check runs on the phone first: kept text is never sent to Jev or any model (D9 item 3).
-  // (The field's raw text is still saved to the user's own account, diet_prefs.text, as on main.)
   const route = tasteTextRoute(text);
   if (route.route === "local") {
-    // Kept text makes no classifier request; the phone suggests the same flags from keywords instead
-    // (none for medical or symptom text — the field offers the rule editor).
     const local = localDietSuggestion(text, route.reason);
-    const any = Object.keys(local.flags).length > 0 || local.cookingEffort !== null;
-    return { flags: local.flags, mentionsFoods: 0, jev: any, cookingEffortSuggestion: local.cookingEffort,
-      source: "local", route: "local", reason: route.reason, offer: localOffer(route.reason) };
+    return {
+      flags: local.flags, mentionsFoods: 0, jev: Object.keys(local.flags).length > 0 || local.cookingEffort !== null,
+      cookingEffortSuggestion: local.cookingEffort, source: "local", route: "local", reason: route.reason, offer: localOffer(route.reason),
+    };
   }
   const h = opts.account ?? accountHandle();
   try {
     const response = await accountFetch(h, "/api/profile/prefs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }),
     }, { budget: "prefs", fetchImpl: opts.fetchImpl });
-    if (!response.ok) return null;
-    return await accountJson<PrefsResponse>(h, response);
+    return response.ok ? await accountJson<PrefsResponse>(h, response) : null;
   } catch (e) {
     rethrowAccountChanged(e);
     return null;
   }
 }
+export type PreferenceClassifier = { run: (text: string) => Promise<void> };
 
-export type PreferenceClassifier = {
-  run: (text: string) => Promise<void>;
-};
-
-/** Keeps only the newest Jev response when preference requests overlap. */
 export function createPreferenceClassifier(
-  apply: (flags: PreferenceFlag[]) => void,
-  setBusy: (busy: boolean) => void,
+  apply: (flags: PreferenceFlag[]) => void, setBusy: (busy: boolean) => void,
   classify: (text: string) => Promise<PrefsResponse | null> = classifyDietaryPreferences,
 ): PreferenceClassifier {
   let latestSequence = 0;
   return {
     async run(text: string): Promise<void> {
-      const sequence = ++latestSequence;
+      const seq = ++latestSequence;
       setBusy(true);
       try {
         const result = await classify(text);
-        if (sequence !== latestSequence || !result?.jev) return;
-        apply(suggestedPreferenceFlags(result.flags));
+        if (seq === latestSequence && result?.jev) apply(suggestedPreferenceFlags(result.flags));
       } finally {
-        if (sequence === latestSequence) setBusy(false);
+        if (seq === latestSequence) setBusy(false);
       }
     },
   };
 }
-
-/**
- * Phase 18 W5b-3: the answer to one taste text, with "off" kept apart from "failed".
- *
- *   ok        the suggestion: the local route for kept text (no request made), or the server's chips
- *   disabled  404 `not_enabled`: `TASTE_CHIPS_ENABLED` is off. Not transient — hide the field.
- *   failed    anything else: offline, a timeout, another status (`status` when one came back),
- *             another shape. Transient as far as the phone knows; continue with manual chips.
- */
 export type TasteChipsAnswer =
   | { ok: true; suggestion: TasteSuggestion }
   | { ok: false; reason: "disabled" }
   | { ok: false; reason: "failed"; status?: number };
-
-const LOCAL_REASONS: readonly unknown[] = ["rules", "symptom", "unsure"];
-const LOCAL_OFFERS: readonly unknown[] = ["rule_editor", "plain_prefs"];
-
-function isChipList(value: unknown): boolean {
-  return Array.isArray(value) && value.every((chip: unknown) => {
-    if (typeof chip !== "object" || chip === null) return false;
-    const c = chip as Record<string, unknown>;
-    return typeof c.key === "string" && typeof c.label === "string"
-      && typeof c.p === "number" && Number.isFinite(c.p) && c.p >= 0 && c.p <= 1;
-  });
-}
-
-/** The shape of the server's answer only; the chip keys are re-checked by the confirm route. */
+const isChipList = (value: unknown) => Array.isArray(value) && value.every((chip: unknown) => {
+  if (typeof chip !== "object" || chip === null) return false;
+  const c = chip as Record<string, unknown>;
+  return typeof c.key === "string" && typeof c.label === "string"
+    && typeof c.p === "number" && Number.isFinite(c.p) && c.p >= 0 && c.p <= 1;
+});
 function isTasteSuggestion(value: unknown): value is TasteSuggestion {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  if (v.route === "local") return LOCAL_REASONS.includes(v.reason) && LOCAL_OFFERS.includes(v.offer);
-  return v.route === "send" && typeof v.jev === "boolean"
-    && isChipList(v.likes) && isChipList(v.dislikes) && isChipList(v.cuisines);
+  if (v.route === "local") return ["rules", "symptom", "unsure"].includes(v.reason as string) && ["rule_editor", "plain_prefs"].includes(v.offer as string);
+  return v.route === "send" && typeof v.jev === "boolean" && isChipList(v.likes) && isChipList(v.dislikes) && isChipList(v.cuisines);
 }
 
-/**
- * Phase 18 W5b: chips for the optional taste text. The local safety check runs HERE first: text it
- * keeps (a rule, a symptom, anything unsure) is never sent to Jev or any model and answers the local
- * route at once. Sent text answers the server's suggestion, `disabled` for the switch being off, or
- * `failed`. Nothing is written; the caller confirms.
- */
 export async function requestTasteChips(
-  text: string,
-  opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
+  text: string, opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
 ): Promise<TasteChipsAnswer> {
   const route = tasteTextRoute(text);
   if (route.route === "local") {
@@ -145,38 +129,25 @@ export async function requestTasteChips(
   let response: Response;
   try {
     response = await accountFetch(h, "/api/profile/prefs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ taste: text }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ taste: text }),
     }, { budget: "prefs", fetchImpl: opts.fetchImpl });
   } catch (e) {
     rethrowAccountChanged(e);
     return { ok: false, reason: "failed" };
   }
   let body: unknown;
-  try {
-    body = await accountJson<unknown>(h, response);
-  } catch (e) {
-    rethrowAccountChanged(e);
-    return { ok: false, reason: "failed", status: response.status };
-  }
+  try { body = await accountJson<unknown>(h, response); }
+  catch (e) { rethrowAccountChanged(e); return { ok: false, reason: "failed", status: response.status }; }
   if (!response.ok) {
     const code = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
-    // Only the route's own 404 `not_enabled` means off; a bare 404 (no such route, a proxy page) does not.
-    if (response.status === 404 && code === "not_enabled") return { ok: false, reason: "disabled" };
-    return { ok: false, reason: "failed", status: response.status };
+    return response.status === 404 && code === "not_enabled"
+      ? { ok: false, reason: "disabled" } : { ok: false, reason: "failed", status: response.status };
   }
   return isTasteSuggestion(body) ? { ok: true, suggestion: body } : { ok: false, reason: "failed", status: response.status };
 }
 
-/**
- * The W5b shape of `requestTasteChips`: the suggestion, or null for `disabled` and `failed` alike
- * (the flow then continues with manual chips, as it does for `jev: false`). Kept for callers that
- * do not need the difference; new callers use `requestTasteChips`.
- */
 export async function suggestTasteChips(
-  text: string,
-  opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
+  text: string, opts: { fetchImpl?: typeof fetch; account?: AccountHandle } = {},
 ): Promise<TasteSuggestion | null> {
   const answer = await requestTasteChips(text, opts);
   return answer.ok ? answer.suggestion : null;

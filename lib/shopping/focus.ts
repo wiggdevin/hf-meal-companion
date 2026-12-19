@@ -1,213 +1,86 @@
-/**
- * D7 shopping and pantry signals (Phase 18 W11, docs/specs/phase-18-open-world-foods.md §W11):
- * which shopping lines and pantry items currently count as evidence, the shopping-focus switch
- * itself, and the coverage score focus mode ranks plates by.
- *
- * Pure. No I/O — every caller passes the rows and the date to judge, never reads them itself.
- */
 import { addDays, localDate } from "@/lib/recipes-hub/put-in-meal";
 import type { FocusRanking } from "@/lib/meals/plate";
+import { DAY_MS } from "@/lib/shopping/shared";
 import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 
-/** D7 "Line time box": period end, plus this many days. */
 export const LINE_BOX_EXTRA_DAYS = 3;
-/** D7 "Line time box": at most this many days from the period's own start. */
 export const LINE_BOX_MAX_DAYS = 21;
-/** D7 "Pantry time box": this many days after `confirmedAt`. */
 export const PANTRY_BOX_DAYS = 14;
-/** D7 shopping focus: the default end when no period is open. */
 export const FOCUS_DEFAULT_DAYS = 7;
-/** D7 shopping focus: the farthest out an end date may be set. */
 export const FOCUS_MAX_DAYS = 31;
+export type FocusKey = { key: string; from: string; to: string };
+export type FocusState = { until: string | null; keys: FocusKey[] };
 
-/**
- * D7 "A used line": checked — the line itself, or one of its purchase windows
- * (`windowChecked`, a planner line ticked off window by window) — or `origin = 'manual'` (a line
- * the planner did not write, so there is no plan rank to train on it circularly). An unchecked
- * line the planner made, with no checked window, never counts.
- */
-export function isUsedLine(line: Pick<ShoppingLine, "checked" | "origin">, windowChecked = false): boolean {
-  return line.checked || windowChecked || line.origin === "manual";
-}
+export const isUsedLine = (l: Pick<ShoppingLine, "checked" | "origin">, windowChecked = false) => l.checked || windowChecked || l.origin === "manual";
+export const lineBoxEnd = (p: Pick<ShoppingPeriod, "startDate" | "endDate">) => {
+  const ext = addDays(p.endDate, LINE_BOX_EXTRA_DAYS); const cap = addDays(p.startDate, LINE_BOX_MAX_DAYS);
+  return ext < cap ? ext : cap;
+};
+export const lineActiveOn = (l: Pick<ShoppingLine, "checked" | "origin">, p: Pick<ShoppingPeriod, "startDate" | "endDate">, date: string, windowChecked = false) =>
+  isUsedLine(l, windowChecked) && date >= p.startDate && date <= lineBoxEnd(p);
+export const pantryAmountCounts = (g: number | string | null | undefined) => g == null || g === "" || Number(g) !== 0;
+export const focusNameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** D7 "Line time box": the period's `start_date` to its `end_date` plus 3 days, at most 21 days
- *  from that same start — whichever end comes first. */
-export function lineBoxEnd(period: Pick<ShoppingPeriod, "startDate" | "endDate">): string {
-  const extended = addDays(period.endDate, LINE_BOX_EXTRA_DAYS);
-  const capped = addDays(period.startDate, LINE_BOX_MAX_DAYS);
-  return extended < capped ? extended : capped;
-}
-
-/**
- * Whether a line counts as evidence/coverage on `date` (inclusive both ends; lines store no
- * check time, so the period's dates are the whole box, D7).
- */
-export function lineActiveOn(
-  line: Pick<ShoppingLine, "checked" | "origin">,
-  period: Pick<ShoppingPeriod, "startDate" | "endDate">,
-  date: string,
-  windowChecked = false,
-): boolean {
-  return isUsedLine(line, windowChecked) && date >= period.startDate && date <= lineBoxEnd(period);
-}
-
-/**
- * D7 "Pantry time box": 14 days after `confirmedAt` (its own local date), inclusive both ends.
- * Confirming again restarts it (the caller reads the row's CURRENT `confirmedAt`, never a
- * history); deleting ends it at once (a deleted row is simply not in the caller's query).
- */
-/**
- * D7 "Pantry amount" (owner decision zero-ends-focus, 2026-10-11): a row set to exactly 0 g is used
- * up and gives no signal, as if deleted. No amount (null: unknown) still counts. PostgREST may
- * send a numeric column as a string, so both forms are read.
- */
-export function pantryAmountCounts(grams: number | string | null | undefined): boolean {
-  if (grams === null || grams === undefined || grams === "") return true;
-  return Number(grams) !== 0;
-}
-
-export function pantryActiveOn(item: Pick<PantryItem, "confirmedAt">, date: string, zone?: string | null): boolean {
-  const confirmedDate = dateIn(item.confirmedAt, zone);
-  return date >= confirmedDate && date <= addDays(confirmedDate, PANTRY_BOX_DAYS);
-}
-
-/** One formatter per zone: the planner asks for every pantry row, candidate and slot. */
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
-
-function dateFormat(zone: string): Intl.DateTimeFormat {
-  const known = dateFormats.get(zone);
-  if (known) return known;
-  const made = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
-  dateFormats.set(zone, made);
-  return made;
-}
-
-/** The calendar date an instant falls on in `zone` (an IANA name); the device's own zone without one. */
 export function dateIn(instant: string, zone?: string | null): string {
   const at = new Date(instant);
   if (!Number.isFinite(at.getTime())) return instant.slice(0, 10);
   if (!zone) return localDate(at);
   try {
-    return dateFormat(zone).format(at);
+    let fmt = dateFormats.get(zone);
+    if (!fmt) { fmt = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }); dateFormats.set(zone, fmt); }
+    return fmt.format(at);
   } catch { return localDate(at); }
 }
-
-/** Milliseconds `zone` is ahead of UTC at `ms`. */
+export const pantryActiveOn = (item: Pick<PantryItem, "confirmedAt">, date: string, zone?: string | null) => {
+  const c = dateIn(item.confirmedAt, zone);
+  return date >= c && date <= addDays(c, PANTRY_BOX_DAYS);
+};
 function zoneOffsetMs(ms: number, zone: string): number {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    .formatToParts(new Date(ms)).map((part) => [part.type, part.value]));
-  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
-    Number(parts.hour), Number(parts.minute), Number(parts.second));
-  return asUtc - Math.floor(ms / 1000) * 1000;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
 }
-
-/** The last millisecond of local `date` in `zone` (UTC when the zone is missing or unknown). */
 export function endOfLocalDay(date: string, zone?: string | null): string {
-  const midnightUtc = Date.parse(`${addDays(date, 1)}T00:00:00Z`);
-  let at = midnightUtc;
-  if (zone) {
-    try {
-      at = midnightUtc - zoneOffsetMs(midnightUtc, zone);
-      at = midnightUtc - zoneOffsetMs(at, zone);
-    } catch { at = midnightUtc; }
-  }
+  const mid = Date.parse(`${addDays(date, 1)}T00:00:00Z`);
+  let at = mid;
+  if (zone) try { at = mid - zoneOffsetMs(mid, zone); at = mid - zoneOffsetMs(at, zone); } catch { at = mid; }
   return new Date(at - 1).toISOString();
 }
-
-/** D7 "Shopping focus": `null`/undefined or a past `until` is off — no separate boolean. */
-export function shoppingFocusActive(until: string | null | undefined, now: Date): boolean {
-  return typeof until === "string" && Number.isFinite(Date.parse(until)) && Date.parse(until) > now.getTime();
-}
-
-/** The default end when the account turns focus on with no explicit date: the open shopping
- *  period's end (through its last moment in the account's zone), or FOCUS_DEFAULT_DAYS out with
- *  none open. */
-export function defaultFocusEnd(now: Date, openPeriodEndDate: string | null, zone?: string | null): string {
-  if (openPeriodEndDate) return endOfLocalDay(openPeriodEndDate, zone ?? "UTC");
-  return new Date(now.getTime() + FOCUS_DEFAULT_DAYS * 86_400_000).toISOString();
-}
-
-/** The farthest a requested end date may sit from `now` (D7's stated maximum). */
-export function maxFocusEnd(now: Date): string {
-  return new Date(now.getTime() + FOCUS_MAX_DAYS * 86_400_000).toISOString();
-}
-
-/**
- * D7 "Coverage is the share of plate calories from list and pantry foods, rounded to steps of
- * 0.25." Each item's identity key (the same normalized name `lib/meals/parts.ts`'s `foodKey`
- * gives a plate row's food) is checked against the caller's current used-line/pantry key set;
- * a plate with no positive calories at all has no coverage to claim (0, not a divide-by-zero).
- */
-export function coverageOf(
-  items: readonly { key: string; kcal: number }[], usedKeys: ReadonlySet<string>,
-): number {
-  const total = items.reduce((sum, item) => sum + Math.max(0, item.kcal), 0);
+export const shoppingFocusActive = (until: string | null | undefined, now: Date) =>
+  typeof until === "string" && Number.isFinite(Date.parse(until)) && Date.parse(until) > now.getTime();
+export const defaultFocusEnd = (now: Date, openPeriodEndDate: string | null, zone?: string | null) =>
+  openPeriodEndDate ? endOfLocalDay(openPeriodEndDate, zone ?? "UTC") : new Date(now.getTime() + FOCUS_DEFAULT_DAYS * DAY_MS).toISOString();
+export const maxFocusEnd = (now: Date) => new Date(now.getTime() + FOCUS_MAX_DAYS * DAY_MS).toISOString();
+export const coverageOf = (items: readonly { key: string; kcal: number }[], usedKeys: ReadonlySet<string>) => {
+  const total = items.reduce((s, i) => s + Math.max(0, i.kcal), 0);
   if (!(total > 0)) return 0;
-  const covered = items.filter((item) => usedKeys.has(item.key))
-    .reduce((sum, item) => sum + Math.max(0, item.kcal), 0);
-  return Math.round((covered / total) * 4) / 4;
-}
-
-/** One food identity that counts as "on the list or in the pantry" from `from` to `to` (inclusive). */
-export type FocusKey = { key: string; from: string; to: string };
-
-/** What the phone and the coach rank by: the stored end and the dated keys (GET /api/shopping/focus). */
-export type FocusState = { until: string | null; keys: FocusKey[] };
-
-/** The identity `lib/meals/parts.ts` `foodKey` gives a food of this name (same normalization). */
-export function focusNameKey(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-type KeyPeriod = Pick<ShoppingPeriod, "id" | "startDate" | "endDate">;
-type KeyLine = Pick<ShoppingLine, "id" | "periodId" | "name" | "checked" | "origin">;
-
-/**
- * D7's evidence as dated keys: every used line (checked, a checked purchase window, or manual)
- * for its period's line box, and every confirmed pantry item for its 14-day box, less a row set
- * to 0 g (`pantryAmountCounts`; a row with no amount still counts). The caller reads
- * only live rows (soft-deleted periods, lines, windows and pantry items left out).
- */
+  return Math.round((items.filter((i) => usedKeys.has(i.key)).reduce((s, i) => s + Math.max(0, i.kcal), 0) / total) * 4) / 4;
+};
 export function focusKeysFrom(input: {
-  periods: readonly KeyPeriod[]; lines: readonly KeyLine[];
+  periods: readonly Pick<ShoppingPeriod, "id" | "startDate" | "endDate">[];
+  lines: readonly Pick<ShoppingLine, "id" | "periodId" | "name" | "checked" | "origin">[];
   checkedWindowLineIds: ReadonlySet<string>;
-  pantry: readonly (Pick<PantryItem, "name" | "confirmedAt">
-    & { confirmedGrams?: number | string | null })[]; zone?: string | null;
+  pantry: readonly (Pick<PantryItem, "name" | "confirmedAt"> & { confirmedGrams?: number | string | null })[]; zone?: string | null;
 }): FocusKey[] {
-  const byId = new Map(input.periods.map((period) => [period.id, period]));
+  const byId = new Map(input.periods.map((p) => [p.id, p]));
   const keys: FocusKey[] = [];
-  for (const line of input.lines) {
-    const period = byId.get(line.periodId);
-    if (!period || !isUsedLine(line, input.checkedWindowLineIds.has(line.id))) continue;
-    const key = focusNameKey(line.name);
-    if (key) keys.push({ key, from: period.startDate, to: lineBoxEnd(period) });
+  for (const l of input.lines) {
+    const p = byId.get(l.periodId); const key = p && isUsedLine(l, input.checkedWindowLineIds.has(l.id)) ? focusNameKey(l.name) : "";
+    if (p && key) keys.push({ key, from: p.startDate, to: lineBoxEnd(p) });
   }
-  for (const item of input.pantry) {
-    if (!pantryAmountCounts(item.confirmedGrams)) continue;
-    const key = focusNameKey(item.name);
-    const from = dateIn(item.confirmedAt, input.zone);
+  for (const i of input.pantry) {
+    const key = pantryAmountCounts(i.confirmedGrams) ? focusNameKey(i.name) : "";
+    const from = dateIn(i.confirmedAt, input.zone);
     if (key) keys.push({ key, from, to: addDays(from, PANTRY_BOX_DAYS) });
   }
-  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  const cmp = (x: string, y: string) => x < y ? -1 : x > y ? 1 : 0;
   return keys.sort((a, b) => cmp(a.key, b.key) || cmp(a.from, b.from) || cmp(a.to, b.to));
 }
-
-/** The keys that count on `date`. */
-export function focusKeysOn(keys: readonly FocusKey[], date: string): Set<string> {
-  return new Set(keys.filter((row) => date >= row.from && date <= row.to).map((row) => row.key));
-}
-
-/**
- * The plate ranking's focus input for `date`, or undefined when focus is off: unset, ended by
- * `now`, or `date` after the end's own date (in `zone`; the device's zone without one). While on,
- * every generator ranks by (fits, coverage, score) — D7 — even when no key counts that day.
- */
-export function focusRankingOn(state: FocusState | null | undefined, date: string, now: Date,
-  zone?: string | null): (FocusRanking & { id: string }) | undefined {
-  if (!state || !shoppingFocusActive(state.until, now)) return undefined;
-  if (date > dateIn(state.until as string, zone)) return undefined;
+export const focusKeysOn = (keys: readonly FocusKey[], date: string) =>
+  new Set(keys.filter((r) => date >= r.from && date <= r.to).map((r) => r.key));
+export function focusRankingOn(state: FocusState | null | undefined, date: string, now: Date, zone?: string | null): (FocusRanking & { id: string }) | undefined {
+  if (!state || !shoppingFocusActive(state.until, now) || date > dateIn(state.until as string, zone)) return undefined;
   const used = focusKeysOn(state.keys, date);
-  return { id: `${state.until}|${[...used].sort().join(",")}`,
-    coverageOf: (items) => coverageOf(items, used) };
+  return { id: `${state.until}|${[...used].sort().join(",")}`, coverageOf: (items) => coverageOf(items, used) };
 }

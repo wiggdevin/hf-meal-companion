@@ -1,14 +1,11 @@
 import type { ShoppingLine } from "./types";
 
 export type ProposedLine = ShoppingLine & { retained?: true };
-
-/** Keep edited derived rows visible through preview; SQL converts them to manual on accept. */
-export function preserveEditedLines(existing: readonly ShoppingLine[],
-  proposed: readonly ShoppingLine[]): { lines: ProposedLine[]; retained: ShoppingLine[] } {
-  const next = new Set(proposed.filter((line) => line.origin === "plan")
-    .map((line) => line.id));
-  const retained = existing.filter((line) => line.origin === "plan" && !next.has(line.id)
-    && (line.checked || line.pinned || Boolean(line.note)));
-  return { lines: [...proposed, ...retained.map((line) => ({ ...line, retained: true as const }))],
-    retained };
+export function preserveEditedLines(
+  existing: readonly ShoppingLine[],
+  proposed: readonly ShoppingLine[],
+): { lines: ProposedLine[]; retained: ShoppingLine[] } {
+  const next = new Set(proposed.filter((l) => l.origin === "plan").map((l) => l.id));
+  const retained = existing.filter((l) => l.origin === "plan" && !next.has(l.id) && (l.checked || l.pinned || Boolean(l.note)));
+  return { lines: [...proposed, ...retained.map((l) => ({ ...l, retained: true as const }))], retained };
 }

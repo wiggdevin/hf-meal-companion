@@ -1,55 +1,18 @@
-/**
- * Self-serve account deletion, server side (`POST /api/account/delete`).
- *
- * Order, chosen so a failure at any step leaves nothing orphaned and a retry finishes the job:
- *
- *  1. Storage: every object under `media/<user id>/` is removed while the account still exists.
- *     If Storage fails, nothing else has changed: the account is whole and the user can retry.
- *  2. `delete_account(user)` (migration 20261231230000): ONE transaction removes every row the
- *     account owns — the rows no cascade reaches, its job-cursor retry keys and rate-limit
- *     windows, then the `auth.users` row, which every account table cascades from. It either
- *     happens whole or not at all, so the database never holds half an account.
- *  3. The Auth admin API delete: GoTrue's own confirmation that the user is gone. After step 2 it
- *     answers "user not found", which counts as done; if a GoTrue ever kept state outside the
- *     auth row, this is the call that clears it.
- *
- * Every step is retry-safe: a removed object is not listed again, the function answers
- * `already_gone` for an account it already deleted, and the admin delete accepts "not found".
- * Shared catalog tables are never touched (the function deletes by account id only).
- *
- * Not reached: the nightly whole-database JSON backup in the `backups` bucket. It holds every
- * account at once and is replaced daily; a deleted account leaves it as those copies age out.
- */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { MEDIA_BUCKET } from "@/lib/server/media";
+import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
-/** How recently the user must have signed in (a fresh code) to delete the account. */
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
-
-const PAGE = 1000;
-const REMOVE_BATCH = 100;
-/** At most this many list-and-remove passes (50,000 objects) before the request gives up. */
-const MAX_PASSES = 50;
-const MAX_DEPTH = 3;
 const SOCIAL_MEDIA_BUCKET = "social-media";
 const FOLDER_SEGMENT = /^[0-9A-Za-z-]+$/;
-
 export type AccountDeleteResult = { status: "deleted" | "already_gone" };
-
-type AmrEntry = { method?: unknown; timestamp?: unknown };
-
-/** The newest authentication time in the session's claims (seconds), or null. */
+const storageErr = (msg: string, cause?: unknown) => new HttpError(503, "storage_unavailable", msg, cause ? { cause } : undefined);
 export function lastSignInAt(claims: { amr?: unknown } | null | undefined): number | null {
-  const amr = Array.isArray(claims?.amr) ? (claims.amr as AmrEntry[]) : [];
-  const times = amr.map((e) => e?.timestamp).filter((t): t is number => typeof t === "number" && Number.isFinite(t));
+  const times = (Array.isArray(claims?.amr) ? (claims.amr as { timestamp?: unknown }[]) : [])
+    .map((e) => e?.timestamp).filter((t): t is number => typeof t === "number" && Number.isFinite(t));
   return times.length ? Math.max(...times) : null;
 }
-
-/**
- * 401 `reauth_required` unless the session's own sign-in (its `amr` timestamp, which a token
- * refresh does not move) is within RECENT_SIGN_IN_SECONDS. The phone then sends a sign-in code.
- */
 export async function requireRecentSignIn(client: SupabaseClient, now: number = Date.now()): Promise<void> {
   const { data, error } = await client.auth.getClaims();
   const at = error ? null : lastSignInAt(data?.claims as { amr?: unknown } | undefined);
@@ -57,152 +20,73 @@ export async function requireRecentSignIn(client: SupabaseClient, now: number = 
     throw new HttpError(401, "reauth_required", "Confirm it is you with a sign-in code first.");
   }
 }
-
-/** Every object path under `prefix` in `bucket` (one level of folders per depth). */
-async function listObjects(
-  admin: SupabaseClient,
-  bucket: string,
-  prefix: string,
-  depth = 0,
-): Promise<string[]> {
-  const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: PAGE, offset: 0 });
-  // A deployment without the community migrations has no `social-media` bucket, so no files in it.
+async function listObjects(admin: SupabaseClient, bucket: string, prefix: string, depth = 0): Promise<string[]> {
+  const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 1000, offset: 0 });
   if (error && bucket === SOCIAL_MEDIA_BUCKET && /bucket not found/i.test(error.message)) return [];
-  if (error) throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
+  if (error) throw storageErr("Could not reach your files. Try again.", error);
   const paths: string[] = [];
   for (const entry of data ?? []) {
     const path = `${prefix}/${entry.name}`;
-    // A folder has no id; objects do.
-    if (entry.id === null || entry.id === undefined) {
-      // Never report the account deleted with files left behind.
-      if (depth >= MAX_DEPTH) throw new HttpError(503, "storage_unavailable", "Could not remove your files. Try again.");
+    if (entry.id == null) {
+      if (depth >= 3) throw storageErr("Could not remove your files. Try again.");
       paths.push(...await listObjects(admin, bucket, path, depth + 1));
-    } else {
-      paths.push(path);
-    }
+    } else paths.push(path);
   }
   return paths;
 }
-
-/** Removes every object under `<bucket>/<prefix>/`. Lists again after each pass until nothing is left. */
-async function removeBucketPrefix(
-  admin: SupabaseClient,
-  bucket: string,
-  prefix: string,
-): Promise<number> {
+async function removeBucketPrefix(admin: SupabaseClient, bucket: string, prefix: string): Promise<number> {
   let removed = 0;
-  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+  for (let pass = 0; pass < 50; pass += 1) {
     const paths = await listObjects(admin, bucket, prefix);
     if (paths.length === 0) return removed;
-    for (let i = 0; i < paths.length; i += REMOVE_BATCH) {
-      const { error } = await admin.storage.from(bucket).remove(paths.slice(i, i + REMOVE_BATCH));
-      if (error) throw new HttpError(503, "storage_unavailable", "Could not remove your files. Try again.", { cause: error });
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error } = await admin.storage.from(bucket).remove(paths.slice(i, i + 100));
+      if (error) throw storageErr("Could not remove your files. Try again.", error);
     }
     removed += paths.length;
   }
-  throw new HttpError(503, "storage_unavailable", "Too many files to remove at once. Try again.");
+  throw storageErr("Too many files to remove at once. Try again.");
 }
-
-function isMissingSocialSchemaOrTable(error: { code?: string } | null): boolean {
-  const code = error?.code;
-  return code === "42P01" || code === "3F000" || code === "PGRST205" || code === "PGRST106";
+async function querySocialId(query: () => PromiseLike<{ data: unknown; error: { code?: string } | null }>, field: string) {
+  const { data, error } = await query();
+  if (error && !isMissingSchemaOrTable(error)) throw storageErr("Could not reach your files. Try again.", error);
+  const val = (data as Record<string, unknown> | null)?.[field];
+  return typeof val === "string" ? val : null;
 }
-
-/**
- * `social_accounts.public_profile_id` is written by the signed-in user, so it can name somebody
- * else's profile. That folder is never this account's to delete.
- */
-async function ownedByAnotherAccount(admin: SupabaseClient, profileId: string, userId: string): Promise<boolean> {
-  if (typeof (admin as Partial<SupabaseClient>).schema !== "function") return false;
-  const { data, error } = await admin.schema("social").from("profiles")
-    .select("user_id").eq("public_profile_id", profileId).maybeSingle();
-  if (error && !isMissingSocialSchemaOrTable(error)) {
-    throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
-  }
-  const owner = (data as { user_id?: unknown } | null)?.user_id;
-  return typeof owner === "string" && owner !== userId;
-}
-
-/**
- * Looks up any `public_profile_id` owned by `userId` in `social.profiles` and
- * `public.social_accounts` so `social-media/<publicProfileId>/...` objects are removed before the
- * database rows cascade away.
- */
+/** Never delete another account's social-media folder even if client-written social_accounts names it. */
 async function readAccountSocialProfileIds(admin: SupabaseClient, userId: string): Promise<string[]> {
   const ids = new Set<string>();
   const client = admin as Partial<Pick<SupabaseClient, "schema" | "from">>;
-
   if (typeof client.schema === "function") {
-    const { data, error } = await client
-      .schema("social")
-      .from("profiles")
-      .select("public_profile_id")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error && !isMissingSocialSchemaOrTable(error)) {
-      throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
-    }
-    const id = (data as { public_profile_id?: unknown } | null)?.public_profile_id;
-    if (typeof id === "string" && FOLDER_SEGMENT.test(id)) {
-      ids.add(id);
-    }
+    const id = await querySocialId(() => client.schema!("social").from("profiles").select("public_profile_id").eq("user_id", userId).maybeSingle(), "public_profile_id");
+    if (id && FOLDER_SEGMENT.test(id)) ids.add(id);
   }
-
   if (typeof client.from === "function") {
-    const { data, error } = await client
-      .from("social_accounts")
-      .select("public_profile_id")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error && !isMissingSocialSchemaOrTable(error)) {
-      throw new HttpError(503, "storage_unavailable", "Could not reach your files. Try again.", { cause: error });
-    }
-    const id = (data as { public_profile_id?: unknown } | null)?.public_profile_id;
-    if (typeof id === "string" && FOLDER_SEGMENT.test(id) && !ids.has(id)
-      && !await ownedByAnotherAccount(admin, id, userId)) {
-      ids.add(id);
+    const id = await querySocialId(() => client.from!("social_accounts").select("public_profile_id").eq("user_id", userId).maybeSingle(), "public_profile_id");
+    if (id && FOLDER_SEGMENT.test(id) && !ids.has(id)) {
+      const owner = typeof client.schema === "function"
+        ? await querySocialId(() => client.schema!("social").from("profiles").select("user_id").eq("public_profile_id", id).maybeSingle(), "user_id") : null;
+      if (!owner || owner === userId) ids.add(id);
     }
   }
-
   return [...ids];
 }
-
-/** Removes every `media/<userId>/` and `social-media/<publicProfileId>/` object. */
 export async function removeAccountMedia(admin: SupabaseClient, userId: string): Promise<number> {
   let removed = await removeBucketPrefix(admin, MEDIA_BUCKET, userId);
-  const socialProfileIds = await readAccountSocialProfileIds(admin, userId);
-  for (const profileId of socialProfileIds) {
-    removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
-  }
+  for (const profileId of await readAccountSocialProfileIds(admin, userId)) removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
   return removed;
 }
-
-/** PostgREST's "no such function" (PGRST202) and Postgres' undefined_function (42883). */
-function isMissingFunction(error: { code?: string } | null): boolean {
-  return error?.code === "42883" || error?.code === "PGRST202";
-}
-
-function isUserNotFound(error: { status?: number; code?: string } | null): boolean {
-  return error?.status === 404 || error?.code === "user_not_found";
-}
-
-/** Steps 1-3 above, for the session-verified `userId` only. */
 export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
   await removeAccountMedia(admin, userId);
-
   const { data, error } = await admin.rpc("delete_account", { p_user_id: userId });
-  if (isMissingFunction(error)) {
-    throw new HttpError(503, "account_deletion_unavailable", "Account deletion is not available yet.", { cause: error });
-  }
+  if (isMissingFunction(error)) throw new HttpError(503, "account_deletion_unavailable", "Account deletion is not available yet.", { cause: error });
   if (error) throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.", { cause: error });
   const status = (data as { status?: unknown } | null)?.status;
-  if (status !== "deleted" && status !== "already_gone") {
-    throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.");
-  }
-
+  if (status !== "deleted" && status !== "already_gone") throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.");
   const auth = await admin.auth.admin.deleteUser(userId);
-  if (auth.error && !isUserNotFound(auth.error as { status?: number; code?: string })) {
-    throw new HttpError(502, "account_delete_failed", "Could not finish deleting your account. Try again.", { cause: auth.error });
+  const authErr = auth.error as { status?: number; code?: string } | null;
+  if (authErr && authErr.status !== 404 && authErr.code !== "user_not_found") {
+    throw new HttpError(502, "account_delete_failed", "Could not finish deleting your account. Try again.", { cause: authErr });
   }
   return { status };
 }

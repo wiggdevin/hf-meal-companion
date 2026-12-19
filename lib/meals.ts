@@ -1,953 +1,160 @@
-/**
- * The meal library — the rotating options that fill each slot, plus the
- * Floor Day template. PRD §6.3, §7.2, §7.3; numbers transcribed from
- * `../../analysis/targets.md` §5 (per-slot targets) and §7 (Floor Day).
- *
- * GAP NOTE FOR THE BUILD REPORT: this file did not exist before this build
- * even though the PRD and the Today-screen brief both assume it. It is new
- * data, not a reimplementation of anything in plan.ts/targets.ts/scaling.ts —
- * those files are imported and used as-is (macroKcal for Atwater math). The
- * date -> meal rotation and swap precedence live in `lib/rotation.ts`, the
- * seam file between this library and plan.ts; this file only owns the raw
- * options (`getMealOptions`) and the Floor Day template (`FLOOR_DAY_MEALS`).
- *
- * MODELLING CHOICE: every FoodComponent here carries macros for ONE role
- * only (a "protein" item's macros are pure protein/fat, a "carb" item pure
- * carbs, a "fat" item pure fat) — real food is messier than that, but it
- * keeps each meal's macros == the exact sum of its components (enforced by
- * the `meal()` builder below, per the "must be validated by test" comment
- * on `Meal.macros` in types.ts) without hand-tuning kcal to match a
- * database. Every rotation option in a given (dayType, slot) hits the SAME
- * target macros as every other option in that slot — required by PRD §7.3
- * ("Swapping must NOT change the day's macro targets").
- *
- * Floor Day (§7.2/§7 "Floor Day") only replaces meal-1/meal-2/meal-3 — the
- * three real-food slots. Coffee, the pre-training carbs, the Wednesday
- * refuel and the optional hot chocolate stay untouched: they are already
- * zero-decision, ritual-sized items, so there is nothing to simplify away.
- */
-
+/** Rotating meal library per (dayType, slot) plus legacy Floor Day template. */
 import { macroKcal } from "./scaling";
 import type { DayType, FoodComponent, Macros, Meal, MealTag, SlotId } from "./types";
 
-// -------------------------------------------------------------- builders
+type RoleCode = "p" | "c" | "f" | "x";
+type ItemSpec = readonly [name: string, qty: number, unit: FoodComponent["unit"], role: RoleCode, a: number, b?: number, c?: number];
+type MealSpec = readonly [name: string, items: readonly ItemSpec[], prepMinutes: number, tags?: readonly MealTag[]];
 
-function macros(protein: number, carbs: number, fat: number): Macros {
-  return { protein, carbs, fat, kcal: macroKcal({ protein, carbs, fat }) };
+const ROLES: Record<RoleCode, FoodComponent["role"]> = { p: "protein", c: "carb", f: "fat", x: "free" };
+const [LF, LO, NC, EO, FD] = ["low-fibre", "leftovers-friendly", "no-cook", "eat-out-ok", "floor-day"] as const;
+const macros = (protein: number, carbs: number, fat: number): Macros => ({ protein, carbs, fat, kcal: macroKcal({ protein, carbs, fat }) });
+const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+function buildMeal(slot: SlotId, [name, items, prepMinutes, tags = []]: MealSpec): Meal {
+  const components: FoodComponent[] = items.map(([n, qty, unit, r, a, b = 0, c = 0]) => ({
+    name: n, qty, unit, role: ROLES[r],
+    macros: r === "p" ? macros(a, 0, b) : r === "c" ? macros(0, a, 0) : r === "f" ? macros(0, 0, a) : macros(a, b, c),
+  }));
+  const t = components.reduce((acc, c) => ({ protein: acc.protein + c.macros.protein, carbs: acc.carbs + c.macros.carbs, fat: acc.fat + c.macros.fat }), { protein: 0, carbs: 0, fat: 0 });
+  return { id: `${slot}--${slugify(name)}`, name, slot, components, macros: macros(t.protein, t.carbs, t.fat), prepMinutes, tags: [...tags] };
 }
 
-function proteinItem(
-  name: string,
-  qty: number,
-  unit: FoodComponent["unit"],
-  protein: number,
-  fat = 0
-): FoodComponent {
-  return { name, qty, unit, role: "protein", macros: macros(protein, 0, fat) };
-}
-
-function carbItem(
-  name: string,
-  qty: number,
-  unit: FoodComponent["unit"],
-  carbs: number
-): FoodComponent {
-  return { name, qty, unit, role: "carb", macros: macros(0, carbs, 0) };
-}
-
-function fatItem(
-  name: string,
-  qty: number,
-  unit: FoodComponent["unit"],
-  fat: number
-): FoodComponent {
-  return { name, qty, unit, role: "fat", macros: macros(0, 0, fat) };
-}
-
-function freeItem(
-  name: string,
-  qty: number,
-  unit: FoodComponent["unit"],
-  protein = 0,
-  carbs = 0,
-  fat = 0
-): FoodComponent {
-  return { name, qty, unit, role: "free", macros: macros(protein, carbs, fat) };
-}
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
-
-function meal(
-  slot: SlotId,
-  name: string,
-  components: FoodComponent[],
-  prepMinutes: number,
-  tags: MealTag[] = []
-): Meal {
-  const totals = components.reduce(
-    (acc, c) => ({
-      protein: acc.protein + c.macros.protein,
-      carbs: acc.carbs + c.macros.carbs,
-      fat: acc.fat + c.macros.fat,
-    }),
-    { protein: 0, carbs: 0, fat: 0 }
-  );
-
-  return {
-    id: `${slot}--${slugify(name)}`,
-    name,
-    slot,
-    components,
-    macros: macros(totals.protein, totals.carbs, totals.fat),
-    prepMinutes,
-    tags,
-  };
-}
-
-// ---------------------------------------------------------------- labels
+const buildSlots = (map: Partial<Record<SlotId, readonly MealSpec[]>>): Partial<Record<SlotId, Meal[]>> =>
+  Object.fromEntries((Object.entries(map) as [SlotId, readonly MealSpec[]][]).map(([slot, list]) => [slot, list.map((s) => buildMeal(slot, s))]));
 
 export const SLOT_LABELS: Record<SlotId, string> = {
-  coffee: "Coffee",
-  "pouches-pre": "Pre-training carbs",
-  "post-refuel": "Post-training refuel",
-  "meal-1": "Meal 1",
-  "meal-2": "Meal 2",
-  "meal-3": "Meal 3",
-  "meal-4": "Meal 4",
-  "meal-5": "Meal 5",
-  "meal-6": "Meal 6",
+  coffee: "Coffee", "pouches-pre": "Pre-training carbs", "post-refuel": "Post-training refuel",
+  "meal-1": "Meal 1", "meal-2": "Meal 2", "meal-3": "Meal 3", "meal-4": "Meal 4", "meal-5": "Meal 5", "meal-6": "Meal 6",
   "hot-chocolate": "Hot chocolate",
 };
 
-// ------------------------------------------------------------ the library
+const P = { chk: "Chicken breast", stk: "Sirloin steak", alb: "Canned albacore, drained", ahi: "Ahi tuna" } as const;
+const C = {
+  wr: ["White rice, cooked", "cup"], jr: ["Jasmine rice, cooked", "cup"], sp: ["Sweet potato, peeled & cooked", "cup"],
+  wp: ["White potato, peeled & boiled", "cup"], bn: ["Butternut squash, roasted", "cup"], ba: ["Banana", "whole"], ml: ["Melon", "cup"],
+} as const;
+const F = { av: "Avocado", am: "Avocado mayo", ab: "Almond butter", oo: "Olive oil" } as const;
+const p = (k: keyof typeof P, q: number, pr: number, f: number): ItemSpec => [P[k], q, "oz", "p", pr, f];
+const c = (k: keyof typeof C, q: number, cb: number): ItemSpec => [C[k][0], q, C[k][1], "c", cb];
+const f = (k: keyof typeof F, q: number, fa: number): ItemSpec => [F[k], q, "tbsp", "f", fa];
 
-const LOW_FIBRE: MealTag = "low-fibre";
+const LATTE: MealSpec = ["Latte", [["Espresso", 2, "oz", "x", 0, 0, 0], ["Oat milk", 1, "cup", "x", 3, 17, 5]], 3];
+const SHAKE: ItemSpec = ["Protein shake", 1, "whole", "p", 29, 2];
+const OAT_LATTE: ItemSpec = ["Oat milk latte", 1, "cup", "x", 1, 0, 10];
+const BANANA_L: ItemSpec = ["Banana, large", 1, "whole", "c", 31];
 
 const MEAL_LIBRARY: Record<DayType, Partial<Record<SlotId, Meal[]>>> = {
-  "training-10": {
-    coffee: [meal("coffee", "Latte", [freeItem("Espresso", 2, "oz", 0, 0, 0),
-          freeItem("Oat milk", 1, "cup", 3, 17, 5)], 3)],
+  "training-10": buildSlots({
+    coffee: [LATTE],
     "pouches-pre": [
-      meal(
-        "pouches-pre",
-        "Banana + ½ cup melon",
-        [freeItem("Banana, large", 1, "whole", 0.6, 30, 0),
-          freeItem("Melon (cantaloupe)", 0.5, "cup", 0.4, 6, 0)],
-        1,
-        ["no-cook", LOW_FIBRE]
-      ),
-      meal(
-        "pouches-pre",
-        "White rice, ¾ cup",
-        [freeItem("White rice, cooked", 0.75, "cup", 1, 36, 0)],
-        2,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "pouches-pre",
-        "Jasmine rice, ¾ cup",
-        [freeItem("Jasmine rice, cooked", 0.75, "cup", 1, 36, 0)],
-        2,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "pouches-pre",
-        "Sweet potato, ¾ cup",
-        [freeItem("Sweet potato, peeled & cooked", 0.75, "cup", 1, 36, 0)],
-        2,
-        ["leftovers-friendly"]
-      ),
-      meal(
-        "pouches-pre",
-        "Butternut squash + half a banana",
-        [freeItem("Butternut squash, roasted", 1, "cup", 0.4, 21, 0),
-          freeItem("Banana, medium (half)", 0.5, "whole", 0.6, 15, 0)],
-        2,
-        ["leftovers-friendly"]
-      ),
+      ["Banana + ½ cup melon", [["Banana, large", 1, "whole", "x", 0.6, 30, 0], ["Melon (cantaloupe)", 0.5, "cup", "x", 0.4, 6, 0]], 1, [NC, LF]],
+      ["White rice, ¾ cup", [["White rice, cooked", 0.75, "cup", "x", 1, 36, 0]], 2, [LF, LO]],
+      ["Jasmine rice, ¾ cup", [["Jasmine rice, cooked", 0.75, "cup", "x", 1, 36, 0]], 2, [LF, LO]],
+      ["Sweet potato, ¾ cup", [["Sweet potato, peeled & cooked", 0.75, "cup", "x", 1, 36, 0]], 2, [LO]],
+      ["Butternut squash + half a banana", [["Butternut squash, roasted", 1, "cup", "x", 0.4, 21, 0], ["Banana, medium (half)", 0.5, "whole", "x", 0.6, 15, 0]], 2, [LO]],
     ],
     "meal-1": [
-      meal(
-        "meal-1",
-        "Chicken, rice & avocado",
-        [
-          proteinItem("Chicken breast", 6, "oz", 45, 6),
-          carbItem("White rice, cooked", 2, "cup", 75),
-          fatItem("Avocado", 4, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-1",
-        "Steak, sweet potato & avocado",
-        [
-          proteinItem("Sirloin steak", 6.5, "oz", 45, 10),
-          carbItem("Sweet potato, peeled & cooked", 1.5, "cup", 75),
-          fatItem("Avocado", 3, "tbsp", 17),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Albacore, potato & almond butter",
-        [
-          proteinItem("Canned albacore, drained", 6.4, "oz", 45, 4),
-          carbItem("White potato, peeled & boiled", 1.5, "cup", 75),
-          fatItem("Almond butter", 2.5, "tbsp", 23),
-        ],
-        15,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-1",
-        "Ahi tuna, jasmine rice & olive oil",
-        [
-          proteinItem("Ahi tuna", 6, "oz", 45, 5),
-          carbItem("Jasmine rice, cooked", 2, "cup", 75),
-          fatItem("Olive oil", 1.6, "tbsp", 22),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-1",
-        "Steak, butternut squash & almond butter",
-        [
-          proteinItem("Sirloin steak", 6.5, "oz", 45, 10),
-          carbItem("Butternut squash, roasted", 2.2, "cup", 75),
-          fatItem("Almond butter", 1.9, "tbsp", 17),
-        ],
-        25,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Ahi tuna, melon & avocado",
-        [
-          proteinItem("Ahi tuna", 6, "oz", 45, 5),
-          carbItem("Melon", 2.5, "cup", 75),
-          fatItem("Avocado", 2.4, "tbsp", 22),
-        ],
-        5,
-        [LOW_FIBRE, "no-cook", "eat-out-ok"]
-      ),
+      ["Chicken, rice & avocado", [p("chk", 6, 45, 6), c("wr", 2, 75), f("av", 4, 21)], 20, [LF, LO]],
+      ["Steak, sweet potato & avocado", [p("stk", 6.5, 45, 10), c("sp", 1.5, 75), f("av", 3, 17)], 20, [LF]],
+      ["Albacore, potato & almond butter", [p("alb", 6.4, 45, 4), c("wp", 1.5, 75), f("ab", 2.5, 23)], 15, [LF, NC]],
+      ["Ahi tuna, jasmine rice & olive oil", [p("ahi", 6, 45, 5), c("jr", 2, 75), f("oo", 1.6, 22)], 20, [LF, LO]],
+      ["Steak, butternut squash & almond butter", [p("stk", 6.5, 45, 10), c("bn", 2.2, 75), f("ab", 1.9, 17)], 25, [LF]],
+      ["Ahi tuna, melon & avocado", [p("ahi", 6, 45, 5), c("ml", 2.5, 75), f("av", 2.4, 22)], 5, [LF, NC, EO]],
     ],
     "meal-2": [
-      meal(
-        "meal-2",
-        "Steak, banana & avocado mayo",
-        [
-          proteinItem("Sirloin steak", 6.4, "oz", 45, 9),
-          carbItem("Banana", 1.5, "whole", 38),
-          fatItem("Avocado mayo", 2.5, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Ahi, melon & almond butter",
-        [
-          proteinItem("Ahi tuna", 6, "oz", 45, 5),
-          carbItem("Melon", 1.5, "cup", 38),
-          fatItem("Almond butter", 2.5, "tbsp", 27),
-        ],
-        15,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Albacore, rice & avocado",
-        [
-          proteinItem("Canned albacore, drained", 6.4, "oz", 45, 4),
-          carbItem("White rice, cooked", 0.85, "cup", 38),
-          fatItem("Avocado", 3.1, "tbsp", 28),
-        ],
-        15,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-2",
-        "Chicken breast, sweet potato & olive oil",
-        [
-          proteinItem("Chicken breast", 6, "oz", 45, 6),
-          carbItem("Sweet potato, peeled & cooked", 0.76, "cup", 38),
-          fatItem("Olive oil", 3.06, "tbsp", 26),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-2",
-        "Steak, jasmine rice & almond butter",
-        [
-          proteinItem("Sirloin steak", 6.4, "oz", 45, 9),
-          carbItem("Jasmine rice, cooked", 1.01, "cup", 38),
-          fatItem("Almond butter", 2.56, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Albacore, banana & avocado mayo",
-        [
-          proteinItem("Canned albacore, drained", 6.4, "oz", 45, 4),
-          carbItem("Banana", 1.52, "whole", 38),
-          fatItem("Avocado mayo", 3.08, "tbsp", 28),
-        ],
-        5,
-        [LOW_FIBRE, "no-cook"]
-      ),
+      ["Steak, banana & avocado mayo", [p("stk", 6.4, 45, 9), c("ba", 1.5, 38), f("am", 2.5, 23)], 20, [LF]],
+      ["Ahi, melon & almond butter", [p("ahi", 6, 45, 5), c("ml", 1.5, 38), f("ab", 2.5, 27)], 15, [LF]],
+      ["Albacore, rice & avocado", [p("alb", 6.4, 45, 4), c("wr", 0.85, 38), f("av", 3.1, 28)], 15, [LF, NC]],
+      ["Chicken breast, sweet potato & olive oil", [p("chk", 6, 45, 6), c("sp", 0.76, 38), f("oo", 3.06, 26)], 20, [LF, LO]],
+      ["Steak, jasmine rice & almond butter", [p("stk", 6.4, 45, 9), c("jr", 1.01, 38), f("ab", 2.56, 23)], 20, [LF]],
+      ["Albacore, banana & avocado mayo", [p("alb", 6.4, 45, 4), c("ba", 1.52, 38), f("am", 3.08, 28)], 5, [LF, NC]],
     ],
     "meal-3": [
-      meal(
-        "meal-3",
-        "Chicken, butternut & olive oil",
-        [
-          proteinItem("Chicken breast", 5.5, "oz", 41, 6),
-          carbItem("Butternut squash, roasted", 1, "cup", 34),
-          fatItem("Olive oil", 1.8, "tbsp", 25),
-        ],
-        25,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-3",
-        "Steak, banana & avocado",
-        [
-          proteinItem("Sirloin steak", 5.9, "oz", 41, 8),
-          carbItem("Banana", 1.3, "whole", 34),
-          fatItem("Avocado", 2.3, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-3",
-        "Ahi, melon & almond butter",
-        [
-          proteinItem("Ahi tuna", 5.5, "oz", 41, 4),
-          carbItem("Melon", 1, "cup", 34),
-          fatItem("Almond butter", 2.7, "tbsp", 27),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
-      meal(
-        "meal-3",
-        "Albacore, sweet potato & avocado mayo",
-        [
-          proteinItem("Canned albacore, drained", 5.8, "oz", 41, 4),
-          carbItem("Sweet potato, peeled & cooked", 0.68, "cup", 34),
-          fatItem("Avocado mayo", 2.97, "tbsp", 27),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-3",
-        "Chicken breast, jasmine rice & avocado",
-        [
-          proteinItem("Chicken breast", 5.5, "oz", 41, 6),
-          carbItem("Jasmine rice, cooked", 0.91, "cup", 34),
-          fatItem("Avocado", 2.78, "tbsp", 25),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-3",
-        "Steak, potato & olive oil",
-        [
-          proteinItem("Sirloin steak", 5.9, "oz", 41, 8),
-          carbItem("White potato, peeled & boiled", 0.92, "cup", 34),
-          fatItem("Olive oil", 2.7, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
+      ["Chicken, butternut & olive oil", [p("chk", 5.5, 41, 6), c("bn", 1, 34), f("oo", 1.8, 25)], 25, [LF, LO]],
+      ["Steak, banana & avocado", [p("stk", 5.9, 41, 8), c("ba", 1.3, 34), f("av", 2.3, 23)], 20, [LF]],
+      ["Ahi, melon & almond butter", [p("ahi", 5.5, 41, 4), c("ml", 1, 34), f("ab", 2.7, 27)], 15, [LF, EO]],
+      ["Albacore, sweet potato & avocado mayo", [p("alb", 5.8, 41, 4), c("sp", 0.68, 34), f("am", 2.97, 27)], 10, [LF, NC]],
+      ["Chicken breast, jasmine rice & avocado", [p("chk", 5.5, 41, 6), c("jr", 0.91, 34), f("av", 2.78, 25)], 20, [LF, LO]],
+      ["Steak, potato & olive oil", [p("stk", 5.9, 41, 8), c("wp", 0.92, 34), f("oo", 2.7, 23)], 20, [LF, EO]],
     ],
-  },
-
-  "training-7-fasted": {
-    coffee: [meal("coffee", "Black coffee", [freeItem("Black coffee", 1, "cup")], 2)],
+  }),
+  "training-7-fasted": buildSlots({
+    coffee: [["Black coffee", [["Black coffee", 1, "cup", "x", 0, 0, 0]], 2]],
     "post-refuel": [
-      meal(
-        "post-refuel",
-        "Shake + banana + latte",
-        [
-          proteinItem("Protein shake", 1, "whole", 29, 2),
-          carbItem("Banana, large ×2", 2, "whole", 65),
-          freeItem("Oat milk latte", 1, "cup", 1, 0, 10),
-        ],
-        3,
-        ["no-cook"]
-      ),
-      meal(
-        "post-refuel",
-        "Shake + banana & melon + latte",
-        [
-          proteinItem("Protein shake", 1, "whole", 29, 2),
-          carbItem("Banana, large", 1, "whole", 31),
-          carbItem("Melon (cantaloupe)", 2.5, "cup", 34),
-          freeItem("Oat milk latte", 1, "cup", 1, 0, 10),
-        ],
-        3,
-        ["no-cook"]
-      ),
-      meal(
-        "post-refuel",
-        "Shake + banana & white rice + latte",
-        [
-          proteinItem("Protein shake", 1, "whole", 29, 2),
-          carbItem("Banana, large", 1, "whole", 31),
-          carbItem("White rice, cooked", 0.75, "cup", 34),
-          freeItem("Oat milk latte", 1, "cup", 1, 0, 10),
-        ],
-        4,
-        ["leftovers-friendly"]
-      ),
-      meal(
-        "post-refuel",
-        "Shake + banana & jasmine rice + latte",
-        [
-          proteinItem("Protein shake", 1, "whole", 29, 2),
-          carbItem("Banana, large", 1, "whole", 31),
-          carbItem("Jasmine rice, cooked", 0.75, "cup", 34),
-          freeItem("Oat milk latte", 1, "cup", 1, 0, 10),
-        ],
-        4,
-        ["leftovers-friendly"]
-      ),
-      meal(
-        "post-refuel",
-        "Shake + banana & sweet potato + latte",
-        [
-          proteinItem("Protein shake", 1, "whole", 29, 2),
-          carbItem("Banana, large", 1, "whole", 31),
-          carbItem("Sweet potato, peeled & cooked", 0.8, "cup", 34),
-          freeItem("Oat milk latte", 1, "cup", 1, 0, 10),
-        ],
-        4,
-        ["leftovers-friendly"]
-      ),
+      ["Shake + banana + latte", [SHAKE, ["Banana, large ×2", 2, "whole", "c", 65], OAT_LATTE], 3, [NC]],
+      ["Shake + banana & melon + latte", [SHAKE, BANANA_L, ["Melon (cantaloupe)", 2.5, "cup", "c", 34], OAT_LATTE], 3, [NC]],
+      ["Shake + banana & white rice + latte", [SHAKE, BANANA_L, c("wr", 0.75, 34), OAT_LATTE], 4, [LO]],
+      ["Shake + banana & jasmine rice + latte", [SHAKE, BANANA_L, c("jr", 0.75, 34), OAT_LATTE], 4, [LO]],
+      ["Shake + banana & sweet potato + latte", [SHAKE, BANANA_L, c("sp", 0.8, 34), OAT_LATTE], 4, [LO]],
     ],
     "meal-1": [
-      meal(
-        "meal-1",
-        "Chicken, rice & avocado",
-        [
-          proteinItem("Chicken breast", 5.3, "oz", 40, 5),
-          carbItem("White rice, cooked", 1.22, "cup", 55),
-          fatItem("Avocado", 2.3, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-1",
-        "Steak, potato & mayo",
-        [
-          proteinItem("Sirloin steak", 5.7, "oz", 40, 8),
-          carbItem("White potato, peeled & boiled", 1.5, "cup", 55),
-          fatItem("Avocado mayo", 2.2, "tbsp", 20),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Albacore, banana & almond butter",
-        [
-          proteinItem("Canned albacore, drained", 5.7, "oz", 40, 3),
-          carbItem("Banana", 2, "whole", 55),
-          fatItem("Almond butter", 2.8, "tbsp", 25),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-1",
-        "Ahi tuna, sweet potato & olive oil",
-        [
-          proteinItem("Ahi tuna", 5.3, "oz", 40, 4),
-          carbItem("Sweet potato, peeled & cooked", 1.1, "cup", 55),
-          fatItem("Olive oil", 2.82, "tbsp", 24),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Chicken breast, jasmine rice & almond butter",
-        [
-          proteinItem("Chicken breast", 5.3, "oz", 40, 5),
-          carbItem("Jasmine rice, cooked", 1.47, "cup", 55),
-          fatItem("Almond butter", 2.56, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-1",
-        "Albacore, melon & avocado mayo",
-        [
-          proteinItem("Canned albacore, drained", 5.7, "oz", 40, 3),
-          carbItem("Melon", 1.83, "cup", 55),
-          fatItem("Avocado mayo", 2.75, "tbsp", 25),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
+      ["Chicken, rice & avocado", [p("chk", 5.3, 40, 5), c("wr", 1.22, 55), f("av", 2.3, 23)], 20, [LF, LO]],
+      ["Steak, potato & mayo", [p("stk", 5.7, 40, 8), c("wp", 1.5, 55), f("am", 2.2, 20)], 20, [LF]],
+      ["Albacore, banana & almond butter", [p("alb", 5.7, 40, 3), c("ba", 2, 55), f("ab", 2.8, 25)], 10, [LF, NC]],
+      ["Ahi tuna, sweet potato & olive oil", [p("ahi", 5.3, 40, 4), c("sp", 1.1, 55), f("oo", 2.82, 24)], 20, [LF]],
+      ["Chicken breast, jasmine rice & almond butter", [p("chk", 5.3, 40, 5), c("jr", 1.47, 55), f("ab", 2.56, 23)], 20, [LF, LO]],
+      ["Albacore, melon & avocado mayo", [p("alb", 5.7, 40, 3), c("ml", 1.83, 55), f("am", 2.75, 25)], 10, [LF, NC]],
     ],
     "meal-2": [
-      meal(
-        "meal-2",
-        "Chicken, rice & olive oil",
-        [
-          proteinItem("Chicken breast", 4.7, "oz", 35, 5),
-          carbItem("White rice, cooked", 1, "cup", 45),
-          fatItem("Olive oil", 2.6, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-2",
-        "Ahi, sweet potato & avocado",
-        [
-          proteinItem("Ahi tuna", 4.7, "oz", 35, 3),
-          carbItem("Sweet potato, peeled & cooked", 0.9, "cup", 45),
-          fatItem("Avocado", 2.5, "tbsp", 25),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Steak, banana & mayo",
-        [
-          proteinItem("Sirloin steak", 5, "oz", 35, 7),
-          carbItem("Banana", 1.7, "whole", 45),
-          fatItem("Avocado mayo", 2.1, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Albacore, jasmine rice & almond butter",
-        [
-          proteinItem("Canned albacore, drained", 4.9, "oz", 35, 3),
-          carbItem("Jasmine rice, cooked", 1.2, "cup", 45),
-          fatItem("Almond butter", 2.78, "tbsp", 25),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-2",
-        "Chicken caesar wrap (GF, no parm), melon & avocado",
-        [
-          proteinItem("Chicken breast", 4.7, "oz", 35, 5),
-          carbItem("Melon", 1.5, "cup", 45),
-          fatItem("Avocado", 2.56, "tbsp", 23),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
-      meal(
-        "meal-2",
-        "Steak, sweet potato & olive oil",
-        [
-          proteinItem("Sirloin steak", 5, "oz", 35, 7),
-          carbItem("Sweet potato, peeled & cooked", 0.9, "cup", 45),
-          fatItem("Olive oil", 2.47, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
+      ["Chicken, rice & olive oil", [p("chk", 4.7, 35, 5), c("wr", 1, 45), f("oo", 2.6, 23)], 20, [LF, LO]],
+      ["Ahi, sweet potato & avocado", [p("ahi", 4.7, 35, 3), c("sp", 0.9, 45), f("av", 2.5, 25)], 20, [LF]],
+      ["Steak, banana & mayo", [p("stk", 5, 35, 7), c("ba", 1.7, 45), f("am", 2.1, 21)], 20, [LF]],
+      ["Albacore, jasmine rice & almond butter", [p("alb", 4.9, 35, 3), c("jr", 1.2, 45), f("ab", 2.78, 25)], 10, [LF, NC]],
+      ["Chicken caesar wrap (GF, no parm), melon & avocado", [p("chk", 4.7, 35, 5), c("ml", 1.5, 45), f("av", 2.56, 23)], 15, [LF, EO]],
+      ["Steak, sweet potato & olive oil", [p("stk", 5, 35, 7), c("sp", 0.9, 45), f("oo", 2.47, 21)], 20, [LF, EO]],
     ],
     "meal-3": [
-      meal(
-        "meal-3",
-        "Chicken, butternut & olive oil",
-        [
-          proteinItem("Chicken breast", 4, "oz", 30, 4),
-          carbItem("Butternut squash, roasted", 1.03, "cup", 35),
-          fatItem("Olive oil", 2.6, "tbsp", 23),
-        ],
-        25,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-3",
-        "Steak, melon & avocado",
-        [
-          proteinItem("Sirloin steak", 4.3, "oz", 30, 6),
-          carbItem("Melon", 1, "cup", 35),
-          fatItem("Avocado", 2.4, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-3",
-        "Albacore, rice & almond butter",
-        [
-          proteinItem("Canned albacore, drained", 4.3, "oz", 30, 3),
-          carbItem("White rice, cooked", 0.78, "cup", 35),
-          fatItem("Almond butter", 2.4, "tbsp", 24),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-3",
-        "Ahi tuna, banana & avocado mayo",
-        [
-          proteinItem("Ahi tuna", 4, "oz", 30, 3),
-          carbItem("Banana", 1.4, "whole", 35),
-          fatItem("Avocado mayo", 2.64, "tbsp", 24),
-        ],
-        5,
-        [LOW_FIBRE, "no-cook", "eat-out-ok"]
-      ),
-      meal(
-        "meal-3",
-        "Eggs & prosciutto, sweet potato & avocado",
-        [
-          proteinItem("Eggs ×4", 4, "whole", 26, 20),
-          proteinItem("Prosciutto", 1, "oz", 4, 3),
-          carbItem("Sweet potato, peeled & cooked", 0.7, "cup", 35),
-          fatItem("Avocado", 0.44, "tbsp", 4),
-        ],
-        10,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-3",
-        "Chicken breast, potato & olive oil",
-        [
-          proteinItem("Chicken breast", 4, "oz", 30, 4),
-          carbItem("White potato, peeled & boiled", 0.95, "cup", 35),
-          fatItem("Olive oil", 2.71, "tbsp", 23),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
+      ["Chicken, butternut & olive oil", [p("chk", 4, 30, 4), c("bn", 1.03, 35), f("oo", 2.6, 23)], 25, [LF, LO]],
+      ["Steak, melon & avocado", [p("stk", 4.3, 30, 6), c("ml", 1, 35), f("av", 2.4, 21)], 20, [LF]],
+      ["Albacore, rice & almond butter", [p("alb", 4.3, 30, 3), c("wr", 0.78, 35), f("ab", 2.4, 24)], 10, [LF, NC]],
+      ["Ahi tuna, banana & avocado mayo", [p("ahi", 4, 30, 3), c("ba", 1.4, 35), f("am", 2.64, 24)], 5, [LF, NC, EO]],
+      ["Eggs & prosciutto, sweet potato & avocado", [["Eggs ×4", 4, "whole", "p", 26, 20], ["Prosciutto", 1, "oz", "p", 4, 3], c("sp", 0.7, 35), f("av", 0.44, 4)], 10, [LF]],
+      ["Chicken breast, potato & olive oil", [p("chk", 4, 30, 4), c("wp", 0.95, 35), f("oo", 2.71, 23)], 20, [LF, LO]],
     ],
-  },
-
-  rest: {
-    coffee: [meal("coffee", "Latte", [freeItem("Espresso", 2, "oz", 0, 0, 0),
-          freeItem("Oat milk", 1, "cup", 3, 17, 5)], 3)],
+  }),
+  rest: buildSlots({
+    coffee: [LATTE],
     "meal-1": [
-      meal(
-        "meal-1",
-        "Chicken & avocado",
-        [
-          proteinItem("Chicken breast", 5.9, "oz", 44, 6),
-          carbItem("Banana (half)", 0.5, "whole", 12),
-          fatItem("Avocado", 2.3, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-1",
-        "Steak & avocado",
-        [
-          proteinItem("Sirloin steak", 6.3, "oz", 44, 9),
-          carbItem("Melon", 0.4, "cup", 12),
-          fatItem("Avocado", 2, "tbsp", 18),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Ahi & almond butter",
-        [
-          proteinItem("Ahi tuna", 5.9, "oz", 44, 4),
-          carbItem("Banana (half)", 0.5, "whole", 12),
-          fatItem("Almond butter", 2.3, "tbsp", 23),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
-      meal(
-        "meal-1",
-        "Albacore, melon & avocado mayo",
-        [
-          proteinItem("Canned albacore, drained", 6.2, "oz", 44, 4),
-          carbItem("Melon", 0.4, "cup", 12),
-          fatItem("Avocado mayo", 2.53, "tbsp", 23),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-1",
-        "Steak, banana & avocado mayo",
-        [
-          proteinItem("Sirloin steak", 6.3, "oz", 44, 9),
-          carbItem("Banana", 0.48, "whole", 12),
-          fatItem("Avocado mayo", 2, "tbsp", 18),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-1",
-        "Chicken breast, melon & almond butter",
-        [
-          proteinItem("Chicken breast", 5.9, "oz", 44, 6),
-          carbItem("Melon", 0.4, "cup", 12),
-          fatItem("Almond butter", 2.33, "tbsp", 21),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
+      ["Chicken & avocado", [p("chk", 5.9, 44, 6), ["Banana (half)", 0.5, "whole", "c", 12], f("av", 2.3, 21)], 20, [LF, LO]],
+      ["Steak & avocado", [p("stk", 6.3, 44, 9), c("ml", 0.4, 12), f("av", 2, 18)], 20, [LF]],
+      ["Ahi & almond butter", [p("ahi", 5.9, 44, 4), ["Banana (half)", 0.5, "whole", "c", 12], f("ab", 2.3, 23)], 15, [LF, EO]],
+      ["Albacore, melon & avocado mayo", [p("alb", 6.2, 44, 4), c("ml", 0.4, 12), f("am", 2.53, 23)], 10, [LF, NC]],
+      ["Steak, banana & avocado mayo", [p("stk", 6.3, 44, 9), c("ba", 0.48, 12), f("am", 2, 18)], 20, [LF]],
+      ["Chicken breast, melon & almond butter", [p("chk", 5.9, 44, 6), c("ml", 0.4, 12), f("ab", 2.33, 21)], 20, [LF, LO]],
     ],
     "meal-2": [
-      meal(
-        "meal-2",
-        "Chicken, sweet potato & olive oil",
-        [
-          proteinItem("Chicken breast", 5.7, "oz", 43, 5),
-          carbItem("Sweet potato, peeled & cooked", 0.44, "cup", 22),
-          fatItem("Olive oil", 2.4, "tbsp", 22),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-2",
-        "Steak, banana & avocado",
-        [
-          proteinItem("Sirloin steak", 6.1, "oz", 43, 8),
-          carbItem("Banana", 0.8, "whole", 22),
-          fatItem("Avocado", 2.1, "tbsp", 19),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-2",
-        "Albacore, melon & almond butter",
-        [
-          proteinItem("Canned albacore, drained", 6.1, "oz", 43, 3),
-          carbItem("Melon", 0.58, "cup", 22),
-          fatItem("Almond butter", 2.4, "tbsp", 24),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-2",
-        "Ahi tuna, sweet potato & avocado mayo",
-        [
-          proteinItem("Ahi tuna", 5.7, "oz", 43, 4),
-          carbItem("Sweet potato, peeled & cooked", 0.44, "cup", 22),
-          fatItem("Avocado mayo", 2.53, "tbsp", 23),
-        ],
-        15,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-2",
-        "Chicken breast, banana & almond butter",
-        [
-          proteinItem("Chicken breast", 5.7, "oz", 43, 5),
-          carbItem("Banana", 0.88, "whole", 22),
-          fatItem("Almond butter", 2.44, "tbsp", 22),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-2",
-        "Steak, melon & avocado mayo",
-        [
-          proteinItem("Sirloin steak", 6.1, "oz", 43, 8),
-          carbItem("Melon", 0.73, "cup", 22),
-          fatItem("Avocado mayo", 2.09, "tbsp", 19),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
+      ["Chicken, sweet potato & olive oil", [p("chk", 5.7, 43, 5), c("sp", 0.44, 22), f("oo", 2.4, 22)], 20, [LF, LO]],
+      ["Steak, banana & avocado", [p("stk", 6.1, 43, 8), c("ba", 0.8, 22), f("av", 2.1, 19)], 20, [LF]],
+      ["Albacore, melon & almond butter", [p("alb", 6.1, 43, 3), c("ml", 0.58, 22), f("ab", 2.4, 24)], 10, [LF, NC]],
+      ["Ahi tuna, sweet potato & avocado mayo", [p("ahi", 5.7, 43, 4), c("sp", 0.44, 22), f("am", 2.53, 23)], 15, [LF, NC]],
+      ["Chicken breast, banana & almond butter", [p("chk", 5.7, 43, 5), c("ba", 0.88, 22), f("ab", 2.44, 22)], 20, [LF, LO]],
+      ["Steak, melon & avocado mayo", [p("stk", 6.1, 43, 8), c("ml", 0.73, 22), f("am", 2.09, 19)], 15, [LF, EO]],
     ],
     "meal-3": [
-      meal(
-        "meal-3",
-        "Chicken, rice & avocado",
-        [
-          proteinItem("Chicken breast", 5.6, "oz", 42, 4),
-          carbItem("White rice, cooked", 0.82, "cup", 37),
-          fatItem("Avocado", 1.8, "tbsp", 16),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-3",
-        "Steak, potato & mayo",
-        [
-          proteinItem("Sirloin steak", 6, "oz", 42, 6),
-          carbItem("White potato, peeled & boiled", 1, "cup", 37),
-          fatItem("Avocado mayo", 1.6, "tbsp", 14),
-        ],
-        20,
-        [LOW_FIBRE]
-      ),
-      meal(
-        "meal-3",
-        "Ahi, banana & almond butter",
-        [
-          proteinItem("Ahi tuna", 5.6, "oz", 42, 3),
-          carbItem("Banana", 1.5, "whole", 37),
-          fatItem("Almond butter", 1.9, "tbsp", 17),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
-      meal(
-        "meal-3",
-        "Albacore, sweet potato & olive oil",
-        [
-          proteinItem("Canned albacore, drained", 5.9, "oz", 42, 3),
-          carbItem("Sweet potato, peeled & cooked", 0.74, "cup", 37),
-          fatItem("Olive oil", 2, "tbsp", 17),
-        ],
-        10,
-        [LOW_FIBRE, "no-cook"]
-      ),
-      meal(
-        "meal-3",
-        "Chicken breast, banana & avocado",
-        [
-          proteinItem("Chicken breast", 5.6, "oz", 42, 4),
-          carbItem("Banana", 1.48, "whole", 37),
-          fatItem("Avocado", 1.78, "tbsp", 16),
-        ],
-        20,
-        [LOW_FIBRE, "leftovers-friendly"]
-      ),
-      meal(
-        "meal-3",
-        "Steak, melon & avocado mayo",
-        [
-          proteinItem("Sirloin steak", 6, "oz", 42, 6),
-          carbItem("Melon", 1.06, "cup", 37),
-          fatItem("Avocado mayo", 1.54, "tbsp", 14),
-        ],
-        15,
-        [LOW_FIBRE, "eat-out-ok"]
-      ),
+      ["Chicken, rice & avocado", [p("chk", 5.6, 42, 4), c("wr", 0.82, 37), f("av", 1.8, 16)], 20, [LF, LO]],
+      ["Steak, potato & mayo", [p("stk", 6, 42, 6), c("wp", 1, 37), f("am", 1.6, 14)], 20, [LF]],
+      ["Ahi, banana & almond butter", [p("ahi", 5.6, 42, 3), c("ba", 1.5, 37), f("ab", 1.9, 17)], 15, [LF, EO]],
+      ["Albacore, sweet potato & olive oil", [p("alb", 5.9, 42, 3), c("sp", 0.74, 37), f("oo", 2, 17)], 10, [LF, NC]],
+      ["Chicken breast, banana & avocado", [p("chk", 5.6, 42, 4), c("ba", 1.48, 37), f("av", 1.78, 16)], 20, [LF, LO]],
+      ["Steak, melon & avocado mayo", [p("stk", 6, 42, 6), c("ml", 1.06, 37), f("am", 1.54, 14)], 15, [LF, EO]],
     ],
-    "hot-chocolate": [
-      meal(
-        "hot-chocolate",
-        "Om mushroom hot chocolate",
-        [freeItem("Om mushroom hot chocolate", 1, "cup", 0, 5, 1),
-          freeItem("Oat milk", 1, "cup", 3, 17, 5)],
-        3
-      ),
-    ],
-  },
+    "hot-chocolate": [["Om mushroom hot chocolate", [["Om mushroom hot chocolate", 1, "cup", "x", 0, 5, 1], ["Oat milk", 1, "cup", "x", 3, 17, 5]], 3]],
+  }),
 };
 
-// -------------------------------------------------------------- floor day
-
-/**
- * §7.2 / analysis §7 "Floor Day" — the three-item grab-and-go template.
- * Only meal-1/meal-2/meal-3 are replaced; see the file header for why.
- * Core total: 1,330 kcal / 106 g protein, matching the PRD exactly.
- *
- * A flat list, not a per-slot map — floor meals sit OUTSIDE the rotation
- * pools (they are not something the user rotates through, they are the escape
- * hatch for a bad day). Each meal already carries its own `slot`, so a
- * caller applying Floor Day matches on that. This shape (and the
- * `getMealOptions` shape below) is the contract `lib/rotation.ts` — the
- * date/slot seam that sits between this file and plan.ts — is written
- * against.
- *
- * Historical: `resolveDay` never substitutes this template. A Floor Day
- * ("Quick meals") day renders the account's own generated plates, and a meal
- * saved under a slot that day is judged against the current rules like any
- * saved line (W021, `tests/today/floor-day-avoid.test.ts`).
- */
+// Kept exported for tests/today/floor-day-avoid.test.ts until Wave 4 fixture move.
 export const FLOOR_DAY_MEALS: Meal[] = [
-  meal(
-    "meal-1",
-    "4 eggs + banana",
-    [proteinItem("Eggs ×4", 4, "whole", 26, 20), carbItem("Banana", 1, "whole", 29)],
-    5,
-    ["floor-day", "no-cook"]
-  ),
-  meal(
-    "meal-2",
-    "Albacore + sweet potato + avocado mayo",
-    [
-      proteinItem("Canned albacore, drained", 5, "oz", 35, 2),
-      carbItem("Sweet potato, microwaved", 1, "cup", 40),
-      fatItem("Avocado mayo", 2, "tbsp", 18),
-    ],
-    5,
-    ["floor-day", "no-cook"]
-  ),
-  meal(
-    "meal-3",
-    "Pre-cooked chicken + rice + olive oil",
-    [
-      proteinItem("Chicken breast, pre-cooked", 6, "oz", 45, 6),
-      carbItem("White rice, microwave pouch", 1, "cup", 36),
-      fatItem("Olive oil", 1, "tbsp", 8),
-    ],
-    5,
-    ["floor-day", "no-cook", "leftovers-friendly"]
-  ),
+  buildMeal("meal-1", ["4 eggs + banana", [["Eggs ×4", 4, "whole", "p", 26, 20], c("ba", 1, 29)], 5, [FD, NC]]),
+  buildMeal("meal-2", ["Albacore + sweet potato + avocado mayo", [["Canned albacore, drained", 5, "oz", "p", 35, 2], ["Sweet potato, microwaved", 1, "cup", "c", 40], f("am", 2, 18)], 5, [FD, NC]]),
+  buildMeal("meal-3", ["Pre-cooked chicken + rice + olive oil", [["Chicken breast, pre-cooked", 6, "oz", "p", 45, 6], ["White rice, microwave pouch", 1, "cup", "c", 36], f("oo", 1, 8)], 5, [FD, NC, LO]]),
 ];
 
-// ------------------------------------------------------------ public API
-
-/**
- * The rotation options for a slot on a given day type. Empty if the slot
- * doesn't apply (e.g. "pouches-pre" on a rest day). Date -> index resolution
- * and swap precedence live in `lib/rotation.ts`, not here.
- */
-export function getMealOptions(dayType: DayType, slot: SlotId): Meal[] {
-  return MEAL_LIBRARY[dayType]?.[slot] ?? [];
-}
-
+export const getMealOptions = (dayType: DayType, slot: SlotId): Meal[] => MEAL_LIBRARY[dayType]?.[slot] ?? [];
 export const MEAL_SLOTS: SlotId[] = ["meal-1", "meal-2", "meal-3", "meal-4", "meal-5", "meal-6"];
-
-export function isMealSlot(slot: SlotId): boolean {
-  return MEAL_SLOTS.includes(slot);
-}
-
-/**
- * Per-slot macro targets (week-3 values), read off the authored library so
- * there is exactly one source. Every option in a slot shares these numbers,
- * so the first one is as good as any. targets.md §5.
- */
+export const isMealSlot = (slot: SlotId): boolean => MEAL_SLOTS.includes(slot);
 export const SLOT_TARGETS: Record<DayType, Partial<Record<SlotId, Macros>>> = Object.fromEntries(
-  (Object.keys(MEAL_LIBRARY) as DayType[]).map((dayType) => [
-    dayType,
-    Object.fromEntries(
-      (Object.keys(MEAL_LIBRARY[dayType]) as SlotId[]).map((slot) => [
-        slot,
-        { ...MEAL_LIBRARY[dayType][slot]![0].macros },
-      ])
-    ),
-  ])
+  (Object.keys(MEAL_LIBRARY) as DayType[]).map((dt) => [
+    dt, Object.fromEntries((Object.keys(MEAL_LIBRARY[dt]) as SlotId[]).map((slot) => [slot, { ...MEAL_LIBRARY[dt][slot]![0].macros }])),
+  ]),
 ) as Record<DayType, Partial<Record<SlotId, Macros>>>;

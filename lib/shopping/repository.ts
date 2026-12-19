@@ -9,408 +9,259 @@ import { unknownStore } from "./saved-store-check";
 import type { PantryItem, PriceMode, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "./types";
 
 type Db = Record<string, unknown>;
-function number(value: unknown): number | null { return value == null ? null : Number(value); }
-function issue(error: unknown): never {
-  throw new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.",
-    { cause: error });
+const num = (v: unknown) => v == null ? null : Number(v);
+function err(status: number, code: string, msg: string, cause?: unknown): never {
+  throw new HttpError(status, code, msg, cause === undefined ? undefined : { cause });
 }
-function stale(): never { throw new HttpError(409, "stale_revision", "This list changed. Reload and retry your edit."); }
-function keyConflict(): never { throw new HttpError(409, "idempotency_conflict",
-  "This request ID was already used with different shopping details."); }
-function duplicateStock(): never { throw new HttpError(409, "pantry_identity_exists",
-  "This food is already in your pantry. Reload and edit its confirmed amount."); }
-function absent(): never { throw new HttpError(404, "not_found", "Shopping item not found."); }
+function issue(e: unknown): never { err(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.", e); }
+function stale(): never { err(409, "stale_revision", "This list changed. Reload and retry your edit."); }
+function keyConflict(): never { err(409, "idempotency_conflict", "This request ID was already used with different shopping details."); }
+function duplicateStock(): never { err(409, "pantry_identity_exists", "This food is already in your pantry. Reload and edit its confirmed amount."); }
+function absent(): never { err(404, "not_found", "Shopping item not found."); }
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.entries(value)
-    .filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
-  return JSON.stringify(value);
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, x]) => `${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
 }
-export function createFingerprint(value: unknown): string {
-  return createHash("sha256").update(canonical(value)).digest("hex");
-}
+export const createFingerprint = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
-function period(row: Db): ShoppingPeriod {
-  const mealPeople = normalizeMealPeople(row.meal_people);
-  return { id: String(row.id), userId: String(row.user_id),
-    startDate: String(row.start_date), endDate: String(row.end_date),
-    timezone: String(row.timezone), people: Number(row.people),
-    ...(mealPeople ? { mealPeople } : {}),
-    mealCoverage: row.meal_coverage as string[], mode: row.mode as ShoppingPeriod["mode"],
-    priceMode: isPriceMode(row.price_mode) ? row.price_mode : "balanced",
-    effort: row.effort as ShoppingPeriod["effort"],
-    maxActiveMinutes: number(row.max_active_minutes),
-    variety: row.variety as ShoppingPeriod["variety"],
-    budgetAmount: number(row.budget_amount), currency: row.currency as string | null,
-    locale: row.locale as string | null, lockMode: row.lock_mode as ShoppingPeriod["lockMode"],
-    title: typeof row.title === "string" ? row.title : null,
-    ...(typeof row.updated_at === "string" ? { updatedAt: row.updated_at } : {}),
-    planRevision: Number(row.plan_revision), revision: Number(row.rev) };
+function period(r: Db): ShoppingPeriod {
+  const mp = normalizeMealPeople(r.meal_people);
+  return {
+    id: String(r.id), userId: String(r.user_id), startDate: String(r.start_date), endDate: String(r.end_date),
+    timezone: String(r.timezone), people: Number(r.people), ...(mp ? { mealPeople: mp } : {}),
+    mealCoverage: r.meal_coverage as string[], mode: r.mode as ShoppingPeriod["mode"],
+    priceMode: isPriceMode(r.price_mode) ? r.price_mode : "balanced", effort: r.effort as ShoppingPeriod["effort"],
+    maxActiveMinutes: num(r.max_active_minutes), variety: r.variety as ShoppingPeriod["variety"],
+    budgetAmount: num(r.budget_amount), currency: r.currency as string | null, locale: r.locale as string | null,
+    lockMode: r.lock_mode as ShoppingPeriod["lockMode"], title: typeof r.title === "string" ? r.title : null,
+    ...(typeof r.updated_at === "string" ? { updatedAt: r.updated_at } : {}),
+    planRevision: Number(r.plan_revision), revision: Number(r.rev),
+  };
 }
-function line(row: Db): ShoppingLine {
-  return { id: String(row.id), periodId: String(row.period_id),
-    origin: row.origin as ShoppingLine["origin"], name: String(row.name),
-    identity: row.identity as ShoppingLine["identity"],
-    category: row.category as ShoppingLine["category"],
-    needGrams: number(row.need_grams), confirmedStockGrams: number(row.confirmed_stock_grams),
-    buyGrams: number(row.buy_grams), packageGrams: number(row.package_grams),
-    purchaseConversionStatus: row.purchase_conversion_status as ShoppingLine["purchaseConversionStatus"],
-    sources: row.sources as ShoppingLine["sources"], pinned: Boolean(row.pinned),
-    checked: Boolean(row.checked), note: row.note as string | null, revision: Number(row.rev),
-    ...(typeof row.store_place_id === "string" ? { storePlaceId: row.store_place_id } : {}) };
-}
-function pantry(row: Db): PantryItem {
-  return { id: String(row.id), userId: String(row.user_id), name: String(row.name),
-    identity: row.identity as PantryItem["identity"],
-    confirmedGrams: number(row.confirmed_grams), confirmedAt: String(row.confirmed_at),
-    revision: Number(row.rev),
-    source: row.source === "photo" ? "photo" : "manual" };
-}
-function purchaseWindow(row: Db): ShoppingPurchaseWindow {
-  return { id: String(row.id), periodId: String(row.period_id), lineId: String(row.line_id),
-    windowStartDate: String(row.window_start_date), windowEndDate: String(row.window_end_date),
-    needGrams: number(row.need_grams), confirmedStockGrams: number(row.confirmed_stock_grams),
-    buyGrams: number(row.buy_grams), checked: Boolean(row.checked),
-    note: row.note as string | null, revision: Number(row.rev) };
-}
+const line = (r: Db): ShoppingLine => ({
+  id: String(r.id), periodId: String(r.period_id), origin: r.origin as ShoppingLine["origin"], name: String(r.name),
+  identity: r.identity as ShoppingLine["identity"], category: r.category as ShoppingLine["category"],
+  needGrams: num(r.need_grams), confirmedStockGrams: num(r.confirmed_stock_grams), buyGrams: num(r.buy_grams),
+  packageGrams: num(r.package_grams), purchaseConversionStatus: r.purchase_conversion_status as ShoppingLine["purchaseConversionStatus"],
+  sources: r.sources as ShoppingLine["sources"], pinned: Boolean(r.pinned), checked: Boolean(r.checked),
+  note: r.note as string | null, revision: Number(r.rev),
+  ...(typeof r.store_place_id === "string" ? { storePlaceId: r.store_place_id } : {}),
+});
+const pantry = (r: Db): PantryItem => ({
+  id: String(r.id), userId: String(r.user_id), name: String(r.name), identity: r.identity as PantryItem["identity"],
+  confirmedGrams: num(r.confirmed_grams), confirmedAt: String(r.confirmed_at), revision: Number(r.rev),
+  source: r.source === "photo" ? "photo" : "manual",
+});
+const purchaseWindow = (r: Db): ShoppingPurchaseWindow => ({
+  id: String(r.id), periodId: String(r.period_id), lineId: String(r.line_id),
+  windowStartDate: String(r.window_start_date), windowEndDate: String(r.window_end_date),
+  needGrams: num(r.need_grams), confirmedStockGrams: num(r.confirmed_stock_grams), buyGrams: num(r.buy_grams),
+  checked: Boolean(r.checked), note: r.note as string | null, revision: Number(r.rev),
+});
 
 export type PeriodDraft = Omit<ShoppingPeriod, "id" | "userId" | "planRevision" | "revision" | "title" | "updatedAt" | "mealPeople" | "priceMode">
   & { title?: string | null; mealPeople?: MealPeople | null; priceMode?: PriceMode };
 export type LineDraft = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleMark" | "pantryCheck">;
 export type PantryDraft = Omit<PantryItem, "id" | "userId" | "confirmedAt" | "revision" | "ruleMark" | "source">;
+export type PurchaseWindowPatch = Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>;
+export type PeriodPatch = Partial<Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" | "people" | "mealCoverage" | "mode"
+  | "priceMode" | "effort" | "maxActiveMinutes" | "variety" | "budgetAmount" | "currency" | "locale" | "lockMode" | "planRevision" | "title">>
+  & { mealPeople?: MealPeople | null };
+export type LinePatch = Partial<Pick<ShoppingLine, "name" | "identity" | "category" | "needGrams" | "confirmedStockGrams"
+  | "buyGrams" | "packageGrams" | "purchaseConversionStatus" | "sources" | "pinned" | "checked" | "note" | "storePlaceId">>;
 
-export async function listPeriods(client: SupabaseClient, userId: string,
-  start?: string, end?: string): Promise<ShoppingPeriod[]> {
-  let query = client.from("shopping_periods").select("*").eq("user_id", userId)
-    .is("deleted_at", null).order("start_date", { ascending: false })
-    // The same order as lib/shopping/current.ts `compareLists`, so the 52 kept are the same lists.
-    .order("updated_at", { ascending: false }).order("id").limit(52);
-  // A range keeps the lists that overlap it: ending on or after its start, starting on or before its end.
-  if (start) query = query.gte("end_date", start);
-  if (end) query = query.lte("start_date", end);
-  const result = await query;
-  if (result.error) issue(result.error);
-  return (result.data ?? []).map((row) => period(row as Db));
-}
-
-export async function createPeriod(client: SupabaseClient, userId: string,
-  draft: PeriodDraft, requestId: string): Promise<ShoppingPeriod> {
-  const prior = await client.from("shopping_periods").select("*")
-    .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-  if (prior.error) issue(prior.error);
-  if (prior.data) return period(prior.data as Db);
-  const insert = await client.from("shopping_periods").insert({ user_id: userId,
-    start_date: draft.startDate, end_date: draft.endDate, timezone: draft.timezone,
-    people: draft.people, meal_coverage: draft.mealCoverage, mode: draft.mode,
-    effort: draft.effort, max_active_minutes: draft.maxActiveMinutes,
-    variety: draft.variety, budget_amount: draft.budgetAmount,
-    currency: draft.currency, locale: draft.locale, lock_mode: draft.lockMode,
-    ...(draft.mealPeople !== undefined ? { meal_people: normalizeMealPeople(draft.mealPeople) ?? null } : {}),
-    ...(draft.priceMode !== undefined ? { price_mode: draft.priceMode } : {}),
-    ...(draft.title !== undefined ? { title: draft.title } : {}),
-    request_id: requestId }).select("*").single();
-  if (insert.error) {
-    if (insert.error.code === "23505") {
-      const retry = await client.from("shopping_periods").select("*")
-        .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-      if (retry.data) return period(retry.data as Db);
-    }
-    issue(insert.error);
-  }
-  return period(insert.data as Db);
-}
-
-/** Line names in display order: English rules, case ignored first ("paper towels" before "Peanut butter"). */
+const PERIOD_COLS: Record<string, string> = {
+  startDate: "start_date", endDate: "end_date", timezone: "timezone", people: "people", mealCoverage: "meal_coverage",
+  mode: "mode", priceMode: "price_mode", effort: "effort", maxActiveMinutes: "max_active_minutes", variety: "variety",
+  budgetAmount: "budget_amount", currency: "currency", locale: "locale", lockMode: "lock_mode", planRevision: "plan_revision", title: "title",
+};
+const LINE_COLS: Record<string, string> = {
+  name: "name", identity: "identity", category: "category", needGrams: "need_grams", confirmedStockGrams: "confirmed_stock_grams",
+  buyGrams: "buy_grams", packageGrams: "package_grams", purchaseConversionStatus: "purchase_conversion_status",
+  sources: "sources", pinned: "pinned", checked: "checked", note: "note", storePlaceId: "store_place_id",
+};
+const pickCols = (patch: Db, map: Record<string, string>): Db =>
+  Object.fromEntries(Object.entries(patch).flatMap(([k, v]) => v !== undefined && map[k] ? [[map[k], v]] : []));
 const byName = new Intl.Collator("en").compare;
 
-export async function getPeriod(client: SupabaseClient, userId: string, id: string):
-  Promise<{ period: ShoppingPeriod; lines: ShoppingLine[];
-    purchaseWindows: ShoppingPurchaseWindow[]; readComplete: boolean }> {
-  const root = await client.from("shopping_periods").select("*")
-    .eq("id", id).eq("user_id", userId).is("deleted_at", null).maybeSingle();
+async function idempotentInsert<T>(
+  client: SupabaseClient, table: string, userId: string, requestId: string,
+  row: Db, map: (r: Db) => T, fp?: string, onOtherUnique?: () => never,
+): Promise<{ value: T; created: boolean }> {
+  const findPrior = async () => {
+    const res = await client.from(table).select("*").eq("user_id", userId).eq("request_id", requestId).maybeSingle();
+    if (res.error) issue(res.error);
+    if (!res.data) return null;
+    if (fp !== undefined && res.data.create_fingerprint !== fp) keyConflict();
+    return { value: map(res.data as Db), created: false };
+  };
+  const prior = await findPrior();
+  if (prior) return prior;
+  const res = await client.from(table).insert(row).select("*").single();
+  if (res.error) {
+    if (res.error.code === "23505") { const w = await findPrior(); if (w) return w; if (onOtherUnique) onOtherUnique(); }
+    issue(res.error);
+  }
+  return { value: map(res.data as Db), created: true };
+}
+
+async function casUpdate(
+  client: SupabaseClient, table: string, match: Db, expectedRevision: number,
+  values: Db, select: string, onError?: (e: { code?: string }) => void,
+): Promise<{ updated: Db | null; current: Db | null }> {
+  let uq = client.from(table).update(values);
+  for (const [k, v] of Object.entries(match)) uq = uq.eq(k, v);
+  const res = await uq.eq("rev", expectedRevision).is("deleted_at", null).select(select).maybeSingle();
+  if (res.error) { onError?.(res.error); issue(res.error); }
+  if (res.data) return { updated: res.data as unknown as Db, current: null };
+  let cq = client.from(table).select(select);
+  for (const [k, v] of Object.entries(match)) cq = cq.eq(k, v);
+  const cur = await cq.maybeSingle();
+  if (cur.error) issue(cur.error);
+  return { updated: null, current: cur.data as unknown as Db | null };
+}
+
+export async function listPeriods(client: SupabaseClient, userId: string, start?: string, end?: string): Promise<ShoppingPeriod[]> {
+  let q = client.from("shopping_periods").select("*").eq("user_id", userId).is("deleted_at", null)
+    .order("start_date", { ascending: false }).order("updated_at", { ascending: false }).order("id").limit(52);
+  if (start) q = q.gte("end_date", start);
+  if (end) q = q.lte("start_date", end);
+  const res = await q;
+  if (res.error) issue(res.error);
+  return (res.data ?? []).map((r) => period(r as Db));
+}
+
+export async function createPeriod(client: SupabaseClient, userId: string, draft: PeriodDraft, requestId: string): Promise<ShoppingPeriod> {
+  const row: Db = { user_id: userId, request_id: requestId, ...pickCols(draft as unknown as Db, PERIOD_COLS) };
+  if (draft.mealPeople !== undefined) row.meal_people = normalizeMealPeople(draft.mealPeople) ?? null;
+  return (await idempotentInsert(client, "shopping_periods", userId, requestId, row, period)).value;
+}
+
+export async function getPeriod(client: SupabaseClient, userId: string, id: string) {
+  const root = await client.from("shopping_periods").select("*").eq("id", id).eq("user_id", userId).is("deleted_at", null).maybeSingle();
   if (root.error) issue(root.error);
   if (!root.data) absent();
-  // Both reads page past the API row cap by id (keyset, `period-read.ts`), and are put in display
-  // order here. A failed or cut-off page keeps the rows read so far and sets `readComplete: false`;
-  // callers that act on the whole list (preview, accept) refuse a partial one, the list GET passes
-  // the flag on to a phone that asked for partial reads and answers 503 to any other.
   const keyset = (table: string) => (after: string | null, limit: number) => {
-    let query = client.from(table).select("*", { count: "exact" })
-      .eq("user_id", userId).eq("period_id", id).is("deleted_at", null);
-    if (after !== null) query = query.gt("id", after);
-    return query.order("id").limit(limit) as unknown as PromiseLike<PageOf<Db>>;
+    let q = client.from(table).select("*", { count: "exact" }).eq("user_id", userId).eq("period_id", id).is("deleted_at", null);
+    if (after !== null) q = q.gt("id", after);
+    return q.order("id").limit(limit) as unknown as PromiseLike<PageOf<Db>>;
   };
-  const [rows, dated] = await Promise.all([
-    readAllPages<Db>(keyset("shopping_lines")), readAllPages<Db>(keyset("shopping_purchase_windows")),
-  ]);
-  // The old single read's order: by name, then (new) by id so equal names stay put. One pinned
-  // collator, so the order never follows the server's own locale.
+  const [rows, dated] = await Promise.all([readAllPages<Db>(keyset("shopping_lines")), readAllPages<Db>(keyset("shopping_purchase_windows"))]);
   rows.rows.sort((a, b) => byName(String(a.name), String(b.name)) || String(a.id).localeCompare(String(b.id)));
-  const lines = rows.rows.map((row) => line(row));
-  const nameById = new Map(lines.filter((item) => item.origin === "plan")
-    .map((item) => [item.id, item.name]));
-  const purchaseWindows = dated.rows.map((row) => purchaseWindow(row))
-    .filter((item) => nameById.has(item.lineId))
+  const lines = rows.rows.map(line);
+  const nameById = new Map(lines.filter((i) => i.origin === "plan").map((i) => [i.id, i.name]));
+  const purchaseWindows = dated.rows.map(purchaseWindow).filter((i) => nameById.has(i.lineId))
     .sort((a, b) => a.windowStartDate.localeCompare(b.windowStartDate)
-      || byName(nameById.get(a.lineId) ?? "", nameById.get(b.lineId) ?? "")
-      || a.lineId.localeCompare(b.lineId));
-  return { period: period(root.data as Db), lines, purchaseWindows,
-    readComplete: rows.complete && dated.complete };
+      || byName(nameById.get(a.lineId) ?? "", nameById.get(b.lineId) ?? "") || a.lineId.localeCompare(b.lineId));
+  return { period: period(root.data as Db), lines, purchaseWindows, readComplete: rows.complete && dated.complete };
 }
 
-export type PurchaseWindowPatch = Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>;
-/** RPC owns the edit transaction and durable request receipt; derived amounts are read-only. */
 export async function patchPurchaseWindow(client: SupabaseClient, userId: string,
-  periodId: string, windowId: string, expectedRevision: number, requestId: string,
-  patch: PurchaseWindowPatch): Promise<ShoppingPurchaseWindow> {
-  const result = await client.rpc("shopping_patch_purchase_window", {
-    p_period_id: periodId, p_window_id: windowId, p_expected_revision: expectedRevision,
-    p_request_id: requestId, p_patch: patch,
+  periodId: string, windowId: string, expectedRevision: number, requestId: string, patch: PurchaseWindowPatch): Promise<ShoppingPurchaseWindow> {
+  const res = await client.rpc("shopping_patch_purchase_window", {
+    p_period_id: periodId, p_window_id: windowId, p_expected_revision: expectedRevision, p_request_id: requestId, p_patch: patch,
   });
-  if (result.error) issue(result.error);
-  const receipt = result.data as { status?: string; purchaseWindow?: Db } | null;
-  if (receipt?.status === "idempotency_conflict") keyConflict();
-  if (receipt?.status === "stale_revision") stale();
-  if (receipt?.status === "not_found") absent();
-  if (receipt?.status !== "ok" || !receipt.purchaseWindow
-    || receipt.purchaseWindow.user_id !== userId
-    || receipt.purchaseWindow.period_id !== periodId
-    || receipt.purchaseWindow.id !== windowId) issue(new Error("Invalid purchase-window response"));
-  return purchaseWindow(receipt.purchaseWindow);
+  if (res.error) issue(res.error);
+  const r = res.data as { status?: string; purchaseWindow?: Db } | null;
+  if (r?.status === "idempotency_conflict") keyConflict();
+  if (r?.status === "stale_revision") stale();
+  if (r?.status === "not_found") absent();
+  if (r?.status !== "ok" || !r.purchaseWindow || r.purchaseWindow.user_id !== userId
+    || r.purchaseWindow.period_id !== periodId || r.purchaseWindow.id !== windowId) issue(new Error("Invalid purchase-window response"));
+  return purchaseWindow(r.purchaseWindow);
 }
-
-export type PeriodPatch = Partial<Pick<ShoppingPeriod, "startDate" | "endDate" | "timezone" |
-  "people" | "mealCoverage" | "mode" | "priceMode" | "effort" | "maxActiveMinutes" | "variety" |
-  "budgetAmount" | "currency" | "locale" | "lockMode" | "planRevision" | "title">>
-  & { mealPeople?: MealPeople | null };
 
 export async function patchPeriod(client: SupabaseClient, userId: string, id: string,
   expectedRevision: number, requestId: string, patch: PeriodPatch): Promise<ShoppingPeriod> {
-  const p: Db = { rev: expectedRevision + 1, last_request_id: requestId,
-    updated_at: new Date().toISOString() };
-  if (patch.startDate !== undefined) p.start_date = patch.startDate;
-  if (patch.endDate !== undefined) p.end_date = patch.endDate;
-  if (patch.timezone !== undefined) p.timezone = patch.timezone;
-  if (patch.people !== undefined) p.people = patch.people;
-  if (patch.mealPeople !== undefined) p.meal_people = normalizeMealPeople(patch.mealPeople) ?? null;
-  if (patch.mealCoverage !== undefined) p.meal_coverage = patch.mealCoverage;
-  if (patch.mode !== undefined) p.mode = patch.mode;
-  if (patch.priceMode !== undefined) p.price_mode = patch.priceMode;
-  if (patch.effort !== undefined) p.effort = patch.effort;
-  if (patch.maxActiveMinutes !== undefined) p.max_active_minutes = patch.maxActiveMinutes;
-  if (patch.variety !== undefined) p.variety = patch.variety;
-  if (patch.budgetAmount !== undefined) p.budget_amount = patch.budgetAmount;
-  if (patch.currency !== undefined) p.currency = patch.currency;
-  if (patch.locale !== undefined) p.locale = patch.locale;
-  if (patch.lockMode !== undefined) p.lock_mode = patch.lockMode;
-  if (patch.planRevision !== undefined) p.plan_revision = patch.planRevision;
-  if (patch.title !== undefined) p.title = patch.title;
-  const result = await client.from("shopping_periods").update(p)
-    .eq("id", id).eq("user_id", userId).eq("rev", expectedRevision)
-    .is("deleted_at", null).select("*").maybeSingle();
-  if (result.error) issue(result.error);
-  if (result.data) return period(result.data as Db);
-  const current = await client.from("shopping_periods").select("*")
-    .eq("id", id).eq("user_id", userId).maybeSingle();
-  if (current.error) issue(current.error);
-  if (!current.data || current.data.deleted_at) absent();
-  // A repeat of a request whose answer was lost: the row still carries what it asked for. The rev
-  // may have moved on since (lines added); a reused id with other values is stale, never a success.
-  if (current.data.last_request_id === requestId) {
-    const stored = period(current.data as Db) as unknown as Record<string, unknown>;
-    const asked = Object.entries(patch).filter(([, value]) => value !== undefined);
-    if (asked.every(([key, value]) => key === "mealPeople"
-      ? canonical(normalizeMealPeople(stored[key]) ?? null) === canonical(normalizeMealPeople(value) ?? null)
-      : canonical(stored[key]) === canonical(value))) return stored as unknown as ShoppingPeriod;
+  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: new Date().toISOString(), ...pickCols(patch, PERIOD_COLS) };
+  if (patch.mealPeople !== undefined) values.meal_people = normalizeMealPeople(patch.mealPeople) ?? null;
+  const { updated, current } = await casUpdate(client, "shopping_periods", { id, user_id: userId }, expectedRevision, values, "*");
+  if (updated) return period(updated);
+  if (!current || current.deleted_at) absent();
+  if (current.last_request_id === requestId) {
+    const stored = period(current) as unknown as Db;
+    const same = Object.entries(patch).filter(([, v]) => v !== undefined).every(([k, v]) =>
+      k === "mealPeople" ? canonical(normalizeMealPeople(stored[k]) ?? null) === canonical(normalizeMealPeople(v) ?? null)
+        : canonical(stored[k]) === canonical(v));
+    if (same) return stored as unknown as ShoppingPeriod;
   }
   stale();
 }
 
-/**
- * Deletes a list (soft: `deleted_at`), on the revision the caller last saw. A repeat of the same
- * request after it landed answers as done; a stale revision is 409. Accepted meal selections are
- * kept: they belong to dates, not lists.
- */
-export async function deletePeriod(client: SupabaseClient, userId: string, id: string,
-  expectedRevision: number, requestId: string): Promise<void> {
+export async function deletePeriod(client: SupabaseClient, userId: string, id: string, expectedRevision: number, requestId: string): Promise<void> {
   const now = new Date().toISOString();
-  const result = await client.from("shopping_periods").update({ deleted_at: now,
-    rev: expectedRevision + 1, last_request_id: requestId, updated_at: now })
-    .eq("id", id).eq("user_id", userId).eq("rev", expectedRevision)
-    .is("deleted_at", null).select("id").maybeSingle();
-  if (result.error) issue(result.error);
-  if (result.data) return;
-  const current = await client.from("shopping_periods").select("id,deleted_at,last_request_id")
-    .eq("id", id).eq("user_id", userId).maybeSingle();
-  if (current.error) issue(current.error);
-  if (!current.data) absent();
-  if (current.data.deleted_at) {
-    if (current.data.last_request_id === requestId) return;
-    absent();
-  }
+  const { updated, current } = await casUpdate(client, "shopping_periods", { id, user_id: userId }, expectedRevision,
+    { deleted_at: now, rev: expectedRevision + 1, last_request_id: requestId, updated_at: now }, "id,deleted_at,last_request_id");
+  if (updated) return;
+  if (!current || (current.deleted_at && current.last_request_id !== requestId)) absent();
+  if (current.deleted_at) return;
   stale();
 }
 
-export async function createLine(client: SupabaseClient, userId: string, periodId: string,
-  draft: LineDraft, requestId: string): Promise<ShoppingLine> {
-  return (await createLineOnce(client, userId, periodId, draft, requestId)).line;
-}
+export const createLine = async (client: SupabaseClient, userId: string, periodId: string, draft: LineDraft, requestId: string) =>
+  (await createLineOnce(client, userId, periodId, draft, requestId)).line;
 
-/** `created` is false when this request id made its line before, so the answer is that stored line
- *  (JG-004): a caller that takes back a failed add may take back only what it created. */
 export async function createLineOnce(client: SupabaseClient, userId: string, periodId: string,
   draft: LineDraft, requestId: string): Promise<{ line: ShoppingLine; created: boolean }> {
   await getPeriod(client, userId, periodId);
-  const submitted = createFingerprint({ periodId, draft });
-  const prior = await client.from("shopping_lines").select("*")
-    .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-  if (prior.error) issue(prior.error);
-  if (prior.data) {
-    if (prior.data.create_fingerprint !== submitted) keyConflict();
-    return { line: line(prior.data as Db), created: false };
-  }
-  const result = await client.from("shopping_lines").insert({
-    period_id: periodId, user_id: userId, origin: draft.origin, name: draft.name,
-    identity: draft.identity, category: draft.category, need_grams: draft.needGrams,
-    confirmed_stock_grams: draft.confirmedStockGrams, buy_grams: draft.buyGrams,
-    package_grams: draft.packageGrams,
-    purchase_conversion_status: draft.purchaseConversionStatus,
-    sources: draft.sources, pinned: draft.pinned, checked: draft.checked,
-    note: draft.note, request_id: requestId, create_fingerprint: submitted,
-  }).select("*").single();
-  if (result.error) {
-    if (result.error.code === "23505") {
-      const winner = await client.from("shopping_lines").select("*")
-        .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-      if (winner.error) issue(winner.error);
-      if (winner.data) {
-        if (winner.data.create_fingerprint !== submitted) keyConflict();
-        return { line: line(winner.data as Db), created: false };
-      }
-    }
-    issue(result.error);
-  }
-  return { line: line(result.data as Db), created: true };
+  const fp = createFingerprint({ periodId, draft });
+  const row: Db = { period_id: periodId, user_id: userId, origin: draft.origin, request_id: requestId, create_fingerprint: fp, ...pickCols(draft as unknown as Db, LINE_COLS) };
+  const { value, created } = await idempotentInsert(client, "shopping_lines", userId, requestId, row, line, fp);
+  return { line: value, created };
 }
 
-export type LinePatch = Partial<Pick<ShoppingLine, "name" | "identity" | "category" |
-  "needGrams" | "confirmedStockGrams" | "buyGrams" | "packageGrams" |
-  "purchaseConversionStatus" | "sources" | "pinned" | "checked" | "note" | "storePlaceId">>;
 export async function patchLine(client: SupabaseClient, userId: string, periodId: string,
-  id: string, expectedRevision: number, requestId: string, patch: LinePatch,
-  remove = false): Promise<ShoppingLine> {
-  const fields: Record<keyof LinePatch, string> = { name: "name", identity: "identity",
-    category: "category", needGrams: "need_grams", confirmedStockGrams: "confirmed_stock_grams",
-    buyGrams: "buy_grams", packageGrams: "package_grams",
-    purchaseConversionStatus: "purchase_conversion_status", sources: "sources",
-    pinned: "pinned", checked: "checked", note: "note", storePlaceId: "store_place_id" };
-  const p: Db = { rev: expectedRevision + 1, last_request_id: requestId,
-    updated_at: new Date().toISOString() };
-  for (const [key, value] of Object.entries(patch) as [keyof LinePatch, unknown][]) {
-    if (value !== undefined) p[fields[key]] = value;
-  }
-  if (remove) p.deleted_at = new Date().toISOString();
-  // A deleted list's lines are gone with it: no edit or removal, as `createLine` refuses a new one.
-  await livePeriod(client, userId, periodId);
-  const result = await client.from("shopping_lines").update(p)
-    .eq("id", id).eq("user_id", userId).eq("period_id", periodId)
-    .eq("rev", expectedRevision).is("deleted_at", null).select("*").maybeSingle();
-  if (result.error) issue(result.error.code === "23503" ? unknownStore() : result.error); // FK: store gone
-  if (result.data) return line(result.data as Db);
-  const current = await client.from("shopping_lines").select("*")
-    .eq("id", id).eq("user_id", userId).eq("period_id", periodId).maybeSingle();
-  if (current.error) issue(current.error);
-  if (!current.data) absent();
-  if (current.data.deleted_at) {
-    // Only the removal itself replays on a removed line; any other edit of it is not found.
-    if (remove && current.data.last_request_id === requestId) return line(current.data as Db);
-    absent();
-  }
-  if (!remove && current.data.last_request_id === requestId) return line(current.data as Db);
+  id: string, expectedRevision: number, requestId: string, patch: LinePatch, remove = false): Promise<ShoppingLine> {
+  const live = await client.from("shopping_periods").select("id").eq("id", periodId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
+  if (live.error) issue(live.error);
+  if (!live.data) absent();
+  const now = new Date().toISOString();
+  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: now, ...pickCols(patch, LINE_COLS), ...(remove ? { deleted_at: now } : {}) };
+  const { updated, current } = await casUpdate(client, "shopping_lines", { id, user_id: userId, period_id: periodId }, expectedRevision, values, "*",
+    (e) => { if (e.code === "23503") issue(unknownStore()); });
+  if (updated) return line(updated);
+  if (!current) absent();
+  if (current.deleted_at) { if (remove && current.last_request_id === requestId) return line(current); absent(); }
+  if (!remove && current.last_request_id === requestId) return line(current);
   stale();
-}
-
-/** Throws 404 unless the list exists for this account and is not deleted. */
-async function livePeriod(client: SupabaseClient, userId: string, periodId: string): Promise<void> {
-  const result = await client.from("shopping_periods").select("id")
-    .eq("id", periodId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
-  if (result.error) issue(result.error);
-  if (!result.data) absent();
 }
 
 export async function listPantry(client: SupabaseClient, userId: string): Promise<PantryItem[]> {
-  const rows = await client.from("shopping_pantry").select("*").eq("user_id", userId)
-    .is("deleted_at", null).order("name");
-  if (rows.error) issue(rows.error);
-  return (rows.data ?? []).map((row) => pantry(row as Db));
+  const res = await client.from("shopping_pantry").select("*").eq("user_id", userId).is("deleted_at", null).order("name");
+  if (res.error) issue(res.error);
+  return (res.data ?? []).map((r) => pantry(r as Db));
 }
 
 export async function putPantry(client: SupabaseClient, userId: string,
-  draft: PantryDraft & { id?: string }, expectedRevision: number | null,
-  requestId: string, source: PantryItem["source"] = "manual"): Promise<PantryItem> {
+  draft: PantryDraft & { id?: string }, expectedRevision: number | null, requestId: string, source: PantryItem["source"] = "manual"): Promise<PantryItem> {
   if (!draft.id) {
-    const submitted = createFingerprint({ name: draft.name, identity: draft.identity,
-      confirmedGrams: draft.confirmedGrams });
-    const prior = await client.from("shopping_pantry").select("*")
-      .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-    if (prior.error) issue(prior.error);
-    if (prior.data) {
-      if (prior.data.create_fingerprint !== submitted) keyConflict();
-      return pantry(prior.data as Db);
-    }
-    const inserted = await client.from("shopping_pantry").insert({ user_id: userId,
-      name: draft.name, identity: draft.identity, confirmed_grams: draft.confirmedGrams,
-      source, request_id: requestId, create_fingerprint: submitted }).select("*").single();
-    if (inserted.error) {
-      if (inserted.error.code === "23505") {
-        const winner = await client.from("shopping_pantry").select("*")
-          .eq("user_id", userId).eq("request_id", requestId).maybeSingle();
-        if (winner.error) issue(winner.error);
-        if (winner.data) {
-          if (winner.data.create_fingerprint !== submitted) keyConflict();
-          return pantry(winner.data as Db);
-        }
-        duplicateStock();
-      }
-      issue(inserted.error);
-    }
-    return pantry(inserted.data as Db);
+    const fp = createFingerprint({ name: draft.name, identity: draft.identity, confirmedGrams: draft.confirmedGrams });
+    return (await idempotentInsert(client, "shopping_pantry", userId, requestId, {
+      user_id: userId, name: draft.name, identity: draft.identity, confirmed_grams: draft.confirmedGrams, source, request_id: requestId, create_fingerprint: fp,
+    }, pantry, fp, duplicateStock)).value;
   }
   if (expectedRevision === null) stale();
-  const result = await client.from("shopping_pantry").update({ name: draft.name,
-    identity: draft.identity, confirmed_grams: draft.confirmedGrams,
-    confirmed_at: new Date().toISOString(), rev: expectedRevision + 1,
-    last_request_id: requestId, updated_at: new Date().toISOString() })
-    .eq("id", draft.id).eq("user_id", userId).eq("rev", expectedRevision)
-    .is("deleted_at", null).select("*").maybeSingle();
-  if (result.error) {
-    if (result.error.code === "23505") duplicateStock();
-    issue(result.error);
-  }
-  if (result.data) return pantry(result.data as Db);
-  const current = await client.from("shopping_pantry").select("*")
-    .eq("id", draft.id).eq("user_id", userId).maybeSingle();
-  if (current.error) issue(current.error);
-  if (!current.data || current.data.deleted_at) absent();
-  if (current.data.last_request_id === requestId) return pantry(current.data as Db);
+  const now = new Date().toISOString();
+  const { updated, current } = await casUpdate(client, "shopping_pantry", { id: draft.id, user_id: userId }, expectedRevision, {
+    name: draft.name, identity: draft.identity, confirmed_grams: draft.confirmedGrams,
+    confirmed_at: now, rev: expectedRevision + 1, last_request_id: requestId, updated_at: now,
+  }, "*", (e) => { if (e.code === "23505") duplicateStock(); });
+  if (updated) return pantry(updated);
+  if (!current || current.deleted_at) absent();
+  if (current.last_request_id === requestId) return pantry(current);
   stale();
 }
 
-export async function removePantry(client: SupabaseClient, userId: string, id: string,
-  expectedRevision: number, requestId: string): Promise<void> {
-  const result = await client.from("shopping_pantry").update({
-    deleted_at: new Date().toISOString(), rev: expectedRevision + 1,
-    last_request_id: requestId,
-  }).eq("id", id).eq("user_id", userId).eq("rev", expectedRevision)
-    .is("deleted_at", null).select("id").maybeSingle();
-  if (result.error) issue(result.error);
-  if (result.data) return;
-  const current = await client.from("shopping_pantry").select("id,last_request_id")
-    .eq("id", id).eq("user_id", userId).maybeSingle();
-  if (current.error) issue(current.error);
-  if (!current.data) absent();
-  if (current.data.last_request_id === requestId) return;
+export async function removePantry(client: SupabaseClient, userId: string, id: string, expectedRevision: number, requestId: string): Promise<void> {
+  const { updated, current } = await casUpdate(client, "shopping_pantry", { id, user_id: userId }, expectedRevision,
+    { deleted_at: new Date().toISOString(), rev: expectedRevision + 1, last_request_id: requestId }, "id,last_request_id");
+  if (updated) return;
+  if (!current) absent();
+  if (current.last_request_id === requestId) return;
   stale();
 }

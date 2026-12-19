@@ -1,18 +1,6 @@
 "use client";
-
 import { useEffect, useState } from "react";
-
-/**
- * "pending" while the first request is out, "on" while the lock holds, "off" when a request failed
- * or a held lock was released (the page went out of view, battery saver), and "unsupported" where
- * the browser has no wake lock.
- */
 export type WakeLockState = "pending" | "on" | "off" | "unsupported";
-
-/**
- * Keeps the screen on while the calling view is mounted (Shop mode, Cook mode). It takes the lock
- * again when the page comes back into view, one request at a time and one lock at most.
- */
 export function useWakeLock(): WakeLockState {
   const [state, setState] = useState<WakeLockState>(() =>
     typeof navigator !== "undefined" && "wakeLock" in navigator ? "pending" : "unsupported");

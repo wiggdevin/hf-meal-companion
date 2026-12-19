@@ -1,29 +1,15 @@
 import type { CachedMessage } from "@/lib/coach-client";
 
 export const HISTORY_PAGE_SIZE = 50;
-
 export type PrependAnchor = { scrollHeight: number; scrollTop: number };
-
-export function capturePrependAnchor(element: HTMLElement): PrependAnchor {
-  return { scrollHeight: element.scrollHeight, scrollTop: element.scrollTop };
+export const capturePrependAnchor = (el: HTMLElement): PrependAnchor => ({ scrollHeight: el.scrollHeight, scrollTop: el.scrollTop });
+export const restorePrependAnchor = (el: HTMLElement, anchor: PrependAnchor): void => {
+  el.scrollTop = anchor.scrollTop + el.scrollHeight - anchor.scrollHeight;
+};
+export function prependMessages<T extends Pick<CachedMessage, "id" | "seq">>(current: readonly T[], older: readonly T[]): T[] {
+  const byId = new Map(current.map((m) => [m.id, m]));
+  for (const m of older) if (!byId.has(m.id)) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
-
-export function restorePrependAnchor(element: HTMLElement, anchor: PrependAnchor): void {
-  element.scrollTop = anchor.scrollTop + element.scrollHeight - anchor.scrollHeight;
-}
-
-export function prependMessages<T extends Pick<CachedMessage, "id" | "seq">>(
-  current: readonly T[], older: readonly T[],
-): T[] {
-  const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of older) if (!byId.has(message.id)) byId.set(message.id, message);
-  return [...byId.values()].sort((left, right) => left.seq - right.seq);
-}
-
-export function oldestMessageSeq(messages: readonly Pick<CachedMessage, "seq">[]): number | null {
-  return messages[0]?.seq ?? null;
-}
-
-export function pageMayHaveOlder(messages: readonly unknown[], limit = HISTORY_PAGE_SIZE): boolean {
-  return messages.length === limit;
-}
+export const oldestMessageSeq = (messages: readonly Pick<CachedMessage, "seq">[]): number | null => messages[0]?.seq ?? null;
+export const pageMayHaveOlder = (messages: readonly unknown[], limit = HISTORY_PAGE_SIZE): boolean => messages.length === limit;

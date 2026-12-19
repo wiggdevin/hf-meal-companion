@@ -1,13 +1,4 @@
-/**
- * `skip_slot` and `restore_slot`: skip one meal for one date, or bring it back.
- *
- * A skip is Today's own Clear (lib/plan/skip-override.ts): the card stays, empty, and its share
- * goes to the day's open meals. The coach emits it only after the person said yes to a skip it
- * offered with the numbers from `preview_skip` (lib/coach/prompt.ts), and the server drops a
- * skip_slot that is not that (lib/server/coach-turn/skip-gate.ts). Undo restores the slot's
- * previous override exactly.
- */
-
+// skip_slot / restore_slot: clears one meal slot for one date (or brings it back).
 import { z } from "zod";
 import { MEAL_SLOT_IDS, type SlotId } from "@/lib/coach/types";
 import type { SlotOverride } from "@/lib/types";
@@ -18,32 +9,23 @@ import type { ActionSpec } from "@/lib/coach/actions/spec";
 
 type MealSlot = (typeof MEAL_SLOT_IDS)[number];
 type Kind = "skip_slot" | "restore_slot";
-
-const inputFor = <K extends Kind>(kind: K) =>
-  z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS) });
-
-/** What Undo puts back: the override before, and the one this action wrote (to see a later edit). */
-export type SkipUndoToken<K extends Kind> = {
-  kind: K; date: string; slot: SlotId; previous: SlotOverride | null; applied: SlotOverride | null;
-};
-
+export type SkipUndoToken<K extends Kind> = { kind: K; date: string; slot: SlotId; previous: SlotOverride | null; applied: SlotOverride | null };
 type Types<K extends Kind> = {
-  kind: K;
-  input: { kind: K; date: string; slot: MealSlot };
-  action: GroundedBase & { kind: K; date: string; slot: MealSlot };
-  token: SkipUndoToken<K>;
+  kind: K; input: { kind: K; date: string; slot: MealSlot };
+  action: GroundedBase & { kind: K; date: string; slot: MealSlot }; token: SkipUndoToken<K>;
 };
 
-const replayFor = <K extends Kind>(kind: K) => z.object({ ...groundedBaseSchema,
-  kind: z.literal(kind), date: z.string().regex(LOCAL_DATE), slot: z.enum(MEAL_SLOT_IDS) });
-
-export const skipSlot: ActionSpec<Types<"skip_slot">> = {
-  kind: "skip_slot",
-  input: inputFor("skip_slot"),
+const specFor = <K extends Kind>(kind: K, verb: string, pending: string, extra: Partial<ActionSpec<Types<K>>> = {}): ActionSpec<Types<K>> => ({
+  kind, input: z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS) }),
   wire: { named: ["date", "slot"] },
-  replay: replayFor("skip_slot"),
+  replay: z.object({ ...groundedBaseSchema, kind: z.literal(kind), date: z.string().regex(LOCAL_DATE), slot: z.enum(MEAL_SLOT_IDS) }),
   ground: async (value) => passThrough(value),
-  history: (action) => ` ${action.slot} on ${action.date}`,
+  history: (a) => ` ${a.slot} on ${a.date}`,
+  card: { title: (a) => `${verb} ${slotName(a.slot)} on ${dayLabel(a.date)}`, pending: (a) => `${pending} ${slotName(a.slot)} on ${dayLabel(a.date)}` },
+  ...extra,
+});
+
+export const skipSlot = specFor("skip_slot", "Skipped", "Skipping", {
   prompt: { rank: 45, lines: [
     "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",
     "    ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot",
@@ -57,21 +39,6 @@ export const skipSlot: ActionSpec<Types<"skip_slot">> = {
     '  User: "Skip and rebalance, and log 2 gummy worms"',
     `  Final: { "kind": "final", "text": "Skipped Meal 5 and logged 2 gummy worms, 10 g.", "actions": [{ "kind": "skip_slot", "date": "${ctx.today}", "slot": "meal-5" }, { "kind": "log_meal", "date": "${ctx.today}", "slot": "snack", "title": "Gummy worms", "items": [{ "name": "gummy worms", "grams": 10 }] }] }`,
   ] },
-  card: {
-    title: (action) => `Skipped ${slotName(action.slot)} on ${dayLabel(action.date)}`,
-    pending: (action) => `Skipping ${slotName(action.slot)} on ${dayLabel(action.date)}`,
-  },
-};
+});
 
-export const restoreSlot: ActionSpec<Types<"restore_slot">> = {
-  kind: "restore_slot",
-  input: inputFor("restore_slot"),
-  wire: { named: ["date", "slot"] },
-  replay: replayFor("restore_slot"),
-  ground: async (value) => passThrough(value),
-  history: (action) => ` ${action.slot} on ${action.date}`,
-  card: {
-    title: (action) => `Brought back ${slotName(action.slot)} on ${dayLabel(action.date)}`,
-    pending: (action) => `Bringing back ${slotName(action.slot)} on ${dayLabel(action.date)}`,
-  },
-};
+export const restoreSlot = specFor("restore_slot", "Brought back", "Bringing back");

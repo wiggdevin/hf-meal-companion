@@ -2,9 +2,7 @@ import { eligibleFoods } from "@/lib/server/eligible-foods";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import type { McpServer, ToolContext } from "./expenditure-tools";
 import { tool } from "./tool";
-
 export const FOODS_TOOL_SCOPES = { list_foods: "read" } as const;
-
 type Preference = {
   food_ref_id: string; status: "eats" | "avoid"; role: string | null;
   food_refs: {
@@ -14,7 +12,6 @@ type Preference = {
     }[] } | null;
   };
 };
-
 export function registerFoodsTools(server: McpServer, ctx: ToolContext) {
   tool(server, "list_foods", "Account foods, Favored (eats) or Avoid, nutrition and current rule eligibility.",
     {}, async () => {

@@ -1,24 +1,12 @@
 "use client";
 
-/**
- * The client half of the registry: each kind's write and its Undo, delegating to the apply module
- * that already owns that write. The mapped type makes this table exhaustive — a kind registered in
- * lib/coach/actions/index.ts without a binding here does not compile.
- *
- * It lives apart from the specs so that importing an action schema never imports the write layer
- * (see the note on ApplyBinding in lib/coach/actions/spec.ts).
- */
-
-import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight }
-  from "@/lib/coach/apply-body";
-import {
-  applyDeleteEntry, applyMoveEntry, undoDeleteEntry, undoMoveEntry,
-} from "@/lib/coach/apply-entries";
+// Client apply/undo bindings for every registered action kind, kept separate from pure schemas.
+import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight } from "@/lib/coach/apply-body";
+import { applyDeleteEntry, applyMoveEntry, undoDeleteEntry, undoMoveEntry } from "@/lib/coach/apply-entries";
 import { applyLogGut, undoLogGut } from "@/lib/coach/apply-gut";
 import { applyLog, undoLog } from "@/lib/coach/apply-log";
 import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
-import { applySetTargets, applyUpdateProfile, undoSettingsAction }
-  from "@/lib/coach/apply-profile";
+import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/coach/apply-profile";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
@@ -27,62 +15,49 @@ import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
 
 type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
+type Online = typeof import("@/lib/coach/apply-online");
 
 const foodList = { apply: applyFoodListMark, undo: undoFoodListMark };
 const slotItem = { apply: applySlot, undo: undoSlot };
 
-type Online = typeof import("@/lib/coach/apply-online");
-
-/** A list add, a list focus and a recipe save always need the network, so they stay out of the home
- *  page's first load. One runs for the account at the tap (the apply's own, when it has one): one
- *  that took over while the module loaded gets nothing. */
-async function online<T>(
-  run: (m: Online, account: AccountHandle) => Promise<T>, account = accountHandle(),
-): Promise<T> {
+// Online-only handlers stay lazy so they do not bloat the initial bundle.
+async function online<T>(run: (m: Online, account: AccountHandle) => Promise<T>, account = accountHandle()): Promise<T> {
   const ready = await import("@/lib/coach/apply-online").catch(() => null);
   assertCurrent(account);
   if (!ready) throw new Error("That part of Dash did not load. Connect and try again.");
   return run(ready, account);
 }
 
-/** Each apply receives `(action, ctx)`; the ones that need no context ignore the second argument. */
 const BINDINGS: Bindings = {
   log_meal: { apply: applyLog, undo: undoLog },
-  add_slot_item: slotItem,
-  remove_slot_item: slotItem,
-  set_slot_item: slotItem,
+  add_slot_item: slotItem, remove_slot_item: slotItem, set_slot_item: slotItem,
   move_slot: { apply: applyMove, undo: undoMove },
-  add_to_avoid: foodList,
-  remove_from_avoid: foodList,
+  add_to_avoid: foodList, remove_from_avoid: foodList,
+  add_to_eats: foodList, remove_from_eats: foodList,
   set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot },
   delete_entry: { apply: applyDeleteEntry, undo: undoDeleteEntry },
   move_entry: { apply: applyMoveEntry, undo: undoMoveEntry },
   save_recipe: {
-    apply: (action, ctx) => online((m, account) => m.applySaveRecipe(action, { ...ctx, account }), ctx.account),
-    undo: (token) => online((m, account) => m.undoSaveRecipe(token, account)),
+    apply: (a, ctx) => online((m, acc) => m.applySaveRecipe(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoSaveRecipe(t, acc)),
   },
   shift_schedule: { apply: applyShiftSchedule, undo: undoShiftSchedule },
   log_water: { apply: applyLogWater, undo: undoLogWater },
-  log_weight: { apply: applyLogWeight, undo: (token) => undoLogWeight(token) },
-  update_profile: { apply: applyUpdateProfile, undo: (token) => undoSettingsAction(token) },
-  set_targets: { apply: applySetTargets, undo: (token) => undoSettingsAction(token) },
-  add_to_eats: foodList,
-  remove_from_eats: foodList,
+  log_weight: { apply: applyLogWeight, undo: (t) => undoLogWeight(t) },
+  update_profile: { apply: applyUpdateProfile, undo: (t) => undoSettingsAction(t) },
+  set_targets: { apply: applySetTargets, undo: (t) => undoSettingsAction(t) },
   add_to_shopping_list: {
-    apply: (action, ctx) => online((m, account) => m.applyAddToShoppingList(action, { ...ctx, account }), ctx.account),
-    undo: (token) => online((m, account) => m.undoAddToShoppingList(token, account)),
+    apply: (a, ctx) => online((m, acc) => m.applyAddToShoppingList(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoAddToShoppingList(t, acc)),
   },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
   set_shopping_focus: {
-    apply: (action, ctx) => online((m, account) => m.applySetShoppingFocus(action, { account }), ctx.account),
-    undo: (token) => online((m, account) => m.undoSetShoppingFocus(token, account)),
+    apply: (a, ctx) => online((m, acc) => m.applySetShoppingFocus(a, { account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoSetShoppingFocus(t, acc)),
   },
   log_gut: { apply: applyLogGut, undo: undoLogGut },
 };
 
-/** The binding for a kind, or undefined for a kind this build does not know (design §8.5). */
-export function applyBindingFor(kind: string): ApplyBinding<SpecTypes> | undefined {
-  return Object.hasOwn(BINDINGS, kind)
-    ? (BINDINGS as Record<string, ApplyBinding<SpecTypes>>)[kind] : undefined;
-}
+export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>
+  Object.hasOwn(BINDINGS, kind) ? (BINDINGS as Record<string, ApplyBinding<SpecTypes>>)[kind] : undefined;

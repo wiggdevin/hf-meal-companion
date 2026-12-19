@@ -1,12 +1,7 @@
-/**
- * The two admission-input versions (Phase 18 D11, W2b; migration 20261213090200), read on the caller's
- * own RLS client: the account's `account_rules_clock` row (owner-only) and the global
- * `evidence_clock` row. No account row yet means no rule write yet: 0. A failed read throws; it is
- * never read as 0, because a token of 0 would match a stale admission.
- */
+// Reads account_rules_clock (absent = 0) and global evidence_clock; throws 503 on error (never returns 0 on failure).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HttpError } from "@/lib/server/auth";
 import { parseRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
+import { HttpError } from "@/lib/server/auth";
 
 export async function readRulesToken(client: SupabaseClient, userId: string): Promise<RulesToken> {
   const [rules, evidence] = await Promise.all([

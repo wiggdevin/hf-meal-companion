@@ -9,17 +9,14 @@ const component = z.object({
   unit: z.enum(["oz", "cup", "tbsp", "tsp", "whole", "pouch", "can", "g", "ml"]),
   role: z.enum(["protein", "carb", "fat", "free"]),
   macros: z.object({ kcal: amount, protein: amount, carbs: amount, fat: amount }),
-  // Phase 18 W3: optional, so stored snapshots and older clients (which strip it) still parse. A
-  // malformed key never refuses the day, and is never silently dropped either: it becomes the
-  // `foodKeyInvalid` marker, so the server's taste reader treats the line as unreadable instead of
-  // matching it by name (lib/server/taste-resolve.ts).
+  // Malformed keys become `foodKeyInvalid` so taste resolution treats the line as unreadable.
   foodKey: z.unknown().optional(),
   foodKeyInvalid: z.literal(true).optional().catch(undefined),
 }).transform(({ foodKey, foodKeyInvalid, ...line }): typeof line & { foodKey?: string; foodKeyInvalid?: true } =>
   foodKey === undefined ? { ...line, ...(foodKeyInvalid ? { foodKeyInvalid } : {}) }
     : isFoodKey(foodKey) && !foodKeyInvalid ? { ...line, foodKey } : { ...line, foodKeyInvalid: true });
 
-/** Edits record what happened, including off-plan foods; validation checks shape, not diet rules. */
+/** Edits record what happened, including off-plan foods; checks shape, not diet rules. */
 export const itemOverridesSchema = z.partialRecord(slot, z.object({
   baseMealId: z.string().min(1).nullable(),
   title: z.string().min(1).max(80).optional(),
@@ -61,8 +58,6 @@ export const planDayProjectionSchema = z.object({
   updated_at: z.iso.datetime({ offset: true }).optional(),
 });
 
-
-/** Shared mapping for browser projection and the server's legacy MCP snapshot overlay. */
 export function planDayFields(plan: z.infer<typeof planDayProjectionSchema>): Partial<StoredDay> {
   const eaten = Object.fromEntries(Object.entries(plan.eaten_slots ?? {})
     .filter(([, mark]) => typeof mark?.eaten_at === "string")

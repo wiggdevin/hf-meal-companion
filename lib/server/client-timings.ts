@@ -1,11 +1,4 @@
 import "server-only";
-
-/**
- * The store behind `POST /api/timings` (T0 §1, W070). Since migration 20270105140300
- * `authenticated` has no INSERT on `client_timings`, so the route's rate limit is the only way in:
- * the rows are written with the admin client, each stamped with the session-verified `userId`
- * (never a value off the body). Returns the error code, or null, so the route can still answer 202.
- */
 import { adminClient } from "@/lib/server/admin";
 
 export type ClientTimingRow = {

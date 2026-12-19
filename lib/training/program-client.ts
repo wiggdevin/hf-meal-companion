@@ -1,18 +1,5 @@
-/**
- * Account-scoped persistence and idempotent commit/undo orchestration for active Training Programs
- * (Blueprint §2.5).
- *
- * Commit order:
- * 1. `saveRoutine` for each lift day (reusing the deterministic `routineId` on the doc, so retries
- *    never duplicate routines).
- * 2. Write the 4-week schedule (`SCHEDULE_KEY`) through account-scoped device storage.
- * 3. Write the active `ProgramDoc` (`training-program`) LAST so a half-saved program never shows
- *    as active.
- */
-import {
-  currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady,
-  type AccountHandle,
-} from "@/lib/device/account";
+// Account-scoped persistence and idempotent commit/undo for active Training Programs.
+import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { readRoutines, saveRoutine, type Routine } from "@/lib/training/routines-client";
 import { SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
@@ -27,65 +14,35 @@ export type ProgramUndoReceipt = {
   replacedRoutines: { before: Routine; afterRev: number }[];
   createdRoutineIds: string[];
 };
-
 export type ProgramCommitResult =
-  | {
-      state: "committed";
-      doc: ProgramDoc;
-      savedCount: number;
-      totalRoutines: number;
-      receipt: ProgramUndoReceipt;
-    }
-  | {
-      state: "partial";
-      savedCount: number;
-      totalRoutines: number;
-      completedIds: string[];
-      failedReason: "offline" | "conflict" | "failed" | "storage";
-      message: string;
-    };
+  | { state: "committed"; doc: ProgramDoc; savedCount: number; totalRoutines: number; receipt: ProgramUndoReceipt }
+  | { state: "partial"; savedCount: number; totalRoutines: number; completedIds: string[]; failedReason: "offline" | "conflict" | "failed" | "storage"; message: string };
+export type ProgramUndoResult = { ok: boolean; message: string };
 
-export type ProgramUndoResult = {
-  ok: boolean;
-  message: string;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const restoreItem = (h: AccountHandle, key: string, raw: string | null) =>
+  raw === null ? removeAccountItem(h, key) : writeAccountItem(h, key, raw);
+const notifyChanged = () => {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(SCHEDULE_CHANGED));
+  window.dispatchEvent(new Event(PROGRAM_CHANGED));
 };
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const sameExercises = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x.trim() === b[i].trim());
 
 export function parseProgramDoc(raw: string | null): ProgramDoc | null {
   if (!raw) return null;
   try {
     const v: unknown = JSON.parse(raw);
-    if (!isObject(v)) return null;
-    if (
-      typeof v.id !== "string" || v.id === "" ||
-      typeof v.templateId !== "string" ||
-      typeof v.name !== "string" || v.name.trim() === "" ||
-      v.weeks !== 4 ||
-      !Array.isArray(v.days) || v.days.length === 0 ||
-      !isObject(v.schedule) ||
-      typeof v.schedule.start !== "string" ||
-      ![2, 3, 4].includes(v.schedule.count as number) ||
-      !Array.isArray(v.schedule.weekdays)
-    ) {
-      return null;
-    }
-    for (const d of v.days) {
-      if (!isObject(d) || typeof d.name !== "string" || !Array.isArray(d.exercises) || !isObject(d.guide)) {
-        return null;
-      }
-    }
+    if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.templateId !== "string" || typeof v.name !== "string" || !v.name.trim()) return null;
+    if (v.weeks !== 4 || !Array.isArray(v.days) || v.days.length === 0 || !isObj(v.schedule)) return null;
+    if (typeof v.schedule.start !== "string" || ![2, 3, 4].includes(v.schedule.count as number) || !Array.isArray(v.schedule.weekdays)) return null;
+    if (v.days.some((d) => !isObj(d) || typeof d.name !== "string" || !Array.isArray(d.exercises) || !isObj(d.guide))) return null;
     return v as ProgramDoc;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
-export function readActiveProgram(h: AccountHandle): ProgramDoc | null {
-  if (!isCurrent(h) || isAccountClosing()) return null;
-  return parseProgramDoc(readAccountItem(h, PROGRAM_DOC_KEY));
-}
+export const readActiveProgram = (h: AccountHandle): ProgramDoc | null =>
+  isCurrent(h) && !isAccountClosing() ? parseProgramDoc(readAccountItem(h, PROGRAM_DOC_KEY)) : null;
 
 export function storedActiveProgram(): string | null {
   const owner = currentAccountOrNull();
@@ -97,67 +54,27 @@ export function subscribeActiveProgram(refresh: () => void): () => void {
   const gone = onAccountGone(refresh);
   window.addEventListener(PROGRAM_CHANGED, refresh);
   window.addEventListener("storage", refresh);
-  return () => {
-    ready();
-    gone();
-    window.removeEventListener(PROGRAM_CHANGED, refresh);
-    window.removeEventListener("storage", refresh);
-  };
+  return () => { ready(); gone(); window.removeEventListener(PROGRAM_CHANGED, refresh); window.removeEventListener("storage", refresh); };
 }
 
-function sameExercises(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((item, i) => item.trim() === b[i].trim());
-}
-
-/**
- * Commit `doc` to the account:
- * 1) Save each lift day as a routine (CAS with `baseRev`, idempotent on retry)
- * 2) Save the 4-week schedule on this device
- * 3) Save `training-program` last so partial commits never appear active.
- */
+/** Commit order: lift-day routines (CAS), schedule, then program doc last so partial state never looks active. */
 export async function commitProgram(
-  h: AccountHandle,
-  doc: ProgramDoc,
-  deps: {
-    readRoutinesImpl?: typeof readRoutines;
-    saveRoutineImpl?: typeof saveRoutine;
-  } = {},
+  h: AccountHandle, doc: ProgramDoc, deps: { readRoutinesImpl?: typeof readRoutines; saveRoutineImpl?: typeof saveRoutine } = {},
 ): Promise<ProgramCommitResult> {
-  const readFn = deps.readRoutinesImpl ?? readRoutines;
-  const saveFn = deps.saveRoutineImpl ?? saveRoutine;
-  const liftDays = doc.days.filter((d): d is ProgramDayDoc & { routineId: string } =>
-    d.kind === "lift" && typeof d.routineId === "string" && d.routineId !== "",
-  );
+  const [readFn, saveFn] = [deps.readRoutinesImpl ?? readRoutines, deps.saveRoutineImpl ?? saveRoutine];
+  const liftDays = doc.days.filter((d): d is ProgramDayDoc & { routineId: string } => d.kind === "lift" && typeof d.routineId === "string" && d.routineId !== "");
   const totalRoutines = liftDays.length;
+  const partial = (completedIds: string[], failedReason: "offline" | "conflict" | "failed" | "storage", message: string): ProgramCommitResult =>
+    ({ state: "partial", savedCount: completedIds.length, totalRoutines, completedIds, failedReason, message });
 
-  if (!isCurrent(h) || isAccountClosing()) {
-    return {
-      state: "partial",
-      savedCount: 0,
-      totalRoutines,
-      completedIds: [],
-      failedReason: "failed",
-      message: `0 of ${totalRoutines} days saved, retry`,
-    };
-  }
-
-  const previousProgramRaw = readAccountItem(h, PROGRAM_DOC_KEY);
-  const previousScheduleRaw = readAccountItem(h, SCHEDULE_KEY);
+  if (!isCurrent(h) || isAccountClosing()) return partial([], "failed", `0 of ${totalRoutines} days saved, retry`);
+  const [previousProgramRaw, previousScheduleRaw] = [readAccountItem(h, PROGRAM_DOC_KEY), readAccountItem(h, SCHEDULE_KEY)];
 
   let existingRoutines: Routine[] = [];
   if (totalRoutines > 0) {
     const read = await readFn(h);
     if (read.state !== "read") {
-      return {
-        state: "partial",
-        savedCount: 0,
-        totalRoutines,
-        completedIds: [],
-        failedReason: read.state,
-        message: read.state === "offline"
-          ? `0 of ${totalRoutines} days saved — reconnect and retry`
-          : `0 of ${totalRoutines} days saved, retry`,
-      };
+      return partial([], read.state, read.state === "offline" ? `0 of ${totalRoutines} days saved — reconnect and retry` : `0 of ${totalRoutines} days saved, retry`);
     }
     existingRoutines = read.routines;
   }
@@ -174,153 +91,48 @@ export async function commitProgram(
       completedIds.push(day.routineId);
       continue;
     }
-    const baseRev = existing?.rev ?? 0;
-    const saved = await saveFn(h, {
-      id: day.routineId,
-      baseRev,
-      name,
-      exercises: day.exercises,
-    });
-    if (saved.state !== "saved") {
-      return {
-        state: "partial",
-        savedCount: completedIds.length,
-        totalRoutines,
-        completedIds,
-        failedReason: saved.state,
-        message: `${completedIds.length} of ${totalRoutines} days saved, retry`,
-      };
-    }
+    const saved = await saveFn(h, { id: day.routineId, baseRev: existing?.rev ?? 0, name, exercises: day.exercises });
+    if (saved.state !== "saved") return partial(completedIds, saved.state, `${completedIds.length} of ${totalRoutines} days saved, retry`);
     completedIds.push(day.routineId);
-    if (existing) {
-      replacedRoutines.push({ before: existing, afterRev: saved.routine.rev });
-    } else {
-      createdRoutineIds.push(saved.routine.id);
-    }
+    if (existing) replacedRoutines.push({ before: existing, afterRev: saved.routine.rev });
+    else createdRoutineIds.push(saved.routine.id);
   }
 
-  // Write schedule, then program doc LAST.
-  const schedulePayload = JSON.stringify({
-    start: doc.schedule.start,
-    count: doc.schedule.count,
-    name: doc.name.slice(0, 60),
-  });
-  const wroteSchedule = writeAccountItem(h, SCHEDULE_KEY, schedulePayload);
-  if (!wroteSchedule) {
-    return {
-      state: "partial",
-      savedCount: completedIds.length,
-      totalRoutines,
-      completedIds,
-      failedReason: "storage",
-      message: "Could not save schedule on this device, retry",
-    };
+  if (!writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: doc.schedule.start, count: doc.schedule.count, name: doc.name.slice(0, 60) }))) {
+    return partial(completedIds, "storage", "Could not save schedule on this device, retry");
   }
-  const wroteProgram = writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
-  if (!wroteProgram) {
-    // Roll back schedule so partial device state never sticks.
-    if (previousScheduleRaw === null) removeAccountItem(h, SCHEDULE_KEY);
-    else writeAccountItem(h, SCHEDULE_KEY, previousScheduleRaw);
-    return {
-      state: "partial",
-      savedCount: completedIds.length,
-      totalRoutines,
-      completedIds,
-      failedReason: "storage",
-      message: "Could not save program on this device, retry",
-    };
+  if (!writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc))) {
+    restoreItem(h, SCHEDULE_KEY, previousScheduleRaw);
+    return partial(completedIds, "storage", "Could not save program on this device, retry");
   }
-
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(SCHEDULE_CHANGED));
-    window.dispatchEvent(new Event(PROGRAM_CHANGED));
-  }
-
-  return {
-    state: "committed",
-    doc,
-    savedCount: completedIds.length,
-    totalRoutines,
-    receipt: {
-      previousProgramRaw,
-      previousScheduleRaw,
-      replacedRoutines,
-      createdRoutineIds,
-    },
-  };
+  notifyChanged();
+  return { state: "committed", doc, savedCount: completedIds.length, totalRoutines, receipt: { previousProgramRaw, previousScheduleRaw, replacedRoutines, createdRoutineIds } };
 }
 
-/**
- * Undo a committed program: restores previous schedule & program doc on this device, restores any
- * replaced routines to their old exercises (new CAS rev), and clearly reports created routines that
- * stay in Routines (since `training_routines` has no delete grant).
- */
-export async function undoProgramCommit(
-  h: AccountHandle,
-  receipt: ProgramUndoReceipt,
-  deps: { saveRoutineImpl?: typeof saveRoutine } = {},
-): Promise<ProgramUndoResult> {
-  if (!isCurrent(h) || isAccountClosing()) {
-    return { ok: false, message: "Signed out — nothing was changed." };
-  }
+export async function undoProgramCommit(h: AccountHandle, receipt: ProgramUndoReceipt, deps: { saveRoutineImpl?: typeof saveRoutine } = {}): Promise<ProgramUndoResult> {
+  if (!isCurrent(h) || isAccountClosing()) return { ok: false, message: "Signed out — nothing was changed." };
   const saveFn = deps.saveRoutineImpl ?? saveRoutine;
+  restoreItem(h, SCHEDULE_KEY, receipt.previousScheduleRaw);
+  restoreItem(h, PROGRAM_DOC_KEY, receipt.previousProgramRaw);
+  notifyChanged();
 
-  if (receipt.previousScheduleRaw === null) removeAccountItem(h, SCHEDULE_KEY);
-  else writeAccountItem(h, SCHEDULE_KEY, receipt.previousScheduleRaw);
-
-  if (receipt.previousProgramRaw === null) removeAccountItem(h, PROGRAM_DOC_KEY);
-  else writeAccountItem(h, PROGRAM_DOC_KEY, receipt.previousProgramRaw);
-
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(SCHEDULE_CHANGED));
-    window.dispatchEvent(new Event(PROGRAM_CHANGED));
-  }
-
-  let restoredAllReplaced = true;
+  let restoredAll = true;
   for (const { before, afterRev } of receipt.replacedRoutines) {
-    const res = await saveFn(h, {
-      id: before.id,
-      baseRev: afterRev,
-      name: before.name,
-      exercises: before.exercises,
-    });
-    if (res.state !== "saved") restoredAllReplaced = false;
+    const res = await saveFn(h, { id: before.id, baseRev: afterRev, name: before.name, exercises: before.exercises });
+    if (res.state !== "saved") restoredAll = false;
   }
-
-  const createdCount = receipt.createdRoutineIds.length;
-  if (!restoredAllReplaced) {
-    return {
-      ok: false,
-      message: "Schedule and program restored, but one replaced routine could not be reverted.",
-    };
-  }
-  if (createdCount > 0) {
-    const noun = createdCount === 1 ? "routine stays" : "routines stay";
-    return {
-      ok: true,
-      message: `Schedule and program restored. The ${createdCount} new ${noun} in Routines.`,
-    };
-  }
-  return { ok: true, message: "Schedule and program restored." };
+  if (!restoredAll) return { ok: false, message: "Schedule and program restored, but one replaced routine could not be reverted." };
+  const n = receipt.createdRoutineIds.length;
+  return { ok: true, message: n > 0 ? `Schedule and program restored. The ${n} new ${n === 1 ? "routine stays" : "routines stay"} in Routines.` : "Schedule and program restored." };
 }
 
-/** Determine the current week (1..4) and today's suggested day index for an active ProgramDoc. */
-export function activeProgramProgress(
-  doc: ProgramDoc,
-  todayIso: string,
-): { week: number; dayIndex: number; todayDay: ProgramDayDoc } {
-  const startMs = Date.parse(`${doc.schedule.start}T12:00:00Z`);
-  const todayMs = Date.parse(`${todayIso}T12:00:00Z`);
-  const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs)
-    ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000))
-    : 0;
+export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week: number; dayIndex: number; todayDay: ProgramDayDoc } {
+  const [startMs, todayMs] = [Date.parse(`${doc.schedule.start}T12:00:00Z`), Date.parse(`${todayIso}T12:00:00Z`)];
+  const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
   const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
-  // JS getUTCDay(): Sun=0..Sat=6 -> Mon=0..Sun=6
-  const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0;
-  const exactIndex = doc.days.findIndex((d) => d.weekday === todayWeekday);
-  const nextIndex = exactIndex >= 0
-    ? exactIndex
-    : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
-  const dayIndex = nextIndex >= 0 && nextIndex < doc.days.length ? nextIndex : 0;
+  const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
+  const exact = doc.days.findIndex((d) => d.weekday === todayWeekday);
+  const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
+  const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
   return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
 }

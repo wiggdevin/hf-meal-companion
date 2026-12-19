@@ -1,42 +1,23 @@
-/**
- * The foods a generated plate may use: this account's Eats with usable nutrition, one row per
- * food name. Pure. No I/O.
- */
-
+/** Filters an account's Eats into deduplicated, nutritionally usable plate-generation foods. Pure. */
 import type { Food } from "@/lib/foods";
 import { macroKcal } from "@/lib/scaling";
 import { byCode, carriesPart, foodKey, partsOf } from "@/lib/meals/parts";
 
-/**
- * A food may enter generation only when its per-unit nutrition is usable for the part it plays:
- * finite, non-negative macros, positive energy, and a positive amount of the macro its role
- * supplies. A food with unknown or zero nutrition is skipped, never picked (AI-integration audit,
- * GPT-6 Sol finding B4: a zero-fat "fat" made the pick `undefined`).
- */
 export function usableForGeneration(food: Food): boolean {
   const { protein, carbs, fat } = food.perUnit;
-  if (![protein, carbs, fat].every((value) => Number.isFinite(value) && value >= 0)) return false;
-  if (macroKcal(food.perUnit) <= 0) return false;
-  if (food.role === "protein") return protein > 0;
-  if (food.role === "carb") return carbs > 0;
-  return fat > 0;
+  if (![protein, carbs, fat].every((v) => Number.isFinite(v) && v >= 0) || macroKcal(food.perUnit) <= 0) return false;
+  return food.role === "protein" ? protein > 0 : food.role === "carb" ? carbs > 0 : fat > 0;
 }
 
-/** Eats with usable nutrition, one per name, in a stable order (name, then id). */
 export function generationPool(foods: readonly Food[] | Readonly<Record<string, Food>>): Food[] {
   const list = (Array.isArray(foods) ? [...foods] : Object.values(foods)) as Food[];
   const seen = new Set<string>();
-  return list.filter((food) => food.status === "eats" && usableForGeneration(food))
+  return list
+    .filter((f) => f.status === "eats" && usableForGeneration(f))
     .sort((a, b) => byCode(foodKey(a), foodKey(b)) || byCode(a.id, b.id))
-    .filter((food) => {
-      const key = foodKey(food);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    .filter((f) => !seen.has(foodKey(f)) && !!seen.add(foodKey(f)));
 }
 
-/** The distinct anchors (proteins) a pool offers. */
 export function poolAnchors(pool: readonly Food[]): Food[] {
-  return pool.filter((food) => partsOf(food).includes("anchor") && carriesPart(food, "anchor"));
+  return pool.filter((f) => partsOf(f).includes("anchor") && carriesPart(f, "anchor"));
 }

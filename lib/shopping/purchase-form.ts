@@ -1,94 +1,31 @@
-/**
- * Real-purchase rules for shopping lines (JADOS 04a / JD-012):
- *  - Plain tap water used as a cooking liquid never becomes a purchase line (bottled, sparkling,
- *    mineral, spring, coconut, or any water the person added manually stays).
- *  - A cooked recipe ingredient becomes its raw purchase form with the raw weight ONLY when a
- *    known raw purchase conversion is already present (`purchaseGrams !== null` and
- *    `purchaseConversionStatus !== "unknown"`). Otherwise the line is kept with unknown weight —
- *    never inventing a weight or conversion factor.
- *  - The stored name is the food alone. Avoid marks, recalls and duplicate checks match on it, so
- *    the screens and the shared text say "raw weight unknown" from `isCookedUnknownRaw` instead.
- *
- * Pure; no I/O. Mirrored in SQL by `_shopping_is_plain_tap_water`, `_shopping_purchase_state`, and
- * `_shopping_purchase_name` in `20270119090000_jados_shopping_meal_diners_and_purchase_form.sql`.
- */
+// Purchase-form rules mirrored in SQL (_shopping_is_plain_tap_water, _shopping_purchase_state, _shopping_purchase_name).
 import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
 import type { IngredientIdentity, ShoppingLine } from "@/lib/shopping/types";
 
-/** Plain tap water and temperature/filtered cooking-water qualifiers; excludes bottled/sparkling/etc. */
-const PLAIN_TAP_WATER =
-  /^(?:(?:(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature) )+water|water(?:(?:, | \()(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature)\)?)*)$/;
-
+const PLAIN_TAP_WATER = /^(?:(?:(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature) )+water|water(?:(?:, | \()(?:tap|plain|municipal|filtered|cold|cool|chilled|ice|warm|lukewarm|tepid|hot|boiling|room[- ]temperature)\)?)*)$/;
 const READY_TO_EAT = /^ready[- ]to[- ]eat(?:\s|$)/i;
+const COOKED_WORDS = "cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled";
+const COOKED_SEGMENT = new RegExp(`^(?:${COOKED_WORDS}|peeled & cooked|peeled & boiled)$`, "i");
+const COOKED_PREFIX = new RegExp(`^(?:(?:${COOKED_WORDS})\\s+)+`, "i");
 
-const COOKED_SEGMENT =
-  /^(?:cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled|peeled & cooked|peeled & boiled)$/i;
+export const isPlainTapWater = (name: string) => {
+  const n = name.trim().toLowerCase().replace(/\s+/g, " ");
+  return Boolean(n && PLAIN_TAP_WATER.test(n));
+};
+export const isReadyToEatName = (name: string) => READY_TO_EAT.test(name.trim());
+export const hasKnownRawConversion = (i: Pick<RecipeIngredient, "state" | "purchaseGrams" | "purchaseConversionStatus">) =>
+  i.state === "cooked" && i.purchaseGrams !== null && i.purchaseConversionStatus !== "unknown";
 
-const COOKED_PREFIX =
-  /^(?:(?:cooked|roasted|boiled|hard-boiled|soft-boiled|baked|broiled|grilled|steamed|poached|pan-fried|saut[eé]ed|braised|fried|scrambled)\s+)+/i;
-
-/** True only for plain tap / cooking water; false for bottled, sparkling, mineral, coconut, etc. */
-export function isPlainTapWater(name: string): boolean {
-  const normalized = name.trim().toLowerCase().replace(/\s+/g, " ");
-  return normalized.length > 0 && PLAIN_TAP_WATER.test(normalized);
-}
-
-/** True for ingredients explicitly meant to be bought ready-to-eat (no-cook recipes). */
-export function isReadyToEatName(name: string): boolean {
-  return READY_TO_EAT.test(name.trim());
-}
-
-/** True when a cooked ingredient already carries a known or estimated raw purchase mass. */
-export function hasKnownRawConversion(
-  ingredient: Pick<RecipeIngredient, "state" | "purchaseGrams" | "purchaseConversionStatus">,
-): boolean {
-  return ingredient.state === "cooked"
-    && ingredient.purchaseGrams !== null
-    && ingredient.purchaseConversionStatus !== "unknown";
-}
-
-/**
- * Strips cooking-state adjectives and trailing descriptors from a cooked ingredient name
- * ("Rice, cooked" → "Rice", "cooked lean ground beef" → "lean ground beef",
- * "roasted chicken breast" → "chicken breast"). Ready-to-eat items stay unchanged.
- */
 export function rawPurchaseName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed || isReadyToEatName(trimmed)) return trimmed;
-  const segments = trimmed.split(",").map((part) => part.trim()).filter(Boolean);
-  const kept = segments.length > 0
-    ? [segments[0], ...segments.slice(1).filter((part) => !COOKED_SEGMENT.test(part))].join(", ")
-    : trimmed;
-  const stripped = kept.replace(COOKED_PREFIX, "").trim();
-  return stripped || trimmed;
+  const segs = trimmed.split(",").map((p) => p.trim()).filter(Boolean);
+  const kept = segs.length ? [segs[0], ...segs.slice(1).filter((p) => !COOKED_SEGMENT.test(p))].join(", ") : trimmed;
+  return kept.replace(COOKED_PREFIX, "").trim() || trimmed;
 }
-
-/**
- * The purchase state stored in `IngredientIdentity` and matched in SQL `recipe_accept_preview`.
- * A non-ready-to-eat cooked ingredient with a known raw `purchaseGrams` becomes `"raw"`; one
- * without a known raw conversion stays `"cooked"` so it is never conflated with raw stock.
- */
-export function purchaseStateFor(
-  ingredient: Pick<RecipeIngredient, "name" | "state" | "purchaseGrams" | "purchaseConversionStatus">,
-): IngredientIdentity["purchaseState"] {
-  if (hasKnownRawConversion(ingredient) && !isReadyToEatName(ingredient.name)) return "raw";
-  return ingredient.state;
-}
-
-/**
- * Shopping-line display name matching SQL `_shopping_purchase_name`:
- *  - Raw / as-purchased / ready-to-eat ingredients keep their trimmed name.
- *  - Cooked ingredients become their raw purchase name ("Rice"), raw weight known or not.
- */
-export function purchaseLineName(ingredient: Pick<RecipeIngredient, "name" | "state">): string {
-  return ingredient.state === "cooked" ? rawPurchaseName(ingredient.name) : ingredient.name.trim();
-}
-
-/** True for a plan line derived from a cooked ingredient whose raw purchase weight is unknown. */
-export function isCookedUnknownRaw(
-  line: Pick<ShoppingLine, "origin" | "identity" | "needGrams" | "purchaseConversionStatus">,
-): boolean {
-  return line.origin === "plan"
-    && line.identity?.purchaseState === "cooked"
-    && (line.needGrams === null || line.purchaseConversionStatus === "unknown");
-}
+export const purchaseStateFor = (i: Pick<RecipeIngredient, "name" | "state" | "purchaseGrams" | "purchaseConversionStatus">): IngredientIdentity["purchaseState"] =>
+  hasKnownRawConversion(i) && !isReadyToEatName(i.name) ? "raw" : i.state;
+export const purchaseLineName = (i: Pick<RecipeIngredient, "name" | "state">) =>
+  i.state === "cooked" ? rawPurchaseName(i.name) : i.name.trim();
+export const isCookedUnknownRaw = (line: Pick<ShoppingLine, "origin" | "identity" | "needGrams" | "purchaseConversionStatus">) =>
+  line.origin === "plan" && line.identity?.purchaseState === "cooked" && (line.needGrams === null || line.purchaseConversionStatus === "unknown");

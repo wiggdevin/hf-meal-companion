@@ -1,114 +1,48 @@
-/**
- * The reply's own "added X to your Favored list" sentences, taken out before the hard-rule scan,
- * the same way lib/coach/shopping-confirmation.ts takes out a shopping add's (W087).
- *
- * An Eats or Avoid mark is the person's own instruction about a food, and its grounding does not
- * hold a mark back for a blocked verdict (lib/coach/actions/food-lists.ts). In the 2026-10-17 live
- * pass the confirming sentence ("Adding Greek yogurt to your Favored list") turned the turn into a
- * re-ask that also dropped the mark, while the fast path answered the same sentence with the mark.
- *
- * Only the confirmation leaves the scan, never the food's NAME: a sentence that is anything more
- * than the confirmation once the marked names are removed ("have two slices with lunch") stays in,
- * and every other mention of the food is still judged.
- */
-
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 
 const LIST = "(?:your|the)\\s+(?:favou?red|favou?rites|eats|avoid)(?:\\s+list)?";
-// The lists are exclusive: adding a mark can also describe clearing the other one. Only the
-// list-only pronoun clause is set aside; any food advice after it still leaves the sentence in.
-const MIRROR_REMOVAL = "(?:\\s+and\\s+removed\\s+(?:it|them)\\s+from\\s+" + LIST + ")?";
-
-const CONFIRMATION = new RegExp(
-  "^\\W*(?:(?:done|got it|sure|okay|ok|all set)\\W+)?(?:i(?:'ve|’ve| have|'m|’m| am)?\\s+)?"
-  + "(?:just\\s+)?(?:now\\s+)?"
-  + "(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)"
-  + "\\s+(?:(?:and|&|,|both|also|back)\\s*)*(?:on|to|onto|from|off|off of|back on|back to)\\s+"
-  + LIST + MIRROR_REMOVAL + "\\W*$", "i");
-
-/** "Greek yogurt is now on your Avoid list." */
-const STATE = new RegExp(
-  "^\\W*(?:(?:and|&|,|both)\\s*)*(?:is|are)\\s+(?:now\\s+)?(?:back\\s+)?(?:on|off)\\s+(?:of\\s+)?"
-  + LIST + "(?:\\s+now)?\\W*$", "i");
-
-const NO_LONGER = new RegExp(
-  "^\\W*(?:is|are)\\s+(?:now\\s+)?no\\s+longer\\s+(?:favou?red|on\\s+" + LIST + ")\\W*$", "i");
-
-const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
+const CONFIRMATION = new RegExp(`^\\W*(?:(?:done|got it|sure|okay|ok|all set)\\W+)?(?:i(?:'ve|’ve| have|'m|’m| am)?\\s+)?(?:just\\s+)?(?:now\\s+)?(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)\\s+(?:(?:and|&|,|both|also|back)\\s*)*(?:on|to|onto|from|off|off of|back on|back to)\\s+${LIST}(?:\\s+and\\s+removed\\s+(?:it|them)\\s+from\\s+${LIST})?\\W*$`, "i");
+const STATE = new RegExp(`^\\W*(?:(?:and|&|,|both)\\s*)*(?:is|are)\\s+(?:now\\s+)?(?:back\\s+)?(?:on|off)\\s+(?:of\\s+)?${LIST}(?:\\s+now)?\\W*$`, "i");
+const NO_LONGER = new RegExp(`^\\W*(?:is|are)\\s+(?:now\\s+)?no\\s+longer\\s+(?:favou?red|on\\s+${LIST})\\W*$`, "i");
+const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type ActionLike = { kind: string; name?: unknown };
 
-/** A list-write-shaped claim, even when grounding supplied no food names to remove. */
-export function claimsListMark(text: string, ignoreResolvedPronouns = false): boolean {
-  return text.split(/(?<=[.!?])\s+/).some((sentence) => {
-    const active = /^(.*?\b(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)\s+)(.+?)(\s+(?:on|to|onto|from|off|off of|back on|back to)\s+(?:your|the)\b.*)$/i.exec(sentence);
-    const ignored = (name: string) => ignoreResolvedPronouns && /^(?:it|them)$/i.test(name.trim());
-    if (active && !ignored(active[2]) && CONFIRMATION.test(active[1] + active[3])) return true;
-    const state = /^(.+?)(\s+(?:is|are)\b.*)$/i.exec(sentence);
-    return state !== null && !ignored(state[1]) && (STATE.test(state[2].trim()) || NO_LONGER.test(state[2].trim()));
-  });
-}
-
-/** A name short and plain enough to be a food's name, not a clause ("rice, then try shrimp"). */
-const MAX_NAME_WORDS = 4;
-
-/**
- * The names this turn's list marks carry, as the head before any comma: the catalog's "Greek
- * yogurt, plain" is "Greek yogurt". A raw action's name is the model's own free text, so a head
- * of more than four words, or with a digit or sentence punctuation in it, is not used at all and
- * its sentence stays in the scan. Used only to recognise a confirmation sentence or a card that
- * mirrors the mark, never to exempt a mention of the food.
- */
+export const claimsListMark = (text: string, ignoreResolvedPronouns = false) => text.split(/(?<=[.!?])\s+/).some((sentence) => {
+  const active = /^(.*?\b(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)\s+)(.+?)(\s+(?:on|to|onto|from|off|off of|back on|back to)\s+(?:your|the)\b.*)$/i.exec(sentence);
+  const ignored = (name: string) => ignoreResolvedPronouns && /^(?:it|them)$/i.test(name.trim());
+  if (active && !ignored(active[2]) && CONFIRMATION.test(active[1] + active[3])) return true;
+  const state = /^(.+?)(\s+(?:is|are)\b.*)$/i.exec(sentence);
+  return state !== null && !ignored(state[1]) && (STATE.test(state[2].trim()) || NO_LONGER.test(state[2].trim()));
+});
 export function listMarkNames(actions: readonly ActionLike[]): string[] {
-  const names = actions.flatMap((action) =>
-    (LIST_MARK_KINDS as readonly string[]).includes(action.kind) && typeof action.name === "string"
-      ? [action.name.split(",")[0]] : [])
-    .map((name) => name.trim().replace(/\s+/g, " "))
-    .filter((name) => name !== "" && !/[.!?;:\d]/.test(name)
-      && name.split(" ").length <= MAX_NAME_WORDS);
-  return [...new Map(names.map((name) => [name.toLowerCase(), name])).values()];
+  const names = actions.flatMap((a) => ((LIST_MARK_KINDS as readonly string[]).includes(a.kind) && typeof a.name === "string" ? [a.name.split(",")[0]] : []))
+    .map((n) => n.trim().replace(/\s+/g, " ")).filter((n) => n !== "" && !/[.!?;:\d]/.test(n) && n.split(" ").length <= 4);
+  return [...new Map(names.map((n) => [n.toLowerCase(), n])).values()];
 }
-
-/** The text without the sentences that only confirm this turn's Eats or Avoid marks. */
-export function withoutListMarkConfirmations(
-  text: string, actions: readonly ActionLike[], onMismatch?: () => void,
-): string {
+export function withoutListMarkConfirmations(text: string, actions: readonly ActionLike[], onMismatch?: () => void): string {
   const names = listMarkNames(actions).sort((a, b) => b.length - a.length);
   if (names.length === 0) return text;
   const items = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
   return text.split(/(?<=[.!?])\s+/).filter((sentence) => {
     if (!items.test(sentence)) return true;
-    items.lastIndex = 0;
-    const rest = sentence.replace(items, " ").replace(/\s+/g, " ").trim();
+    items.lastIndex = 0; const rest = sentence.replace(items, " ").replace(/\s+/g, " ").trim();
     if (!(CONFIRMATION.test(rest) || STATE.test(rest) || NO_LONGER.test(rest))) return true;
-    const primary = rest.split(/\band removed\b/i)[0];
-    const target = /\bavoid\b/i.test(primary) ? "avoid" : "eats";
-    const operation = /\b(?:removed|removing|took|taking|taken|off|no longer)\b/i.test(primary)
-      ? "remove_from" : "add_to";
-    const mirror = /\band removed\b(.+)$/i.exec(rest);
-    const mirrorValid = !mirror || (operation === "add_to"
-      && (/\bavoid\b/i.test(mirror[1]) ? "avoid" : "eats") !== target);
-    const matching = new Set(listMarkNames(actions.filter((action) =>
-      action.kind === `${operation}_${target}`)).map((name) => name.toLowerCase()));
+    const primary = rest.split(/\band removed\b/i)[0], target = /\bavoid\b/i.test(primary) ? "avoid" : "eats";
+    const op = /\b(?:removed|removing|took|taking|taken|off|no longer)\b/i.test(primary) ? "remove_from" : "add_to";
+    const mirror = /\band removed\b(.+)$/i.exec(rest), mirrorValid = !mirror || (op === "add_to" && (/\bavoid\b/i.test(mirror[1]) ? "avoid" : "eats") !== target);
+    const matching = new Set(listMarkNames(actions.filter((a) => a.kind === `${op}_${target}`)).map((n) => n.toLowerCase()));
     items.lastIndex = 0;
-    const matches = mirrorValid && Array.from(sentence.matchAll(items), (match) => match[0].toLowerCase())
-      .every((name) => matching.has(name));
+    const matches = mirrorValid && Array.from(sentence.matchAll(items), (m) => m[0].toLowerCase()).every((n) => matching.has(n));
     if (!matches) onMismatch?.();
     return !matches;
   }).join(" ");
 }
-
 export function hasMismatchedListConfirmation(text: string, actions: readonly ActionLike[]): boolean {
   let mismatch = false;
   withoutListMarkConfirmations(text, actions, () => { mismatch = true; });
   return mismatch;
 }
-
-/** A suggestion card that only mirrors a food this turn marked: the action's own card shows it. */
-export function withoutListMarkMirrors<T extends { name: string }>(
-  suggestions: readonly T[], actions: readonly ActionLike[],
-): T[] {
-  const marked = new Set(listMarkNames(actions).map((name) => name.toLowerCase()));
-  return marked.size === 0 ? [...suggestions]
-    : suggestions.filter((card) => !marked.has(card.name.trim().toLowerCase()));
+export function withoutListMarkMirrors<T extends { name: string }>(suggestions: readonly T[], actions: readonly ActionLike[]): T[] {
+  const marked = new Set(listMarkNames(actions).map((n) => n.toLowerCase()));
+  return marked.size === 0 ? [...suggestions] : suggestions.filter((c) => !marked.has(c.name.trim().toLowerCase()));
 }

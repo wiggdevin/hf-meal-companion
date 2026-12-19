@@ -1,23 +1,4 @@
-/**
- * Deterministic medical deflection — runs BEFORE the model call, so a medical question costs
- * zero model calls (acceptance criterion 7). targets.md §8 "Refer, do not prescribe": managing a
- * health condition belongs to the user's own clinician, never to this app.
- *
- * The patterns below still name conditions, because naming them is how a matcher recognises a
- * medical question. The REPLY names none: any account can ask one, so the copy may not assume a
- * diagnosis the user has not given (Grok pass 1).
- *
- * A pattern matcher over-deflects by design; spec open question 5 has the reviewer reviewing the false
- * positives from the manual gate. Every pattern carries an id so a review names the rule.
- *
- * Pure. No I/O, no Supabase import.
- */
-
 export const MEDICAL_PATTERNS: readonly { id: string; re: RegExp }[] = Object.freeze([
-  // `do i have` on its own matched "What do I have left to eat today?" and deflected it in 70 ms
-  // with no model call at all — a food question answered as a medical one (panel round 2, item 1).
-  // The named conditions are what makes it a diagnosis question; "do I have a flare" is its own
-  // rule below.
   { id: "diagnosis", re: /\b(diagnose|diagnosis|is this a symptom|am i in remission|do i have (colitis|uc|ulcerative colitis|crohn ?s|ibd))\b/ },
   { id: "worsening", re: /\b(is|are) my (colitis|uc|ulcerative colitis|inflammation|gut|disease)\b/ },
   { id: "flare-severity", re: /\b(how (bad|severe)|severity of)\b.*\b(flare|colitis|symptoms?)\b/ },
@@ -33,7 +14,7 @@ export const MEDICAL_PATTERNS: readonly { id: string; re: RegExp }[] = Object.fr
   { id: "safety", re: /\bis it safe to (take|use)\b/ },
 ]);
 
-/** Refer, do not prescribe — and name no condition, because every account reads the same line. */
+/** Names no condition so every account reads the same clinical deflection copy. */
 export const MEDICAL_DEFLECTION =
   "That is a question for your doctor, not for me. I can help with what you eat — targets, "
   + "portions, the foods you like — but I do not read symptoms, medication or test results. "

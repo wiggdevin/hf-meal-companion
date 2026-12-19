@@ -1,18 +1,9 @@
-/**
- * The two network halves of sync. Pull reads the change feed and writes each row straight into
- * IndexedDB; push drains the outbox. Both take an injectable `fetch`, so the tests never touch the
- * network, and neither holds module-level state beyond the in-flight guard.
- *
- * Phase 9 §0.2: every entry point takes the `AccountHandle` of the account the pass is for. A pass
- * that meets `AccountChanged` stops without saving a cursor, a sync time or an error.
- */
+/** Network halves of sync: pull change feed into IDB, push outbox. Guards every hop with `AccountHandle`. */
+import { AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import {
-  AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson,
-  type AccountHandle,
-} from "@/lib/device/account";
-import {
-  allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, putOp, putRow, setCursor,
-  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp,
+  allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, hasDueOp,
+  hasPendingEntity, outboxOpIds, pendingOnboardingCounts, putRow, releaseEntityOps, setCursor,
+  setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp, type OwnedOp,
 } from "./idb";
 import { foodsFromSyncRows, keepKnownNutrition, loadStore, saveStoreFor } from "../store";
 import type { Food } from "@/lib/foods";
@@ -29,382 +20,220 @@ import { decodeKey } from "./keys";
 import { drainOutbox, type DrainResult } from "./outbox";
 import { newestQueuedMarks } from "./queued-marks";
 import { gutDayOf, projectGutDays } from "./gut-days";
-import {
-  applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline,
-  pendingSettingsOps, settingsAwaitingBaseline, USER_SETTINGS_KEY,
-} from "./settings";
+import { applyPulledUserSettings, clearPulledUserSettings, establishEmptySettingsBaseline, settingsAwaitingBaseline, USER_SETTINGS_KEY } from "./settings";
 import { ENTITIES, type ChangesResponse, type Entity, type OpsResponse } from "./types";
-import type { OwnedOp } from "./idb";
 import { settingsProfileFromRow, type UserSettingsProfileRow } from "./user-settings";
-import {
-  dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery,
-  type SettingsRecovery,
-} from "./settings-recovery";
+import { dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery, type SettingsRecovery } from "./settings-recovery";
 import type { TargetProfile } from "../api-types";
-import {
-  settingsFromTargetMirror, settingsWithoutTargetRevision, settingsWithTargetRevision,
-  targetDayFor, targetRevisionFromProfile,
-} from "../targets/revision";
-import type { TargetRevision } from "../types";
+import { settingsFromTargetMirror, settingsWithoutTargetRevision, settingsWithTargetRevision, targetDayFor, targetRevisionFromProfile } from "../targets/revision";
+import type { Settings, TargetRevision } from "../types";
 
 export const SYNCED_EVENT = "meal-companion:synced";
-
-/** A route answered, but not with 2xx. The status matters: a 4xx will fail the same way forever,
- *  so the outbox parks the op instead of retrying it; a 5xx/429 is worth backing off. */
 export class SyncHttpError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(message);
-    this.name = "SyncHttpError";
-  }
+  constructor(public readonly status: number, message: string) { super(message); this.name = "SyncHttpError"; }
 }
 
-const PAGE_LIMIT = 500;
-const DEFAULT_MAX_PAGES = 50;
-/** The plan-day replay's pages per pass: the feed route allows 60 reads a minute per account. */
-const PLAN_REPLAY_PAGES = 5;
+const [PAGE_LIMIT, DEFAULT_MAX_PAGES, PLAN_REPLAY_PAGES] = [500, 50, 5];
 const SYNCED = new Set<string>(ENTITIES);
+const isWholeRowSettings = (op: OutboxOp) => op.kind === "create" || op.kind === "update";
+const NOTHING_PUSHED: DrainResult = { pushed: 0, applied: 0, conflicts: 0, dropped: 0, errored: 0, failed: false, retryAfterMs: null };
 
 export type SyncOptions = { fetchFn?: typeof fetch; maxPages?: number };
-export type PullResult = {
-  applied: number; skipped: number; cursor: number; hasMore: boolean; pages: number;
-  /** The post-pull food or target projection failed (W026, A080). The feed itself was applied and
-   *  the cursor saved; the pass still pushes, and says what went wrong. */
-  projectionError?: string;
-  /** W047: local rows the post-pull projections and the plan-day replay changed (food, target and
-   *  membership caches, replayed plan days). A pass with none of these and nothing applied leaves
-   *  the phone's data as it was. Absent from an older caller's hand-built result. */
-  projected?: number;
-};
+export type PullResult = { applied: number; skipped: number; cursor: number; hasMore: boolean; pages: number; projectionError?: string; projected?: number };
+export type OnboardingDelivery = { delivered: boolean; pending: { userSettings: number; foodMembership: number } };
+type PullProgress = { applied: number; pull?: PullResult };
+type SyncPass = { promise: Promise<{ pull: PullResult; push: DrainResult }>; runAgain: boolean };
 
-/** A row this client cannot address (an unknown key shape) is quarantined, not fatal: one poisoned
- *  row must never stop every device from syncing. Returns false when the row was skipped. */
+const shortMessage = (e: unknown) => (e instanceof Error ? e.message : "something went wrong").replace(/^sync: /, "").slice(0, 90);
+const deviceTimeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } };
+const errorLine = (h: AccountHandle) => getLastError(h).catch(() => undefined);
+
 function addressable(entity: Entity, key: string, seq: number): boolean {
-  try {
-    decodeKey(entity, key);
-    return true;
-  } catch {
-    console.warn(`sync: skipping change ${seq} (${entity} ${key}) — this client cannot address it`);
-    return false;
-  }
+  try { decodeKey(entity, key); return true; }
+  catch { console.warn(`sync: skipping change ${seq} (${entity} ${key}) — this client cannot address it`); return false; }
 }
 
 async function getJson<T>(h: AccountHandle, url: string, fetchFn: typeof fetch): Promise<T> {
-  const res = await accountFetch(h, url, { method: "GET", headers: { accept: "application/json" } },
-    { fetchImpl: fetchFn });
+  const res = await accountFetch(h, url, { method: "GET", headers: { accept: "application/json" } }, { fetchImpl: fetchFn });
   if (!res.ok) throw new SyncHttpError(res.status, `sync: GET ${url} failed with ${res.status}`);
   return accountJson<T>(h, res);
 }
 
-/**
- * A log entry deleted elsewhere — another device's Today, or a server Undo of a coach meal
- * (review t4r9 #3) — leaves this phone's mirror AND its day: the day's `extras` are what Today and
- * the rings read (`lib/resolve.ts`), and nothing else removes one. The date comes from the row
- * (pulled, or the mirror's before it goes); without one every day is searched.
- */
-async function dropDeletedEntry(
-  h: AccountHandle, entryId: string, current: Record<string, unknown> | null,
-): Promise<void> {
-  const mirror = (await getRow(h, "log_entries", entryId)) as { local_date?: unknown } | undefined;
-  // A re-log Undo's delete waiting on this entry is done: the server's tombstone is newer than any
-  // row its pending read could still bring back (audit 2026-12-08 DATA-1 review).
-  await retireExactDelete(h, entryId);
-  if (current === null) await deleteRow(h, "log_entries", entryId);
-  else await putRow(h, "log_entries", entryId, current);
-  const hint = typeof current?.local_date === "string" ? current.local_date
-    : typeof mirror?.local_date === "string" ? mirror.local_date : null;
-  const store = loadStore();
-  // The hinted day first; every day when it does not hold the entry (moved locally since).
-  const hinted = hint ? store.days[hint]?.extras?.some((extra) => extra.id === entryId) : false;
-  const dates = hinted && hint ? [hint] : Object.keys(store.days);
-  let days = store.days;
-  for (const date of dates) {
-    const day = days[date];
-    if (!day?.extras?.some((extra) => extra.id === entryId)) continue;
-    days = { ...days, [date]: { ...day, extras: day.extras.filter((extra) => extra.id !== entryId) } };
+/** Structural equality matching JSON semantics (`undefined` object props ignored). */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
   }
-  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+  const [ao, bo] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  let aDefined = 0;
+  for (const k of Object.keys(ao)) if (ao[k] !== undefined) { aDefined += 1; if (!jsonEqual(ao[k], bo[k])) return false; }
+  return aDefined === Object.keys(bo).filter((k) => bo[k] !== undefined).length;
 }
 
-/**
- * A log entry written or edited elsewhere — another device, or the server — reaches this phone's
- * Today, not only its mirror: the day's `extras` are what Today and the rings read. While this
- * phone has its own write for the entry in flight or queued, that write settles the card itself
- * (lib/log/reconcile.ts), and a pulled row must not overwrite it.
- */
-async function projectPulledLogEntry(
-  h: AccountHandle, entryId: string, current: Record<string, unknown>,
-): Promise<void> {
-  const mirror = await getRow(h, "log_entries", entryId);
-  const mirrorRev = typeof mirror?.rev === "number" ? mirror.rev : null;
-  // A feed row older than the mirror's (a replay) neither lowers the mirror nor moves the card.
-  if (mirrorRev !== null && typeof current.rev === "number" && current.rev < mirrorRev) return;
-  await putRow(h, "log_entries", entryId, current);
-  if (await isCommitting(entryId) || await hasQueuedOp(h, entryId) !== false) return;
-  // Last, because a commit writes its record before it paints its card: once this read finds no
-  // record, nothing below awaits, so no card of this phone's own can appear in between. A record in
-  // any state (in flight, waiting on a read-back, deleted here) belongs to this phone's own write.
-  if (await recordFor(h, entryId)) return;
+function saveSettingsIfChanged(h: AccountHandle, nextOf: (s: Settings) => Settings): number {
   const store = loadStore();
-  const days = projectPulledEntry(store.days, entryId, current, mirrorRev);
-  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
-}
-
-async function applyAndMirrorPulledUserSettings(
-  h: AccountHandle,
-  row: Record<string, unknown>,
-  rev: number,
-): Promise<void> {
-  await applyPulledUserSettings(h, row, rev);
-  const mirror = await getRow(h, "user_settings", USER_SETTINGS_KEY);
-  if (!mirror) return;
-  const store = loadStore();
-  saveStoreFor(h, {
-    ...store,
-    settings: {
-      ...store.settings,
-      ...settingsProfileFromRow(mirror as UserSettingsProfileRow),
-    },
-  }, { silent: true });
-}
-
-/**
- * A `user_settings` row a server route answered with (Phase 18 W5b-2: the taste-chip confirm and
- * Undo RPCs, which write the row on the server and report it as the change feed will): settled
- * exactly as a pulled row, so it becomes the baseline, every pending local edit is rebased onto it,
- * and an older or equal rev never rolls the baseline back. A row with no numeric rev is ignored.
- */
-export async function applyServerUserSettings(
-  h: AccountHandle, row: Record<string, unknown>,
-): Promise<boolean> {
-  if (typeof row.rev !== "number" || !Number.isInteger(row.rev)) return false;
-  await applyAndMirrorPulledUserSettings(h, row, row.rev);
-  return true;
-}
-
-/** Every target row this account's mirror holds: the ids of all of them, and the ones that parse
- *  (a malformed row is held but never parsed into a revision). */
-async function mirroredTargetRevisions(
-  h: AccountHandle,
-): Promise<{ heldIds: string[]; revisions: TargetRevision[] }> {
-  const rows = await allRows(h, "target_profiles");
-  const heldIds = rows.map((row) => (row as { id?: unknown }).id)
-    .filter((id): id is string => typeof id === "string");
-  const revisions = rows.map((row) => targetRevisionFromProfile(row as TargetProfile))
-    .filter((revision): revision is TargetRevision => revision !== null);
-  return { heldIds, revisions };
-}
-
-async function applyAndMirrorTargetProfile(
-  h: AccountHandle,
-  key: string,
-  row: Record<string, unknown>,
-): Promise<void> {
-  await putRow(h, "target_profiles", key, row);
-  const revision = targetRevisionFromProfile(row as TargetProfile);
-  if (!revision) return;
-  const store = loadStore();
-  // Every row joins the dated history; current becomes the revision in force today by the
-  // server's order (effective date, then rev), never simply the highest rev.
-  const settings = settingsWithTargetRevision(store.settings, revision);
-  if (settings === store.settings) return;
-  saveStoreFor(h, { ...store, settings }, { silent: true });
-}
-
-/** A pulled delete of a target row: the mirror drops it and so does the phone cache, so a later
- *  pass never mistakes it for a saved revision that has not been pulled yet. */
-async function deleteMirroredTargetProfile(h: AccountHandle, key: string): Promise<void> {
-  await deleteRow(h, "target_profiles", key);
-  const store = loadStore();
-  const settings = settingsWithoutTargetRevision(store.settings, key);
-  if (settings === store.settings) return;
-  saveStoreFor(h, { ...store, settings }, { silent: true });
-}
-
-/** Each pass rebuilds history and current from the mirror (audit 2026-10-05 #16, #23): backfill,
- *  a future revision turning current on its date, a stale coerced cache re-parsed, and an account
- *  whose rows are all malformed returned to needs_profile. */
-async function refreshTargetHistory(h: AccountHandle): Promise<number> {
-  const { heldIds, revisions } = await mirroredTargetRevisions(h);
-  const store = loadStore();
-  const cached = store.settings.activeTargetProfile;
-  // An unsaved onboarding candidate (no revision number) is the user's preview; leave it.
-  if (cached && typeof cached.revision !== "number") return 0;
-  const settings = settingsFromTargetMirror(store.settings, revisions, undefined, heldIds);
+  const settings = nextOf(store.settings);
   if (settings === store.settings) return 0;
   saveStoreFor(h, { ...store, settings }, { silent: true });
   return 1;
 }
 
-/**
- * What changed on this phone since `before` goes over `foods`, field by field: the person's own last
- * word. A food the server no longer has comes back only when its mark changed here, and a copy added
- * here with no mark says nothing about the server's food, which may be on Avoid.
- */
+async function dropDeletedEntry(h: AccountHandle, entryId: string, current: Record<string, unknown> | null): Promise<void> {
+  const mirror = (await getRow(h, "log_entries", entryId)) as { local_date?: unknown } | undefined;
+  await retireExactDelete(h, entryId);
+  if (current === null) await deleteRow(h, "log_entries", entryId);
+  else await putRow(h, "log_entries", entryId, current);
+  const hint = typeof current?.local_date === "string" ? current.local_date : typeof mirror?.local_date === "string" ? mirror.local_date : null;
+  const store = loadStore();
+  const dates = hint && store.days[hint]?.extras?.some((e) => e.id === entryId) ? [hint] : Object.keys(store.days);
+  let days = store.days;
+  for (const date of dates) {
+    const day = days[date];
+    if (day?.extras?.some((e) => e.id === entryId)) days = { ...days, [date]: { ...day, extras: day.extras.filter((e) => e.id !== entryId) } };
+  }
+  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+}
+
+async function projectPulledLogEntry(h: AccountHandle, entryId: string, current: Record<string, unknown>): Promise<void> {
+  const mirror = await getRow(h, "log_entries", entryId);
+  const mirrorRev = typeof mirror?.rev === "number" ? mirror.rev : null;
+  if (mirrorRev !== null && typeof current.rev === "number" && current.rev < mirrorRev) return;
+  await putRow(h, "log_entries", entryId, current);
+  if (await isCommitting(entryId) || (await hasQueuedOp(h, entryId)) !== false || await recordFor(h, entryId)) return;
+  const store = loadStore();
+  const days = projectPulledEntry(store.days, entryId, current, mirrorRev);
+  if (days !== store.days) saveStoreFor(h, { ...store, days }, { silent: true });
+}
+
+async function applyAndMirrorPulledUserSettings(h: AccountHandle, row: Record<string, unknown>, rev: number): Promise<void> {
+  await applyPulledUserSettings(h, row, rev);
+  const mirror = await getRow(h, "user_settings", USER_SETTINGS_KEY);
+  if (mirror) saveSettingsIfChanged(h, (s) => ({ ...s, ...settingsProfileFromRow(mirror as UserSettingsProfileRow) }));
+}
+
+export async function applyServerUserSettings(h: AccountHandle, row: Record<string, unknown>): Promise<boolean> {
+  if (typeof row.rev !== "number" || !Number.isInteger(row.rev)) return false;
+  await applyAndMirrorPulledUserSettings(h, row, row.rev);
+  return true;
+}
+
+async function applyAndMirrorTargetProfile(h: AccountHandle, key: string, row: Record<string, unknown>): Promise<void> {
+  await putRow(h, "target_profiles", key, row);
+  const revision = targetRevisionFromProfile(row as TargetProfile);
+  if (revision) saveSettingsIfChanged(h, (s) => settingsWithTargetRevision(s, revision));
+}
+
+async function deleteMirroredTargetProfile(h: AccountHandle, key: string): Promise<void> {
+  await deleteRow(h, "target_profiles", key);
+  saveSettingsIfChanged(h, (s) => settingsWithoutTargetRevision(s, key));
+}
+
+async function refreshTargetHistory(h: AccountHandle): Promise<number> {
+  const rows = await allRows(h, "target_profiles");
+  const heldIds = rows.map((r) => (r as { id?: unknown }).id).filter((id): id is string => typeof id === "string");
+  const revisions = rows.map((r) => targetRevisionFromProfile(r as TargetProfile)).filter((r): r is TargetRevision => r !== null);
+  return saveSettingsIfChanged(h, (s) =>
+    s.activeTargetProfile && typeof s.activeTargetProfile.revision !== "number" ? s : settingsFromTargetMirror(s, revisions, undefined, heldIds));
+}
+
 function keepLateChanges(foods: Record<string, Food>, before: Record<string, Food>, now: Record<string, Food>): void {
   for (const id of new Set([...Object.keys(before), ...Object.keys(now)])) {
-    if (JSON.stringify(before[id]) === JSON.stringify(now[id])) continue;
+    if (jsonEqual(before[id], now[id])) continue;
     if (!now[id]) delete foods[id];
     else if (!foods[id]) { if (before[id]?.status !== now[id].status) foods[id] = now[id]; }
     else if (!before[id]) { if (now[id].status !== "neutral") foods[id] = now[id]; }
     else {
       const [was, is] = [before[id], now[id]] as unknown as Record<string, unknown>[];
-      const changed = [...new Set([...Object.keys(was), ...Object.keys(is)])]
-        .filter((key) => JSON.stringify(was[key]) !== JSON.stringify(is[key]));
-      foods[id] = { ...foods[id], ...Object.fromEntries(changed.map((key) => [key, is[key]])) };
+      const changed = [...new Set([...Object.keys(was), ...Object.keys(is)])].filter((k) => !jsonEqual(was[k], is[k]));
+      foods[id] = { ...foods[id], ...Object.fromEntries(changed.map((k) => [k, is[k]])) };
     }
   }
 }
 
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
-  // Taken before the server read: a tap after it keeps its own mark (W029, A039). Imported late,
-  // as lib/sync/outbox-membership.ts does: prefs-client reaches this module through the outbox.
-  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } =
-    await import("@/lib/foods/prefs-client");
+  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } = await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const writeMark = foodMembershipWriteMark();
   const before = loadStore().foods;
   const snapshot = await loadAccountFoodSnapshot(h);
-  // A row with no nutrition never replaces the local food it was written for, when that food has
-  // some (E2E-1): matched by the row ids the phone derives from the food's own id, never by name.
   const rowIds = new Map<string, string>();
   for (const food of Object.values(before)) {
     if (food.nutritionUnknown) continue;
     rowIds.set(await accountFoodRowId(food, h), food.id);
     rowIds.set(await legacyFoodRowId(h.userId, food.id), food.id);
   }
-  // The mark cache follows the server's marks (a server Favor, another device's tap), so a repeat
-  // tap here compares with what the server holds; a queued name holds its newest queued mark.
   const queuedNames = new Set(newestQueuedMarks(await allOps(h)).keys());
-  const adopted = (snapshot.memberships
-    ? adoptServerMemberships(h, snapshot.memberships, queuedNames, writeMark) : 0)
+  const adopted = (snapshot.memberships ? adoptServerMemberships(h, snapshot.memberships, queuedNames, writeMark) : 0)
     + await restoreQueuedMemberships(h);
-  // The last wait. The store is read after it and saved with no wait in between, so a food or a
-  // setting changed while this ran is never written over with an older copy (JA-015).
+  // Final outbox + store read with no awaits before save so concurrent local edits survive.
   const pending = await allOps(h);
   const store = loadStore();
-  const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs),
-    store.foods, rowIds);
+  const foods = keepKnownNutrition(foodsFromSyncRows(snapshot.foods, snapshot.prefs, snapshot.refs), store.foods, rowIds);
   const membership = newestQueuedMarks(pending);
+  const foodNames = new Set(Object.values(foods).map((item) => normalizeFoodName(item.name)));
   for (const [id, food] of Object.entries(store.foods)) {
     const name = normalizeFoodName(food.name);
-    if (!membership.has(name) || Object.values(foods).some((item) =>
-      normalizeFoodName(item.name) === name)) continue;
+    if (!membership.has(name) || foodNames.has(name)) continue;
     foods[id] = food;
+    foodNames.add(name);
   }
   const foodIdByRef = new Map(snapshot.refs.map((ref) => [ref.id, ref.user_food_id]));
-  // A food hidden on this phone (W148) stays hidden while its delete waits to be sent; a later queued
-  // restore (Undo) wins because the ops are replayed in queue order.
   for (const op of pending) {
-    if (op.entity === "user_foods") {
-      if (op.kind === "delete") delete foods[op.entity_id];
-      else if (op.kind === "restore" && store.foods[op.entity_id]) foods[op.entity_id] = store.foods[op.entity_id];
-    }
+    if (op.entity !== "user_foods") continue;
+    if (op.kind === "delete") delete foods[op.entity_id];
+    else if (op.kind === "restore" && store.foods[op.entity_id]) foods[op.entity_id] = store.foods[op.entity_id];
   }
   for (const op of pending) {
-    const id = op.entity === "user_foods" ? op.entity_id
-      : op.entity === "user_food_prefs" ? foodIdByRef.get(op.entity_id) : undefined;
+    const id = op.entity === "user_foods" ? op.entity_id : op.entity === "user_food_prefs" ? foodIdByRef.get(op.entity_id) : undefined;
     if (!id || op.kind === "delete" || !store.foods[id]) continue;
-    // The change waits, but another device's mark is still the mark, with its note.
     const { status, note } = foods[id] ?? store.foods[id];
-    foods[id] = { ...store.foods[id], ...("status" in op.payload ? {} : { status }),
-      ...("note" in op.payload ? {} : { note }) };
+    foods[id] = { ...store.foods[id], ...("status" in op.payload ? {} : { status }), ...("note" in op.payload ? {} : { note }) };
   }
-  // After the rows: a queued role or edit shows the stored food, whose status can be older than the mark.
   for (const [id, food] of Object.entries(foods)) {
     const mark = membership.get(normalizeFoodName(food.name));
     if (mark) foods[id] = { ...food, status: mark.status ?? "neutral", note: mark.note ?? food.note };
   }
   keepLateChanges(foods, before, store.foods);
   saveStoreFor(h, { ...store, foods }, { silent: true });
-  return adopted + (JSON.stringify(foods) === JSON.stringify(store.foods) ? 0 : 1);
+  return adopted + (jsonEqual(foods, store.foods) ? 0 : 1);
 }
 
-/** Apply pages of `ChangeRow` until the feed runs out. The cursor is saved ONLY after a whole page
- *  is applied, so a crash mid-page replays that page rather than skipping it. */
+/** Pull feed pages; cursor is saved only after a whole page applies so mid-page crashes replay. */
 export async function pullChanges(
-  h: AccountHandle, since?: number, options: SyncOptions = {},
+  h: AccountHandle, since?: number, options: SyncOptions = {}, progress?: PullProgress,
 ): Promise<PullResult> {
   const fetchFn = options.fetchFn ?? globalThis.fetch;
   const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
-  // A change held back for a queued op is read again once that row's queue is empty (A168).
   const storedCursor = since === undefined ? await getCursor(h) : null;
   let cursor = since ?? await releasePullHolds(h, storedCursor ?? 0);
-  let applied = 0;
-  let skipped = 0;
-  let pages = 0;
-  let hasMore = true;
-
-  // A settings op with no confirmed baseline was held back by the drain: the change feed may never
-  // mention a row the cursor has already passed, so the recovery re-reads it from the start and
-  // diffs the payload against the row the server actually holds (T11b eighth-round P1). The feed
-  // is also the only way to find out that the server holds NO row — which the baseline-less payload
-  // then creates (ninth-round P1, finding 2).
-  // The replay resumes where the last pass left it (lib/sync/settings-recovery.ts, A082).
-  const recoveringSettings = await settingsAwaitingBaseline(h, await allOps(h));
-  let recovery: SettingsRecovery | null = null;
-  if (recoveringSettings) {
-    recovery = await loadSettingsRecovery(h);
-    cursor = Math.min(cursor, recovery.cursor);
-  } else {
-    await dropSettingsRecovery(h);
-  }
+  let [applied, skipped, pages, hasMore] = [0, 0, 0, true];
+  const recovering = (await hasPendingEntity(h, "user_settings", isWholeRowSettings)) && await settingsAwaitingBaseline(h);
+  let recovery: SettingsRecovery | null = recovering ? await loadSettingsRecovery(h) : null;
+  if (recovery) cursor = Math.min(cursor, recovery.cursor);
+  else await dropSettingsRecovery(h);
 
   const gutDays = new Set<string>();
   while (hasMore && pages < maxPages) {
-    const page = await getJson<ChangesResponse>(
-      h, `/api/sync/changes?since=${cursor}&limit=${PAGE_LIMIT}`, fetchFn,
-    );
+    const page = await getJson<ChangesResponse>(h, `/api/sync/changes?since=${cursor}&limit=${PAGE_LIMIT}`, fetchFn);
     for (const change of page.changes) {
       if (!SYNCED.has(change.entity as Entity)) continue;
-      if (!addressable(change.entity, change.entity_key, change.seq)) {
-        skipped += 1;
-        continue;
-      }
-      if (change.entity === "gut_log") {
-        const day = await gutDayOf(h, change);
-        if (day) gutDays.add(day);
-      }
-      if (change.entity === "user_settings" && recovery) {
-        // A legacy payload stays parked until the COMPLETE replay says which settings row is
-        // authoritative. Applying an early page would make the op sendable while later pages are
-        // still outstanding (or when maxPages stops this pull before the end).
-        recovery = noteSettingsChange(recovery, change);
-      }
-      else if (change.entity === "plan_days") {
-        if (!await applyPulledPlanDay(h, change)) {
-          skipped += 1;
-          continue;
-        }
-      }
-      else if (change.entity === "log_entries"
-        && (change.current === null || (change.current as { deleted_at?: unknown }).deleted_at)) {
-        await dropDeletedEntry(h, change.entity_key, change.current);
-      }
-      else if (change.entity === "log_entries" && change.current !== null) {
-        await projectPulledLogEntry(h, change.entity_key, change.current);
-      }
+      if (!addressable(change.entity, change.entity_key, change.seq)) { skipped += 1; continue; }
+      if (change.entity === "gut_log") { const day = await gutDayOf(h, change); if (day) gutDays.add(day); }
+      if (change.entity === "user_settings" && recovery) recovery = noteSettingsChange(recovery, change);
+      else if (change.entity === "plan_days") { if (!(await applyPulledPlanDay(h, change))) { skipped += 1; continue; } }
+      else if (change.entity === "log_entries" && (change.current === null || (change.current as { deleted_at?: unknown }).deleted_at)) await dropDeletedEntry(h, change.entity_key, change.current);
+      else if (change.entity === "log_entries" && change.current !== null) await projectPulledLogEntry(h, change.entity_key, change.current);
       else if (change.current === null) {
         if (change.entity === "user_settings") await clearPulledUserSettings(h);
-        else if (change.entity === "target_profiles") {
-          await deleteMirroredTargetProfile(h, change.entity_key);
-        }
-        // A delete echo waits for a queued op on the row like any other change (A164).
+        else if (change.entity === "target_profiles") await deleteMirroredTargetProfile(h, change.entity_key);
         else await putPulledRow(h, change);
-      }
-      // `user_settings` is the one row a whole-row writer ALSO rewrites locally (profile save,
-      // water goal), so the server's row becomes the BASELINE this client rebuilds the mirror
-      // from — see lib/sync/settings.ts. Writing it straight over the mirror is the revert.
-      else if (change.entity === "user_settings") {
-        await applyAndMirrorPulledUserSettings(h, change.current, change.rev);
-      }
-      else if (change.entity === "target_profiles") {
-        await applyAndMirrorTargetProfile(h, change.entity_key, change.current);
-      }
-      // Every other row waits while an op for it is queued (lib/sync/row-queue.ts, audit 2026-10-10
-      // A164). A log entry never gets here: projectPulledLogEntry above defers to its own writes.
+      } else if (change.entity === "user_settings") await applyAndMirrorPulledUserSettings(h, change.current, change.rev);
+      else if (change.entity === "target_profiles") await applyAndMirrorTargetProfile(h, change.entity_key, change.current);
       else await putPulledRow(h, change);
       applied += 1;
-      appliedRows += 1;
+      if (progress) progress.applied += 1;
     }
     cursor = page.next_cursor;
     await setCursor(h, cursor);
@@ -414,48 +243,25 @@ export async function pullChanges(
   }
 
   let replayed = 0;
-  // Only the end of the replay establishes what the server holds. Until then the legacy op remains
-  // baseline-less and the drain keeps it parked.
   if (recovery && !hasMore) {
     replayed += 1;
-    const seen = recovery.seen;
-    if (seen === null || seen.row === null) await establishEmptySettingsBaseline(h);
-    else await applyAndMirrorPulledUserSettings(h, seen.row, seen.rev);
+    if (recovery.seen === null || recovery.seen.row === null) await establishEmptySettingsBaseline(h);
+    else await applyAndMirrorPulledUserSettings(h, recovery.seen.row, recovery.seen.rev);
     await dropSettingsRecovery(h);
   }
-
-  // Plan days pulled before Today saw them are projected once (W096). It runs only on a normal
-  // pass that read the feed to its end, with the pages that pass has left.
   if (storedCursor !== null && !hasMore && pages < maxPages) {
     replayed += await replayPlanDays(h, storedCursor, Math.min(PLAN_REPLAY_PAGES, maxPages - pages), fetchFn);
   }
-
-  // Direct Foods membership writes bypass the change feed. The account's canonical rows
-  // must refresh on every sync pass, including one with an already-consumed cursor. They are
-  // projections of what was pulled, not the pull: a failed read here must not keep the outbox
-  // from pushing (audit 2026-10-10 A080), so it is reported, and the pass goes on.
   const { failure: projectionError, changed } = await projectAfterPull(h, gutDays, !hasMore);
-
-  return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed,
-    ...(projectionError === null ? {} : { projectionError }) };
+  return { applied, skipped, cursor, hasMore, pages, projected: replayed + changed, ...(projectionError === null ? {} : { projectionError }) };
 }
 
-/**
- * One budgeted step of the plan-day replay (lib/sync/plan-replay.ts). It is a repair of what an
- * older build left behind, not the pull: a failed page is logged and tried again next pass, and
- * never keeps the outbox from pushing.
- */
-async function replayPlanDays(
-  h: AccountHandle, storedCursor: number, pageBudget: number, fetchFn: typeof fetch,
-): Promise<number> {
+async function replayPlanDays(h: AccountHandle, storedCursor: number, pageBudget: number, fetchFn: typeof fetch): Promise<number> {
   let replayed = 0;
   try {
     let replay = await pendingPlanReplay(h, storedCursor);
-    let pages = 0;
-    while (replay && replay.cursor < replay.through && pages < pageBudget) {
-      const page = await getJson<ChangesResponse>(
-        h, `/api/sync/changes?since=${replay.cursor}&limit=${PAGE_LIMIT}`, fetchFn,
-      );
+    for (let pages = 0; replay && replay.cursor < replay.through && pages < pageBudget; pages += 1) {
+      const page = await getJson<ChangesResponse>(h, `/api/sync/changes?since=${replay.cursor}&limit=${PAGE_LIMIT}`, fetchFn);
       for (const change of newestPlanDays(page.changes, replay.through)) {
         if (!addressable(change.entity, change.entity_key, change.seq)) continue;
         await applyReplayedPlanDay(h, change);
@@ -463,7 +269,6 @@ async function replayPlanDays(
       }
       replay = { ...replay, cursor: page.has_more ? page.next_cursor : replay.through };
       await savePlanReplay(h, replay);
-      pages += 1;
     }
   } catch (e) {
     if (e instanceof AccountChanged || !isCurrent(h)) throw e;
@@ -472,26 +277,18 @@ async function replayPlanDays(
   return replayed;
 }
 
-/** The post-pull projections, each on its own; the first failure's line (or null) and how many
- *  local changes they made. `gutDays` are the days of the gut check-ins this pull carried; `whole`
- *  says the feed was read to its end, so "no targets" found now is the account's answer. */
-async function projectAfterPull(
-  h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean,
-): Promise<{ failure: string | null; changed: number }> {
-  let failure: string | null = null;
-  let changed = 0;
+async function projectAfterPull(h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean): Promise<{ failure: string | null; changed: number }> {
+  let [failure, changed]: [string | null, number] = [null, 0];
   const projectGut = (x: AccountHandle) => projectGutDays(x, gutDays);
-  /** The first whole read counts as a change, so a page waiting for it hears SYNCED_EVENT. */
   const readTargets = async (x: AccountHandle) => {
     const made = await refreshTargetHistory(x);
-    if (!whole || await getTargetsReadAt(x) !== null) return made;
+    if (!whole || (await getTargetsReadAt(x)) !== null) return made;
     await setTargetsReadAt(x, new Date().toISOString());
     return made + 1;
   };
   for (const project of [refreshFoodProjection, readTargets, projectGut]) {
-    try {
-      changed += await project(h);
-    } catch (e) {
+    try { changed += await project(h); }
+    catch (e) {
       if (e instanceof AccountChanged || !isCurrent(h)) throw e;
       console.warn(`sync: ${project.name} failed after the pull: ${shortMessage(e)}`);
       failure ??= shortMessage(e);
@@ -500,53 +297,21 @@ async function projectAfterPull(
   return { failure, changed };
 }
 
-export function lastSyncAt(h: AccountHandle): Promise<string | null> {
-  return getLastSyncAt(h);
-}
-
-/** When the account's targets were first read to the end of the change feed, or null: until then "no
- *  targets" may only mean "not here yet" (more pages to pull, or a failed projection). */
-export function targetsReadAt(h: AccountHandle): Promise<string | null> {
-  return getTargetsReadAt(h);
-}
-
-export function lastError(h: AccountHandle): Promise<string | null> {
-  return getLastError(h);
-}
-
-/** One line the user can read on the settings card — never a stack trace, never the body. */
-function shortMessage(e: unknown): string {
-  const raw = e instanceof Error ? e.message : "something went wrong";
-  return raw.replace(/^sync: /, "").slice(0, 90);
-}
-
-/** This device's IANA zone, or undefined when the platform will not name one. */
-function deviceTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-}
+export const lastSyncAt = (h: AccountHandle) => getLastSyncAt(h);
+export const targetsReadAt = (h: AccountHandle) => getTargetsReadAt(h);
+export const lastError = (h: AccountHandle) => getLastError(h);
 
 export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): Promise<DrainResult> {
   const fetchFn = options.fetchFn ?? globalThis.fetch;
-  // F-031: a check-in that lost a conflict shows the state the server kept (lib/sync/gut-days.ts).
-  const gut = (await allOps(h)).some((op) => op.entity === "gut_log");
+  const gut = await hasPendingEntity(h, "gut_log");
   const result = await drainOutbox(h, async (ops: OwnedOp[]) => {
     const res = await accountFetch(h, "/api/sync/ops", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      // t24b: the phone's own day and zone, so the server's target recompute never dates a
-      // revision after the day this phone is on (travel keeps the device day).
+      method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ ops, local_date: targetDayFor(), time_zone: deviceTimeZone() }),
     }, { fetchImpl: fetchFn });
-    if (!res.ok) {
-      throw new SyncHttpError(res.status, `sync: POST /api/sync/ops failed with ${res.status}`);
-    }
+    if (!res.ok) throw new SyncHttpError(res.status, `sync: POST /api/sync/ops failed with ${res.status}`);
     return accountJson<OpsResponse>(h, res);
   });
-  // A projection, not the push: a failure here is logged and never fails ops already sent.
   if (gut) await projectGutDays(h).catch((e: unknown) => {
     if (e instanceof AccountChanged || !isCurrent(h)) throw e;
     console.warn(`sync: projectGutDays failed after the push: ${shortMessage(e)}`);
@@ -554,277 +319,99 @@ export async function pushOutbox(h: AccountHandle, options: SyncOptions = {}): P
   return result;
 }
 
-/**
- * One full pass, answerable: has this account's `user_settings` write actually reached the server?
- *
- * Onboarding asks before it lets an account leave the setup flow. The gate opens on the SERVER's
- * `onboarded_at` (components/AuthGate.tsx), and the write that stamps it only lands in the outbox
- * first — so navigating away on the strength of a queued op is what sent a finished account back to
- * step 1 on its next page load (lanes/W2).
- *
- * The PULL is not optional here, and it is why this is not `pushOutbox` alone: an account with no
- * row at all (R1) has no baseline to aim a whole-row write at, so the drain parks the op instead of
- * sending it, and only the feed — which proves the server holds no row — installs the empty baseline
- * its `create` needs (lib/sync/settings.ts:290). Pull-then-push is the order `syncOnce` already
- * uses, so this reuses the one real push path rather than inventing a second one.
- *
- * Never throws: a pass that failed leaves the op queued, which IS the answer. Neither does an outbox
- * this device cannot read at all (a disabled IndexedDB) — the caller asked a yes/no question about an
- * account's server row, and "we could not find out" is a no, not a rejected promise the onboarding
- * flow's own `catch` would have to render as a generic save failure.
- */
 export async function flushOutboxNow(h: AccountHandle, options: SyncOptions = {}): Promise<boolean> {
   try {
-    const queued = async (): Promise<boolean> =>
-      pendingSettingsOps(await allOps(h)).length > 0;
-    // Nothing queued: the server has the row already (a settled op leaves the queue) — or the write
-    // this caller is asking about was never made. Either way there is nothing to push.
-    if (!await queued()) return true;
+    const queued = () => hasPendingEntity(h, "user_settings", isWholeRowSettings);
+    if (!(await queued())) return true;
     await syncOnce(h, options);
-    // A pass that was already running when this write was queued pushed the outbox IT had read, so
-    // one more — which now starts fresh — is what sends this one.
     if (await queued()) await syncOnce(h, options);
-    return !await queued();
-  } catch {
-    // Offline, refused, or a malformed answer: the op is still queued and the caller must not leave.
-    return false;
-  }
+    return !(await queued());
+  } catch { return false; }
 }
 
-/** What `flushOnboardingWritesNow` reports: delivered, or the ops still waiting by entity. */
-export type OnboardingDelivery = {
-  delivered: boolean;
-  /** Ops of the gated entities still queued after the passes (waiting, backing off or parked). */
-  pending: { userSettings: number; foodMembership: number };
-};
-
-/** Every op onboarding's save queues: the settings write (the `onboarded_at` stamp, profile) and
- *  each starter food's membership op. A food op leaves the queue only when the server answered it
- *  (`applied`, or `rejected` for a newer mark the phone then reconciles to). */
-function pendingOnboardingOps(ops: readonly OutboxOp[]): OnboardingDelivery["pending"] {
-  return {
-    userSettings: pendingSettingsOps(ops).length,
-    foodMembership: ops.filter((op) => op.entity === "food_membership").length,
-  };
-}
-
-/**
- * GPT-6 Sol BLOCK (onb2-p0, "things didn't save"): `flushOutboxNow` answers for the settings op
- * only, so a food membership op that failed or was backing off still let onboarding open Today
- * without the chosen foods on the server. This is the onboarding save's delivery gate: true only
- * when NO settings whole-row op and NO food membership op remains queued after the passes.
- *
- * The caller asked now (the save, or its retry), so food ops that are backing off or parked after
- * an earlier failure are made due first — the same release "Sync now" gives (`retryParked`) — or a
- * retry tapped inside the backoff window would never send them. Settings ops keep their own
- * selection rules (a settings op with no baseline waits for the pull, lib/sync/settings.ts).
- *
- * Never throws: an outbox it cannot read, or a failed pass, answers not delivered.
- */
 export async function flushOnboardingWritesNow(
   h: AccountHandle, options: SyncOptions & { now?: () => number } = {},
 ): Promise<OnboardingDelivery> {
   const now = options.now ?? Date.now;
-  const unknown = { delivered: false, pending: { userSettings: -1, foodMembership: -1 } };
-  const read = async () => pendingOnboardingOps(await allOps(h));
-  const release = async () => {
-    const at = now();
-    for (const op of await allOps(h)) {
-      if (op.entity !== "food_membership" || op.next_attempt_at <= at) continue;
-      await putOp(h, { ...op, next_attempt_at: at });
-    }
-  };
-  const settled = (pending: OnboardingDelivery["pending"]) =>
-    pending.userSettings === 0 && pending.foodMembership === 0;
+  const unknown: OnboardingDelivery = { delivered: false, pending: { userSettings: -1, foodMembership: -1 } };
+  const settled = (p: OnboardingDelivery["pending"]) => p.userSettings === 0 && p.foodMembership === 0;
   try {
-    let pending = await read();
+    let pending = await pendingOnboardingCounts(h);
     if (settled(pending)) return { delivered: true, pending };
     for (let pass = 0; pass < 2 && !settled(pending); pass += 1) {
-      // A pass already running when these ops were queued pushed the outbox IT had read, so a
-      // second, fresh pass is what sends them (same reasoning as `flushOutboxNow`).
-      await release();
-      try {
-        await syncOnce(h, options);
-      } catch (e) {
-        if (e instanceof AccountChanged || !isCurrent(h)) return unknown;
-      }
-      pending = await read();
+      await releaseEntityOps(h, "food_membership", now());
+      try { await syncOnce(h, options); }
+      catch (e) { if (e instanceof AccountChanged || !isCurrent(h)) return unknown; }
+      pending = await pendingOnboardingCounts(h);
     }
     return { delivered: settled(pending), pending };
-  } catch {
-    return unknown;
-  }
+  } catch { return unknown; }
 }
 
-type SyncPass = {
-  promise: Promise<{ pull: PullResult; push: DrainResult }>;
-  /**
-   * A wake that arrived while a pass was running. The pass it joined had already read the outbox,
-   * so whatever was queued after that is not in it — and starting a second drain beside the first
-   * would push the same ops twice and race their settle. So it runs once more, after (Grok pass 18,
-   * MEDIUM 3).
-   */
-  runAgain: boolean;
-};
-
-/** One pass per account epoch (Phase 9 §0.3): a pass for A never answers a call for B. */
 const passes = new Map<number, SyncPass>();
-
-/** Account epochs whose first pass on this page already fired SYNCED_EVENT (W047). */
 const announcedEpochs = new Set<number>();
-/** Rows any pull applied on this page, counted as each is applied, so a pass that fails after
- *  applying some still announces them (W047). */
-let appliedRows = 0;
-/** SYNCED_EVENTs this page has fired, so a caller can tell whether a pass already announced. */
 let announcements = 0;
 
-export function syncedAnnouncements(): number { return announcements; }
+export const syncedAnnouncements = () => announcements;
+export const announceSynced = (): void => { announcements += 1; globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); };
+export const resetSyncPasses = (): void => { passes.clear(); announcedEpochs.clear(); };
+export const passChangedData = ({ pull, push }: { pull: PullResult; push: DrainResult }) =>
+  pull.applied > 0 || (pull.projected ?? 1) > 0 || push.applied + push.conflicts + push.dropped > 0;
 
-/** Fire SYNCED_EVENT (W047: a sync pass that changed data, or a foreground pass, lib/sync/account-sync.ts). */
-export function announceSynced(): void {
-  announcements += 1;
-  globalThis.dispatchEvent?.(new Event(SYNCED_EVENT));
-}
-
-/** Forget every in-flight pass. The passes themselves stop at their next handle check. */
-export function resetSyncPasses(): void {
-  passes.clear();
-  announcedEpochs.clear();
-}
-
-/** The stored error line, or undefined when it cannot be read (then the pass always announces). */
-async function errorLine(h: AccountHandle): Promise<string | null | undefined> {
-  try {
-    return await getLastError(h);
-  } catch {
-    return undefined;
-  }
-}
-
-const NOTHING_PUSHED: DrainResult = {
-  pushed: 0, applied: 0, conflicts: 0, dropped: 0, errored: 0, failed: false, retryAfterMs: null,
-};
-
-/** W047: whether a pass changed this phone's data: rows applied or projected, or ops settled. */
-export function passChangedData({ pull, push }: { pull: PullResult; push: DrainResult }): boolean {
-  return pull.applied > 0 || (pull.projected ?? 1) > 0
-    || push.applied + push.conflicts + push.dropped > 0;
-}
-
-/** Records the error line, unless the account changed: that is not a failure of this account. */
 async function recordFailure(h: AccountHandle, e: unknown): Promise<void> {
-  if (e instanceof AccountChanged || !isCurrent(h)) return;
-  await setLastError(h, shortMessage(e));
+  if (!(e instanceof AccountChanged) && isCurrent(h)) await setLastError(h, shortMessage(e));
 }
 
-async function runPass(
-  h: AccountHandle, options: SyncOptions, seen: { pull?: PullResult } = {},
-): Promise<{ pull: PullResult; push: DrainResult }> {
-  let pull: PullResult;
+async function runPass(h: AccountHandle, options: SyncOptions, seen: PullProgress): Promise<{ pull: PullResult; push: DrainResult }> {
   try {
-    pull = await pullChanges(h, undefined, options);
+    const pull = await pullChanges(h, undefined, options, seen);
     seen.pull = pull;
-  } catch (e) {
-    await recordFailure(h, e);
-    throw e;
-  }
-  let push: DrainResult;
-  try {
-    push = await pushOutbox(h, options);
-  } catch (e) {
-    await recordFailure(h, e);
-    throw e;
-  }
-  if (push.failed) await setLastError(h, "some changes could not be sent");
-  else {
-    await setLastSyncAt(h, new Date().toISOString());
-    await setLastError(h, pull.projectionError ?? null);
-  }
-  return { pull, push };
+    const push = await pushOutbox(h, options);
+    if (push.failed) await setLastError(h, "some changes could not be sent");
+    else { await setLastSyncAt(h, new Date().toISOString()); await setLastError(h, pull.projectionError ?? null); }
+    return { pull, push };
+  } catch (e) { await recordFailure(h, e); throw e; }
 }
 
-/** Pull before push, so a conflict merges against the freshest row we can see. Calls coalesce. */
-export async function syncOnce(
-  h: AccountHandle, options: SyncOptions = {},
-): Promise<{ pull: PullResult; push: DrainResult }> {
+/** Pull before push, coalesced per account epoch. */
+export async function syncOnce(h: AccountHandle, options: SyncOptions = {}): Promise<{ pull: PullResult; push: DrainResult }> {
   assertCurrent(h);
   const running = passes.get(h.epoch);
-  if (running) {
-    running.runAgain = true;
-    return running.promise;
-  }
+  if (running) { running.runAgain = true; return running.promise; }
   const pass: SyncPass = { promise: Promise.resolve() as never, runAgain: false };
-  /** The ops queued when this pass began (E2E-2), or null when the outbox could not be read. */
   let queuedAtStart: ReadonlySet<string> | null = null;
   pass.promise = (async () => {
-    queuedAtStart = await queuedOpIds(h);
-    // W047: listeners re-read on SYNCED_EVENT, so a pass that changed nothing stays quiet. It fires
-    // when the pull applied or projected rows, the push settled ops, the error line changed, or this
-    // is the account's first pass on this page.
+    queuedAtStart = await outboxOpIds(h).catch(() => null);
     const errorBefore = await errorLine(h);
-    const rowsBefore = appliedRows;
-    const seen: { pull?: PullResult } = {};
+    const seen: PullProgress = { applied: 0 };
     let changed = false;
     try {
       const result = await runPass(h, options, seen);
       changed = passChangedData(result);
       return result;
     } catch (e) {
-      // A pass that failed after applying or projecting rows still changed this phone's data.
-      changed = appliedRows !== rowsBefore
-        || (seen.pull !== undefined && passChangedData({ pull: seen.pull, push: NOTHING_PUSHED }));
+      changed = seen.applied > 0 || (seen.pull !== undefined && passChangedData({ pull: seen.pull, push: NOTHING_PUSHED }));
       throw e;
     } finally {
       if (passes.get(h.epoch) === pass) passes.delete(h.epoch);
       const first = !announcedEpochs.has(h.epoch);
       announcedEpochs.add(h.epoch);
-      if (first || changed || errorBefore === undefined || (await errorLine(h)) !== errorBefore) {
-        announceSynced();
-      }
+      if (first || changed || errorBefore === undefined || (await errorLine(h)) !== errorBefore) announceSynced();
     }
   })();
   passes.set(h.epoch, pass);
-  // Only after a pass that worked: a failed one leaves the write queued, and the outbox's own
-  // backoff decides when it is tried again — running straight into the same failure is a loop.
-  // A departing account (lib/device/departure.ts) lets running work finish but starts none.
   const leaving = () => !isCurrent(h) || isAccountClosing();
-  void pass.promise.then(
-    async () => {
-      if (leaving()) return;
-      const again = pass.runAgain || await dueAfterProgress(h, queuedAtStart).catch(() => false);
-      pass.runAgain = false;
-      if (again && !leaving()) void syncOnce(h, options).catch(() => undefined);
-    },
-    () => { pass.runAgain = false; },
-  );
+  void pass.promise.then(async () => {
+    if (leaving()) return;
+    const again = pass.runAgain || await dueAfterProgress(h, queuedAtStart).catch(() => false);
+    pass.runAgain = false;
+    if (again && !leaving()) void syncOnce(h, options).catch(() => undefined);
+  }, () => { pass.runAgain = false; });
   return pass.promise;
 }
 
-async function queuedOpIds(h: AccountHandle): Promise<ReadonlySet<string> | null> {
-  try {
-    return new Set((await allOps(h)).map((op) => op.op_id));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * E2E-2 (audit 2026-12-08): the drain sends one op per row per push (lib/sync/row-queue.ts), so a
- * tick and its Undo 200 ms later went out one pass apart, and the pass that sent the tick left the
- * Undo due with nothing to wake the sync. A pass that took an op off the queue earns one more while
- * ops are still due. Progress is read from the queue itself, not from the answer classes: a terminal
- * refusal (a membership `rejected`) removes its op as surely as `applied` does, while a rebase or a
- * `gone` re-queue keeps it. A pass that took none off (every op refused, backing off, or put back
- * due at once) does not run again, so a server that keeps refusing costs the outbox's backoff,
- * never a loop: each follow-up needs one more op to have left the queue.
- */
-async function dueAfterProgress(
-  h: AccountHandle, queuedAtStart: ReadonlySet<string> | null,
-): Promise<boolean> {
-  if (queuedAtStart === null || queuedAtStart.size === 0) return false;
-  const now = await allOps(h);
-  const left = new Set(now.map((op) => op.op_id));
-  if (![...queuedAtStart].some((id) => !left.has(id))) return false;
-  const at = Date.now();
-  return now.some((op) => op.next_attempt_at <= at);
+async function dueAfterProgress(h: AccountHandle, queuedAtStart: ReadonlySet<string> | null): Promise<boolean> {
+  if (!queuedAtStart || queuedAtStart.size === 0) return false;
+  const left = await outboxOpIds(h);
+  return [...queuedAtStart].some((id) => !left.has(id)) && hasDueOp(h, Date.now());
 }

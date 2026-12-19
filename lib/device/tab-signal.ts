@@ -1,75 +1,39 @@
-/**
- * Signals between tabs of this origin about the account (Phase 9 slice 1, reload boundary).
- *
- *  - `leaving`: a tab is signing this account out. Every other tab of the same account closes its
- *    gate at once and reloads once its own state is durable.
- *  - `handover`: a tab of this account asks the writer tab to give up the writer lock
- *    (lib/device/writer-lock.ts). The writer makes its state durable and reloads.
- *
- * Sent on a BroadcastChannel and, for browsers without one, as a `storage` event. A receiver can
- * see one signal twice (both carriers): each signal carries a nonce and is delivered once.
- */
+// Cross-tab account signals (`leaving` / `handover`) delivered once via BroadcastChannel + storage fallback.
 export type TabSignal = { type: "leaving" | "handover"; userId: string };
-
-const CHANNEL = "smc:device";
-/** Device-level key (not account data): the last signal, for the `storage` event carrier. */
 export const TAB_SIGNAL_KEY = "smc:device:signal";
-
+const CHANNEL = "smc:device";
 type Envelope = TabSignal & { nonce: string; from: string };
 
-function nonce(): string {
-  try { return crypto.randomUUID(); } catch { return `${Date.now()}-${Math.random()}`; }
-}
-
-/** This document. A BroadcastChannel also delivers to other channel objects of the sender's own
- *  document, so a signal names its sender and the sender ignores it. */
-const SELF = nonce();
-
-function channel(): BroadcastChannel | null {
-  try {
-    return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL);
-  } catch {
-    return null;
-  }
-}
+const makeNonce = () => { try { return crypto.randomUUID(); } catch { return `${Date.now()}-${Math.random()}`; } };
+const SELF = makeNonce();
+const openChannel = () => { try { return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL); } catch { return null; } };
+const safeJson = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
 function parse(value: unknown): Envelope | null {
   const v = (typeof value === "string" ? safeJson(value) : value) as Partial<Envelope> | null;
-  if (!v || (v.type !== "leaving" && v.type !== "handover")) return null;
-  if (typeof v.userId !== "string" || typeof v.nonce !== "string") return null;
-  if (typeof v.from !== "string" || v.from === SELF) return null;
+  if (!v || (v.type !== "leaving" && v.type !== "handover") || typeof v.userId !== "string" || typeof v.nonce !== "string" || typeof v.from !== "string" || v.from === SELF) return null;
   return { type: v.type, userId: v.userId, nonce: v.nonce, from: v.from };
 }
 
-function safeJson(text: string): unknown {
-  try { return JSON.parse(text); } catch { return null; }
-}
-
 export function announce(signal: TabSignal): void {
-  const envelope: Envelope = { ...signal, nonce: nonce(), from: SELF };
-  const ch = channel();
-  if (ch) {
-    try { ch.postMessage(envelope); } catch { /* the storage carrier still runs */ }
-    ch.close();
-  }
-  try { localStorage.setItem(TAB_SIGNAL_KEY, JSON.stringify(envelope)); } catch { /* best effort */ }
+  const envelope: Envelope = { ...signal, nonce: makeNonce(), from: SELF };
+  const ch = openChannel();
+  if (ch) { try { ch.postMessage(envelope); } catch { /* storage carrier still fires */ } ch.close(); }
+  try { localStorage.setItem(TAB_SIGNAL_KEY, JSON.stringify(envelope)); } catch { /* ignore */ }
 }
 
-/** Calls `fn` once per signal another tab sent. Returns the unsubscribe. */
 export function onTabSignal(fn: (signal: TabSignal) => void): () => void {
   const seen = new Set<string>();
-  const deliver = (value: unknown): void => {
-    const envelope = parse(value);
-    if (!envelope || seen.has(envelope.nonce)) return;
-    seen.add(envelope.nonce);
-    fn({ type: envelope.type, userId: envelope.userId });
+  const deliver = (value: unknown) => {
+    const env = parse(value);
+    if (!env || seen.has(env.nonce)) return;
+    seen.add(env.nonce);
+    fn({ type: env.type, userId: env.userId });
   };
-  const ch = channel();
-  const onMessage = (event: MessageEvent): void => deliver(event.data);
+  const ch = openChannel();
+  const onMessage = (e: MessageEvent) => deliver(e.data);
+  const onStorage = (e: StorageEvent) => { if (e.key === TAB_SIGNAL_KEY && e.newValue) deliver(e.newValue); };
   ch?.addEventListener("message", onMessage);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === TAB_SIGNAL_KEY && event.newValue) deliver(event.newValue);
-  };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   return () => {
     ch?.removeEventListener("message", onMessage);

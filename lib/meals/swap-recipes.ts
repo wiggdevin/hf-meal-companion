@@ -1,218 +1,85 @@
-/**
- * Deterministic admission and empty-state guidance for catalog recipes inside the Swap flow
- * (JA-005). Reuses the existing catalog search order and eligibility verdicts (no second ranking):
- * every admitted recipe must be published, server-cleared under the phone's current rules key,
- * carry complete usable nutrition, clear live local Avoid marks, and differ from the current meal.
- *
- * No network: its one read is the phone's own Avoid marks (lib/recipes/local-avoid.ts).
- */
+/** Deterministic catalog-recipe admission and empty-state guidance for Swap. Pure. */
 import type { Food } from "@/lib/foods";
 import { occasionAt } from "@/lib/meals/occasion";
 import { RECIPE_MACROS, type RecipeCandidate, type RecipeNutrient, type RecipeSearch } from "@/lib/recipe-catalog/types";
 import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 import type { Macros, SlotId } from "@/lib/types";
 
-const MEAL_SLOT = /^meal-[1-6]$/;
-const DEFAULT_LIMIT = 8;
+const round = (n: number, scale: number) => Math.round(n * scale) / scale;
+const norm = (v: string | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+const knownNumber = (n: RecipeNutrient | undefined): number | null =>
+  n && n.status !== "unknown" && typeof n.value === "number" && Number.isFinite(n.value) && n.value >= 0 ? n.value : null;
 
-/** The catalog recipe search for one meal slot: reuses GET /api/recipes occasion ranking, or null
- *  for non-meal slots (which the recipe plan API cannot place into). */
-export function swapRecipeQuery(slot: SlotId, clock?: string | null, limit = DEFAULT_LIMIT): RecipeSearch | null {
-  if (!MEAL_SLOT.test(slot)) return null;
+export function swapRecipeQuery(slot: SlotId, clock?: string | null, limit = 8): RecipeSearch | null {
+  if (!/^meal-[1-6]$/.test(slot)) return null;
   const occasion = occasionAt(clock, { slot });
   return { query: occasion === "other" ? "" : occasion, limit };
 }
 
-function knownNumber(nutrient: RecipeNutrient | undefined): number | null {
-  return nutrient && nutrient.status !== "unknown" && typeof nutrient.value === "number"
-    && Number.isFinite(nutrient.value) && nutrient.value >= 0 ? nutrient.value : null;
-}
+export const hasUsableRecipeNutrition = (r: RecipeCandidate) => {
+  const kcal = knownNumber(r.nutritionPerServing.kcal);
+  return kcal !== null && kcal > 0 && RECIPE_MACROS.every((k) => knownNumber(r.nutritionPerServing[k]) !== null)
+    && r.ingredients.every((i) => RECIPE_MACROS.every((k) => knownNumber(i.nutrition[k]) !== null));
+};
+export const estimatedRecipeNutrition = (r: RecipeCandidate) =>
+  [r.nutritionPerServing, ...r.ingredients.map((i) => i.nutrition)].some((n) => Object.values(n).some((v) => v.status === "estimated"));
+export const recipeAvoidedLocally = (r: Pick<RecipeCandidate, "ingredients">, foods: Readonly<Record<string, Food>>) =>
+  avoidedLine(r.ingredients, localAvoids(foods)) !== undefined;
 
-/** Usable energy and macro values on the serving and every ingredient (matches canFit). */
-export function hasUsableRecipeNutrition(recipe: RecipeCandidate): boolean {
-  const kcal = knownNumber(recipe.nutritionPerServing.kcal);
-  if (kcal === null || kcal <= 0) return false;
-  if (!RECIPE_MACROS.every((key) => knownNumber(recipe.nutritionPerServing[key]) !== null)) return false;
-  return recipe.ingredients.every((item) =>
-    RECIPE_MACROS.every((key) => knownNumber(item.nutrition[key]) !== null));
-}
-
-/** Whether any number on the card rests on an estimate, which the card then says. */
-export function estimatedRecipeNutrition(recipe: RecipeCandidate): boolean {
-  return [recipe.nutritionPerServing, ...recipe.ingredients.map((item) => item.nutrition)]
-    .some((nutrition) => Object.values(nutrition).some((value) => value.status === "estimated"));
-}
-
-/** Whether any ingredient matches a live Avoid mark held on this device (lib/recipes/local-avoid.ts). */
-export function recipeAvoidedLocally(
-  recipe: Pick<RecipeCandidate, "ingredients">,
-  foods: Readonly<Record<string, Food>>,
-): boolean {
-  return avoidedLine(recipe.ingredients, localAvoids(foods)) !== undefined;
-}
-
-const normalizeName = (value: string | undefined) => (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-
-/** True when this catalog recipe is already the meal sitting in the slot. */
-export function recipeMatchesCurrentMeal(
-  recipe: Pick<RecipeCandidate, "revisionId" | "name">,
-  currentMealId?: string,
-  currentMealName?: string,
-): boolean {
-  if (currentMealId && currentMealId === `recipe:${recipe.revisionId}`) return true;
-  const current = normalizeName(currentMealName);
-  return current.length > 0 && current === normalizeName(recipe.name);
-}
-
-const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** The ratio-preserving serving fraction and macros previewRecipe uses for this slot's calories. */
-export function sizedRecipeMacros(
-  recipe: RecipeCandidate,
-  targetKcal: number,
-): { servingFraction: number; macros: Macros } {
-  const kcal = knownNumber(recipe.nutritionPerServing.kcal) ?? 0;
-  const protein = knownNumber(recipe.nutritionPerServing.protein) ?? 0;
-  const carbs = knownNumber(recipe.nutritionPerServing.carbs) ?? 0;
-  const fat = knownNumber(recipe.nutritionPerServing.fat) ?? 0;
+export function sizedRecipeMacros(r: RecipeCandidate, targetKcal: number): { servingFraction: number; macros: Macros } {
+  const n = r.nutritionPerServing;
+  const kcal = knownNumber(n.kcal) ?? 0;
   const raw = Number.isFinite(targetKcal) && targetKcal > 0 && kcal > 0 ? targetKcal / kcal : 1;
-  const servingFraction = Math.max(recipe.minServingFraction, Math.min(round4(raw), recipe.maxServingFraction));
-  return {
-    servingFraction,
-    macros: {
-      kcal: kcal * servingFraction,
-      protein: protein * servingFraction,
-      carbs: carbs * servingFraction,
-      fat: fat * servingFraction,
-    },
-  };
+  const servingFraction = Math.max(r.minServingFraction, Math.min(round(raw, 10_000), r.maxServingFraction));
+  return { servingFraction, macros: { kcal: kcal * servingFraction, protein: (knownNumber(n.protein) ?? 0) * servingFraction, carbs: (knownNumber(n.carbs) ?? 0) * servingFraction, fat: (knownNumber(n.fat) ?? 0) * servingFraction } };
 }
 
-export type SwapRecipeIngredientLine = { seq: number; name: string; quantity: number; unit: string; kcal: number };
-
-/** Ingredient amounts scaled to `servingFraction` servings for the open swap card. */
-export function scaledRecipeIngredients(
-  recipe: Pick<RecipeCandidate, "ingredients" | "servings">,
-  servingFraction: number,
-): SwapRecipeIngredientLine[] {
-  const batchFraction = recipe.servings > 0 ? servingFraction / recipe.servings : 0;
-  return [...recipe.ingredients].sort((a, b) => a.seq - b.seq).map((item) => ({
-    seq: item.seq,
-    name: item.name,
-    quantity: round2(item.quantity * batchFraction),
-    unit: item.unit,
-    kcal: Math.round((knownNumber(item.nutrition.kcal) ?? 0) * batchFraction),
-  }));
-}
-
-export type AdmittedSwapRecipe = {
-  recipe: RecipeCandidate;
-  servingFraction: number;
-  macros: Macros;
+export const scaledRecipeIngredients = (r: Pick<RecipeCandidate, "ingredients" | "servings">, servingFraction: number) => {
+  const batch = r.servings > 0 ? servingFraction / r.servings : 0;
+  return [...r.ingredients].sort((a, b) => a.seq - b.seq).map((i) => ({ seq: i.seq, name: i.name, quantity: round(i.quantity * batch, 100), unit: i.unit, kcal: Math.round((knownNumber(i.nutrition.kcal) ?? 0) * batch) }));
 };
 
-export type SwapRecipeAdmission = {
-  recipes: AdmittedSwapRecipe[];
-  /** True when the response or any row was not judged under the phone's current rules key. */
-  rulesUnchecked: boolean;
-  excludedCount: number;
-};
+export type AdmittedSwapRecipe = { recipe: RecipeCandidate; servingFraction: number; macros: Macros };
+export type SwapRecipeAdmission = { recipes: AdmittedSwapRecipe[]; rulesUnchecked: boolean; excludedCount: number };
+export type SwapEmptyGuidance = { title: string; body: string; nextStep: { label: string; href: string } };
 
-/**
- * Deterministic admission of catalog recipes for Swap, keeping the server's own ranking order.
- * Fails closed: stale reads, unchecked rules, blocked/unknown eligibility, non-null rule marks,
- * incomplete nutrition, and live local Avoids are never admitted.
- */
 export function admittedSwapRecipes(input: {
-  recipes: readonly RecipeCandidate[];
-  responseJudgedKey: string;
-  phoneRulesKey: string;
-  stale: boolean;
-  foods: Readonly<Record<string, Food>>;
-  target: Macros;
-  currentMealId?: string;
-  currentMealName?: string;
-  limit?: number;
+  recipes: readonly RecipeCandidate[]; responseJudgedKey: string; phoneRulesKey: string; stale: boolean;
+  foods: Readonly<Record<string, Food>>; target: Macros; currentMealId?: string; currentMealName?: string; limit?: number;
 }): SwapRecipeAdmission {
-  if (input.stale || input.responseJudgedKey !== input.phoneRulesKey) {
-    return { recipes: [], rulesUnchecked: true, excludedCount: input.recipes.length };
-  }
-  const limit = input.limit ?? DEFAULT_LIMIT;
-  const out: AdmittedSwapRecipe[] = [];
+  if (input.stale || input.responseJudgedKey !== input.phoneRulesKey) return { recipes: [], rulesUnchecked: true, excludedCount: input.recipes.length };
+  const recipes: AdmittedSwapRecipe[] = [];
   let rulesUnchecked = false;
   let excludedCount = 0;
-  for (const recipe of input.recipes) {
-    if (recipe.ruleMarkRulesKey !== input.phoneRulesKey) {
-      rulesUnchecked = true;
-      excludedCount += 1;
-      continue;
+  const curName = norm(input.currentMealName);
+  for (const r of input.recipes) {
+    if (r.ruleMarkRulesKey !== input.phoneRulesKey) { rulesUnchecked = true; excludedCount += 1; continue; }
+    if (r.publicationState !== "published" || r.eligibility.status !== "eligible" || r.ruleMark !== null || r.source.rightsKind === "link_only"
+      || !r.ingredients.length || !r.steps.length || !hasUsableRecipeNutrition(r) || recipeAvoidedLocally(r, input.foods)) {
+      excludedCount += 1; continue;
     }
-    if (recipe.publicationState !== "published"
-      || recipe.eligibility.status !== "eligible"
-      || recipe.ruleMark !== null
-      || recipe.source.rightsKind === "link_only"
-      || recipe.ingredients.length === 0
-      || recipe.steps.length === 0
-      || !hasUsableRecipeNutrition(recipe)
-      || recipeAvoidedLocally(recipe, input.foods)) {
-      excludedCount += 1;
-      continue;
-    }
-    if (recipeMatchesCurrentMeal(recipe, input.currentMealId, input.currentMealName)) continue;
-    out.push({ recipe, ...sizedRecipeMacros(recipe, input.target.kcal) });
-    if (out.length >= limit) break;
+    if (input.currentMealId === `recipe:${r.revisionId}` || (curName && curName === norm(r.name))) continue;
+    recipes.push({ recipe: r, ...sizedRecipeMacros(r, input.target.kcal) });
+    if (recipes.length >= (input.limit ?? 8)) break;
   }
-  return { recipes: out, rulesUnchecked, excludedCount };
+  return { recipes, rulesUnchecked, excludedCount };
 }
 
-export type SwapEmptyGuidance = {
-  title: string;
-  body: string;
-  nextStep: { label: string; href: string };
-};
-
-/** Plain-language reason why Swap has no options right now, plus one existing route to act on it. */
 export function emptySwapGuidance(input: {
-  eatsCount: number;
-  isOpenWorld: boolean;
-  recipesOn: boolean;
-  rulesExcludedCount: number;
-  recipeExcludedCount: number;
-  recipeLimitations: readonly string[];
+  eatsCount: number; isOpenWorld: boolean; recipesOn: boolean;
+  rulesExcludedCount: number; recipeExcludedCount: number; recipeLimitations: readonly string[];
 }): SwapEmptyGuidance {
-  const limitation = input.recipeLimitations.find((line) => line.trim().length > 0);
+  const limitation = input.recipeLimitations.find((l) => l.trim().length > 0);
+  const rulesBlocked = input.rulesExcludedCount > 0 || input.recipeExcludedCount > 0 || !!limitation;
+  const rules = (title: string, fallback: string): SwapEmptyGuidance => ({ title, body: limitation ?? fallback, nextStep: { label: "Review food rules", href: "/settings" } });
+  const add = (title: string, body: string): SwapEmptyGuidance => ({ title, body, nextStep: { label: "Add foods", href: "/foods" } });
   if (!input.isOpenWorld && input.eatsCount === 0) {
-    if (input.recipesOn && (limitation || input.recipeExcludedCount > 0)) {
-      return {
-        title: "No recipes fit this meal under your current food rules.",
-        body: limitation ?? "Your current food rules or Avoid list excluded the available recipes.",
-        nextStep: { label: "Review food rules", href: "/settings" },
-      };
-    }
-    if (input.recipesOn) {
-      return {
-        title: "No other recipes fit this meal right now.",
-        body: "Add foods you eat to Favorites for more swap choices, or edit this meal.",
-        nextStep: { label: "Add foods", href: "/foods" },
-      };
-    }
-    return {
-      title: "No swap options yet — you haven’t added any foods to your list.",
-      body: "Add foods you eat to Favorites to see meal swaps for this slot, or edit this meal.",
-      nextStep: { label: "Add foods", href: "/foods" },
-    };
+    if (input.recipesOn && (limitation || input.recipeExcludedCount > 0)) return rules("No recipes fit this meal under your current food rules.", "Your current food rules or Avoid list excluded the available recipes.");
+    return input.recipesOn
+      ? add("No other recipes fit this meal right now.", "Add foods you eat to Favorites for more swap choices, or edit this meal.")
+      : add("No swap options yet — you haven’t added any foods to your list.", "Add foods you eat to Favorites to see meal swaps for this slot, or edit this meal.");
   }
-  if (input.rulesExcludedCount > 0 || input.recipeExcludedCount > 0 || limitation) {
-    return {
-      title: "No meals match this slot under your current food rules.",
-      body: limitation ?? "Your current food rules or Avoid list excluded the foods needed to size this slot.",
-      nextStep: { label: "Review food rules", href: "/settings" },
-    };
-  }
-  return {
-    title: "No other meals match this slot’s targets yet.",
-    body: "Add more protein, carb, or fat foods to Favorites for more swap choices, or edit this meal.",
-    nextStep: { label: "Add foods", href: "/foods" },
-  };
+  return rulesBlocked
+    ? rules("No meals match this slot under your current food rules.", "Your current food rules or Avoid list excluded the foods needed to size this slot.")
+    : add("No other meals match this slot’s targets yet.", "Add more protein, carb, or fat foods to Favorites for more swap choices, or edit this meal.");
 }

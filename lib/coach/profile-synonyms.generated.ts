@@ -1,17 +1,4 @@
-/**
- * Phase 13 slice 4: a lightweight, generated snapshot of every profile's `id` and `synonyms` from
- * docs/research/dietary-profiles.draft.json — nothing else. lib/coach/profile-detect.ts imports
- * this instead of the full catalog (lib/policy/profiles/catalog.ts) because that module's
- * build-time schema validation (lib/policy/profiles/schema.ts) is real, non-trivial work that
- * lib/server/coach-turn.ts would otherwise pay on every turn's own import graph; this file lets
- * the highest-frequency, cheapest check (does the sentence name a synonym at all) stay cheap,
- * while the rarer, heavier work (building the actual proposal, lib/coach/profile-propose.ts) still
- * goes through the fully validated catalog.
- *
- * tests/coach/profile-synonyms.test.ts pins this list equal to the validated catalog's own
- * id/synonyms pairs, so a catalog change that forgets to regenerate this file fails CI rather than
- * silently drifting. Regenerate with the one-liner in that test's own comment.
- */
+// Generated snapshot of dietary-profiles.draft.json id/synonyms (pinned by tests/coach/profile-synonyms.test.ts).
 export const PROFILE_SYNONYMS: readonly { id: string; synonyms: readonly string[] }[] = [
   { id: "allergy_milk", synonyms: ["I'm allergic to milk", "dairy allergy", "cow's milk protein allergy", "CMPA", "casein allergy", "whey allergy"] },
   { id: "allergy_egg", synonyms: ["egg allergy", "allergic to eggs"] },

@@ -1,5 +1,4 @@
-/** `set_targets`: pin a training-day, rest-day or both-days calorie or protein target. */
-
+// set_targets: pins kcal or proteinG for training, rest, or both day types (null clears a pin).
 import { z } from "zod";
 import { describedEnum, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { displayName } from "@/lib/coach/actions/copy";
@@ -12,31 +11,24 @@ const fields = () => ({
   kcal: z.number().int().min(1000).max(5000).nullable().optional(),
   proteinG: z.number().int().min(50).max(300).nullable().optional(),
 });
-
 const input = z.object({ kind: z.literal("set_targets"), ...fields() })
-  .refine((value) => value.kcal !== undefined || value.proteinG !== undefined,
-    "kcal or proteinG is required");
+  .refine((v) => v.kcal !== undefined || v.proteinG !== undefined, "kcal or proteinG is required");
 
 type Types = {
-  kind: "set_targets";
-  input: z.infer<typeof input>;
-  action: GroundedBase & { kind: "set_targets"; dayType: "training" | "rest" | "both";
-    kcal?: number | null; proteinG?: number | null };
+  kind: "set_targets"; input: z.infer<typeof input>;
+  action: GroundedBase & { kind: "set_targets"; dayType: "training" | "rest" | "both"; kcal?: number | null; proteinG?: number | null };
   token: SettingsToken<"set_targets">;
 };
 
 export const setTargets: ActionSpec<Types> = {
-  kind: "set_targets",
-  input,
-  wire: { named: [], numbers: ["kcal", "proteinG"], strings: ["dayType"],
-    keepNull: ["kcal", "proteinG"],
-    fields: { dayType: describedEnum(["training", "rest", "both"]),
-      kcal: z.number().int().min(0).max(5000).nullable(),
-      proteinG: z.number().int().min(0).max(300).nullable() } },
+  kind: "set_targets", input,
+  wire: {
+    named: [], numbers: ["kcal", "proteinG"], strings: ["dayType"], keepNull: ["kcal", "proteinG"],
+    fields: { dayType: describedEnum(["training", "rest", "both"]), kcal: z.number().int().min(0).max(5000).nullable(), proteinG: z.number().int().min(0).max(300).nullable() },
+  },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_targets"), ...fields() }),
   ground: async (value) => passThrough(value),
-  history: (action) => ` ${action.dayType}${action.kcal ? ` ${action.kcal} kcal` : ""}`
-    + `${action.proteinG ? ` ${action.proteinG} g protein` : ""}`,
+  history: (a) => ` ${a.dayType}${a.kcal ? ` ${a.kcal} kcal` : ""}${a.proteinG ? ` ${a.proteinG} g protein` : ""}`,
   prompt: { rank: 90, lines: [
     "  set_targets uses numericArgs [kcal, proteinG] and stringArgs [dayType]. Use 0 for an",
     "    unnamed numeric target; pin only the targets you explicitly asked to set.",
@@ -46,15 +38,11 @@ export const setTargets: ActionSpec<Types> = {
     '  Final: { "kind": "final", "text": "Set training days to 2,300 kcal.", "actions": [{ "kind": "set_targets", "numericArgs": [2300, 0], "stringArgs": ["training"] }] }',
   ] },
   card: {
-    title: (action) => {
-      const day = action.dayType === "both" ? "Both days" : `${displayName(action.dayType)} day`;
-      // null clears the pin: the target goes back to the automatic one, and the card says so.
-      const pin = (value: number | null | undefined, shown: (n: number) => string, what: string) =>
-        value === undefined ? null : value === null ? `${what} back to automatic` : shown(value);
-      const values = [pin(action.kcal, (n) => `${n.toLocaleString()} kcal`, "kcal"),
-        pin(action.proteinG, (n) => `${n} g protein`, "protein")]
-        .filter((value): value is string => value !== null);
-      return `${day} ${values.join(" · ")}`;
+    title: (a) => {
+      const day = a.dayType === "both" ? "Both days" : `${displayName(a.dayType)} day`;
+      const pin = (v: number | null | undefined, shown: (n: number) => string, what: string) =>
+        v === undefined ? null : v === null ? `${what} back to automatic` : shown(v);
+      return `${day} ${[pin(a.kcal, (n) => `${n.toLocaleString()} kcal`, "kcal"), pin(a.proteinG, (n) => `${n} g protein`, "protein")].filter(Boolean).join(" · ")}`;
     },
   },
 };
