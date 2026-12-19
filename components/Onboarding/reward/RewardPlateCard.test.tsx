@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RewardPlateCard from "./RewardPlateCard";
-import { qTid, tap, tid } from "../_test-helpers";
+import { qTid, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
 const TARGETS = { training: { kcal: 2400, protein: 180, carbs: 240, fat: 80 }, rest: { kcal: 2000, protein: 180, carbs: 160, fat: 70 } };

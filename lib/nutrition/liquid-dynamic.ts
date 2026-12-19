@@ -2,10 +2,9 @@
 import type { WorkoutModality } from "@/lib/health/contract";
 import { withoutManualCopies } from "@/lib/health/workouts";
 import type { Macros } from "@/lib/types";
-import type {
-  LiquidActiveEnergy, LiquidAdjustment, LiquidBaseline, LiquidDriver, LiquidDynamicInput, LiquidDynamicResult,
-  LiquidFloors, LiquidMode, LiquidRecentDay, LiquidWeekDay, LiquidWorkout, RecoveryState,
-} from "@/lib/nutrition/liquid-dynamic-types";
+import type { LiquidActiveEnergy, LiquidAdjustment, LiquidBaseline, LiquidDriver, LiquidDynamicInput, LiquidDynamicResult,
+  LiquidFloors, LiquidMode, LiquidRecentDay, LiquidWeekDay, LiquidWorkout,
+  RecoveryState } from "@/lib/nutrition/liquid-dynamic-types";
 
 const LIQUID_DYNAMIC_VERSION = "liquid-1.0.0";
 const DAMPENING: Record<LiquidMode, number> = { gentle: 0.35, balanced: 0.5, performance: 0.65 };

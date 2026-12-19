@@ -6,9 +6,8 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
-import {
-  buildProgramFromTemplate, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT, type ProgramDayDoc, type ProgramDoc,
-} from "@/lib/training/program-builder";
+import { buildProgramFromTemplate, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT, type ProgramDayDoc,
+  type ProgramDoc } from "@/lib/training/program-builder";
 import { guideSummary, type ProgramTemplate } from "@/lib/training/program-library";
 import type { Equipment } from "@/lib/training/strength-program";
 import { Aside, equipLabel, MovementArt, OptionPills, ProgramResult, SheetDialog, useProgramCommit, WeekdayStrip } from "./ui";

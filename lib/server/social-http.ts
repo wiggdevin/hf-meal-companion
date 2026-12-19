@@ -5,7 +5,6 @@ import { JadasQualityGateError, ModerationUnavailableError } from "@/lib/social/
 import { JADAS_QUALITY_GATE_MESSAGE } from "@/lib/social/types";
 
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-export const SOCIAL_NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 export function parseOptionalIsoBefore(raw: string | null): string | undefined {
   const trimmed = raw?.trim();

@@ -8,10 +8,8 @@ import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { errMsg } from "@/lib/server/plan-shopping-shared";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
-import {
-  evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem,
-  type ShoppingAvoid, type ShoppingEvidence, type ShoppingRuleContext,
-} from "@/lib/shopping/rule-marks";
+import { evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem, type ShoppingAvoid, type ShoppingEvidence,
+  type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import type { RuleMark } from "@/lib/types";
 
 type RefItem = { foodRefId: string; catalogFoodRevisionId: number | null };

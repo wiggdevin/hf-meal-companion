@@ -2,10 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import ClubCard from "@/components/social/ClubCard";
-import {
-  createClubChallenge, createSocialClub, getClubs, joinClubChallenge, joinSocialClub,
-  leaveClubChallenge, leaveSocialClub, socialErrMsg, type ClubChallengeInput,
-} from "@/components/social/social-client";
+import { createClubChallenge, createSocialClub, getClubs, joinClubChallenge, joinSocialClub, leaveClubChallenge, leaveSocialClub,
+  socialErrMsg, type ClubChallengeInput } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";

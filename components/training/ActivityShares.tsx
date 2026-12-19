@@ -10,10 +10,8 @@ import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText } from "@/lib/training/figures";
 import { projectShareTrace, SHARE_TRACE_HEIGHT, SHARE_TRACE_WIDTH } from "@/lib/training/share-trace";
 import type { ActivityCard, SharePreview } from "@/lib/training/shares";
-import {
-  actOnShare, confirmShare, previewShare, readOwnedShares, readShare, readShares, revokeShare, viewerHandle,
-  type ReadyShare, type ShareAnswer, type ShareFeed, type ShareTrouble,
-} from "@/lib/training/shares-client";
+import { actOnShare, confirmShare, previewShare, readOwnedShares, readShare, readShares, revokeShare, viewerHandle, type ReadyShare,
+  type ShareAnswer, type ShareFeed, type ShareTrouble } from "@/lib/training/shares-client";
 import { AccountGate, Aside, BtnRow, H3_CLS, LIST_CLS, preferredDistance, Stack, StatusLine, TraceSvg, useFocusSwap } from "./ui";
 
 type Slot = { id: string; card: ActivityCard | null; trouble: ShareTrouble | null };

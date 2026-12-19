@@ -3,12 +3,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { UNIVERSE_HASH, UNIVERSE_VERSION } from "@/lib/foods/universe/manifest";
 import type { PriorsManifest } from "@/lib/foods/universe/artifact-schema";
-import {
-  ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256, PRIOR_FILE,
-} from "@/lib/foods/universe/prior";
-import {
-  artifactText, buildGateReason, canonical, checkOrWrite, gzipBytes, readJson, sha256, sourceReceipts,
-} from "@/scripts/priors/artifact-io";
+import { ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256,
+  PRIOR_FILE } from "@/lib/foods/universe/prior";
+import { artifactText, buildGateReason, canonical, checkOrWrite, gzipBytes, readJson, sha256,
+  sourceReceipts } from "@/scripts/priors/artifact-io";
 import { buildNhanes } from "@/scripts/priors/build-nhanes";
 import { runChecks } from "@/scripts/priors/check-artifact";
 import { buildContext } from "@/scripts/priors/context";

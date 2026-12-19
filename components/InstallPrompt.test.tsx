@@ -10,7 +10,7 @@ import {
 } from "@/lib/install-prompt/android-capture";
 import { __resetPageOpenTrackingForTests, OPEN_COUNT_KEY } from "@/lib/install-prompt/readiness";
 import type { Store } from "@/lib/types";
-import { setProp, tap } from "./_helpers-a";
+import { setProp, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 import InstallPrompt, { DISMISSED_KEY, LEGACY_DISMISSED_KEY, dismissedIn } from "./InstallPrompt";
 
 const source = readFileSync(path.join(__dirname, "InstallPrompt.tsx"), "utf-8");

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
-import { clickBtn, deferred, flush, role } from "./_test-helpers";
+import { clickBtn, deferred, flush, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
 
 const runHook = () => renderHook(() => useActionFeedback()).result;
 const fail = (message: string, queue = false) =>

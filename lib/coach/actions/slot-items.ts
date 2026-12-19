@@ -2,11 +2,8 @@
 import { z } from "zod";
 import { SLOT_IDS, type SlotId } from "@/lib/coach/types";
 import type { FoodComponent, SlotOverride } from "@/lib/types";
-import {
-  actionItem, foodName, grams, groundedActionItemSchema, groundedBaseSchema,
-  groundedNamedFoodSchema, LOCAL_DATE, localDate,
-  type GroundedActionItem, type GroundedBase, type GroundedNamedFood, type PlanSlot,
-} from "@/lib/coach/actions/fields";
+import { actionItem, foodName, grams, groundedActionItemSchema, groundedBaseSchema, groundedNamedFoodSchema, LOCAL_DATE, localDate,
+  type GroundedActionItem, type GroundedBase, type GroundedNamedFood, type PlanSlot } from "@/lib/coach/actions/fields";
 import { itemLine, slotName } from "@/lib/coach/actions/copy";
 import { act, clarification, clarify, flagged, groundItems, groundNamedFood } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, GroundKit } from "@/lib/coach/actions/spec";

@@ -27,28 +27,21 @@ export const resetEligibleCache = () => { closedCaches.clear(); };
 
 /** Verified eligible food set stamped with rule inputs, epoch, age ceiling, and rule boundary. */
 export class StampedEligibleSet extends Set<string> implements VerifiedEligibleSet {
-  readonly endsAt: number;
-  offlineCopy = false;
+  readonly endsAt: number; offlineCopy = false;
   private readonly evidence: MealEvidence | null | undefined;
   private readonly inputsAt: number;
   private readonly openInputs: OpenWorldInputs | undefined;
-  private provisional = false;
-  private withdrawn = false;
-  private holdGeneration = 0;
-
+  private provisional = false; private withdrawn = false; private holdGeneration = 0;
   constructor(
     ids: Iterable<string>, readonly marks: ReadonlyMap<string, RuleMark>, readonly rulesKey: string,
     readonly epoch: number, evidence?: MealEvidence | null, readonly verifiedAt: number = Date.now(),
     readonly accountId?: string, readonly sentences: ReadonlyMap<string, RuleMark> = new Map(),
     open?: OpenWorldInputs, readonly boundary?: number | null, endsAt: number | null | undefined = boundary,
   ) {
-    super(ids);
-    this.evidence = evidence;
+    super(ids); this.evidence = evidence;
     this.inputsAt = accountId ? snapshotInputWrites(accountId) : 0;
-    this.openInputs = open;
-    this.endsAt = typeof endsAt === "number" ? endsAt : Infinity;
+    this.openInputs = open; this.endsAt = typeof endsAt === "number" ? endsAt : Infinity;
   }
-
   get open() { return this.revoked ? undefined : this.openInputs; }
   get heldOpen() { return this.openInputs; }
   get isProvisional() { return this.provisional; }
@@ -59,10 +52,10 @@ export class StampedEligibleSet extends Set<string> implements VerifiedEligibleS
   }
   get ended() { return Date.now() >= this.endsAt; }
   get revoked() {
-    return this.provisional || this.withdrawn || this.epoch !== foodRulesEpoch() || Date.now() - this.verifiedAt > SNAPSHOT_MAX_AGE_MS || this.ended;
+    return this.provisional || this.withdrawn || this.epoch !== foodRulesEpoch()
+      || Date.now() - this.verifiedAt > SNAPSHOT_MAX_AGE_MS || this.ended;
   }
   override has(id: string) { return !this.revoked && super.has(id); }
-
   markProvisional(): number {
     if (this.openInputs && !this.withdrawn) { this.provisional = true; this.holdGeneration += 1; }
     return this.holdGeneration;
@@ -91,45 +84,35 @@ function pickExcludedMarks<T extends Pick<ExcludedFoodRef, "refId" | "verdict">>
   foods: Record<string, Food>, refs: FoodPrefRefCache, excluded: readonly T[] | undefined,
   ids: ReadonlySet<string>, toMark: (entry: T) => RuleMark | null,
 ): Map<string, RuleMark> {
-  const byRef = new Map((excluded ?? []).map((entry) => [entry.refId, entry]));
-  const out = new Map<string, RuleMark>();
+  const byRef = new Map((excluded ?? []).map((entry) => [entry.refId, entry])), out = new Map<string, RuleMark>();
   for (const food of Object.values(foods)) {
     if (food.status !== "eats" || ids.has(food.id)) continue;
     const found = mappedRefs(food, refs).map((ref) => byRef.get(ref)).filter((e): e is T => e !== undefined);
-    const chosen = found.find((e) => e.verdict === "blocked") ?? found[0];
-    const mark = chosen ? toMark(chosen) : null;
+    const chosen = found.find((e) => e.verdict === "blocked") ?? found[0], mark = chosen ? toMark(chosen) : null;
     if (mark) out.set(food.id, mark);
   }
   return out;
 }
-
 export const eligibleLocalMarks = (
   foods: Record<string, Food>, refs: FoodPrefRefCache,
   excluded: readonly Pick<ExcludedFoodRef, "refId" | "verdict" | "reason">[] | undefined, ids: ReadonlySet<string>,
 ) => pickExcludedMarks(foods, refs, excluded, ids, (e) => ({ verdict: e.verdict, reason: e.reason }));
-
 export const eligibleLocalSentences = (
   foods: Record<string, Food>, refs: FoodPrefRefCache,
   excluded: readonly (Pick<ExcludedFoodRef, "refId" | "verdict"> & { mark?: unknown })[] | undefined, ids: ReadonlySet<string>,
 ) => pickExcludedMarks(foods, refs, excluded, ids, (e) => {
-  const mark = ruleMarkFromWire(e.mark);
-  return mark && mark.verdict === e.verdict ? mark : null;
+  const mark = ruleMarkFromWire(e.mark); return mark && mark.verdict === e.verdict ? mark : null;
 });
-
 export function eligibleLocalFoodIds(foods: Record<string, Food>, refs: FoodPrefRefCache, verified: VerifiedIds): Set<string> {
-  const allowedRefs = new Set(verified.eligibleRefIds);
-  const allowedFoods = new Set(verified.eligibleFoodIds);
-  const ids = new Set<string>();
+  const allowedRefs = new Set(verified.eligibleRefIds), allowedFoods = new Set(verified.eligibleFoodIds), ids = new Set<string>();
   for (const food of Object.values(foods)) {
     if (food.status !== "eats") continue;
     const foodRefs = mappedRefs(food, refs);
-    if (foodRefs.length > 0 ? foodRefs.every((ref) => allowedRefs.has(ref)) : food.catalogFoodId === undefined && allowedFoods.has(food.id)) {
-      ids.add(food.id);
-    }
+    if (foodRefs.length > 0 ? foodRefs.every((r) => allowedRefs.has(r))
+      : food.catalogFoodId === undefined && allowedFoods.has(food.id)) ids.add(food.id);
   }
   return ids;
 }
-
 function stamped(
   foods: Record<string, Food>, refs: FoodPrefRefCache, body: EligibleFoods, startedAt: number,
   meals?: MealEvidence | null, verifiedAt?: number, accountId?: string, boundary?: number | null,
@@ -141,14 +124,11 @@ function stamped(
     eligibleLocalSentences(foods, refs, body.excluded, ids), undefined, boundary,
   );
 }
-
 function openStamped(
   foods: Record<string, Food>, refs: FoodPrefRefCache, snapshot: MealSnapshotV3,
   startedAt: number, accountId: string, boundary: number | null | undefined, endsAt: number | null | undefined = boundary,
 ): StampedEligibleSet {
-  const open = openWorldInputs(snapshot, foods, refs);
-  const ids = Object.keys(open.foods);
-  const body = snapshot.eligible;
+  const open = openWorldInputs(snapshot, foods, refs), ids = Object.keys(open.foods), body = snapshot.eligible;
   const local = new Set(ids.filter((id) => foods[id] !== undefined));
   return new StampedEligibleSet(
     ids, eligibleLocalMarks(foods, refs, body.excluded, local), judgedKeyOf(body.preferenceFlags),
@@ -186,30 +166,25 @@ export async function recheckHeldOpenSet(account: AccountHandle, set: StampedEli
   const current = await readRulesState(account);
   if (current === null) return "provisional";
   if (current.world !== "open" || !currentToken(account, current.token, open.token) || !boundaryHolds(set.boundary, current)) {
-    set.settleProvisional("withdrawn", generation);
-    return "withdrawn";
+    set.settleProvisional("withdrawn", generation); return "withdrawn";
   }
   set.settleProvisional("fresh", generation);
   return set.isProvisional ? "provisional" : "fresh";
 }
-
 function closedCacheKey(account: AccountHandle, foods: Record<string, Food>, epoch: number, watermark: number): string {
-  const refs = readPrefRefCache(account.userId);
-  const now = new Date();
+  const refs = readPrefRefCache(account.userId), now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const rows = Object.keys(foods).sort().map((id) => [id, foods[id].name, foods[id].status, foods[id].catalogFoodId ?? null, refs[id]?.userRefId ?? null, refs[id]?.catalogRefId ?? null]);
+  const rows = Object.keys(foods).sort().map((id) => [
+    id, foods[id].name, foods[id].status, foods[id].catalogFoodId ?? null, refs[id]?.userRefId ?? null, refs[id]?.catalogRefId ?? null,
+  ]);
   return JSON.stringify({ account: account.userId, epoch, watermark, date, rows });
 }
-
 function rememberClosedSet(account: AccountHandle, set: StampedEligibleSet, token: RulesState | null, key: string): void {
   const now = Date.now();
-  if (!token || token.world !== "closed" || token.ruleBoundaryAt === undefined || set.open || (token.ruleBoundaryAt !== null && now >= token.ruleBoundaryAt)) {
-    closedCaches.delete(account.userId);
-    return;
-  }
+  if (!token || token.world !== "closed" || token.ruleBoundaryAt === undefined || set.open
+    || (token.ruleBoundaryAt !== null && now >= token.ruleBoundaryAt)) { closedCaches.delete(account.userId); return; }
   closedCaches.set(account.userId, { set, token: token.token, key, cachedAt: now, boundary: token.ruleBoundaryAt });
 }
-
 async function closedCacheHolds(account: AccountHandle, foods: Record<string, Food>, cached: ClosedCache): Promise<boolean> {
   const local = () => {
     const now = Date.now();
@@ -222,7 +197,6 @@ async function closedCacheHolds(account: AccountHandle, foods: Record<string, Fo
   return !!current && current.world === "closed" && currentToken(account, current.token, cached.token)
     && current.ruleBoundaryAt !== undefined && current.ruleBoundaryAt === cached.boundary && local();
 }
-
 export async function loadEligibleLocalFoodIds(account: AccountHandle, foods: Record<string, Food>): Promise<StampedEligibleSet> {
   const cached = closedCaches.get(account.userId);
   if (cached) {
@@ -236,19 +210,14 @@ export async function loadEligibleLocalFoodIds(account: AccountHandle, foods: Re
   const s = second.set;
   return new StampedEligibleSet(s, s.marks, s.rulesKey, s.epoch, null, s.verifiedAt, s.accountId, s.sentences, undefined, s.boundary, s.endsAt);
 }
-
 async function readEligibleOnce(account: AccountHandle, foods: Record<string, Food>): Promise<EligibleRead> {
-  const startedAt = foodRulesEpoch();
-  const inputsAtStart = snapshotInputWrites(account.userId);
-  const generation = await snapshotEpoch(account);
-  const keyAtStart = closedCacheKey(account, foods, startedAt, inputsAtStart);
+  const startedAt = foodRulesEpoch(), inputsAtStart = snapshotInputWrites(account.userId);
+  const generation = await snapshotEpoch(account), keyAtStart = closedCacheKey(account, foods, startedAt, inputsAtStart);
   const held = await heldOpenSet(account, foods, startedAt);
   if (held.set) return { set: held.set, state: "skipped" };
   const tokenBefore = held.held ? held.state ?? null : await readRulesState(account);
   let response: Response;
-  try {
-    response = await accountFetch(account, "/api/foods/eligible?v=3", { cache: "no-store" });
-  } catch (error) {
+  try { response = await accountFetch(account, "/api/foods/eligible?v=3", { cache: "no-store" }); } catch (error) {
     if (error instanceof AccountChanged) throw error;
     if (held.held) throw new Error(SUGGESTIONS_NEED_CONNECTION);
     return { set: await offlineEligible(account, foods, startedAt), state: "skipped" };
@@ -257,16 +226,13 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
     throw new Error("Review your existing food rules in Settings before swapping meals.");
   }
   if (!response.ok) throw new Error(CHECK_RULES_ERR);
-  const raw = await accountJson<unknown>(account, response);
-  const open = parseMealSnapshotV3(raw);
+  const raw = await accountJson<unknown>(account, response), open = parseMealSnapshotV3(raw);
   if (open) return readOpenAnswer(account, foods, open, startedAt, inputsAtStart, generation, tokenBefore);
   if ((raw as { schemaVersion?: unknown } | null)?.schemaVersion === 3) throw new Error(CHECK_RULES_ERR);
-  const snapshot = parseMealSnapshot(raw);
-  const body = snapshot ? (raw as { eligible?: unknown }).eligible : raw;
+  const snapshot = parseMealSnapshot(raw), body = snapshot ? (raw as { eligible?: unknown }).eligible : raw;
   if (!validEligible(body) || (snapshot && snapshot.accountId !== account.userId)) throw new Error(CHECK_RULES_ERR);
   if (typeof body.rulesRevision === "number" && !noteRulesRevision(body.rulesRevision, account.userId)) throw new Error(CHECK_RULES_ERR);
-  const refs = readPrefRefCache(account.userId);
-  const boundary = tokenBefore?.ruleBoundaryAt;
+  const refs = readPrefRefCache(account.userId), boundary = tokenBefore?.ruleBoundaryAt;
   if (!snapshot || !snapshotUsable(snapshot, account.userId) || !Array.isArray(body.preferenceFlags)) {
     return { set: stamped(foods, refs, body, startedAt, undefined, undefined, undefined, boundary), state: "skipped" };
   }
@@ -276,7 +242,6 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
   if (state === "stored") rememberClosedSet(account, set, tokenBefore, keyAtStart);
   return { set, state };
 }
-
 async function readOpenAnswer(
   account: AccountHandle, foods: Record<string, Food>, snapshot: MealSnapshotV3,
   startedAt: number, inputsAtStart: number, generation: number, before: RulesState | null,
@@ -293,7 +258,8 @@ async function readOpenAnswer(
   const until = was === undefined ? undefined : boundary;
   const set = openStamped(foods, readPrefRefCache(account.userId), snapshot, startedAt, account.userId, until, boundary ?? was);
   if (current.world !== "open" || crossed || !currentToken(account, current.token, snapshotToken(snapshot))) {
-    return { set: new StampedEligibleSet([], new Map(), set.rulesKey, set.epoch, null, set.verifiedAt, account.userId, undefined, undefined, crossed ? Date.now() : until), state: "stale" };
+    return { set: new StampedEligibleSet([], new Map(), set.rulesKey, set.epoch, null, set.verifiedAt,
+      account.userId, undefined, undefined, crossed ? Date.now() : until), state: "stale" };
   }
   const state = snapshotInputWrites(account.userId) !== inputsAtStart ? "stale" as const
     : await saveMealSnapshot(account, snapshot, snapshot.eligible as EligibleFoods, generation, until).catch(() => "skipped" as const);

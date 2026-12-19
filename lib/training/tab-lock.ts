@@ -20,89 +20,70 @@ const [THIS_TAB_ID, fallbackDeviceId] = [randomId(), randomId()];
 const monoNow = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const safeStorage = (): Storage | null => { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } };
-const openChannel = (): BroadcastChannel | null => { try { return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL_NAME); } catch { return null; } };
+const openChannel = (): BroadcastChannel | null => {
+  try { return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL_NAME); } catch { return null; }
+};
 const validDeviceId = (v: string | null): string | null => (v && v.length >= 6 && v.length <= 40 ? v : null);
 const closeQuiet = (ch: BroadcastChannel | null) => { try { ch?.close(); } catch { /* ignore */ } };
-
 export const tabLedgerKey = (userId: string): string => `smc:u:${userId}${LEDGER_SUFFIX}`;
 export const tabLockKey = (lockName: string): string => `${LOCK_PREFIX}${lockName}`;
 export const currentTabId = (): string => THIS_TAB_ID;
 export const createTabId = (): string => randomId();
-
 /** Reads persisted device id without mutating localStorage (safe on read-only paths). */
 function readDeviceId(): string | null {
   const storage = safeStorage();
   if (!storage) return fallbackDeviceId;
   try { return validDeviceId(storage.getItem(DEVICE_ID_KEY)); } catch { return fallbackDeviceId; }
 }
-
 export function currentDeviceId(): string {
   const storage = safeStorage();
   if (!storage) return fallbackDeviceId;
   try {
     const existing = validDeviceId(storage.getItem(DEVICE_ID_KEY));
     if (existing) return existing;
-    const created = randomId();
-    storage.setItem(DEVICE_ID_KEY, created);
-    return created;
+    const created = randomId(); storage.setItem(DEVICE_ID_KEY, created); return created;
   } catch { return fallbackDeviceId; }
 }
-
 export const deviceTagForTab = (tabId: string = THIS_TAB_ID): string => `tab:${currentDeviceId()}:${tabId}`;
 export function isAnotherTabTag(deviceTag: string | undefined, myTabId: string = THIS_TAB_ID): boolean {
   if (!deviceTag?.startsWith("tab:")) return false;
   const parts = deviceTag.split(":");
-  if (parts.length !== 3) return false;
-  const myDevice = readDeviceId();
+  const myDevice = parts.length === 3 ? readDeviceId() : null;
   return myDevice !== null && parts[1] === myDevice && parts[2] !== myTabId;
 }
-
 function postChannel(payload: ChannelPayload): void {
-  const ch = openChannel();
-  if (!ch) return;
-  try { ch.postMessage(payload); } catch { /* best effort */ }
-  closeQuiet(ch);
+  const ch = openChannel(); if (!ch) return;
+  try { ch.postMessage(payload); } catch { /* best effort */ } closeQuiet(ch);
 }
-
-const inProcessReleaseWaiters = new Map<string, Set<() => void>>();
-const localChains = new Map<string, Promise<unknown>>();
-
+const inProcessReleaseWaiters = new Map<string, Set<() => void>>(), localChains = new Map<string, Promise<unknown>>();
 function notifyRelease(name: string, owner: string): void {
   postChannel({ kind: "lock_released", name, owner });
   const waiters = inProcessReleaseWaiters.get(name);
   if (waiters) for (const wake of [...waiters]) wake();
 }
-
 function withLocalChain<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const prev = localChains.get(key) ?? Promise.resolve();
-  const next = prev.then(work, work);
+  const next = (localChains.get(key) ?? Promise.resolve()).then(work, work);
   const settled = next.then(() => undefined, () => undefined);
   localChains.set(key, settled);
   void settled.finally(() => { if (localChains.get(key) === settled) localChains.delete(key); });
   return next;
 }
-
 function readLock(storage: Storage, key: string): LockRecord | null {
   try {
-    const raw = storage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<LockRecord>;
-    if (typeof parsed.owner !== "string" || typeof parsed.expiresAt !== "number") return null;
+    const parsed = JSON.parse(storage.getItem(key) ?? "null") as Partial<LockRecord> | null;
+    if (!parsed || typeof parsed.owner !== "string" || typeof parsed.expiresAt !== "number") return null;
     return { owner: parsed.owner, tabId: typeof parsed.tabId === "string" ? parsed.tabId : "", expiresAt: parsed.expiresAt };
   } catch { return null; }
 }
-
 function waitForRelease(lockName: string, lockKey: string, timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {
     let done = false;
     const ch = openChannel();
     const finish = () => {
       if (done) return;
-      done = true;
-      clearTimeout(timer);
+      done = true; clearTimeout(timer);
       inProcessReleaseWaiters.get(lockName)?.delete(finish);
-      ch?.removeEventListener("message", onMessage);
-      closeQuiet(ch);
+      ch?.removeEventListener("message", onMessage); closeQuiet(ch);
       if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
       resolve();
     };
@@ -125,12 +106,9 @@ async function withStorageLeaseLock<T>(
 ): Promise<T> {
   const storage = safeStorage();
   if (!storage) return work();
-  const lockKey = tabLockKey(lockName);
-  const owner = `${tabId}:${randomId()}`;
-  const startMono = monoNow();
+  const lockKey = tabLockKey(lockName), owner = `${tabId}:${randomId()}`, startMono = monoNow();
   const writeLease = () => storage.setItem(lockKey, JSON.stringify({ owner, tabId, expiresAt: Date.now() + ttlMs } satisfies LockRecord));
   let acquired = false;
-
   for (let attempt = 0; ; attempt += 1) {
     const existing = readLock(storage, lockKey);
     if (!existing || existing.expiresAt <= Date.now()) {
@@ -140,23 +118,16 @@ async function withStorageLeaseLock<T>(
       if (readLock(storage, lockKey)?.owner === owner) { acquired = true; break; }
     }
     if (monoNow() - startMono >= maxWaitMs) {
-      // Last resort if another tab wedged without advancing wall clock.
-      try {
-        writeLease();
-        if (confirmMs > 0) await sleep(confirmMs);
-        acquired = readLock(storage, lockKey)?.owner === owner;
-      } catch { acquired = false; }
+      try { writeLease(); if (confirmMs > 0) await sleep(confirmMs); acquired = readLock(storage, lockKey)?.owner === owner; }
+      catch { acquired = false; }
       break;
     }
     await waitForRelease(lockName, lockKey, Math.min(40, 10 + attempt * 5));
   }
-
-  const renewTimer = acquired
-    ? setInterval(() => { try { if (readLock(storage, lockKey)?.owner === owner) writeLease(); } catch { /* ignore */ } }, Math.max(500, Math.floor(ttlMs / 2)))
-    : null;
-  try {
-    return await work();
-  } finally {
+  const renewTimer = acquired ? setInterval(() => {
+    try { if (readLock(storage, lockKey)?.owner === owner) writeLease(); } catch { /* ignore */ }
+  }, Math.max(500, Math.floor(ttlMs / 2))) : null;
+  try { return await work(); } finally {
     if (renewTimer !== null) clearInterval(renewTimer);
     if (acquired) {
       try { if (readLock(storage, lockKey)?.owner === owner) storage.removeItem(lockKey); } catch { /* ignore */ }
@@ -164,30 +135,28 @@ async function withStorageLeaseLock<T>(
     }
   }
 }
-
 async function waitUntilWriteUnlocked(lockName: string, tabId: string, maxWaitMs: number): Promise<void> {
-  const storage = safeStorage();
-  if (!storage) return;
-  const lockKey = tabLockKey(lockName);
-  const startMono = monoNow();
+  const storage = safeStorage(); if (!storage) return;
+  const lockKey = tabLockKey(lockName), startMono = monoNow();
   for (let attempt = 0; ; attempt += 1) {
     const existing = readLock(storage, lockKey);
     if (!existing || existing.expiresAt <= Date.now() || existing.tabId === tabId || monoNow() - startMono >= maxWaitMs) return;
     await waitForRelease(lockName, lockKey, Math.min(40, 10 + attempt * 5));
   }
 }
-
 /** Uses `navigator.locks` when available, else a localStorage lease with BroadcastChannel/storage wakeup. */
 export function withCrossTabLock<T>(lockName: string, work: () => Promise<T>, opts: CrossTabLockOptions = {}): Promise<T> {
-  const tabId = opts.tabId ?? THIS_TAB_ID;
-  const chainKey = `${lockName}:${tabId}`;
+  const tabId = opts.tabId ?? THIS_TAB_ID, chainKey = `${lockName}:${tabId}`;
   const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (locks && typeof locks.request === "function") return locks.request(lockName, async () => withLocalChain(chainKey, work)) as Promise<T>;
+  if (locks && typeof locks.request === "function") {
+    return locks.request(lockName, async () => withLocalChain(chainKey, work)) as Promise<T>;
+  }
   const maxWaitMs = opts.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
   if ((opts.mode ?? "write") === "read") {
     return withLocalChain(chainKey, async () => { await waitUntilWriteUnlocked(lockName, tabId, maxWaitMs); return work(); });
   }
-  return withLocalChain(chainKey, () => withStorageLeaseLock(lockName, work, tabId, opts.ttlMs ?? DEFAULT_TTL_MS, maxWaitMs, opts.confirmMs ?? DEFAULT_CONFIRM_MS));
+  return withLocalChain(chainKey, () =>
+    withStorageLeaseLock(lockName, work, tabId, opts.ttlMs ?? DEFAULT_TTL_MS, maxWaitMs, opts.confirmMs ?? DEFAULT_CONFIRM_MS));
 }
 
 function readLedger(userId: string): TabActivity[] {

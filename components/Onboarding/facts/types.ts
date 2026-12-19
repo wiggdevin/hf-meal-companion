@@ -1,13 +1,8 @@
-import {
-  onboardingConfidenceBand,
-  type OnboardingFactKey as RealOnboardingFactKey,
-  type OnboardingFacts as RealOnboardingFacts,
-} from "@/lib/coach/ui-blocks";
+import { onboardingConfidenceBand, type OnboardingFactKey as RealOnboardingFactKey,
+  type OnboardingFacts as RealOnboardingFacts } from "@/lib/coach/ui-blocks";
 
-export {
-  ONBOARDING_FACT_KEYS, ONBOARDING_GOALS, ONBOARDING_ACTIVITIES, ONBOARDING_COOKING_EFFORTS,
-  onboardingFactsSchema, onboardingConfidenceBand, type OnboardingConfidenceBand,
-} from "@/lib/coach/ui-blocks";
+export { ONBOARDING_FACT_KEYS, ONBOARDING_GOALS, ONBOARDING_ACTIVITIES, ONBOARDING_COOKING_EFFORTS, onboardingFactsSchema,
+  onboardingConfidenceBand, type OnboardingConfidenceBand } from "@/lib/coach/ui-blocks";
 export type OnboardingFacts = RealOnboardingFacts;
 export type OnboardingFactKey = RealOnboardingFactKey;
 export type Goal = NonNullable<OnboardingFacts["goal"]>;

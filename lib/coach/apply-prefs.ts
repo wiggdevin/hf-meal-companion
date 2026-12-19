@@ -4,10 +4,8 @@ import type { CoachAction } from "@/lib/coach/actions";
 import type { FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import { nameOnAvoid } from "@/lib/coach/avoid-now";
-import {
-  currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipIntent, readFoodMembership,
-  readServerMembershipRev, reserveFoodMembershipIntent, saveFoodNoteForRef, setFoodMembership,
-} from "@/lib/foods/prefs-client";
+import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipIntent, readFoodMembership, readServerMembershipRev,
+  reserveFoodMembershipIntent, saveFoodNoteForRef, setFoodMembership } from "@/lib/foods/prefs-client";
 import { getFoods, setFoodNote, setFoodStatus } from "@/lib/store";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { confirmMealComponentRole } from "@/lib/coach/role-advice";

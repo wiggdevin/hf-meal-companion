@@ -1,7 +1,6 @@
 const pendingDates = new Map<string, Promise<void>>();
 
 export const resetPlanDayQueue = (): void => { pendingDates.clear(); };
-export const __pendingDateCount = (): number => pendingDates.size;
 
 /** Serialize local writers and remote projections per date; failures release the next caller. */
 export function serializePlanDay<T>(date: string, work: () => Promise<T>): Promise<T> {

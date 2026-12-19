@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
 import type { Macros, ResolvedSlot } from "@/lib/types";
-import { makeFood, tap } from "./_helpers-a";
+import { makeFood, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const mocked = vi.hoisted(() => ({
   swapAlternatives: vi.fn(), loadEligibleLocalFoodIds: vi.fn(), foodSignal: vi.fn(), sendFoodSignals: vi.fn(),

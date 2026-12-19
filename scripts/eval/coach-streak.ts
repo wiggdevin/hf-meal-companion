@@ -14,12 +14,9 @@ import { materializedMealTitle, materializePhoneMeal, mealCaseAssertions, provid
   userStateSnapshot } from "./coach-streak-meals";
 import { persistedBlockEvidence } from "./coach-streak-proof";
 import { withRunDate } from "./coach-streak-run-date";
-import {
-  actionKinds, actualBlockKinds, actualPath, drawCase, evaluateTurn, loadCorpus, loadState, newState,
-  parseCategory, relativeToRoot, reportMarkdown, reportRunsOffline, runConfig, saveState, writeTurnProof,
-  type Assertion, type CoachCase, type Diagnosis, type FailureRecord, type StreakRunConfig,
-  type StreakState, type TurnRecord,
-} from "./coach-streak-state";
+import { actionKinds, actualBlockKinds, actualPath, drawCase, evaluateTurn, loadCorpus, loadState, newState, parseCategory,
+  relativeToRoot, reportMarkdown, reportRunsOffline, runConfig, saveState, writeTurnProof, type Assertion, type CoachCase,
+  type Diagnosis, type FailureRecord, type StreakRunConfig, type StreakState, type TurnRecord } from "./coach-streak-state";
 
 type Harness = Awaited<ReturnType<typeof openHarness>>;
 type StoredTurnProof = {

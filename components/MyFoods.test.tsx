@@ -6,7 +6,7 @@ import type { Food } from "@/lib/foods";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 import type { RuleMark } from "@/lib/types";
 import { TEST_USER } from "@/tests/helpers/account";
-import { btn, makeFood, stubVibrate, swipeTouch, tap } from "./_helpers-a";
+import { btn, makeFood, stubVibrate, swipeTouch, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const membership = vi.hoisted(() => ({ set: vi.fn(async (..._a: unknown[]) => ({ truncated: false })) }));
 const hide = vi.hoisted(() => ({

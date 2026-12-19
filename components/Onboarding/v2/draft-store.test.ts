@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, saveOnboardingDraft } from "./draft-store";
-import { ACCOUNT_A, ACCOUNT_B } from "../_test-helpers";
+import { ACCOUNT_A, ACCOUNT_B } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const reloadStore = async () => {
   vi.resetModules(); (await import("@/lib/device/account")).bindAccount(ACCOUNT_A);

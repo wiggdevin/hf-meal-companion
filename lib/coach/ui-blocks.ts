@@ -212,7 +212,6 @@ export type UiNoteNode = z.infer<typeof uiNote>;
 const uiCard = (children: z.ZodTypeAny) => z.object({ type: z.literal("card"), title: optStr(80), children: z.array(children).max(12) }).strict();
 export const uiNodeSchema = z.union([uiLeaf, uiCard(z.union([uiLeaf, uiCard(z.union([uiLeaf, uiCard(uiLeaf)]))]))]);
 export type UiNode = z.infer<typeof uiNodeSchema>;
-export type UiCardNode = Extract<UiNode, { type: "card" }>;
 
 export const uiBlockV1Schema = z.object({ ...blockHead("ui"), root: uiNodeSchema }).strict();
 export const dietaryProfileProposalBlockV1Schema = z.object({
@@ -232,7 +231,7 @@ export const uiBlockSchema = z.discriminatedUnion("kind", [
 ]);
 export type LogDraftBlockV1 = z.infer<typeof logDraftBlockV1Schema>; export type ChartBlockV1 = z.infer<typeof chartBlockV1Schema>;
 export type QuickRepliesBlockV1 = z.infer<typeof quickRepliesBlockV1Schema>; export type FoodSearchBlockV1 = z.infer<typeof foodSearchBlockV1Schema>;
-export type FoodIdeasBlockV1 = z.infer<typeof foodIdeasBlockV1Schema>; export type RecipeResultsBlockV1 = z.infer<typeof recipeResultsBlockV1Schema>;
+export type FoodIdeasBlockV1 = z.infer<typeof foodIdeasBlockV1Schema>;
 export type UiBlockV1 = z.infer<typeof uiBlockV1Schema>; export type DietaryProfileProposalBlockV1 = z.infer<typeof dietaryProfileProposalBlockV1Schema>;
 export type NextActionChipBlockV1 = z.infer<typeof nextActionChipBlockV1Schema>; export type UiBlock = z.infer<typeof uiBlockSchema>;
 
@@ -240,7 +239,6 @@ export type NextActionChipBlockV1 = z.infer<typeof nextActionChipBlockV1Schema>;
 export const ONBOARDING_FACT_KEYS = ["goal", "sex", "birthYear", "heightCm", "weightKg", "activity", "dietFlags", "cookingEffort"] as const;
 export type OnboardingFactKey = (typeof ONBOARDING_FACT_KEYS)[number];
 export const ONBOARDING_PLAN_FACT_KEYS = ["goalRateBpWeek", "requestedPaceLbPerWeek", "targetWeightKg", "trainingWeekdays", "dailyMovement", "mealsPerDay", "firstMealTime"] as const;
-export type OnboardingPlanFactKey = (typeof ONBOARDING_PLAN_FACT_KEYS)[number];
 export const ONBOARDING_ANSWER_KEYS = [...ONBOARDING_FACT_KEYS, ...ONBOARDING_PLAN_FACT_KEYS] as const;
 export type OnboardingAnswerKey = (typeof ONBOARDING_ANSWER_KEYS)[number];
 const RATE_PRESETS = [-75, -50, -25, 10, 20, 25] as const;
@@ -284,7 +282,6 @@ export const onboardingConfidenceBand = (score: number | undefined): OnboardingC
 
 const onboardingModelFactsShape = z.object({ ...onboardingSharedFields, confidence: z.partialRecord(z.enum(ONBOARDING_MODEL_FACT_KEYS), unitScore) }).strict();
 export const onboardingModelFactsSchema = onboardingModelFactsShape.superRefine((v, ctx) => checkConfidence(ONBOARDING_MODEL_FACT_KEYS, v, ctx));
-export type OnboardingModelFacts = z.infer<typeof onboardingModelFactsSchema>;
 // Explicit optional keys because Gemini's structured output rejects partialRecord additionalProperties.
 export const onboardingModelFactsProviderSchema = onboardingModelFactsShape.extend({
   confidence: z.object(Object.fromEntries(ONBOARDING_MODEL_FACT_KEYS.map((k) => [k, unitScore.optional()])) as Record<OnboardingModelFactKey, z.ZodOptional<z.ZodNumber>>).strict(),

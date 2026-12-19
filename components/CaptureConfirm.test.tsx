@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProposeResponse } from "@/lib/capture/types";
 import CaptureConfirm from "./CaptureConfirm";
-import { fill, stubVibrate, tap } from "./_helpers-a";
+import { fill, stubVibrate, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const DRAFT: ProposeResponse = {
   draftId: "3b1f0c62-3d2c-4a52-9a1e-0c2f5d8a7b10", method: "text", notes: [], spend: { usedToday: 4, softCap: 30 },

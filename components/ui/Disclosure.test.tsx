@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { renderToStaticMarkup } from "react-dom/server";
 import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
 import GlassSelect from "./GlassSelect";
-import { attr, btn, qRole, reduced, renderReduced, role } from "./_test-helpers";
+import { attr, btn, qRole, reduced, renderReduced, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
 
 const toggle = (name: string) => btn(new RegExp(name));
 const panelOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-controls")!)!;

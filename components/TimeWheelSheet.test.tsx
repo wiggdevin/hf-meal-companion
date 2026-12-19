@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import TimeWheelSheet, { nearestQuarter, stepQuarter } from "./TimeWheelSheet";
 import EditSlotSheet from "./EditSlotSheet";
 import { quarterHours } from "@/lib/today/presentation";
-import { attr, btn, pressKey, qrole, qs, role, tap, typeIn } from "./_helpers-b";
+import { attr, btn, pressKey, qrole, qs, role, tap, typeIn } from "@/tests/helpers/coloc/components/_helpers-b";
 
 afterEach(cleanup);
 const renderWheel = (value = "12:30") => {

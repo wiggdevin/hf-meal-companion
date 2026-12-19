@@ -12,7 +12,7 @@ vi.mock("@/lib/constraints-client", () => ({ loadConstraints: constraints.load, 
 import AvoidRules, { isRuleListEmpty } from "./AvoidRules";
 import type { Profile } from "@/lib/constraints-client";
 import { ALLERGEN_LABELS, CATEGORY_LABELS } from "@/lib/reference";
-import { mountRoot } from "./_helpers-a";
+import { mountRoot } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const EMPTY: Profile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null };
 const POPULATED: Profile = {

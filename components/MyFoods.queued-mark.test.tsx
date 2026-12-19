@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Food } from "@/lib/foods";
 import { FOOD_PREF_REFS_KEY } from "@/lib/foods/pref-ref-store";
 import { resetTestAccount } from "@/tests/helpers/account";
-import { makeFood, tap } from "./_helpers-a";
+import { makeFood, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const oats = makeFood();
 const net = vi.hoisted(() => ({ online: false }));

@@ -65,7 +65,14 @@ export function tsSource(facets: readonly Facet[], thresholds: Record<string, Ac
   const facetMap = Object.fromEntries(facets.map((f) => [f, thresholds[f]]));
   const portionMap = Object.fromEntries(PORTION_LEVELS.map((l) => [
     l, { warn: thresholds[`portion:${l}`].mark, exclude: thresholds[`portion:${l}`].exclude }]));
-  const j = (v: unknown) => JSON.stringify(v, null, 2);
+  const j = (v: unknown) => {
+    const entries = Object.entries(v as Record<string, unknown>);
+    if (entries.every(([, val]) => val && typeof val === "object" && !Array.isArray(val))) {
+      const lines = entries.map(([k, val]) => `  ${JSON.stringify(k)}: ${JSON.stringify(val)}`);
+      return `{\n${lines.join(",\n")},\n}`;
+    }
+    return JSON.stringify(v, null, 2);
+  };
   return `${GENERATED_HEADER}\nimport type { Facet } from "@/lib/foods/facets";\n\n`
     + `export const FACET_THRESHOLD_RUBRIC_VERSION = 1;\nexport const FACET_THRESHOLD_MODEL = ${JSON.stringify(model)};\n`
     + `export const FACET_THRESHOLD_DATE = "2026-09-20";\n\n`

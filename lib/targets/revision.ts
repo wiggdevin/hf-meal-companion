@@ -1,9 +1,7 @@
 import type { TargetProfile } from "@/lib/api-types";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
-import {
-  KCAL_MIN_SOURCES, type ActiveTargetProfile, type KcalMinSource, type Macros, type Settings,
-  type TargetRevision, type TargetRevisionFloors, type TargetSeed,
-} from "@/lib/types";
+import { KCAL_MIN_SOURCES, type ActiveTargetProfile, type KcalMinSource, type Macros, type Settings, type TargetRevision,
+  type TargetRevisionFloors, type TargetSeed } from "@/lib/types";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const TARGET_HISTORY_LIMIT = 180;

@@ -3,10 +3,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import {
-  calibrate, gateDecision, MIN_PRECISION, relevanceMetrics, resolveLabels, TOP1_GATE, TOP3_GATE,
-  type LabelledQuery, type Runs,
-} from "@/lib/search/eval";
+import { calibrate, gateDecision, MIN_PRECISION, relevanceMetrics, resolveLabels, TOP1_GATE, TOP3_GATE, type LabelledQuery,
+  type Runs } from "@/lib/search/eval";
 import { classifyQuery, parseQuery } from "@/lib/search/query";
 import { rerankedSearch } from "@/lib/search/rerank";
 import type { FoodSearchHit } from "@/lib/server/catalog";

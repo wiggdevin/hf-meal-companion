@@ -8,11 +8,9 @@ import { facetState } from "@/lib/foods/facet-questions";
 import { deterministicSanity } from "@/lib/log/sanity-deterministic";
 import { PORTION_LEVELS, type PortionLevel, type SanityCheckOptions, type SanityDraft, type SanityResult } from "@/lib/log/sanity-types";
 
-export {
-  PORTION_LEVELS, type CheckSanity, type DeterministicSanity, type PortionLevel,
-  type SanityAnnotation, type SanityCheckOptions, type SanityDraft, type SanityResult,
-  type SanityStatus, type SanityWarning, type SanityWarningLevel, type TypicalServing,
-} from "@/lib/log/sanity-types";
+export { PORTION_LEVELS, type CheckSanity, type DeterministicSanity, type PortionLevel, type SanityAnnotation,
+  type SanityCheckOptions, type SanityDraft, type SanityResult, type SanityStatus, type SanityWarning, type SanityWarningLevel,
+  type TypicalServing } from "@/lib/log/sanity-types";
 export { deterministicSanity } from "@/lib/log/sanity-deterministic";
 
 const UNKNOWN: SanityResult = { sanityStatus: "unknown", warnings: [] };

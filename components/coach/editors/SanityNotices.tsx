@@ -6,7 +6,6 @@ const COPY: Record<SanityAnnotation["warnings"][number]["level"], string | null>
   small: "Looks like a small portion for one serving.", typical: null,
   large: "Looks like a large portion for one serving.", far_too_large: "Looks far too large for one serving.",
 };
-export const sanityWarningCopy = (level: SanityAnnotation["warnings"][number]["level"]) => COPY[level];
 export default function SanityNotices({ sanity, policy, typicalServing, grams, onUseTypical }: {
   sanity?: SanityAnnotation; policy: PolicyNotice; typicalServing?: TypicalServing;
   grams: number; onUseTypical?: (serving: TypicalServing) => void;

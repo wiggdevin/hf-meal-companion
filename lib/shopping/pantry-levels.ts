@@ -57,10 +57,3 @@ export const getFullGrams = (h: AccountHandle | null, itemId: string): number | 
 export const setFullGrams = (h: AccountHandle, itemId: string, grams: number) => {
   if (positiveNum(grams)) writeFullGramsMap(h, { ...readFullGramsMap(h), [itemId]: Math.round(grams) });
 };
-export const removeFullGrams = (h: AccountHandle, itemId: string) => {
-  const current = readFullGramsMap(h);
-  if (!(itemId in current)) return;
-  const { [itemId]: _removed, ...rest } = current;
-  void _removed;
-  writeFullGramsMap(h, rest);
-};

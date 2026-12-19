@@ -14,7 +14,7 @@ vi.mock("@/lib/device/account", () => ({
 import { useMealFavorites } from "./useMealFavorites";
 import { AccountChanged } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import { deferred } from "./_test-helpers";
+import { deferred } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const DATE = "2026-10-08", zero = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 const planned: ResolvedSlot = {

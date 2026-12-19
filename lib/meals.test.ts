@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getMealOptions, FLOOR_DAY_MEALS as F } from "./meals";
+import { getMealOptions } from "./meals";
+import { FLOOR_DAY_MEALS as F } from "@/tests/today/floor-day-fixture";
 import { SLOT_ORDER } from "./plan-legacy";
 import type { DayType, FoodComponent, Meal, SlotId } from "./types";
 

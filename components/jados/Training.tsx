@@ -5,10 +5,8 @@ import { currentAccountOrNull, isAccountClosing, isCurrent } from "@/lib/device/
 import { removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayIso } from "@/lib/settings/date";
-import {
-  accountEpoch, parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
-  type Schedule, type ScheduleCount,
-} from "@/lib/training/schedule";
+import { accountEpoch, parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
+  type Schedule, type ScheduleCount } from "@/lib/training/schedule";
 import { Icon, Kit } from "./Kit";
 
 export default function Training({ source }: { source?: string }) {

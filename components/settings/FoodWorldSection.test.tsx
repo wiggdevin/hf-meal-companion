@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
-import { attr, btn, role } from "../_helpers-b";
+import { attr, btn, role } from "@/tests/helpers/coloc/components/_helpers-b";
 
 const client = vi.hoisted(() => ({ view: vi.fn(), choose: vi.fn() }));
 vi.mock("@/lib/foods/world-open-client", () => ({

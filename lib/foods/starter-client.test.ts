@@ -7,7 +7,7 @@ import { FOOD_PREF_REFS_KEY, setFoodMembership } from "@/lib/foods/prefs-client"
 import { TEST_USER } from "@/tests/helpers/account";
 import { persistStarterSelection, type StarterWriter } from "./starter-client";
 import { starterChoices, starterFood } from "./starter";
-import { EMPTY_RULES } from "./_harness";
+import { EMPTY_RULES } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const [CB, TB, EW, WP] = ["chicken-breast-roasted", "turkey-breast-roasted", "egg-white", "whey-protein-powder"];
 const choices = starterChoices([], EMPTY_RULES);

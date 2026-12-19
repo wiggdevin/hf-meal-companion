@@ -14,16 +14,12 @@ import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFe
 import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
-import {
-  accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, onAccountReady,
-} from "@/lib/device/account";
+import { accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { foodToAvoid, withPerUnit, type Food, type FoodRole } from "@/lib/foods";
 import { kcalPer100Label } from "@/lib/foods/display";
-import {
-  FOOD_MEMBERSHIP_SAVE_MESSAGE, FOOD_MEMBERSHIP_TRUNCATED_MESSAGE, FoodMembershipSaveError,
-  FoodPartialSaveError, isLatestFoodMembershipIntent, reserveFoodMembershipIntent,
-  saveFoodEdits, setFoodMembership, type FoodEditFields,
-} from "@/lib/foods/prefs-client";
+import { FOOD_MEMBERSHIP_SAVE_MESSAGE, FOOD_MEMBERSHIP_TRUNCATED_MESSAGE, FoodMembershipSaveError, FoodPartialSaveError,
+  isLatestFoodMembershipIntent, reserveFoodMembershipIntent, saveFoodEdits, setFoodMembership,
+  type FoodEditFields } from "@/lib/foods/prefs-client";
 import { loadStore, setFoodNote, setFoodStatus, upsertFood } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { foodMarkQueued } from "@/lib/sync/queued-marks";

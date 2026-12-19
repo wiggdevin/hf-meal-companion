@@ -6,7 +6,8 @@ import { CONSTRAINT_SAVE_WARNING } from "@/lib/profile/onboarding-client";
 import { STARTER_RULE_CHANGED_ERROR } from "@/lib/foods/starter-client";
 import { legacyInstanceFromCatalog, profileInstancesForLegacyFlags } from "@/lib/policy/profiles/legacy-flags";
 import { TargetFloorError, TargetSaveRefusedError } from "@/lib/targets/client";
-import { baseInput, makeDeps, makeInput, PEANUT_ONLY, pilot, refuseWith, RULES, SIX, USER_ID } from "./_harness";
+import { baseInput, makeDeps, makeInput, PEANUT_ONLY, pilot, refuseWith, RULES, SIX,
+  USER_ID } from "@/tests/helpers/coloc/lib/onboarding/_harness";
 
 const halal = () => legacyInstanceFromCatalog("halal", "2026-09-01")!;
 const rulesDeps = (over: Record<string, unknown>, instances: unknown[] = []) =>

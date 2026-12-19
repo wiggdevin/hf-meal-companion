@@ -18,9 +18,8 @@ import type { Food } from "@/lib/foods";
 import { settingsWithTargetRevision } from "@/lib/targets/revision";
 import { chunk, fetchAllChunked, fetchAllRows, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import { withPerUnitFallback } from "@/lib/foods/per-unit-columns";
-import {
-  entryMassFields, fetchActiveRevisions, mapLoggedItemRow, sortBySeq, sumMacros, type LoggedItemRow,
-} from "@/lib/server/query-helpers";
+import { entryMassFields, fetchActiveRevisions, mapLoggedItemRow, sortBySeq, sumMacros,
+  type LoggedItemRow } from "@/lib/server/query-helpers";
 import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, StoredDay } from "@/lib/types";
 
 export type ContextSlot = {

@@ -1,13 +1,9 @@
 "use client";
-import {
-  accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { DEADLINES } from "@/lib/fetch-with-deadline";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { applyServerUserSettings, flushOutboxNow } from "@/lib/sync/client";
-import type {
-  TasteConfirmRequest, TasteConfirmResult, TasteUndoResult,
-} from "@/lib/profile/taste-confirm";
+import type { TasteConfirmRequest, TasteConfirmResult, TasteUndoResult } from "@/lib/profile/taste-confirm";
 
 export type TasteWriteOutcome<T> =
   | { ok: true; result: T }

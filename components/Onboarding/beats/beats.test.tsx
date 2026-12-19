@@ -7,7 +7,7 @@ import PaceBeat from "./PaceBeat";
 import YourDayBeat from "./YourDayBeat";
 import MinorStop from "./MinorStop";
 import { paceChoices, type PaceChoices } from "@/lib/profile/pace";
-import { TODAY_08, btn, fill, pressed, qTid, tap, tid } from "../_test-helpers";
+import { TODAY_08, btn, fill, pressed, qTid, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const editor = vi.hoisted(() => ({ report: null as null | ((s: { pending: boolean; error: string | null }) => void) }));
 vi.mock("@/components/Onboarding/DietaryProfilePicker", () => ({

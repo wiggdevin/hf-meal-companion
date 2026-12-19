@@ -1,12 +1,10 @@
 /** Named H1-H5 and licence checks for W1b artifacts (plus shared check helpers for W1c). */
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  graphRuleIssues, ManifestSchema, PriorTableSchema, schemaIssues, SubstituteGraphSchema,
-} from "@/lib/foods/universe/artifact-schema";
-import {
-  ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256, PRIOR_FILE,
-} from "@/lib/foods/universe/prior";
+import { graphRuleIssues, ManifestSchema, PriorTableSchema, schemaIssues,
+  SubstituteGraphSchema } from "@/lib/foods/universe/artifact-schema";
+import { ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256,
+  PRIOR_FILE } from "@/lib/foods/universe/prior";
 import { SUBSTITUTE_TERMS } from "@/lib/foods/universe/substitutes";
 import { readJson } from "@/scripts/priors/artifact-io";
 import { CLEARED_LICENCES, licenceFindings } from "@/scripts/priors/sources";

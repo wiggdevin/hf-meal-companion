@@ -1,6 +1,4 @@
-import {
-  accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 
 export const PROFILE_PILOT_PATH = "/api/onboarding/profile-pilot";
 export async function readProfilePilot(

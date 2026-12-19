@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { createOnboardingState } from "@/lib/profile/onboarding-state";
 import { defaultSettings } from "@/lib/store";
-import type { SaveOnboardingPlanDeps } from "./save-plan";
+import type { SaveOnboardingPlanDeps } from "@/lib/onboarding/save-plan";
 
 export const USER_ID = "11111111-1111-4111-8111-111111111111";
 export const RULES = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null };

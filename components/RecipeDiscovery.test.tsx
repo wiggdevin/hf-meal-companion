@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
-import { attr, btn, qbtn, qrole, role, tap, typeIn } from "./_helpers-b";
+import { attr, btn, qbtn, qrole, role, tap, typeIn } from "@/tests/helpers/coloc/components/_helpers-b";
 
 type Row = { name: string; cost?: object };
 type SearchResult = { recipes: Row[]; count: number; limitations: string[]; exactMatch?: boolean };

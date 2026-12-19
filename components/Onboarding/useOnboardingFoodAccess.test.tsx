@@ -7,7 +7,7 @@ import { defaultSettings } from "@/lib/store";
 import { safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { useOnboardingFoodAccess } from "./useOnboardingFoodAccess";
 import { useStarterStep } from "./useStarterStep";
-import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES } from "./_test-helpers";
+import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const TUNA = "tuna-canned-in-water-light";
 const reads = vi.hoisted(() => ({ access: vi.fn(), review: vi.fn(), constraints: vi.fn(), instances: vi.fn() }));

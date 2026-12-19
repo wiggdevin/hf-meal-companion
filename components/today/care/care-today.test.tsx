@@ -6,7 +6,8 @@ import { equipCareItem, offeredItems, purchaseCareItem, readCareShop } from "./c
 import { noteOf } from "./useCare";
 import type { ShopState } from "./shop/shop-state";
 import { MASCOT_KEYS, SCENE_POSES, named, sceneArt } from "@/components/today/island/mascots";
-import { attr, btn, clickBtn, publicAssetExists, qBtn, reduced, renderMotion, renderReduced, role } from "@/components/today/_test-helpers";
+import { attr, btn, clickBtn, publicAssetExists, qBtn, reduced, renderMotion, renderReduced,
+  role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const chosen = vi.hoisted(() => ({ mascot: "sprout" }));
 vi.mock("@/lib/device/account", () => ({

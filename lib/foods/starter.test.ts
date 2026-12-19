@@ -15,7 +15,7 @@ import { starterSuggestionEvidence as evidence } from "./starter-evidence";
 import { repairLegacyWheyNutrition } from "./starter-nutrition-repair";
 import { accountUnitGrams, legacyWriterUnitGrams } from "./unit-grams";
 import { uuidV5 } from "./uuid5";
-import { EMPTY_RULES } from "./_harness";
+import { EMPTY_RULES } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const [AT, DNS_NS, OTHER] = ["2026-09-01", "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "22222222-2222-4222-8222-222222222222"];
 const [WB, WWB, WP, CT, PB] = ["white-bread", "whole-wheat-bread", "whey-protein-powder", "corn-tortilla", "peanut-butter"];

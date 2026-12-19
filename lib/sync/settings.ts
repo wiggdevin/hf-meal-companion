@@ -2,14 +2,10 @@
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, getMeta, getRow, mutateRowWithOp, openAccountDb, outboxRow, type OutboxOp } from "./idb";
-import {
-  BASELINE_KEY, HELD_INTENTS_KEY, SETTINGS_ENTITY, USER_SETTINGS_KEY, confirmedWrite, diffIntents,
-  inFlight, isFilled, looseRecovery, nextState, normalizeBaseline, opKind, pendingRev,
-  pendingSettingsOps, payloadOf, settledGeneration, settingsMirror, unconfirmedWrite,
-  upgradeIntents, withFrozenIntents,
-  type SettingsBaseline, type SettingsGeneration, type SettingsOp,
-  type SettingsRow, type SettingsSettlement,
-} from "./settings-intents";
+import { BASELINE_KEY, HELD_INTENTS_KEY, SETTINGS_ENTITY, USER_SETTINGS_KEY, confirmedWrite, diffIntents, inFlight, isFilled,
+  looseRecovery, nextState, normalizeBaseline, opKind, pendingRev, pendingSettingsOps, payloadOf, settledGeneration, settingsMirror,
+  unconfirmedWrite, upgradeIntents, withFrozenIntents, type SettingsBaseline, type SettingsGeneration, type SettingsOp,
+  type SettingsRow, type SettingsSettlement } from "./settings-intents";
 import type { SyncOp } from "./types";
 
 const ENTITY = SETTINGS_ENTITY;

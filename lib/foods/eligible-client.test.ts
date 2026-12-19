@@ -8,7 +8,7 @@ import { resetTestAccount } from "@/tests/helpers/account";
 import { eligibleLocalFoodIds, eligibleLocalMarks, loadEligibleLocalFoodIds } from "./eligible-client";
 import { canHideFood, hideFood, unhideFood } from "./hide-client";
 import { ruleMarkFromWire } from "./rule-mark-wire";
-import { makeFood } from "./_harness";
+import { makeFood } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const ref = (userRefId: string, catalogRefId?: string) =>
   ({ userRefId, catalogRefId, syncedAt: "2026-09-27", status: "eats" as const, note: null });

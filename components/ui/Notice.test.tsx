@@ -12,7 +12,7 @@ vi.mock("motion/react", async (orig) => ({
 import AutoHeight from "@/components/ui/AutoHeight";
 import Notice, { noticeRole, type NoticeTone } from "@/components/ui/Notice";
 import Thinking, { THINKING_HINT, THINKING_HINT_MS } from "@/components/ui/Thinking";
-import { attr, clickBtn, role } from "./_test-helpers";
+import { attr, clickBtn, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
 
 afterEach(() => { cleanup(); state.reduce = false; state.animate.mockReset(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 

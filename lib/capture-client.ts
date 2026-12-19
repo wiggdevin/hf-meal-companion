@@ -14,10 +14,8 @@ import { draftCard } from "@/lib/capture/draft-card";
 import { LABEL_FOOD_PLACEHOLDER_REF, labelFoodBody, labelItemSeq } from "@/lib/capture/label-food";
 export const PROPOSE_URL = "/api/log/propose", SIGN_URL = "/api/media/sign";
 export const UPLOAD_FAILED = "The upload did not finish. Try again.";
-export {
-  AUDIO_MIME_TYPES, CAPTURE_LABELS, LOW_CONFIDENCE, SHORT_CAPTURE_LABELS, captureActions,
-  captureMetaFrom, captureOverlayProps, pickAudioMimeType, policyCopy, slotForNow, spendNote,
-} from "@/lib/capture/presentation";
+export { AUDIO_MIME_TYPES, CAPTURE_LABELS, LOW_CONFIDENCE, SHORT_CAPTURE_LABELS, captureActions, captureMetaFrom,
+  captureOverlayProps, pickAudioMimeType, policyCopy, slotForNow, spendNote } from "@/lib/capture/presentation";
 export type { CaptureAction, CaptureMeta } from "@/lib/capture/presentation";
 export type CaptureContext = { localDate: string; tz: string; slot: SlotId; fetchFn?: typeof fetch; account?: AccountHandle; onStep?: (step: TimingStep) => void };
 export type CaptureOutcome =

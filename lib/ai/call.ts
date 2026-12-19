@@ -1,9 +1,8 @@
 /** Governed model-call pipeline: provenance -> registry -> attestation -> admit -> circuit -> spend -> transport -> ledger. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertGeminiAttested, assertOpenRouterAttested } from "@/lib/ai/attestation";
-import {
-  BACKGROUND_PURPOSES, CALL_REGISTRY, callRefusal, type CallProvider, type CallSite, type DataClass,
-} from "@/lib/ai/call-registry";
+import { BACKGROUND_PURPOSES, CALL_REGISTRY, callRefusal, type CallProvider, type CallSite,
+  type DataClass } from "@/lib/ai/call-registry";
 import { aiCallRow, CALLER_ABORT_ERROR, type AiStatus, type Billed, writeAiCall } from "@/lib/ai/call-ledger";
 import { assertCircuitClosed } from "@/lib/ai/circuit";
 import { isCapacityFailure, isPermissionDeniedFailure } from "@/lib/ai/failures";

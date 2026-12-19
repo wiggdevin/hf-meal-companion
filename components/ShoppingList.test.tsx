@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ShoppingList, { type ShoppingListActions } from "./ShoppingList";
-import { btn, qbtn, qrole, role, typeIn } from "./_helpers-b";
+import { btn, qbtn, qrole, role, typeIn } from "@/tests/helpers/coloc/components/_helpers-b";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const line = (over: Partial<ShoppingLine> = {}): ShoppingLine => ({

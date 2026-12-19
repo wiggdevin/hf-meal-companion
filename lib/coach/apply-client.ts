@@ -7,10 +7,8 @@ import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { acrossTabs } from "@/lib/coach/action-lock";
 import { findReceipt, keepReceipt } from "@/lib/coach/action-receipt";
-import {
-  alreadyDone, isPartlySaved, type AlreadyDone, type ApplyActionContext, type ApplyContext,
-  type ApplyResult, type UndoOutcome, type UndoToken, type UndoWriteContext,
-} from "@/lib/coach/apply-shared";
+import { alreadyDone, isPartlySaved, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
+  type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { undoRefusal } from "@/lib/coach/plan-write";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";

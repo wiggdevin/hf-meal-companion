@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { err, ok, stubClient, type Row, type TableMap } from "./_harness";
+import { err, ok, stubClient, type Row, type TableMap } from "@/tests/helpers/coloc/lib/server/_harness";
 
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({

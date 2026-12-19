@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import RecipeDraftList from "./RecipeDraftList";
-import { attr, btn, qs, qsa } from "./_helpers-b";
+import { attr, btn, qs, qsa } from "@/tests/helpers/coloc/components/_helpers-b";
 import type { RecipeDraft } from "@/lib/recipes/recipe-sheet-state";
 import type { RecipeStrip } from "@/lib/recipes/use-recipe-sheet";
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import AppTour, { tourSlideVariants } from "./AppTour";
 import { TOUR_STEPS } from "./tour-steps";
-import { attr, btn, clickBtn, qBtn, renderMotion, role, txt } from "@/components/today/_test-helpers";
+import { attr, btn, clickBtn, qBtn, renderMotion, role, txt } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const renderTour = (mode: "always" | "never" = "always", props: Partial<Parameters<typeof AppTour>[0]> = {}) => {
   const onClose = vi.fn(); return { onClose, ...renderMotion(<AppTour onClose={onClose} {...props} />, mode) };

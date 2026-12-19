@@ -1,7 +1,6 @@
 /** Network halves of sync: pull change feed into IDB, push outbox. Guards every hop with `AccountHandle`. */
-import {
-  AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson, type AccountHandle,
-} from "@/lib/device/account";
+import { AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson,
+  type AccountHandle } from "@/lib/device/account";
 import {allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, hasDueOp,
   hasPendingEntity, outboxOpIds, pendingOnboardingCounts, putRow, releaseEntityOps, setCursor,
   setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp, type OwnedOp,} from "./idb";
@@ -24,9 +23,8 @@ import {applyPulledUserSettings, clearPulledUserSettings, establishEmptySettings
 } from "./settings";
 import { ENTITIES, type ChangeRow, type ChangesResponse, type Entity, type OpsResponse } from "./types";
 import { settingsProfileFromRow, type UserSettingsProfileRow } from "./user-settings";
-import {
-  dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery, type SettingsRecovery,
-} from "./settings-recovery";
+import { dropSettingsRecovery, loadSettingsRecovery, noteSettingsChange, saveSettingsRecovery,
+  type SettingsRecovery } from "./settings-recovery";
 import type { TargetProfile } from "../api-types";
 import {settingsFromTargetMirror, settingsWithoutTargetRevision, settingsWithTargetRevision, targetDayFor, targetRevisionFromProfile,
 } from "../targets/revision";

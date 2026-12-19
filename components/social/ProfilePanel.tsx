@@ -3,9 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import DmPreferencesCard from "@/components/social/DmPreferencesCard";
-import {
-  leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle, type SocialMeResponse,
-} from "@/components/social/social-client";
+import { leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle,
+  type SocialMeResponse } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";

@@ -2,10 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { chunk } from "@/lib/server/paged-read";
-import {
-  buildAlerts, identityKeys, singleGtinFoods, windowEndDate, windowStartDate,
-  type CatalogLookup, type RecallReportAlert, type RecallRowInput, type StoredRecall,
-} from "@/lib/shopping/recall-alerts";
+import { buildAlerts, identityKeys, singleGtinFoods, windowEndDate, windowStartDate, type CatalogLookup, type RecallReportAlert,
+  type RecallRowInput, type StoredRecall } from "@/lib/shopping/recall-alerts";
 
 const CHUNK = 50;
 const PAGE = 500;

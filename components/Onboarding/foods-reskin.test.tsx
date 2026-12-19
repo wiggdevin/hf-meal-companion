@@ -5,7 +5,7 @@ import { starterChoices } from "@/lib/foods/starter";
 import { FallingFoodsStep } from "./FoodsStep";
 import FoodsTopPickChips, { topPickChoices } from "./FoodsTopPickChips";
 import FoodsSafetyGate from "./FoodsSafetyGate";
-import { EMPTY_RULES, btn, qBtn, qTid, tap, tid } from "./_test-helpers";
+import { EMPTY_RULES, btn, qBtn, qTid, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 vi.mock("motion/react", async (o) => ({ ...(await o<typeof import("motion/react")>()), useReducedMotion: () => true }));
 afterEach(cleanup);

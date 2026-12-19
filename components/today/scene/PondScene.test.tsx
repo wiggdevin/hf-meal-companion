@@ -9,7 +9,7 @@ import { ANNOYED_MS, LOOK_BACK_MS, POKE_SULK_MS, SULK_LINES, initialSulk, nextCh
 import SproutStage, { SPROUT_HERO_ART, SproutFigure } from "@/components/today/island/Sprout";
 import { runFrames as run, type FrameLoop } from "@/components/today/frame-loop";
 import { FINE_PET, attr, clickBtn, panelData, publicAssetExists, qRole, qTxt,
-  renderMotion, renderReduced, role, txt } from "@/components/today/_test-helpers";
+  renderMotion, renderReduced, role, txt } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const DATA = panelData(), BEHIND = { ...FINE_PET, vitality: 0.2 };
 const bandsIn = (el: HTMLElement) => [...el.querySelectorAll("[data-band]")].map((g) => attr(g, "data-band"));

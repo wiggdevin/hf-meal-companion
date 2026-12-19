@@ -87,10 +87,9 @@ import { countLogged as countLoggedOnce } from "@/components/today/count-logged"
 import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import SlotCook from "@/components/today/SlotCook";
 import { useEligibleFoods } from "@/app/_today/use-eligible-foods";
-import { AddFoodSheet, BarcodeScanSheet, CaptureSheet, computeSlotFocus, dayLabel, EditSlotSheet, fmtQty, LAZY_SHEETS,
-  LogFoodSheet, MealSwapSheet, type MealUndo, NoteSheet, type NoteUndo, NutrientBreakdown, PlanSheet, RecipeEatenConfirm,
-  sameAccount, ScanConfirmSheet, ScanReadySheet, ShellSkeleton, SwapSheet, withoutSlotOverride,
-  onWindowEvents } from "@/app/_today/helpers";
+import { AddFoodSheet, BarcodeScanSheet, CaptureSheet, computeSlotFocus, dayLabel, EditSlotSheet, fmtQty, LAZY_SHEETS, LogFoodSheet,
+  MealSwapSheet, type MealUndo, NoteSheet, type NoteUndo, NutrientBreakdown, PlanSheet, RecipeEatenConfirm, sameAccount,
+  ScanConfirmSheet, ScanReadySheet, ShellSkeleton, SwapSheet, withoutSlotOverride, onWindowEvents } from "@/app/_today/helpers";
 
 export default function Today() {
   useIdlePreload(LAZY_SHEETS);

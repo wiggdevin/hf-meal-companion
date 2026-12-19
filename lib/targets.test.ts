@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { m } from "./_domain-helpers";
+import { m } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { defaultSettings } from "./store";
 import { applyDerivedProfile, resolveTargets } from "./targets";
 

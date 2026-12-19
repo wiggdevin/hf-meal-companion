@@ -1,7 +1,6 @@
 import { HttpError, type requireUser } from "@/lib/server/auth";
-import {
-  assertSocialProfileReady, requireAdultSocialUser, type AdultSocialContext, type SocialProfileRow,
-} from "@/lib/server/social-auth";
+import { assertSocialProfileReady, requireAdultSocialUser, type AdultSocialContext,
+  type SocialProfileRow } from "@/lib/server/social-auth";
 import { socialError, socialJson } from "@/lib/server/social-http";
 import { socialFreeTextEnabled } from "@/lib/social/launch";
 import type { SocialProfilePublic } from "@/lib/social/types";

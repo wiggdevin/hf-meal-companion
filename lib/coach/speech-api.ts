@@ -1,17 +1,11 @@
 // Thin press-time adapter over the browser's SpeechRecognition constructor.
 export type SpeechSegment = { text: string; final: boolean };
-export type SpeechResultEvent = {
-  resultIndex?: number;
-  results: ArrayLike<ArrayLike<{ transcript?: string }> & { isFinal?: boolean }>;
-};
+export type SpeechResultEvent = { resultIndex?: number; results: ArrayLike<ArrayLike<{ transcript?: string }> & { isFinal?: boolean }> };
 export type RecognitionLike = {
   lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
   start: () => void; stop: () => void; abort: () => void;
-  onresult: ((event: SpeechResultEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  onaudiostart?: (() => void) | null;
-  onstart?: (() => void) | null;
+  onresult: ((event: SpeechResultEvent) => void) | null; onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null; onaudiostart?: (() => void) | null; onstart?: (() => void) | null;
 };
 type RecognitionCtor = new () => RecognitionLike;
 export type SpeechScope = {
@@ -19,8 +13,7 @@ export type SpeechScope = {
   MediaRecorder?: unknown; navigator?: { language?: string };
 };
 export type SpeechHandlers = {
-  onSegment: (segment: SpeechSegment) => void; onError: (code: string) => void;
-  onEnd: () => void; onAudioStart?: () => void;
+  onSegment: (segment: SpeechSegment) => void; onError: (code: string) => void; onEnd: () => void; onAudioStart?: () => void;
 };
 export type SpeechSession = { stop: () => void; abort: () => void };
 
@@ -50,13 +43,9 @@ export function startListening(handlers: SpeechHandlers, scope: SpeechScope = gl
   if (Ctor === null) return null;
   const recognition = new Ctor();
   recognition.lang = scope.navigator?.language ?? "en-US";
-  recognition.interimResults = true;
-  recognition.continuous = true;
-  recognition.maxAlternatives = 1;
-
+  recognition.interimResults = true; recognition.continuous = true; recognition.maxAlternatives = 1;
   const alreadyFinal = new Set<number>();
-  let live = true;
-  let opened = false;
+  let live = true, opened = false;
   recognition.onresult = (event) => {
     if (!live) return;
     for (const seg of newSegments(event, alreadyFinal)) {
@@ -67,13 +56,9 @@ export function startListening(handlers: SpeechHandlers, scope: SpeechScope = gl
   recognition.onerror = (event) => { if (live) handlers.onError(event.error ?? "unknown"); };
   recognition.onend = () => { if (live) { live = false; handlers.onEnd(); } };
   const audioStarted = () => { if (live && !opened) { opened = true; handlers.onAudioStart?.(); } };
-  recognition.onaudiostart = audioStarted;
-  recognition.onstart = audioStarted;
-  try { recognition.start(); }
-  catch (e) {
-    live = false;
-    handlers.onError(e instanceof Error && e.name ? e.name : "start-failed");
-    return null;
+  recognition.onaudiostart = audioStarted; recognition.onstart = audioStarted;
+  try { recognition.start(); } catch (e) {
+    live = false; handlers.onError(e instanceof Error && e.name ? e.name : "start-failed"); return null;
   }
   // Keep listeners alive after stop() so WebKit's trailing final result is delivered before onend.
   return { stop: () => recognition.stop(), abort: () => { live = false; recognition.abort(); } };

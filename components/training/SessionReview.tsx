@@ -8,14 +8,10 @@ import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
-import {
-  dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText,
-  timeInput, timeText, titleText, UNKNOWN,
-} from "@/lib/training/figures";
-import {
-  ImportLinkError, importModalityLabel, linkWatchImport, readSessionImportLink, unlinkWatchImport,
-  type SessionImportLinkState, type WatchImportItem,
-} from "@/lib/training/import-link-client";
+import { dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText, timeInput, timeText,
+  titleText, UNKNOWN } from "@/lib/training/figures";
+import { ImportLinkError, importModalityLabel, linkWatchImport, readSessionImportLink, unlinkWatchImport,
+  type SessionImportLinkState, type WatchImportItem } from "@/lib/training/import-link-client";
 import type { TrainingConflict } from "@/lib/training/local-entries";
 import { EASY_EFFORT, readNextTime, type Advice, type Ineligible, type NextTimeAnswer } from "@/lib/training/next-time";
 import { pastInstantAt } from "@/lib/training/past-instant";

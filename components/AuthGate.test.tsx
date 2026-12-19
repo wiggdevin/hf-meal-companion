@@ -31,7 +31,7 @@ import { __setDepartureDeps } from "@/lib/device/departure";
 import { takeHeldLogIntent } from "@/lib/log/held-log-intent";
 import { accountDisposition } from "@/lib/profile/onboarding-state";
 import { grantAllLocks, newPage } from "@/tests/helpers/new-page";
-import { mountRoot } from "./_helpers-a";
+import { mountRoot } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const reload = vi.fn();
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });

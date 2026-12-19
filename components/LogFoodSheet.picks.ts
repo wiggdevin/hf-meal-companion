@@ -3,9 +3,8 @@ import { loggedFoodFor, mineAsDb, type DbFood, type DbPortion } from "@/lib/food
 import type { Food } from "@/lib/foods";
 import { syncFoodPref } from "@/lib/foods/prefs-client";
 import { committedEntry, outcomeFor } from "@/lib/log-commit-client";
-import {
-  accountFoodRowId, commitPickedFoods, localOnlyCard, sheetPreview, type LogPick, type NotSent,
-} from "@/lib/log/picked-commit";
+import { accountFoodRowId, commitPickedFoods, localOnlyCard, sheetPreview, type LogPick,
+  type NotSent } from "@/lib/log/picked-commit";
 import { addExtra, upsertExtra } from "@/lib/store";
 import type { LoggedFood, SlotId } from "@/lib/types";
 

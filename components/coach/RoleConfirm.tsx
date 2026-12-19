@@ -11,9 +11,8 @@ import { AccountChanged, accountKey, currentAccountOrNull } from "@/lib/device/a
 import { currentPrefStatus } from "@/lib/foods/prefs-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { displayName } from "@/lib/coach/actions/copy";
-import {
-  confirmFoodRole, roleConfirmOffer, type RoleConfirmOffer, type RoleConfirmResult, type StoredRole,
-} from "@/lib/foods/role-confirm-client";
+import { confirmFoodRole, roleConfirmOffer, type RoleConfirmOffer, type RoleConfirmResult,
+  type StoredRole } from "@/lib/foods/role-confirm-client";
 export const ROLE_WORD: Record<StoredRole, string> = { protein: "protein", carb: "carbs", fat: "fat" };
 type Message = { tone: NoticeTone; title: string; body?: string };
 const decisionKey = (id: string) => { const h = currentAccountOrNull(); return h ? accountKey(h, `role-confirm:${id}`) : null; };

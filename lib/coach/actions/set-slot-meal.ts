@@ -3,10 +3,8 @@ import { z } from "zod";
 import { calendarDateRange, shiftCalendarDate } from "@/lib/dates/range";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
 import { SLOT_IDS } from "@/lib/coach/types";
-import {
-  foodName, grams, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, mealTitle,
-  withDerivedTitle, type GroundedActionItem, type GroundedBase, type PlanSlot,
-} from "@/lib/coach/actions/fields";
+import { foodName, grams, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, mealTitle, withDerivedTitle,
+  type GroundedActionItem, type GroundedBase, type PlanSlot } from "@/lib/coach/actions/fields";
 import { itemLine, slotName } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
 import type { SlotUndoState } from "@/lib/coach/actions/slot-items";

@@ -5,11 +5,9 @@ import { LANES } from "@/lib/ai/lanes";
 import { assertActivationAuthorized } from "@/lib/foods/pairing/gate";
 import { PAIR_PROMPT_VERSION, PAIR_RUBRIC_VERSION } from "@/lib/foods/pairing/questions";
 import type { CoRow, PairingManifest } from "@/lib/foods/pairing/schema";
-import {
-  buildPairingTable, CO_FILE, PAIR_CO_TARGET_WEIGHT, PAIR_JEV_TARGET_WEIGHT, PAIRING_CURATED_SHA256,
-  PAIR_WEIGHTS, pairKey, PAIRING_DIR, PAIRING_MANIFEST_FILE, PAIRING_TABLE_VERSION, rowsCuratedHash,
-  TABLE_FILE, type PairingTable, type PairWeights,
-} from "@/lib/foods/pairing/table";
+import { buildPairingTable, CO_FILE, PAIR_CO_TARGET_WEIGHT, PAIR_JEV_TARGET_WEIGHT, PAIRING_CURATED_SHA256, PAIR_WEIGHTS, pairKey,
+  PAIRING_DIR, PAIRING_MANIFEST_FILE, PAIRING_TABLE_VERSION, rowsCuratedHash, TABLE_FILE, type PairingTable,
+  type PairWeights } from "@/lib/foods/pairing/table";
 import { UNIVERSE_HASH, UNIVERSE_VERSION } from "@/lib/foods/universe/manifest";
 import { NHANES_RULING_PATH, NHANES_RULING_SHA256 } from "@/lib/foods/universe/prior";
 import { pairingText } from "@/scripts/pairing/artifact-io";
@@ -20,9 +18,8 @@ import { labelsFor, readStore, type LabelStore } from "@/scripts/pairing/labels"
 import { loadOccasions, OCCASION_RULE } from "@/scripts/pairing/occasions";
 import { anchorFamilies, curatedHash, fixedPairs, toItem, universeItems, type FixedPair } from "@/scripts/pairing/pairs";
 import { PAIRING_REPORT, pairingReport } from "@/scripts/pairing/report";
-import {
-  buildGateReason, canonical, checkOrWrite, gzipBytes, readJson, sha256, sourceReceipts,
-} from "@/scripts/priors/artifact-io";
+import { buildGateReason, canonical, checkOrWrite, gzipBytes, readJson, sha256,
+  sourceReceipts } from "@/scripts/priors/artifact-io";
 import { loadCrosswalk } from "@/scripts/priors/inputs";
 import { licenceFindings, SOURCES, WITHHELD } from "@/scripts/priors/sources";
 import { resolveWorkspace } from "@/scripts/priors/workspace";

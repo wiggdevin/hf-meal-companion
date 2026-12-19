@@ -2,9 +2,8 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { accountHandle } from "@/lib/device/account";
-import {
-  mirroredOnboardedAt, persistCompletedOnboarding, persistSkippedOnboarding, retryOnboardingConstraints,
-} from "@/lib/profile/onboarding-client";
+import { mirroredOnboardedAt, persistCompletedOnboarding, persistSkippedOnboarding,
+  retryOnboardingConstraints } from "@/lib/profile/onboarding-client";
 import type { OnboardingState, PreferenceFlag } from "@/lib/profile/onboarding-state";
 import type { SafetyAnswers, TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { flushOutboxNow } from "@/lib/sync/client";

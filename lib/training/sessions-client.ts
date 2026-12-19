@@ -1,13 +1,9 @@
 // Local-first client for training sessions: stores every start/op under one locked meta key, drains post-sync.
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import {
-  changeEntries, changeEntry, emptyEntry, MALFORMED, readEntries, withLock, withoutRefused,
-  type Entry, type TrainingConflict,
-} from "@/lib/training/local-entries";
-import {
-  MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema,
-  type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary,
-} from "@/lib/training/schema";
+import { changeEntries, changeEntry, emptyEntry, MALFORMED, readEntries, withLock, withoutRefused, type Entry,
+  type TrainingConflict } from "@/lib/training/local-entries";
+import { MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema, type TrainingOp, type TrainingSession,
+  type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
 import { applyOp, applyOps, startSession } from "@/lib/training/session";
 import { TrainingRefused } from "@/lib/training/shared";
 import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
@@ -15,23 +11,17 @@ import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 export { TrainingRefused };
 
-const ENDPOINT = "/api/training/sessions";
-const MISSING = "session_not_found";
+const ENDPOINT = "/api/training/sessions", MISSING = "session_not_found";
 const TERMINAL = ["unreadable_ended", MISSING, "workout_taken"];
-
 export type LocalTrainingSession = {
-  session: TrainingSession;
-  sync: "synced" | "pending" | "conflict";
-  conflicts: TrainingConflict[];
-  blocked: string | null;
-  recorded: TrainingSession; // includes TERMINAL-refused ops so the user can inspect before dismissal
+  session: TrainingSession; sync: "synced" | "pending" | "conflict"; conflicts: TrainingConflict[];
+  blocked: string | null; recorded: TrainingSession; // includes TERMINAL-refused ops so the user can inspect before dismissal
 };
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 export type TrainingOpInput = Without<TrainingOp, "opId" | "at">;
 export type TimedOpInput = TrainingOpInput & { at?: string };
 export type TrainingClientOptions = { fetchImpl?: typeof fetch; now?: () => Date; tabId?: string };
 export type LiveTraining = { live: LocalTrainingSession | null; unreadable: string | null; recent: TrainingSummary[] };
-
 const clock = (opts: TrainingClientOptions) => opts.now?.() ?? new Date();
 const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
 const isOver = (e: Entry) => [...TERMINAL, MALFORMED].includes(e.blocked ?? "");
@@ -51,29 +41,22 @@ const viewOf = (e: Entry, now: Date): LocalTrainingSession => {
   const session = sessionOf(e, now);
   return { session, sync, conflicts: e.conflicts, blocked: e.blocked, recorded: recordedOf(e, session, now) };
 };
-
 export async function localTrainingSessions(h: AccountHandle, opts: TrainingClientOptions = {}): Promise<LocalTrainingSession[]> {
   const entries = await withLock(() => readEntries(h), { userId: h.userId, tabId: opts.tabId, mode: "read" });
   return entries.map((e) => viewOf(e, clock(opts)));
 }
-
 function withOps(entry: Entry, build: (session: TrainingSession) => TimedOpInput[], now: Date, tabId?: string): Entry {
-  const session = sessionOf(entry, now);
-  const device = deviceTagForTab(tabId);
+  const session = sessionOf(entry, now), device = deviceTagForTab(tabId);
   const ops = build(session).map((input) => trainingOpSchema.parse({ at: now.toISOString(), device, ...input, opId: crypto.randomUUID() }));
   const { rejection } = applyOps(session, ops, now);
   if (rejection) throw new TrainingRefused(rejection.code, rejection.message);
   return { ...entry, queue: [...entry.queue, ...ops] };
 }
-
 export async function startTrainingSession(
-  h: AccountHandle,
-  input: Omit<TrainingStart, "id" | "startedAt"> & { startedAt?: string },
-  opts: TrainingClientOptions = {},
-  build: (session: TrainingSession) => TimedOpInput[] = () => [],
+  h: AccountHandle, input: Omit<TrainingStart, "id" | "startedAt"> & { startedAt?: string },
+  opts: TrainingClientOptions = {}, build: (session: TrainingSession) => TimedOpInput[] = () => [],
 ): Promise<LocalTrainingSession> {
-  const now = clock(opts);
-  const start = trainingStartSchema.parse({ startedAt: now.toISOString(), ...input, id: crypto.randomUUID() });
+  const now = clock(opts), start = trainingStartSchema.parse({ startedAt: now.toISOString(), ...input, id: crypto.randomUUID() });
   const local = await changeEntries(h, (entries) => {
     if (entries.some((e) => isLive(sessionOf(e, now)))) throw new TrainingRefused("active_session", "Another session is in progress.");
     const entry = withOps(emptyEntry(start.id, start), build, now, opts.tabId);
@@ -82,36 +65,26 @@ export async function startTrainingSession(
   recordTabActivity({ userId: h.userId, sessionId: start.id, action: isLive(local.session) ? "start" : "end", tabId: opts.tabId });
   return local;
 }
-
 export async function recordTrainingOps(
   h: AccountHandle, sessionId: string, build: (session: TrainingSession) => TimedOpInput[], opts: TrainingClientOptions = {},
 ): Promise<LocalTrainingSession> {
   let ended = false;
   const local = await changeEntries(h, (entries) => {
-    const now = clock(opts);
-    const entry = entries.find((e) => e.id === sessionId);
+    const now = clock(opts), entry = entries.find((e) => e.id === sessionId);
     if (!entry) throw new TrainingRefused("not_found", "This session is not on this device.");
-    const wasLive = isLive(sessionOf(entry, now));
-    const next = withOps(entry, build, now, opts.tabId);
-    const view = viewOf(next, now);
+    const wasLive = isLive(sessionOf(entry, now)), next = withOps(entry, build, now, opts.tabId), view = viewOf(next, now);
     ended = wasLive && !isLive(view.session);
     return { entries: entries.map((e) => (e === entry ? next : e)), result: view };
   }, opts.tabId);
   recordTabActivity({ userId: h.userId, sessionId, action: ended ? "end" : "write", tabId: opts.tabId });
   return local;
 }
-
-export const recordTrainingOp = (h: AccountHandle, sessionId: string, input: TimedOpInput, opts: TrainingClientOptions = {}) => {
-  const at = clock(opts).toISOString();
-  return recordTrainingOps(h, sessionId, () => [{ at, ...input }], opts);
-};
-
+export const recordTrainingOp = (h: AccountHandle, sessionId: string, input: TimedOpInput, opts: TrainingClientOptions = {}) =>
+  recordTrainingOps(h, sessionId, () => [{ at: clock(opts).toISOString(), ...input }], opts);
 export const dismissTrainingConflict = (h: AccountHandle, sessionId: string, opId: string, opts: TrainingClientOptions = {}) =>
   changeEntry(h, sessionId, (e) => ({ ...e, conflicts: e.conflicts.filter((c) => c.op.opId !== opId) }), opts.tabId);
-
 const withoutDistance = (obj: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(obj).filter(([k, v]) => k !== "distanceM" && v !== undefined));
-
 /** Clears only `distanceM` from a conflicted `details`/`finish` op so other refused fields stay visible. */
 export const resolveTrainingDistanceConflict = (h: AccountHandle, sessionId: string, opId: string, opts: TrainingClientOptions = {}) =>
   changeEntry(h, sessionId, (e) => ({
@@ -129,7 +102,6 @@ export const resolveTrainingDistanceConflict = (h: AccountHandle, sessionId: str
       return [];
     }),
   }), opts.tabId);
-
 export const dismissTrainingSession = (h: AccountHandle, sessionId: string, opts: TrainingClientOptions = {}) =>
   changeEntries(h, (entries) => {
     if (entries.some((e) => e.id === sessionId && !isOver(e))) {

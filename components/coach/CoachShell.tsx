@@ -23,14 +23,11 @@ import type { ChatScope } from "@/components/dock/chat-scope";
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
-import {
-  asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState,
-  type ChatAction, type ChatMessage,
-} from "@/lib/coach/chat-state";
+import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState, type ChatAction,
+  type ChatMessage } from "@/lib/coach/chat-state";
 import { carriedCode, turnErrorView, turnFailureMessage } from "@/lib/coach/turn-error";
-import {
-  CoachError, fetchOlder, getThread, NO_CONNECTION_COPY, postTurn, readCache, recentEntriesFor, writeCache,
-} from "@/lib/coach-client";
+import { CoachError, fetchOlder, getThread, NO_CONNECTION_COPY, postTurn, readCache, recentEntriesFor,
+  writeCache } from "@/lib/coach-client";
 import { HISTORY_PAGE_SIZE, oldestMessageSeq, pageMayHaveOlder, prependMessages } from "@/lib/coach/thread-history";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";

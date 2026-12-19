@@ -1,4 +1,4 @@
-/** Rotating meal library per (dayType, slot) plus legacy Floor Day template. */
+/** Rotating meal library per (dayType, slot). */
 import { macroKcal } from "./scaling";
 import type { DayType, FoodComponent, Macros, Meal, MealTag, SlotId } from "./types";
 
@@ -7,7 +7,7 @@ type ItemSpec = readonly [name: string, qty: number, unit: FoodComponent["unit"]
 type MealSpec = readonly [name: string, items: readonly ItemSpec[], prepMinutes: number, tags?: readonly MealTag[]];
 
 const ROLES: Record<RoleCode, FoodComponent["role"]> = { p: "protein", c: "carb", f: "fat", x: "free" };
-const [LF, LO, NC, EO, FD] = ["low-fibre", "leftovers-friendly", "no-cook", "eat-out-ok", "floor-day"] as const;
+const [LF, LO, NC, EO] = ["low-fibre", "leftovers-friendly", "no-cook", "eat-out-ok"] as const;
 const macros = (protein: number, carbs: number, fat: number): Macros => ({ protein, carbs, fat, kcal: macroKcal({ protein, carbs, fat }) });
 const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -142,13 +142,6 @@ const MEAL_LIBRARY: Record<DayType, Partial<Record<SlotId, Meal[]>>> = {
     "hot-chocolate": [["Om mushroom hot chocolate", [["Om mushroom hot chocolate", 1, "cup", "x", 0, 5, 1], ["Oat milk", 1, "cup", "x", 3, 17, 5]], 3]],
   }),
 };
-
-// Kept exported for tests/today/floor-day-avoid.test.ts until Wave 4 fixture move.
-export const FLOOR_DAY_MEALS: Meal[] = [
-  buildMeal("meal-1", ["4 eggs + banana", [["Eggs ×4", 4, "whole", "p", 26, 20], c("ba", 1, 29)], 5, [FD, NC]]),
-  buildMeal("meal-2", ["Albacore + sweet potato + avocado mayo", [["Canned albacore, drained", 5, "oz", "p", 35, 2], ["Sweet potato, microwaved", 1, "cup", "c", 40], f("am", 2, 18)], 5, [FD, NC]]),
-  buildMeal("meal-3", ["Pre-cooked chicken + rice + olive oil", [["Chicken breast, pre-cooked", 6, "oz", "p", 45, 6], ["White rice, microwave pouch", 1, "cup", "c", 36], f("oo", 1, 8)], 5, [FD, NC, LO]]),
-];
 
 export const getMealOptions = (dayType: DayType, slot: SlotId): Meal[] => MEAL_LIBRARY[dayType]?.[slot] ?? [];
 export const MEAL_SLOTS: SlotId[] = ["meal-1", "meal-2", "meal-3", "meal-4", "meal-5", "meal-6"];

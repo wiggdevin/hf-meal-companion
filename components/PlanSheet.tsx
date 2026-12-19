@@ -38,10 +38,8 @@ import type { DocumentPlanResult } from "@/lib/plan/document-types";
 import { PlanIdeasError, requestPlanIdeas, startChipRun, type ChipRun } from "@/lib/plan/ideas-client";
 import { InspireError, inspireFromUrl } from "@/lib/plan/inspire-client";
 import type { InspireResult, PlanSource } from "@/lib/plan/inspire-types";
-import {
-  inspirePrompt, inspireSource, looksLikeUrl, notAgainList, pickPrompt, rankPicks,
-  recipeSearchFor, wishPrompt, type PlanAsk as Ask, type QuickPick,
-} from "@/lib/plan/quick-picks";
+import { inspirePrompt, inspireSource, looksLikeUrl, notAgainList, pickPrompt, rankPicks, recipeSearchFor, wishPrompt,
+  type PlanAsk as Ask, type QuickPick } from "@/lib/plan/quick-picks";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";

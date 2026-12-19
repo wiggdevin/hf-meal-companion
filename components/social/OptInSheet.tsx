@@ -2,10 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import Sheet from "@/components/Sheet";
-import {
-  OPT_IN_CONSENT_COPY, OPT_IN_RULES_LINE, OptInIdentityFields, TribeChips,
-  useOptInForm, type OptInFormProps,
-} from "@/components/social/CommunityOptInCard";
+import { OPT_IN_CONSENT_COPY, OPT_IN_RULES_LINE, OptInIdentityFields, TribeChips, useOptInForm,
+  type OptInFormProps } from "@/components/social/CommunityOptInCard";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";

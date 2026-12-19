@@ -4,7 +4,6 @@ let clearance = DIET_LABEL_CLEARANCE_DEFAULT;
 export const dietLabelClearanceEnabled = (): boolean => clearance;
 export function overrideDietLabelClearanceForReport(on: boolean): void { clearance = on; }
 export const LABEL_CLEARABLE_FACETS = ["animal_product", "meat", "pork", "beef", "fish_seafood", "shellfish"] as const;
-export type LabelClearableFacet = (typeof LABEL_CLEARABLE_FACETS)[number];
 const PLANT_INGREDIENTS: ReadonlySet<string> = new Set(
   ("water|filtered water|salt|sea salt|kosher salt|iodized salt|potassium chloride|calcium chloride|calcium sulfate|magnesium chloride|"
   + "sodium bicarbonate|baking soda|potassium iodide|citric acid|ascorbic acid|vitamin c|acetic acid|malic acid|tartaric acid|"

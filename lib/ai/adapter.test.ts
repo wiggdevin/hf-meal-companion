@@ -9,7 +9,8 @@ import { generateGrounded } from "./gemini-grounded";
 import { lookupPayload, weeklyReviewPayload } from "./gemini-payloads";
 import { LANES } from "./lanes";
 import { estimateCostUsd } from "./models";
-import { fakeAdmin, hang, itemSchema as schema, makePayload as P, mockRpcSpy, noSleep, okResult } from "./_harness";
+import { fakeAdmin, hang, itemSchema as schema, makePayload as P, mockRpcSpy, noSleep,
+  okResult } from "@/tests/helpers/coloc/lib/ai/_harness";
 
 const args = (admin: unknown, over: Record<string, unknown> = {}) =>
   ({ payload: P("textToItems", []), userId: "u1", schema, admin: admin as never, ...over });

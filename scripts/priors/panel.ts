@@ -1,7 +1,6 @@
 /** In-memory respondent panel, Taylor-linearised ratio variance, Kish n_eff and shrunk rates. */
-import {
-  ADULT_AGE, MIN_EFFECTIVE_N, PRIOR_AGE_BANDS, PRIOR_AGE_LOWS, PRIOR_COHORTS, PRIOR_SEXES,
-} from "@/lib/foods/universe/prior";
+import { ADULT_AGE, MIN_EFFECTIVE_N, PRIOR_AGE_BANDS, PRIOR_AGE_LOWS, PRIOR_COHORTS,
+  PRIOR_SEXES } from "@/lib/foods/universe/prior";
 import { add, mean } from "@/scripts/priors/artifact-io";
 import type { Respondent, Sex } from "@/scripts/priors/nhanes";
 

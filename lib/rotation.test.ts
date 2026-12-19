@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeFood } from "./_domain-helpers";
+import { makeFood } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { daysSinceEpoch, mealFor, mealsForDay, poolFor, rotationIndex } from "./rotation";
 
 const f = (id: string, role: "protein" | "carb" | "fat") => makeFood(id, role, { noCook: true });

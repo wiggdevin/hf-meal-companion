@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import WorkingLine, {
   WORKING_COPY, WORKING_DELAY_MS, WorkingLineView, isThinkingStep, workingCopy, workingLineController,
 } from "@/components/WorkingLine";
-import { hasAll } from "./_helpers-b";
+import { hasAll } from "@/tests/helpers/coloc/components/_helpers-b";
 
 describe("WorkingLine rendering, delay, and copy", () => {
   it("uses a two-second delay, stays empty before elapsed/inactive, and re-times on step alone", () => {

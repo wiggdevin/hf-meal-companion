@@ -1,10 +1,8 @@
 "use client";
 
 import CompanionFace from "@/components/dash/DashFace";
-import {
-  useEffect, useId, useLayoutEffect, useRef, useState,
-  type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent,
+  type RefObject } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type MotionValue, type PanInfo } from "motion/react";
 import { Camera, ChevronDown, ImagePlus, MessageCircle, Plus, Weight, X, type LucideIcon } from "lucide-react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";

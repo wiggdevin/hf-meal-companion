@@ -2,9 +2,8 @@
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
 import { sha256Hex } from "@/lib/foods/sha256";
-import {
-  PAIR_PROMPT_VERSION, PAIR_QUESTION, PAIR_RUBRIC_VERSION, pairItemState, type PairItem,
-} from "@/lib/foods/pairing/questions";
+import { PAIR_PROMPT_VERSION, PAIR_QUESTION, PAIR_RUBRIC_VERSION, pairItemState,
+  type PairItem } from "@/lib/foods/pairing/questions";
 import { canonical, readJson } from "@/scripts/priors/artifact-io";
 
 export const LABEL_STORE_PATH = "scripts/pairing/data/jev-pair-labels.json";

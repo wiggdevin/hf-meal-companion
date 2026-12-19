@@ -7,7 +7,7 @@ import TodayDayStrip, {
   completionFor, mondayFor, resolveStripDay, shiftCalendarDay, weekCaption, weekFlickOffset,
 } from "./TodayDayStrip";
 import TodayMonthCalendar from "./TodayMonthCalendar";
-import { attr, btn, hasAll, lacksAll, pressKey, qbtn, qrole, qs, role } from "./_helpers-b";
+import { attr, btn, hasAll, lacksAll, pressKey, qbtn, qrole, qs, role } from "@/tests/helpers/coloc/components/_helpers-b";
 import { defaultStore } from "@/lib/store";
 import { resolveDay } from "@/lib/resolve";
 import { starterChoices, starterDefaultIds, starterFood } from "@/lib/foods/starter";

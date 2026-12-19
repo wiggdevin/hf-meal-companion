@@ -5,7 +5,8 @@ import CalendarFace from "./CalendarFace";
 import DayCard from "./DayCard";
 import type { OverviewData } from "./overview/types";
 import type { WeekSummary } from "@/lib/today/board";
-import { DAY_CONSUMED, attr, overviewData, qRole, reduced, role, stubJsdomScroll } from "./_test-helpers";
+import { DAY_CONSUMED, attr, overviewData, qRole, reduced, role,
+  stubJsdomScroll } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const WEEK: WeekSummary = {
   days: ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"].map((date, i) => ({

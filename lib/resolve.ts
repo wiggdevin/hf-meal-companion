@@ -1,9 +1,7 @@
 /** Pure Store + date → ResolvedDay resolver shared by the UI and MCP server. */
 import { getMealOptions, SLOT_LABELS } from "./meals";
-import {
-  consumedSnapshot, eatenEstimateMeal, eatenPlanSnapshot, eatenPlanSnapshotIfUnlogged,
-  slotHasOwnLog, undescribedEatenSlots,
-} from "@/lib/plan/eaten-estimate";
+import { consumedSnapshot, eatenEstimateMeal, eatenPlanSnapshot, eatenPlanSnapshotIfUnlogged, slotHasOwnLog,
+  undescribedEatenSlots } from "@/lib/plan/eaten-estimate";
 import { planMealsForDay } from "./foods/layout-plan";
 import { SUGGESTIONS_NEED_CONNECTION } from "./meals/snapshot";
 import { generationPool, poolAnchors } from "./meals/pool";
@@ -15,21 +13,17 @@ import { totalsFor, type NutrientTotal } from "./nutrients/totals";
 import { resolveSlotTimes, shiftTime } from "./plan";
 import { BASE_SLOT_TIMES } from "./plan-legacy";
 import { rotationIndex } from "./rotation";
-import type {
-  DayType, FoodComponent, Macros, Meal, ResolvedDay, ResolvedSlot, RuleMark, SlotId, SlotOverride, Store,
-} from "./types";
+import type { DayType, FoodComponent, Macros, Meal, ResolvedDay, ResolvedSlot, RuleMark, SlotId, SlotOverride,
+  Store } from "./types";
 import { componentsForSlot } from "./plan/slot-override";
-import {
-  componentRuleMark, currentEligibleView, focusOf, mealEvidenceOf, openWorldOf, recipeRuleMark, worstRuleMark,
-  type EligibleView,
-} from "./foods/rule-marks";
+import { componentRuleMark, currentEligibleView, focusOf, mealEvidenceOf, openWorldOf, recipeRuleMark, worstRuleMark,
+  type EligibleView } from "./foods/rule-marks";
 import { livePool, type OpenWorldInputs } from "./meals/open-world";
 import { entryMacros } from "./plan/entry-macros";
 import { frozenEatenShare, plannedSlotIds, ratiosFor, scaledSlotTarget, sumMacros, zeroMacros } from "./plan/slot-share";
 export { entryMacros, measuredItems, snapshotMacros } from "./plan/entry-macros";
-export {
-  frozenEatenShare, loggedOutsideSlots, planningSlotTarget, plannedSlotIds, ratiosFor, scaledSlotTarget, type Ratios,
-} from "./plan/slot-share";
+export { frozenEatenShare, loggedOutsideSlots, planningSlotTarget, plannedSlotIds, ratiosFor, scaledSlotTarget,
+  type Ratios } from "./plan/slot-share";
 const HISTORICAL_RITUAL_IDS: SlotId[] = ["coffee", "pouches-pre", "post-refuel", "hot-chocolate"];
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 function savedRitualIds(store: Store, date: string): SlotId[] {
@@ -103,8 +97,6 @@ export const generatedProteinAvailabilityForDay = (store: Store, date: string, e
   generatedNotesForDay(store, date, eligibleFoodIds)?.proteins ?? null;
 export const generatedShortagesForDay = (store: Store, date: string, eligibleFoodIds?: ReadonlySet<string>) =>
   generatedNotesForDay(store, date, eligibleFoodIds)?.shortages ?? null;
-export const generatedMissesForDay = (store: Store, date: string, eligibleFoodIds?: ReadonlySet<string>) =>
-  generatedNotesForDay(store, date, eligibleFoodIds)?.misses ?? null;
 export function generatedNotesForDay(store: Store, date: string, eligibleFoodIds?: ReadonlySet<string>): {
   proteins: { available: number; required: number };
   shortages: Partial<Record<SlotId, Shortage>>;

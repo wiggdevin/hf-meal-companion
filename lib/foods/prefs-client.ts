@@ -9,9 +9,8 @@ import {FOOD_PREF_REFS_KEY, forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, read
 } from "@/lib/foods/pref-ref-store";
 import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
 import { uuidV5 } from "@/lib/foods/uuid5";
-import {
-  accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, rethrowAccountChanged,
+  type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { browserClient } from "@/lib/supabase/client";

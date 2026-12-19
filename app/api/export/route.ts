@@ -2,16 +2,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { csvDocument, toCsv } from "@/lib/export/csv";
 import { HttpError, requireUser } from "@/lib/server/auth";
-import {
-  FAVORITE_COLUMNS, favoriteRowValues, MEAL_COLUMNS, mealRowValues, PROGRESS_COLUMNS,
-  progressRowValues, RECIPE_COLUMNS, recipeRowValues, streamFavorites, streamMeals,
-  streamProgress, streamRecipes, streamWater, WATER_COLUMNS, waterRowValues,
-  type ExportOpts,
-} from "@/lib/server/export";
-import {
-  BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues,
-  streamBodyData, streamBodyProfile,
-} from "@/lib/server/export-body";
+import { FAVORITE_COLUMNS, favoriteRowValues, MEAL_COLUMNS, mealRowValues, PROGRESS_COLUMNS, progressRowValues, RECIPE_COLUMNS,
+  recipeRowValues, streamFavorites, streamMeals, streamProgress, streamRecipes, streamWater, WATER_COLUMNS, waterRowValues,
+  type ExportOpts } from "@/lib/server/export";
+import { BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues, streamBodyData,
+  streamBodyProfile } from "@/lib/server/export-body";
 import { flattenMeals, type MealRow } from "@/lib/server/export-meals";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
@@ -34,11 +29,8 @@ type Streamer<R = never> = {
   values: (row: R) => (string | number | null)[];
 };
 
-const makeStreamer = <R,>(
-  columns: string[],
-  run: Streamer<R>["run"],
-  values: Streamer<R>["values"],
-): Streamer<unknown> => ({ columns, run, values } as unknown as Streamer<unknown>);
+const makeStreamer = <R,>(columns: string[], run: Streamer<R>["run"], values: Streamer<R>["values"]): Streamer<unknown> =>
+  ({ columns, run, values } as unknown as Streamer<unknown>);
 
 const STREAMERS = {
   meals: makeStreamer(MEAL_COLUMNS, streamMeals, mealRowValues),
@@ -72,7 +64,6 @@ function dateParam(url: URL, name: string): string | undefined {
   if (!isCalendarDate(raw)) throw new HttpError(422, "bad_request", `malformed ${name}`);
   return raw;
 }
-
 function limitParam(url: URL): number {
   const raw = url.searchParams.get("limit");
   if (raw === null) return MAX_LIMIT;
@@ -82,45 +73,36 @@ function limitParam(url: URL): number {
   }
   return value;
 }
-
 function csvResponse(
-  kind: string, opts: ExportOpts, header: string[],
-  rows: readonly (string | number | null)[][], notices: string[], nextCursor: string | null,
+  kind: string, opts: ExportOpts, header: string[], rows: readonly (string | number | null)[][],
+  notices: string[], nextCursor: string | null,
 ): Response {
   const allNotices = nextCursor
-    ? [...notices, `Export truncated: more rows exist. Re-request with cursor=${nextCursor} to get the rest.`]
-    : notices;
+    ? [...notices, `Export truncated: more rows exist. Re-request with cursor=${nextCursor} to get the rest.`] : notices;
   const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode(csvDocument(header, rows, allNotices)));
-      controller.close();
-    },
+    start(controller) { controller.enqueue(new TextEncoder().encode(csvDocument(header, rows, allNotices))); controller.close(); },
   });
   const headers = new Headers({
-    "content-type": "text/csv; charset=utf-8",
+    "content-type": "text/csv; charset=utf-8", [NOTICE_LINES_HEADER]: String(allNotices.length),
     "content-disposition": `attachment; filename="meal-companion-${kind}-${opts.from ?? "all"}-${opts.to ?? "all"}.csv"`,
-    [NOTICE_LINES_HEADER]: String(allNotices.length),
   });
   if (nextCursor) headers.set(NEXT_CURSOR_HEADER, nextCursor);
   return new Response(body, { headers });
 }
-
 function checkFormat(url: URL): "csv" | "json" {
   const format = url.searchParams.get("format") ?? "json";
   if (format !== "csv" && format !== "json") throw new HttpError(400, "bad_request", "unknown format");
   return format;
 }
-
 async function streamed(kind: StreamKind, client: SupabaseClient, userId: string, url: URL): Promise<Response> {
-  const format = checkFormat(url);
+  const format = checkFormat(url), streamer = STREAMERS[kind];
   const opts: ExportOpts = {
     from: dateParam(url, "from"), to: dateParam(url, "to"),
     limit: limitParam(url), cursor: url.searchParams.get("cursor") ?? undefined,
   };
-  const streamer = STREAMERS[kind];
   const page = await streamer.run(client, userId, opts);
-  if (format === "json") return Response.json(page);
-  return csvResponse(kind, opts, streamer.columns, page.rows.map(streamer.values), page.notices, page.next_cursor);
+  return format === "json" ? Response.json(page)
+    : csvResponse(kind, opts, streamer.columns, page.rows.map(streamer.values), page.notices, page.next_cursor);
 }
 
 export async function GET(req: Request): Promise<Response> {
@@ -161,11 +143,8 @@ export async function GET(req: Request): Promise<Response> {
     const pageRows = hasMore ? raw.slice(0, PAGE_SIZE) : raw;
     const rows = kind === "meals" ? flattenMeals(pageRows) : (pageRows as Record<string, unknown>[]);
     if (format === "json") return Response.json({ rows, next_page: hasMore ? page + 1 : null });
-    return new Response(toCsv(rows, source.columns), {
-      headers: {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="${kind}-page-${page}.csv"`,
-      },
-    });
+    return new Response(toCsv(rows, source.columns), { headers: {
+      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${kind}-page-${page}.csv"`,
+    } });
   });
 }

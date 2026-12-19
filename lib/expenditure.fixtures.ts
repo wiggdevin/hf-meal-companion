@@ -1,8 +1,6 @@
 /** Deterministic synthetic series for expenditure backtests (test scenarios only). */
-import {
-  estimateExpenditure, fromDayNumber, KCAL_PER_KG, toDayNumber,
-  type ExpenditureResult, type IntakeDay, type WeighIn,
-} from "@/lib/expenditure";
+import { estimateExpenditure, fromDayNumber, KCAL_PER_KG, toDayNumber, type ExpenditureResult, type IntakeDay,
+  type WeighIn } from "@/lib/expenditure";
 import { summarizeActivity } from "@/lib/activity/summary";
 import type { DailyHealthRow } from "@/lib/health/contract";
 export const PRIOR_KCAL = 2130;

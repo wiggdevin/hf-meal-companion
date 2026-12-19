@@ -8,9 +8,8 @@ import { currentAccountOrNull, isCurrent, onAccountGone } from "@/lib/device/acc
 import { mealCountFor } from "@/lib/plan";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { todayIso } from "@/lib/settings/date";
-import {
-  MAX_MEALS_PER_DAY, MIN_MEALS_PER_DAY, clampMealsPerDay, describeMealCountChange, formatImpactItem, formatMealList, previewDateRange,
-} from "@/lib/settings/meal-count-change";
+import { MAX_MEALS_PER_DAY, MIN_MEALS_PER_DAY, clampMealsPerDay, describeMealCountChange, formatImpactItem, formatMealList,
+  previewDateRange } from "@/lib/settings/meal-count-change";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { defaultStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";

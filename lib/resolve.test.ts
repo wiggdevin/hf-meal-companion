@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comp, m, makeExtra, makeFood } from "./_domain-helpers";
+import { comp, m, makeExtra, makeFood } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { getMealOptions } from "./meals";
 import {
   dayNutrientTotals, entryMacros, frozenEatenShare, planningSlotTarget, resolveDay,

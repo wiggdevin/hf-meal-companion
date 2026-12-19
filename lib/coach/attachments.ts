@@ -13,6 +13,5 @@ export const captureAttachmentSchema = z.object({
   pickedAt: z.iso.datetime({ offset: true }).optional(),
 });
 export const coachAttachmentSchema = z.discriminatedUnion("kind", [barcodeAttachmentSchema, captureAttachmentSchema]);
-export type BarcodeAttachment = z.infer<typeof barcodeAttachmentSchema>;
 export type CaptureAttachment = z.infer<typeof captureAttachmentSchema>;
 export type CoachAttachment = z.infer<typeof coachAttachmentSchema>;

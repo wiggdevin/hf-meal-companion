@@ -37,16 +37,13 @@ const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, v
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
 const LEAD_WITH_FRUIT = new Set(["greek yogurt", "cottage cheese", "protein shake"]);
 const COOKING_FAT = /\b(?:oil|butter|ghee|lard)\b/i;
-const POOL_IDS = new Map<string, number>();
-const SIDE_ORDER = new Map<string, { at: number; score: number }[]>();
-
+const POOL_IDS = new Map<string, number>(), SIDE_ORDER = new Map<string, { at: number; score: number }[]>();
 const rotate = <T>(items: readonly T[], by: number): T[] => {
   if (!items.length) return [];
   const start = ((by % items.length) + items.length) % items.length;
   return [...items.slice(start), ...items.slice(0, start)];
 };
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
-
 function poolId(foods: readonly Food[]): number {
   const sig = foods.map((f) => f.name).join("\u0001");
   let id = POOL_IDS.get(sig);
@@ -56,12 +53,10 @@ function poolId(foods: readonly Food[]): number {
   }
   return id;
 }
-
 const partPools = (pool: readonly Food[]): PartPools => new Map(SIDE_PARTS.map((part) => {
   const foods = pool.filter((f) => partsOf(f).includes(part) && carriesPart(f, part));
   return [part, { foods, id: poolId(foods) }];
 }));
-
 function sideOrder(anchor: Food | null, pool: PartPool, part: Part, template: TemplateKey, occasion: Occasion) {
   const key = `${pool.id}\u0001${anchor?.name ?? "\u0000"}\u0001${part}\u0001${template}\u0001${occasion}`;
   let order = SIDE_ORDER.get(key);
@@ -157,18 +152,14 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
 
 export const byScore = (a: Plate, b: Plate) => b.score - a.score || byCode(a.key, b.key);
 export const byFocus = (a: Plate, b: Plate) => Number(b.fits) - Number(a.fits) || (b.coverage ?? 0) - (a.coverage ?? 0) || byScore(a, b);
-
 const prepare = (input: PlateInput) => {
-  const pool = generationPool(input.foods);
-  const rawDay = daysSinceEpoch(input.date);
+  const pool = generationPool(input.foods), rawDay = daysSinceEpoch(input.date);
   return { pools: partPools(pool), day: Number.isFinite(rawDay) ? rawDay : 0, anchors: poolAnchors(pool) };
 };
-
 const finish = (plates: Plate[], input: PlateInput, onEmpty: () => Shortage) => {
   plates.sort(input.focus ? byFocus : byScore);
   return plates.length ? { plates, shortage: null } : { plates, shortage: onEmpty() };
 };
-
 function shortageFor(anchors: readonly Food[], pool: PartPools, input: PlateInput, day: number): Shortage {
   if (!anchors.length) return { missing: ["anchor"], reason: shortageReason(input.occasion, ["anchor"], input.foodWorld) };
   const best = [...anchors].sort((a, b) => affinity(b, input.occasion, input.untimed, input.evidence).score - affinity(a, input.occasion, input.untimed, input.evidence).score || byCode(foodKey(a), foodKey(b)))[0];

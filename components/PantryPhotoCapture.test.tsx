@@ -17,7 +17,7 @@ vi.mock("@/components/PhotoCapture", () => ({
 
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import { PantryPhotoError } from "@/lib/shopping/pantry-photo-client";
-import { btn, fill, tap } from "./_helpers-a";
+import { btn, fill, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const open = (onConfirmed = vi.fn()) => {
   render(<PantryPhotoCapture onConfirmed={onConfirmed} />); tap("Add from a photo"); return onConfirmed;

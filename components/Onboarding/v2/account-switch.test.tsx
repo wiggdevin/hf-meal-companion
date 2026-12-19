@@ -6,7 +6,7 @@ import { useStoredEligibility } from "./stored-eligibility";
 import { usePreviewAccount } from "./preview-account";
 import { defaultStore } from "@/lib/store";
 import { SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
-import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES, deferred } from "../_test-helpers";
+import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES, deferred } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(() => { cleanup(); unbindAccount(); });
 const switchToB = () => act(() => { unbindAccount(); markAccountReady(bindAccount(ACCOUNT_B)); });

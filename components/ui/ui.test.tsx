@@ -14,7 +14,7 @@ import AiLabel from "@/components/ui/AiLabel";
 import DietaryTextHint from "@/components/ui/DietaryTextHint";
 import RuleMark from "@/components/ui/RuleMark";
 import { BY_APP, byJev, byModel } from "@/lib/provenance";
-import { attr, clickBtn, qRole, role } from "./_test-helpers";
+import { attr, clickBtn, qRole, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
 
 afterEach(cleanup);
 

@@ -7,7 +7,7 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { defaultSettings } from "@/lib/store";
 import OnboardingErrorBoundary from "./OnboardingErrorBoundary";
 import { saveOnboardingDraft } from "./v2/draft-store";
-import { ACCOUNT_A, tid } from "./_test-helpers";
+import { ACCOUNT_A, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const accountSettings = vi.hoisted(() => ({ loadOnboardingSettings: vi.fn() }));
 vi.mock("@/lib/profile/onboarding-client", () => ({ loadOnboardingSettings: () => accountSettings.loadOnboardingSettings() }));

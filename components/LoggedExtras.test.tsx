@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoggedFood, Store } from "@/lib/types";
-import { makeLoggedFood, makeLoggedItem } from "./_helpers-a";
+import { makeLoggedFood, makeLoggedItem } from "@/tests/helpers/coloc/components/_helpers-a";
 import { LoggedExtraCard, LOST_LINE, STALE_LINE, UNSAVED_LINE } from "./LoggedExtras";
 
 const REF = "aaaaaaaa-0000-4000-8000-000000000001";

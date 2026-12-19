@@ -55,25 +55,16 @@ let store: RateLimitStore | null = null;
 export const setRateLimitStore = (next: RateLimitStore | null): void => { store = next; };
 
 const refused = new Map<string, number>();
-function sweep(now: number): void {
-  if (refused.size < 1000) return;
-  for (const [key, resetAt] of refused) if (now >= resetAt) refused.delete(key);
-}
-
+function sweep(now: number): void { if (refused.size >= 1000) for (const [k, r] of refused) if (now >= r) refused.delete(k); }
 const tooMany = (resetAt: number, now: number): RetryableHttpError => {
   const seconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
   return new RetryableHttpError(429, "rate_limited", `Too many requests. Try again in ${seconds} s.`, seconds);
 };
-
 export async function enforceRateLimit(
   key: string, limit: number, windowSeconds: number, failure: LimiterFailurePolicy = DEFAULT_FAILURE_POLICY,
 ): Promise<number | null> {
-  const now = Date.now();
-  const known = refused.get(key);
-  if (known !== undefined) {
-    if (now < known) throw tooMany(known, now);
-    refused.delete(key);
-  }
+  const now = Date.now(), known = refused.get(key);
+  if (known !== undefined) { if (now < known) throw tooMany(known, now); refused.delete(key); }
   let hit: RateLimitHit;
   try {
     hit = await (store ?? defaultStore()).hit(key, limit, windowSeconds);
@@ -87,27 +78,15 @@ export async function enforceRateLimit(
     throw new RetryableHttpError(503, "rate_limit_unavailable",
       `Busy right now. Try again in ${UNAVAILABLE_RETRY_SECONDS} s.`, UNAVAILABLE_RETRY_SECONDS, { cause });
   }
-  if (!hit.allowed) {
-    refused.set(key, hit.resetAt);
-    sweep(now);
-    throw tooMany(hit.resetAt, now);
-  }
+  if (!hit.allowed) { refused.set(key, hit.resetAt); sweep(now); throw tooMany(hit.resetAt, now); }
   return hit.resetAt;
 }
-
 const instanceWindows = memoryRateLimitStore();
 let instanceKeys = 0;
-
 // In-process pre-auth flood guard for reviewed single-read GETs; never replaces the shared per-account limit.
 export async function enforceInstanceRateLimit(key: string, limit: number, windowSeconds: number): Promise<void> {
   if (++instanceKeys > 10_000) { instanceWindows.clear(); instanceKeys = 0; }
   const hit = await instanceWindows.hit(key, limit, windowSeconds);
   if (!hit.allowed) throw tooMany(hit.resetAt, Date.now());
 }
-
-export function resetRateLimits(): void {
-  refused.clear();
-  memory.clear();
-  instanceWindows.clear();
-  instanceKeys = 0;
-}
+export function resetRateLimits(): void { refused.clear(); memory.clear(); instanceWindows.clear(); instanceKeys = 0; }

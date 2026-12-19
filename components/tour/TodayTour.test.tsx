@@ -5,7 +5,7 @@ import TodayTour, { AUTO_OPEN_DELAY_MS } from "./TodayTour";
 import { TOUR_SEEN_NAME, hasSeenTour, readTourSeen } from "./tour-seen";
 import SproutStage from "@/components/today/island/Sprout";
 import { OFFER_MS } from "./TourOffer";
-import { FINE_PET, btn, clickBtn, qBtn, qRole, reduced, renderReduced, txt } from "@/components/today/_test-helpers";
+import { FINE_PET, btn, clickBtn, qBtn, qRole, reduced, renderReduced, txt } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 type Handle = { userId: string; epoch: number };
 const account = vi.hoisted(() => ({

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveDay } from "@/lib/resolve";
 import { defaultSettings } from "@/lib/store";
-import { FLOOR_DAY_MEALS } from "@/lib/meals";
+import { FLOOR_DAY_MEALS } from "@/tests/today/floor-day-fixture";
 import { StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { foodRulesEpoch, resetFoodRulesMemoryForTests } from "@/lib/foods/rules-epoch";
 import { foodRulesKey } from "@/lib/foods/rule-marks";

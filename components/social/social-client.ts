@@ -1,39 +1,26 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
-import {
-  JADAS_QUALITY_GATE_MESSAGE,
-  type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip, type FlexMetric,
-  type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView,
-  type PostKind, type SocialChallengeView, type SocialCircle, type SocialClubView,
-  type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
-} from "@/lib/social/types";
+import { JADAS_QUALITY_GATE_MESSAGE, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
+  type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
+  type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
+  type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly reasonCodes: string[] = [],
-  ) { super(message); this.name = "SocialApiError"; }
+  constructor(readonly status: number, readonly code: string, message: string, readonly reasonCodes: string[] = []) {
+    super(message); this.name = "SocialApiError";
+  }
 }
-
 export const LAUNCH_RESTRICTED_COPY = "Comments and messages aren’t open yet.";
-const REVOCATION_CODES = new Set([
-  "adult_required", "adult_only", "social_opt_in_required", "social_profile_inactive",
-]);
-
-export const isQualityGateError = (e: unknown): e is SocialApiError =>
-  e instanceof SocialApiError && e.code === "jadas_quality_gate";
+const REVOCATION_CODES = new Set(["adult_required", "adult_only", "social_opt_in_required", "social_profile_inactive"]);
+export const isQualityGateError = (e: unknown): e is SocialApiError => e instanceof SocialApiError && e.code === "jadas_quality_gate";
 export const isAdultRequiredError = (e: unknown): boolean =>
   e instanceof SocialApiError && (e.code === "adult_required" || e.code === "adult_only");
 export const isSocialRevocationError = (e: unknown): e is SocialApiError =>
   e instanceof SocialApiError && e.status === 403 && REVOCATION_CODES.has(e.code);
-export const socialErrMsg = (cause: unknown, fallback: string) =>
-  cause instanceof Error && cause.message ? cause.message : fallback;
+export const socialErrMsg = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback;
 export const qualityOrErrMsg = (cause: unknown, fallback: string) =>
   isQualityGateError(cause) ? (cause.message || JADAS_QUALITY_GATE_MESSAGE) : socialErrMsg(cause, fallback);
-
 export function classifyThreadError(cause: unknown, subject: string, fallback: string) {
   if (cause instanceof SocialApiError && cause.status === 403 && cause.code === "launch_restricted") {
     return { restricted: true as const };
@@ -41,18 +28,15 @@ export function classifyThreadError(cause: unknown, subject: string, fallback: s
   if (isQualityGateError(cause)) return { restricted: false as const, message: cause.message || JADAS_QUALITY_GATE_MESSAGE };
   return { restricted: false as const, message: formatUnknownError(cause, { subject, fallback }) };
 }
-
 export function localIsoDate(offsetDays = 0): string {
   const d = new Date();
   if (offsetDays) d.setDate(d.getDate() + offsetDays);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
-
 const revokeListeners = new Set<(error: SocialApiError) => void>();
 export const onSocialRevocation = (fn: (error: SocialApiError) => void) => {
-  revokeListeners.add(fn);
-  return () => { revokeListeners.delete(fn); };
+  revokeListeners.add(fn); return () => { revokeListeners.delete(fn); };
 };
 
 export type SocialMeResponse = {
@@ -126,17 +110,14 @@ export const getSocialFeed = (p: {
   filter?: FeedTab; circle?: string; city?: string; tag?: string; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
-  req<{ bucket: string; path: string; signedUrl: string; token: string | null }>(
-    "/api/social/media/upload-url", "prefs", "POST", input,
-  );
+  req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
 export const createSocialPost = (input: {
   kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
   mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
 }) => req<{ post: SocialPostView }>("/api/social/posts", "upload", "POST", input);
-export const withdrawSocialPost = (id: string) =>
-  req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
+export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 export const interactPost = (id: string, body: PostInteractionInput) =>
   req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
 export const getAdaptPreview = (id: string) => req<AdaptPreviewResponse>(postPath(id, "/adapt"), "search");
@@ -151,7 +132,6 @@ export const sendMessage = (input: {
 export const getCircles = () => req<{ circles: SocialCircle[] }>("/api/social/circles", "search");
 export const toggleCircle = (circleId: string, join: boolean) =>
   req<{ circle: SocialCircle }>("/api/social/circles", "prefs", "POST", { circleId, join });
-
 export async function getMessages(conversationId?: string) {
   const list = () => req<{ conversations?: ConversationSummary[] }>("/api/social/messages", "search");
   const thread = (id: string) => req<{ conversationId?: string; messages?: SocialMessageView[] }>(
@@ -161,13 +141,11 @@ export async function getMessages(conversationId?: string) {
     const [c, m] = await Promise.all([list(), thread(conversationId)]);
     return { conversations: c.conversations ?? [], messages: m.messages ?? [], activeConversationId: m.conversationId ?? conversationId };
   }
-  const conversations = (await list()).conversations ?? [];
-  const firstId = conversations[0]?.conversationId ?? null;
+  const conversations = (await list()).conversations ?? [], firstId = conversations[0]?.conversationId ?? null;
   if (!firstId) return { conversations, messages: [], activeConversationId: null };
   const m = await thread(firstId);
   return { conversations, messages: m.messages ?? [], activeConversationId: m.conversationId ?? firstId };
 }
-
 export async function getClubs(p: { q?: string; focus?: ClubFocus; joinedOnly?: boolean } = {}) {
   const url = withQuery("/api/social/clubs", { q: p.q, focus: p.focus, joined: p.joinedOnly });
   const d = await req<{ clubs?: SocialClubView[] }>(url, "search");
@@ -179,8 +157,7 @@ export const joinSocialClub = (clubId: string) => clubAct<{ club: SocialClubView
 export const leaveSocialClub = (clubId: string) => clubAct<{ ok: boolean; clubId: string }>("leave_club", { clubId });
 export const createClubChallenge = (input: ClubChallengeInput) =>
   clubAct<{ challenge: SocialChallengeView }>("create_challenge", input);
-export const joinClubChallenge = (challengeId: string) =>
-  clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
+export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");
@@ -190,7 +167,6 @@ export const saveDmPreferences = (input: {
 export const submitSafetyReport = (input: {
   targetKind: ModerationReportTargetKind; targetId: string; reason: ModerationReportReason; detail?: string;
 }) => req<{ report: ModerationReportView; duplicate: boolean }>("/api/social/reports", "prefs", "POST", input);
-
 const waitVideo = (v: HTMLVideoElement, ev: "onloadedmetadata" | "onseeked", ms: number, run: () => void) =>
   new Promise<boolean>((resolve) => {
     const t = setTimeout(() => resolve(false), ms);
@@ -198,7 +174,6 @@ const waitVideo = (v: HTMLVideoElement, ev: "onloadedmetadata" | "onseeked", ms:
     v.onerror = () => { clearTimeout(t); resolve(false); };
     run();
   });
-
 /** Extracts representative JPEG keyframes from a video file for visual moderation. */
 export async function extractVideoFrames(file: File, maxFrames = 3): Promise<string[]> {
   if (typeof document === "undefined" || typeof URL?.createObjectURL !== "function" || maxFrames <= 0) return [];
@@ -206,11 +181,9 @@ export async function extractVideoFrames(file: File, maxFrames = 3): Promise<str
   const v = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "metadata" });
   try {
     if (!(await waitVideo(v, "onloadedmetadata", 5_000, () => { v.src = url; })) || !v.videoWidth || !v.videoHeight) return [];
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1;
-    const scale = Math.min(1, 480 / v.videoWidth);
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1, scale = Math.min(1, 480 / v.videoWidth);
     const canvas = Object.assign(document.createElement("canvas"), {
-      width: Math.max(1, Math.round(v.videoWidth * scale)),
-      height: Math.max(1, Math.round(v.videoHeight * scale)),
+      width: Math.max(1, Math.round(v.videoWidth * scale)), height: Math.max(1, Math.round(v.videoHeight * scale)),
     });
     const ctx = canvas.getContext("2d");
     if (!ctx) return [];

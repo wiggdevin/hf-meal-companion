@@ -1,10 +1,8 @@
 "use client";
 import type { DeriveTargetRevisionInput } from "@/lib/profile/derive";
 import type { TargetsResponse } from "@/lib/api-types";
-import {
-  AccountChanged, accountFetch, accountHandle, accountJson, currentAccountOrNull, isCurrent,
-  rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { AccountChanged, accountFetch, accountHandle, accountJson, currentAccountOrNull, isCurrent, rethrowAccountChanged,
+  type AccountHandle } from "@/lib/device/account";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import { SYNCED_EVENT, lastError } from "@/lib/sync/client";

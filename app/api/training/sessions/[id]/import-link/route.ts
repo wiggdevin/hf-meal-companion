@@ -1,6 +1,5 @@
-import {
-  getSessionImportLink, importLinkRequestSchema, linkSessionImport, unlinkSessionImport,
-} from "@/lib/server/training-import-links";
+import { getSessionImportLink, importLinkRequestSchema, linkSessionImport,
+  unlinkSessionImport } from "@/lib/server/training-import-links";
 import { requireUser, readJson, enforceRateLimit, parseUuid, noStoreRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

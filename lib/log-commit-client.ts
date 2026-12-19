@@ -12,14 +12,10 @@ import { announceQueued } from "@/lib/sync/outbox";
 import { mirrorSettled, recordFirst, settled, writeLocalFirst } from "@/lib/log/local-first";
 import { dropMark, mark, measure, newRunId, type TimingPath, type TimingRun } from "@/lib/timing";
 import type { LoggedFood } from "@/lib/types";
-import {
-  dropCommitOp, hasQueuedOp, settleAccepted, settleRefused,
-  type CommitAccepted, type CommitRefused, type OptimisticWrite, type ReconcileOutcome,
-} from "@/lib/log-commit-settle";
-export {
-  reconcileEntry, reconcileFromEntity, retryPendingReconciles,
-  type CommitAccepted, type CommitRefused, type OptimisticWrite,
-} from "@/lib/log-commit-settle";
+import { dropCommitOp, hasQueuedOp, settleAccepted, settleRefused, type CommitAccepted, type CommitRefused, type OptimisticWrite,
+  type ReconcileOutcome } from "@/lib/log-commit-settle";
+export { reconcileEntry, reconcileFromEntity, retryPendingReconciles, type CommitAccepted, type CommitRefused,
+  type OptimisticWrite } from "@/lib/log-commit-settle";
 export { outcomeFor, type CommitOutcome } from "@/lib/log/outcome";
 export { isAccepted } from "@/lib/log/read-result";
 export { logEntryStates, pendingEntryIds, type LogEntryStates } from "@/lib/log/today-state";

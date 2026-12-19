@@ -1,10 +1,8 @@
 /** Turns validated RawProfile entries into typed RuleTemplates and per-item confirmed ProfileInstances. */
 import type { RawProfile } from "@/lib/policy/profiles/schema";
 import { timeWindowKind, type ActiveWindow, type TimeWindowKind } from "@/lib/policy/profiles/time-windows";
-import {
-  ruleId, type EvidenceStrength, type HardBasis, type ProfileInstance, type ProfileSource,
-  type RuleContext, type RuleItem, type RuleStrength,
-} from "@/lib/policy/profiles/types";
+import { ruleId, type EvidenceStrength, type HardBasis, type ProfileInstance, type ProfileSource, type RuleContext, type RuleItem,
+  type RuleStrength } from "@/lib/policy/profiles/types";
 
 export type RuleTemplate = Omit<RuleItem, "confirmation">;
 export type ProfileDefinition = {

@@ -1,6 +1,4 @@
-import type {
-  ActivityLevel, Goal, KcalMinSource, Macros, TargetRevision, TargetSource, TargetWeightSource,
-} from "@/lib/types";
+import type { ActivityLevel, Goal, KcalMinSource, Macros, TargetRevision, TargetSource, TargetWeightSource } from "@/lib/types";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
 export const WEIGHT_TREND_SERIES_DAYS = 21;
 export type ExpenditureResponse = {

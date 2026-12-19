@@ -5,7 +5,7 @@ import CompanionCard from "./CompanionCard";
 import CompanionSlot from "./CompanionSlot";
 import {
   attr, clickBtn, overviewData, qBtn, qRole, reduced, renderReduced, role, stubJsdomScroll, txt,
-} from "@/components/today/_test-helpers";
+} from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const care = vi.hoisted(() => ({ shop: "failed" as unknown, reads: 0 }));
 vi.mock("@/components/today/care/care-api", async (orig) => ({

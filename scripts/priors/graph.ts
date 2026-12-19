@@ -1,8 +1,7 @@
 /** Builds the typed substitute graph from licence-safe taxonomy, nutrient and recipe-context signals. */
 import type { UniverseItem } from "@/lib/foods/universe/derive";
-import {
-  MAX_NEIGHBOURS, SUBSTITUTE_WEIGHTS, substituteScore, type SubstituteEdge, type SubstituteGraph, type SubstituteTerm,
-} from "@/lib/foods/universe/substitutes";
+import { MAX_NEIGHBOURS, SUBSTITUTE_WEIGHTS, substituteScore, type SubstituteEdge, type SubstituteGraph,
+  type SubstituteTerm } from "@/lib/foods/universe/substitutes";
 import { mean, roundTo, sum } from "@/scripts/priors/artifact-io";
 import type { Context } from "@/scripts/priors/context";
 import type { Expansion } from "@/scripts/priors/crosswalk";

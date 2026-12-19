@@ -1,8 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  hydrateChart, KCAL_WEEK_DEFAULT_DAYS, MACROS_TREND_DEFAULT_DAYS, trendDays,
-  type ChartArgs, type NutritionChartRow, type WeightChartRow,
-} from "@/lib/coach/blocks/hydrate-chart";
+import { hydrateChart, KCAL_WEEK_DEFAULT_DAYS, MACROS_TREND_DEFAULT_DAYS, trendDays, type ChartArgs, type NutritionChartRow,
+  type WeightChartRow } from "@/lib/coach/blocks/hydrate-chart";
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydrate-food-search";
 import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";

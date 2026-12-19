@@ -3,9 +3,8 @@ import { sha256Hex } from "@/lib/foods/sha256";
 import type { UniverseItem } from "@/lib/foods/universe/derive";
 import { CUISINES, type CuisineKey } from "@/lib/foods/universe/vocabulary";
 import { PAIR_OCCASIONS, type PairItem } from "@/lib/foods/pairing/questions";
-import {
-  PAIR_FLOOR, PAIR_TEMPLATES, pairKey, TEMPLATE_SIDE_PARTS, type CuratedPair, type SidePart,
-} from "@/lib/foods/pairing/table";
+import { PAIR_FLOOR, PAIR_TEMPLATES, pairKey, TEMPLATE_SIDE_PARTS, type CuratedPair,
+  type SidePart } from "@/lib/foods/pairing/table";
 import { pairScore } from "@/lib/meals/affinity";
 import { mealFamily } from "@/lib/meals/parts";
 import type { TemplateKey } from "@/lib/meals/templates";

@@ -14,7 +14,7 @@ vi.mock("@/components/today/care/sound", () => ({
 import { LEAVES, LEDGER_COPY, SHOP_ITEMS, SLOTS, itemById, placesFor } from "./catalog";
 import { MASCOTS, MASCOT_KEYS } from "@/components/today/island/mascots";
 import { equip, pendingSeeds, purchase, seeds, type ShopState } from "./shop-state";
-import { attr, btn, publicAssetExists, renderMotion, role } from "@/components/today/_test-helpers";
+import { attr, btn, publicAssetExists, renderMotion, role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const SHOP_CSS = readFileSync(join(process.cwd(), "components/today/care/shop/Shop.module.css"), "utf8");
 const click = async (el: Element) => { await act(async () => { fireEvent.click(el); }); };

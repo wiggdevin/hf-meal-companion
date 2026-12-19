@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
-import { ok, stubClient, type TableMap } from "./_harness";
+import { ok, stubClient, type TableMap } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const mocks = vi.hoisted(() => ({ evidence: vi.fn(), profile: vi.fn(), review: vi.fn() }));
 vi.mock("server-only", () => ({}));

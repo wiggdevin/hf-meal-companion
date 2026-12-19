@@ -1,10 +1,7 @@
 // Pure training session state machine shared by client and server (idempotent op history, per-set rev).
 import type { WorkoutModality } from "@/lib/health/contract";
-import {
-  clampSetTimestamps, MAX_HISTORY, MAX_SETS,
-  type PriorPerformance, type SessionDetails, type SessionKind, type TrainingOp, type TrainingSession,
-  type TrainingSet, type TrainingStart,
-} from "@/lib/training/schema";
+import { clampSetTimestamps, MAX_HISTORY, MAX_SETS, type PriorPerformance, type SessionDetails, type SessionKind, type TrainingOp,
+  type TrainingSession, type TrainingSet, type TrainingStart } from "@/lib/training/schema";
 import { activeMs, clamp, exerciseKey, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
 
 export { activeMs, exerciseKey, liveSets, restRemainingMs, setNumber } from "@/lib/training/shared";

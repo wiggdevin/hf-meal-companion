@@ -21,4 +21,3 @@ export const savedAreaDeleteSchema = z.object({ id: z.uuid().optional(), kind: z
   .strict().refine((r) => Boolean(r.id) !== Boolean(r.kind), "Specify either an area id or an area kind to erase.");
 
 export type SavedAreaDraft = z.infer<typeof savedAreaCreateSchema>;
-export type SavedAreaDelete = z.infer<typeof savedAreaDeleteSchema>;

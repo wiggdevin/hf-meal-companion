@@ -2,9 +2,8 @@ import { z } from "zod";
 import { AdultOnlyError } from "@/lib/profile/rate-eligibility";
 import { validateRate } from "@/lib/profile/rate-goal";
 import { accountDay } from "@/lib/server/account-day";
-import {
-  activeTargets, authorTargets, FloorViolationError, restoreTargetRevision, TargetBelowFloorError, writeTargetRevisionSet,
-} from "@/lib/server/targets";
+import { activeTargets, authorTargets, FloorViolationError, restoreTargetRevision, TargetBelowFloorError,
+  writeTargetRevisionSet } from "@/lib/server/targets";
 import { BODY_FAT_SOURCES, type Settings, type TargetRevision } from "@/lib/types";
 import { requireUser, readJson, enforceRateLimit, requestIp, route } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";

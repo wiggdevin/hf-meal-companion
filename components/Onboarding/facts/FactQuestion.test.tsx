@@ -6,7 +6,7 @@ import { firstMissingField, firstUnconfirmedField, PlaybackSentence } from "./Pl
 import { SexChipRow } from "./SexChipRow";
 import { ageFromBirthYear, birthYearFromAge, heightImperial, weightImperial } from "./unit-echo";
 import { emptyFacts, PREFER_NOT_TO_SAY_NOTE, type OnboardingFacts } from "./types";
-import { TODAY_07, btn, fill, pressed, tap, tid } from "../_test-helpers";
+import { TODAY_07, btn, fill, pressed, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
 const FULL: OnboardingFacts = {

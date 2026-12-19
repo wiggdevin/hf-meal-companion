@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, renderHook, screen } from "@testing-library/re
 import SproutStage from "./Sprout";
 import { MASCOT_EVENT, useMascot, wellArt, wellPet } from "./well-pet";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import { attr, btn, renderReduced, role } from "@/components/today/_test-helpers";
+import { attr, btn, renderReduced, role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 type Handle = { userId: string; epoch: number };
 const account = vi.hoisted(() => ({ current: { userId: "a", epoch: 1 } as Handle | null }));

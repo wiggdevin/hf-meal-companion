@@ -1,9 +1,7 @@
 /** Single policy-input builder shared by catalog read-back and newly written barcode drafts. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  labelEvidence, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
-  type StoredAllergenEvidence,
-} from "@/lib/policy/allergens";
+import { labelEvidence, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
+  type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { policyCategoriesOf } from "@/lib/server/catalog";

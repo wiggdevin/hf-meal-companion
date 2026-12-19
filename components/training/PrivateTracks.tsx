@@ -7,15 +7,11 @@ import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/acco
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figures";
 import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
-import {
-  parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary,
-  type TrackConflictReason, type TrackRead, type TrackSaved, type TracksRead,
-} from "@/lib/training/tracks-client";
+import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
+  type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
 import RouteTrace from "./RouteTrace";
-import {
-  AccountGate, Aside, BtnRow, Figure, H3_CLS, LIST_CLS, plural, preferredDistance, RowText, Stack, StatusLine,
-  useAbortSlot, useFocusSwap,
-} from "./ui";
+import { AccountGate, Aside, BtnRow, Figure, H3_CLS, LIST_CLS, plural, preferredDistance, RowText, Stack, StatusLine, useAbortSlot,
+  useFocusSwap } from "./ui";
 
 type ListState = TracksRead | { state: "unread" | "reading" };
 type Candidate = { track: Track; summary: TrackSummary; origin: "file" | "example" };

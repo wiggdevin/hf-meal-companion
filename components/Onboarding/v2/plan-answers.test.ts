@@ -11,7 +11,7 @@ import {
   safetyAnswersFrom, type PlanAnswers, type SafetyRound,
 } from "./plan-answers";
 import { mergeEligibility, readStoredEligibility } from "./stored-eligibility";
-import { ACCOUNT_A, EMPTY_RULES } from "../_test-helpers";
+import { ACCOUNT_A, EMPTY_RULES } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const none: SafetyRound = { picks: [], pregnancy: null, medicines: [], conditionText: "" };
 const ORDER = ["opener", "facts", "week", "safety", "pace", "day", "minor"] as const;

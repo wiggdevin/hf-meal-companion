@@ -1,8 +1,6 @@
 // Normalizes Health Auto Export, Shortcut, and HealthKit payloads into canonical samples/workouts.
-import {
-  healthIngestSampleSchema, healthKitIngestSampleSchema, type NormalizedSample,
-  type NormalizedWorkout, type NormalizeResult, type SampleType, type WorkoutIngest,
-} from "@/lib/health/contract";
+import { healthIngestSampleSchema, healthKitIngestSampleSchema, type NormalizedSample, type NormalizedWorkout, type NormalizeResult,
+  type SampleType, type WorkoutIngest } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
 import { toCanonical } from "@/lib/health/units";
 

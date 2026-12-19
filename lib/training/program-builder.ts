@@ -3,10 +3,8 @@ import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/routines-client"
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
 import { exerciseKey } from "@/lib/training/shared";
 import { generateProgram, swapExercise, type Equipment, type StrengthProgram } from "@/lib/training/strength-program";
-import {
-  programTemplateById, programTemplateForGoal,
-  type DayGuide, type ProgramGoal, type ProgramLevel, type ProgramTemplateId,
-} from "@/lib/training/program-library";
+import { programTemplateById, programTemplateForGoal, type DayGuide, type ProgramGoal, type ProgramLevel,
+  type ProgramTemplateId } from "@/lib/training/program-library";
 
 export type SessionLengthMinutes = 25 | 35 | 45;
 export type ProgramDayDoc = { name: string; kind: "lift" | "run"; focus: string; routineId: string | null; exercises: string[]; guide: DayGuide; minutes: number; weekday: number };

@@ -5,9 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { activationViolations, gatedPairingTable } from "@/lib/foods/pairing/gate";
 import { parsePairingManifest, parsePairingTable } from "@/lib/foods/pairing/schema";
-import {
-  PAIRING_CURATED_SHA256, PAIRING_DIR, PAIRING_MANIFEST_FILE, rowsCuratedHash, TABLE_FILE, type PairingTable,
-} from "@/lib/foods/pairing/table";
+import { PAIRING_CURATED_SHA256, PAIRING_DIR, PAIRING_MANIFEST_FILE, rowsCuratedHash, TABLE_FILE,
+  type PairingTable } from "@/lib/foods/pairing/table";
 import { rulingHash } from "@/lib/foods/universe/artifacts";
 import { NHANES_RULING_SHA256 } from "@/lib/foods/universe/prior";
 

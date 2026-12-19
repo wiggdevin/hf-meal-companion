@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  isSocialRevocationError, localIsoDate, saveSocialProfile, socialErrMsg, type SocialMeResponse,
-} from "@/components/social/social-client";
+import { isSocialRevocationError, localIsoDate, saveSocialProfile, socialErrMsg,
+  type SocialMeResponse } from "@/components/social/social-client";
 import { clearStashedTribePreference } from "@/components/social/tribe-preference";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";

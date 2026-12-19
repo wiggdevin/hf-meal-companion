@@ -7,11 +7,9 @@ import type { MealClockPorts } from "@/lib/coach/meal-type";
 import { buildCandidates, fitScore, NO_SAVED_FOODS, NO_TARGET, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
 import { asksForNoCook, filterSuggestionCandidates, loadSuggestionEvidence, type SuggestionEvidencePort } from "@/lib/coach/suggest-policy";
 import { rankCandidates, rankingState, suggestionRank, type JevAnswers, type JevPort } from "@/lib/coach/suggest-rank";
-import {
-  LABELS_HIDDEN_MESSAGE, NOTHING_LEFT_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SAVED_FOODS_MESSAGE,
-  NO_SNACK_FIT_MESSAGE, NO_TARGET_SUGGEST_MESSAGE, REQUIRES_PREPARATION_MESSAGE,
-  RULE_REVIEW_SUGGEST_MESSAGE, SUGGEST_TIMEOUT_MESSAGE,
-} from "@/lib/coach/suggest-messages";
+import { LABELS_HIDDEN_MESSAGE, NOTHING_LEFT_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SAVED_FOODS_MESSAGE, NO_SNACK_FIT_MESSAGE,
+  NO_TARGET_SUGGEST_MESSAGE, REQUIRES_PREPARATION_MESSAGE, RULE_REVIEW_SUGGEST_MESSAGE,
+  SUGGEST_TIMEOUT_MESSAGE } from "@/lib/coach/suggest-messages";
 import type { FoodHit, SuggestInput } from "@/lib/coach/executors";
 import type { FocusRanking } from "@/lib/meals/plate";
 import { focusNameKey } from "@/lib/shopping/focus";

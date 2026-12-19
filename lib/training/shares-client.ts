@@ -1,9 +1,7 @@
 // Online-only client for private 1-to-1 shared activity cards (GET/POST /api/training/shares).
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import {
-  shareCardResponseSchema, shareFeedSchema, shareManagementSchema, sharePreviewResponseSchema, sharePreviewSchema,
-  type ActivityCard, type ShareAction, type ShareChoice, type ShareDraft, type SharePreview,
-} from "@/lib/training/shares";
+import { shareCardResponseSchema, shareFeedSchema, shareManagementSchema, sharePreviewResponseSchema, sharePreviewSchema,
+  type ActivityCard, type ShareAction, type ShareChoice, type ShareDraft, type SharePreview } from "@/lib/training/shares";
 
 const ENDPOINT = "/api/training/shares";
 const BY_STATUS: Record<number, ShareTrouble> = { 403: "forbidden", 404: "unavailable", 409: "changed", 429: "busy", 503: "busy" };

@@ -4,13 +4,10 @@ import { join } from "node:path";
 import { adminClient } from "@/lib/server/admin";
 import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
 import { loadInputPlan } from "@/scripts/priors/fndds-inputs";
-import {
-  buildRows, diffRows, replaceBatches, type ActiveRevision, type CatalogFood, type InputRow, type RowsResult, type StoredRow,
-} from "@/scripts/priors/fndds-inputs-rows";
-import {
-  nutrientKey, portionKey, postWriteFindings, readReleaseFiles, releaseFindings,
-  type CatalogVersion, type FingerprintRow, type ReleaseEvidence,
-} from "@/scripts/priors/fndds-release";
+import { buildRows, diffRows, replaceBatches, type ActiveRevision, type CatalogFood, type InputRow, type RowsResult,
+  type StoredRow } from "@/scripts/priors/fndds-inputs-rows";
+import { nutrientKey, portionKey, postWriteFindings, readReleaseFiles, releaseFindings, type CatalogVersion, type FingerprintRow,
+  type ReleaseEvidence } from "@/scripts/priors/fndds-release";
 import { assertImportTarget, parseImportArgs } from "@/scripts/priors/import-guard";
 import { FNDDS_FILES, FNDDS_RELEASE, FOUNDATION_SOURCE, INPUT_SOURCES, SR_FILES } from "@/scripts/priors/input-sources";
 import { sha256File } from "@/scripts/priors/inputs";

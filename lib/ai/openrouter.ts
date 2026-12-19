@@ -2,10 +2,8 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ZodType } from "zod";
-import {
-  acceptRefused, callModel, isFinalReply, parseModelJson, ProviderHttpError, SchemaRejection,
-  schemaIssueSummary, type RefuseArg,
-} from "@/lib/ai/call";
+import { acceptRefused, callModel, isFinalReply, parseModelJson, ProviderHttpError, SchemaRejection, schemaIssueSummary,
+  type RefuseArg } from "@/lib/ai/call";
 import { stripJsonFence, toPlainJsonSchema } from "@/lib/ai/json-schema";
 import { openRouterProvenance, type OpenRouterPayload } from "@/lib/ai/openrouter-payloads";
 import { APP_NAME } from "@/lib/brand";

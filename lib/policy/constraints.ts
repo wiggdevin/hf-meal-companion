@@ -2,10 +2,8 @@
 import type { FoodFacetJudgments } from "@/lib/foods/facets";
 import type { NutrientCode } from "@/lib/nutrients/codes";
 import { ingredientRuleMatches, isCustomRule, normalizeRuleText, parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
-import {
-  allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, textNames, withCrustaceanAllowance,
-  type AllergenFinding, type StoredAllergenEvidence,
-} from "@/lib/policy/allergens";
+import { allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, textNames, withCrustaceanAllowance,
+  type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";

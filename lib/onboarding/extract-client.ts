@@ -5,14 +5,10 @@ import { onboardingCallBudgetRemaining } from "@/lib/coach/onboarding-call-budge
 import { extractFastPath } from "@/lib/coach/onboarding-fast-path";
 import { onboardingMayReachModel } from "@/lib/coach/onboarding-allowlist";
 import { onboardingSafetyCheck, type OnboardingSafetyVerdict } from "@/lib/coach/onboarding-safety";
-import {
-  ONBOARDING_FACT_KEYS, onboardingConfidenceBand, onboardingFactsSchema,
-  type OnboardingFactKey, type OnboardingFacts,
-} from "@/lib/coach/ui-blocks";
-import {
-  ageFromBirthYear, displayHeight, displayHeightShort, displayWeight, ONBOARDING_DEFAULT_UNITS,
-  type OnboardingUnits,
-} from "@/lib/onboarding/units";
+import { ONBOARDING_FACT_KEYS, onboardingConfidenceBand, onboardingFactsSchema, type OnboardingFactKey,
+  type OnboardingFacts } from "@/lib/coach/ui-blocks";
+import { ageFromBirthYear, displayHeight, displayHeightShort, displayWeight, ONBOARDING_DEFAULT_UNITS,
+  type OnboardingUnits } from "@/lib/onboarding/units";
 
 export type OnboardingBlockedReason = Extract<OnboardingSafetyVerdict, { blocked: true }>["reason"];
 export type OnboardingFactsDisplay = { height?: string; heightShort?: string; weight?: string; age?: number };

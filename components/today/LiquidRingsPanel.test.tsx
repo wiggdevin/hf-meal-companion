@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FullPanel, panelSpoken } from "@/components/today/LiveWidgetPanels";
 import { WIDGET_PANELS, cleanPrefs } from "@/lib/today/widget-prefs";
-import { panelData } from "./_test-helpers";
+import { panelData } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const data = panelData({ consumed: { kcal: 500, protein: 60, carbs: 40, fat: 20 } });
 const macrosIn = (markup: string) => [...markup.matchAll(/<g[^>]*data-macro="(\w+)"/g)].map((m) => m[1]);

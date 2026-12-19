@@ -7,10 +7,9 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
-import {
-  buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday,
-  WEEKDAY_SHORT, type BuilderAnswers, type BuilderContext, type ProgramDayDoc, type ProgramDoc, type SessionLengthMinutes,
-} from "@/lib/training/program-builder";
+import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT,
+  type BuilderAnswers, type BuilderContext, type ProgramDayDoc, type ProgramDoc,
+  type SessionLengthMinutes } from "@/lib/training/program-builder";
 import { readActiveProgram } from "@/lib/training/program-client";
 import { guideSummary, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";

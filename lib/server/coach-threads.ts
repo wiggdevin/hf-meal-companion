@@ -29,17 +29,14 @@ export const CONVERSATION_KINDS = ["chat", "weekly_review"] as const;
 export const INCOMPLETE_TURN_WINDOW_MS = 60_000, INCOMPLETE_TURN_REPLY = "I could not finish that one. Ask me again.";
 const IN_PROGRESS = "Still working on that one. Try again in a moment.";
 const SEARCH_THREAD_LIMIT = 20, SEARCH_MATCHES_PER_THREAD = 3, SEARCH_PARALLEL = 4;
-
 export function view(row: MessageRow) {
   const provenance = messageProvenance(row);
   return { id: row.id, role: row.role, content: row.content, seq: row.seq, ...(provenance ? { provenance } : {}) };
 }
-
 export function replayActions(toolCalls: unknown): CoachAction[] {
   if (!isRecord(toolCalls) || !Array.isArray(toolCalls.actions)) return [];
   return toolCalls.actions.flatMap((a) => { const p = groundedCoachActionSchema.safeParse(a); return p.success ? [p.data] : []; });
 }
-
 function replayCards(tc: unknown): { suggestions: CoachSuggestion[]; composed: ComposedMeal[]; fastPath?: true; intent?: Intent; rules?: RulesStamp | null } {
   if (!isRecord(tc)) return { suggestions: [], composed: [] };
   const composed = Array.isArray(tc.composed) ? tc.composed as ComposedMeal[]
@@ -51,10 +48,8 @@ function replayCards(tc: unknown): { suggestions: CoachSuggestion[]; composed: C
     ...(tc.rules === undefined ? {} : { rules: parseRulesStamp(tc.rules) }),
   };
 }
-
 export const threadAcceptsTurn = (requested: "chat" | "plan", actual: string): boolean =>
   requested === "plan" ? actual === "plan" : (CONVERSATION_KINDS as readonly string[]).includes(actual);
-
 export async function assertChatCapacity(client: SupabaseClient, userId: string): Promise<void> {
   const { count, error } = await client.from("coach_threads").select("id", { count: "exact", head: true })
     .eq("user_id", userId).eq("kind", "chat").is("deleted_at", null);
@@ -176,31 +171,26 @@ export async function threadHistory(
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
     messages, pendingDraft: findPendingDraft(sorted, messages) };
 }
-
 export async function nextSeq(client: SupabaseClient, threadId: string): Promise<number> {
   const { data } = await client.from("coach_messages").select("seq")
     .eq("thread_id", threadId).order("seq", { ascending: false }).limit(1).maybeSingle();
   return ((data as { seq: number } | null)?.seq ?? 0) + 1;
 }
-
 export async function lastAiCallId(admin: SupabaseClient, userId: string, purpose: string | readonly string[]): Promise<string | null> {
   const { data } = await admin.from("ai_calls").select("id").eq("user_id", userId)
     .in("purpose", typeof purpose === "string" ? [purpose] : [...purpose]).eq("status", "ok")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   return (data as { id: string } | null)?.id ?? null;
 }
-
 function convError(err: unknown, data: unknown, action: string): void {
   if (err) throw new HttpError(500, "internal", `Could not ${action} the thread.`);
   if (!data) throw new HttpError(404, "not_found", "No such thread.");
 }
-
 export async function deleteChatThread(client: SupabaseClient, userId: string, threadId: string): Promise<void> {
   const { data, error } = await client.from("coach_threads").update({ deleted_at: new Date().toISOString() })
     .eq("user_id", userId).eq("id", threadId).in("kind", CONVERSATION_KINDS).is("deleted_at", null).select("id").maybeSingle();
   convError(error, data, "delete");
 }
-
 export async function clearChatThread(client: SupabaseClient, userId: string, threadId: string): Promise<void> {
   const { data, error } = await client.from("coach_threads").select("id")
     .eq("user_id", userId).eq("id", threadId).in("kind", CONVERSATION_KINDS).is("deleted_at", null).maybeSingle();
@@ -210,7 +200,6 @@ export async function clearChatThread(client: SupabaseClient, userId: string, th
     .eq("user_id", userId).eq("id", threadId) : del;
   if (del.error || upd.error) throw new HttpError(500, "internal", "Could not clear the chat.");
 }
-
 export async function renameChatThread(
   client: SupabaseClient, userId: string, threadId: string, title: string,
 ): Promise<{ id: string; title: string | null; kind: string; lastMessageAt: string | null }> {
@@ -221,7 +210,6 @@ export async function renameChatThread(
   const r = data as ThreadSummaryRow;
   return { id: r.id, title: r.title, kind: r.kind, lastMessageAt: r.last_message_at };
 }
-
 export function searchSnippet(content: string, q: string): string {
   const clean = content.replace(/\s+/g, " ").trim();
   if (clean.length <= 120) return clean;
@@ -230,7 +218,6 @@ export function searchSnippet(content: string, q: string): string {
   const start = Math.max(0, Math.min((hits.length ? Math.min(...hits) : 0) - 40, clean.length - 120));
   return `${start > 0 ? "…" : ""}${clean.slice(start, start + 120).trim()}${start + 120 < clean.length ? "…" : ""}`;
 }
-
 export async function searchChatThreads(client: SupabaseClient, userId: string, q: string): Promise<ThreadSearchResult[]> {
   let threads: { id: string; title: string | null; last_message_at: string | null }[];
   try {
@@ -238,8 +225,7 @@ export async function searchChatThreads(client: SupabaseClient, userId: string, 
       .eq("user_id", userId).eq("kind", "chat").is("deleted_at", null)
       .order("last_message_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).range(from, to));
   } catch { throw new HttpError(500, "internal", "Could not search your threads."); }
-  const lowerQ = q.toLocaleLowerCase("en-US");
-  const results: ThreadSearchResult[] = [];
+  const lowerQ = q.toLocaleLowerCase("en-US"), results: ThreadSearchResult[] = [];
   // Rank per thread in small batches so one chatty thread cannot crowd out matches in other chats.
   for (let i = 0; i < threads.length && results.length < SEARCH_THREAD_LIMIT; i += SEARCH_PARALLEL) {
     const batch = threads.slice(i, i + SEARCH_PARALLEL);
@@ -259,7 +245,6 @@ export async function searchChatThreads(client: SupabaseClient, userId: string, 
   }
   return results.slice(0, SEARCH_THREAD_LIMIT);
 }
-
 /** Saves one turn atomically via service-role `coach_save_turn` RPC with caller-verified `user_id`. */
 export async function persist(
   _client: SupabaseClient, threadId: string, rows: MessageRow[], newThreadTitle: string | null,
@@ -278,7 +263,6 @@ export async function persist(
   if (rows.some((r) => typeof seqs.get(r.id) !== "number")) throw new HttpError(500, "internal", "Could not save the turn.");
   return rows.map((r) => ({ ...r, seq: seqs.get(r.id) as number }));
 }
-
 function saveError(error: { message?: string }, newThread: boolean): HttpError {
   const msg = error.message ?? "";
   if (msg.includes("coach_chat_limit")) return new HttpError(409, "chat_limit", "You have eight chats. Continue an existing chat.");

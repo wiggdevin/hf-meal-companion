@@ -5,7 +5,7 @@ import { coachTurnRequestSchema } from "@/lib/coach/types";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { TEST_USER } from "@/tests/helpers/account";
-import { btn, fill, tap } from "./_helpers-a";
+import { btn, fill, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const io = vi.hoisted(() => ({
   postTurn: vi.fn(async (..._a: unknown[]) => ({

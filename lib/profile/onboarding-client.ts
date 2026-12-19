@@ -14,13 +14,10 @@ import { settingsProfileFromRow, settingsProfileToRow, type UserSettingsProfileR
 import { persistDerivedTargetRevision, settingsWithTargetRevision } from "@/lib/targets/client";
 import { latestWeighInKg, saveMorningWeight } from "@/lib/today/water-and-weight";
 import type { Settings, TargetRevision } from "@/lib/types";
-import {
-  eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers, type TargetEligibility,
-} from "@/lib/profile/rate-eligibility";
-import {
-  buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags,
-  type OnboardingState, type PlanField, type PreferenceFlag, weightLbFor,
-} from "./onboarding-state";
+import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
+  type TargetEligibility } from "@/lib/profile/rate-eligibility";
+import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, type OnboardingState,
+  type PlanField, type PreferenceFlag, weightLbFor } from "./onboarding-state";
 
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;

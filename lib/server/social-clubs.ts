@@ -110,19 +110,22 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
     joinedIds = rows.map((m) => m.club_id);
     if (!joinedIds.length) return [];
   }
-  // `is_active`, `focus`, and `joinedOnly` push into Postgres; `q` filters after paged read for unit-test mock parity.
+  const q = options.q?.trim().toLowerCase() ?? "";
+  const pushQ = q.length > 0 && !/[(),*"]/.test(q);
+  const pattern = pushQ ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : "";
   const clubs = await runPaged(() => {
     const base = () => {
       let query = soc(admin, "clubs").select(CLUB_COLS).eq("is_active", true);
       if (options.focus) query = query.eq("focus", options.focus);
+      if (pushQ) query = query.or(`name.ilike.${pattern},description.ilike.${pattern},slug.ilike.${pattern}`);
       return query.order("created_at", { ascending: false }).order("id", { ascending: false });
     };
     return joinedIds ? fetchByKeyChunks<string, ClubRow>(joinedIds, (batch) => base().in("id", batch))
       : fetchAllRows<ClubRow>((from, to) => base().range(from, to));
   }, "Could not load community clubs.");
-  const q = options.q?.trim().toLowerCase() ?? "";
   const filtered = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
-    .filter((c) => !q || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q))
+    .filter((c) => !q || pushQ || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)
+      || c.slug.toLowerCase().includes(q))
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).slice(offset, offset + limit);
   if (!filtered.length) return [];
   return hydrateClubViews(admin, filtered, viewerProfileId, blockedIds,

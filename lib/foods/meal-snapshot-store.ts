@@ -4,10 +4,8 @@ import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { snapshotUsable, type MealSnapshotV2 } from "@/lib/meals/snapshot";
 import { snapshotV3Usable, type MealSnapshotV3 } from "@/lib/meals/snapshot-v3";
 import type { EligibleFoods } from "@/lib/server/eligible-foods";
-import {
-  deleteMeta, forgetMealSnapshot, getMeta, MEAL_SNAPSHOT_KEY, mealSnapshotEpoch, putMealSnapshotIfCurrent,
-  settleSnapshotForget,
-} from "@/lib/sync/idb";
+import { deleteMeta, forgetMealSnapshot, getMeta, MEAL_SNAPSHOT_KEY, mealSnapshotEpoch, putMealSnapshotIfCurrent,
+  settleSnapshotForget } from "@/lib/sync/idb";
 
 export { MEAL_SNAPSHOT_KEY };
 export type StoredMealSnapshot = {

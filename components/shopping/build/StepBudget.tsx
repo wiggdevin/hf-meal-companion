@@ -3,11 +3,10 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
 import PriceModeSelector from "@/components/shopping/PriceModeSelector";
-import { BudgetPresetChips, CurrencyChips, SHOP_CURRENCIES } from "@/components/shopping/shared";
+import { BudgetPresetChips, CurrencyChips } from "@/components/shopping/shared";
 import { normalizePriceMode, type PriceMode } from "@/lib/shopping/pricing";
 import styles from "./build.module.css";
 
-export const CURRENCIES = SHOP_CURRENCIES;
 export const defaultCurrency = (countryCode: string | null | undefined) => countryCode === "US" ? "USD" : null;
 
 /** Build step 1: optional budget target, currency, and price strategy. */

@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FoodComponent, Macros, RuleMark } from "@/lib/types";
-import { btn, tap } from "./_helpers-a";
+import { btn, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 import EditSlotSheet from "./EditSlotSheet";
 
 const line = (name: string): FoodComponent => ({

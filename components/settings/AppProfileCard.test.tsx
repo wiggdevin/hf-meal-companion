@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings } from "@/lib/store";
-import { btn, role } from "../_helpers-b";
+import { btn, role } from "@/tests/helpers/coloc/components/_helpers-b";
 import AppProfileCard from "./AppProfileCard";
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn() }));

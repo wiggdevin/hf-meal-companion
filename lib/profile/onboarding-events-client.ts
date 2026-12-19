@@ -1,11 +1,7 @@
 "use client";
-import {
-  accountFetch, accountHandle, currentAccountOrNull, onAccountGone, type AccountHandle,
-} from "@/lib/device/account";
-import {
-  ONBOARDING_EVENTS_MAX, type OnboardingEvent, type OnboardingEventFlowVersion,
-  type OnboardingEventPilotArm, type OnboardingEventQuestion, type OnboardingEventStep,
-} from "@/lib/profile/onboarding-events";
+import { accountFetch, accountHandle, currentAccountOrNull, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { ONBOARDING_EVENTS_MAX, type OnboardingEvent, type OnboardingEventFlowVersion, type OnboardingEventPilotArm,
+  type OnboardingEventQuestion, type OnboardingEventStep } from "@/lib/profile/onboarding-events";
 
 const FLOW_VERSION: OnboardingEventFlowVersion = "onboarding_v2";
 export type OnboardingEventInput =

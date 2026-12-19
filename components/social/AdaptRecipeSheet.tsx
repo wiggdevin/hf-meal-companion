@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Sheet from "@/components/Sheet";
-import {
-  getAdaptPreview, isSocialRevocationError, saveAdaptedMeal, socialErrMsg, SocialApiError,
-} from "@/components/social/social-client";
+import { getAdaptPreview, isSocialRevocationError, saveAdaptedMeal, socialErrMsg,
+  SocialApiError } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import KcalText from "@/components/ui/KcalText";
@@ -13,11 +12,8 @@ import Tag from "@/components/ui/Tag";
 import { avoidMark } from "@/lib/foods/rule-marks";
 import { avoidedLine, type LocalAvoids } from "@/lib/recipes/local-avoid";
 import { phoneAvoids, usePhoneRuleInputs } from "@/lib/recipes/recipe-freshness";
-import {
-  canOmitIngredient, computeAfterMacros, isAdaptSaveReady,
-  type AdaptChoiceInput, type AdaptIngredientPreview, type AdaptMacros,
-  type AdaptPreviewResponse, type AdaptSaveResponse,
-} from "@/lib/social/adapt-types";
+import { canOmitIngredient, computeAfterMacros, isAdaptSaveReady, type AdaptChoiceInput, type AdaptIngredientPreview,
+  type AdaptMacros, type AdaptPreviewResponse, type AdaptSaveResponse } from "@/lib/social/adapt-types";
 import type { SocialPostView } from "@/lib/social/types";
 
 const fmtGrams = (g: number | null) => (g === null ? "amount unknown" : `${Math.round(g * 10) / 10} g`);

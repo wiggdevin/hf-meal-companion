@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeAdmin, type CircuitRow } from "./_harness";
+import { fakeAdmin, type CircuitRow } from "@/tests/helpers/coloc/lib/ai/_harness";
 
 const now = () => new Date().toISOString();
 const old = () => new Date(Date.now() - 11 * 60 * 1000).toISOString();

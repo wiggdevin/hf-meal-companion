@@ -30,7 +30,6 @@ const UNCHECKED = "This recipe could not be checked against your current food ru
 const REVIEW_RULES = "Review your food rules in Settings to check this recipe.";
 const SUBSTITUTED = "A substituted ingredient has not been checked against your current food rules.";
 const POLICY_UNAVAILABLE = "Your food rules could not be checked. Try again shortly.";
-
 export type SelectionRuleMarks = Map<string, RuleMark | null> & {
   preferenceFlags?: string[];
   /** Pinned revisions' methods by revision id; Cook on Today reads these, never current. */
@@ -48,27 +47,21 @@ export type MarkedRecipeCandidates = {
 /** Optional account taste read; must never reject, and is bounded by TASTE_DEADLINE_MS. */
 export type TasteRead = () => Promise<RecipeTaste | undefined>;
 export const TASTE_DEADLINE_MS = 1500;
-
 type Revision = CatalogWarmRow & {
   catalog_food_id: number; policy_categories: string[] | null;
   catalog_foods?: { source: string | null } | { source: string | null }[] | null;
 };
-
 /** Same flag normalization as selection GET and eligible-food paths. */
 export function recipeFlagsFrom(dietPrefs: unknown): PolicyPreferenceFlag[] {
   const raw = (dietPrefs as { flags?: unknown } | null | undefined)?.flags;
   return normalizePreferenceFlags(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []) as PolicyPreferenceFlag[];
 }
-
 function revisionSource(row: Revision): string | null {
-  const value = row.catalog_foods;
-  return (Array.isArray(value) ? value[0] : value)?.source ?? null;
+  const value = row.catalog_foods; return (Array.isArray(value) ? value[0] : value)?.source ?? null;
 }
-
 const policyUnavailable = (cause?: unknown) => new HttpError(503, "recipe_policy_unavailable", POLICY_UNAVAILABLE, cause ? { cause } : undefined);
 const check = (error: { message: string } | null) => { if (error) throw policyUnavailable(error); };
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
 async function readAvoid(client: SupabaseClient, userId: string) {
   try {
     const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
@@ -173,25 +166,21 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
     favoriteFoodRefIds: (foodStars.data ?? []).map((row) => row.food_ref_id),
   };
 }
-
 function boundedTaste(readTaste?: TasteRead): Promise<RecipeTaste | undefined> {
   if (!readTaste) return Promise.resolve(undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), TASTE_DEADLINE_MS); });
   return Promise.race([readTaste(), late]).finally(() => clearTimeout(timer));
 }
-
 function rankFound(recipes: CatalogRecipe[], search: RecipeSearch, account: Awaited<ReturnType<typeof accountContext>>, taste?: RecipeTaste) {
   return findRecipeCandidates(recipes, search, account.forRecipe, {
     favoriteRecipeIds: account.favoriteRecipeIds, favoriteFoodRefIds: account.favoriteFoodRefIds,
     usualFoodRefIds: [], ...(taste ? { taste } : {}),
   });
 }
-
 const rulesUnreadMark = (error: unknown): RuleMark => ({
   verdict: "unknown", reason: error instanceof HttpError && error.code === "rule_review_required" ? REVIEW_RULES : UNCHECKED,
 });
-
 function uncheckedRecipe(recipe: CatalogRecipe, mark: RuleMark): MarkedRecipe {
   const own = recipeEligibility(recipe, { profile: EMPTY_PROFILE });
   return { ...recipe, ruleMark: mark, eligibility: {
@@ -199,7 +188,6 @@ function uncheckedRecipe(recipe: CatalogRecipe, mark: RuleMark): MarkedRecipe {
     reasons: [...own.reasons, { code: "rules_unavailable", message: mark.reason }],
   } };
 }
-
 export async function loadRecipeCandidates(
   client: SupabaseClient, userId: string, search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead,
 ): Promise<AccountRecipeCandidates> {
@@ -212,17 +200,13 @@ export async function loadRecipeCandidates(
     preferenceFlags: account.preferenceFlags, ...(taste ? { taste } : {}),
   };
 }
-
 export async function loadMarkedRecipeCandidates(
   client: SupabaseClient, userId: string, search: RecipeSearch, asOf: Date = new Date(), readTaste?: TasteRead,
 ): Promise<MarkedRecipeCandidates> {
-  const recipes = await searchCatalog(client, search);
-  const tasteRead = boundedTaste(readTaste);
+  const recipes = await searchCatalog(client, search), tasteRead = boundedTaste(readTaste);
   let account: Awaited<ReturnType<typeof accountContext>>;
-  try { account = await accountContext(client, userId, recipes, asOf); }
-  catch (error) {
-    const mark = rulesUnreadMark(error);
-    const found = findRecipeCandidates(recipes, search, { profile: EMPTY_PROFILE });
+  try { account = await accountContext(client, userId, recipes, asOf); } catch (error) {
+    const mark = rulesUnreadMark(error), found = findRecipeCandidates(recipes, search, { profile: EMPTY_PROFILE });
     return { candidates: found.candidates.map((r) => uncheckedRecipe(r, mark)),
       noResultReasons: [mark.reason, ...found.noResultReasons], exactMatch: found.exactMatch, rulesFingerprint: null };
   }
@@ -231,7 +215,6 @@ export async function loadMarkedRecipeCandidates(
     noResultReasons: found.noResultReasons, exactMatch: found.exactMatch,
     rulesFingerprint: account.rulesFingerprint, preferenceFlags: account.preferenceFlags };
 }
-
 async function loadDetail(client: SupabaseClient, userId: string, id: string, asOf: Date, marked: boolean) {
   const recipe = await getCatalogRecipe(client, id);
   if (!recipe) return null;
@@ -244,18 +227,14 @@ async function loadDetail(client: SupabaseClient, userId: string, id: string, as
     return { recipe: uncheckedRecipe(recipe, rulesUnreadMark(error)), rulesFingerprint: null };
   }
 }
-
 export const loadRecipeDetail = (client: SupabaseClient, userId: string, id: string, asOf: Date = new Date()) =>
   loadDetail(client, userId, id, asOf, false) as Promise<{ recipe: RecipeCandidate; rulesFingerprint: string; preferenceFlags: string[] } | null>;
-
 export const loadMarkedRecipeDetail = (client: SupabaseClient, userId: string, id: string, asOf: Date = new Date()) =>
   loadDetail(client, userId, id, asOf, true) as Promise<{ recipe: MarkedRecipe; rulesFingerprint: string | null; preferenceFlags?: string[] } | null>;
-
 /** Thrown by preview when rules could not be read, so no proof is stored. */
 export class RecipeRulesUnchecked extends HttpError {
   constructor(readonly ruleMark: RuleMark) { super(422, "recipe_rules_unchecked", ruleMark.reason); }
 }
-
 /** Maps eligibility to one ruleMark; anything not clearly eligible with zero reasons fails closed. */
 export function ruleMarkFromEligibility(eligibility: RecipeEligibility): RuleMark | null {
   const reasons = Array.isArray(eligibility?.reasons) ? eligibility.reasons : [];
@@ -266,7 +245,6 @@ export function ruleMarkFromEligibility(eligibility: RecipeEligibility): RuleMar
   if (rule) return { verdict: "unknown", reason: rule.message };
   return { verdict: "unknown", reason: reasons[0] ? `${UNCHECKED} ${reasons[0].message}` : UNCHECKED };
 }
-
 export function candidateRuleMark(recipe: RecipeCandidate, snapshot?: readonly unknown[]): RuleMark | null {
   try {
     const verdict = ruleMarkFromEligibility(recipe.eligibility);
@@ -274,10 +252,8 @@ export function candidateRuleMark(recipe: RecipeCandidate, snapshot?: readonly u
     return snapshot !== undefined && hasUnjudgedLine(recipe, snapshot) ? { verdict: "unknown", reason: SUBSTITUTED } : null;
   } catch { return { verdict: "unknown", reason: UNCHECKED }; }
 }
-
 export const withRuleMark = <T extends RecipeCandidate>(recipe: T): T & { ruleMark: RuleMark | null } =>
   ({ ...recipe, ruleMark: candidateRuleMark(recipe) });
-
 export async function acceptedSelectionRuleMark(
   client: SupabaseClient, userId: string,
   selection: { id: string; recipeRevisionId: string; ingredientSnapshot?: readonly unknown[] },
@@ -288,7 +264,6 @@ export async function acceptedSelectionRuleMark(
     return marks.preferenceFlags ? { ruleMark, preferenceFlags: marks.preferenceFlags } : { ruleMark };
   } catch { return { ruleMark: { verdict: "unknown", reason: UNCHECKED } }; }
 }
-
 /** Judges each accepted selection's pinned revision under current rules; never throws or drops rows. */
 export async function acceptedSelectionRuleMarks(
   client: SupabaseClient, userId: string,

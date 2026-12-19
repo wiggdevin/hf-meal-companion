@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { CLEAR_AT, DELETE_AT } from "@/lib/today/swipe-detents";
-import { btn, tap } from "./_helpers-a";
+import { btn, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 import MealCardActions, { SWIPE_SETTLE } from "./MealCardActions";
 
 const node = (revealed: number) => (

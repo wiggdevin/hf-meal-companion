@@ -9,10 +9,8 @@ import FavoritesStrip from "@/components/FavoritesStrip";
 import FoodDetailSheet from "@/components/FoodDetailSheet";
 import LogFoodPortion from "@/components/LogFoodSheet.Portion";
 import { localOnlyMessage, pickForCard, sheetCard } from "@/components/LogFoodSheet.picks";
-import {
-  BADGE_MINE_CLASS, BADGE_MINE_STYLE, BADGE_USDA_CLASS, BADGE_USDA_STYLE,
-  ROW_CLASS, ROW_META_CLASS, ROW_STYLE, ROW_TITLE_CLASS, SECTION_LABEL_CLASS,
-} from "@/components/LogFoodSheet.styles";
+import { BADGE_MINE_CLASS, BADGE_MINE_STYLE, BADGE_USDA_CLASS, BADGE_USDA_STYLE, ROW_CLASS, ROW_META_CLASS, ROW_STYLE,
+  ROW_TITLE_CLASS, SECTION_LABEL_CLASS } from "@/components/LogFoodSheet.styles";
 import { MacroFigure, MacroLine } from "@/components/nutrition/MacroText";
 import ProjectedDayTotals, { type DayProjection } from "@/components/ProjectedDayTotals";
 import Sheet, { Pill } from "@/components/Sheet";

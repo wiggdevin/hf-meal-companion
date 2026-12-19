@@ -7,7 +7,7 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { defaultStore } from "@/lib/store";
 import type { Store } from "@/lib/types";
-import { attr, btn, hasAll, qbtn, qs, role, tap } from "../_helpers-b";
+import { attr, btn, hasAll, qbtn, qs, role, tap } from "@/tests/helpers/coloc/components/_helpers-b";
 
 const loadAccepted = vi.hoisted(() => vi.fn<() => Promise<AcceptedRecipeSelection[]>>());
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: loadAccepted }));

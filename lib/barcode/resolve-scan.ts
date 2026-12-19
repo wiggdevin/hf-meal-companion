@@ -1,8 +1,7 @@
 /** Account-bound barcode resolution with offline cache fallback and retry queue. */
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
-import {
-  BarcodeRejected, ScanUnavailable, offlineMatch, scanGtin, scanRulesStamp, toCachedRevision, type BarcodeResponse,
-} from "@/lib/barcode/client";
+import { BarcodeRejected, ScanUnavailable, offlineMatch, scanGtin, scanRulesStamp, toCachedRevision,
+  type BarcodeResponse } from "@/lib/barcode/client";
 import { addPendingScan, rememberScan, resolveOffline } from "@/lib/barcode/scan-cache";
 import type { TimingRun } from "@/lib/timing";
 

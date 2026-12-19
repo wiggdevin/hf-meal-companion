@@ -109,10 +109,8 @@ export function mergeIntents(...lists: readonly (readonly SettingsIntent[])[]): 
   for (const list of lists) for (const i of list) { const p = byKey.get(i.key); byKey.set(i.key, p ? composeIntents(p, i) : i); }
   return [...byKey.values()];
 }
-
 export const diffIntents = (row: SettingsRow, payload: SettingsRow): SettingsIntent[] =>
   Object.entries(payload).filter(([k, v]) => !SERVER_OWNED.has(k) && !sameValue(row[k], v)).map(([key, value]) => ({ key, value }));
-
 export function foldQueued(base: SettingsRow, intents: readonly SettingsIntent[], payload: SettingsRow, fills: readonly SettingsIntent[] = []): SettingsIntent[] {
   const byKey = new Map(intents.map((i) => [i.key, i]));
   for (const [key, value] of Object.entries(payload)) {
@@ -126,7 +124,6 @@ export function foldQueued(base: SettingsRow, intents: readonly SettingsIntent[]
   }
   return [...byKey.values()];
 }
-
 export function frozenIntents(stored: SettingsBaseline | null, op: SettingsOp): { intents: SettingsIntent[]; held: SettingsIntent[] } | undefined {
   if (!op.intents) return undefined;
   const checked = op.intents.filter(isIntent).map(storedIntent);
@@ -141,7 +138,6 @@ export function frozenIntents(stored: SettingsBaseline | null, op: SettingsOp): 
   }
   return { intents, held };
 }
-
 function withoutHeld(payload: SettingsRow, held: readonly SettingsIntent[]): SettingsRow {
   const out: SettingsRow = { ...payload };
   for (const i of held) {
@@ -150,7 +146,6 @@ function withoutHeld(payload: SettingsRow, held: readonly SettingsIntent[]): Set
   }
   return out;
 }
-
 export function withFrozenIntents(stored: SettingsBaseline | null, queued: readonly SettingsOp[]): { queued: SettingsOp[]; held: SettingsIntent[] } {
   if (stored === null || stored.sent === null) return { queued: [...queued], held: [] };
   let held: SettingsIntent[] = [];

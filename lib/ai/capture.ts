@@ -1,9 +1,7 @@
 /** Capture model orchestration: OpenRouter-primary for text/photo/label, Gemini-primary for voice. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  classifyFailure, generateStructured, isCapacityFailure, MODELS, ProviderHttpError, SchemaRejection,
-  type GenerateDeps, type RouteOverride,
-} from "@/lib/ai/adapter";
+import { classifyFailure, generateStructured, isCapacityFailure, MODELS, ProviderHttpError, SchemaRejection, type GenerateDeps,
+  type RouteOverride } from "@/lib/ai/adapter";
 import { openRouterAttested } from "@/lib/ai/attestation";
 import { isCallerCancellation, isPermissionDeniedFailure, worthAnotherModel } from "@/lib/ai/failures";
 import { LANES } from "@/lib/ai/lanes";

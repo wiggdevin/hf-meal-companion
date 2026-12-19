@@ -1,7 +1,6 @@
 import { z } from "zod";
-import {
-  createChallenge, createClub, joinChallenge, joinClub, leaveChallenge, leaveClub, listClubsAndChallenges,
-} from "@/lib/server/social-clubs";
+import { createChallenge, createClub, joinChallenge, joinClub, leaveChallenge, leaveClub,
+  listClubsAndChallenges } from "@/lib/server/social-clubs";
 import type { ClubFocus } from "@/lib/social/types";
 import { enforceRateLimit, readJson, readySocial, requireUser, socialJson, socialRun } from "../_social-route";
 

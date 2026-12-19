@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resetTestAccount } from "@/tests/helpers/account";
-import { m, makeExtra } from "./_domain-helpers";
+import { m, makeExtra } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { defaultStore, foodsFromSyncRows, migrateExtraItems } from "./store";
 import type { LoggedFood } from "./types";
 

@@ -1,6 +1,4 @@
-import {
-  accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 
 export type TribeChoice = "sweet" | "salty";

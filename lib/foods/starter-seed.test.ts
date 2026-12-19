@@ -4,7 +4,7 @@ import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account"
 import { TEST_USER } from "@/tests/helpers/account";
 import type { persistStarterSelection } from "./starter-client";
 import { remoteHasFoods as readRemoteHistory, seedZeroFoodAccount, type SeedDependencies } from "./starter-seed";
-import { EMPTY_RULES, makeFood, targetStore } from "./_harness";
+import { EMPTY_RULES, makeFood, targetStore } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const remoteReads = vi.hoisted(() => ({ tables: [] as string[] }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: (t: string) => {

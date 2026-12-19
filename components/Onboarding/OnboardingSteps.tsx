@@ -14,10 +14,8 @@ import Stepper from "@/components/Stepper";
 import BodyFatSourceField from "@/components/BodyFatSourceField";
 import GoalRateField, { rateClampCopy, rateSentence } from "@/components/GoalRateField";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
-import {
-  enforcedFlags, missingProfileFields, parsedWeightKg, previewCompletedSettings,
-  type OnboardingAction, type OnboardingState, type PreferenceFlag,
-} from "@/lib/profile/onboarding-state";
+import { enforcedFlags, missingProfileFields, parsedWeightKg, previewCompletedSettings, type OnboardingAction, type OnboardingState,
+  type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import { todayIso } from "@/lib/settings/date";
 import { needsBirthDate } from "@/components/Onboarding/legacy-eligibility";
 import type { CookingEffort } from "@/lib/sync/user-settings";

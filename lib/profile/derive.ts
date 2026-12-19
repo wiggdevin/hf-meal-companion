@@ -1,9 +1,7 @@
 /** Sole derivation authority for target revisions, pin application, eligibility, floors, and seeds. */
 import { adjustCalories, type DayCategory } from "@/lib/scaling";
-import {
-  ACTIVITY_MODEL_VERSION, bmr, bmrMethod, deriveTargets, energyProfileFrom, isProfileComplete,
-  isoDay, weightForTargets, type EnergyFloorBound,
-} from "@/lib/profile/energy";
+import { ACTIVITY_MODEL_VERSION, bmr, bmrMethod, deriveTargets, energyProfileFrom, isProfileComplete, isoDay, weightForTargets,
+  type EnergyFloorBound } from "@/lib/profile/energy";
 import { macroMinimumKcal } from "@/lib/profile/rate-goal";
 import { AdultOnlyError, isMinorOn, paceAllowed, standardProtein, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import type { Macros, Settings, TargetPins, TargetRevision, TargetRevisionFloors, TargetSeed, TargetSet, TargetSource } from "@/lib/types";

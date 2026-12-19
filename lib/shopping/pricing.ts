@@ -15,7 +15,6 @@ export const PRICE_MODE_OPTIONS: readonly { value: PriceMode; label: string; sho
 ];
 export const isPriceMode = (v: unknown): v is PriceMode => typeof v === "string" && (PRICE_MODES as readonly string[]).includes(v);
 export const normalizePriceMode = (v: unknown): PriceMode => isPriceMode(v) ? v : "balanced";
-export const priceModeLabel = (mode: PriceMode | undefined) => PRICE_MODE_OPTIONS.find((o) => o.value === normalizePriceMode(mode))?.label ?? "Balanced";
 
 export type PriceUnit = "g" | "kg" | "oz" | "lb" | "ml" | "l" | "fl_oz" | "each";
 export type QuoteBasis = "package" | "per_weight" | "each";

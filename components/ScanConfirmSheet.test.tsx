@@ -5,7 +5,7 @@ import type { BarcodeMatch, BarcodeResponse } from "@/lib/barcode/client";
 import type { CommitResult } from "@/lib/log-commit-client";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
-import { attr, btn, qrole, qs, role } from "./_helpers-b";
+import { attr, btn, qrole, qs, role } from "@/tests/helpers/coloc/components/_helpers-b";
 
 const commit = vi.hoisted(() => ({ result: { status: "queued" } as unknown, calls: [] as unknown[][] }));
 vi.mock("@/lib/log-commit-client", async (importOriginal) => ({

@@ -10,7 +10,7 @@ import ConversationalOnboarding, { ONBOARDING_SCOPE } from "./ConversationalOnbo
 import {
   ALL_EATS_MARKS, PICKABLE_CHOICES, btn, fTid, fill, fillRemainingRequiredFacts,
   findBtn, findFill, findTap, passPlanBeats, passPrefsBeats, qBtn, qTid, tap, tid,
-} from "./_test-helpers";
+} from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const m = vi.hoisted(() => ({
   replace: vi.fn(), load: vi.fn(), skip: vi.fn(), complete: vi.fn(), mirrored: vi.fn(), retryC: vi.fn(),

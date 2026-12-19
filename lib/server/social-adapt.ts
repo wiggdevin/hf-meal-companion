@@ -11,16 +11,13 @@ import { HttpError } from "@/lib/server/auth";
 import { rankSwapCandidates } from "@/lib/server/recipe-swaps";
 import { readRulesToken } from "@/lib/server/rules-clock";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
-import {
-  MAX_RECIPE_INGREDIENT_GRAMS, loadViewerAdmission, persistVerifiedRecipeDraft, readPublishedPostWithCreator,
-  recordFeedEventNonFatal, resolveAdmittedIngredient, resolveUniverseLookups, rollbackNewRecipeDraft,
-  round2, round4, scaleMacros, validPer100gMacros,
-  type RecipeIngredientInput, type ResolvedRecipeItem, type SocialPostDbRow, type UniverseItemLookup, type ValidPer100g, type ViewerAdmission,
-} from "@/lib/server/social-store";
-import {
-  computeBeforeMacros, formatAdaptedRecipeName, type AdaptIngredientPreview, type AdaptIngredientReasonCode,
-  type AdaptMacros, type AdaptPreviewResponse, type AdaptReplacement, type AdaptSaveRequest, type AdaptSaveResponse,
-} from "@/lib/social/adapt-types";
+import { MAX_RECIPE_INGREDIENT_GRAMS, loadViewerAdmission, persistVerifiedRecipeDraft, readPublishedPostWithCreator,
+  recordFeedEventNonFatal, resolveAdmittedIngredient, resolveUniverseLookups, rollbackNewRecipeDraft, round2, round4, scaleMacros,
+  validPer100gMacros, type RecipeIngredientInput, type ResolvedRecipeItem, type SocialPostDbRow, type UniverseItemLookup,
+  type ValidPer100g, type ViewerAdmission } from "@/lib/server/social-store";
+import { computeBeforeMacros, formatAdaptedRecipeName, type AdaptIngredientPreview, type AdaptIngredientReasonCode,
+  type AdaptMacros, type AdaptPreviewResponse, type AdaptReplacement, type AdaptSaveRequest,
+  type AdaptSaveResponse } from "@/lib/social/adapt-types";
 
 const SOCIAL_RECIPE_ADAPT_NAMESPACE = "5f4e8c92-3b61-4d7a-9e21-8c1a6d4b7f03";
 const MAX_ADAPT_REPLACEMENTS = 3;

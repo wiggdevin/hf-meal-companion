@@ -15,7 +15,6 @@ export const ENTITIES = [
 ] as const satisfies readonly Entity[];
 
 export const OP_ENTITIES = [...ENTITIES, "food_membership"] as const satisfies readonly Entity[];
-export type SyncedEntity = (typeof ENTITIES)[number];
 
 export type SyncOp = {
   op_id: string; entity: Entity; entity_id: string;
@@ -36,7 +35,6 @@ export type ChangeRow = {
   op: SyncOp["kind"]; at: string; current: Record<string, unknown> | null;
 };
 
-export type OpsRequest = { ops: SyncOp[]; local_date?: string; time_zone?: string };
 export type OpsResponse = { results: OpResult[]; server_time: string; server_build?: string };
 export type ChangesResponse = { changes: ChangeRow[]; next_cursor: number; has_more: boolean };
 

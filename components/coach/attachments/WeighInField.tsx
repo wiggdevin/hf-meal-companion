@@ -6,9 +6,8 @@ import Button from "@/components/ui/Button";
 import CloseButton from "@/components/ui/CloseButton";
 import Notice from "@/components/ui/Notice";
 import { CONFIRM_MS, useButtonStatus } from "@/components/ui/useButtonStatus";
-import {
-  WEIGH_IN_UNDO_MS, coachWeightWriter, parseWeight, type LoggedWeight, type WeightWriter,
-} from "@/components/coach/attachments/weigh-in";
+import { WEIGH_IN_UNDO_MS, coachWeightWriter, parseWeight, type LoggedWeight,
+  type WeightWriter } from "@/components/coach/attachments/weigh-in";
 import { SWAP, fade } from "@/lib/design/motion";
 import type { WeightUnit } from "@/lib/health/units";
 import styles from "./WeighInField.module.css";

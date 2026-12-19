@@ -2,9 +2,8 @@
 import { useEffect, useState } from "react";
 import Button, { type ButtonStatus } from "@/components/ui/Button";
 import Notice, { type NoticeTone } from "@/components/ui/Notice";
-import {
-  readStoredTasteChips, writeStoredTasteChips, type AppliedNoop, type StoredTasteChips, type UndoneNoop,
-} from "@/components/coach/taste-chips-storage";
+import { readStoredTasteChips, writeStoredTasteChips, type AppliedNoop, type StoredTasteChips,
+  type UndoneNoop } from "@/components/coach/taste-chips-storage";
 import { confirmHaptic } from "@/lib/haptics";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
 import { coachConfirmRequest, type TasteChipsProposal } from "@/lib/coach/taste-chips-card";

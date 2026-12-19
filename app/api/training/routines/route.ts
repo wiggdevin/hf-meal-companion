@@ -1,6 +1,5 @@
-import {
-  listTrainingRoutines, MAX_ROUTINE_REQUEST_BYTES, saveTrainingRoutine, trainingRoutineSaveSchema,
-} from "@/lib/server/training-routines";
+import { listTrainingRoutines, MAX_ROUTINE_REQUEST_BYTES, saveTrainingRoutine,
+  trainingRoutineSaveSchema } from "@/lib/server/training-routines";
 import { requireUser, readJson, enforceRateLimit, noStoreAll } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

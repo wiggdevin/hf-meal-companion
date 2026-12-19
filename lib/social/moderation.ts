@@ -1,55 +1,27 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured, type GenerateDeps } from "@/lib/ai/adapter";
 import { socialTextModerationPayload, socialVisionModerationPayload } from "@/lib/ai/gemini-payloads";
-import {
-  SOCIAL_MODERATION_MAX_OUTPUT_TOKENS,
-  socialTextModerationSchema,
-  socialVisionModerationSchema,
-} from "@/lib/ai/social-moderation-prompt";
+import { SOCIAL_MODERATION_MAX_OUTPUT_TOKENS, socialTextModerationSchema,
+  socialVisionModerationSchema } from "@/lib/ai/social-moderation-prompt";
 import { adminClient } from "@/lib/server/admin";
-import {
-  JADAS_QUALITY_GATE_MESSAGE,
-  JADAS_SPECTRUM_PASS_THRESHOLD,
-  type ModerationResult,
-  type ModerationTextKind,
-} from "@/lib/social/types";
+import { JADAS_QUALITY_GATE_MESSAGE, JADAS_SPECTRUM_PASS_THRESHOLD, type ModerationResult,
+  type ModerationTextKind } from "@/lib/social/types";
 
 export class ModerationUnavailableError extends Error {
-  readonly status = 503;
-  readonly code = "moderation_unavailable";
-  constructor(message = "Moderation is temporarily unavailable. Try again.") {
-    super(message);
-    this.name = "ModerationUnavailableError";
-  }
+  readonly status = 503; readonly code = "moderation_unavailable";
+  constructor(message = "Moderation is temporarily unavailable. Try again.") { super(message); this.name = "ModerationUnavailableError"; }
 }
-
 export class JadasQualityGateError extends Error {
-  readonly status = 422;
-  readonly code = "jadas_quality_gate";
-  readonly spectrumScore: number;
-  readonly reasonCodes: string[];
+  readonly status = 422; readonly code = "jadas_quality_gate"; readonly spectrumScore: number; readonly reasonCodes: string[];
   constructor(spectrumScore: number, reasonCodes: readonly string[] = [], message: string = JADAS_QUALITY_GATE_MESSAGE) {
-    super(message);
-    this.name = "JadasQualityGateError";
-    this.spectrumScore = spectrumScore;
-    this.reasonCodes = [...reasonCodes];
+    super(message); this.name = "JadasQualityGateError"; this.spectrumScore = spectrumScore; this.reasonCodes = [...reasonCodes];
   }
 }
-
-export type FastPrefilterResult =
-  | { blocked: false }
-  | { blocked: true; spectrumScore: number; domainOk: false; reasonCodes: string[] };
-
-export type ModerateTextArgs = {
-  text: string; kind: ModerationTextKind; parentTopic?: string; isAdultUser: boolean; userId?: string;
-};
+export type FastPrefilterResult = { blocked: false } | { blocked: true; spectrumScore: number; domainOk: false; reasonCodes: string[] };
+export type ModerateTextArgs = { text: string; kind: ModerationTextKind; parentTopic?: string; isAdultUser: boolean; userId?: string };
 export type ModerateMediaImage = { dataBase64: string; mimeType: string };
-export type ModerateMediaArgs = {
-  images: readonly ModerateMediaImage[]; caption: string; isAdultUser: boolean; userId?: string;
-};
-export type ModerationDeps = {
-  generate?: typeof generateStructured; generateDeps?: GenerateDeps; admin?: SupabaseClient; userId?: string;
-};
+export type ModerateMediaArgs = { images: readonly ModerateMediaImage[]; caption: string; isAdultUser: boolean; userId?: string };
+export type ModerationDeps = { generate?: typeof generateStructured; generateDeps?: GenerateDeps; admin?: SupabaseClient; userId?: string };
 
 const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF\u00AD]/g;
 const SUPPORTED_IMAGE_MIME_RE = /^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i;
@@ -68,17 +40,9 @@ const HARD_BLOCK_PATTERNS: readonly RegExp[] = [
 ];
 
 const failResult = (
-  spectrumScore: number,
-  reasonCodes: readonly string[],
-  visualOk = true,
-  domainOk = false,
+  spectrumScore: number, reasonCodes: readonly string[], visualOk = true, domainOk = false,
 ): ModerationResult => ({
-  passed: false,
-  spectrumScore,
-  domainOk,
-  visualOk,
-  reasonCodes: [...reasonCodes],
-  userMessage: JADAS_QUALITY_GATE_MESSAGE,
+  passed: false, spectrumScore, domainOk, visualOk, reasonCodes: [...reasonCodes], userMessage: JADAS_QUALITY_GATE_MESSAGE,
 });
 
 export function fastPrefilterText(text: string): FastPrefilterResult {
@@ -111,42 +75,26 @@ function decodeBase64Image(image: ModerateMediaImage): { bytes: Uint8Array; mime
 type RawModeration = { domainOk: boolean; visualOk?: boolean; spectrumScore: number; reasonCodes: string[] };
 
 async function runModerationModel(
-  payload: Parameters<typeof generateStructured>[0]["payload"],
-  schema: Parameters<typeof generateStructured>[0]["schema"],
-  explicitUserId: string | undefined,
-  deps: ModerationDeps,
-  requireVisual: boolean,
+  payload: Parameters<typeof generateStructured>[0]["payload"], schema: Parameters<typeof generateStructured>[0]["schema"],
+  explicitUserId: string | undefined, deps: ModerationDeps, requireVisual: boolean,
 ): Promise<RawModeration> {
   const generate = deps.generate ?? generateStructured;
   const userId = explicitUserId ?? deps.userId ?? FALLBACK_SYSTEM_USER_ID;
   const admin = (deps.admin ?? tryAdminClient()) as SupabaseClient;
   let raw: unknown;
   try {
-    raw = await generate({
-      payload,
-      userId,
-      admin,
-      schema,
-      maxOutputTokens: SOCIAL_MODERATION_MAX_OUTPUT_TOKENS,
-      temperature: 0,
-    }, deps.generateDeps);
+    raw = await generate({ payload, userId, admin, schema, maxOutputTokens: SOCIAL_MODERATION_MAX_OUTPUT_TOKENS, temperature: 0 },
+      deps.generateDeps);
   } catch (error) {
     if (error instanceof ModerationUnavailableError) throw error;
     throw new ModerationUnavailableError();
   }
   const p = raw as { domainOk?: unknown; visualOk?: unknown; spectrumScore?: unknown; reasonCodes?: unknown } | null;
-  if (
-    !p
-    || typeof p.domainOk !== "boolean"
-    || (requireVisual && typeof p.visualOk !== "boolean")
-    || typeof p.spectrumScore !== "number"
-    || !Number.isFinite(p.spectrumScore)
-  ) throw new ModerationUnavailableError();
+  if (!p || typeof p.domainOk !== "boolean" || (requireVisual && typeof p.visualOk !== "boolean")
+    || typeof p.spectrumScore !== "number" || !Number.isFinite(p.spectrumScore)) throw new ModerationUnavailableError();
   return {
-    domainOk: p.domainOk,
-    visualOk: requireVisual ? (p.visualOk as boolean) : true,
-    spectrumScore: Math.max(0, Math.min(100, Math.round(p.spectrumScore))),
-    reasonCodes: normalizeReasonCodes(p.reasonCodes),
+    domainOk: p.domainOk, visualOk: requireVisual ? (p.visualOk as boolean) : true,
+    spectrumScore: Math.max(0, Math.min(100, Math.round(p.spectrumScore))), reasonCodes: normalizeReasonCodes(p.reasonCodes),
   };
 }
 
@@ -158,11 +106,7 @@ export async function moderateSocialText(args: ModerateTextArgs, deps: Moderatio
 
   const parsed = await runModerationModel(
     socialTextModerationPayload({ text: args.text, kind: args.kind, parentTopic: args.parentTopic }),
-    socialTextModerationSchema,
-    args.userId,
-    deps,
-    false,
-  );
+    socialTextModerationSchema, args.userId, deps, false);
   const passed = parsed.domainOk && parsed.spectrumScore >= JADAS_SPECTRUM_PASS_THRESHOLD;
   return passed
     ? { passed: true, spectrumScore: parsed.spectrumScore, domainOk: true, visualOk: true, reasonCodes: parsed.reasonCodes }
@@ -186,12 +130,7 @@ export async function moderateSocialMedia(args: ModerateMediaArgs, deps: Moderat
   for (const media of decoded) {
     if (!media) continue;
     const parsed = await runModerationModel(
-      socialVisionModerationPayload({ caption: args.caption }, media),
-      socialVisionModerationSchema,
-      args.userId,
-      deps,
-      true,
-    );
+      socialVisionModerationPayload({ caption: args.caption }, media), socialVisionModerationSchema, args.userId, deps, true);
     minScore = Math.min(minScore, parsed.spectrumScore);
     allDomainOk = allDomainOk && parsed.domainOk;
     allVisualOk = allVisualOk && (parsed.visualOk ?? false);

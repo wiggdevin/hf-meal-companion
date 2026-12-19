@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_CUPS, PX_PER_CUP } from "@/lib/today/water-gesture";
 import type { Macros } from "@/lib/types";
-import { btn, tap } from "./_helpers-a";
+import { btn, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 import MacroRings, { LEFT_DIALS, RIGHT_DIALS } from "./MacroRings";
 
 const TARGETS: Macros = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };

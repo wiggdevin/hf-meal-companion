@@ -5,9 +5,7 @@ import { Camera, Square, Trash2, Upload } from "lucide-react";
 import Sheet from "@/components/Sheet";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
-import {
-  createSocialPost, extractVideoFrames, qualityOrErrMsg, requestUploadUrl,
-} from "@/components/social/social-client";
+import { createSocialPost, extractVideoFrames, qualityOrErrMsg, requestUploadUrl } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Disclosure from "@/components/ui/Disclosure";

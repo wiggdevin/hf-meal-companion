@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminClient } from "@/lib/server/admin";
 import { hashToken, toBytea } from "@/lib/server/tokens";
 import { withTokenUser } from "./privileged";
-import { err, ok, req } from "./_harness";
+import { err, ok, req } from "@/tests/helpers/coloc/lib/server/_harness";
 
 vi.mock("@/lib/server/admin", () => ({ adminClient: vi.fn() }));
 const rpc = vi.fn();

@@ -9,7 +9,8 @@ import { dbFood } from "@/lib/food-db";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
-import { EMPTY_RULES, btn, choicesFor, pressed, qBtn, qTid, tap, tid, withFakeTimers } from "./_test-helpers";
+import { EMPTY_RULES, btn, choicesFor, pressed, qBtn, qTid, tap, tid,
+  withFakeTimers } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const flow = vi.hoisted(() => ({ replace: vi.fn(), persist: vi.fn<() => Promise<{ settings: unknown; constraintsSaved: boolean }>>() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: flow.replace }) }));

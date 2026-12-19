@@ -1,9 +1,7 @@
 // Four food-list marks (add/remove Avoid/Eats) sharing grounding, apply, and Undo.
 import { z } from "zod";
-import {
-  foodName, groundedBaseSchema, groundedNamedFoodSchema, roleAdviceSchema, sameNameRefs,
-  type GroundedBase, type GroundedNamedFood, type GroundedRoleAdvice,
-} from "@/lib/coach/actions/fields";
+import { foodName, groundedBaseSchema, groundedNamedFoodSchema, roleAdviceSchema, sameNameRefs, type GroundedBase,
+  type GroundedNamedFood, type GroundedRoleAdvice } from "@/lib/coach/actions/fields";
 import { displayName } from "@/lib/coach/actions/copy";
 import { act, clarification, clarify, flagged, groundNamedFood } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, ExamplePart, GroundKit, PromptPart } from "@/lib/coach/actions/spec";

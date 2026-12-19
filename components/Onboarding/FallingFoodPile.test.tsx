@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STARTERS } from "@/lib/foods/starter";
 import FallingFoodPile, { PILE_TIMING } from "./FallingFoodPile";
-import { choicesFor, tap, tid, withFakeTimers } from "./_test-helpers";
+import { choicesFor, tap, tid, withFakeTimers } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
 const deck = choicesFor(["chicken-breast-roasted", "white-rice-cooked", "olive-oil"]);

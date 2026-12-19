@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { err, ok, stubClient } from "./_harness";
+import { err, ok, stubClient } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const getFoodDetail = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server/catalog", () => ({ getFoodDetail }));

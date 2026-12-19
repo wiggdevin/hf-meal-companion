@@ -2,9 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ThreadSheet } from "@/components/social/CommentsSheet";
-import {
-  classifyThreadError, getMessages, sendMessage, type ConversationSummary,
-} from "@/components/social/social-client";
+import { classifyThreadError, getMessages, sendMessage, type ConversationSummary } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
 import type { SocialMessageView, SocialPostView, SocialProfilePublic } from "@/lib/social/types";

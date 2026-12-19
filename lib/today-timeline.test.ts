@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { entryMinutes, mergeTimeline, slotMinutes } from "@/lib/today-timeline";
 import type { ResolvedSlot } from "@/lib/types";
-import { makeExtra, ZERO_MACROS } from "./_domain-helpers";
+import { makeExtra, ZERO_MACROS } from "@/tests/helpers/coloc/lib/_domain-helpers";
 
 const slot = (id: string, time: string): ResolvedSlot => ({
   slot: id as ResolvedSlot["slot"], time, label: id, components: [], macros: ZERO_MACROS, eaten: false,

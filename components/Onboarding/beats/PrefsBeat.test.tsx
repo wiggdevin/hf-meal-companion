@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import PrefsBeat from "./PrefsBeat";
 import { CUISINE_TILE_LABELS, parseAllCuisinesText } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES } from "@/lib/profile/cuisines";
-import { btn, fill, pressed, qBtn, qTid, tap } from "../_test-helpers";
+import { btn, fill, pressed, qBtn, qTid, tap } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
 const tiles = CUISINES.map((id) => ({ id, label: CUISINE_TILE_LABELS[id], ariaLabel: CUISINE_TILE_LABELS[id] }));

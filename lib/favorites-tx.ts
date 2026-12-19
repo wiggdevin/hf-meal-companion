@@ -1,7 +1,5 @@
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
-import {
-  META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, openAccountDb, outboxRow,
-} from "@/lib/sync/idb";
+import { META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, openAccountDb, outboxRow } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import type { Entity, SyncOp } from "@/lib/sync/types";
 export type FavoritesTx = {

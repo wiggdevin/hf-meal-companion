@@ -11,16 +11,13 @@ import Notice from "@/components/ui/Notice";
 import { rememberCoachThread, resumeChat, subscribeCoachResume, type Resume } from "@/components/coach/coach-resume";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
 import { COACH_DOCK_SUBMIT_EVENT } from "@/components/coach/use-dock-submit";
-import {
-  beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, noteThreads, settleThreadOpen,
-  subscribeUnread, useUnreadThreads,
-} from "@/components/coach/unread-threads";
+import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, noteThreads, settleThreadOpen, subscribeUnread,
+  useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
-import {
-  closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT,
-  readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState, type ProgramBuilderSource,
-} from "@/lib/coach/program-intent";
+import { closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession,
+  subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
+  type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import type { CoachDraft } from "@/lib/coach/types";

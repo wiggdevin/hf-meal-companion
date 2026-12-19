@@ -1,9 +1,8 @@
 /** Web-grounded `lookup` lane using Gemini `googleSearch` (single attempt, token + query billing). */
 import { GoogleGenAI, ThinkingLevel, type Part } from "@google/genai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  assertPinnedSdk, geminiHttpError, geminiUsage, inputHashFor, installedGenai, resolveTarget, type RouteOverride,
-} from "@/lib/ai/adapter";
+import { assertPinnedSdk, geminiHttpError, geminiUsage, inputHashFor, installedGenai, resolveTarget,
+  type RouteOverride } from "@/lib/ai/adapter";
 import { callModel } from "@/lib/ai/call";
 import { geminiProvenance } from "@/lib/ai/gemini-payloads";
 import { REJECTS_MINIMAL_THINKING } from "@/lib/ai/lanes";

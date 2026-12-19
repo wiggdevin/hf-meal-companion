@@ -4,10 +4,8 @@ import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
-import {
-  MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME, readRoutines, routineProblem, saveRoutine,
-  type Routine, type RoutinesRead,
-} from "@/lib/training/routines-client";
+import { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME, readRoutines, routineProblem, saveRoutine, type Routine,
+  type RoutinesRead } from "@/lib/training/routines-client";
 import type { Refusal, TrainingStore } from "./store";
 import { Aside, BtnRow, H3_CLS, LIST_CLS, RowText, Stack, StatusLine } from "./ui";
 

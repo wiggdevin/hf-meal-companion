@@ -37,18 +37,6 @@ export async function logEntryStates(h: AccountHandle = accountHandle()): Promis
 export const pendingIds = async (h: AccountHandle) =>
   (await readPending(h)).filter((r) => r.state !== "deleted").map((r) => r.entryId);
 
-export const deletedIds = async (h: AccountHandle) =>
-  (await readPending(h)).filter((r) => r.state === "deleted").map((r) => r.entryId);
-
-export async function cappedIds(h: AccountHandle): Promise<{ stale: string[]; unsaved: string[]; lost: string[] }> {
-  const capped = (await readPending(h)).filter((r) => r.state === "stale");
-  return {
-    stale: capped.filter((r) => r.confirmed).map((r) => r.entryId),
-    unsaved: capped.filter((r) => !r.confirmed && r.request !== undefined).map((r) => r.entryId),
-    lost: capped.filter((r) => !r.confirmed && r.request === undefined).map((r) => r.entryId),
-  };
-}
-
 /** Most recent day (other than `viewedDate`) holding an unfinished create owned by this account. */
 export async function savingElsewhere(
   viewedDate: string, h: AccountHandle = accountHandle(),

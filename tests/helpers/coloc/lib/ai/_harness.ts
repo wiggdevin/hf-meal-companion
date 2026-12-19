@@ -1,8 +1,8 @@
 import { vi } from "vitest";
 import { z } from "zod";
 import { withSpendRpc } from "@/tests/ai/spend-admin";
-import { capturePayload, coachTurnPayload } from "./gemini-payloads";
-import type { Media } from "./payloads";
+import { capturePayload, coachTurnPayload } from "@/lib/ai/gemini-payloads";
+import type { Media } from "@/lib/ai/payloads";
 
 export type AiCallRow = Record<string, unknown>;
 export type CircuitRow = { provider: string; model_id?: string; status: string; created_at: string };

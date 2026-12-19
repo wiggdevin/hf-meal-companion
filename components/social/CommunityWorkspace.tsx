@@ -16,11 +16,8 @@ import PostMediaCard from "@/components/social/PostMediaCard";
 import PrivateLearningView from "@/components/social/PrivateLearningView";
 import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
 import ReportSheet, { type ReportTarget } from "@/components/social/ReportSheet";
-import {
-  getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError,
-  onSocialRevocation, socialErrMsg, SocialApiError, withdrawSocialPost,
-  type FeedTab, type SocialMeResponse,
-} from "@/components/social/social-client";
+import { getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError, onSocialRevocation,
+  socialErrMsg, SocialApiError, withdrawSocialPost, type FeedTab, type SocialMeResponse } from "@/components/social/social-client";
 import { readStashedTribePreference } from "@/components/social/tribe-preference";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -38,7 +35,6 @@ const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Jo
 const AdaptRecipeSheet = lazySheet(() => import("@/components/social/AdaptRecipeSheet"), "Adapt for me");
 const LAZY_SHEETS = [OptInSheet, AdaptRecipeSheet];
 const EMPTY_CONSENTS = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
-
 const QUICK_CIRCLES = [
   { slug: "la-lunches", label: "Healthy Lunches in LA" }, { slug: "under-8-meals", label: "Under $8 Meals" },
   { slug: "fitness-routines", label: "Fitness Routines" }, { slug: "high-protein-recipes", label: "High-Protein Recipes" },
@@ -52,22 +48,17 @@ const SAMPLES = [
   { id: "sample-run", title: "Hill intervals · 30 min", meta: "Eastside Run Club" },
   { id: "sample-oats", title: "Overnight berry oats", meta: "$3.20 · Sugar tribe", image: "/meal-art/oats-porridge.webp" },
 ] as const;
-
 type SheetState =
   | null
   | { kind: "optIn" | "composer" }
   | { kind: "comments" | "adapt"; post: SocialPostView }
   | { kind: "dm"; post: SocialPostView | null; recipient: SocialProfilePublic | null }
   | { kind: "report"; target: ReportTarget };
-
 type AccountState = {
   me: SocialMeResponse | null; loading: boolean; error: string | null;
   accessError: string | null; leftNotice: string | null; minorLocked: boolean;
 };
-const INIT_ACCT: AccountState = {
-  me: null, loading: true, error: null, accessError: null, leftNotice: null, minorLocked: false,
-};
-
+const INIT_ACCT: AccountState = { me: null, loading: true, error: null, accessError: null, leftNotice: null, minorLocked: false };
 type FeedState = {
   posts: SocialPostView[]; nextCursor: string | null; loadingMore: boolean;
   settledKey: string | null; error: string | null; errorKind: "initial" | "more";
@@ -76,14 +67,10 @@ const INIT_FEED: FeedState = {
   posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial",
 };
 type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
-
 function feedParams(f: FilterState) {
-  const t = f.search.trim();
-  const isTag = t.startsWith("#") || t.includes("-");
-  const isUnder8 = /^under\s*\$?8/i.test(t);
+  const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
   return {
-    filter: f.tab,
-    circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
+    filter: f.tab, circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
     city: t && !isTag && !isUnder8 ? t : undefined,
     tag: t && !isUnder8 && isTag ? (t.startsWith("#") ? t.slice(1) : t).toLowerCase() : undefined,
   };

@@ -7,7 +7,6 @@ export type OnboardingEventFlowVersion = (typeof ONBOARDING_EVENT_FLOW_VERSIONS)
 export const ONBOARDING_EVENT_KINDS = [
   "pilot_arm_assigned", "step_entered", "step_left", "step_abandoned", "question_entered", "question_left",
 ] as const;
-export type OnboardingEventKind = (typeof ONBOARDING_EVENT_KINDS)[number];
 export const ONBOARDING_EVENT_STEPS = ["intro", "facts", "allergy", "foods", "reward", "done"] as const;
 export type OnboardingEventStep = (typeof ONBOARDING_EVENT_STEPS)[number];
 // Mirrors ONBOARDING_FACT_KEYS without importing coach answer shapes.

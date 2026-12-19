@@ -18,10 +18,8 @@ import { onAccountGone, onAccountReady } from "@/lib/device/account";
 import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, missingProfileFields, normalizePreferenceFlags, ONBOARDING_COUNTRY_CHIP }
   from "@/lib/profile/onboarding-state";
-import {
-  CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseAllCuisinesText, parseDislikes, parsePractices,
-  PRACTICE_IDS, PRACTICE_LABELS, settingsWithPrefsAnswers, type PracticeId,
-} from "@/lib/profile/onboarding-prefs-parse";
+import { CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseAllCuisinesText, parseDislikes, parsePractices, PRACTICE_IDS,
+  PRACTICE_LABELS, settingsWithPrefsAnswers, type PracticeId } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES, CUISINES_MAX, type CuisineKey } from "@/lib/profile/cuisines";
 import type { TasteDislike } from "@/lib/profile/taste";
 import { energyProfileFrom, isProfileComplete } from "@/lib/profile/energy";
@@ -38,10 +36,8 @@ import type { Settings } from "@/lib/types";
 import { persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice }
   from "@/components/social/tribe-preference";
 import { backTarget } from "./v2/beat-history";
-import {
-  activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
-  safetyAnswersFrom, takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote,
-} from "./v2/plan-answers";
+import { activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes, safetyAnswersFrom,
+  takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote } from "./v2/plan-answers";
 import { applyFactsToSettings, buildOnboardingStateFromFacts, factsToPartialSettings, type FactsLike, type PlanStateAnswers }
   from "./v2/facts-bridge";
 import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, onboardingTargetRequestKey, saveOnboardingDraft }
@@ -49,10 +45,8 @@ import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, o
 import { mergeEligibility, serverHeldEligibility, useStoredEligibility } from "./v2/stored-eligibility";
 import { usePreviewAccount } from "./v2/preview-account";
 import { useOnboardingTelemetry } from "./v2/onboarding-telemetry";
-import {
-  effectiveBand, emptyFacts, FactQuestion, firstUnconfirmedField, GoalPillRow, PlaybackSentence,
-  type FactAnswer, type Goal, type OnboardingFactKey,
-} from "./facts";
+import { effectiveBand, emptyFacts, FactQuestion, firstUnconfirmedField, GoalPillRow, PlaybackSentence, type FactAnswer, type Goal,
+  type OnboardingFactKey } from "./facts";
 import OnboardingDock, { CONTAINER_ENTER, CONTAINER_EXIT, type OnboardingDockMode } from "./dock/OnboardingDock";
 import { useDockDictation } from "./dock/useDockDictation";
 import WeekBeat from "./beats/WeekBeat";

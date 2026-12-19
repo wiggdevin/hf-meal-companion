@@ -10,10 +10,8 @@ import { microCoverage, type NutrientTotal } from "@/lib/nutrients/totals";
 import { dayTypeFor } from "@/lib/plan";
 import { addIsoDays } from "@/lib/server/account-day";
 import { readDailyEnergy, type DayEnergy } from "@/lib/server/day-energy";
-import {
-  decodeIdCursor, decodeTextCursor, encodeTextCursor, isIsoInstant, isLocalDate, isUuid,
-  loadDayTypeOverrides, loadTargetProfiles, profileForDate,
-} from "@/lib/server/export-targets";
+import { decodeIdCursor, decodeTextCursor, encodeTextCursor, isIsoInstant, isLocalDate, isUuid, loadDayTypeOverrides,
+  loadTargetProfiles, profileForDate } from "@/lib/server/export-targets";
 import { fetchAllChunked, fetchAllRows, fetchUpTo } from "@/lib/server/paged-read";
 import { fetchActiveRevisions, readFoodRefsChunked, readUserSettings, rowValues, sortBySeq } from "@/lib/server/query-helpers";
 import { targetsFromProfile } from "@/lib/server/targets";

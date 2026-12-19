@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { HttpError } from "./auth";
 import { jsonError, readJson, safeNextPath } from "./http";
-import { req, withMutedError } from "./_harness";
+import { req, withMutedError } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const schema = z.object({ name: z.string() });
 const jsonReq = (body: string, headers: Record<string, string> = {}) => req("/api/x", { method: "POST", body, headers });

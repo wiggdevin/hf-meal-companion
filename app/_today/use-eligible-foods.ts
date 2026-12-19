@@ -6,9 +6,7 @@ import { loadStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { latestWins } from "@/lib/today/latest-wins";
 import { refreshStarterGate, type StarterGate } from "@/lib/foods/today-starter";
-import {
-  loadEligibleLocalFoodIds, needsConnection, recheckHeldOpenSet, StampedEligibleSet,
-} from "@/lib/foods/eligible-client";
+import { loadEligibleLocalFoodIds, needsConnection, recheckHeldOpenSet, StampedEligibleSet } from "@/lib/foods/eligible-client";
 
 export function useEligibleFoods(viewedDate: string, nowMs: number, onRefresh: () => void) {
   const [starterGate, setStarterGate] = useState<StarterGate | null>(null);

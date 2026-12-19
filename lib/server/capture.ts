@@ -20,10 +20,8 @@ import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
-import {
-  allergenRule, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints,
-  withCrustaceanAllowance, type AllergenFinding, type StoredAllergenEvidence,
-} from "@/lib/policy/allergens";
+import { allergenRule, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
+  type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";

@@ -1,7 +1,5 @@
 "use client";
-import {
-  accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle,
-} from "@/lib/device/account";
+import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 
 export const TASTE_ENABLED_PATH = "/api/profile/taste/enabled";
 export type TasteChipsAvailability = "enabled" | "disabled" | "unknown";

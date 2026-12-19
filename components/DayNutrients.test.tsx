@@ -6,7 +6,7 @@ import { todayDismissalKey } from "@/lib/today/presentation";
 import type { LoggedItem, ResolvedDay } from "@/lib/types";
 import DayNutrients from "./DayNutrients";
 import NutrientBreakdown from "./NutrientBreakdown";
-import { btn, makeLoggedFood, makeLoggedItem, setProp, swipeTouch, tap } from "./_helpers-a";
+import { btn, makeLoggedFood, makeLoggedItem, setProp, swipeTouch, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 const fibre = { amount: 6, unit: "g", basis: "per_100g" as const, source: "test", source_version: "1", revision_id: null };
 const dayFor = (date: string): ResolvedDay => {

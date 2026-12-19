@@ -1,9 +1,7 @@
 // Pure derivation of a share-safe, origin-centered route trace (suppresses <1000m, clips 250m ends & disks).
 import { wrapDeltaLon, type TracePoint } from "./route-projection";
-export {
-  TRACE_HEIGHT as SHARE_TRACE_HEIGHT, TRACE_PAD as SHARE_TRACE_PAD,
-  TRACE_WIDTH as SHARE_TRACE_WIDTH, projectTraceSegments as projectShareTrace,
-} from "./route-projection";
+export { TRACE_HEIGHT as SHARE_TRACE_HEIGHT, TRACE_WIDTH as SHARE_TRACE_WIDTH,
+  projectTraceSegments as projectShareTrace } from "./route-projection";
 
 export type SharePoint = TracePoint;
 export type ShareTrackInput = { segments: readonly (readonly SharePoint[])[] };

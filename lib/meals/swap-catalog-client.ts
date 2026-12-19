@@ -2,10 +2,8 @@
 /** Dynamically loaded catalog-recipe helper for MealSwapSheet (kept off Today's initial bundle). */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
-import {
-  admittedSwapRecipes, emptySwapGuidance, estimatedRecipeNutrition, scaledRecipeIngredients,
-  swapRecipeQuery, type AdmittedSwapRecipe, type SwapEmptyGuidance, type SwapRecipeAdmission,
-} from "@/lib/meals/swap-recipes";
+import { admittedSwapRecipes, emptySwapGuidance, estimatedRecipeNutrition, scaledRecipeIngredients, swapRecipeQuery,
+  type AdmittedSwapRecipe, type SwapEmptyGuidance, type SwapRecipeAdmission } from "@/lib/meals/swap-recipes";
 import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { acceptRecipePlan, previewRecipePlan } from "@/lib/recipe-plan-client";

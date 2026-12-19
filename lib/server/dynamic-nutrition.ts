@@ -15,10 +15,8 @@ import { localDateOf } from "@/lib/health/daily";
 import { targetRevisionFromProfile } from "@/lib/targets/revision";
 import { dayTypeFor } from "@/lib/plan";
 import { computeLiquidDynamicNutrition, WEEKLY_ROLL_DAYS } from "@/lib/nutrition/liquid-dynamic";
-import {
-  LIQUID_MODES, type LiquidActiveEnergy, type LiquidDynamicResult, type LiquidEligibility,
-  type LiquidMode, type LiquidPreferences,
-} from "@/lib/nutrition/liquid-dynamic-types";
+import { LIQUID_MODES, type LiquidActiveEnergy, type LiquidDynamicResult, type LiquidEligibility, type LiquidMode,
+  type LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
 import type { DayType } from "@/lib/types";
 
 export const DEFAULT_PREFERENCES: LiquidPreferences = { enabled: false, mode: "balanced", weeklyRebalance: true };

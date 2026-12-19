@@ -18,7 +18,7 @@ vi.mock("@/lib/duplicates/actions", () => ({
 
 import DuplicateEntryCard from "./DuplicateEntryCard";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
-import { btn, clickBtn, txt } from "./_test-helpers";
+import { btn, clickBtn, txt } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 function SharedToast() {
   const feedback = useActionFeedback();

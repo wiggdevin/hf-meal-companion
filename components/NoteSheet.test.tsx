@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { btn, fill, makeLoggedFood, makeLoggedItem, stubVibrate, tap } from "./_helpers-a";
+import { btn, fill, makeLoggedFood, makeLoggedItem, stubVibrate, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 import NoteSheet from "./NoteSheet";
 
 const entry = makeLoggedFood({

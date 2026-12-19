@@ -8,7 +8,7 @@ import { CONSTRAINT_SAVE_WARNING } from "@/lib/profile/onboarding-client";
 import { STARTER_RULE_CHANGED_ERROR } from "@/lib/foods/starter-client";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { AdultOnlyError } from "@/lib/profile/rate-eligibility";
-import { baseInput, makeDeps, makeInput, pilot, RULES, SIX, USER_ID } from "./_harness";
+import { baseInput, makeDeps, makeInput, pilot, RULES, SIX, USER_ID } from "@/tests/helpers/coloc/lib/onboarding/_harness";
 
 const reads = vi.hoisted(() => ({ constraints: vi.fn(), review: vi.fn(), instances: vi.fn() }));
 vi.mock("@/lib/constraints-client", () => ({ loadConstraints: reads.constraints }));

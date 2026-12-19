@@ -5,7 +5,7 @@ import OverviewFace, { COCKPIT_MAX_BLOCKS, type CockpitData } from "./OverviewFa
 import DayCard from "@/components/today/DayCard";
 import { CardToneContext } from "@/components/ui/CardFrame";
 import type { RebalancePanel } from "@/lib/rebalance/panel";
-import { attr, overviewData, reduced, renderReduced, stubJsdomScroll } from "@/components/today/_test-helpers";
+import { attr, overviewData, reduced, renderReduced, stubJsdomScroll } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const NEXT = { slot: "meal-3" as const, label: "Meal 3", name: "Salmon & rice", time: "12:30", kcal: 640, protein: 42, image: null };
 const REBALANCE: RebalancePanel = {

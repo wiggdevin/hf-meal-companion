@@ -5,7 +5,7 @@ import DayCompleteControl, {
   DAY_COMPLETE_HINT, dayCompleteLabel, hasLoggedFood, showsDayComplete,
 } from "./DayCompleteControl";
 import type { StoredDay } from "@/lib/types";
-import { attr, btn, clickBtn, qRole, qTxt, role } from "./_test-helpers";
+import { attr, btn, clickBtn, qRole, qTxt, role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 const TODAY = "2026-10-04", EARLIER = "2026-10-02", QUESTION = "A meal may not be logged yet.";
 const LOGGED: StoredDay = { date: TODAY, eaten: { "meal-1": "2026-10-04T08:10:00.000Z" } };

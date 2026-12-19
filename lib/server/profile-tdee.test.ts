@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { profileSeedFor, profileTdeeFor } from "@/lib/server/profile-tdee";
-import { ok, stubClient } from "./_harness";
+import { ok, stubClient } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const COMPLETE = { sex: "female", birth_year: 1996, height_cm: 165, weight_kg: 60,
   body_fat_pct: null, activity_level: "moderate" };

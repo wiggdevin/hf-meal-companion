@@ -8,10 +8,8 @@ import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { todayIso } from "@/lib/settings/date";
 import { shiftCalendarDay } from "@/lib/today/calendar";
-import {
-  makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier,
-  type EndurancePlan as Plan, type EnduranceSession, type Sport,
-} from "@/lib/training/endurance-plan";
+import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
+  type EnduranceSession, type Sport } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
 import { dateInZone } from "@/lib/zoned-time";
 import RideHint from "./RideHint";

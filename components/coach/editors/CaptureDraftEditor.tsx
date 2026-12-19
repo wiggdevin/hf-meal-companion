@@ -12,9 +12,8 @@ import DraftSlotPicker, {
 } from "@/components/coach/editors/DraftSlotPicker";
 import SanityNotices from "@/components/coach/editors/SanityNotices";
 import ProjectedDayTotals, { type DayProjection } from "@/components/ProjectedDayTotals";
-import {
-  applyEdits, canSave, keptItems, LOW_CONFIDENCE, policyCopy, swapEdit, type DraftEdits, type EditedItem,
-} from "@/lib/capture-client";
+import { applyEdits, canSave, keptItems, LOW_CONFIDENCE, policyCopy, swapEdit, type DraftEdits,
+  type EditedItem } from "@/lib/capture-client";
 import { portionFollowUps } from "@/lib/capture/follow-ups";
 import { labelItemSeq } from "@/lib/capture/label-food";
 import { projectedCaptureMacros, selectedRevision } from "@/lib/capture/preview";

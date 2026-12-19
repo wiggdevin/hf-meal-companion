@@ -4,7 +4,6 @@ import { z } from "zod";
 export const UNDO_INVERSE_MAX_BYTES = 32_000;
 export type ReceiptKind = "log_meal" | "save_recipe" | "set_slot_meal";
 export const RECEIPT_KINDS: readonly ReceiptKind[] = ["log_meal", "save_recipe", "set_slot_meal"];
-export type UndoRecordMode = "legacy" | "receipt_v1" | "taste_v1";
 export type SourceCheck = "match" | "mismatch" | "none";
 
 export type CoachUndoCard =

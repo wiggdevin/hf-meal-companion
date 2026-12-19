@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readGround } from "@/lib/design/ground-pref";
-import { attr, pressKey } from "../_helpers-b";
+import { attr, pressKey } from "@/tests/helpers/coloc/components/_helpers-b";
 import BackgroundSection from "./BackgroundSection";
 
 describe("Settings › Background", () => {

@@ -5,10 +5,8 @@ import { deepFreeze } from "@/lib/ai/freeze";
 import { DOCUMENT_PROMPT, documentTextBlock } from "@/lib/ai/document";
 import { inspirePhotoPrompt } from "@/lib/ai/inspire";
 import { ONBOARDING_EXTRACT_SYSTEM, onboardingExtractUserText } from "@/lib/ai/onboarding-extract-prompt";
-import {
-  SOCIAL_TEXT_MODERATION_SYSTEM, SOCIAL_VISION_MODERATION_SYSTEM,
-  socialTextModerationUserText, socialVisionModerationUserText,
-} from "@/lib/ai/social-moderation-prompt";
+import { SOCIAL_TEXT_MODERATION_SYSTEM, SOCIAL_VISION_MODERATION_SYSTEM, socialTextModerationUserText,
+  socialVisionModerationUserText } from "@/lib/ai/social-moderation-prompt";
 import type { GeminiPayload, GeminiPurpose, Media } from "@/lib/ai/payloads";
 import type { DocumentPayloadInput } from "@/lib/ai/openrouter-payloads";
 import { PROMPTS, TRANSCRIBE_PROMPT, userPayload } from "@/lib/ai/prompts";

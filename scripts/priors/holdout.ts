@@ -1,8 +1,6 @@
 /** Nested 5-fold cluster and respondent holdouts for the W1b population prior (adults 18+). */
-import {
-  clusterBootstrap, decileBins, ece, emptyCells, emptyPerRespondent, prng, scoreRespondents, shuffle, summarize,
-  widthBins, type CalibrationBin, type CellMass, type PerRespondent, type Summary,
-} from "@/scripts/priors/metrics";
+import { clusterBootstrap, decileBins, ece, emptyCells, emptyPerRespondent, prng, scoreRespondents, shuffle, summarize, widthBins,
+  type CalibrationBin, type CellMass, type PerRespondent, type Summary } from "@/scripts/priors/metrics";
 import { estimateRates, MIN_EFFECTIVE_N, predictionTable, type Panel, type Rates } from "@/scripts/priors/panel";
 
 export const FOLDS = 5, MS = [0, 25, 50, 100, 200, 400, 800, 1600, 3200] as const;

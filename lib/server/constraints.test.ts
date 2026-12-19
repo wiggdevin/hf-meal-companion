@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getProfile, getRuleReviewStatus, putProfile } from "./constraints";
 import { HttpError } from "@/lib/server/auth";
 import { constraintsPutSchema } from "@/lib/coach/types";
-import { err, ok, stubClient, type Row } from "./_harness";
+import { err, ok, stubClient, type Row } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const ROW = { rev: 2, conditions: [], notes: null, avoid_allergens: ["gluten"], avoid_food_ref_ids: [],
   banned_categories: [], custom_rules: [], rule_review_required: true, rule_reviewed_at: null };

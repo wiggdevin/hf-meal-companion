@@ -1,10 +1,8 @@
 /** Plain-language summary projections of the validated dietary-profiles catalog. */
 import { DIETARY_PROFILES_DOCUMENT, PROFILE_DEFINITIONS } from "@/lib/policy/profiles/catalog";
 import { conditionPacksEnabled, isConditionPackCategory, type ConditionPacksEnv } from "@/lib/policy/profiles/condition-packs";
-import {
-  isMedicalItem, itemLabel, needsOwnConfirmation,
-  type ProfileOption, type ProfileSummary, type ProfileSummaryItem,
-} from "@/lib/policy/profiles/confirm-item";
+import { isMedicalItem, itemLabel, needsOwnConfirmation, type ProfileOption, type ProfileSummary,
+  type ProfileSummaryItem } from "@/lib/policy/profiles/confirm-item";
 
 export { isMedicalItem, itemLabel, needsOwnConfirmation, type ProfileOption, type ProfileSummary, type ProfileSummaryItem };
 let cached: readonly ProfileSummary[] | null = null;

@@ -13,23 +13,17 @@ import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { BlankListFeedback, draftFromPeriod, initialDraft, snapshotFingerprint } from "@/components/shopping/root-helpers";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
-import {
-  AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentAccountOrNull,
-  onAccountGone, onAccountReady, type AccountHandle,
-} from "@/lib/device/account";
-import {
-  acceptShopping, addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine,
-  getShoppingPeriod, listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow,
-  previewShopping, reconfirmPantryItem, removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision,
-  updatePantryGrams, type ShoppingSnapshot,
-} from "@/lib/shopping-client";
+import { AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentAccountOrNull, onAccountGone, onAccountReady,
+  type AccountHandle } from "@/lib/device/account";
+import { acceptShopping, addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod,
+  listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, previewShopping, reconfirmPantryItem,
+  removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
+  type ShoppingSnapshot } from "@/lib/shopping-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { currentWindowChecked, localToday } from "@/lib/shopping/labels";
-import {
-  deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodBudget,
-  setShoppingPeriodCurrency, setShoppingPeriodPriceMode,
-} from "@/lib/shopping/list-client";
+import { deleteShoppingPeriod, renameShoppingPeriod, setShoppingPeriodBudget, setShoppingPeriodCurrency,
+  setShoppingPeriodPriceMode } from "@/lib/shopping/list-client";
 import { cycleOrder, listName, stepList } from "@/lib/shopping/saved-lists";
 import type { PantryItem, PriceMode, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 

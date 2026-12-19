@@ -3,9 +3,8 @@ import { isCommitSlot } from "@/lib/log/contract";
 import { readByDateChunks, readByIdBatches } from "@/lib/server/date-chunks";
 import { eatenSlotIds } from "@/lib/server/expenditure-intake";
 import { judgePartialItems } from "@/lib/server/log-recipe-coverage";
-import {
-  abortable, entryMassFields, mapLoggedItemRow, readTargetProfileRows, readUserSettings, sortBySeq, sumMacros, type LoggedItemRow,
-} from "@/lib/server/query-helpers";
+import { abortable, entryMassFields, mapLoggedItemRow, readTargetProfileRows, readUserSettings, sortBySeq, sumMacros,
+  type LoggedItemRow } from "@/lib/server/query-helpers";
 import { defaultSettings } from "@/lib/store";
 import { planDayFields, planDayProjectionSchema } from "@/lib/sync/plan-days-schema";
 import { settingsProfileFromRow, type UserSettingsProfileRow } from "@/lib/sync/user-settings";

@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { MotionConfig } from "motion/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
-import type { PanelData } from "./LiveWidgetPanels";
-import type { OverviewData } from "./overview/types";
+import type { PanelData } from "@/components/today/LiveWidgetPanels";
+import type { OverviewData } from "@/components/today/overview/types";
 import type { PetState } from "@/lib/today/pet-mood";
 import type { Macros } from "@/lib/types";
 

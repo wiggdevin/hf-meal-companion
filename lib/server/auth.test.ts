@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequestClient } from "@/lib/supabase/server";
 import { HttpError, requireUser } from "./auth";
-import { err, ok, req } from "./_harness";
+import { err, ok, req } from "@/tests/helpers/coloc/lib/server/_harness";
 
 vi.mock("@/lib/supabase/server", () => ({ createRequestClient: vi.fn() }));
 const mockedCreate = vi.mocked(createRequestClient);

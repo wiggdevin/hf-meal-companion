@@ -1,8 +1,7 @@
 /** Maps FDC Branded foods onto the shared `RevisionDraft` shape from `off-map.ts`. */
 import type { FdcBrandedFood, FdcNutrient } from "@/lib/catalog/fdc";
-import {
-  deriveCategory, emptyPer100g, finalizeRevisionDraft, ingredientRows, round4, type RevisionDraft,
-} from "@/lib/catalog/off-map";
+import { deriveCategory, emptyPer100g, finalizeRevisionDraft, ingredientRows, round4,
+  type RevisionDraft } from "@/lib/catalog/off-map";
 import { NUTRIENT_UNITS, type NutrientCode } from "@/lib/nutrients/codes";
 
 export type { RevisionDraft } from "@/lib/catalog/off-map";

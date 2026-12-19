@@ -4,9 +4,8 @@ import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import { AnimatePresence, animate, motion, useMotionTemplate, useMotionValue, useTransform, useVelocity } from "motion/react";
 import { Dumbbell, House, ShoppingBasket, Users, type LucideIcon } from "lucide-react";
-import {
-  BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN, TRAIL_EDGE, lensVar, sheen, sheenOff,
-} from "@/components/dock/dock-motion";
+import { BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN, TRAIL_EDGE, lensVar, sheen,
+  sheenOff } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
 
 type Tab = { href: string; label: string; icon: LucideIcon; room?: number };

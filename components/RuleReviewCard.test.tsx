@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RuleReviewCard from "./RuleReviewCard";
-import { attr, btn, qbtn, qrole, role } from "./_helpers-b";
+import { attr, btn, qbtn, qrole, role } from "@/tests/helpers/coloc/components/_helpers-b";
 
 const submitted = vi.hoisted(() => vi.fn(async () => ({ status: "ok" as const,
   review: { required: false, candidateAllergens: [], candidateCategories: [], rev: 4 } })));

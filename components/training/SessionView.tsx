@@ -9,12 +9,10 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { loadStore } from "@/lib/store";
-import {
-  keepSetDraft, readSetDraft, readTrainingPrefs, rememberTrainingPrefs, type DistanceUnit, type SetDraft,
-} from "@/lib/training/device-prefs";
-import {
-  clockText, dayText, fromMetres, kindText, lengthText, setText, sideText, timeInput, timeText, titleText,
-} from "@/lib/training/figures";
+import { keepSetDraft, readSetDraft, readTrainingPrefs, rememberTrainingPrefs, type DistanceUnit,
+  type SetDraft } from "@/lib/training/device-prefs";
+import { clockText, dayText, fromMetres, kindText, lengthText, setText, sideText, timeInput, timeText,
+  titleText } from "@/lib/training/figures";
 import { blockedMessage } from "@/lib/training/messages";
 import { pastInstantAt } from "@/lib/training/past-instant";
 import { readPriorPerformance } from "@/lib/training/prior-client";
@@ -23,16 +21,13 @@ import { readActiveProgram } from "@/lib/training/program-client";
 import type { DayGuide } from "@/lib/training/program-library";
 import type { PriorPerformance, SessionDetails, TrainingSession, TrainingSet } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import {
-  activeMs, exerciseKey, liveSets, MAX_SESSION_MINUTES, refuseChanged, restRemainingMs, SET_FIGURES,
-} from "@/lib/training/shared";
+import { activeMs, exerciseKey, liveSets, MAX_SESSION_MINUTES, refuseChanged, restRemainingMs,
+  SET_FIGURES } from "@/lib/training/shared";
 import { dateInZone } from "@/lib/zoned-time";
 import LivePlayer from "./LivePlayer";
 import SessionReview from "./SessionReview";
-import {
-  afterSet, checkDraft, ChipGroup, DistanceField, draftOf, draftUnit, EffortField, nextDraft, nextSetNumber,
-  parseDistance, parseEffort, priorFigures, SetFigures, SetKind, SetRow, setsByExercise,
-} from "./sets";
+import { afterSet, checkDraft, ChipGroup, DistanceField, draftOf, draftUnit, EffortField, nextDraft, nextSetNumber, parseDistance,
+  parseEffort, priorFigures, SetFigures, SetKind, SetRow, setsByExercise } from "./sets";
 import { isLive, type Refusal, type TrainingStore } from "./store";
 import { AlertLine, Aside, BtnRow, LIST_CLS, preferredDistance, Stack, TimerRing } from "./ui";
 import { useCountdown, useElapsed } from "./useClock";

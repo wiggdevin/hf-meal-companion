@@ -46,7 +46,6 @@ export function createWaterPress(ports: WaterPressPorts, clock: WaterPressClock 
   };
 }
 
-export type WaterPress = ReturnType<typeof createWaterPress>;
 
 export function guardSelection(doc: Document): () => void {
   const previous = doc.body.style.userSelect;

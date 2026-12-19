@@ -4,9 +4,6 @@ export const LEVEL_EMPTY = 0.07;
 export const LEVEL_FULL = 0.84;
 export type Wave = { amplitude: number; wavelength: number; phase: number };
 
-export const fillFraction = (cups: number, goal: number) =>
-  LEVEL_EMPTY + (goal > 0 && Number.isFinite(cups) ? Math.min(1, Math.max(0, cups / goal)) : 0) * (LEVEL_FULL - LEVEL_EMPTY);
-
 export const clampTilt = (gamma: number | null | undefined) =>
   typeof gamma === "number" && Number.isFinite(gamma) ? Math.min(TILT_LIMIT_DEG, Math.max(-TILT_LIMIT_DEG, gamma)) : 0;
 

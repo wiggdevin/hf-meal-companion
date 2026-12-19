@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { starterChoices } from "@/lib/foods/starter";
-import { EMPTY_RULES, qTid, tap, tid } from "./_test-helpers";
+import { EMPTY_RULES, qTid, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const pile = vi.hoisted(() => ({ props: null as null | { plannedMeals?: number } }));
 vi.mock("./FallingFoodPile", () => ({

@@ -1,10 +1,8 @@
 // log_meal: logs an eaten meal as one entry; off-plan foods are marked, never refused.
 import { z } from "zod";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
-import {
-  actionItem, CLOCK_TIME, clockTime, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE,
-  localDate, LOG_SLOT_IDS, mealTitle, withDerivedTitle, type GroundedActionItem, type GroundedBase, type LogSlot,
-} from "@/lib/coach/actions/fields";
+import { actionItem, CLOCK_TIME, clockTime, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, LOG_SLOT_IDS,
+  mealTitle, withDerivedTitle, type GroundedActionItem, type GroundedBase, type LogSlot } from "@/lib/coach/actions/fields";
 import { itemLine, slotName } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";

@@ -6,7 +6,7 @@ import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { similarRecipeOptions } from "./impact-ranking";
 import { layoutMealsForDay, usableForGeneration } from "./layout-plan";
 import { starterChoices, starterDefaultIds, starterFood } from "./starter";
-import { EMPTY_RULES, makeFood, targetStore } from "./_harness";
+import { EMPTY_RULES, makeFood, targetStore } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const date = (off: number) => {
   const d = new Date("2026-10-01T12:00:00Z"); d.setUTCDate(d.getUTCDate() + off); return d.toISOString().slice(0, 10);

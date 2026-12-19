@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { m, ZERO_MACROS } from "./_domain-helpers";
+import { m, ZERO_MACROS } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { computeWeekStats, generateWeekSummary } from "./summary";
 import type { ResolvedDay, ResolvedSlot } from "./types";
 

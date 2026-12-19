@@ -15,7 +15,7 @@ import { groundedBaseSchema } from "@/lib/coach/actions/fields";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { accountHandle } from "@/lib/device/account";
 import { resetTestAccount } from "@/tests/helpers/account";
-import { tap } from "./_helpers-a";
+import { tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 afterEach(cleanup);
 beforeEach(() => {

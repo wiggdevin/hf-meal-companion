@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comp, m } from "./_domain-helpers";
+import { comp, m } from "@/tests/helpers/coloc/lib/_domain-helpers";
 import { adjustCalories, macroKcal, roundToServing, scaleComponents, scaleProteinComponents, type DayCategory } from "./scaling";
 import type { Macros } from "./types";
 

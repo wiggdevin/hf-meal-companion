@@ -2,10 +2,8 @@ import { sum, type ComposedItem, type ComposedMeal } from "@/lib/coach/compose";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { fitNote, fitsTarget } from "@/lib/coach/compose-size";
 import type { SuggestionCandidate } from "@/lib/coach/suggest-candidates";
-import {
-  filterSuggestionCandidates, loadSuggestionEvidence, suggestionFoodIdentity,
-  type SuggestionEvidence, type SuggestionEvidencePort,
-} from "@/lib/coach/suggest-policy";
+import { filterSuggestionCandidates, loadSuggestionEvidence, suggestionFoodIdentity, type SuggestionEvidence,
+  type SuggestionEvidencePort } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
 import { facetOutcome, FACET_RULES, type PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";

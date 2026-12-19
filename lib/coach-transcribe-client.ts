@@ -6,7 +6,7 @@ import { SLOW_COPY } from "@/lib/coach/dictation";
 import { DEADLINES, isDeadline } from "@/lib/fetch-with-deadline";
 import { accountFetch, accountHandle, accountJson, rethrowAccountChanged } from "@/lib/device/account";
 export const TRANSCRIBE_URL = "/api/coach/transcribe";
-export { MAX_RECORDING_SECONDS as MAX_SECONDS, openMicRecorder } from "@/lib/capture-mic";
+export { openMicRecorder } from "@/lib/capture-mic";
 export const UPLOAD_FAILED_COPY = UPLOAD_FAILED;
 export const TRANSCRIBE_FAILED_COPY = "Transcribing did not work. Type it, or try again.";
 export type TranscribeOutcome = { ok: true; text: string; ms: number } | { ok: false; message: string };

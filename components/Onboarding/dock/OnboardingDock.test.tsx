@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
 import OnboardingDock from "./OnboardingDock";
-import { btn, pressed, qBtn, tap } from "../_test-helpers";
+import { btn, pressed, qBtn, tap } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
 

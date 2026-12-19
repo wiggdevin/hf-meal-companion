@@ -1,7 +1,6 @@
 /** Weekly model-freshness report (.github/workflows/model-freshness.yml). Never mutates pins or prints keys. */
-import {
-  freshnessFindings, freshnessIssueBody, parseModelIds, type FreshnessProvider, watchedPins,
-} from "@/lib/ai/model-freshness";
+import { freshnessFindings, freshnessIssueBody, parseModelIds, type FreshnessProvider,
+  watchedPins } from "@/lib/ai/model-freshness";
 import { openOrUpdateIssue } from "@/scripts/model-freshness-github";
 
 const LISTS: Record<FreshnessProvider, { label: string; env: string; url: string; headers: (k: string) => Record<string, string> }> = {

@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  EMPTY_COPY, EMPTY_MS, FINALISE_MS, NO_SPEECH_COPY, initialDictation, nextDictation, transcriptOf,
-  type DictationEvent, type DictationNotice, type DictationState,
-} from "@/lib/coach/dictation";
+import { EMPTY_COPY, EMPTY_MS, FINALISE_MS, NO_SPEECH_COPY, initialDictation, nextDictation, transcriptOf, type DictationEvent,
+  type DictationNotice, type DictationState } from "@/lib/coach/dictation";
 import type { SpeechHandlers, SpeechSession } from "@/lib/coach/speech-api";
 import { MAX_RECORDING_SECONDS, type MicRecorder } from "@/lib/capture-mic";
 import { discardRun, markMs, type TimingPath } from "@/lib/timing";

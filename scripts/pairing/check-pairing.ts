@@ -2,15 +2,13 @@
 import { fileURLToPath } from "node:url";
 import { activationViolations } from "@/lib/foods/pairing/gate";
 import { CoTableSchema, PairingManifestSchema, PairingTableSchema } from "@/lib/foods/pairing/schema";
-import {
-  CO_FILE, pairKey, PAIRING_DIR, PAIRING_MANIFEST_FILE, pairWithFeatures, TABLE_FILE, type PairRow,
-} from "@/lib/foods/pairing/table";
+import { CO_FILE, pairKey, PAIRING_DIR, PAIRING_MANIFEST_FILE, pairWithFeatures, TABLE_FILE,
+  type PairRow } from "@/lib/foods/pairing/table";
 import { schemaIssues } from "@/lib/foods/universe/artifact-schema";
 import { MIN_EFFECTIVE_N } from "@/lib/foods/universe/prior";
 import { coFeature } from "@/scripts/pairing/co-consumption";
-import {
-  manifestLicenceIssues, MICRODATA_FIELDS, readArtifactSet, rowsOf, rulingIssues, runCheckCli, scanPattern, SENSITIVE,
-} from "@/scripts/priors/check-artifact";
+import { manifestLicenceIssues, MICRODATA_FIELDS, readArtifactSet, rowsOf, rulingIssues, runCheckCli, scanPattern,
+  SENSITIVE } from "@/scripts/priors/check-artifact";
 
 export type PairingArtifacts = { co: unknown; table: unknown; manifest: unknown };
 const strictIssues = (a: PairingArtifacts) => [

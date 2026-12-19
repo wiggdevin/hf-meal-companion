@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
-import { attr, qbtn, role } from "./_helpers-b";
+import { attr, qbtn, role } from "@/tests/helpers/coloc/components/_helpers-b";
 
 const focus = vi.hoisted(() => ({ held: null as { until: string; keys: [] } | null, write: vi.fn(), undo: vi.fn() }));
 class Superseded extends Error {}

@@ -4,9 +4,8 @@ import { catalogWarmFood, type CatalogWarmRow } from "@/lib/foods/catalog-ingred
 import { allergenKey, deriveEvidence, looksLikeCompleteList, textNames, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { JEV_EVIDENCE_SOURCE } from "@/lib/policy/allergen-holds";
 import { adminClient } from "@/lib/server/admin";
-import {
-  infoLookupKey, loadFoodInfo, loadJevListedRows, redactedFoodKey, type EvidenceRow, type FoodInfo,
-} from "@/scripts/allergen-evidence-repair";
+import { infoLookupKey, loadFoodInfo, loadJevListedRows, redactedFoodKey, type EvidenceRow,
+  type FoodInfo } from "@/scripts/allergen-evidence-repair";
 import { assertWriteTarget, flagValue, runCli } from "./_root-a-cli";
 
 export const REDERIVE_REVIEWER = "w2a-rederive";

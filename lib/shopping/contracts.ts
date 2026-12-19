@@ -8,7 +8,6 @@ export type ShoppingDraft = Pick<ShoppingPeriod, "startDate" | "endDate" | "time
   title?: string | null; mealPeople?: MealPeople; priceMode?: PriceMode;
 };
 export type ShoppingPreviewInput = { draft: ShoppingDraft; basket: IngredientIdentity[]; excludeRecipeIds?: string[] };
-export type SavedListSummary = { id: string; title: string | null; startDate: string; endDate: string; itemCount: number; checkedCount: number };
 export type PlaceStore = { id: string; name: string; lat: number; lon: number; distanceM: number };
 export type GeocodeResult = { lat: number; lon: number; label: string };
 

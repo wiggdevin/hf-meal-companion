@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllChunked } from "@/lib/server/paged-read";
-import {
-  allergenKey, EVIDENCE_KEYS, evidenceFromInputs, mergeEvidence, withCrustaceanAllowance,
-  type AllergenLevel, type StoredAllergenEvidence,
-} from "@/lib/policy/allergens";
+import { allergenKey, EVIDENCE_KEYS, evidenceFromInputs, mergeEvidence, withCrustaceanAllowance, type AllergenLevel,
+  type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { JEV_EVIDENCE_SOURCE, storedEvidenceFromRow } from "@/lib/policy/allergen-holds";
 
 if (typeof window !== "undefined") throw new Error("lib/server/allergen-evidence.ts is server-only.");

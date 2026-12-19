@@ -1,8 +1,7 @@
 import type { Questions } from "@/lib/ai/typesafe";
 import { facetEvalQuestions, facetEvalState, type FacetEvalCase } from "@/lib/foods/facet-eval-questions";
 import { batchByTokens, estimateTokens, sha256 } from "../_shared";
-import { BATCH_TOKEN_LIMIT, evaluatedCases, MODEL_ALIAS,
-  type Batch, type BatchKind, type EvalCase, type Split } from "./types";
+import { BATCH_TOKEN_LIMIT, evaluatedCases, MODEL_ALIAS, type Batch, type BatchKind, type EvalCase, type Split } from "./types";
 
 export const productionState = (item: EvalCase, kind: BatchKind): FacetEvalCase => facetEvalState(item, kind);
 

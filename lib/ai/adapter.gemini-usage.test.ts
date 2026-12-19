@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { generateStructured } from "./adapter";
 import { capturePayload, coachTurnPayload } from "./gemini-payloads";
-import { fakeAdmin, memoryAdmin } from "./_harness";
+import { fakeAdmin, memoryAdmin } from "@/tests/helpers/coloc/lib/ai/_harness";
 
 const sdk = vi.hoisted(() => ({ generate: vi.fn() }));
 vi.mock("@google/genai", async (original) => ({

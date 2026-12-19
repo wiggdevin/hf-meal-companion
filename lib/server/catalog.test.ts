@@ -6,7 +6,8 @@ import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 import { mapCatalogFoodHit } from "@/lib/server/coach";
 import { allergenFacts } from "@/lib/coach/policy";
 import { evaluatePolicy } from "@/lib/policy/constraints";
-import { EMPTY_RES, err, NULL_RES, ok, req, stubClient, withMutedError, type DbRes, type Row, type TableMap } from "./_harness";
+import { EMPTY_RES, err, NULL_RES, ok, req, stubClient, withMutedError, type DbRes, type Row,
+  type TableMap } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const VERSION = ok({ version_label: "fdc-2026-09" });
 const RULES = ok({ ...TEST_PROFILE });

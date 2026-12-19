@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CLEARED } from "@/lib/ai/call-registry";
-import { role } from "../_helpers-b";
+import { role } from "@/tests/helpers/coloc/components/_helpers-b";
 import ProcessorsSection, { PROCESSORS } from "./ProcessorsSection";
 
 const PROVIDER_NAMES: Record<keyof typeof CLEARED, string> = {

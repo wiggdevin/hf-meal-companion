@@ -79,14 +79,6 @@ export function MacroGauge({ macro, value, target, size = 64 }: { macro: MacroKe
   </span>;
 }
 
-export function MacroSplit({ values, className = "" }: { values: MacroValues; className?: string }) {
-  const split = energySplit(values);
-  return <span aria-hidden="true" className={`flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full ${className}`.trim()}>
-    {GRAM_MACROS.map((k) => <span key={k} className={`block h-full rounded-full bg-current ${MACRO_SPEC[k].fill}`}
-      style={{ flexGrow: split?.[k] ?? 1, flexBasis: 0 }} />)}
-  </span>;
-}
-
 export function TargetMeter({ macro, add, base = 0, target }: { macro: MacroKey; add: number | null; base?: number | null; target: number | null }) {
   const move = useReducedMotion() ? INSTANT : SPRINGS.smooth, b = ratio(base ?? 0, target);
   const a = Math.max(0, Math.min(1 - b, ratio(add, target)));

@@ -12,7 +12,7 @@ import { timelineWave } from "./MealTimeline";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
 import { feedbackStateProps } from "@/components/ui/ActionFeedback";
-import { attr, btn, hasAll, lacksAll, qbtn, qrole, qs, qsa, role, tap } from "./_helpers-b";
+import { attr, btn, hasAll, lacksAll, qbtn, qrole, qs, qsa, role, tap } from "@/tests/helpers/coloc/components/_helpers-b";
 import type { FoodComponent, Macros, ResolvedSlot, RuleMark } from "@/lib/types";
 
 const m = (kcal: number, protein: number, carbs: number, fat: number): Macros => ({ kcal, protein, carbs, fat });

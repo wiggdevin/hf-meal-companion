@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings } from "@/lib/store";
 import { MIC_OFF_COPY, MIC_UNAVAILABLE_COPY } from "@/components/DictateMic";
 import { onboardingDictationCopy, VOICE_RESTING_COPY } from "./dock/useDockDictation";
-import { btn, fTid, findTap, qBtn, qTid, tap, tid } from "./_test-helpers";
+import { btn, fTid, findTap, qBtn, qTid, tap, tid } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/today/companion-ui", () => ({ COMPANION_UI_ENABLED: true }));

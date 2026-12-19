@@ -9,7 +9,8 @@ import MascotPicker from "./MascotPicker";
 import { MASCOTS, MASCOT_KEYS, mascotOf, type MascotKey } from "@/components/today/island/mascots";
 import { SproutFigure } from "@/components/today/island/SproutFigure";
 import { readMuted, writeMuted } from "./sound";
-import { attr, btn, clickBtn, publicAssetExists, qBtn, reduced, renderReduced, role } from "@/components/today/_test-helpers";
+import { attr, btn, clickBtn, publicAssetExists, qBtn, reduced, renderReduced,
+  role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); writeMuted(false); window.localStorage.clear(); });
 

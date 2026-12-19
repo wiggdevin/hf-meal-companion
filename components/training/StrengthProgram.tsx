@@ -4,9 +4,8 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
-import {
-  generateProgram, readProgram, saveProgram, swapExercise, type Equipment, type StrengthProgram as Plan,
-} from "@/lib/training/strength-program";
+import { generateProgram, readProgram, saveProgram, swapExercise, type Equipment,
+  type StrengthProgram as Plan } from "@/lib/training/strength-program";
 import { ChipGroup } from "./sets";
 import type { Refusal, TrainingStore } from "./store";
 import { AccountGate, Aside, BtnRow, H3_CLS, LIST_CLS, RowText, Stack, StatusLine, useStepFocus } from "./ui";

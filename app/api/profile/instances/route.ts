@@ -5,9 +5,8 @@ import { buildFoodPreferenceRule, FOOD_PREFERENCE_PROFILE_ID } from "@/lib/polic
 import { isOfferedProfile, offeredCatalogSummaries, profileSummary } from "@/lib/policy/profiles/catalog-summary";
 import { buildProfileInstance, type RuleItemConfirmation } from "@/lib/policy/profiles/loader";
 import type { ProfileInstance, RuleItem } from "@/lib/policy/profiles/types";
-import {
-  deleteAccountProfileInstance, legacyBackedProfileIds, mergeAccountProfileInstance, readAccountProfileInstances,
-} from "@/lib/server/dietary-profiles";
+import { deleteAccountProfileInstance, legacyBackedProfileIds, mergeAccountProfileInstance,
+  readAccountProfileInstances } from "@/lib/server/dietary-profiles";
 import { profileAffectsPace } from "@/lib/profile/rate-eligibility";
 import { recomputeAfterHoldChange } from "@/lib/server/target-recompute";
 import { enforceRateLimit, HttpError, jsonRoute, readJson, requireUser } from "../_route";

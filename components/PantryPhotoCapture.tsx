@@ -9,9 +9,8 @@ import PhotoPrivacyNotice from "@/components/ui/PhotoPrivacyNotice";
 import RuleMark from "@/components/ui/RuleMark";
 import { accountHandle } from "@/lib/device/account";
 import { setFullGrams, type PantryLevelKey } from "@/lib/shopping/pantry-levels";
-import {
-  confirmPantryPhoto, draftPantryPhoto, PantryPhotoError, uploadPantryPhoto, type FailedPantryPhotoItem,
-} from "@/lib/shopping/pantry-photo-client";
+import { confirmPantryPhoto, draftPantryPhoto, PantryPhotoError, uploadPantryPhoto,
+  type FailedPantryPhotoItem } from "@/lib/shopping/pantry-photo-client";
 import type { PantryItem } from "@/lib/shopping/types";
 
 type DraftItem = { id: string; name: string; grams: string; fullGrams: number | null; level: PantryLevelKey | null };

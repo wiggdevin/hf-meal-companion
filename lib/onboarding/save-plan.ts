@@ -6,19 +6,13 @@ import { dbFood } from "@/lib/food-db";
 import { loadRuleReview } from "@/lib/rule-review-client";
 import { fetchProfileInstances } from "@/lib/profile/instances-client";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
-import {
-  STARTERS, starterChoices, starterProblemMessage, starterRuleHits, starterSelectionProblem,
-  type Starter, type StarterMark, type StarterSelectionProblem,
-} from "@/lib/foods/starter";
+import { STARTERS, starterChoices, starterProblemMessage, starterRuleHits, starterSelectionProblem, type Starter, type StarterMark,
+  type StarterSelectionProblem } from "@/lib/foods/starter";
 import { starterReadiness } from "@/lib/foods/starter-availability";
-import {
-  defaultStarterWriter, persistStarterSelection, STARTER_RULE_CHANGED_ERROR,
-  starterMarksStand, STARTER_RULES_UNAVAILABLE_ERROR, type StarterWriter,
-} from "@/lib/foods/starter-client";
-import {
-  CONSTRAINT_SAVE_WARNING, mirroredOnboardedAt, ONBOARDING_SYNC_WARNING,
-  persistCompletedOnboarding, retryOnboardingConstraints,
-} from "@/lib/profile/onboarding-client";
+import { defaultStarterWriter, persistStarterSelection, STARTER_RULE_CHANGED_ERROR, starterMarksStand,
+  STARTER_RULES_UNAVAILABLE_ERROR, type StarterWriter } from "@/lib/foods/starter-client";
+import { CONSTRAINT_SAVE_WARNING, mirroredOnboardedAt, ONBOARDING_SYNC_WARNING, persistCompletedOnboarding,
+  retryOnboardingConstraints } from "@/lib/profile/onboarding-client";
 import { projectedConstraintProfile, type OnboardingState } from "@/lib/profile/onboarding-state";
 import { AdultOnlyError, safetyConditionEntries, type SafetyAnswers, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";

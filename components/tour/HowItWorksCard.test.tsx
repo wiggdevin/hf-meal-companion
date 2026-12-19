@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import HowItWorksCard from "./HowItWorksCard";
-import { clickBtn, qRole, role } from "@/components/today/_test-helpers";
+import { clickBtn, qRole, role } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
 afterEach(cleanup);
 describe("HowItWorksCard", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import ProjectedDayTotals from "./ProjectedDayTotals";
-import { hasAll, lacksAll } from "./_helpers-b";
+import { hasAll, lacksAll } from "@/tests/helpers/coloc/components/_helpers-b";
 import type { Macros } from "@/lib/types";
 import { resolveDay } from "@/lib/resolve";
 import { defaultStore } from "@/lib/store";

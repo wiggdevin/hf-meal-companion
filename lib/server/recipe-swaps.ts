@@ -8,9 +8,8 @@ import { checkPlateRules, type PlateFoodEvidence } from "@/lib/policy/plate-rule
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { getCatalogRecipe } from "@/lib/recipe-catalog/repository";
 import type { CatalogRecipe } from "@/lib/recipe-catalog/types";
-import {
-  linePerGram, mainMacro, MAX_SWAP_CANDIDATES, perGramFrom, type PerGram, type SwapAnswer, type SwapCandidate, type SwapRequest,
-} from "@/lib/recipes/swap-contract";
+import { linePerGram, mainMacro, MAX_SWAP_CANDIDATES, perGramFrom, type PerGram, type SwapAnswer, type SwapCandidate,
+  type SwapRequest } from "@/lib/recipes/swap-contract";
 import { HttpError } from "@/lib/server/auth";
 import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
 import { readRulesToken } from "@/lib/server/rules-clock";

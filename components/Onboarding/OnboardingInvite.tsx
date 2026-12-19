@@ -3,11 +3,9 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import {
-  accountDisposition, dismissOnboardingInvite, readAccountOnboardingRow, readOnboardingInviteDismissedAt,
-  shouldShowOnboardingInvite, type AccountOnboardingClient, type LocalOnboardingState,
-  type OnboardingDisposition, type ServerOnboardingRow,
-} from "@/lib/profile/onboarding-state";
+import { accountDisposition, dismissOnboardingInvite, readAccountOnboardingRow, readOnboardingInviteDismissedAt,
+  shouldShowOnboardingInvite, type AccountOnboardingClient, type LocalOnboardingState, type OnboardingDisposition,
+  type ServerOnboardingRow } from "@/lib/profile/onboarding-state";
 import { browserClient } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import DateField from "./DateField";
 import { formatFieldDate, monthCells, shiftMonth, validIsoDay } from "./DatePickerSheet";
-import { attr, btn, clickBtn, qRole, role } from "./_test-helpers";
+import { attr, btn, clickBtn, qRole, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
 
 const TODAY = "2026-10-01";
 const mount = (props: Partial<Parameters<typeof DateField>[0]> = {}) =>

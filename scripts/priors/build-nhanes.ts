@@ -4,9 +4,8 @@ import type { PriorsManifest } from "@/lib/foods/universe/artifact-schema";
 import { mean, roundRate, roundTo, sum } from "@/scripts/priors/artifact-io";
 import type { createExpander, createMatcher } from "@/scripts/priors/crosswalk";
 import { fairnessAudit } from "@/scripts/priors/fairness";
-import {
-  calibrationOf, foldsFor, FOLDS, innerFitM, liftOf, MS, rankedFrom, runHoldout, summarizeRun,
-} from "@/scripts/priors/holdout";
+import { calibrationOf, foldsFor, FOLDS, innerFitM, liftOf, MS, rankedFrom, runHoldout,
+  summarizeRun } from "@/scripts/priors/holdout";
 import { emptyPerRespondent, scoreRespondents, summarize } from "@/scripts/priors/metrics";
 import { loadDay } from "@/scripts/priors/nhanes";
 import { buildPanel, estimateRates, GRAMS_THRESHOLD, JEFFREYS, predictionTable, type Panel, type Rates } from "@/scripts/priors/panel";

@@ -1,8 +1,7 @@
 /** Journeys A1, A2, A6: human UI path paired with scoped MCP agent path. */
-import {
-  btn, calendarExport, collapse, createTokenInSettings, goto, markEaten, onboard, openSettings, planRecipe,
-  revokeTokenInSettings, role, settingsStatus, signIn, signOut, signUp, skipOnboarding, swapOptions, syncLine,
-  tap, todayFacts, txt, undoEaten, withPreviewWatch, ZONE, } from "./jados-journey.ui.mjs";
+import { btn, calendarExport, collapse, createTokenInSettings, goto, markEaten, onboard, openSettings, planRecipe,
+  revokeTokenInSettings, role, settingsStatus, signIn, signOut, signUp, skipOnboarding, swapOptions, syncLine, tap, todayFacts, txt,
+  undoEaten, withPreviewWatch, ZONE } from "./jados-journey.ui.mjs";
 import { McpClient, missingIntents, missingToolSteps, mintToken, requestIdFor, revokeToken, todaySummary }
   from "./jados-journey.agent.mjs";
 const RECIPE_A = "Black bean and pepper rice bowls", RECIPE_C = "Beef and tomato vegetable stew";

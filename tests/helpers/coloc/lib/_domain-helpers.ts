@@ -1,5 +1,5 @@
-import type { Food } from "./foods";
-import type { FoodComponent, LoggedFood, Macros } from "./types";
+import type { Food } from "@/lib/foods";
+import type { FoodComponent, LoggedFood, Macros } from "@/lib/types";
 
 export const ZERO_MACROS: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 export const m = (kcal: number, protein: number, carbs: number, fat: number): Macros =>

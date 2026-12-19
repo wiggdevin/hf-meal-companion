@@ -3,12 +3,9 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { addComponent, removeComponent, replaceComponent } from "@/lib/plan/slot-override";
 import { saveMealEdit } from "@/lib/plan-day-client";
-import {
-  amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, round1,
-  sameComponent, sameComponents, markPartlySaved,
-  type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState,
-  type UndoToken, type UndoWriteContext,
-} from "@/lib/coach/apply-shared";
+import { amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
+  markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
+  type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
 import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";

@@ -9,7 +9,7 @@ import CaptureSheet from "@/components/CaptureSheet";
 import { dictationCopy, dictationStatus, MIC_OFF_COPY, MIC_UNAVAILABLE_COPY } from "@/components/DictateMic";
 import { PERMISSION_COPY } from "@/lib/coach/dictation";
 import type { HoldView } from "@/lib/coach/hold";
-import { btn, fill, tap } from "./_helpers-a";
+import { btn, fill, tap } from "@/tests/helpers/coloc/components/_helpers-a";
 
 class FakeRecognition {
   static made: FakeRecognition[] = [];
