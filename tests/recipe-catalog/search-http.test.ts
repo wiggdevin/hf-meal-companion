@@ -9,20 +9,21 @@ import { HAS_BRANCH, adminClient, userClient, type TestUser } from "../helpers/s
 const fullWish = "can you please search for amazing stew recipes that I can eat for dinner";
 
 describe.skipIf(!HAS_BRANCH)("authenticated recipe search HTTP boundary", () => {
-  let user: TestUser;
-  let client: SupabaseClient;
-  let cookie = "";
-  const old = { url: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-    access: process.env.RECIPE_PLANNING_USER_IDS };
+  let user: TestUser; let client: SupabaseClient; let cookie = "";
+  const old = {
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    RECIPE_PLANNING_USER_IDS: process.env.RECIPE_PLANNING_USER_IDS,
+  };
+  const req = (params: Record<string, string>) => GET(new Request(
+    `https://app.test/api/recipes?${new URLSearchParams(params)}`, { headers: { cookie, "x-smc-account": user.id } }));
 
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = process.env.SUPABASE_TEST_URL;
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_TEST_ANON_KEY;
     const password = `test-${crypto.randomUUID()}`;
     const created = await adminClient().auth.admin.createUser({
-      email: `recipe-search-${crypto.randomUUID()}@meal-companion.test`,
-      password, email_confirm: true,
+      email: `recipe-search-${crypto.randomUUID()}@meal-companion.test`, password, email_confirm: true,
     });
     if (created.error || !created.data.user) throw created.error ?? new Error("Test user missing");
     user = { id: created.data.user.id, email: created.data.user.email!, password };
@@ -35,86 +36,55 @@ describe.skipIf(!HAS_BRANCH)("authenticated recipe search HTTP boundary", () => 
     await createRequestClient(seed).auth.setSession({
       access_token: data.session.access_token, refresh_token: data.session.refresh_token,
     });
-    cookie = cookieJar(seed).map((entry) =>
-      `${entry.name}=${encodeURIComponent(entry.value)}`).join("; ");
+    cookie = cookieJar(seed).map((e) => `${e.name}=${encodeURIComponent(e.value)}`).join("; ");
   });
 
   afterAll(async () => {
     if (user?.id) await adminClient().auth.admin.deleteUser(user.id);
-    for (const [key, value] of Object.entries({
-      NEXT_PUBLIC_SUPABASE_URL: old.url,
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: old.key,
-      RECIPE_PLANNING_USER_IDS: old.access,
-    })) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+    for (const [k, v] of Object.entries(old)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   });
 
-  function request(query: string): Request {
-    return new Request(`https://app.test/api/recipes?${query}`, {
-      headers: { cookie, "x-smc-account": user.id },
-    });
-  }
+  it("ranks real stews, honors filters/inference/unknown words, refuses exclusions, and handles empty cuisine", async () => {
+    const cands = await loadRecipeCandidates(client, user.id, { query: fullWish, limit: 3 });
+    expect(cands.candidates.length).toBeGreaterThan(0);
+    expect([cands.candidates[0].dishTags.includes("stew"), cands.exactMatch]).toEqual([true, true]);
 
-  it("finds a real eligible stew through service and public HTTP from the full sentence", async () => {
-    const candidates = await loadRecipeCandidates(client, user.id, { query: fullWish, limit: 3 });
-    expect(candidates.candidates.length).toBeGreaterThan(0);
-    // Round 3: words rank, so the stews lead rather than being the only rows.
-    expect(candidates.candidates[0].dishTags).toContain("stew");
-    expect(candidates.exactMatch).toBe(true);
-    const response = await GET(request(new URLSearchParams({ q: fullWish }).toString()));
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.count).toBeGreaterThan(0);
-    expect(body.recipes[0].dishTags).toContain("stew");
-    expect(body.exactMatch).toBe(true);
-  });
+    const stew = await req({ q: fullWish });
+    const stewBody = await stew.json();
+    expect([stew.status, stewBody.exactMatch, stewBody.recipes[0].dishTags.includes("stew")]).toEqual([200, true, true]);
+    expect(stewBody.count).toBeGreaterThan(0);
 
-  it("honors explicit cuisine, time and effort, ranks words, and refuses one-off exclusions", async () => {
-    const filtered = await GET(request(new URLSearchParams({ q: fullWish,
-      cuisine: "Mediterranean", maxMinutes: "30" }).toString()));
-    expect(filtered.status).toBe(200);
-    expect((await filtered.json()).recipes[0].name).toBe("Chickpea and spinach stew");
-    const inferred = await GET(request(new URLSearchParams({
-      q: "Find a Mediterranean stew for dinner under 30 minutes",
-    }).toString()));
-    expect(inferred.status).toBe(200);
-    expect((await inferred.json()).recipes[0].name).toBe("Chickpea and spinach stew");
-    const noCook = await GET(request(new URLSearchParams({ q: fullWish,
-      effort: "none" }).toString()));
-    expect(noCook.status).toBe(200);
-    // No no-cook stew exists: the effort filter holds, and the closest no-cook recipes come back
-    // flagged as no exact match.
+    for (const params of [
+      { q: fullWish, cuisine: "Mediterranean", maxMinutes: "30" },
+      { q: "Find a Mediterranean stew for dinner under 30 minutes" },
+    ] as Record<string, string>[]) {
+      const res = await req(params);
+      expect([res.status, (await res.json()).recipes[0].name]).toEqual([200, "Chickpea and spinach stew"]);
+    }
+
+    const noCook = await req({ q: fullWish, effort: "none" });
     const noCookBody = await noCook.json();
-    expect(noCookBody.recipes.every((row: { effort: string }) => row.effort === "none")).toBe(true);
-    expect(noCookBody.exactMatch).toBe(false);
-    // A word no recipe carries never empties a search.
-    const unknown = await GET(request(new URLSearchParams({ q: "zxqnotfood recipe" }).toString()));
-    expect(unknown.status).toBe(200);
-    const everything = await GET(request(new URLSearchParams({ q: "" }).toString()));
-    const unknownBody = await unknown.json();
-    expect(unknownBody.count).toBe((await everything.json()).count);
-    expect(unknownBody.exactMatch).toBe(false);
-    const exclusion = await GET(request(new URLSearchParams({ q: "stew without onions" }).toString()));
-    expect(exclusion.status).toBe(422);
-    expect((await exclusion.json()).error).toBe("unsupported_exclusion");
-  });
+    expect([noCook.status, noCookBody.exactMatch,
+      noCookBody.recipes.every((r: { effort: string }) => r.effort === "none")]).toEqual([200, false, true]);
 
-  it("matches a cuisine family and answers a cuisine with no eligible recipe as an empty 200", async () => {
-    const italian = await GET(request(new URLSearchParams({ q: "", cuisine: "Italian",
-      limit: "10" }).toString()));
-    expect(italian.status).toBe(200);
+    const [unknown, all] = [await req({ q: "zxqnotfood recipe" }), await req({ q: "" })];
+    const unknownBody = await unknown.json();
+    expect([unknown.status, unknownBody.count, unknownBody.exactMatch]).toEqual([200, (await all.json()).count, false]);
+
+    const excl = await req({ q: "stew without onions" });
+    expect([excl.status, (await excl.json()).error]).toEqual([422, "unsupported_exclusion"]);
+
+    const italian = await req({ q: "", cuisine: "Italian", limit: "10" });
     const italianBody = await italian.json();
-    expect(italianBody.recipes.map((row: { name: string }) => row.name))
-      .toContain("Tomato and red pepper pasta");
-    expect(italianBody.recipes.every((row: { cuisine: string }) => /italian/i.test(row.cuisine)))
-      .toBe(true);
-    const chinese = await GET(request(new URLSearchParams({ q: "", cuisine: "Chinese" }).toString()));
-    expect(chinese.status).toBe(200);
+    expect(italian.status).toBe(200);
+    expect(italianBody.recipes.map((r: { name: string }) => r.name)).toContain("Tomato and red pepper pasta");
+    expect(italianBody.recipes.every((r: { cuisine: string }) => /italian/i.test(r.cuisine))).toBe(true);
+
+    const chinese = await req({ q: "", cuisine: "Chinese" });
     const chineseBody = await chinese.json();
-    expect(chineseBody).toMatchObject({ recipes: [], count: 0 });
-    expect(chineseBody.error).toBeUndefined();
+    expect([chinese.status, chineseBody.recipes, chineseBody.count, chineseBody.error]).toEqual([200, [], 0, undefined]);
     expect(JSON.stringify(chineseBody)).not.toContain("cannot_match_any_requests");
   });
 });

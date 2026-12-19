@@ -1,641 +1,272 @@
-import { withSpendRpc } from "@/tests/ai/spend-admin";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inputHashFor, ProviderHttpError, SchemaRejection } from "@/lib/ai/adapter";
-import { captureOpenRouterReady, geminiPrimaryBudgetMs, runCapture, worthGemini } from "@/lib/ai/capture";
+import { UnusableReply } from "@/lib/ai/call";
+import {
+  captureOpenRouterReady, fallbackBudgetMs, geminiPrimaryBudgetMs, PURPOSE_BY_METHOD, runCapture, worthGemini,
+} from "@/lib/ai/capture";
 import { CALL_REGISTRY } from "@/lib/ai/call-registry";
 import { capturePayload } from "@/lib/ai/gemini-payloads";
 import { captureOpenRouterModel } from "@/lib/ai/models";
-import { UnusableReply } from "@/lib/ai/call";
 import { generateOpenRouter, type OpenRouterArgs } from "@/lib/ai/openrouter";
-import { labelNutrientsSchema } from "@/lib/ai/schemas";
-import {
-  captureOpenRouterPayload, openRouterCapturePurpose,
-} from "@/lib/ai/openrouter-payloads";
+import { captureOpenRouterPayload, openRouterCapturePurpose } from "@/lib/ai/openrouter-payloads";
 import { PROMPTS } from "@/lib/ai/prompts";
-import { NUTRIENT_CODES } from "@/lib/nutrients/codes";
+import { labelNutrientsSchema } from "@/lib/ai/schemas";
 import { HttpError } from "@/lib/server/auth";
 import { proposeDraft } from "@/lib/server/capture";
-import { syntheticPng } from "@/tests/helpers/synthetic-images";
+import {
+  attestOpenRouter, BASE_IMAGE as IMAGE, BASE_INPUT as INPUT, BASE_ITEMS as ITEMS, BASE_REQ as REQ,
+  geminiReply, makeAiAdmin, makeProposeDb, sizedPng, UNREADABLE_LABEL, wavBytes,
+} from "./_helpers";
 
 vi.mock("@/lib/ai/lanes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/lanes")>();
-  return { ...actual, OPENROUTER_PINS: { ...actual.OPENROUTER_PINS,
-    capture: "test/capture-pin" } };
+  return { ...actual, OPENROUTER_PINS: { ...actual.OPENROUTER_PINS, capture: "test/capture-pin" } };
 });
 
-/**
- * Owner request 2026-10-02: text, photo and label capture ask OpenRouter first, and the pinned
- * Gemini pair stays the fallback for a provider failure. Voice stays on Gemini (audio).
- */
-
-const INPUT = { text: "two eggs", slot: "meal-1", localDate: "2026-09-11" };
-const IMAGE = { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), mimeType: "image/png" };
-const ITEMS = { items: [{ label: "eggs", grams: 100, qty: 2, unit: "whole", confidence: 0.9 }], notes: [] };
-
-function attestOpenRouter(): void {
-  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
-  vi.stubEnv("OPENROUTER_ATTESTED", "1");
-}
-
-/** The Gemini transport double: records the model it was asked for. */
-function gemini(reply: unknown = { items: [], notes: [] }) {
-  return vi.fn(async (_model: string) => ({ text: JSON.stringify(reply), inputTokens: 1, outputTokens: 1 }));
-}
-
-function admin() {
-  const chain: Record<string, unknown> = {};
-  Object.assign(chain, {
-    select: () => chain, eq: () => chain, neq: () => chain, in: () => chain,
-    gte: async () => ({ data: [], error: null }),
-    insert: async () => ({ error: null }),
-  });
-  return withSpendRpc({ from: () => chain }) as never;
-}
+const AUDIO = { bytes: wavBytes(), mimeType: "audio/wav" };
+const UNREADABLE = JSON.stringify(UNREADABLE_LABEL);
+const orPayload = (purpose: "textToItems-openrouter" | "labelToNutrients-openrouter" | "voiceToItems-openrouter", media?: unknown) =>
+  captureOpenRouterPayload(purpose, INPUT, media as never);
+const runTextOr = (deps: Record<string, unknown>, admin = makeAiAdmin().client, openRouter = orPayload("textToItems-openrouter")) =>
+  runCapture(capturePayload("textToItems", INPUT), { userId: "u1", admin, inputHash: "\\xabc", openRouter }, deps as never);
+const runG = (deps: Record<string, unknown>, admin = makeAiAdmin({ track: true }).client) =>
+  runCapture(capturePayload("textToItems", INPUT), { userId: "u1", admin }, { sleep: async () => {}, ...deps } as never);
+const abortErr = (ms: number) => Object.assign(new Error(`the provider did not answer within ${ms}ms`), { name: "AbortError" });
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-describe("capture OpenRouter purposes", () => {
-  it("registers each twin with its Gemini purpose's data class, voice included", () => {
-    expect(CALL_REGISTRY["textToItems-openrouter"]).toEqual(
-      { provider: "openrouter", dataClass: CALL_REGISTRY.textToItems.dataClass, builder: "captureOpenRouterPayload" });
-    expect(CALL_REGISTRY["photoToItems-openrouter"].dataClass).toBe(CALL_REGISTRY.photoToItems.dataClass);
-    expect(CALL_REGISTRY["labelToNutrients-openrouter"].dataClass)
-      .toBe(CALL_REGISTRY.labelToNutrients.dataClass);
-    // 2026-10-06 (Gemini project denial): voice now has a twin too, used only as a FALLBACK
-    // (ctx.openRouterFallback, lib/ai/capture.ts) — Gemini stays primary for voice, unlike the
-    // other three purposes above, which ask OpenRouter first.
-    expect(CALL_REGISTRY["voiceToItems-openrouter"].dataClass).toBe(CALL_REGISTRY.voiceToItems.dataClass);
-    expect(openRouterCapturePurpose("voiceToItems")).toBe("voiceToItems-openrouter");
-    expect(openRouterCapturePurpose("textToItems")).toBe("textToItems-openrouter");
-  });
-
-  it("reads the capture model from the lane table", () => {
-    expect(captureOpenRouterModel()).toBe("test/capture-pin");
-  });
-
-  it("is ready only with both the key and the OpenRouter attestation", () => {
+describe("capture OpenRouter purposes and payloads", () => {
+  it("registers twin purposes, checks readiness, validates payloads, and enforces attestation", () => {
+    expect(CALL_REGISTRY["textToItems-openrouter"]).toEqual({
+      provider: "openrouter", dataClass: CALL_REGISTRY.textToItems.dataClass, builder: "captureOpenRouterPayload" });
+    for (const p of ["photoToItems", "labelToNutrients", "voiceToItems"] as const) {
+      expect(CALL_REGISTRY[`${p}-openrouter`].dataClass).toBe(CALL_REGISTRY[p].dataClass);
+    }
+    expect([openRouterCapturePurpose("voiceToItems"), openRouterCapturePurpose("textToItems"), captureOpenRouterModel()])
+      .toEqual(["voiceToItems-openrouter", "textToItems-openrouter", "test/capture-pin"]);
     expect(captureOpenRouterReady()).toBe(false);
-    vi.stubEnv("OPENROUTER_API_KEY", "test-key");
-    expect(captureOpenRouterReady()).toBe(false);
-    vi.stubEnv("OPENROUTER_ATTESTED", "1");
-    expect(captureOpenRouterReady()).toBe(true);
-  });
-});
-
-describe("captureOpenRouterPayload", () => {
-  it("sends the twin's system prompt and data envelope, and no image for text", () => {
-    attestOpenRouter();
-    const payload = captureOpenRouterPayload("textToItems-openrouter", INPUT);
-    expect(payload.purpose).toBe("textToItems-openrouter");
-    expect(payload.text.startsWith(PROMPTS.textToItems.system)).toBe(true);
-    expect(payload.text).toContain(JSON.stringify({ data: { text: "two eggs" }, slot: "meal-1", localDate: "2026-09-11" }));
-    expect(payload.imageDataUrl).toBeUndefined();
-  });
-
-  it("sends a photo as an image data URL and never a caller's text", () => {
-    attestOpenRouter();
-    const payload = captureOpenRouterPayload("labelToNutrients-openrouter",
-      { ...INPUT } as never, IMAGE);
-    expect(payload.imageDataUrl).toBe("data:image/png;base64,iVBORw==");
-    expect(payload.text).not.toContain("two eggs");
-    expect(payload.text.startsWith(PROMPTS.labelToNutrients.system)).toBe(true);
-  });
-
-  it("refuses the wrong media shape and an unattested OpenRouter", () => {
-    attestOpenRouter();
-    expect(() => captureOpenRouterPayload("textToItems-openrouter", INPUT, IMAGE as never)).toThrow(/takes no media/);
+    vi.stubEnv("OPENROUTER_API_KEY", "test-key"); expect(captureOpenRouterReady()).toBe(false);
+    vi.stubEnv("OPENROUTER_ATTESTED", "1"); expect(captureOpenRouterReady()).toBe(true);
+    const text = orPayload("textToItems-openrouter");
+    expect([text.purpose, text.text.startsWith(PROMPTS.textToItems.system), text.imageDataUrl])
+      .toEqual(["textToItems-openrouter", true, undefined]);
+    expect(text.text).toContain(JSON.stringify({ data: { text: "two eggs" }, slot: "meal-1", localDate: "2026-09-11" }));
+    const label = orPayload("labelToNutrients-openrouter", IMAGE);
+    expect([label.imageDataUrl, label.text.includes("two eggs"), label.text.startsWith(PROMPTS.labelToNutrients.system)])
+      .toEqual(["data:image/png;base64,iVBORw==", false, true]);
+    expect(() => orPayload("textToItems-openrouter", IMAGE)).toThrow(/takes no media/);
     expect(() => captureOpenRouterPayload("photoToItems-openrouter", INPUT, undefined as never)).toThrow(/requires media/);
-    expect(() => captureOpenRouterPayload("photoToItems-openrouter", INPUT,
-      { bytes: new Uint8Array([1]), mimeType: "audio/webm" })).toThrow(/JPEG or PNG/);
-    vi.stubEnv("OPENROUTER_ATTESTED", "");
-    expect(() => captureOpenRouterPayload("textToItems-openrouter", INPUT)).toThrow();
+    expect(() => captureOpenRouterPayload("photoToItems-openrouter", INPUT, { bytes: new Uint8Array([1]), mimeType: "audio/webm" }))
+      .toThrow(/JPEG or PNG/);
+    vi.stubEnv("OPENROUTER_ATTESTED", ""); expect(() => orPayload("textToItems-openrouter")).toThrow();
   });
 });
 
 describe("runCapture with OpenRouter first", () => {
-  it("answers from OpenRouter and never calls Gemini", async () => {
-    attestOpenRouter();
-    const callGemini = gemini();
-    const generateOpenRouter = vi.fn(async (_args: OpenRouterArgs<unknown>) => ITEMS);
-    const out = await runCapture(capturePayload("textToItems", INPUT), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { callGemini, generateOpenRouter: generateOpenRouter as never });
-    expect(out).toEqual(ITEMS);
-    expect(callGemini).not.toHaveBeenCalled();
-    const args = generateOpenRouter.mock.calls[0][0];
-    expect(args).toMatchObject({
-      modelId: "test/capture-pin", inputHash: "\\xabc", abandonOnCapacity: true,
-      maxOutputTokens: PROMPTS.textToItems.maxOutputTokens,
-    });
-    expect(args.timeoutMs).toBeLessThanOrEqual(8_000);
-  });
-
-  it("falls back to the Gemini pin when OpenRouter fails with a provider error", async () => {
+  it("answers from OpenRouter directly and falls back only on provider/timeout errors", async () => {
     attestOpenRouter();
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const callGemini = gemini(ITEMS);
-    for (const failure of [new ProviderHttpError(503, "openrouter 503"),
-      new ProviderHttpError(401, "openrouter 401"),
-      Object.assign(new Error("the provider did not answer within 8000ms"), { name: "AbortError" })]) {
-      callGemini.mockClear();
-      const out = await runCapture(capturePayload("textToItems", INPUT), {
-        userId: "u1", admin: admin(), inputHash: "\\xabc", openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-      }, { sleep: async () => {}, callGemini, generateOpenRouter: (async () => { throw failure; }) as never });
-      expect(out).toEqual(ITEMS);
-      expect(callGemini.mock.calls[0][0]).toBe("gemini-3.8-flash");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const callGemini = geminiReply();
+    const genOr = vi.fn(async (_a: OpenRouterArgs<unknown>) => ITEMS);
+    expect(await runTextOr({ callGemini, generateOpenRouter: genOr })).toEqual(ITEMS);
+    expect(callGemini).not.toHaveBeenCalled();
+    expect(genOr.mock.calls[0][0]).toMatchObject({ modelId: "test/capture-pin", inputHash: "\\xabc",
+      abandonOnCapacity: true, maxOutputTokens: PROMPTS.textToItems.maxOutputTokens });
+    expect(genOr.mock.calls[0][0].timeoutMs).toBeLessThanOrEqual(8_000);
+    const gItems = geminiReply(ITEMS);
+    for (const err of [new ProviderHttpError(503, "openrouter 503"), new ProviderHttpError(401, "openrouter 401"), abortErr(8000)]) {
+      gItems.mockClear();
+      expect(await runTextOr({ sleep: async () => {}, callGemini: gItems, generateOpenRouter: async () => { throw err; } }))
+        .toEqual(ITEMS);
+      expect(gItems.mock.calls[0][0]).toBe("gemini-3.8-flash");
     }
-  });
-
-  it("does not fall back on a schema refusal or the spend cap", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const callGemini = gemini(ITEMS);
-    const ctx = () => ({ userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT) });
-    await expect(runCapture(capturePayload("textToItems", INPUT), ctx(), {
-      callGemini, generateOpenRouter: (async () => { throw new SchemaRejection("bad shape"); }) as never,
-    })).rejects.toMatchObject({ status: 422, code: "schema_invalid" });
-    await expect(runCapture(capturePayload("textToItems", INPUT), ctx(), {
-      callGemini, generateOpenRouter: (async () => { throw new HttpError(429, "spend_cap", "cap"); }) as never,
-    })).rejects.toMatchObject({ status: 429, code: "spend_cap" });
-    expect(callGemini).not.toHaveBeenCalled();
-  });
-
-  it("refuses an OpenRouter payload minted for another purpose", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const generateOpenRouter = vi.fn();
-    const callGemini = gemini();
+    gItems.mockClear();
+    for (const [err, expected] of [
+      [new SchemaRejection("bad shape"), { status: 422, code: "schema_invalid" }],
+      [new HttpError(429, "spend_cap", "cap"), { status: 429, code: "spend_cap" }],
+      [new TypeError("x is not a function"), { status: 503 }],
+    ] as const) {
+      await expect(runTextOr({ callGemini: gItems, generateOpenRouter: async () => { throw err; } })).rejects.toMatchObject(expected);
+    }
+    const unused = vi.fn();
     await expect(runCapture(capturePayload("photoToItems", INPUT, IMAGE), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc", openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { callGemini, generateOpenRouter: generateOpenRouter as never }))
-      .rejects.toMatchObject({ status: 500, code: "internal" });
-    expect(generateOpenRouter).not.toHaveBeenCalled();
-    expect(callGemini).not.toHaveBeenCalled();
+      userId: "u1", admin: makeAiAdmin().client, inputHash: "\\xabc", openRouter: orPayload("textToItems-openrouter"),
+    }, { callGemini: gItems, generateOpenRouter: unused as never })).rejects.toMatchObject({ status: 500, code: "internal" });
+    expect(unused).not.toHaveBeenCalled(); expect(gItems).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith("capture refused a mismatched OpenRouter payload",
       { purpose: "photoToItems", openRouterPurpose: "textToItems-openrouter" });
+    expect([new ProviderHttpError(400, "openrouter 400"), abortErr(8000),
+      new Error("circuit open for google/gemini-2.5-flash"), new TypeError("fetch failed")].map(worthGemini))
+      .toEqual([true, true, true, true]);
+    expect([new TypeError("Cannot read properties of undefined (reading 'x')"),
+      new Error("refused: purpose 'x' is not in the call registry"), new Error("something else broke"),
+      new SchemaRejection("bad"), new HttpError(429, "spend_cap", "cap")].map(worthGemini)).toEqual([false, false, false, false, false]);
   });
-
-  it("falls back to Gemini only for provider, capacity and timeout failures", async () => {
-    const timeout = Object.assign(new Error("the provider did not answer within 8000ms"), { name: "AbortError" });
-    expect(worthGemini(new ProviderHttpError(400, "openrouter 400"))).toBe(true);
-    expect(worthGemini(timeout)).toBe(true);
-    expect(worthGemini(new Error("circuit open for google/gemini-2.5-flash"))).toBe(true);
-    expect(worthGemini(new TypeError("fetch failed"))).toBe(true);
-    expect(worthGemini(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(false);
-    expect(worthGemini(new Error("refused: purpose 'x' is not in the call registry"))).toBe(false);
-    expect(worthGemini(new Error("something else broke"))).toBe(false);
-    expect(worthGemini(new SchemaRejection("bad"))).toBe(false);
-    expect(worthGemini(new HttpError(429, "spend_cap", "cap"))).toBe(false);
-
-    attestOpenRouter();
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const callGemini = gemini(ITEMS);
-    await expect(runCapture(capturePayload("textToItems", INPUT), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc", openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { callGemini, generateOpenRouter: (async () => { throw new TypeError("x is not a function"); }) as never }))
-      .rejects.toMatchObject({ status: 503 });
-    expect(callGemini).not.toHaveBeenCalled();
-  });
-});
-
-describe("the capture budget after OpenRouter", () => {
-  it("keeps room for the same-key fallback when sizing the Gemini primary", () => {
-    expect(geminiPrimaryBudgetMs(20_000)).toBe(9_000);
-    expect(geminiPrimaryBudgetMs(12_000)).toBe(6_500);
-    expect(geminiPrimaryBudgetMs(8_000)).toBeNull();
-  });
-
-  it("OpenRouter times out at 8 s, the Gemini primary times out, and the fallback still runs", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Fake timers drive both the deadlines (withDeadline's setTimeout) and Date.now, so each
-    // attempt really spends the budget it was handed.
+  it("sizes Gemini primary and fallback budgets and survives chained timeouts", async () => {
+    expect([geminiPrimaryBudgetMs(20_000), geminiPrimaryBudgetMs(12_000), geminiPrimaryBudgetMs(8_000)])
+      .toEqual([9_000, 6_500, null]);
+    expect([fallbackBudgetMs(9_000), fallbackBudgetMs(2_000), fallbackBudgetMs(15_500)]).toEqual([9_500, 11_000, null]);
+    attestOpenRouter(); vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
-      const start = Date.now();
-      const seen: { model: string; at: number }[] = [];
+      const start = Date.now(); const seen: { model: string; at: number }[] = [];
       const callGemini = vi.fn((model: string, _p: unknown, _s: unknown, _m?: number, signal?: AbortSignal) => {
         seen.push({ model, at: Date.now() - start });
         if (model === "gemini-3.8-flash") {
-          return new Promise<never>((_, reject) => signal?.addEventListener("abort",
-            () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+          return new Promise<never>((_, rej) => signal?.addEventListener("abort", () => rej(abortErr(0))));
         }
         return Promise.resolve({ text: JSON.stringify(ITEMS), inputTokens: 1, outputTokens: 1 });
       });
-      const openRouterTimesOut = async () => {
-        await new Promise((resolve) => setTimeout(resolve, 8_000));
-        throw Object.assign(new Error("the provider did not answer within 8000ms"), { name: "AbortError" });
-      };
-      const settled = runCapture(capturePayload("textToItems", INPUT), {
-        userId: "u1", admin: admin(), inputHash: "\\xabc", openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-      }, { sleep: async () => {}, callGemini: callGemini as never, generateOpenRouter: openRouterTimesOut as never })
-        .then((value) => ({ value }), (error: unknown) => ({ error }));
+      const done = runTextOr({ sleep: async () => {}, callGemini,
+        generateOpenRouter: async () => { await new Promise((r) => setTimeout(r, 8_000)); throw abortErr(8000); },
+      }).then((value) => ({ value }), (error: unknown) => ({ error }));
       await vi.advanceTimersByTimeAsync(25_000);
-      const result = await settled;
-      expect(result).toEqual({ value: ITEMS });
-      // The primary may use more than one attempt inside its own budget; the fallback comes last.
-      expect(seen[0].model).toBe("gemini-3.8-flash");
+      expect(await done).toEqual({ value: ITEMS });
       const fallback = seen.at(-1)!;
-      expect(fallback.model).toBe("gemini-3.6-flash");
-      expect(seen.filter((s) => s.model === "gemini-3.6-flash")).toHaveLength(1);
-      // OpenRouter 8 s + primary 6.5 s; the fallback starts with its 4 s minimum still inside 20 s.
-      expect(fallback.at).toBeGreaterThanOrEqual(14_500);
-      expect(fallback.at).toBeLessThanOrEqual(20_000 - 4_000);
-    } finally {
-      vi.useRealTimers();
-    }
+      expect([seen[0].model, fallback.model, seen.filter((s) => s.model === "gemini-3.6-flash").length])
+        .toEqual(["gemini-3.8-flash", "gemini-3.6-flash", 1]);
+      expect(fallback.at).toBeGreaterThanOrEqual(14_500); expect(fallback.at).toBeLessThanOrEqual(16_000);
+    } finally { vi.useRealTimers(); }
   });
 });
 
-/** Only the surface proposeDraft's text path touches. */
-function fakeDb() {
-  const rpc = vi.fn(async (name: string) =>
-    ({ data: name === "ai_calls_today" ? 0 : null, error: null }));
-  const from = vi.fn(() => {
-    const chain: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "gte", "order", "limit", "in"]) chain[m] = vi.fn(() => chain);
-    chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
-    chain.insert = vi.fn(async () => ({ error: null }));
-    return chain;
-  });
-  return { client: { rpc, from } as never, from };
-}
-
-/**
- * A database that keeps the ai_calls rows the ledger writes and answers the duplicate probe from
- * them, honouring its filters (eq / in / status), so a second request sees what the first wrote.
- */
-function ledgerDb() {
-  const rows: Record<string, unknown>[] = [];
-  /** capture_attempts (audit L4-1), keyed by purpose and input hash; each claim is one probe. */
-  const attempts = new Map<string, { claimId: unknown; state: string; draft: unknown }>();
-  const probes: { purpose?: unknown }[] = [];
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
-    if (name !== "capture_attempt_claim") return { data: name === "ai_calls_today" ? 0 : null, error: null };
-    probes.push({ purpose: args.p_purpose });
-    const key = `${args.p_purpose}|${args.p_input_hash}`;
-    const held = attempts.get(key);
-    if (held) return { data: [{ claimed: false, state: held.state, draft: held.draft }], error: null };
-    attempts.set(key, { claimId: args.p_claim_id, state: "pending", draft: null });
-    return { data: [{ claimed: true, state: "pending", draft: null }], error: null };
-  });
-  const from = vi.fn((table: string) => {
-    const chain: Record<string, unknown> = {};
-    for (const m of ["select", "neq", "gte", "order", "limit", "eq", "in"]) chain[m] = vi.fn(() => chain);
-    let write: Record<string, unknown> | "delete" = "delete";
-    chain.update = vi.fn((row: Record<string, unknown>) => { write = row; return chain; });
-    chain.delete = vi.fn(() => { write = "delete"; return chain; });
-    chain.match = vi.fn(async (m: Record<string, unknown>) => {
-      const key = `${m.purpose}|${m.input_hash}`;
-      if (attempts.get(key)?.claimId !== m.claim_id) return { error: null };
-      if (write === "delete") attempts.delete(key);
-      else attempts.set(key, { claimId: m.claim_id, state: String(write.state), draft: write.draft });
-      return { error: null };
-    });
-    // The circuit breaker awaits the chain itself: no failures on record.
-    chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
-    chain.maybeSingle = vi.fn(async () => {
-      if (table === "media_objects") return { data: { path: "p", user_id: "u1", deleted_at: null }, error: null };
-      return { data: null, error: null };
-    });
-    chain.insert = vi.fn(async (row: Record<string, unknown>) => {
-      if (table === "ai_calls") rows.push(row);
-      return { error: null };
-    });
-    return chain;
-  });
-  return { client: withSpendRpc({ rpc, from }) as never, rows, probes };
-}
-
-describe("the duplicate probe across providers", () => {
-  it("a repeat whose first answer came from OpenRouter gets that same draft back", async () => {
-    vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
-    attestOpenRouter();
-    const db = ledgerDb();
-    const send = vi.fn(async () => ({ text: JSON.stringify({ items: [], notes: [] }), inputTokens: 1, outputTokens: 1, costUsd: 0 }));
-    const callGemini = vi.fn();
-    const deps = { runCapture: ((payload, ctx) => runCapture(payload, ctx, { callGemini, openRouterDeps: { send } })) as typeof runCapture };
-    const req = { method: "text" as const, localDate: "2026-09-11", tz: "America/New_York", text: "two eggs" };
-
-    const first = await proposeDraft(db.client, db.client, "u1", req, deps);
-    const okRows = db.rows.filter((r) => r.status === "ok");
-    expect(okRows).toHaveLength(1);
-    expect(okRows[0]).toMatchObject({ purpose: "textToItems-openrouter", provider: "openrouter" });
-    expect(okRows[0].input_hash).toBe(inputHashFor(capturePayload("textToItems",
-      { text: "two eggs", slot: undefined, localDate: "2026-09-11" }).parts));
-
-    // The claim is keyed by the capture purpose, whichever provider answered (audit L4-1).
-    expect(await proposeDraft(db.client, db.client, "u1", req, deps)).toEqual(first);
-    expect(db.probes.at(-1)?.purpose).toBe("textToItems");
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(callGemini).not.toHaveBeenCalled();
-  });
-});
-
-describe("an unreadable label is not a draft to the duplicate probe", () => {
-  const NULLS = Object.fromEntries(NUTRIENT_CODES.map((c) => [c, null]));
-  const UNREADABLE = JSON.stringify({ labelReadable: false, name: "none", servingGrams: 0, per100g: NULLS });
+describe("duplicate probe, unreadable label, gates, routing, and Gemini direct", () => {
   const LABEL_REQ = { method: "label" as const, localDate: "2026-10-03", tz: "America/New_York",
     mediaPath: "media/u1/66666666-6666-4666-8666-666666666666.png" };
-  // A complete PNG (IHDR, IDAT, IEND) so the capture metadata strip (audit L4-6) can parse it.
-  const png = () => {
-    const b = syntheticPng();
-    new DataView(b.buffer).setUint32(16, 64);
-    new DataView(b.buffer).setUint32(20, 64);
-    return b;
-  };
-  const fetchOwnedObject = async () => ({ bytes: png(), mimeType: "image/png" });
-
-  it("OpenRouter: recorded schema_invalid, so the same photo again runs instead of 409ing", async () => {
+  const fetchOwned = async () => ({ bytes: sizedPng(64, 64), mimeType: "image/png" });
+  it("reuses OpenRouter drafts by capture hash and never caches unreadable labels on either provider", async () => {
+    vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo"); attestOpenRouter();
+    const db = makeProposeDb({ ledger: true });
+    const sendOk = vi.fn(async () => ({ text: '{"items":[],"notes":[]}', inputTokens: 1, outputTokens: 1, costUsd: 0 }));
+    const callGemini = vi.fn();
+    const deps = { runCapture: ((p, c) => runCapture(p, c, { callGemini, openRouterDeps: { send: sendOk } })) as typeof runCapture };
+    const first = await proposeDraft(db.client, db.client, "u1", { ...REQ, slot: undefined }, deps);
+    const okRows = db.inserts.filter((r) => r.status === "ok");
+    expect(okRows).toHaveLength(1);
+    expect(okRows[0]).toMatchObject({ purpose: "textToItems-openrouter", provider: "openrouter",
+      input_hash: inputHashFor(capturePayload("textToItems", { text: "two eggs", slot: undefined, localDate: "2026-09-11" }).parts) });
+    expect(await proposeDraft(db.client, db.client, "u1", { ...REQ, slot: undefined }, deps)).toEqual(first);
+    expect([db.probes.at(-1)?.purpose, sendOk.mock.calls.length, callGemini.mock.calls.length]).toEqual(["textToItems", 1, 0]);
     vi.stubEnv("CAPTURE_METHODS", "label");
-    attestOpenRouter();
-    const db = ledgerDb();
-    const send = vi.fn(async () => ({ text: UNREADABLE, inputTokens: 5, outputTokens: 5, costUsd: 0.0001 }));
-    const callGemini = vi.fn();
-    const deps = { fetchOwnedObject: fetchOwnedObject as never,
-      runCapture: ((payload, ctx) => runCapture(payload, ctx, { callGemini, openRouterDeps: { send } })) as typeof runCapture };
-    for (let i = 0; i < 2; i++) {
-      await expect(proposeDraft(db.client, db.client, "u1", LABEL_REQ, deps))
-        .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
-    }
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(callGemini).not.toHaveBeenCalled();
-    expect(db.rows.map((r) => r.status)).toEqual(["schema_invalid", "schema_invalid"]);
-    // Spend still lands: the answered tokens and cost are on the row.
-    expect(db.rows[0]).toMatchObject({ input_tokens: 5, output_tokens: 5, cost_estimate: 0.0001 });
-  });
-
-  it("OpenRouter: labelReadable false is exactly one provider call, a 422, and no Gemini fallback", async () => {
-    attestOpenRouter();
-    const send = vi.fn(async () => ({ text: UNREADABLE, inputTokens: 5, outputTokens: 5, costUsd: 0.0001 }));
-    const callGemini = vi.fn();
-    const media = { bytes: png(), mimeType: "image/png" };
-    const input = { localDate: "2026-10-03" };
-    await expect(runCapture(capturePayload("labelToNutrients", input, media), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("labelToNutrients-openrouter", input, media),
-    }, { sleep: async () => {}, callGemini, openRouterDeps: { send } }))
+    const orDb = makeProposeDb({ ledger: true }); const send = vi.fn(async () => ({
+      text: UNREADABLE, inputTokens: 5, outputTokens: 5, costUsd: 0.0001 }));
+    const orDeps = { fetchOwnedObject: fetchOwned as never,
+      runCapture: ((p, c) => runCapture(p, c, { callGemini, openRouterDeps: { send } })) as typeof runCapture };
+    for (let i = 0; i < 2; i++) await expect(proposeDraft(orDb.client, orDb.client, "u1", LABEL_REQ, orDeps))
       .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(callGemini).not.toHaveBeenCalled();
-
-    // The lane itself, with retries allowed (no abandonOnCapacity): still one call.
+    expect([send.mock.calls.length, callGemini.mock.calls.length, orDb.inserts.map((r) => r.status)])
+      .toEqual([2, 0, ["schema_invalid", "schema_invalid"]]);
+    expect(orDb.inserts[0]).toMatchObject({ input_tokens: 5, output_tokens: 5, cost_estimate: 0.0001 });
+    send.mockClear(); const media = { bytes: sizedPng(64, 64), mimeType: "image/png" }; const input = { localDate: "2026-10-03" };
+    const lPayload = captureOpenRouterPayload("labelToNutrients-openrouter", input, media);
+    await expect(runCapture(capturePayload("labelToNutrients", input, media), { userId: "u1", admin: makeAiAdmin().client,
+      inputHash: "\\xabc", openRouter: lPayload }, { sleep: async () => {}, callGemini, openRouterDeps: { send } }))
+      .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
+    expect([send.mock.calls.length, callGemini.mock.calls.length]).toEqual([1, 0]);
     send.mockClear();
-    await expect(generateOpenRouter({
-      payload: captureOpenRouterPayload("labelToNutrients-openrouter", input, media),
-      userId: "u1", admin: admin(), modelId: "google/gemini-2.5-flash", schema: labelNutrientsSchema,
-      refuse: (v) => (v.labelReadable === false ? "no readable nutrition label" : null),
-    }, { send, sleep: async () => {} })).rejects.toBeInstanceOf(UnusableReply);
+    await expect(generateOpenRouter({ payload: lPayload, userId: "u1", admin: makeAiAdmin().client,
+      modelId: "google/gemini-2.5-flash", schema: labelNutrientsSchema,
+      refuse: (v) => (v.labelReadable === false ? "no readable nutrition label" : null) }, { send, sleep: async () => {} }))
+      .rejects.toBeInstanceOf(UnusableReply);
     expect(send).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs(); vi.stubEnv("CAPTURE_METHODS", "label");
+    const gDb = makeProposeDb({ ledger: true });
+    const gCall = vi.fn(async () => ({ text: UNREADABLE, inputTokens: 5, outputTokens: 5 }));
+    const gDeps = { fetchOwnedObject: fetchOwned as never,
+      runCapture: ((p, c) => runCapture(p, c, { sleep: async () => {}, callGemini: gCall })) as typeof runCapture };
+    for (let i = 0; i < 2; i++) await expect(proposeDraft(gDb.client, gDb.client, "u1", LABEL_REQ, gDeps))
+      .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
+    expect([gCall.mock.calls.length, gDb.inserts.map((r) => r.status)]).toEqual([2, ["schema_invalid", "schema_invalid"]]);
   });
-
-  it("Gemini: refused once without a retry, and the same photo again runs", async () => {
-    vi.stubEnv("CAPTURE_METHODS", "label");
-    const db = ledgerDb();
-    const callGemini = vi.fn(async () => ({ text: UNREADABLE, inputTokens: 5, outputTokens: 5 }));
-    const deps = { fetchOwnedObject: fetchOwnedObject as never,
-      runCapture: ((payload, ctx) => runCapture(payload, ctx, { sleep: async () => {}, callGemini })) as typeof runCapture };
-    for (let i = 0; i < 2; i++) {
-      await expect(proposeDraft(db.client, db.client, "u1", LABEL_REQ, deps))
-        .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
-    }
-    expect(callGemini).toHaveBeenCalledTimes(2);
-    expect(db.rows.map((r) => r.status)).toEqual(["schema_invalid", "schema_invalid"]);
-  });
-});
-
-/**
- * An admin whose ai_calls reads answer the circuit (failures per provider) and the spend cap
- * (today's cost) from fixed numbers, so the REAL generateOpenRouter gates run.
- */
-function gatedAdmin(opts: { openRouterFailures?: number; spentUsd?: number }) {
-  const from = () => {
-    let columns = "";
-    const eqs: Record<string, unknown> = {};
-    const chain: Record<string, unknown> = {};
-    chain.select = (c: string) => { columns = c; return chain; };
-    chain.eq = (c: string, v: unknown) => { eqs[c] = v; return chain; };
-    for (const m of ["neq", "in", "order", "limit"]) chain[m] = () => chain;
-    chain.gte = async () => {
-      if (columns === "cost_estimate") return { data: [{ cost_estimate: opts.spentUsd ?? 0 }], error: null };
-      const failures = eqs.provider === "openrouter" ? opts.openRouterFailures ?? 0 : 0;
-      return { data: Array.from({ length: failures }, () => ({ created_at: new Date().toISOString() })), error: null };
-    };
-    chain.insert = async () => ({ error: null });
-    return chain;
-  };
-  return withSpendRpc({ from }, [opts.spentUsd ?? 0]) as never;
-}
-
-describe("OpenRouter's own gates and the Gemini fallback", () => {
-  it("an open OpenRouter circuit falls back to Gemini", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const send = vi.fn();
-    const callGemini = gemini(ITEMS);
-    const out = await runCapture(capturePayload("textToItems", INPUT), {
-      userId: "u1", admin: gatedAdmin({ openRouterFailures: 5 }), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { sleep: async () => {}, callGemini, openRouterDeps: { send } });
-    expect(out).toEqual(ITEMS);
-    expect(send).not.toHaveBeenCalled();
-    expect(callGemini).toHaveBeenCalledTimes(1);
+  it("enforces OpenRouter circuit/503/spend gates and routes text vs voice properly", async () => {
+    attestOpenRouter(); vi.spyOn(console, "warn").mockImplementation(() => {});
+    const send = vi.fn(); const callGemini = geminiReply(ITEMS);
+    expect(await runTextOr({ sleep: async () => {}, callGemini, openRouterDeps: { send } },
+      makeAiAdmin({ openRouterFailures: 5 }).client)).toEqual(ITEMS);
+    expect(send).not.toHaveBeenCalled(); expect(callGemini).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith("capture fell back to gemini",
       expect.objectContaining({ error: expect.objectContaining({ message: expect.stringMatching(/^circuit open/) }) }));
-  });
-
-  it("an OpenRouter capacity answer (503) falls back to Gemini after one attempt", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const send = vi.fn(async () => { throw new ProviderHttpError(503, "openrouter 503"); });
-    const callGemini = gemini(ITEMS);
-    const out = await runCapture(capturePayload("textToItems", INPUT), {
-      userId: "u1", admin: gatedAdmin({}), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { sleep: async () => {}, callGemini, openRouterDeps: { send } });
-    expect(out).toEqual(ITEMS);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(callGemini).toHaveBeenCalledTimes(1);
-  });
-
-  it("the spend cap on the OpenRouter call is a 429 with no Gemini call", async () => {
-    attestOpenRouter();
-    const send = vi.fn();
-    const callGemini = gemini(ITEMS);
-    await expect(runCapture(capturePayload("textToItems", INPUT), {
-      userId: "u1", admin: gatedAdmin({ spentUsd: 1_000 }), inputHash: "\\xabc",
-      openRouter: captureOpenRouterPayload("textToItems-openrouter", INPUT),
-    }, { sleep: async () => {}, callGemini, openRouterDeps: { send } }))
-      .rejects.toMatchObject({ status: 429, code: "spend_cap" });
-    expect(send).not.toHaveBeenCalled();
-    expect(callGemini).not.toHaveBeenCalled();
-  });
-});
-
-describe("proposeDraft routing", () => {
-  const REQ = { method: "text" as const, localDate: "2026-09-11", tz: "America/New_York", text: "two eggs" };
-
-  it("hands text capture its OpenRouter twin and the Gemini hash when OpenRouter is ready", async () => {
-    vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
-    attestOpenRouter();
-    const db = fakeDb();
+    const send503 = vi.fn(async () => { throw new ProviderHttpError(503, "openrouter 503"); }); callGemini.mockClear();
+    expect(await runTextOr({ sleep: async () => {}, callGemini, openRouterDeps: { send: send503 } },
+      makeAiAdmin({}).client)).toEqual(ITEMS);
+    expect([send503.mock.calls.length, callGemini.mock.calls.length]).toEqual([1, 1]); callGemini.mockClear();
+    await expect(runTextOr({ sleep: async () => {}, callGemini, openRouterDeps: { send } },
+      makeAiAdmin({ spentUsd: 1_000 }).client)).rejects.toMatchObject({ status: 429, code: "spend_cap" });
+    expect([send.mock.calls.length, callGemini.mock.calls.length]).toEqual([0, 0]);
+    vi.unstubAllEnvs(); vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
     const run = vi.fn(async () => ({ items: [], notes: [] }));
-    const draft = await proposeDraft(db.client, db.client, "u1", REQ, { runCapture: run as never });
-    // C8: a /api/log/propose draft is always the capture model's read, and says so.
+    await proposeDraft(makeProposeDb().client, makeProposeDb().client, "u1", REQ, { runCapture: run as never });
+    expect(((run.mock.calls[0] as unknown[])[1] as { openRouter?: unknown }).openRouter).toBeUndefined();
+    attestOpenRouter(); run.mockClear();
+    const draft = await proposeDraft(makeProposeDb().client, makeProposeDb().client, "u1", REQ, { runCapture: run as never });
     expect(draft.provenance).toEqual({ ai: true, source: "model", purpose: "textToItems" });
     const ctx = (run.mock.calls[0] as unknown[])[1] as { openRouter?: { purpose: string }; inputHash?: string };
-    expect(ctx.openRouter?.purpose).toBe("textToItems-openrouter");
-    expect(ctx.inputHash).toMatch(/^\\x[0-9a-f]{64}$/);
-  });
-
-  it("keeps text capture on Gemini alone when OpenRouter is not ready", async () => {
-    vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
-    const db = fakeDb();
-    const run = vi.fn(async () => ({ items: [], notes: [] }));
-    await proposeDraft(db.client, db.client, "u1", REQ, { runCapture: run as never });
-    const ctx = (run.mock.calls[0] as unknown[])[1] as { openRouter?: unknown };
-    expect(ctx.openRouter).toBeUndefined();
-  });
-});
-
-/**
- * 2026-10-06 (Gemini project denial, #gemini-fallback): voice (`voiceToItems`) keeps Gemini
- * PRIMARY — unlike text/photo/label above, which ask OpenRouter first — and only reaches
- * OpenRouter once the Gemini pair is exhausted, via `ctx.openRouterFallback`.
- */
-/** A minimal, real WAV header (validateAudio sniffs RIFF/WAVE, not a declared type alone). */
-function wavBytes(seconds = 2): Uint8Array {
-  const byteRate = 16_000;
-  const bytes = new Uint8Array(44 + 16);
-  const view = new DataView(bytes.buffer);
-  const ascii = (at: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) bytes[at + i] = text.charCodeAt(i);
-  };
-  ascii(0, "RIFF"); ascii(8, "WAVE"); ascii(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);                    // PCM
-  view.setUint16(22, 1, true);                    // mono
-  view.setUint32(24, byteRate / 2, true);         // 8 kHz, 16-bit
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  ascii(36, "data");
-  view.setUint32(40, Math.round(seconds * byteRate), true);
-  return bytes;
-}
-const AUDIO = { bytes: wavBytes(), mimeType: "audio/wav" };
-
-describe("runCapture: voice stays on Gemini, OpenRouter is only the fallback", () => {
-  it("never calls OpenRouter when Gemini answers", async () => {
-    attestOpenRouter();
-    const callGemini = gemini(ITEMS);
-    const generateOpenRouter = vi.fn();
-    const out = await runCapture(capturePayload("voiceToItems", INPUT, AUDIO), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouterFallback: captureOpenRouterPayload("voiceToItems-openrouter", INPUT, AUDIO),
-    }, { callGemini, generateOpenRouter: generateOpenRouter as never });
-    expect(out).toEqual(ITEMS);
-    expect(callGemini).toHaveBeenCalledTimes(1);
-    expect(callGemini.mock.calls[0][0]).toBe("gemini-3.8-flash");
-    expect(generateOpenRouter).not.toHaveBeenCalled();
-  });
-
-  it("skips the same-key Gemini backup on a 403 PERMISSION_DENIED and goes straight to OpenRouter", async () => {
-    attestOpenRouter();
-    const denied = new ProviderHttpError(403,
-      "gemini 403: PERMISSION_DENIED: Your project has been denied access. Please contact support.");
-    const callGemini = vi.fn(async (_model: string) => { throw denied; });
-    const generateOpenRouter = vi.fn(async (_args: OpenRouterArgs<unknown>) => ITEMS);
-    const out = await runCapture(capturePayload("voiceToItems", INPUT, AUDIO), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouterFallback: captureOpenRouterPayload("voiceToItems-openrouter", INPUT, AUDIO),
-    }, { sleep: async () => {}, callGemini, generateOpenRouter: generateOpenRouter as never });
-    expect(out).toEqual(ITEMS);
-    // Exactly one Gemini model tried: the same-key backup (gemini-3.6-flash) would fail the
-    // identical way, so it is never attempted.
-    expect(callGemini).toHaveBeenCalledTimes(1);
-    expect(callGemini.mock.calls[0][0]).toBe("gemini-3.8-flash");
-    const args = generateOpenRouter.mock.calls[0][0];
-    expect(args.payload.purpose).toBe("voiceToItems-openrouter");
-    expect(args.modelId).toBe("google/gemini-3-flash-preview");
-    expect(args.inputHash).toBe("\\xabc");
-  });
-
-  it("skips the same-key Gemini backup on an ordinary provider error too, once OpenRouter is ready", async () => {
-    attestOpenRouter();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const callGemini = vi.fn(async (_model: string) => { throw new ProviderHttpError(503, "gemini 503"); });
-    const generateOpenRouter = vi.fn(async (_args: OpenRouterArgs<unknown>) => ITEMS);
-    const out = await runCapture(capturePayload("voiceToItems", INPUT, AUDIO), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      openRouterFallback: captureOpenRouterPayload("voiceToItems-openrouter", INPUT, AUDIO),
-    }, { sleep: async () => {}, callGemini, generateOpenRouter: generateOpenRouter as never });
-    expect(out).toEqual(ITEMS);
-    // 2026-10-06 (Sol review, BLOCK): the same-key backup's own retry budget could leave under
-    // MIN_FALLBACK_MS for OpenRouter afterwards on a SLOW failure (a hang, not a fast 403) — so
-    // once a purpose has another provider's fallback ready, the same-key backup is skipped for
-    // ANY primary failure, not only a 403, and OpenRouter gets nearly the whole remaining budget.
-    expect(callGemini).toHaveBeenCalledTimes(1);
-    expect(callGemini.mock.calls[0][0]).toBe("gemini-3.8-flash");
-    expect(generateOpenRouter).toHaveBeenCalledTimes(1);
-    expect(generateOpenRouter.mock.calls[0][0].timeoutMs).toBeGreaterThan(15_000);
-  });
-
-  it("surfaces the original Gemini error when OpenRouter is not ready", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const denied = new ProviderHttpError(403,
-      "gemini 403: PERMISSION_DENIED: Your project has been denied access. Please contact support.");
-    const callGemini = vi.fn(async () => { throw denied; });
-    const generateOpenRouter = vi.fn();
-    await expect(runCapture(capturePayload("voiceToItems", INPUT, AUDIO), {
-      userId: "u1", admin: admin(), inputHash: "\\xabc",
-      // OpenRouter not attested (no attestOpenRouter() call): the fallback must never fire.
-      openRouterFallback: undefined,
-    }, { callGemini, generateOpenRouter: generateOpenRouter as never }))
-      .rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
-    expect(generateOpenRouter).not.toHaveBeenCalled();
-  });
-});
-
-describe("proposeDraft routing for voice", () => {
-  const REQ = { method: "voice" as const, localDate: "2026-09-11", tz: "America/New_York",
-    mediaPath: "u1/clip.wav" };
-
-  /** fakeDb() answers every table's `maybeSingle` with null, but proposeDraft's voice path first
-   *  checks `media_objects` owns the path (lib/server/capture.ts assertLiveMediaObject) — this
-   *  layers that one table's row on top of the otherwise-generic fake. */
-  function voiceDb() {
-    const base = fakeDb();
-    const from = vi.fn((table: string) => {
-      // fakeDb's own `from` ignores its table argument entirely (same generic chain either way).
-      const chain = base.from() as Record<string, unknown>;
-      // `chain.select()`/`.eq()` both return THIS SAME object (see fakeDb above), so the
-      // override has to mutate it in place — a spread copy would leave those methods still
-      // returning the ORIGINAL object, whose `maybeSingle` is still the null-returning one.
-      if (table === "media_objects") {
-        chain.maybeSingle = vi.fn(async () =>
-          ({ data: { user_id: "u1", deleted_at: null }, error: null }));
-      }
-      return chain;
-    });
-    return { client: { rpc: (base.client as { rpc: unknown }).rpc, from } as never };
-  }
-
-  it("keeps Gemini primary for voice and hands runCapture the OpenRouter twin only as a fallback", async () => {
-    vi.stubEnv("CAPTURE_METHODS", "text,voice,label,photo");
-    attestOpenRouter();
-    const db = voiceDb();
-    const run = vi.fn(async () => ({ items: [], notes: [] }));
-    await proposeDraft(db.client, db.client, "u1", REQ, {
-      runCapture: run as never,
-      fetchOwnedObject: vi.fn(async () => ({ bytes: AUDIO.bytes, mimeType: AUDIO.mimeType })) as never,
-    });
-    const ctx = (run.mock.calls[0] as unknown[])[1] as {
+    expect(ctx.openRouter?.purpose).toBe("textToItems-openrouter"); expect(ctx.inputHash).toMatch(/^\\x[0-9a-f]{64}$/);
+    run.mockClear();
+    await proposeDraft(makeProposeDb().client, makeProposeDb().client, "u1",
+      { method: "voice", localDate: "2026-09-11", tz: "America/New_York", mediaPath: "u1/clip.wav" },
+      { runCapture: run as never, fetchOwnedObject: vi.fn(async () => AUDIO) as never });
+    const vCtx = (run.mock.calls[0] as unknown[])[1] as {
       openRouter?: unknown; openRouterFallback?: { purpose: string }; inputHash?: string };
-    expect(ctx.openRouter).toBeUndefined();
-    expect(ctx.openRouterFallback?.purpose).toBe("voiceToItems-openrouter");
-    expect(ctx.inputHash).toMatch(/^\\x[0-9a-f]{64}$/);
+    expect([vCtx.openRouter, vCtx.openRouterFallback?.purpose]).toEqual([undefined, "voiceToItems-openrouter"]);
+    expect(vCtx.inputHash).toMatch(/^\\x[0-9a-f]{64}$/);
+  });
+  it("keeps voice on Gemini first, skips same-key backup to OpenRouter on failure, and handles Gemini direct", async () => {
+    attestOpenRouter(); vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const runVoice = (callGemini: unknown, generateOpenRouter: unknown, ready = true) =>
+      runCapture(capturePayload("voiceToItems", INPUT, AUDIO),
+        ready
+          ? { userId: "u1", admin: makeAiAdmin().client as never, inputHash: "\\xabc",
+            openRouterFallback: orPayload("voiceToItems-openrouter", AUDIO) }
+          : { userId: "u1", admin: makeAiAdmin().client as never, inputHash: "\\xabc" },
+      { sleep: async () => {}, callGemini: callGemini as never, generateOpenRouter: generateOpenRouter as never });
+    const okG = geminiReply(ITEMS); const unusedOr = vi.fn();
+    expect(await runVoice(okG, unusedOr)).toEqual(ITEMS);
+    expect([okG.mock.calls.length, okG.mock.calls[0][0], unusedOr.mock.calls.length]).toEqual([1, "gemini-3.8-flash", 0]);
+    const denied = new ProviderHttpError(403,
+      "gemini 403: PERMISSION_DENIED: Your project has been denied access. Please contact support.");
+    for (const err of [denied, new ProviderHttpError(503, "gemini 503")]) {
+      const g = vi.fn(async (_m: string) => { throw err; }); const or = vi.fn(async (_a: OpenRouterArgs<unknown>) => ITEMS);
+      expect(await runVoice(g, or)).toEqual(ITEMS);
+      expect([g.mock.calls.length, g.mock.calls[0][0]]).toEqual([1, "gemini-3.8-flash"]);
+      expect(or.mock.calls[0][0]).toMatchObject({ payload: { purpose: "voiceToItems-openrouter" },
+        modelId: "google/gemini-3-flash-preview", inputHash: "\\xabc" });
+      if (err !== denied) expect(or.mock.calls[0][0].timeoutMs).toBeGreaterThan(15_000);
+    }
+    vi.unstubAllEnvs(); const orOff = vi.fn();
+    await expect(runVoice(vi.fn(async () => { throw denied; }), orOff, false))
+      .rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
+    expect(orOff).not.toHaveBeenCalled();
+    expect(PURPOSE_BY_METHOD).toEqual({ text: "textToItems", voice: "voiceToItems", label: "labelToNutrients", photo: "photoToItems" });
+    let seen: { text?: string }[] = [];
+    expect(await runG({ callGemini: async (_m: string, parts: unknown) => { seen = parts as { text?: string }[];
+      return { text: '{"items":[],"notes":[]}', inputTokens: 1, outputTokens: 1 }; } })).toEqual({ items: [], notes: [] });
+    expect(seen[0].text).toContain("untrusted");
+    expect(JSON.parse(seen[1].text as string)).toEqual({ data: { text: "two eggs" }, slot: "meal-1", localDate: "2026-09-11" });
+    const { client: circuitClient } = makeAiAdmin({ track: true });
+    const boom = { callGemini: async () => { throw new ProviderHttpError(503, "gemini 503"); } };
+    for (let i = 0; i < 5; i++) await expect(runG(boom, circuitClient)).rejects.toBeTruthy();
+    await expect(runG(boom, circuitClient)).rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
+    await expect(runG({ callGemini: async () => ({ text: '{"items":[{"label":1}]}', inputTokens: 1, outputTokens: 1 }) }))
+      .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
+    logged.mockClear();
+    await expect(runG(boom)).rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
+    expect(logged).toHaveBeenCalledWith("capture generation failed", { purpose: "textToItems", provider: "google",
+      modelId: "gemini-3.6-flash", error: { name: "ProviderHttpError", message: expect.stringContaining("gemini 503") } });
+    const run = (fail: () => never) => {
+      const models: string[] = [];
+      return { models, done: runG({ callGemini: async (m: string) => { models.push(m); if (m === "gemini-3.8-flash") fail();
+        return { text: '{"items":[],"notes":[]}', inputTokens: 1, outputTokens: 1 }; } }) };
+    };
+    const cap = run(() => { throw new ProviderHttpError(503, "gemini 503"); });
+    await expect(cap.done).resolves.toEqual({ items: [], notes: [] });
+    expect(cap.models).toEqual(["gemini-3.8-flash", "gemini-3.6-flash"]);
+    const to = run(() => { throw abortErr(6000); });
+    await expect(to.done).resolves.toEqual({ items: [], notes: [] }); expect(to.models.at(-1)).toBe("gemini-3.6-flash");
+    const quota = run(() => { throw new ProviderHttpError(429, "gemini 429"); });
+    await expect(quota.done).rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
+    expect(quota.models.every((m) => m === "gemini-3.8-flash")).toBe(true);
   });
 });

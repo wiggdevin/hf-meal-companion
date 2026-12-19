@@ -6,14 +6,9 @@ import { listWorkouts } from "@/lib/server/workouts";
 import { exampleTrack, trackSchema } from "@/lib/training/track";
 import { createTestUsers, HAS_BRANCH, resetUser } from "../helpers/supabase";
 
-// Ingest events reference their source. Clear the fixture in dependency order, including after a failed assertion.
 let owner: string | undefined;
-afterEach(async () => {
-  if (owner) await resetUser(owner);
-  owner = undefined;
-});
-
-// Exercise the existing v2 Apple ingestion transaction as well as the separate route upload.
+afterEach(async () => { if (owner) await resetUser(owner); owner = undefined; });
+// Exercise v2 Apple ingest transaction and separate route upload; clear owner fixture even after failure.
 it.skipIf(!HAS_BRANCH).each(["workout", "track"])(
   "keeps one activity through Apple and route retries, %s first", async (first) => {
     const { a, b, admin } = await createTestUsers();
@@ -44,9 +39,9 @@ it.skipIf(!HAS_BRANCH).each(["workout", "track"])(
     expect(await readWorkoutTrack(a.client, a.userId, saved.workoutId)).toEqual(track);
     expect(await listWorkoutTracks(b.client, b.userId)).toEqual([]);
     await expect(readWorkoutTrack(b.client, b.userId, saved.workoutId)).rejects.toMatchObject({ status: 404 });
-
-    await applyIngest(admin, source, { ...payload, workouts: [],
-      deleted: [{ kind: "workout", vendor_id: workout.vendor_workout_id }] }, new Date(track.end));
+    await applyIngest(admin, source, {
+      ...payload, workouts: [], deleted: [{ kind: "workout", vendor_id: workout.vendor_workout_id }],
+    }, new Date(track.end));
     expect(await listWorkoutTracks(a.client, a.userId)).toEqual([]);
     await expect(readWorkoutTrack(a.client, a.userId, saved.workoutId)).rejects.toMatchObject({ status: 404 });
     await expect(attach()).rejects.toMatchObject({ status: 409 });

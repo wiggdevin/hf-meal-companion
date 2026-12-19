@@ -1,79 +1,62 @@
-/**
- * Finding #61 — Sheet has no focus trap or Escape-to-close.
- *
- * This repo has no jsdom/React Testing Library (see the note in
- * tests/today/day-type-toggle.test.tsx), so Sheet's actual keydown wiring
- * is a manual phone gate. What is unit-tested here is the pure decision
- * logic Sheet.tsx calls into: which key closes the sheet, and where Tab /
- * Shift+Tab should redirect focus to keep it trapped inside the dialog.
- */
-import { describe, expect, it } from "vitest";
-import { excludeElement, isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
+import { beforeEach, describe, expect, it } from "vitest";
+import { __resetScrollLockForTests, lockBodyScroll } from "./scroll-lock";
+import { excludeElement, isSheetCloseKey, nextTrapFocus } from "./sheet-a11y";
 
-describe("isSheetCloseKey", () => {
-  it("closes on Escape", () => {
-    expect(isSheetCloseKey("Escape")).toBe(true);
+describe("scroll-lock & sheet-a11y", () => {
+  beforeEach(() => __resetScrollLockForTests());
+  it("sets overflow hidden while locked", () => {
+    const b = { style: { overflow: "" } };
+    lockBodyScroll(b);
+    expect(b.style.overflow).toBe("hidden");
   });
-
-  it("leaves every other key alone", () => {
-    expect(isSheetCloseKey("Enter")).toBe(false);
-    expect(isSheetCloseKey("Tab")).toBe(false);
-    expect(isSheetCloseKey("a")).toBe(false);
+  it.each([["auto"], [""]])("restores prior overflow (%j)", (init) => {
+    const b = { style: { overflow: init } };
+    const unlock = lockBodyScroll(b);
+    expect(b.style.overflow).toBe("hidden");
+    unlock();
+    expect(b.style.overflow).toBe(init);
   });
-});
-
-describe("nextTrapFocus", () => {
+  it("stays locked across stacked sheet hand-offs", () => {
+    const b = { style: { overflow: "" } };
+    const [u1, u2] = [lockBodyScroll(b), lockBodyScroll(b)];
+    u1();
+    expect(b.style.overflow).toBe("hidden");
+    u2();
+    expect(b.style.overflow).toBe("");
+  });
+  it.each([
+    ["restores overflow before first lock", (b: { style: { overflow: string } }) => {
+      const [u1, u2] = [lockBodyScroll(b), lockBodyScroll(b)]; u1(); u2();
+    }],
+    ["is idempotent on repeated unlock", (b: { style: { overflow: string } }) => {
+      const u = lockBodyScroll(b); u(); u();
+    }],
+  ])("%s", (_n, run) => {
+    const b = { style: { overflow: "auto" } };
+    run(b);
+    expect(b.style.overflow).toBe("auto");
+  });
   const focus = () => {};
-  const first = { focus, id: "first" };
-  const middle = { focus, id: "middle" };
-  const last = { focus, id: "last" };
-  const focusable = [first, middle, last];
-
-  it("wraps Tab from the last item back to the first", () => {
-    expect(nextTrapFocus(focusable, last, false)).toBe(first);
+  const [first, middle, last] = [{ focus, id: "first" }, { focus, id: "middle" }, { focus, id: "last" }];
+  const [scrim, closeIcon, searchInput] = [{ id: "scrim" }, { id: "closeIcon" }, { id: "searchInput" }];
+  const disabled = { focus, id: "disabled" };
+  const all = [first, middle, last];
+  it("closes on Escape", () => expect(isSheetCloseKey("Escape")).toBe(true));
+  it("leaves other keys alone", () => ["Enter", "Tab", "a"].forEach((k) => expect(isSheetCloseKey(k)).toBe(false)));
+  it.each([
+    ["wraps Tab last->first", all, last, false, first],
+    ["wraps Shift+Tab first->last", all, first, true, last],
+    ["ignores Tab in middle", all, middle, false, null],
+    ["recovers when focused item leaves", all, disabled, false, first],
+    ["no-op when list empty", [], null, false, null],
+  ])("nextTrapFocus: %s", (_n, list, active, shift, want) => {
+    expect(nextTrapFocus(list, active, shift)).toBe(want);
+    if (active === middle) expect(nextTrapFocus(list, active, true)).toBeNull();
+    if (active === disabled) expect(nextTrapFocus(list, active, true)).toBe(last);
   });
-
-  it("wraps Shift+Tab from the first item back to the last", () => {
-    expect(nextTrapFocus(focusable, first, true)).toBe(last);
-  });
-
-  it("leaves Tab alone in the middle of the sheet", () => {
-    expect(nextTrapFocus(focusable, middle, false)).toBeNull();
-    expect(nextTrapFocus(focusable, middle, true)).toBeNull();
-  });
-
-  it("recovers Tab when the focused control becomes disabled and leaves the focus list", () => {
-    expect(nextTrapFocus(focusable, { focus, id: "disabled" }, false)).toBe(first);
-    expect(nextTrapFocus(focusable, { focus, id: "disabled" }, true)).toBe(last);
-  });
-
-  it("does nothing when the sheet has no focusable elements", () => {
-    expect(nextTrapFocus([], null, false)).toBeNull();
-  });
-});
-
-describe("excludeElement", () => {
-  // Review blocker on fix/fix-sheet-modal-focus-and-scroll: Sheet.tsx's
-  // dialogRef spans the outer wrapper, whose first child in DOM order is
-  // the full-screen scrim close button. Querying it directly for
-  // focusables put the scrim at index 0 — the initial-focus target, and
-  // both wrap-around ends of nextTrapFocus's Tab cycle — silently
-  // overriding a consumer's own autoFocus (e.g. LogFoodSheet's search
-  // input). excludeElement drops the scrim, by reference, from that list
-  // before it reaches initial focus or nextTrapFocus.
-  const scrim = { id: "scrim" };
-  const closeIcon = { id: "closeIcon" };
-  const searchInput = { id: "searchInput" };
-
-  it("drops the given element from the list, by reference", () => {
-    expect(excludeElement([scrim, closeIcon, searchInput], scrim)).toEqual([closeIcon, searchInput]);
-  });
-
-  it("leaves the list unchanged when there is nothing to exclude", () => {
-    expect(excludeElement([closeIcon, searchInput], null)).toEqual([closeIcon, searchInput]);
-  });
-
-  it("leaves the list unchanged when the element to exclude isn't in it", () => {
-    expect(excludeElement([closeIcon, searchInput], scrim)).toEqual([closeIcon, searchInput]);
-  });
+  it.each([
+    ["drops excluded by ref", [scrim, closeIcon, searchInput], scrim, [closeIcon, searchInput]],
+    ["unchanged for null", [closeIcon, searchInput], null, [closeIcon, searchInput]],
+    ["unchanged when absent", [closeIcon, searchInput], scrim, [closeIcon, searchInput]],
+  ])("excludeElement: %s", (_n, list, drop, want) => expect(excludeElement(list, drop)).toEqual(want));
 });

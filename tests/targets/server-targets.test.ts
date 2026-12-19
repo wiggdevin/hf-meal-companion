@@ -1,318 +1,264 @@
-import { describe, expect, it, vi } from "vitest";
+// Server target authority, manual authoring, pace holds (G1-G3), checked writer routing,
+// SQLSTATE error mapping, and static check against legacy target writers.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminFake } from "@/tests/helpers/admin-fake";
 
 vi.mock("@/lib/server/admin", async () => (await import("@/tests/helpers/admin-fake")).adminModule);
-import {
-  activeTargets, authorTargets, floorsFor, FloorViolationError, today,
-  writeTargetRevisionSet,
-} from "@/lib/server/targets";
-import { defaultSettings } from "@/lib/store";
-import { AdultOnlyError, SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
+import { HttpError } from "@/lib/server/auth";
+import { decideProposal } from "@/lib/server/proposals";
+import { mapTargetWriteError } from "@/lib/server/target-write-errors";
+import { activeTargets, authorTargets as author, floorsFor, FloorViolationError, restoreTargetRevision,
+  TargetBelowFloorError, today, writeDerivedTargets, writeDerivedTargetsIfActive,
+  writeTargetRevisionSet as writeSet } from "@/lib/server/targets";
+import { AdultOnlyError, NO_HOLDS, SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
 import type { TargetProfile } from "@/lib/api-types";
 import { gramsModeKcal, previewGrams, targetModeRequest } from "@/components/TargetModeSheet";
 import type { GramTargets, MacroFloors } from "@/lib/targets/percent";
+import { authProfile as PROFILE, completeSettings, sentRow, WEEKDAYS } from "./_harness";
 
-const PROFILE: TargetProfile = {
-  id: "p1", user_id: "u1", effective_from: "2026-09-01", rev: 1,
-  kcal_train: 2200, kcal_rest: 1750, authored_by: "user", mode: "grams",
-  protein_g: 135, fat_g: 85, carb_g: 200, protein_pct: null, fat_pct: null,
-  carb_pct: null, kcal_min: 1650, protein_g_min: 135, fat_g_min: 50,
-  carb_g_min: 100, goal_rate_bp_week: 0, max_weekly_kcal_step: 150, notes: null,
-};
-
-/** The account's stored safety answers the eligibility read sees (lib/server/target-eligibility.ts). */
 type Answers = { conditions?: readonly string[];
-  profiles?: readonly { profile_id: string; source: string }[]; birthYear?: number | null;
-  goal?: string };
+  profiles?: readonly { profile_id: string; source: string }[]; birthYear?: number | null; goal?: string };
+type RpcAns = (name: string, args: Record<string, unknown>) => { data?: unknown; error?: unknown };
 
-function clientWith(profile: TargetProfile | null, answers: Answers = {}) {
-  const rpc = vi.fn(async (_name: string, args: { p_row?: Record<string, unknown> }) => ({
-    data: {
-      ...PROFILE, id: "p2", rev: 2, target_source: args.p_row?.target_source,
-      training_macros: args.p_row?.training_macros, rest_macros: args.p_row?.rest_macros,
-      pin_training_kcal: args.p_row?.pin_training_kcal,
-      pin_rest_kcal: args.p_row?.pin_rest_kcal, pin_protein_g: args.p_row?.pin_protein_g,
-      input_weight_kg: args.p_row?.input_weight_kg,
-      input_weight_source: args.p_row?.input_weight_source,
-      input_training_weekdays: args.p_row?.input_training_weekdays,
-      input_activity_level: args.p_row?.input_activity_level,
-      input_goal: args.p_row?.input_goal, formula_name: args.p_row?.formula_name,
-    }, error: null,
-  }));
-  const from = vi.fn((table: string) => {
-    if (table === "user_settings") return { select: () => ({ eq: () => ({
-      maybeSingle: async () => ({ data: { weight_kg: 60, birth_year: answers.birthYear ?? 1990,
-        ...(answers.goal ? { goal: answers.goal } : {}) }, error: null }),
-    }) }) };
-    if (table === "constraint_profiles") return { select: () => ({ eq: () => ({
-      maybeSingle: async () => ({ data: answers.conditions ? { conditions: answers.conditions } : null,
-        error: null }),
-    }) }) };
-    if (table === "user_dietary_profiles") return { select: () => ({
-      eq: async () => ({ data: answers.profiles ?? [], error: null }),
-    }) };
-    return { select: () => ({ eq: () => ({ lte: () => ({ order: () => ({ order: () => ({
-      limit: () => ({ maybeSingle: async () => ({ data: profile, error: null }) }),
-    }) }) }) }) }) };
-  });
+function cw(profile: TargetProfile | null, answers: Answers = {}, rpcAns?: RpcAns) {
+  const rpc = vi.fn(async (n: string, args: Record<string, unknown>) =>
+    ({ data: { ...PROFILE, id: "p2", rev: 2, ...(args.p_row as object) }, error: null, ...rpcAns?.(n, args) }));
+  const one = (data: unknown) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) });
+  const from = vi.fn((t: string) => t === "user_settings"
+    ? one({ weight_kg: 60, birth_year: answers.birthYear ?? 1990, ...(answers.goal ? { goal: answers.goal } : {}) })
+    : t === "constraint_profiles" ? one(answers.conditions ? { conditions: answers.conditions } : null)
+      : t === "user_dietary_profiles" ? { select: () => ({ eq: async () => ({ data: answers.profiles ?? [], error: null }) }) }
+        : { select: () => ({ eq: () => Object.assign(Promise.resolve({ data: [], error: null }), {
+          eq: () => ({ maybeSingle: async () => ({ data: profile, error: null }) }),
+          lte: () => ({ order: () => ({ order: () => ({ limit: () =>
+            ({ maybeSingle: async () => ({ data: profile, error: null }) }) }) }) }),
+        }) }) });
   const client = { from, rpc } as never;
   adminFake.client = client;
   return { client, rpc };
 }
+const gb = (over = {}) => ({ mode: "grams" as const, effectiveFrom: "2026-09-14",
+  kcalTrain: 2200, kcalRest: 1750, grams: { proteinG: 135, fatG: 85, carbG: 200 }, ...over });
+const DERIVE = { settings: completeSettings(), latestWeighInKg: 60, today: "2026-09-19",
+  trainingWeekdays: WEEKDAYS, eligibility: NO_HOLDS };
+const floorErr = { data: null, error: { code: "SF001", message: "below_floor",
+  details: JSON.stringify({ floor: "kcal", dayType: "training", minimum: 1430 }) } };
+afterEach(() => vi.restoreAllMocks());
 
-describe("target authority", () => {
-  it("uses UTC as the neutral fallback date", () => {
+describe("target authority and manual authoring", () => {
+  it("uses UTC fallback date, requires revision, and reads effective targets/floors", async () => {
     expect(today(new Date("2026-09-13T01:00:00.000Z"))).toBe("2026-09-13");
+    const emp = cw(null).client;
+    await expect(activeTargets(emp, "u1")).resolves.toBeNull();
+    await expect(floorsFor(emp, "u1")).rejects.toMatchObject({ status: 409, code: "targets_need_profile" });
+    await expect(author(emp, "u1", gb())).rejects.toMatchObject({ status: 409, code: "targets_need_profile" });
+    const full = cw(PROFILE).client;
+    expect((await activeTargets(full, "u1"))?.resolved.training).toEqual({ kcal: 2200, protein: 135, carbs: 224, fat: 85 });
+    await expect(floorsFor(full, "u1")).resolves.toEqual({ kcalMin: 1650, proteinGMin: 135, fatGMin: 50, carbGMin: 100 });
+    const { client, rpc } = cw(null);
+    await writeSet(client, "u1", { operation: "derive",
+      input: { settings: completeSettings(), latestWeighInKg: 60, today: "2026-09-19", trainingWeekdays: WEEKDAYS } });
+    expect(rpc).toHaveBeenCalledWith("write_target_revision_checked",
+      expect.objectContaining({ p_user_id: "u1", p_row: expect.objectContaining({ formula_name: "profile-energy-v1" }) }));
   });
-
-  it("returns null rather than inventing a target without a revision", async () => {
-    const { client } = clientWith(null);
-    await expect(activeTargets(client, "u1")).resolves.toBeNull();
-    await expect(floorsFor(client, "u1")).rejects.toMatchObject({
-      status: 409, code: "targets_need_profile",
-    });
-  });
-
-  it("reads targets and floors only from the effective revision", async () => {
-    const { client } = clientWith(PROFILE);
-    const target = await activeTargets(client, "u1");
-    expect(target?.resolved.training).toEqual({ kcal: 2200, protein: 135, carbs: 224, fat: 85 });
-    await expect(floorsFor(client, "u1")).resolves.toEqual({
-      kcalMin: 1650, proteinGMin: 135, fatGMin: 50, carbGMin: 100,
-    });
-  });
-
-  it("writes a derived revision through the authority RPC", async () => {
-    const { client, rpc } = clientWith(null);
-    const settings = { ...defaultSettings(), sex: "female" as const, birthYear: 1996,
-      heightCm: 165, weightKg: 60, activityLevel: "moderate" as const,
-      goal: "recomp" as const, trainingWeekdays: [1, 3, 4, 5] };
-    await writeTargetRevisionSet(client, "u1", {
-      operation: "derive", input: { settings, latestWeighInKg: 60,
-        today: "2026-09-19", trainingWeekdays: [1, 3, 4, 5] },
-    });
-    expect(rpc).toHaveBeenCalledWith("write_target_revision_checked", expect.objectContaining({
-      p_user_id: "u1", p_row: expect.objectContaining({ formula_name: "profile-energy-v1" }),
-    }));
-  });
-});
-
-describe("manual target authoring", () => {
-  it("requires an effective revision instead of using global fallback floors", async () => {
-    const { client } = clientWith(null);
-    await expect(authorTargets(client, "u1", { mode: "grams", effectiveFrom: "2026-09-14",
-      kcalTrain: 2200, kcalRest: 1750,
-      grams: { proteinG: 135, fatG: 85, carbG: 200 } })).rejects.toMatchObject({
-      status: 409, code: "targets_need_profile",
-    });
-  });
-
-  it("keeps the active revision's rate on a manual row (step D); the writer owns the minima", async () => {
-    const { client, rpc } = clientWith({ ...PROFILE, goal_rate_bp_week: -50,
-      kcal_min_source: "macro_minimum" }, { goal: "lose_fat" });
-    await authorTargets(client, "u1", { mode: "grams", effectiveFrom: "2026-09-14",
-      kcalTrain: 2200, kcalRest: 1750, grams: { proteinG: 135, fatG: 85, carbG: 200 } });
-    expect(rpc).toHaveBeenCalledWith("write_target_revision_checked", expect.objectContaining({
-      p_row: expect.objectContaining({ goal_rate_bp_week: -50 }),
-    }));
-    const sent = (rpc.mock.calls.at(-1)?.[1] as { p_row: Record<string, unknown> }).p_row;
-    for (const key of ["kcal_min", "protein_g_min", "fat_g_min", "carb_g_min", "kcal_min_source"]) {
-      expect(sent).not.toHaveProperty(key);
+  it("keeps active rate without minima, clears invalid inherited rates, and checks sent rates/floors", async () => {
+    const keep = cw({ ...PROFILE, goal_rate_bp_week: -50, kcal_min_source: "macro_minimum" }, { goal: "lose_fat" });
+    await author(keep.client, "u1", gb());
+    const sent = sentRow(keep.rpc);
+    expect(sent.goal_rate_bp_week).toBe(-50);
+    for (const k of ["kcal_min", "protein_g_min", "fat_g_min", "carb_g_min", "kcal_min_source"]) expect(sent).not.toHaveProperty(k);
+    for (const a of [{ goal: "maintain" }, { goal: "gain_muscle" }, {}]) {
+      const c = cw({ ...PROFILE, goal_rate_bp_week: -50 }, a);
+      await author(c.client, "u1", gb());
+      expect(sentRow(c.rpc).goal_rate_bp_week).toBe(0);
     }
-  });
-
-  // W007 review: an inherited rate is checked against the stored goal like a sent one.
-  it("stores 0 when the inherited rate is not a preset for the stored goal", async () => {
-    const inherited = { ...PROFILE, goal_rate_bp_week: -50 };
-    const body = { mode: "grams" as const, effectiveFrom: "2026-09-14", kcalTrain: 2200,
-      kcalRest: 1750, grams: { proteinG: 135, fatG: 85, carbG: 200 } };
-    for (const answers of [{ goal: "maintain" }, { goal: "gain_muscle" }, {}]) {
-      const { client, rpc } = clientWith(inherited, answers);
-      await authorTargets(client, "u1", body);
-      expect(rpc).toHaveBeenCalledWith("write_target_revision_checked", expect.objectContaining({
-        p_row: expect.objectContaining({ goal_rate_bp_week: 0 }),
-      }));
+    for (const [a, r] of [[{ goal: "maintain" }, -200], [{ goal: "gain_muscle" }, -50], [{}, -50]] as const) {
+      const c = cw(PROFILE, a);
+      await expect(author(c.client, "u1", gb({ goalRateBpWeek: r }))).rejects.toMatchObject({ status: 400, code: "rate_not_valid" });
+      expect(c.rpc).not.toHaveBeenCalled();
     }
-  });
-
-  // W007 (audit 2026-10-10 A004): the authored rate is a preset for the account's stored goal.
-  const row = (rpc: ReturnType<typeof vi.fn>) =>
-    (rpc.mock.calls.at(-1)?.[1] as { p_row: Record<string, unknown> }).p_row;
-
-  it("refuses a goalRateBpWeek that is not a preset for the stored goal", async () => {
-    const grams = { proteinG: 135, fatG: 85, carbG: 200 };
-    const body = (goalRateBpWeek: number) => ({ mode: "grams" as const,
-      effectiveFrom: "2026-09-14", kcalTrain: 2200, kcalRest: 1750, grams, goalRateBpWeek });
-    const { client: maintain, rpc } = clientWith(PROFILE, { goal: "maintain" });
-    await expect(authorTargets(maintain, "u1", body(-200)))
-      .rejects.toMatchObject({ status: 400, code: "rate_not_valid" });
-    const { client: gain } = clientWith(PROFILE, { goal: "gain_muscle" });
-    await expect(authorTargets(gain, "u1", body(-50)))
-      .rejects.toMatchObject({ status: 400, code: "rate_not_valid" });
-    const { client: unknown } = clientWith(PROFILE);
-    await expect(authorTargets(unknown, "u1", body(-50)))
-      .rejects.toMatchObject({ status: 400, code: "rate_not_valid" });
-    expect(rpc).not.toHaveBeenCalled();
-    const { client: losing, rpc: losingRpc } = clientWith(PROFILE, { goal: "lose_fat" });
-    await authorTargets(losing, "u1", body(-50));
-    expect(row(losingRpc).goal_rate_bp_week).toBe(-50);
-    const { client: zero, rpc: zeroRpc } = clientWith(PROFILE, { goal: "maintain" });
-    await authorTargets(zero, "u1", body(0));
-    expect(row(zeroRpc).goal_rate_bp_week).toBe(0);
-  });
-
-  it("re-applies revision floors and reports percent violations", async () => {
-    const { client } = clientWith(PROFILE);
-    await expect(authorTargets(client, "u1", { mode: "percent", effectiveFrom: "2026-09-14",
-      kcalTrain: 2200, kcalRest: 1750,
-      percent: { proteinPct: 20, fatPct: 30, carbPct: 50 } }))
+    for (const [goal, r] of [["lose_fat", -50], ["maintain", 0]] as const) {
+      const c = cw(PROFILE, { goal });
+      await author(c.client, "u1", gb({ goalRateBpWeek: r }));
+      expect(sentRow(c.rpc).goal_rate_bp_week).toBe(r);
+    }
+    await expect(author(cw(PROFILE).client, "u1", { mode: "percent", effectiveFrom: "2026-09-14",
+      kcalTrain: 2200, kcalRest: 1750, percent: { proteinPct: 20, fatPct: 30, carbPct: 50 } }))
       .rejects.toBeInstanceOf(FloorViolationError);
   });
 });
 
-// DATA-2 (audit 2026-12-08): the Targets sheet's preview is the revision a save stores, on both
-// day types. Before, the rest-day preview converted the rest calories by the percentages
-// (150 g protein, 67 g fat, 199 g carbs at 2,000 kcal) while the writer keeps the training day's
-// protein and fat and gives the rest day the carbohydrate left (180 / 80 / 140).
-describe("the Targets sheet preview is what the writer stores", () => {
-  const LOW_FLOORS = { ...PROFILE, protein_g_min: 100 };
-  const floorsOf = (p: TargetProfile): MacroFloors => ({ kcalMin: Number(p.kcal_min),
-    proteinGMin: Number(p.protein_g_min), fatGMin: Number(p.fat_g_min), carbGMin: Number(p.carb_g_min) });
+describe("Targets sheet preview matches what the writer stores", () => {
+  const LOW = { ...PROFILE, protein_g_min: 100 };
+  const fOf = (p: TargetProfile): MacroFloors => ({ kcalMin: Number(p.kcal_min), proteinGMin: Number(p.protein_g_min),
+    fatGMin: Number(p.fat_g_min), carbGMin: Number(p.carb_g_min) });
   const day = (kcal: number, g: GramTargets) => ({ kcal, protein: g.proteinG, carbs: g.carbG, fat: g.fatG });
-  const stored = (rpc: ReturnType<typeof vi.fn>) => {
-    const sent = (rpc.mock.calls.at(-1)?.[1] as { p_row: Record<string, unknown> }).p_row;
-    return { training: sent.training_macros, rest: sent.rest_macros };
-  };
-  const pct = { proteinPct: 30, fatPct: 30, carbPct: 40 };
-  const noon = new Date("2026-09-14T12:00:00.000Z");
-
+  const [pct, noon] = [{ proteinPct: 30, fatPct: 30, carbPct: 40 }, new Date("2026-09-14T12:00:00.000Z")];
   it.each([
-    [2400, 2000, { proteinG: 180, fatG: 80, carbG: 140 }],
-    // The rest day keeps no carbohydrate; the old per-day preview showed 180 g here.
-    [3000, 1800, { proteinG: 225, fatG: 100, carbG: 0 }],
+    [2400, 2000, { proteinG: 180, fatG: 80, carbG: 140 }], [3000, 1800, { proteinG: 225, fatG: 100, carbG: 0 }],
   ])("percent mode at %i / %i kcal", async (kcalTrain, kcalRest, rest) => {
-    const { client, rpc } = clientWith(LOW_FLOORS);
-    const preview = previewGrams(kcalTrain, kcalRest, pct, floorsOf(LOW_FLOORS));
-    expect(preview.ok).toBe(true);
-    expect(preview.rest).toEqual(rest);
-    const initial = { kcalTrain, kcalRest, grams: { proteinG: 135, fatG: 85, carbG: 200 } };
-    await authorTargets(client, "u1", targetModeRequest("percent", initial, pct, initial.grams, noon));
-    expect(stored(rpc)).toEqual({ training: day(kcalTrain, preview.training), rest: day(kcalRest, preview.rest) });
+    const { client, rpc } = cw(LOW);
+    const pv = previewGrams(kcalTrain, kcalRest, pct, fOf(LOW));
+    expect([pv.ok, pv.rest]).toEqual([true, rest]);
+    const init = { kcalTrain, kcalRest, grams: { proteinG: 135, fatG: 85, carbG: 200 } };
+    await author(client, "u1", targetModeRequest("percent", init, pct, init.grams, noon));
+    expect({ t: sentRow(rpc).training_macros, r: sentRow(rpc).rest_macros })
+      .toEqual({ t: day(kcalTrain, pv.training), r: day(kcalRest, pv.rest) });
   });
-
-  it("percent mode refuses in the preview what the writer refuses (rest calories under protein and fat)", async () => {
-    const { client, rpc } = clientWith(LOW_FLOORS);
-    const preview = previewGrams(3000, 1700, pct, floorsOf(LOW_FLOORS));
-    expect(preview).toMatchObject({ ok: false, error: "rest_kcal_too_low" });
-    await expect(authorTargets(client, "u1", { mode: "percent", effectiveFrom: "2026-09-14",
-      kcalTrain: 3000, kcalRest: 1700, percent: pct }))
-      .rejects.toMatchObject({ status: 422, code: "invalid_macros" });
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("grams mode: the calories shown for each day are the calories stored", async () => {
-    const { client, rpc } = clientWith(PROFILE);
+  it("refuses rest kcal under protein+fat and saves grams mode at displayed calories", async () => {
+    const low = cw(LOW);
+    expect(previewGrams(3000, 1700, pct, fOf(LOW))).toMatchObject({ ok: false, error: "rest_kcal_too_low" });
+    await expect(author(low.client, "u1", { mode: "percent", effectiveFrom: "2026-09-14",
+      kcalTrain: 3000, kcalRest: 1700, percent: pct })).rejects.toMatchObject({ status: 422, code: "invalid_macros" });
+    expect(low.rpc).not.toHaveBeenCalled();
+    const { client, rpc } = cw(PROFILE);
     const grams = { proteinG: 140, fatG: 70, carbG: 252 };
-    const initial = { kcalTrain: 2198, kcalRest: 1802, grams };
     const stepped = { ...grams, proteinG: 145, carbG: 257 };
-    const shown = gramsModeKcal(initial, stepped);
-    await authorTargets(client, "u1", targetModeRequest("grams", initial, pct, stepped, noon));
-    expect(stored(rpc)).toEqual({ training: day(shown.kcalTrain, stepped),
-      rest: day(shown.kcalRest, { ...stepped, carbG: 153 }) });
+    const shown = gramsModeKcal({ kcalTrain: 2198, kcalRest: 1802, grams }, stepped);
+    await author(client, "u1", targetModeRequest("grams", { kcalTrain: 2198, kcalRest: 1802, grams }, pct, stepped, noon));
+    expect({ t: sentRow(rpc).training_macros, r: sentRow(rpc).rest_macros })
+      .toEqual({ t: day(shown.kcalTrain, stepped), r: day(shown.kcalRest, { ...stepped, carbG: 153 }) });
   });
 });
 
 describe("pace holds on every server write (onboarding v2 G1-G3)", () => {
-  const loseSettings = (over: Record<string, unknown> = {}) => ({ ...defaultSettings(),
-    sex: "female" as const, birthYear: 1990, heightCm: 165, weightKg: 80,
-    activityLevel: "light" as const, goal: "lose_fat" as const, goalRateBpWeek: -50,
-    trainingWeekdays: [1, 3], ...over });
-  const derive = (settings: ReturnType<typeof loseSettings>, today = "2026-10-08") => ({
-    operation: "derive" as const,
-    input: { settings, latestWeighInKg: null, today, trainingWeekdays: [1, 3] },
-  });
-  const row = (rpc: ReturnType<typeof vi.fn>) =>
-    (rpc.mock.calls.at(-1)?.[1] as { p_row: Record<string, unknown> }).p_row;
-
-  it("keeps a chosen loss pace when the account has no hold", async () => {
-    const { client, rpc } = clientWith(null);
-    await writeTargetRevisionSet(client, "u1", derive(loseSettings()));
-    expect(row(rpc).goal_rate_bp_week).toBe(-50);
-  });
-
-  for (const [label, answers] of [
+  const lose = (over = {}) => completeSettings({ birthYear: 1990, weightKg: 80, activityLevel: "light",
+    goal: "lose_fat", goalRateBpWeek: -50, trainingWeekdays: [1, 3], ...over });
+  const drv = (settings: ReturnType<typeof lose>, d = "2026-10-08") =>
+    ({ operation: "derive" as const, input: { settings, latestWeighInKg: null, today: d, trainingWeekdays: [1, 3] } });
+  it.each([
     ["pregnant (tap)", { conditions: [SAFETY_CONDITION_TEXT.pregnant] }],
     ["breastfeeding (tap)", { conditions: [SAFETY_CONDITION_TEXT.breastfeeding] }],
-    ["a clinician-set diet (tap)", { conditions: [SAFETY_CONDITION_TEXT.clinicianDiet] }],
-    ["an eating disorder (free text)", { conditions: ["in recovery from anorexia"] }],
+    ["clinician-set diet (tap)", { conditions: [SAFETY_CONDITION_TEXT.clinicianDiet] }],
+    ["eating disorder (free text)", { conditions: ["in recovery from anorexia"] }],
     ["kidney disease (free text)", { conditions: ["stage 3 kidney disease"] }],
-    ["the pregnancy profile", { profiles: [{ profile_id: "pregnancy", source: "user_stated" }] }],
-    ["the lactation profile", { profiles: [{ profile_id: "lactation", source: "user_stated" }] }],
-    ["the ED recovery profile",
-      { profiles: [{ profile_id: "eating_disorder_recovery", source: "user_stated" }] }],
-    ["a clinician-directed profile",
-      { profiles: [{ profile_id: "vegan", source: "clinician_directed_per_user" }] }],
-  ] as const) {
-    it(`derives at a 0 pace for ${label}, whatever the client sent`, async () => {
-      const { client, rpc } = clientWith(null, answers as Answers);
-      for (const rate of [-25, -50, -75]) {
-        await writeTargetRevisionSet(client, "u1", derive(loseSettings({ goalRateBpWeek: rate })));
-        expect(row(rpc).goal_rate_bp_week).toBe(0);
-      }
-      const { client: gain, rpc: gainRpc } = clientWith(null, answers as Answers);
-      await writeTargetRevisionSet(gain, "u1",
-        derive(loseSettings({ goal: "gain_muscle", goalRateBpWeek: 25 })));
-      expect(row(gainRpc).goal_rate_bp_week).toBe(0);
-    });
-  }
-
-  it("gives kidney disease standard protein (0.8 g/kg), not the high-protein factor", async () => {
-    const { client, rpc } = clientWith(null);
-    await writeTargetRevisionSet(client, "u1", derive(loseSettings()));
-    expect((row(rpc).training_macros as { protein: number }).protein).toBe(160); // 80 kg × 2.0
-    const { client: kidney, rpc: kidneyRpc } = clientWith(null, { conditions: ["dialysis"] });
-    await writeTargetRevisionSet(kidney, "u1", derive(loseSettings()));
-    expect((row(kidneyRpc).training_macros as { protein: number }).protein).toBe(64); // 80 × 0.8
-    expect(row(kidneyRpc).goal_rate_bp_week).toBe(0);
+    ["pregnancy profile", { profiles: [{ profile_id: "pregnancy", source: "user_stated" }] }],
+    ["lactation profile", { profiles: [{ profile_id: "lactation", source: "user_stated" }] }],
+    ["ED recovery profile", { profiles: [{ profile_id: "eating_disorder_recovery", source: "user_stated" }] }],
+    ["clinician-directed profile", { profiles: [{ profile_id: "vegan", source: "clinician_directed_per_user" }] }],
+  ] as const)("derives at a 0 pace for %s", async (_label, answers) => {
+    const { client, rpc } = cw(null, answers as Answers);
+    for (const goalRateBpWeek of [-25, -50, -75]) {
+      await writeSet(client, "u1", drv(lose({ goalRateBpWeek })));
+      expect(sentRow(rpc).goal_rate_bp_week).toBe(0);
+    }
+    const g = cw(null, answers as Answers);
+    await writeSet(g.client, "u1", drv(lose({ goal: "gain_muscle", goalRateBpWeek: 25 })));
+    expect(sentRow(g.rpc).goal_rate_bp_week).toBe(0);
   });
-
-  it("builds no plan for an account under 18 on the revision's date", async () => {
-    const { client, rpc } = clientWith(null);
-    await expect(writeTargetRevisionSet(client, "u1",
-      derive(loseSettings({ birthYear: 2009 }), "2026-10-08"))).rejects.toBeInstanceOf(AdultOnlyError);
+  it("keeps unheld pace, caps kidney protein, refuses minors, holds authored pace, fails closed on read error", async () => {
+    const free = cw(null);
+    await writeSet(free.client, "u1", drv(lose()));
+    expect([sentRow(free.rpc).goal_rate_bp_week, (sentRow(free.rpc).training_macros as { protein: number }).protein])
+      .toEqual([-50, 160]);
+    const ckd = cw(null, { conditions: ["dialysis"] });
+    await writeSet(ckd.client, "u1", drv(lose()));
+    expect([sentRow(ckd.rpc).goal_rate_bp_week, (sentRow(ckd.rpc).training_macros as { protein: number }).protein]).toEqual([0, 64]);
+    const m = cw(null);
+    await expect(writeSet(m.client, "u1", drv(lose({ birthYear: 2009 })))).rejects.toBeInstanceOf(AdultOnlyError);
+    expect(m.rpc).not.toHaveBeenCalled();
+    await writeSet(m.client, "u1", drv(lose({ birthYear: 2008 })));
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    const pm = cw(null, { profiles: [{ profile_id: "minor_under_18", source: "user_stated" }] });
+    await expect(writeSet(pm.client, "u1", drv(lose()))).rejects.toBeInstanceOf(AdultOnlyError);
+    const ph = cw({ ...PROFILE, goal_rate_bp_week: -50 }, { conditions: [SAFETY_CONDITION_TEXT.pregnant] });
+    await author(ph.client, "u1", gb({ goalRateBpWeek: -75 }));
+    const pMin = cw(PROFILE, { birthYear: 2010 });
+    await expect(author(pMin.client, "u1", gb())).rejects.toBeInstanceOf(AdultOnlyError);
+    expect([m.rpc.mock.calls.length, pm.rpc.mock.calls.length, sentRow(ph.rpc).goal_rate_bp_week, pMin.rpc.mock.calls.length])
+      .toEqual([1, 0, 0, 0]);
+    const { client, rpc } = cw(null);
+    const failing = { ...(client as object), from: (t: string) => t === "constraint_profiles"
+      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "down" } }) }) }) }
+      : (client as unknown as { from: (t: string) => unknown }).from(t), rpc } as never;
+    await expect(writeSet(failing, "u1", drv(lose()))).rejects.toMatchObject({ status: 503, code: "eligibility_unavailable" });
     expect(rpc).not.toHaveBeenCalled();
-    // 18 this year is an adult, by the same year arithmetic the formula uses.
-    await writeTargetRevisionSet(client, "u1", derive(loseSettings({ birthYear: 2008 })));
-    expect(rpc).toHaveBeenCalledTimes(1);
-    const { client: profiled, rpc: profiledRpc } = clientWith(null,
-      { profiles: [{ profile_id: "minor_under_18", source: "user_stated" }] });
-    await expect(writeTargetRevisionSet(profiled, "u1", derive(loseSettings())))
-      .rejects.toBeInstanceOf(AdultOnlyError);
-    expect(profiledRpc).not.toHaveBeenCalled();
   });
+});
 
-  it("holds the pace on a pinned (authored) revision and refuses a minor's pins", async () => {
-    const { client, rpc } = clientWith({ ...PROFILE, goal_rate_bp_week: -50 },
-      { conditions: [SAFETY_CONDITION_TEXT.pregnant] });
-    await authorTargets(client, "u1", { mode: "grams", effectiveFrom: "2026-09-14",
-      kcalTrain: 2200, kcalRest: 1750, grams: { proteinG: 135, fatG: 85, carbG: 200 },
-      goalRateBpWeek: -75 });
-    expect(row(rpc).goal_rate_bp_week).toBe(0);
-    const { client: minor, rpc: minorRpc } = clientWith(PROFILE, { birthYear: 2010 });
-    await expect(authorTargets(minor, "u1", { mode: "grams", effectiveFrom: "2026-09-14",
-      kcalTrain: 2200, kcalRest: 1750, grams: { proteinG: 135, fatG: 85, carbG: 200 } }))
-      .rejects.toBeInstanceOf(AdultOnlyError);
-    expect(minorRpc).not.toHaveBeenCalled();
+describe("checked writer routing, error mapping, and legacy-writer guard (W060)", () => {
+  it("routes derive, pair Undo, if-active, authored, restore, and approval through checked RPCs", async () => {
+    const drv = cw(PROFILE, {}, () => floorErr);
+    await expect(writeDerivedTargets(drv.client, "u1", DERIVE)).rejects.toBeInstanceOf(TargetBelowFloorError);
+    expect([drv.rpc.mock.calls.length, drv.rpc.mock.calls[0][0], sentRow(drv.rpc).floor_profile]).toEqual([
+      1, "write_target_revision_checked", { sex: "female", birth_year: 1996, height_cm: 165, weight_kg: 60, goal: "recomp" }]);
+    const pair = cw(PROFILE, {}, () => ({ data: null, error: { code: "SF002", message: "profile_required" } }));
+    const [aa, bb] = ["00000000-0000-4000-8000-0000000000aa", "00000000-0000-4000-8000-0000000000bb"];
+    await expect(writeSet(pair.client, "u1", { operation: "derive", input: DERIVE, requestId: aa },
+      { operation: "derive", input: { ...DERIVE, today: "2026-09-18" }, requestId: bb }))
+      .rejects.toMatchObject({ status: 409, code: "profile_required" });
+    const [name, args] = pair.rpc.mock.calls[0] as [string, Record<string, Record<string, unknown>>];
+    expect([pair.rpc.mock.calls.length, name, args.p_row.request_id, args.p_predecessor.request_id])
+      .toEqual([1, "write_target_revision_checked", aa, bb]);
+    const cond = cw(PROFILE, {}, () => ({ data: { conflict: true, active_id: "p1" }, error: null }));
+    await expect(writeDerivedTargetsIfActive(cond.client, "u1", DERIVE, "p0", 7)).resolves.toBeNull();
+    expect(cond.rpc).toHaveBeenCalledWith("write_target_revision_if_active_checked",
+      expect.objectContaining({ p_expected_id: "p0", p_expected_settings_rev: 7 }));
+    cond.rpc.mockResolvedValueOnce(floorErr);
+    await expect(writeDerivedTargetsIfActive(cond.client, "u1", DERIVE, "p1", 7)).rejects.toBeInstanceOf(TargetBelowFloorError);
+    const low = cw(PROFILE, {}, () => floorErr);
+    await expect(author(low.client, "u1", gb({ kcalTrain: 1100, kcalRest: 1000,
+      grams: { proteinG: 100, fatG: 40, carbG: 100 } }))).rejects.toBeInstanceOf(TargetBelowFloorError);
+    expect(sentRow(low.rpc)).toMatchObject({ pin_training_kcal: 1100, pin_rest_kcal: 1000, pin_protein_g: 100,
+      training_macros: { kcal: 1100, protein: 100, fat: 40 }, rest_macros: { kcal: 1000, protein: 100, fat: 40 } });
+    const neg = cw(PROFILE);
+    await expect(author(neg.client, "u1", gb({ kcalRest: 900 }))).rejects.toMatchObject({ status: 422, code: "invalid_macros",
+      message: "Rest-day calories are too low for this protein and fat. Raise them or lower protein or fat." });
+    expect(neg.rpc).not.toHaveBeenCalled();
+    const ok = cw(PROFILE);
+    await author(ok.client, "u1", gb({ grams: { proteinG: 135, fatG: 85, carbG: 224 } }));
+    expect(sentRow(ok.rpc)).toMatchObject({ training_macros: { kcal: 2200, protein: 135, carbs: 224, fat: 85 },
+      rest_macros: { kcal: 1750, protein: 135, carbs: 111, fat: 85 } });
+    const ref = cw(PROFILE, {}, () => floorErr);
+    await expect(restoreTargetRevision(ref.client, "u1", "p1", "2026-09-20")).rejects.toThrow();
+    expect(ref.rpc).not.toHaveBeenCalledWith("write_target_revision", expect.anything());
+    await expect(decideProposal(ref.client, "u1", "pr1", { decision: "approve", expectedStatus: "pending" }))
+      .rejects.toBeInstanceOf(TargetBelowFloorError);
+    expect(ref.rpc).toHaveBeenCalledWith("approve_target_proposal", { p_user_id: "u1", p_proposal_id: "pr1" });
   });
-
-  it("fails closed when the health answers cannot be read", async () => {
-    const { client, rpc } = clientWith(null);
-    const failing = { ...(client as object), from: (table: string) => table === "constraint_profiles"
-      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null,
-        error: { message: "down" } }) }) }) }
-      : (client as unknown as { from: (t: string) => unknown }).from(table), rpc } as never;
-    await expect(writeTargetRevisionSet(failing, "u1", derive(loseSettings())))
-      .rejects.toMatchObject({ status: 503, code: "eligibility_unavailable" });
-    expect(rpc).not.toHaveBeenCalled();
+  it("maps SF001/SF002/SF004, turns malformed payloads into logged 500, and returns unknown errors unchanged", () => {
+    for (const [code, details, expected] of [
+      ["SF001", { floor: "kcal", dayType: "training", minimum: 1430 }, { status: 422, code: "below_floor", floor: "kcal",
+        dayType: "training", minimum: 1430, message: "That is below your minimum of 1430 kcal a day. Choose 1430 or more." }],
+      ["SF001", { floor: "fat", dayType: "rest", minimum: 50 },
+        { message: "That leaves less than 50 g of fat a day. Choose a higher amount." }],
+      ["SF001", { floor: "protein", dayType: "rest", minimum: 145 },
+        { message: "That is less than your minimum of 145 g of protein a day. Choose 145 g or more." }],
+      ["SF002", null, { status: 409, code: "profile_required", message: "Finish your profile first." }],
+      ["SF004", { reason: "kcal_mismatch", dayType: "training", kcal: 2000, macroKcal: 2120 }, { status: 422,
+        code: "kcal_mismatch", message: "Your calories and macros don't add up: they make 2120 kcal. Change one of them." }],
+      ["SF004", { reason: "negative_macro", dayType: "rest" }, { status: 422, code: "invalid_macros",
+        message: "Rest-day calories are too low for this protein and fat. Raise them or lower protein or fat." }],
+    ] as const) {
+      const e = mapTargetWriteError({ code, message: "x", details: details === null ? null : JSON.stringify(details) });
+      if (code === "SF001") expect(e).toBeInstanceOf(TargetBelowFloorError);
+      expect(e).toMatchObject(expected);
+    }
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const [code, details] of [["SF001", "{oops"], ["SF001", JSON.stringify({ floor: "kcal", dayType: "rest" })],
+      ["SF001", JSON.stringify({ floor: "carbs", dayType: "rest", minimum: 100 })], ["SF001", null],
+      ["SF004", JSON.stringify({ reason: "kcal_mismatch" })]] as const) {
+      const e = mapTargetWriteError({ code, message: "x", details });
+      expect([e instanceof HttpError, e instanceof TargetBelowFloorError]).toEqual([true, false]);
+      expect(e).toMatchObject({ status: 500 });
+    }
+    expect(log).toHaveBeenCalledTimes(5);
+    const [other, plain] = [{ code: "22023", message: "target_macros_required" }, new Error("boom")];
+    expect([mapTargetWriteError(other), mapTargetWriteError(plain)]).toEqual([other, plain]);
+  });
+  it("ensures only target-writes.ts calls checked target writers or proposal approval", () => {
+    const files: string[] = [];
+    const walk = (d: string) => { for (const n of readdirSync(d)) {
+      const f = path.join(d, n);
+      if (statSync(f).isDirectory()) walk(f); else if (/\.(ts|tsx)$/.test(n)) files.push(f);
+    } };
+    for (const root of ["app", "lib", "components"]) walk(path.join(process.cwd(), root));
+    const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    expect(files.filter((f) => /["'`](write_target_revision|write_target_revision_if_active|write_target_revision_pair)["'`]/
+      .test(code(f)))).toEqual([]);
+    expect(files.filter((f) => /["'`](write_target_revision\w*|approve_target_proposal)["'`]/.test(code(f)))
+      .map((f) => path.relative(process.cwd(), f))).toEqual(["lib/server/target-writes.ts"]);
   });
 });

@@ -1,40 +1,56 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { hydrateDietaryProfileProposal } from "@/lib/coach/blocks/hydrate-dietary-profile";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
+import { proposeProfileFromMessage } from "@/lib/coach/profile-propose";
+import { PROFILE_SYNONYMS } from "@/lib/coach/profile-synonyms.generated";
+import { uiBlockSchema } from "@/lib/coach/ui-blocks";
+import { catalogSummaries, profileSummary } from "@/lib/policy/profiles/catalog-summary";
 
-describe("detectProfileCandidates", () => {
-  it("matches a profile whose own synonym the sentence names verbatim", () => {
-    expect(detectProfileCandidates("I'm vegan now, please keep that in mind"))
-      .toEqual(["vegan"]);
-  });
+afterEach(() => vi.unstubAllEnvs());
 
-  it("matches a multi-word synonym phrase", () => {
-    expect(detectProfileCandidates("just so you know, I have a peanut allergy"))
-      .toEqual(["allergy_peanut"]);
-  });
+describe("profile detection, proposal, synonyms, and proposal hydration", () => {
+  it.each([
+    ["I'm vegan now, please keep that in mind", ["vegan"]],
+    ["just so you know, I have a peanut allergy", ["allergy_peanut"]],
+    ["I like leguminous vegetables", []],
+    ["I want to eat healthy", []],
+    ["", []],
+    ["   ", []],
+  ])("detectProfileCandidates(%j) -> %j", (text, expected) => expect(detectProfileCandidates(text)).toEqual(expected));
 
-  it("is case-insensitive", () => {
+  it("handles case-insensitive and multi-profile detection without duplicates", () => {
     expect(detectProfileCandidates("I'M MUSLIM and need halal meals")).toContain("halal");
+    const both = detectProfileCandidates("I'm vegan and also allergic to peanuts");
+    expect(both).toContain("vegan"); expect(both).toContain("allergy_peanut");
+    expect(new Set(both).size).toBe(both.length);
   });
 
-  it("never matches a substring inside an unrelated word", () => {
-    // "vegan" must not match inside "leguminous", and the sentence names no real synonym.
-    expect(detectProfileCandidates("I like leguminous vegetables")).toEqual([]);
+  it("proposes profiles respecting CONDITION_PACKS_ENABLED and existing rows", () => {
+    vi.stubEnv("CONDITION_PACKS_ENABLED", ""); expect(proposeProfileFromMessage("I have G6PD", [])).toBeNull();
+    vi.stubEnv("CONDITION_PACKS_ENABLED", "1"); expect(proposeProfileFromMessage("I have G6PD", [])?.id).toBe("g6pd_deficiency");
+    expect(proposeProfileFromMessage("I'm vegan now", [])?.id).toBe("vegan");
+    expect(proposeProfileFromMessage("I'm vegan now", [{ profileId: "vegan" }])).toBeNull();
+    expect(proposeProfileFromMessage("what's for dinner tonight?", [])).toBeNull();
+    expect(["vegan", "allergy_peanut"]).toContain(proposeProfileFromMessage("I'm vegan and allergic to peanuts", [])?.id);
   });
 
-  it("returns concrete profile ids only, never a broader inferred category", () => {
-    // "healthy eating" names no concrete profile synonym anywhere in the catalog.
-    expect(detectProfileCandidates("I want to eat healthy")).toEqual([]);
+  it("keeps PROFILE_SYNONYMS synced to catalog summaries with unique ids", () => {
+    expect(PROFILE_SYNONYMS).toEqual(catalogSummaries().filter((p) => p.synonyms.length > 0)
+      .map((p) => ({ id: p.id, synonyms: [...p.synonyms] })));
+    const ids = PROFILE_SYNONYMS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("returns every distinct profile a sentence names, in catalog order, without duplicates", () => {
-    const candidates = detectProfileCandidates("I'm vegan and also allergic to peanuts");
-    expect(candidates).toContain("vegan");
-    expect(candidates).toContain("allergy_peanut");
-    expect(new Set(candidates).size).toBe(candidates.length);
-  });
-
-  it("an empty or whitespace-only message matches nothing", () => {
-    expect(detectProfileCandidates("")).toEqual([]);
-    expect(detectProfileCandidates("   ")).toEqual([]);
+  it("hydrates schema-valid dietary_profile_proposal blocks with capped do/dont", () => {
+    const vegan = profileSummary("vegan")!;
+    const blk = hydrateDietaryProfileProposal("blk1", vegan);
+    expect(uiBlockSchema.safeParse(blk).success).toBe(true);
+    expect(blk).toMatchObject({ profileId: "vegan", kind: "dietary_profile_proposal" });
+    const peanut = profileSummary("allergy_peanut")!;
+    expect(hydrateDietaryProfileProposal("blk2", peanut).items).toEqual(peanut.items);
+    expect(hydrateDietaryProfileProposal("h", profileSummary("halal")!).requiresUserConfirmation).toBe(true);
+    expect(hydrateDietaryProfileProposal("p", peanut).requiresUserConfirmation).toBe(false);
+    const capped = hydrateDietaryProfileProposal("blk3", { ...vegan, do: ["a", "b", "c", "d", "e"], dont: ["x", "y", "z", "w"] });
+    expect(capped.do.length).toBeLessThanOrEqual(3); expect(capped.dont.length).toBeLessThanOrEqual(3);
   });
 });

@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-/**
- * Onboarding v2 question-set beats, each on its own (QUESTION-SET-v2.md §1b–§4): the week and the
- * inferred activity chip, the tap-only safety round, the pace chips in lb a week after the clamp,
- * "Your day" pre-filled with the US chip on, and the under-18 stop.
- */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WeekBeat from "./WeekBeat";
@@ -12,220 +7,104 @@ import PaceBeat from "./PaceBeat";
 import YourDayBeat from "./YourDayBeat";
 import MinorStop from "./MinorStop";
 import { paceChoices, type PaceChoices } from "@/lib/profile/pace";
+import { TODAY_08, btn, fill, pressed, qTid, tap, tid } from "../_test-helpers";
 
-const editor = vi.hoisted(() => ({
-  report: null as null | ((state: { pending: boolean; error: string | null }) => void),
-}));
+const editor = vi.hoisted(() => ({ report: null as null | ((s: { pending: boolean; error: string | null }) => void) }));
 vi.mock("@/components/Onboarding/DietaryProfilePicker", () => ({
-  default: ({ onWriteState }: { onWriteState?: (state: { pending: boolean; error: string | null }) => void }) => {
-    editor.report = onWriteState ?? null;
-    return <div data-testid="rule-editor" />;
+  default: ({ onWriteState }: { onWriteState?: (s: { pending: boolean; error: string | null }) => void }) => {
+    editor.report = onWriteState ?? null; return <div data-testid="rule-editor" />;
   },
 }));
-
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+const paceFor = (sex: "female" | "male", age: number, heightCm: number, weightLb: number): PaceChoices =>
+  paceChoices({ profile: { sex, birthYear: 2026 - age, heightCm, weightKg: weightLb / 2.2046226218,
+    activityLevel: "sedentary", goal: "lose_fat" }, today: TODAY_08, trainingDays: 0 });
+const openEditor = () => { tap("Food allergy"); tap("Add food rules"); };
+const renderPace = (pace: PaceChoices, currentLb: number, heightCm: number, insulin = false, onDone = vi.fn()) => {
+  render(<PaceBeat pace={pace as never} goal="lose_fat" currentLb={currentLb} heightCm={heightCm}
+    today="2026-10-08" insulin={insulin} initialBp={null} initialGoalLb={null} onDone={onDone} />);
+  return onDone;
+};
 
-const TODAY = new Date("2026-10-08T12:00:00.000Z");
-function paceFor(profile: { sex: "female" | "male"; age: number; heightCm: number; weightLb: number;
-  goal: "lose_fat" | "gain_muscle" }): PaceChoices {
-  return paceChoices({
-    profile: { sex: profile.sex, birthYear: 2026 - profile.age, heightCm: profile.heightCm,
-      weightKg: profile.weightLb / 2.2046226218, activityLevel: "sedentary", goal: profile.goal },
-    today: TODAY, trainingDays: 0,
-  });
-}
-
-describe("WeekBeat", () => {
-  it("shows the inferred activity as a chip before Next, and the person can change it", () => {
-    const onDone = vi.fn();
-    render(<WeekBeat initial={null} onDone={onDone} />);
-    expect(screen.queryByTestId("activity-chip")).toBeNull();
-    for (const day of ["Mon", "Wed", "Fri"]) fireEvent.click(screen.getByRole("button", { name: day }));
+describe("question-set beats", () => {
+  it("WeekBeat infers/overrides activity and skips with sedentary default", () => {
+    const onDone = vi.fn(); render(<WeekBeat initial={null} onDone={onDone} />);
+    expect(qTid("activity-chip")).toBeNull();
+    for (const d of ["Mon", "Wed", "Fri"]) tap(d);
     fireEvent.click(screen.getByRole("radio", { name: "Mostly sitting" }));
-    expect(screen.getByTestId("activity-chip").textContent).toMatch(/Activity: Light/);
-    fireEvent.click(screen.getByRole("button", { name: "Change activity" }));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Activity level" }))
-      .getByRole("radio", { name: "Moderate" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenCalledWith({ trainingWeekdays: [1, 3, 5], noWorkouts: false,
-      dailyMovement: "mostly_sitting", activityOverride: "moderate", skipped: false });
+    expect(tid("activity-chip").textContent).toMatch(/Activity: Light/); tap("Change activity");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Activity level" })).getByRole("radio", { name: "Moderate" }));
+    tap("Next"); expect(onDone).toHaveBeenCalledWith({ trainingWeekdays: [1, 3, 5], noWorkouts: false,
+      dailyMovement: "mostly_sitting", activityOverride: "moderate", skipped: false }); cleanup();
+    const d2 = vi.fn(); render(<WeekBeat initial={null} onDone={d2} />);
+    expect(btn("Next").disabled).toBe(true); tap("Skip this");
+    expect(d2).toHaveBeenCalledWith(expect.objectContaining({ skipped: true, trainingWeekdays: [] }));
   });
 
-  it("skips with a named default: no workout days, sedentary", () => {
-    const onDone = vi.fn();
-    render(<WeekBeat initial={null} onDone={onDone} />);
-    expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Skip this" }));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ skipped: true, trainingWeekdays: [] }));
-  });
-});
-
-describe("SafetyRound", () => {
-  it("'No, none of these' finishes the round in one tap", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "No, none of these" }));
-    expect(onDone).toHaveBeenCalledWith({ picks: [], pregnancy: null, medicines: [], conditionText: "",
-      rulesEdited: false });
-  });
-
-  it("blocks Continue and 'None' while the rule editor has a write in flight, and shows its failure", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
+  it("SafetyRound handles None, rulesEdited, write locks/errors, pregnancy, medicine, and condition", () => {
+    const d1 = vi.fn(); render(<SafetyRound initial={null} onDone={d1} />); tap("No, none of these");
+    expect(d1).toHaveBeenCalledWith({ picks: [], pregnancy: null, medicines: [], conditionText: "", rulesEdited: false }); cleanup();
+    const d2 = vi.fn(); render(<SafetyRound initial={null} onDone={d2} />);
+    openEditor(); tap("Food allergy"); tap("No, none of these");
+    expect(d2).toHaveBeenCalledWith(expect.objectContaining({ picks: [], rulesEdited: true })); cleanup();
+    const d3 = vi.fn(); render(<SafetyRound initial={null} onDone={d3} />); openEditor();
+    const chips = () => within(screen.getByRole("group", { name: "Applies to me" })).getAllByRole("button");
     act(() => editor.report?.({ pending: true, error: null }));
-    expect(screen.getByRole("button", { name: "Saving your rule…" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "No, none of these" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Saving your rule…" }));
-    expect(onDone).not.toHaveBeenCalled();
+    expect([btn("Saving your rule…").disabled, btn("No, none of these").disabled]).toEqual([true, true]);
+    for (const c of chips()) expect(c.hasAttribute("disabled")).toBe(true);
+    tap("Saving your rule…"); expect(d3).not.toHaveBeenCalled();
     act(() => editor.report?.({ pending: false, error: "Couldn’t save this rule. Check your connection and try again." }));
-    expect(screen.getByText(/Couldn’t save this rule/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
-  });
-
-  // W062 verify round (Sol WARN SafetyRound.tsx:118): "None" after the editor was used still tells
-  // the shell the rules were edited, so it reads the account's rules again before any food UI.
-  it("'No, none of these' after the rule editor was used still reports rulesEdited", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
-    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
-    fireEvent.click(screen.getByRole("button", { name: "No, none of these" }));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ picks: [], rulesEdited: true }));
-  });
-
-  it("locks the pick chips while a rule write is in flight, and frees them when it settles", () => {
-    render(<SafetyRound initial={null} onDone={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Food allergy" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
-    act(() => editor.report?.({ pending: true, error: null }));
-    for (const chip of within(screen.getByRole("group", { name: "Applies to me" })).getAllByRole("button")) {
-      expect(chip.hasAttribute("disabled")).toBe(true);
-    }
-    act(() => editor.report?.({ pending: false, error: null }));
-    for (const chip of within(screen.getByRole("group", { name: "Applies to me" })).getAllByRole("button")) {
-      expect(chip.hasAttribute("disabled")).toBe(false);
-    }
-  });
-
-  it("offers pregnancy to every adult and needs one of its follow-ups before Continue", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "Pregnant or breastfeeding" }));
-    const next = screen.getByRole("button", { name: "Continue" });
-    expect(next.hasAttribute("disabled")).toBe(true);
+    screen.getByText(/Couldn’t save this rule/); expect(btn("Continue").disabled).toBe(false);
+    for (const c of chips()) expect(c.hasAttribute("disabled")).toBe(false); cleanup();
+    const d4 = vi.fn(); render(<SafetyRound initial={null} onDone={d4} />);
+    tap("Pregnant or breastfeeding"); expect(btn("Continue").disabled).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "Pregnant" }));
-    screen.getByText(/Your clinician's advice comes first/);
-    fireEvent.click(next);
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ picks: ["pregnancy"], pregnancy: "pregnant" }));
+    screen.getByText(/Your clinician's advice comes first/); tap("Continue");
+    expect(d4).toHaveBeenCalledWith(expect.objectContaining({ picks: ["pregnancy"], pregnancy: "pregnant" })); cleanup();
+    const d5 = vi.fn(); render(<SafetyRound initial={null} onDone={d5} />);
+    tap("Medicine that affects food"); tap(/GLP-1 \(like Ozempic/);
+    screen.getByText(/does not change doses or timing/); tap("Add food rules"); tid("rule-editor"); tap("Continue");
+    expect(d5).toHaveBeenCalledWith(expect.objectContaining({ medicines: ["glp1"], rulesEdited: true })); cleanup();
+    const d6 = vi.fn(); render(<SafetyRound initial={null} onDone={d6} />);
+    tap("A health condition"); fill(/Want to name it/, "kidney disease");
+    screen.getByText(/doesn’t change your plan for health conditions yet/); tap("Continue");
+    expect(d6).toHaveBeenCalledWith(expect.objectContaining({ conditionText: "kidney disease" }));
   });
 
-  it("asks which medicine in plain names, says doses are not changed, and opens the rule editor", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "Medicine that affects food" }));
-    fireEvent.click(screen.getByRole("button", { name: /GLP-1 \(like Ozempic/ }));
-    screen.getByText(/does not change doses or timing/);
-    fireEvent.click(screen.getByRole("button", { name: "Add food rules" }));
-    screen.getByTestId("rule-editor");
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ medicines: ["glp1"], rulesEdited: true }));
-  });
-
-  it("keeps the optional condition text local and says the plan does not change for it", () => {
-    const onDone = vi.fn();
-    render(<SafetyRound initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "A health condition" }));
-    fireEvent.change(screen.getByLabelText(/Want to name it/), { target: { value: "kidney disease" } });
-    screen.getByText(/doesn’t change your plan for health conditions yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ conditionText: "kidney disease" }));
-  });
-});
-
-describe("PaceBeat", () => {
-  const steadyCase = paceFor({ sex: "male", age: 40, heightCm: 177.8, weightLb: 200, goal: "lose_fat" });
-
-  it("offers 1–3 chips in lb a week after the clamp, with Steady pre-selected", () => {
-    if (steadyCase.kind !== "choices") throw new Error("expected choices");
-    const onDone = vi.fn();
-    render(<PaceBeat pace={steadyCase} goal="lose_fat" currentLb={200} heightCm={177.8} today="2026-10-08"
-      insulin={false} initialBp={null} initialGoalLb={null} onDone={onDone} />);
+  it("PaceBeat renders clamped lb/wk chips, goal date guard, insulin Gentle, and minimum hold", () => {
+    const steady = paceFor("male", 40, 177.8, 200);
+    if (steady.kind !== "choices") throw new Error("expected choices");
+    const onDone = renderPace(steady, 200, 177.8);
     const chips = within(screen.getByRole("radiogroup", { name: "Pace" })).getAllByRole("radio");
-    expect(chips.length).toBeGreaterThanOrEqual(1);
-    expect(chips.length).toBeLessThanOrEqual(3);
-    for (const chip of chips) expect(chip.textContent).toMatch(/lb a week/);
-    const checked = chips.find((chip) => chip.getAttribute("aria-checked") === "true");
-    expect(checked?.textContent).toMatch(/^Steady/);
-    fireEvent.click(screen.getByRole("button", { name: "Use Steady" }));
-    expect(onDone).toHaveBeenCalledWith({ bp: -50, goalWeightLb: null });
-  });
-
-  it("shows 'about Month YYYY' only when the pace moves toward the goal weight", () => {
-    if (steadyCase.kind !== "choices") throw new Error("expected choices");
-    render(<PaceBeat pace={steadyCase} goal="lose_fat" currentLb={200} heightCm={177.8} today="2026-10-08"
-      insulin={false} initialBp={null} initialGoalLb={null} onDone={vi.fn()} />);
-    const field = screen.getByLabelText(/goal weight/);
-    fireEvent.change(field, { target: { value: "185" } });
-    screen.getByText(/you’d reach 185 lb about [A-Z][a-z]+ 20\d\d\./);
-    fireEvent.change(field, { target: { value: "220" } });
-    expect(screen.queryByText(/you’d reach/)).toBeNull();
-    screen.getByText(/That goal is above your weight now/);
-  });
-
-  it("pre-selects Gentle with the referral line for insulin or a sulfonylurea on a loss goal", () => {
-    if (steadyCase.kind !== "choices") throw new Error("expected choices");
-    render(<PaceBeat pace={steadyCase} goal="lose_fat" currentLb={200} heightCm={177.8} today="2026-10-08"
-      insulin initialBp={null} initialGoalLb={null} onDone={vi.fn()} />);
+    expect(chips.length).toBeGreaterThanOrEqual(1); expect(chips.length).toBeLessThanOrEqual(3);
+    for (const c of chips) expect(c.textContent).toMatch(/lb a week/);
+    expect(chips.find((c) => c.getAttribute("aria-checked") === "true")?.textContent).toMatch(/^Steady/);
+    tap("Use Steady"); expect(onDone).toHaveBeenCalledWith({ bp: -50, goalWeightLb: null });
+    fill(/goal weight/, "185"); screen.getByText(/you’d reach 185 lb about [A-Z][a-z]+ 20\d\d\./);
+    fill(/goal weight/, "220"); expect(screen.queryByText(/you’d reach/)).toBeNull();
+    screen.getByText(/That goal is above your weight now/); cleanup();
+    renderPace(steady, 200, 177.8, true);
     expect(screen.getByRole("radio", { name: /^Gentle/ }).getAttribute("aria-checked")).toBe("true");
-    screen.getByText(/check with your clinician before eating less/);
+    screen.getByText(/check with your clinician before eating less/); cleanup();
+    const min = paceFor("female", 60, 152.4, 100); expect(min.kind).toBe("minimum");
+    if (min.kind !== "minimum") return;
+    const dMin = renderPace(min, 100, 152.4);
+    expect([screen.queryByRole("radiogroup", { name: "Pace" }), screen.queryByLabelText(/goal weight/)]).toEqual([null, null]);
+    screen.getByText(/stays at your nutrition minimum/); tap("Next");
+    expect(dMin).toHaveBeenCalledWith({ bp: min.storeBp, goalWeightLb: null });
   });
 
-  it("the direction guard shows no chips and no date: the plan holds the minimum", () => {
-    const minimum = paceFor({ sex: "female", age: 60, heightCm: 152.4, weightLb: 100, goal: "lose_fat" });
-    expect(minimum.kind).toBe("minimum");
-    if (minimum.kind !== "minimum") return;
-    const onDone = vi.fn();
-    render(<PaceBeat pace={minimum} goal="lose_fat" currentLb={100} heightCm={152.4} today="2026-10-08"
-      insulin={false} initialBp={null} initialGoalLb={null} onDone={onDone} />);
-    expect(screen.queryByRole("radiogroup", { name: "Pace" })).toBeNull();
-    expect(screen.queryByLabelText(/goal weight/)).toBeNull();
-    screen.getByText(/stays at your nutrition minimum/);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenCalledWith({ bp: minimum.storeBp, goalWeightLb: null });
-  });
-});
-
-describe("YourDayBeat", () => {
-  it("is pre-filled with the plan's own meals and times, the US chip on, one tap accepts", () => {
-    const onDone = vi.fn();
-    render(<YourDayBeat derivedCount={3} initial={null} onDone={onDone} />);
+  it("YourDayBeat accepts defaults or shifts times/US chip; MinorStop offers browse", () => {
+    const d1 = vi.fn(); render(<YourDayBeat derivedCount={3} initial={null} onDone={d1} />);
     screen.getByText("3 meals: 8:00 AM, 12:30 PM, 6:30 PM. Looks right?");
-    expect(screen.getByRole("button", { name: "I’m in the U.S." }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Looks right" }));
-    expect(onDone).toHaveBeenCalledWith({ mealsPerDay: null, firstMealTime: null, inUs: true });
-  });
-
-  it("moves every time with the first meal and lets the person switch the US chip off", () => {
-    const onDone = vi.fn();
-    render(<YourDayBeat derivedCount={3} initial={null} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("radio", { name: "4" }));
-    fireEvent.click(screen.getByRole("radio", { name: "7:30 AM" }));
+    expect(pressed("I’m in the U.S.")).toBe("true"); tap("Looks right");
+    expect(d1).toHaveBeenCalledWith({ mealsPerDay: null, firstMealTime: null, inUs: true }); cleanup();
+    const d2 = vi.fn(); render(<YourDayBeat derivedCount={3} initial={null} onDone={d2} />);
+    fireEvent.click(screen.getByRole("radio", { name: "4" })); fireEvent.click(screen.getByRole("radio", { name: "7:30 AM" }));
     screen.getByText("4 meals: 7:30 AM, 11:00 AM, 2:30 PM, 6:00 PM. Looks right?");
-    fireEvent.click(screen.getByRole("button", { name: "I’m in the U.S." }));
-    fireEvent.click(screen.getByRole("button", { name: "Looks right" }));
-    expect(onDone).toHaveBeenCalledWith({ mealsPerDay: 4, firstMealTime: "07:30", inUs: false });
-  });
-});
-
-describe("MinorStop", () => {
-  it("says plans are for adults and offers a way to look around", () => {
-    const onBrowse = vi.fn();
-    render(<MinorStop onBrowse={onBrowse} onChangeAge={vi.fn()} />);
-    screen.getByText(/plans are built for adults 18 and over/);
-    fireEvent.click(screen.getByRole("button", { name: "Look around" }));
-    expect(onBrowse).toHaveBeenCalledTimes(1);
+    tap("I’m in the U.S."); tap("Looks right");
+    expect(d2).toHaveBeenCalledWith({ mealsPerDay: 4, firstMealTime: "07:30", inUs: false }); cleanup();
+    const onBrowse = vi.fn(); render(<MinorStop onBrowse={onBrowse} onChangeAge={vi.fn()} />);
+    screen.getByText(/plans are built for adults 18 and over/); tap("Look around"); expect(onBrowse).toHaveBeenCalledTimes(1);
   });
 });

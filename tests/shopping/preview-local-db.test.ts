@@ -1,965 +1,528 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HAS_BRANCH, HAS_DB, adminClient, pgEnvFromUrl, runSql, userClient, type TestUser }
-  from "../helpers/supabase";
+import { HAS_BRANCH, HAS_DB, adminClient, pgEnvFromUrl, runSql, userClient, type TestUser } from "../helpers/supabase";
 import { seedPilotCatalog } from "@/lib/server/recipe-catalog-seed";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
 import { adaptRecipeServing } from "@/lib/recipes/adapt";
-import { previewRecipe, previewShopping, acceptPreview } from "@/lib/server/recipe-plan";
+import { acceptPreview, previewRecipe, previewShopping } from "@/lib/server/recipe-plan";
 import { createLine, getPeriod, patchLine } from "@/lib/shopping/repository";
 import { identityKey } from "@/lib/shopping/aggregate";
 
-const testUrl = process.env.SUPABASE_TEST_URL ?? "";
-const LOCAL = HAS_BRANCH && (() => {
-  try { return ["127.0.0.1", "localhost"].includes(new URL(testUrl).hostname); }
-  catch { return false; }
-})();
-const LOCAL_DB = HAS_DB && (() => {
-  try { return ["127.0.0.1", "localhost"].includes(
-    new URL(process.env.SUPABASE_TEST_DB_URL ?? "").hostname); }
-  catch { return false; }
-})();
-const authorityDate = "2099-04-01";
+const isLocalHost = (raw: string) => {
+  try { return ["127.0.0.1", "localhost"].includes(new URL(raw).hostname); } catch { return false; }
+};
+const LOCAL = HAS_BRANCH && isLocalHost(process.env.SUPABASE_TEST_URL ?? "");
+const LOCAL_DB = HAS_DB && isLocalHost(process.env.SUPABASE_TEST_DB_URL ?? "");
+const [AUTHORITY_DATE, STEW_SLUG] = ["2099-04-01", "beef-tomato-vegetable-stew"];
+const uuid = () => crypto.randomUUID();
 const expiresAt = () => new Date(Date.now() + 20 * 60_000).toISOString();
+const stewPilot = () => pilotRecipes().find((r) => r.recipeId === STEW_SLUG)!;
+const clear = (baseMealId: string, extra: Record<string, unknown> = {}) => ({ baseMealId, components: [], cleared: true, ...extra });
+const makeDraft = (startDate: string, endDate: string, mealCoverage: string[],
+  variety: "balanced" | "repeat_friendly" | "high" = "balanced") => ({ startDate, endDate, timezone: "America/Denver",
+  people: 1, mealCoverage, mode: "balanced" as const, effort: "standard" as const, maxActiveMinutes: null,
+  variety, budgetAmount: null, currency: "USD", locale: "US-CO", lockMode: "none" as const });
+const targetRow = (userId: string, date: string, rev: number, kcal: number, carb: number) => ({
+  user_id: userId, effective_from: date, rev, kcal_train: kcal, kcal_rest: kcal, authored_by: "user", mode: "grams",
+  protein_g: 120, fat_g: 70, carb_g: carb, protein_g_min: 120,
+  training_macros: { kcal, protein: 120, fat: 70, carbs: carb }, rest_macros: { kcal, protein: 120, fat: 70, carbs: carb },
+});
+const runPsql = (args: string[], stdin?: string) => spawn("psql", ["-At", "-v", "ON_ERROR_STOP=1", ...args], {
+  env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL!) },
+  stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+});
+const must = async <T>(p: PromiseLike<{ data: T | null; error: unknown }>): Promise<T> => {
+  const { data, error } = await p; expect(error).toBeNull(); return data as T;
+};
+const ok = async (p: PromiseLike<{ error: unknown }>) => { expect((await p).error).toBeNull(); };
+const byIdKey = <T extends { identity: Parameters<typeof identityKey>[0] | null }>(lines: T[], id: Parameters<typeof identityKey>[0]) =>
+  lines.find((l) => l.identity && identityKey(l.identity) === identityKey(id))!;
 
 describe.skipIf(!LOCAL)("recipe proof RPCs on an approved local test stack", () => {
-  let a: TestUser; let b: TestUser; let aClient: SupabaseClient;
-  let bClient: SupabaseClient; let admin: SupabaseClient;
-  let targetId = ""; let targetRev = 0;
-  const previewIds: string[] = [];
-
-  beforeAll(async () => {
-    admin = adminClient();
-    async function temporaryUser(): Promise<TestUser> {
-      const email = `recipe-proof-${crypto.randomUUID()}@meal-companion.test`;
-      const password = `Local-${crypto.randomUUID()}-1`;
-      const result = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-      if (result.error || !result.data.user) throw result.error ?? new Error("Test user failed");
-      return { id: result.data.user.id, email, password };
-    }
-    a = await temporaryUser(); b = await temporaryUser();
-    aClient = await userClient(a); bClient = await userClient(b);
-    const prior = await admin.from("target_profiles").select("rev")
-      .eq("user_id", a.id).order("rev", { ascending: false }).limit(1);
-    expect(prior.error).toBeNull();
-    targetRev = Number(prior.data?.[0]?.rev ?? 0) + 1;
-    const added = await admin.from("target_profiles").insert({ user_id: a.id,
-      effective_from: authorityDate, rev: targetRev, kcal_train: 2000, kcal_rest: 2000,
-      authored_by: "user", mode: "grams", protein_g: 120, fat_g: 70, carb_g: 200,
-      protein_g_min: 120, training_macros: { kcal: 2000, protein: 120, fat: 70, carbs: 200 },
-      rest_macros: { kcal: 2000, protein: 120, fat: 70, carbs: 200 } })
-      .select("id").single();
-    expect(added.error).toBeNull();
-    targetId = added.data!.id;
-  });
-
-  afterAll(async () => {
-    if (!admin || !a) return;
-    for (const id of previewIds) {
-      await admin.from("recipe_plan_previews").delete().eq("id", id).eq("user_id", a.id);
-    }
-    await admin.from("recipe_plan_selections").delete().eq("user_id", a.id);
-    if (targetId) await admin.from("target_profiles").delete().eq("id", targetId);
-    if (a?.id) expect((await admin.auth.admin.deleteUser(a.id)).error).toBeNull();
-    if (b?.id) expect((await admin.auth.admin.deleteUser(b.id)).error).toBeNull();
-  });
+  let a: TestUser, b: TestUser, aClient: SupabaseClient, bClient: SupabaseClient, admin: SupabaseClient;
+  let targetId = "", targetRev = 0; const previewIds: string[] = [];
+  const acceptRpc = (c: SupabaseClient, p_preview_id: string, p_request_id = uuid()) =>
+    c.rpc("recipe_accept_preview", { p_preview_id, p_request_id, p_accept_approximate: true });
+  const expectCode = async (p: PromiseLike<{ error: { code?: string } | null }>, code: string) =>
+    expect((await p).error?.code).toBe(code);
+  const storePreview = async (kind: string, proof: unknown, stateRev: number) => {
+    const id = await must<string>(admin.rpc("recipe_store_preview", {
+      p_user_id: a.id, p_kind: kind, p_state_rev: stateRev, p_expires_at: expiresAt(), p_proof: proof }));
+    previewIds.push(id); return id;
+  };
+  const acceptForged = async (previewId: string, mutate: (proof: Record<string, unknown>) => void) => {
+    const stored = await must<{ proof: unknown; state_rev: number }>(
+      admin.from("recipe_plan_previews").select("proof,state_rev").eq("id", previewId).single());
+    const proof = structuredClone(stored.proof) as Record<string, unknown>;
+    mutate(proof);
+    return acceptRpc(aClient, await storePreview("shopping", proof, stored.state_rev));
+  };
+  const stewRoot = async () => {
+    await seedPilotCatalog(admin);
+    return must<{ id: string; current_revision_id: string }>(
+      admin.from("recipe_catalog").select("id,current_revision_id").eq("slug", STEW_SLUG).single());
+  };
+  const ins = <T = { id: string }>(table: string, row: Record<string, unknown>) =>
+    must<T>(admin.from(table).insert(row).select("id").single());
+  const insDay = (date: string, extra: Record<string, unknown> = {}) =>
+    ok(admin.from("plan_days").insert({ user_id: a.id, local_date: date, ...extra }));
+  const updDay = (date: string, patch: Record<string, unknown>) =>
+    ok(admin.from("plan_days").update(patch).eq("user_id", a.id).eq("local_date", date));
+  const supAt = async (id: string) =>
+    (await aClient.from("recipe_plan_selections").select("superseded_at").eq("id", id).single()).data?.superseded_at;
+  const dayRow = (c: SupabaseClient, date: string) =>
+    must<{ eaten_slots: Record<string, unknown>; slot_notes: Record<string, unknown>; rev: number }>(
+      c.from("plan_days").select("eaten_slots,slot_notes,rev").eq("local_date", date).single());
+  const syncStatus = async (c: SupabaseClient, date: string, base_rev: number, payload: Record<string, unknown>, status: string) => {
+    const res = await must<{ status: string }>(c.rpc("apply_sync_op", { p_user_id: a.id, p_op: {
+      op_id: uuid(), entity: "plan_days", entity_id: date, kind: "update", base_rev, payload, client_ts: new Date().toISOString(),
+    } }));
+    expect(res.status).toBe(status);
+  };
+  const syncSince = (c: SupabaseClient, p_since: number) =>
+    must<{ seq: number; current?: { eaten_slots?: Record<string, { eaten_at?: unknown }> } }[]>(
+      c.rpc("sync_changes", { p_user_id: a.id, p_since, p_limit: 500 }));
+  const patchWin = (p_period_id: string, p_window_id: string, p_expected_revision: number, p_patch: Record<string, unknown>) =>
+    aClient.rpc("shopping_patch_purchase_window", { p_period_id, p_window_id, p_expected_revision, p_request_id: uuid(), p_patch });
+  const stewChoice = (root: { id: string; current_revision_id: string }, slotId: string,
+    servingFraction: number, expectedPlanRevision: number) => ({ localDate: AUTHORITY_DATE, slotId,
+    recipeId: root.id, recipeRevisionId: root.current_revision_id, servingFraction, expectedPlanRevision, evidenceIssues: [] });
+  const shopPreview = (draft: ReturnType<typeof makeDraft>, extra: Record<string, unknown> = {}) =>
+    previewShopping(aClient, a.id, { draft, basket: [], ...extra });
+  const shopAccept = (previewId: string) => acceptPreview(aClient, a.id, previewId, uuid(), true);
+  const withTemp = async (table: string, row: Record<string, unknown>, fn: () => Promise<void>) => {
+    const { id } = await ins(table, row);
+    try { await fn(); } finally { await admin.from(table).delete().eq("id", id); }
+  };
+  const acceptStew = async (date: string, slotId: "meal-1" | "meal-2" | "meal-3", servingFraction: number, c = aClient) => {
+    const root = await stewRoot();
+    return (await acceptPreview(c, a.id, (await previewRecipe(c, a.id, root.id, { date, slotId, servingFraction })).previewId,
+      uuid(), true)).selections[0];
+  };
+  const logRpc = (c: SupabaseClient, p_request_id: string, date: string, sel: { id: string; planRevision: number }) =>
+    c.rpc("recipe_log_consumed", { p_request_id, p_local_date: date, p_slot_id: "meal-3",
+      p_selection_id: sel.id, p_plan_revision: sel.planRevision, p_actual_servings: 0.25 });
+  const undoRpc = (c: SupabaseClient, p_request_id: string, date: string, p_expected_changed_at: string) =>
+    c.rpc("recipe_undo_consumed", { p_request_id, p_local_date: date, p_slot_id: "meal-3", p_expected_changed_at });
 
   async function issue(choices: unknown[] = []): Promise<string> {
-    const state = await aClient.from("recipe_plan_state").select("rev")
-      .eq("user_id", a.id).maybeSingle();
-    expect(state.error).toBeNull();
+    const [state, catalog] = await Promise.all([
+      must<{ rev: number } | null>(aClient.from("recipe_plan_state").select("rev").eq("user_id", a.id).maybeSingle()),
+      must<{ rev: number }>(aClient.from("recipe_catalog_clock").select("rev").eq("id", 1).single()),
+    ]);
     // W072: a preview's state rev is the account's rev plus the global catalog rev.
-    const catalog = await aClient.from("recipe_catalog_clock").select("rev").eq("id", 1).single();
-    expect(catalog.error).toBeNull();
     const withBaselines = await Promise.all(choices.map(async (choice) => {
       const row = choice as { localDate: string; slotId: string };
-      const day = await aClient.from("plan_days").select("rev,swaps,item_overrides,eaten_slots")
-        .eq("user_id", a.id).eq("local_date", row.localDate).maybeSingle();
-      expect(day.error).toBeNull();
-      return { ...row, slotBaseline: { dayRevision: day.data?.rev ?? 0,
-        swap: day.data?.swaps?.[row.slotId] ?? null,
-        override: day.data?.item_overrides?.[row.slotId] ?? null,
-        eaten: day.data?.eaten_slots?.[row.slotId] ?? null } };
+      const day = await must<{ rev: number; swaps: Record<string, unknown>; item_overrides: Record<string, unknown>;
+        eaten_slots: Record<string, unknown> } | null>(aClient.from("plan_days").select("rev,swaps,item_overrides,eaten_slots")
+        .eq("user_id", a.id).eq("local_date", row.localDate).maybeSingle());
+      return { ...row, slotBaseline: { dayRevision: day?.rev ?? 0, swap: day?.swaps?.[row.slotId] ?? null,
+        override: day?.item_overrides?.[row.slotId] ?? null, eaten: day?.eaten_slots?.[row.slotId] ?? null } };
     }));
-    const saved = await admin.rpc("recipe_store_preview", { p_user_id: a.id,
-      p_kind: "recipe", p_state_rev: Number(state.data?.rev ?? 0) + Number(catalog.data!.rev),
-      p_expires_at: expiresAt(), p_proof: { authorityDate,
-        authority: { targetRevisionId: targetId, targetRevision: targetRev },
-        choices: withBaselines, blockingIssues: [] } });
-    expect(saved.error).toBeNull();
-    previewIds.push(saved.data as string);
-    return saved.data as string;
+    return storePreview("recipe", { authorityDate: AUTHORITY_DATE,
+      authority: { targetRevisionId: targetId, targetRevision: targetRev }, choices: withBaselines, blockingIssues: [],
+    }, Number(state?.rev ?? 0) + Number(catalog.rev));
   }
-
-  it("denies direct authenticated issuance of a forged nutrition proof", async () => {
-    const forged = await aClient.rpc("recipe_store_preview", { p_user_id: a.id,
-      p_kind: "recipe", p_state_rev: 0, p_expires_at: expiresAt(),
-      p_proof: { authorityDate, authority: {}, choices: [{ nutritionSnapshot: {
-        kcal: { value: 1_000_000 } } }], blockingIssues: [] } });
-    expect(forged.error).not.toBeNull();
-    expect(forged.data).toBeNull();
+  beforeAll(async () => {
+    admin = adminClient();
+    const tempUser = async (): Promise<TestUser> => {
+      const [email, password] = [`recipe-proof-${uuid()}@meal-companion.test`, `Local-${uuid()}-1`];
+      const res = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+      if (res.error || !res.data.user) throw res.error ?? new Error("Test user failed");
+      return { id: res.data.user.id, email, password };
+    };
+    [a, b] = await Promise.all([tempUser(), tempUser()]);
+    [aClient, bClient] = await Promise.all([userClient(a), userClient(b)]);
+    const prior = await must(admin.from("target_profiles").select("rev").eq("user_id", a.id)
+      .order("rev", { ascending: false }).limit(1));
+    targetRev = Number(prior[0]?.rev ?? 0) + 1;
+    targetId = (await ins("target_profiles", targetRow(a.id, AUTHORITY_DATE, targetRev, 2000, 200))).id;
   });
+  afterAll(async () => {
+    if (!admin || !a) return;
+    for (const id of previewIds) await admin.from("recipe_plan_previews").delete().eq("id", id).eq("user_id", a.id);
+    await admin.from("recipe_plan_selections").delete().eq("user_id", a.id);
+    if (targetId) await admin.from("target_profiles").delete().eq("id", targetId);
+    for (const u of [a, b]) if (u?.id) await ok(admin.auth.admin.deleteUser(u.id));
+  });
+  it("denies forged proofs, scopes proof/accept to owner, and rejects stale clocks", async () => {
+    const forged = await aClient.rpc("recipe_store_preview", { p_user_id: a.id, p_kind: "recipe", p_state_rev: 0,
+      p_expires_at: expiresAt(), p_proof: { authorityDate: AUTHORITY_DATE, authority: {},
+        choices: [{ nutritionSnapshot: { kcal: { value: 1_000_000 } } }], blockingIssues: [] } });
+    expect([Boolean(forged.error), forged.data]).toEqual([true, null]);
 
-  it("scopes proof and accept to owner, then replays only the same key", async () => {
     const id = await issue();
-    const hidden = await bClient.from("recipe_plan_previews").select("id").eq("id", id);
-    expect(hidden.data).toEqual([]);
-    const other = await bClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(other.error?.code).toBe("P0002");
-    const key = crypto.randomUUID();
-    const first = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: key, p_accept_approximate: true });
-    expect(first.error).toBeNull();
-    const retry = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: key, p_accept_approximate: true });
-    expect(retry.error).toBeNull();
-    expect(retry.data).toEqual(first.data);
-    const different = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(different.error?.code).toBe("40001");
-  });
-
-  it("rejects a stale proof after account rules or shared catalog change", async () => {
-    const userProof = await issue();
-    const profileId = `recipe-clock-${crypto.randomUUID()}`;
-    try {
-      const changed = await admin.from("user_dietary_profiles").insert({ user_id: a.id,
-        profile_id: profileId, source: "user_stated", confirmed_at: new Date().toISOString(),
-        rules: [] });
-      expect(changed.error).toBeNull();
-      const stale = await aClient.rpc("recipe_accept_preview", { p_preview_id: userProof,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-      expect(stale.error?.code).toBe("40001");
-    } finally {
-      await admin.from("user_dietary_profiles").delete().eq("user_id", a.id)
-        .eq("profile_id", profileId);
-    }
+    expect((await bClient.from("recipe_plan_previews").select("id").eq("id", id)).data).toEqual([]);
+    await expectCode(acceptRpc(bClient, id), "P0002");
+    const key = uuid();
+    const [first, retry] = [await acceptRpc(aClient, id, key), await acceptRpc(aClient, id, key)];
+    expect([first.error, retry.error, retry.data]).toEqual([null, null, first.data]);
+    await expectCode(acceptRpc(aClient, id), "40001");
+    const [userProof, profileId] = [await issue(), `recipe-clock-${uuid()}`];
+    await ok(admin.from("user_dietary_profiles").insert({ user_id: a.id, profile_id: profileId,
+      source: "user_stated", confirmed_at: new Date().toISOString(), rules: [] }));
+    try { await expectCode(acceptRpc(aClient, userProof), "40001"); }
+    finally { await admin.from("user_dietary_profiles").delete().eq("user_id", a.id).eq("profile_id", profileId); }
     const globalProof = await issue();
-    const created = await admin.from("recipe_catalog").insert({
-      slug: `recipe-clock-${crypto.randomUUID()}`,
-      author: "Test", rights_kind: "original", rights_record: "Local clock test only",
-      source_revision: "test", publication_state: "draft" }).select("id").single();
-    expect(created.error).toBeNull();
-    try {
-      const stale = await aClient.rpc("recipe_accept_preview", { p_preview_id: globalProof,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-      expect(stale.error?.code).toBe("40001");
-    } finally {
-      await admin.from("recipe_catalog").delete().eq("id", created.data!.id);
-    }
+    await withTemp("recipe_catalog", { slug: `recipe-clock-${uuid()}`, author: "Test", rights_kind: "original",
+      rights_record: "Local clock test only", source_revision: "test", publication_state: "draft" },
+    () => expectCode(acceptRpc(aClient, globalProof), "40001"));
   });
-
   it.skipIf(!LOCAL_DB)("scopes private food ref clocks while concurrent owners edit foods", async () => {
-    const aFood = crypto.randomUUID();
-    const bFood = crypto.randomUUID();
-    for (const [id, owner] of [[aFood, a.id], [bFood, b.id]]) {
-      const added = await admin.from("user_foods").insert({ id, user_id: owner,
-        name: `Clock food ${id}`, kind: "custom" });
-      expect(added.error).toBeNull();
-    }
-
+    const addFoods = async (prefix: string) => {
+      const pair = [[uuid(), a.id], [uuid(), b.id]] as const;
+      for (const [id, owner] of pair) await ok(admin.from("user_foods")
+        .insert({ id, user_id: owner, name: `${prefix} ${id}`, kind: "custom" }));
+      return pair.map(([id]) => id);
+    };
+    const [, bFood] = await addFoods("Clock food");
     const unaffectedProof = await issue();
-    const bRef = await admin.from("food_refs").insert({ kind: "user", user_food_id: bFood });
-    expect(bRef.error).toBeNull();
-    const unaffected = await aClient.rpc("recipe_accept_preview", {
-      p_preview_id: unaffectedProof, p_request_id: crypto.randomUUID(),
-      p_accept_approximate: true });
-    expect(unaffected.error).toBeNull();
-
-    const nextAFood = crypto.randomUUID();
-    const nextBFood = crypto.randomUUID();
-    for (const [id, owner] of [[nextAFood, a.id], [nextBFood, b.id]]) {
-      const added = await admin.from("user_foods").insert({ id, user_id: owner,
-        name: `Concurrent food ${id}`, kind: "custom" });
-      expect(added.error).toBeNull();
-    }
+    await ok(admin.from("food_refs").insert({ kind: "user", user_food_id: bFood }));
+    await ok(acceptRpc(aClient, unaffectedProof));
+    const [nextAFood, nextBFood] = await addFoods("Concurrent food");
     const ownProof = await issue();
-    // Both transactions first hold their own account clock, then create their
-    // private refs. The former global food_refs trigger deadlocked here.
-    async function editAndAddRef(foodId: string): Promise<void> {
-      const sql = `begin; set local lock_timeout = '5s';
-        update public.user_foods set name = name || ' edited' where id = '${foodId}';
-        select pg_sleep(0.6);
-        insert into public.food_refs(kind, user_food_id) values ('user', '${foodId}');
-        commit;`;
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn("psql", ["-At", "-v", "ON_ERROR_STOP=1", "-c", sql], {
-          env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL!) },
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        let errors = "";
-        child.stderr.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; });
-        child.on("error", reject);
-        child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(errors)));
-      });
-    }
+    // Both transactions hold their own account clock before creating private refs (no global deadlock).
+    const editAndAddRef = (foodId: string) => new Promise<void>((resolve, reject) => {
+      const child = runPsql(["-c", `begin; set local lock_timeout = '5s'; update public.user_foods set name = name || ' edited'`
+        + ` where id = '${foodId}'; select pg_sleep(0.6); insert into public.food_refs(kind, user_food_id)`
+        + ` values ('user', '${foodId}'); commit;`]);
+      let errors = "";
+      child.stderr?.setEncoding("utf8").on("data", (c: string) => { errors += c; });
+      child.on("error", reject).on("exit", (code) => code === 0 ? resolve() : reject(new Error(errors)));
+    });
     await Promise.all([editAndAddRef(nextAFood), editAndAddRef(nextBFood)]);
-    const staleOwn = await aClient.rpc("recipe_accept_preview", { p_preview_id: ownProof,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(staleOwn.error?.code).toBe("40001");
-
+    await expectCode(acceptRpc(aClient, ownProof), "40001");
     const catalogProof = await issue();
-    const catalog = await admin.from("catalog_foods").insert({
-      source: "fdc_branded", source_id: `clock-${crypto.randomUUID()}` }).select("id").single();
-    expect(catalog.error).toBeNull();
-    const catalogRef = await admin.from("food_refs").insert({
-      kind: "catalog", catalog_food_id: catalog.data!.id }).select("id").single();
-    expect(catalogRef.error).toBeNull();
-    const staleShared = await aClient.rpc("recipe_accept_preview", { p_preview_id: catalogProof,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(staleShared.error?.code).toBe("40001");
-    expect((await admin.from("food_refs").delete().eq("id", catalogRef.data!.id)).error).toBeNull();
-    expect((await admin.from("catalog_foods").delete().eq("id", catalog.data!.id)).error).toBeNull();
+    const cat = await ins("catalog_foods", { source: "fdc_branded", source_id: `clock-${uuid()}` });
+    const ref = await ins("food_refs", { kind: "catalog", catalog_food_id: cat.id });
+    await expectCode(acceptRpc(aClient, catalogProof), "40001");
+    await ok(admin.from("food_refs").delete().eq("id", ref.id));
+    await ok(admin.from("catalog_foods").delete().eq("id", cat.id));
   });
-
-  it("rejects a choice after an already scheduled target transition", async () => {
-    const later = await admin.from("target_profiles").insert({ user_id: a.id,
-      effective_from: "2099-04-02", rev: targetRev + 1,
-      kcal_train: 2200, kcal_rest: 2200, authored_by: "user", mode: "grams",
-      protein_g: 120, fat_g: 70, carb_g: 250, protein_g_min: 120,
-      training_macros: { kcal: 2200, protein: 120, fat: 70, carbs: 250 },
-      rest_macros: { kcal: 2200, protein: 120, fat: 70, carbs: 250 } })
-      .select("id").single();
-    expect(later.error).toBeNull();
-    try {
-      const id = await issue([{ localDate: "2099-04-02", slotId: "meal-1" }]);
-      const result = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-      expect(result.error?.code).toBe("40001");
-      expect(result.error?.message).toMatch(/target changed for meal date/);
-    } finally {
-      await admin.from("target_profiles").delete().eq("id", later.data!.id);
-    }
-  });
-
-  it("rejects a stale slot version against a real published recipe", async () => {
-    await seedPilotCatalog(admin);
-    const root = await admin.from("recipe_catalog")
-      .select("id,current_revision_id").eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const id = await issue([{ localDate: authorityDate, slotId: "meal-1",
-      recipeId: root.data!.id, recipeRevisionId: root.data!.current_revision_id,
-      servingFraction: 1, expectedPlanRevision: 9, evidenceIssues: [] }]);
-    const result = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(result.error?.code).toBe("40001");
-    expect(result.error?.message).toMatch(/plan selection changed/);
-  });
-
-  it("commits a real portion with the same ingredient ratios and line nutrition", async () => {
-    await seedPilotCatalog(admin);
-    const root = await admin.from("recipe_catalog")
-      .select("id,current_revision_id").eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const id = await issue([{ localDate: authorityDate, slotId: "meal-2",
-      recipeId: root.data!.id, recipeRevisionId: root.data!.current_revision_id,
-      servingFraction: 0.5, expectedPlanRevision: 0, evidenceIssues: [] }]);
-    const accepted = await aClient.rpc("recipe_accept_preview", { p_preview_id: id,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(accepted.error).toBeNull();
-    const row = accepted.data.selections[0];
-    const pilot = pilotRecipes().find((recipe) => recipe.recipeId === "beef-tomato-vegetable-stew")!;
-    const expected = adaptRecipeServing(pilot, 0.5, { retainedFractionBySeq: {} });
-    expect(row.ingredient_snapshot.map((line: { quantity: number }) => Number(line.quantity)))
-      .toEqual(expected.lines.map((line) => line.quantity));
-    expect(row.ingredient_snapshot[0].nutritionEvidence.kcal.sourceKey)
-      .toBe(expected.lines[0].nutritionEvidence?.kcal.sourceKey);
+  it("rejects scheduled target transitions and stale slots, and commits a real portion", async () => {
+    await withTemp("target_profiles", targetRow(a.id, "2099-04-02", targetRev + 1, 2200, 250), async () => {
+      const res = await acceptRpc(aClient, await issue([{ localDate: "2099-04-02", slotId: "meal-1" }]));
+      expect([res.error?.code, /target changed for meal date/.test(res.error?.message ?? "")]).toEqual(["40001", true]);
+    });
+    const root = await stewRoot();
+    const stale = await acceptRpc(aClient, await issue([stewChoice(root, "meal-1", 1, 9)]));
+    expect([stale.error?.code, /plan selection changed/.test(stale.error?.message ?? "")]).toEqual(["40001", true]);
+    const accepted = await must<{ selections: [{ id: string; ingredient_snapshot: { quantity: number;
+      nutritionEvidence: { kcal: { sourceKey: string } } }[]; nutrition_snapshot: { kcal: { value: number } } }] }>(
+      acceptRpc(aClient, await issue([stewChoice(root, "meal-2", 0.5, 0)])));
+    const [row, expected] = [accepted.selections[0], adaptRecipeServing(stewPilot(), 0.5, { retainedFractionBySeq: {} })];
+    expect(row.ingredient_snapshot.map((l) => Number(l.quantity))).toEqual(expected.lines.map((l) => l.quantity));
+    expect(row.ingredient_snapshot[0].nutritionEvidence.kcal.sourceKey).toBe(expected.lines[0].nutritionEvidence?.kcal.sourceKey);
     expect(Number(row.nutrition_snapshot.kcal.value)).toBeCloseTo(expected.nutrition.kcal.value!, 4);
-    const hidden = await bClient.from("recipe_plan_selections").select("id").eq("id", row.id);
-    expect(hidden.data).toEqual([]);
-    const cleared = await admin.from("plan_days").insert({ user_id: a.id,
-      local_date: authorityDate, item_overrides: { "meal-2": {
-        baseMealId: `recipe:${root.data!.current_revision_id}`, components: [], cleared: true } } });
-    expect(cleared.error).toBeNull();
-    const superseded = await aClient.from("recipe_plan_selections")
-      .select("superseded_at").eq("id", row.id).single();
-    expect(superseded.error).toBeNull();
-    expect(superseded.data?.superseded_at).not.toBeNull();
+    expect((await bClient.from("recipe_plan_selections").select("id").eq("id", row.id)).data).toEqual([]);
+    await insDay(AUTHORITY_DATE, { item_overrides: { "meal-2": clear(`recipe:${root.current_revision_id}`) } });
+    expect(await supAt(row.id)).not.toBeNull();
   });
-
-  it("supersedes a captured clear, ignores its delayed replay, and retires a later edit", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-03";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const clear = { baseMealId: "old-meal", components: [], cleared: true };
-    const added = await admin.from("plan_days").insert({ user_id: a.id, local_date: date,
-      item_overrides: { "meal-1": clear }, slot_notes: { "meal-2": "Keep this" } });
-    expect(added.error).toBeNull();
-    const preview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-1", servingFraction: 0.5 });
-    const accepted = await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
-    expect(accepted.selections[0].baselineOverride).toEqual(clear);
-    const replay = await admin.from("plan_days").update({ item_overrides: { "meal-1": clear },
-      slot_notes: { "meal-2": "Keep this", "meal-3": "Offline note" }, rev: 2 })
-      .eq("user_id", a.id).eq("local_date", date);
-    expect(replay.error).toBeNull();
-    const afterReplay = await aClient.from("recipe_plan_selections").select("superseded_at")
-      .eq("id", accepted.selections[0].id).single();
-    expect(afterReplay.data?.superseded_at).toBeNull();
-    const edited = await admin.from("plan_days").update({ item_overrides: {
-      "meal-1": { baseMealId: "new-meal", components: [], cleared: true } }, rev: 3 })
-      .eq("user_id", a.id).eq("local_date", date);
-    expect(edited.error).toBeNull();
-    const afterEdit = await aClient.from("recipe_plan_selections").select("superseded_at")
-      .eq("id", accepted.selections[0].id).single();
-    expect(afterEdit.data?.superseded_at).not.toBeNull();
-  });
-
-  it("refuses a preview made before its food was avoided by name, and writes no meal", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-04";
-    const pilot = pilotRecipes().find((item) => item.recipeId === "beef-tomato-vegetable-stew")!;
-    const root = await admin.from("recipe_catalog").select("id").eq("slug", pilot.recipeId).single();
-    expect(root.error).toBeNull();
-    const meals = () => aClient.from("recipe_plan_selections").select("id").eq("local_date", date);
-    const preview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-1", servingFraction: 0.5 });
-    const accept = () => acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
-    const key = { user_id: a.id, name_norm: pilot.ingredients[0].name.toLowerCase() };
-    const marked = await admin.from("food_membership_revisions").insert({ ...key, status: "avoid", rev: 1 });
-    expect(marked.error).toBeNull();
+  it("handles captured clear replays, time-only edits, fresh-preview edits, and avoided-food staleness", async () => {
+    const oldClear = clear("old-meal");
+    await insDay("2099-04-03", { item_overrides: { "meal-1": oldClear }, slot_notes: { "meal-2": "Keep this" } });
+    const s1 = await acceptStew("2099-04-03", "meal-1", 0.5);
+    expect(s1.baselineOverride).toEqual(oldClear);
+    await updDay("2099-04-03", { item_overrides: { "meal-1": oldClear },
+      slot_notes: { "meal-2": "Keep this", "meal-3": "Offline note" }, rev: 2 });
+    expect(await supAt(s1.id)).toBeNull();
+    await updDay("2099-04-03", { item_overrides: { "meal-1": clear("new-meal") }, rev: 3 });
+    expect(await supAt(s1.id)).not.toBeNull();
+    const [avoidDate, root] = ["2099-04-04", await stewRoot()];
+    const meals = () => aClient.from("recipe_plan_selections").select("id").eq("local_date", avoidDate);
+    const preview = await previewRecipe(aClient, a.id, root.id, { date: avoidDate, slotId: "meal-1", servingFraction: 0.5 });
+    const key = { user_id: a.id, name_norm: stewPilot().ingredients[0].name.toLowerCase() };
+    await ok(admin.from("food_membership_revisions").insert({ ...key, status: "avoid", rev: 1 }));
     try {
-      await expect(accept()).rejects.toMatchObject({ status: 409, code: "stale_preview" });
+      await expect(shopAccept(preview.previewId)).rejects.toMatchObject({ status: 409, code: "stale_preview" });
       expect((await meals()).data).toEqual([]);
-    } finally {
-      await admin.from("food_membership_revisions").delete().match(key);
-    }
-    await accept();
+    } finally { await admin.from("food_membership_revisions").delete().match(key); }
+    await shopAccept(preview.previewId);
     expect((await meals()).data).toHaveLength(1);
+    await insDay(avoidDate, { item_overrides: { "meal-1": oldClear } });
+    const fresh = await previewRecipe(aClient, a.id, root.id, { date: avoidDate, slotId: "meal-1", servingFraction: 0.5 });
+    await updDay(avoidDate, { item_overrides: { "meal-1": clear("new-meal") }, rev: 2 });
+    await expectCode(acceptRpc(aClient, fresh.previewId), "40001");
+    const mutClear = clear("old-meal", { mutationId: uuid() });
+    await insDay("2099-04-05", { item_overrides: { "meal-1": mutClear } });
+    const s2 = await acceptStew("2099-04-05", "meal-1", 0.5);
+    expect(s2.baselineOverride).toEqual(mutClear);
+    await updDay("2099-04-05", { item_overrides: { "meal-1": mutClear }, slot_notes: { "meal-2": "Later note" }, rev: 2 });
+    expect(await supAt(s2.id)).toBeNull();
+    await updDay("2099-04-05", { item_overrides: { "meal-1": { ...mutClear, time: "13:15" } }, rev: 3 });
+    expect(await supAt(s2.id)).toBeNull();
+    await updDay("2099-04-05", { item_overrides: { "meal-1": { ...mutClear, mutationId: uuid() } }, rev: 4 });
+    expect(await supAt(s2.id)).not.toBeNull();
   });
-
-  it("keeps a delayed captured clear but retires a new byte-identical clear intent", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-05";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const old = { baseMealId: "old-meal", components: [], cleared: true,
-      mutationId: crypto.randomUUID() };
-    const inserted = await admin.from("plan_days").insert({ user_id: a.id, local_date: date,
-      item_overrides: { "meal-1": old } });
-    expect(inserted.error).toBeNull();
-    const preview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-1", servingFraction: 0.5 });
-    const accepted = await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
-    expect(accepted.selections[0].baselineOverride).toEqual(old);
-    const replay = await admin.from("plan_days").update({
-      item_overrides: { "meal-1": old }, slot_notes: { "meal-2": "Later note" }, rev: 2,
-    }).eq("user_id", a.id).eq("local_date", date);
-    expect(replay.error).toBeNull();
-    const afterReplay = await aClient.from("recipe_plan_selections").select("superseded_at")
-      .eq("id", accepted.selections[0].id).single();
-    expect(afterReplay.data?.superseded_at).toBeNull();
-    const timeOnly = await admin.from("plan_days").update({
-      item_overrides: { "meal-1": { ...old, time: "13:15" } }, rev: 3,
-    }).eq("user_id", a.id).eq("local_date", date);
-    expect(timeOnly.error).toBeNull();
-    const afterTime = await aClient.from("recipe_plan_selections").select("superseded_at")
-      .eq("id", accepted.selections[0].id).single();
-    expect(afterTime.data?.superseded_at).toBeNull();
-    const next = { ...old, mutationId: crypto.randomUUID() };
-    const newClear = await admin.from("plan_days").update({
-      item_overrides: { "meal-1": next }, rev: 4,
-    }).eq("user_id", a.id).eq("local_date", date);
-    expect(newClear.error).toBeNull();
-    const afterNewClear = await aClient.from("recipe_plan_selections").select("superseded_at")
-      .eq("id", accepted.selections[0].id).single();
-    expect(afterNewClear.data?.superseded_at).not.toBeNull();
-  });
-
-  it("rejects tab A's stale consumed write after tab B accepts a newer selection", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-06";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const firstPreview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-3", servingFraction: 0.5 });
-    const first = await acceptPreview(aClient, a.id, firstPreview.previewId,
-      crypto.randomUUID(), true);
-    const opened = first.selections[0];
-    const secondTab = await userClient(a);
-    const replacementPreview = await previewRecipe(secondTab, a.id, root.data!.id,
-      { date, slotId: "meal-3", servingFraction: 1 });
-    const second = await acceptPreview(secondTab, a.id, replacementPreview.previewId,
-      crypto.randomUUID(), true);
-    const current = second.selections[0];
+  it("rejects stale consumed writes across tabs and never replays an undone request", async () => {
+    const [date, secondTab] = ["2099-04-06", await userClient(a)];
+    const opened = await acceptStew(date, "meal-3", 0.5, aClient);
+    const current = await acceptStew(date, "meal-3", 1, secondTab);
     expect(current.planRevision).toBe(opened.planRevision + 1);
-    const requestId = crypto.randomUUID();
-    const stale = await aClient.rpc("recipe_log_consumed", { p_request_id: requestId,
-      p_local_date: date, p_slot_id: "meal-3", p_selection_id: opened.id,
-      p_plan_revision: opened.planRevision, p_actual_servings: 0.25 });
-    expect(stale.error?.code).toBe("40001");
-    const before = await admin.from("plan_days").select("eaten_slots")
-      .eq("user_id", a.id).eq("local_date", date).maybeSingle();
-    expect(before.error).toBeNull();
-    expect(before.data?.eaten_slots?.["meal-3"]).toBeUndefined();
-    const cursorRows = await secondTab.rpc("sync_changes", { p_user_id: a.id,
-      p_since: 0, p_limit: 500 });
-    expect(cursorRows.error).toBeNull();
-    const cursor = Math.max(0, ...cursorRows.data.map((row: { seq: number }) => row.seq));
-    const saved = await aClient.rpc("recipe_log_consumed", { p_request_id: requestId,
-      p_local_date: date, p_slot_id: "meal-3", p_selection_id: current.id,
-      p_plan_revision: current.planRevision, p_actual_servings: 0.25 });
-    expect(saved.error).toBeNull();
-    expect(saved.data.row.eaten_slots["meal-3"].consumed.components[0].qty).toBe(0.25);
-    expect(saved.data.row.eaten_slots["meal-3"].history_epoch).toMatch(/^[0-9a-f-]{36}$/);
-    expect(saved.data.row.item_overrides).toEqual({});
-    const pulled = await secondTab.rpc("sync_changes", { p_user_id: a.id,
-      p_since: cursor, p_limit: 500 });
-    expect(pulled.error).toBeNull();
-    expect(pulled.data).toEqual(expect.arrayContaining([expect.objectContaining({
-      entity: "plan_days", entity_key: date,
+    const requestId = uuid();
+    await expectCode(logRpc(aClient, requestId, date, opened), "40001");
+    expect((await admin.from("plan_days").select("eaten_slots").eq("user_id", a.id).eq("local_date", date).maybeSingle())
+      .data?.eaten_slots?.["meal-3"]).toBeUndefined();
+    const cursor = Math.max(0, ...(await syncSince(secondTab, 0)).map((r) => r.seq));
+    const saved = await must<{ row: { rev: number; item_overrides: unknown; eaten_slots: Record<string, {
+      consumed: { components: { qty: number }[] }; history_epoch: string; changed_at: string }> } }>(
+      logRpc(aClient, requestId, date, current));
+    const mark = saved.row.eaten_slots["meal-3"];
+    expect([mark.consumed.components[0].qty, saved.row.item_overrides]).toEqual([0.25, {}]);
+    expect(mark.history_epoch).toMatch(/^[0-9a-f-]{36}$/);
+    const pulled = await syncSince(secondTab, cursor);
+    expect(pulled).toEqual(expect.arrayContaining([expect.objectContaining({ entity: "plan_days", entity_key: date,
       current: expect.objectContaining({ eaten_slots: expect.objectContaining({
-        "meal-3": expect.objectContaining({ consumed: expect.any(Object) }),
-      }) }),
-    })]));
-    const replay = await secondTab.rpc("recipe_log_consumed", { p_request_id: requestId,
-      p_local_date: date, p_slot_id: "meal-3", p_selection_id: current.id,
-      p_plan_revision: current.planRevision, p_actual_servings: 0.25 });
-    expect(replay.error).toBeNull();
-    expect(replay.data.replayed).toBe(true);
-    expect(replay.data.row.rev).toBe(saved.data.row.rev);
-    const duplicate = await secondTab.rpc("recipe_log_consumed", { p_request_id: crypto.randomUUID(),
-      p_local_date: date, p_slot_id: "meal-3", p_selection_id: current.id,
-      p_plan_revision: current.planRevision, p_actual_servings: 0.25 });
-    expect(duplicate.error?.code).toBe("40001");
-    const mark = saved.data.row.eaten_slots["meal-3"];
+        "meal-3": expect.objectContaining({ consumed: expect.any(Object) }) }) }) })]));
+    expect(await must(logRpc(secondTab, requestId, date, current))).toMatchObject({ replayed: true, row: { rev: saved.row.rev } });
+    await expectCode(logRpc(secondTab, uuid(), date, current), "40001");
     const staleMark = { eaten_at: null, changed_at: "2999-01-01T00:00:00Z" };
-    const staleConflict = await secondTab.rpc("apply_sync_op", { p_user_id: a.id,
-      p_op: { op_id: crypto.randomUUID(), entity: "plan_days", entity_id: date,
-        kind: "update", base_rev: saved.data.row.rev - 1,
-        payload: { eaten_slots: { "meal-3": staleMark } }, client_ts: new Date().toISOString() } });
-    expect(staleConflict.error).toBeNull();
-    expect(staleConflict.data.status).toBe("conflict");
-    const staleApplied = await secondTab.rpc("apply_sync_op", { p_user_id: a.id,
-      p_op: { op_id: crypto.randomUUID(), entity: "plan_days", entity_id: date,
-        kind: "update", base_rev: saved.data.row.rev,
-        payload: { eaten_slots: { "meal-3": staleMark }, slot_notes: { "meal-1": "Later" } },
-        client_ts: new Date().toISOString() } });
-    expect(staleApplied.error).toBeNull();
-    expect(staleApplied.data.status).toBe("applied");
-    const protectedDay = await secondTab.from("plan_days").select("eaten_slots,slot_notes,rev")
-      .eq("local_date", date).single();
-    expect(protectedDay.error).toBeNull();
-    expect(protectedDay.data?.eaten_slots?.["meal-3"]).toEqual(mark);
-    expect(protectedDay.data?.slot_notes?.["meal-1"]).toBe("Later");
-    const undoId = crypto.randomUUID();
-    const undone = await aClient.rpc("recipe_undo_consumed", { p_request_id: undoId,
-      p_local_date: date, p_slot_id: "meal-3", p_expected_changed_at: mark.changed_at });
-    expect(undone.error).toBeNull();
-    expect(undone.data.row.eaten_slots["meal-3"]).toMatchObject({ eaten_at: null,
-      history_epoch: expect.any(String) });
-    const undoReplay = await secondTab.rpc("recipe_undo_consumed", { p_request_id: undoId,
-      p_local_date: date, p_slot_id: "meal-3", p_expected_changed_at: mark.changed_at });
-    expect(undoReplay.error).toBeNull();
-    expect(undoReplay.data.replayed).toBe(true);
-    expect(undoReplay.data.row.rev).toBe(undone.data.row.rev);
-    const undoFeed = await secondTab.rpc("sync_changes", { p_user_id: a.id,
-      p_since: Math.max(...pulled.data.map((row: { seq: number }) => row.seq)), p_limit: 500 });
-    expect(undoFeed.error).toBeNull();
-    expect(undoFeed.data.at(-1)?.current?.eaten_slots?.["meal-3"]?.eaten_at).toBeNull();
-    const resurrect = await secondTab.rpc("apply_sync_op", { p_user_id: a.id,
-      p_op: { op_id: crypto.randomUUID(), entity: "plan_days", entity_id: date,
-        kind: "update", base_rev: undone.data.row.rev,
-        payload: { eaten_slots: { "meal-3": mark } }, client_ts: new Date().toISOString() } });
-    expect(resurrect.error).toBeNull();
-    expect(resurrect.data.status).toBe("applied");
-    const afterResurrect = await secondTab.from("plan_days").select("eaten_slots,rev")
-      .eq("local_date", date).single();
-    expect(afterResurrect.data?.eaten_slots?.["meal-3"]).toEqual(undone.data.row.eaten_slots["meal-3"]);
+    await syncStatus(secondTab, date, saved.row.rev - 1, { eaten_slots: { "meal-3": staleMark } }, "conflict");
+    await syncStatus(secondTab, date, saved.row.rev,
+      { eaten_slots: { "meal-3": staleMark }, slot_notes: { "meal-1": "Later" } }, "applied");
+    const protectedDay = await dayRow(secondTab, date);
+    expect([protectedDay.eaten_slots["meal-3"], protectedDay.slot_notes["meal-1"]]).toEqual([mark, "Later"]);
+    const undoId = uuid();
+    const undone = await must<{ row: { rev: number; eaten_slots: Record<string, { eaten_at: unknown; history_epoch: string }> } }>(
+      undoRpc(aClient, undoId, date, mark.changed_at));
+    expect(undone.row.eaten_slots["meal-3"]).toMatchObject({ eaten_at: null, history_epoch: expect.any(String) });
+    expect(await must(undoRpc(secondTab, undoId, date, mark.changed_at))).toMatchObject({ replayed: true, row: { rev: undone.row.rev } });
+    expect((await syncSince(secondTab, Math.max(...pulled.map((r) => r.seq)))).at(-1)?.current?.eaten_slots?.["meal-3"]?.eaten_at)
+      .toBeNull();
+    await syncStatus(secondTab, date, undone.row.rev, { eaten_slots: { "meal-3": mark } }, "applied");
+    const afterResurrect = await dayRow(secondTab, date);
+    expect(afterResurrect.eaten_slots["meal-3"]).toEqual(undone.row.eaten_slots["meal-3"]);
     const ordinary = { eaten_at: new Date(Date.now() + 60_000).toISOString(),
-      changed_at: new Date(Date.now() + 60_000).toISOString(),
-      history_epoch: undone.data.row.eaten_slots["meal-3"].history_epoch };
-    const ordinaryTick = await secondTab.rpc("apply_sync_op", { p_user_id: a.id,
-      p_op: { op_id: crypto.randomUUID(), entity: "plan_days", entity_id: date,
-        kind: "update", base_rev: afterResurrect.data!.rev,
-        payload: { eaten_slots: { "meal-3": ordinary } }, client_ts: new Date().toISOString() } });
-    expect(ordinaryTick.error).toBeNull();
-    expect(ordinaryTick.data.status).toBe("applied");
-    const afterOrdinary = await secondTab.from("plan_days").select("eaten_slots,rev")
-      .eq("local_date", date).single();
-    expect(afterOrdinary.data?.eaten_slots?.["meal-3"]).toEqual(ordinary);
-    const lateConsumed = await secondTab.rpc("apply_sync_op", { p_user_id: a.id,
-      p_op: { op_id: crypto.randomUUID(), entity: "plan_days", entity_id: date,
-        kind: "update", base_rev: afterOrdinary.data!.rev,
-        payload: { eaten_slots: { "meal-3": mark } }, client_ts: new Date().toISOString() } });
-    expect(lateConsumed.error).toBeNull();
-    expect(lateConsumed.data.status).toBe("applied");
-    const finalDay = await secondTab.from("plan_days").select("eaten_slots")
-      .eq("local_date", date).single();
-    expect(finalDay.data?.eaten_slots?.["meal-3"]).toEqual(ordinary);
-    const oldRetry = await aClient.rpc("recipe_log_consumed", { p_request_id: requestId,
-      p_local_date: date, p_slot_id: "meal-3", p_selection_id: current.id,
-      p_plan_revision: current.planRevision, p_actual_servings: 0.25 });
-    expect(oldRetry.error?.code).toBe("40001");
+      changed_at: new Date(Date.now() + 60_000).toISOString(), history_epoch: undone.row.eaten_slots["meal-3"].history_epoch };
+    await syncStatus(secondTab, date, afterResurrect.rev, { eaten_slots: { "meal-3": ordinary } }, "applied");
+    const afterOrdinary = await dayRow(secondTab, date);
+    expect(afterOrdinary.eaten_slots["meal-3"]).toEqual(ordinary);
+    await syncStatus(secondTab, date, afterOrdinary.rev, { eaten_slots: { "meal-3": mark } }, "applied");
+    expect((await dayRow(secondTab, date)).eaten_slots["meal-3"]).toEqual(ordinary);
+    await expectCode(logRpc(aClient, requestId, date, current), "40001");
+    const [d2, firstId, secondId] = ["2099-04-07", uuid(), uuid()];
+    const sel = await acceptStew(d2, "meal-3", 0.5);
+    const first = await must<{ row: { eaten_slots: Record<string, { consumed: unknown; history_epoch: string;
+      changed_at: string }> } }>(logRpc(aClient, firstId, d2, sel));
+    await ok(undoRpc(aClient, uuid(), d2, first.row.eaten_slots["meal-3"].changed_at));
+    const second = await must<{ row: { rev: number; eaten_slots: Record<string, { consumed: unknown; history_epoch: string }> } }>(
+      logRpc(aClient, secondId, d2, sel));
+    expect(second.row.eaten_slots["meal-3"].consumed).toEqual(first.row.eaten_slots["meal-3"].consumed);
+    expect(second.row.eaten_slots["meal-3"].history_epoch).not.toBe(first.row.eaten_slots["meal-3"].history_epoch);
+    await expectCode(logRpc(aClient, firstId, d2, sel), "40001");
+    expect((await logRpc(aClient, secondId, d2, sel)).data).toMatchObject({ replayed: true, row: { rev: second.row.rev } });
   });
-
-  it("does not replay an undone request as a later identical serving", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-07";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const preview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-3", servingFraction: 0.5 });
-    const accepted = await acceptPreview(aClient, a.id, preview.previewId,
-      crypto.randomUUID(), true);
-    const selection = accepted.selections[0];
-    const log = (requestId: string) => aClient.rpc("recipe_log_consumed", {
-      p_request_id: requestId, p_local_date: date, p_slot_id: "meal-3",
-      p_selection_id: selection.id, p_plan_revision: selection.planRevision,
-      p_actual_servings: 0.25,
-    });
-    const firstId = crypto.randomUUID();
-    const first = await log(firstId);
-    expect(first.error).toBeNull();
-    const undo = await aClient.rpc("recipe_undo_consumed", {
-      p_request_id: crypto.randomUUID(), p_local_date: date, p_slot_id: "meal-3",
-      p_expected_changed_at: first.data.row.eaten_slots["meal-3"].changed_at,
-    });
-    expect(undo.error).toBeNull();
-    const secondId = crypto.randomUUID();
-    const second = await log(secondId);
-    expect(second.error).toBeNull();
-    expect(second.data.row.eaten_slots["meal-3"].consumed)
-      .toEqual(first.data.row.eaten_slots["meal-3"].consumed);
-    expect(second.data.row.eaten_slots["meal-3"].history_epoch)
-      .not.toBe(first.data.row.eaten_slots["meal-3"].history_epoch);
-    const oldRetry = await log(firstId);
-    expect(oldRetry.error?.code).toBe("40001");
-    const currentRetry = await log(secondId);
-    expect(currentRetry.error).toBeNull();
-    expect(currentRetry.data.replayed).toBe(true);
-    expect(currentRetry.data.row.rev).toBe(second.data.row.rev);
-  });
-
-  it("rejects a changed slot after a fresh preview of its clear", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-04-04";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const inserted = await admin.from("plan_days").insert({ user_id: a.id, local_date: date,
-      item_overrides: { "meal-1": { baseMealId: "old-meal", components: [], cleared: true } } });
-    expect(inserted.error).toBeNull();
-    const preview = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-1", servingFraction: 0.5 });
-    const changed = await admin.from("plan_days").update({ item_overrides: {
-      "meal-1": { baseMealId: "new-meal", components: [], cleared: true } }, rev: 2 })
-      .eq("user_id", a.id).eq("local_date", date);
-    expect(changed.error).toBeNull();
-    const accept = await aClient.rpc("recipe_accept_preview", { p_preview_id: preview.previewId,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(accept.error?.code).toBe("40001");
-  });
-
   it("accepts seven real pilot dinners with fractional servings and unknown cooked conversion", async () => {
     await seedPilotCatalog(admin);
-    const draft = { startDate: "2099-06-01", endDate: "2099-06-07",
-      timezone: "America/Denver", people: 1, mealCoverage: ["meal-3"],
-      mode: "balanced" as const, effort: "standard" as const,
-      maxActiveMinutes: null, variety: "balanced" as const,
-      budgetAmount: null, currency: "USD", locale: "US-CO",
-      lockMode: "none" as const };
-    const preview = await previewShopping(aClient, a.id, { draft, basket: [] });
-    expect(preview.blockingIssues).toEqual([]);
-    expect(preview.choices).toHaveLength(7);
-    expect(preview.replenishment[0].lines.some((row) => row.needGrams === null
-      && row.confirmedStockGrams === null && row.buyGrams === null)).toBe(true);
-    const accepted = await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
-    expect(accepted.selections).toHaveLength(7);
-    expect(accepted.purchaseWindows.length).toBeGreaterThan(0);
+    const preview = await shopPreview(makeDraft("2099-06-01", "2099-06-07", ["meal-3"]));
+    expect([preview.blockingIssues, preview.choices.length]).toEqual([[], 7]);
+    expect(preview.replenishment[0].lines.some((r) => r.needGrams === null && r.confirmedStockGrams === null
+      && r.buyGrams === null)).toBe(true);
+    const accepted = await shopAccept(preview.previewId);
+    expect([accepted.selections.length, accepted.purchaseWindows.length > 0]).toEqual([7, true]);
   });
-
   it.skipIf(!LOCAL_DB)("avoids lock cycles with period, line, pantry, target and day writers", async () => {
     await seedPilotCatalog(admin);
-    const draft = { startDate: "2099-08-01", endDate: "2099-08-07",
-      timezone: "America/Denver", people: 1, mealCoverage: ["meal-1"],
-      mode: "balanced" as const, effort: "standard" as const,
-      maxActiveMinutes: null, variety: "balanced" as const,
-      budgetAmount: null, currency: "USD", locale: "US-CO", lockMode: "none" as const };
-    const day = await admin.from("plan_days").insert({ user_id: a.id,
-      local_date: draft.startDate });
-    expect(day.error).toBeNull();
-    const first = await previewShopping(aClient, a.id, { draft, basket: [] });
-    const accepted = await acceptPreview(aClient, a.id, first.previewId, crypto.randomUUID(), true);
-    const periodId = accepted.period!.id;
-    const lineId = accepted.lines[0].id;
-    const pantry = await admin.from("shopping_pantry").insert({ user_id: a.id,
-      name: "race stock", identity: { foodRefId: null, foodDbId: `race-${crypto.randomUUID()}`,
-        catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" },
-      confirmed_grams: 1 }).select("id").single();
-    expect(pantry.error).toBeNull();
-
-    async function competingWrite(lockSql: string, writeSql: string, previewId: string) {
-      const child = spawn("psql", ["-At", "-v", "ON_ERROR_STOP=1"], {
-        env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL!) },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      let output = ""; let errors = "";
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; });
-      const locked = new Promise<void>((resolve, reject) => {
-        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-          output += chunk;
-          if (output.includes("LOCKED")) resolve();
-        });
-        child.on("error", reject);
-        child.on("exit", (code) => {
-          if (!output.includes("LOCKED")) reject(new Error(`Lock writer exited ${code}: ${errors}`));
-        });
-      });
-      const finished = new Promise<number | null>((resolve) => child.on("exit", resolve));
-      child.stdin.end(`begin; ${lockSql} select 'LOCKED'; select pg_sleep(0.5); ${writeSql} commit;\n`);
-      await locked;
-      const result = await aClient.rpc("recipe_accept_preview", { p_preview_id: previewId,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-      expect(result.error?.code).not.toBe("40P01");
-      expect([undefined, "40001", "55P03"]).toContain(result.error?.code);
-      expect(await finished).toBe(0);
-      expect(errors).toBe("");
-    }
-
+    const draft = makeDraft("2099-08-01", "2099-08-07", ["meal-1"]);
+    await insDay(draft.startDate);
+    const accepted = await shopAccept((await shopPreview(draft)).previewId);
+    const [periodId, lineId] = [accepted.period!.id, accepted.lines[0].id];
+    const pantry = await ins("shopping_pantry", { user_id: a.id, name: "race stock",
+      identity: { foodRefId: null, foodDbId: `race-${uuid()}`, catalogFoodRevisionId: null,
+        purchaseState: "raw", variantKey: "raw" }, confirmed_grams: 1 });
     const blockers = [
       [`select id from public.shopping_periods where id='${periodId}' for update;`,
         `update public.shopping_periods set updated_at=clock_timestamp() where id='${periodId}';`],
       [`select id from public.shopping_lines where id='${lineId}' for update;`,
         `update public.shopping_lines set note='race writer' where id='${lineId}';`],
-      [`select id from public.shopping_pantry where id='${pantry.data!.id}' for update;`,
-        `update public.shopping_pantry set name='race writer' where id='${pantry.data!.id}';`],
+      [`select id from public.shopping_pantry where id='${pantry.id}' for update;`,
+        `update public.shopping_pantry set name='race writer' where id='${pantry.id}';`],
       [`select id from public.target_profiles where id='${targetId}' for update;`,
         `update public.target_profiles set kcal_train=kcal_train where id='${targetId}';`],
       [`select local_date from public.plan_days where user_id='${a.id}' and local_date='${draft.startDate}' for update;`,
-        `update public.plan_days set slot_notes='{"meal-2":"race writer"}'::jsonb
-          where user_id='${a.id}' and local_date='${draft.startDate}';`],
+        `update public.plan_days set slot_notes='{"meal-2":"race writer"}'::jsonb`
+          + ` where user_id='${a.id}' and local_date='${draft.startDate}';`],
     ];
     for (const [lockSql, writeSql] of blockers) {
-      const current = await getPeriod(aClient, a.id, periodId);
-      const preview = await previewShopping(aClient, a.id, { periodId,
-        expectedRevision: current.period.revision, draft, basket: [] });
-      await competingWrite(lockSql, writeSql, preview.previewId);
+      const cur = await getPeriod(aClient, a.id, periodId);
+      const preview = await shopPreview(draft, { periodId, expectedRevision: cur.period.revision });
+      const child = runPsql([], `begin; ${lockSql} select 'LOCKED'; select pg_sleep(0.5); ${writeSql} commit;\n`);
+      let [output, errors] = ["", ""];
+      child.stderr?.setEncoding("utf8").on("data", (c: string) => { errors += c; });
+      const locked = new Promise<void>((resolve, reject) => {
+        child.stdout?.setEncoding("utf8").on("data", (c: string) => { output += c; if (output.includes("LOCKED")) resolve(); });
+        child.on("error", reject).on("exit", (c) => !output.includes("LOCKED") && reject(new Error(`exited ${c}: ${errors}`)));
+      });
+      const finished = new Promise<number | null>((resolve) => child.on("exit", resolve));
+      await locked;
+      const result = await acceptRpc(aClient, preview.previewId);
+      expect(result.error?.code).not.toBe("40P01");
+      expect([undefined, "40001", "55P03"]).toContain(result.error?.code);
+      expect([await finished, errors]).toEqual([0, ""]);
     }
   }, 20_000);
-
   it("accepts dated purchases and preserves a checked first week on equal replan", async () => {
     await seedPilotCatalog(admin);
-    const draft = { startDate: "2099-05-01", endDate: "2099-05-08",
-      timezone: "America/Denver", people: 1, mealCoverage: ["meal-1"],
-      mode: "balanced" as const, effort: "standard" as const,
-      maxActiveMinutes: null, variety: "repeat_friendly" as const,
-      budgetAmount: null, currency: "USD", locale: "US-CO",
-      lockMode: "none" as const };
-    const initial = await previewShopping(aClient, a.id, { draft, basket: [] });
-    expect(initial.blockingIssues).toEqual([]);
-    expect(initial.replenishment).toHaveLength(2);
-    const common = initial.replenishment[0].lines.find((row) => row.needGrams !== null
-      && row.needGrams > 0 && initial.replenishment[1].lines.some((next) =>
-        next.lineId === row.lineId && next.needGrams !== null && next.needGrams > 0));
-    expect(common).toBeDefined();
-    const identity = initial.lines.find((line) => line.id === common!.lineId)!.identity!;
-    const pantry = await admin.from("shopping_pantry").insert({ user_id: a.id,
-      name: "dated stock", identity, confirmed_grams: common!.needGrams }).select("id").single();
-    expect(pantry.error).toBeNull();
-    const first = await previewShopping(aClient, a.id, { draft, basket: [] });
-    const firstLine = first.lines.find((line) => line.identity
-      && identityKey(line.identity) === identityKey(identity))!;
-    const dates = first.replenishment.map((row) => row.lines.find((line) =>
-      line.lineId === firstLine.id)!);
-    expect(dates[0].confirmedStockGrams).toBe(dates[0].needGrams);
-    expect(dates[0].buyGrams).toBe(0);
-    expect(dates[1].confirmedStockGrams).toBe(0);
-    expect(dates[1].buyGrams).toBeNull();
-    const stale = await aClient.rpc("recipe_accept_preview", { p_preview_id: initial.previewId,
-      p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-    expect(stale.error?.code).toBe("40001");
-    const proof = await admin.from("recipe_plan_previews").select("proof,state_rev")
-      .eq("id", first.previewId).single();
-    expect(proof.error).toBeNull();
-    const forged = structuredClone(proof.data!.proof) as {
-      replenishment: { lines: { needGrams: number | null }[] }[] };
-    const firstDated = forged.replenishment.find((row) => row.lines.length > 0)!;
-    firstDated.lines[0].needGrams = (firstDated.lines[0].needGrams ?? 0) + 1;
-    const forgedProof = await admin.rpc("recipe_store_preview", { p_user_id: a.id,
-      p_kind: "shopping", p_proof: forged, p_state_rev: proof.data!.state_rev,
-      p_expires_at: expiresAt() });
-    expect(forgedProof.error).toBeNull();
-    const forgedAccept = await aClient.rpc("recipe_accept_preview", {
-      p_preview_id: forgedProof.data, p_request_id: crypto.randomUUID(),
-      p_accept_approximate: true });
-    expect(forgedAccept.error?.code).toBe("22023");
-    const overlap = structuredClone(proof.data!.proof) as {
-      replenishment: { window: { startDate: string } }[] };
-    overlap.replenishment[1].window.startDate = overlap.replenishment[0].window.startDate;
-    const overlapProof = await admin.rpc("recipe_store_preview", { p_user_id: a.id,
-      p_kind: "shopping", p_proof: overlap, p_state_rev: proof.data!.state_rev,
-      p_expires_at: expiresAt() });
-    expect(overlapProof.error).toBeNull();
-    const overlapAccept = await aClient.rpc("recipe_accept_preview", {
-      p_preview_id: overlapProof.data, p_request_id: crypto.randomUUID(),
-      p_accept_approximate: true });
-    expect(overlapAccept.error?.code).toBe("22023");
-    const accepted = await acceptPreview(aClient, a.id, first.previewId, crypto.randomUUID(), true);
+    const draft = makeDraft("2099-05-01", "2099-05-08", ["meal-1"], "repeat_friendly");
+    const initial = await shopPreview(draft);
+    expect([initial.blockingIssues, initial.replenishment.length]).toEqual([[], 2]);
+    const common = initial.replenishment[0].lines.find((r) => (r.needGrams ?? 0) > 0
+      && initial.replenishment[1].lines.some((n) => n.lineId === r.lineId && (n.needGrams ?? 0) > 0))!;
+    const id = initial.lines.find((l) => l.id === common.lineId)!.identity!;
+    await ins("shopping_pantry", { user_id: a.id, name: "dated stock", identity: id, confirmed_grams: common.needGrams });
+    const first = await shopPreview(draft);
+    const dates = first.replenishment.map((r) => r.lines.find((l) => l.lineId === byIdKey(first.lines, id).id)!);
+    expect([dates[0].confirmedStockGrams, dates[0].buyGrams, dates[1].confirmedStockGrams, dates[1].buyGrams])
+      .toEqual([dates[0].needGrams, 0, 0, null]);
+    await expectCode(acceptRpc(aClient, initial.previewId), "40001");
+    await expectCode(acceptForged(first.previewId, (p) => {
+      (p.replenishment as { lines: { needGrams: number }[] }[]).find((r) => r.lines.length > 0)!.lines[0].needGrams += 1;
+    }), "22023");
+    await expectCode(acceptForged(first.previewId, (p) => {
+      const rep = p.replenishment as { window: { startDate: string } }[];
+      rep[1].window.startDate = rep[0].window.startDate;
+    }), "22023");
+    const accepted = await shopAccept(first.previewId);
     expect(accepted.purchaseWindows.length).toBeGreaterThan(0);
-    const root = accepted.period!;
-    const ingredient = accepted.lines.find((line) => line.identity
-      && identityKey(line.identity) === identityKey(identity))!;
-    const pinned = await patchLine(aClient, a.id, root.id, ingredient.id,
-      ingredient.revision, crypto.randomUUID(), { pinned: true });
-    expect(pinned.pinned).toBe(true);
-    const manual = await createLine(aClient, a.id, root.id, { origin: "manual",
-      name: "Dish soap", identity: null, category: "manual", needGrams: null,
-      confirmedStockGrams: null, buyGrams: null, packageGrams: null,
-      purchaseConversionStatus: "unknown", sources: [], pinned: false,
-      checked: true, note: "Unscented" }, crypto.randomUUID());
-    const week1 = accepted.purchaseWindows.find((row) => row.lineId ===
-      accepted.lines.find((line) => line.identity
-        && identityKey(line.identity) === identityKey(identity))?.id
-      && row.windowStartDate === draft.startDate)!;
-    const week2 = accepted.purchaseWindows.find((row) => row.lineId === week1.lineId
-      && row.windowStartDate === "2099-05-08")!;
+    const [root, ingredient] = [accepted.period!, byIdKey(accepted.lines, id)];
+    expect((await patchLine(aClient, a.id, root.id, ingredient.id, ingredient.revision, uuid(), { pinned: true })).pinned).toBe(true);
+    const manual = await createLine(aClient, a.id, root.id, { origin: "manual", name: "Dish soap", identity: null,
+      category: "manual", needGrams: null, confirmedStockGrams: null, buyGrams: null, packageGrams: null,
+      purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: true, note: "Unscented" }, uuid());
+    const week1 = accepted.purchaseWindows.find((r) => r.lineId === ingredient.id && r.windowStartDate === draft.startDate)!;
+    const week2 = accepted.purchaseWindows.find((r) => r.lineId === week1.lineId && r.windowStartDate === "2099-05-08")!;
     expect(week2.buyGrams).toBeNull();
-    const marked = await aClient.rpc("shopping_patch_purchase_window", { p_period_id: root.id,
-      p_window_id: week1.id, p_expected_revision: week1.revision,
-      p_request_id: crypto.randomUUID(), p_patch: { checked: true, note: "already bought" } });
-    expect(marked.error).toBeNull();
-    expect(marked.data.status).toBe("ok");
-    const markedUnknown = await aClient.rpc("shopping_patch_purchase_window", { p_period_id: root.id,
-      p_window_id: week2.id, p_expected_revision: week2.revision,
-      p_request_id: crypto.randomUUID(), p_patch: { checked: true, note: "size at store" } });
-    expect(markedUnknown.error).toBeNull();
-    expect(markedUnknown.data.status).toBe("ok");
+    const marked = await patchWin(root.id, week1.id, week1.revision, { checked: true, note: "already bought" });
+    const markedUnknown = await patchWin(root.id, week2.id, week2.revision, { checked: true, note: "size at store" });
+    expect([marked.data.status, markedUnknown.data.status]).toEqual(["ok", "ok"]);
     const editedRev = Number(marked.data.purchaseWindow.rev);
-    const again = await previewShopping(aClient, a.id, { periodId: root.id,
-      expectedRevision: root.revision, draft, basket: [] });
+    const again = await shopPreview(draft, { periodId: root.id, expectedRevision: root.revision });
     expect(again.blockingIssues).toEqual([]);
-    const second = await acceptPreview(aClient, a.id, again.previewId, crypto.randomUUID(), true);
-    expect(second.purchaseWindows.length).toBeGreaterThan(0);
-    expect(second.lines.find((line) => line.id === ingredient.id)?.pinned).toBe(true);
-    expect(second.lines.find((line) => line.id === manual.id))
-      .toMatchObject({ origin: "manual", checked: true, note: "Unscented" });
-    const kept = second.purchaseWindows.find((row) => row.id === week1.id)!;
+    const second = await shopAccept(again.previewId);
+    expect(second.lines.find((l) => l.id === ingredient.id)?.pinned).toBe(true);
+    expect(second.lines.find((l) => l.id === manual.id)).toMatchObject({ origin: "manual", checked: true, note: "Unscented" });
+    const kept = second.purchaseWindows.find((r) => r.id === week1.id)!;
     expect(kept).toMatchObject({ checked: true, note: "already bought", revision: editedRev });
-    expect(second.purchaseWindows.find((row) => row.id === week2.id))
-      .toMatchObject({ checked: true, note: "size at store", buyGrams: null,
-        revision: Number(markedUnknown.data.purchaseWindow.rev) });
-    const racing = await previewShopping(aClient, a.id, { periodId: root.id,
-      expectedRevision: second.period!.revision, draft, basket: [] });
+    expect(second.purchaseWindows.find((r) => r.id === week2.id)).toMatchObject({
+      checked: true, note: "size at store", buyGrams: null, revision: Number(markedUnknown.data.purchaseWindow.rev),
+    });
+    const racing = await shopPreview(draft, { periodId: root.id, expectedRevision: second.period!.revision });
     const [editRace, acceptRace] = await Promise.all([
-      aClient.rpc("shopping_patch_purchase_window", { p_period_id: root.id,
-        p_window_id: week1.id, p_expected_revision: kept.revision,
-        p_request_id: crypto.randomUUID(), p_patch: { note: "race edit" } }),
-      aClient.rpc("recipe_accept_preview", { p_preview_id: racing.previewId,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true }),
+      patchWin(root.id, week1.id, kept.revision, { note: "race edit" }), acceptRpc(aClient, racing.previewId),
     ]);
-    expect(editRace.error?.code).not.toBe("40P01");
-    expect(acceptRace.error?.code).not.toBe("40P01");
+    expect([editRace.error?.code, acceptRace.error?.code]).not.toContain("40P01");
     expect(editRace.error).toBeNull();
     expect([undefined, "40001"]).toContain(acceptRace.error?.code);
     const afterRace = await getPeriod(aClient, a.id, root.id);
-    const raised = await previewShopping(aClient, a.id, { periodId: root.id,
-      expectedRevision: afterRace.period.revision, draft: { ...draft, people: 2 }, basket: [] });
-    const increased = await acceptPreview(aClient, a.id, raised.previewId, crypto.randomUUID(), true);
-    const reset = increased.purchaseWindows.find((row) => row.id === week1.id)!;
-    expect(reset.needGrams).toBeGreaterThan(kept.needGrams!);
-    expect(reset).toMatchObject({ checked: false, note: null });
-    expect(reset.revision).toBeGreaterThan(kept.revision);
-    const lateEdit = await aClient.rpc("shopping_patch_purchase_window", { p_period_id: root.id,
-      p_window_id: week1.id, p_expected_revision: editedRev,
-      p_request_id: crypto.randomUUID(), p_patch: { checked: true } });
-    expect(lateEdit.data.status).toBe("stale_revision");
-    const oldPlanLine = await admin.from("shopping_lines").insert({ user_id: a.id,
-      period_id: root.id, origin: "plan", name: "old checked plan item",
-      identity: { foodRefId: null, foodDbId: `retired-${crypto.randomUUID()}`,
-        catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" },
-      category: "core", need_grams: 10, confirmed_stock_grams: 0,
-      buy_grams: null, purchase_conversion_status: "known", checked: true,
-      note: "keep this purchase", sources: [] }).select("id").single();
-    expect(oldPlanLine.error).toBeNull();
-    const oldWindow = await admin.from("shopping_purchase_windows").insert({
-      user_id: a.id, period_id: root.id, line_id: oldPlanLine.data!.id,
-      window_start_date: draft.startDate, window_end_date: "2099-05-07",
-      need_grams: 10, confirmed_stock_grams: 0, buy_grams: null,
-      checked: true, note: "old dated note" }).select("id").single();
-    expect(oldWindow.error).toBeNull();
-    const shorter = await previewShopping(aClient, a.id, { periodId: root.id,
-      expectedRevision: increased.period!.revision,
-      draft: { ...draft, people: 2, endDate: "2099-05-07" }, basket: [] });
-    const shortened = await acceptPreview(aClient, a.id, shorter.previewId, crypto.randomUUID(), true);
-    expect(shortened.purchaseWindows.every((row) => row.windowStartDate === draft.startDate)).toBe(true);
-    expect(shortened.lines.find((line) => line.id === oldPlanLine.data!.id))
+    const increased = await shopAccept((await shopPreview({ ...draft, people: 2 },
+      { periodId: root.id, expectedRevision: afterRace.period.revision })).previewId);
+    const reset = increased.purchaseWindows.find((r) => r.id === week1.id)!;
+    expect([reset.needGrams! > kept.needGrams!, reset.checked, reset.note, reset.revision > kept.revision])
+      .toEqual([true, false, null, true]);
+    expect((await patchWin(root.id, week1.id, editedRev, { checked: true })).data.status).toBe("stale_revision");
+    const oldLine = await ins("shopping_lines", { user_id: a.id, period_id: root.id, origin: "plan",
+      name: "old checked plan item", identity: { foodRefId: null, foodDbId: `retired-${uuid()}`,
+        catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" }, category: "core", need_grams: 10,
+      confirmed_stock_grams: 0, buy_grams: null, purchase_conversion_status: "known", checked: true,
+      note: "keep this purchase", sources: [] });
+    const oldWin = await ins("shopping_purchase_windows", { user_id: a.id, period_id: root.id,
+      line_id: oldLine.id, window_start_date: draft.startDate, window_end_date: "2099-05-07",
+      need_grams: 10, confirmed_stock_grams: 0, buy_grams: null, checked: true, note: "old dated note" });
+    const shortened = await shopAccept((await shopPreview({ ...draft, people: 2, endDate: "2099-05-07" },
+      { periodId: root.id, expectedRevision: increased.period!.revision })).previewId);
+    expect(shortened.purchaseWindows.every((r) => r.windowStartDate === draft.startDate)).toBe(true);
+    expect(shortened.lines.find((l) => l.id === oldLine.id))
       .toMatchObject({ origin: "manual", checked: true, note: "keep this purchase" });
-    const retired = await admin.from("shopping_purchase_windows").select("deleted_at")
-      .eq("id", oldWindow.data!.id).single();
-    expect(retired.error).toBeNull();
-    expect(retired.data?.deleted_at).not.toBeNull();
+    expect((await must<{ deleted_at: string | null }>(
+      admin.from("shopping_purchase_windows").select("deleted_at").eq("id", oldWin.id).single())).deleted_at)
+      .not.toBeNull();
     const stored = await getPeriod(aClient, a.id, root.id);
-    expect(stored?.purchaseWindows.length).toBe(shortened.purchaseWindows.length);
-    expect(stored.lines.find((line) => line.id === ingredient.id)?.pinned).toBe(true);
-    expect(stored.lines.find((line) => line.id === manual.id))
-      .toMatchObject({ origin: "manual", checked: true, note: "Unscented" });
-    const hidden = await bClient.from("shopping_purchase_windows").select("id")
-      .eq("period_id", root.id);
-    expect(hidden.data).toEqual([]);
-    const hiddenLines = await bClient.from("shopping_lines").select("id")
-      .eq("period_id", root.id);
-    expect(hiddenLines.data).toEqual([]);
-    // Account deletion must also cascade through the user-specific evidence
-    // trigger without trying to recreate a state row for a departed user.
-    const evidence = await admin.from("food_allergen_evidence").insert({
-      food_key: `user_food:${crypto.randomUUID()}:1`, allergen: "soy",
-      level: "no_evidence", label_complete: false, source: "legacy", user_id: a.id });
-    expect(evidence.error).toBeNull();
+    expect([stored.purchaseWindows.length, stored.lines.find((l) => l.id === ingredient.id)?.pinned])
+      .toEqual([shortened.purchaseWindows.length, true]);
+    expect(stored.lines.find((l) => l.id === manual.id)).toMatchObject({ origin: "manual", checked: true, note: "Unscented" });
+    expect((await bClient.from("shopping_purchase_windows").select("id").eq("period_id", root.id)).data).toEqual([]);
+    expect((await bClient.from("shopping_lines").select("id").eq("period_id", root.id)).data).toEqual([]);
+    await ok(admin.from("food_allergen_evidence").insert({ food_key: `user_food:${uuid()}:1`,
+      allergen: "soy", level: "no_evidence", label_complete: false, source: "legacy", user_id: a.id }));
   });
-
-  it("JD-005, JD-006 the SQL agrees with the preview on 14 and 15 day old stock and reopens a bought line", async () => {
+  it("JD-005, JD-006 agrees on 14/15-day-old stock and reopens a bought line", async () => {
     await seedPilotCatalog(admin);
-    const timezone = "America/Denver";
-    const draft = { startDate: "2099-07-01", endDate: "2099-07-03", timezone, people: 1,
-      mealCoverage: ["meal-1"], mode: "balanced" as const, effort: "standard" as const,
-      maxActiveMinutes: null, variety: "repeat_friendly" as const, budgetAmount: null,
-      currency: "USD", locale: "US-CO", lockMode: "none" as const };
-    const bare = await previewShopping(aClient, a.id, { draft, basket: [] });
-    const used = new Set((await admin.from("shopping_pantry").select("identity").eq("user_id", a.id)
-      .is("deleted_at", null)).data!.map((row) => identityKey(row.identity)));
-    const target = bare.lines.find((line) => line.identity && (line.needGrams ?? 0) > 1
-      && !used.has(identityKey(line.identity)))!;
-    expect(target).toBeDefined();
+    const draft = makeDraft("2099-07-01", "2099-07-03", ["meal-1"], "repeat_friendly");
+    const bare = await shopPreview(draft);
+    const used = new Set((await must(admin.from("shopping_pantry").select("identity").eq("user_id", a.id)
+      .is("deleted_at", null))).map((r) => identityKey(r.identity)));
+    const target = bare.lines.find((l) => l.identity && (l.needGrams ?? 0) > 1 && !used.has(identityKey(l.identity)))!;
     const stockGrams = Math.floor(target.needGrams! / 2) || 1;
-    const stock = await admin.from("shopping_pantry").insert({ user_id: a.id, name: "ageing stock",
-      identity: target.identity, confirmed_grams: stockGrams }).select("id").single();
-    expect(stock.error).toBeNull();
-    // Noon in the period's zone, so the age in local days never depends on when the suite runs.
-    const age = async (days: number) => {
-      const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
-      const at = new Date(Date.parse(`${today}T19:00:00Z`) - days * 86_400_000).toISOString();
-      expect((await admin.from("shopping_pantry").update({ confirmed_at: at })
-        .eq("id", stock.data!.id)).error).toBeNull();
-    };
+    const stock = await ins("shopping_pantry", { user_id: a.id, name: "ageing stock",
+      identity: target.identity, confirmed_grams: stockGrams });
+    const age = (days: number) => ok(admin.from("shopping_pantry").update({
+      confirmed_at: new Date(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: draft.timezone })
+        .format(new Date())}T19:00:00Z`) - days * 86_400_000).toISOString(),
+    }).eq("id", stock.id));
     let period: { id: string; revision: number } | null = null;
-    // acceptPreview throws when the SQL's own stock figure differs from the preview's.
     const replan = async () => {
-      const preview = await previewShopping(aClient, a.id, { draft, basket: [],
-        ...(period ? { periodId: period.id, expectedRevision: period.revision } : {}) });
-      const planned = preview.lines.find((line) => line.identity
-        && identityKey(line.identity) === identityKey(target.identity!))!;
-      const accepted = await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
+      const preview = await shopPreview(draft, period ? { periodId: period.id, expectedRevision: period.revision } : {});
+      const planned = byIdKey(preview.lines, target.identity!);
+      const accepted = await shopAccept(preview.previewId);
       period = accepted.period!;
-      const saved = accepted.lines.find((line) => line.identity
-        && identityKey(line.identity) === identityKey(target.identity!))!;
+      const saved = byIdKey(accepted.lines, target.identity!);
       expect(saved).toMatchObject({ confirmedStockGrams: planned.confirmedStockGrams, checked: planned.checked });
       return saved;
     };
     const buy = async (row: { id: string; revision: number }) => {
-      await patchLine(aClient, a.id, period!.id, row.id, row.revision, crypto.randomUUID(), { checked: true });
+      await patchLine(aClient, a.id, period!.id, row.id, row.revision, uuid(), { checked: true });
       period = (await getPeriod(aClient, a.id, period!.id)).period;
     };
-
     await age(14);
     const fresh = await replan();
     expect(fresh.confirmedStockGrams).toBe(stockGrams);
     await buy(fresh);
     expect(await replan()).toMatchObject({ confirmedStockGrams: stockGrams, checked: true });
     await age(15);
-    const aged = await replan();
-    expect(aged).toMatchObject({ confirmedStockGrams: 0, checked: false });
+    expect(await replan()).toMatchObject({ confirmedStockGrams: 0, checked: false });
     await age(0);
     const again = await replan();
     expect(again.confirmedStockGrams).toBe(stockGrams);
     await buy(again);
-    expect((await admin.from("shopping_pantry").update({ deleted_at: new Date().toISOString() })
-      .eq("id", stock.data!.id)).error).toBeNull();
+    await ok(admin.from("shopping_pantry").update({ deleted_at: new Date().toISOString() }).eq("id", stock.id));
     expect(await replan()).toMatchObject({ confirmedStockGrams: 0, checked: false });
   }, 20_000);
-
   it.skipIf(!LOCAL_DB)("blocks a withdrawn recipe inside the accept transaction", async () => {
-    await seedPilotCatalog(admin);
-    const root = await admin.from("recipe_catalog")
-      .select("id,current_revision_id").eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const id = await issue([{ localDate: authorityDate, slotId: "meal-1",
-      recipeId: root.data!.id, recipeRevisionId: root.data!.current_revision_id,
-      servingFraction: 1, expectedPlanRevision: 0, evidenceIssues: [] }]);
-    // Roll back the withdrawal and all test writes. The authenticated accept
-    // runs after withdrawal in the same transaction, so no published row leaks.
-    const output = runSql(`begin;
-      create temporary table recipe_outcome(code text);
+    const root = await stewRoot();
+    const id = await issue([stewChoice(root, "meal-1", 1, 0)]);
+    const output = runSql(`begin; create temporary table recipe_outcome(code text);
       grant insert, select on recipe_outcome to authenticated;
       update public.recipe_catalog set publication_state='withdrawn',
-        withdrawal_reason='local transactional test' where id='${root.data!.id}';
-      set role authenticated;
-      select set_config('request.jwt.claims',
-        '{"sub":"${a.id}","role":"authenticated"}', true);
-      do $test$ begin
-        perform public.recipe_accept_preview('${id}'::uuid,
-          '${crypto.randomUUID()}'::uuid, true);
-        insert into recipe_outcome values ('accepted');
-        exception when others then insert into recipe_outcome values (sqlstate);
-      end $test$;
-      select code from recipe_outcome;
-      reset role;
-      rollback;`);
+        withdrawal_reason='local transactional test' where id='${root.id}';
+      set role authenticated; select set_config('request.jwt.claims', '{"sub":"${a.id}","role":"authenticated"}', true);
+      do $test$ begin perform public.recipe_accept_preview('${id}'::uuid, '${uuid()}'::uuid, true);
+        insert into recipe_outcome values ('accepted'); exception when others then insert into recipe_outcome values (sqlstate);
+      end $test$; select code from recipe_outcome; reset role; rollback;`);
     expect(output.split("\n")).toContain("40001");
   });
-
   it("keeps an accepted recipe when a shopping period covers its slot (audit S1)", async () => {
-    await seedPilotCatalog(admin);
-    const date = "2099-09-02";
-    const root = await admin.from("recipe_catalog").select("id")
-      .eq("slug", "beef-tomato-vegetable-stew").single();
-    expect(root.error).toBeNull();
-    const single = await previewRecipe(aClient, a.id, root.data!.id,
-      { date, slotId: "meal-3", servingFraction: 0.5 });
-    const mine = (await acceptPreview(aClient, a.id, single.previewId,
-      crypto.randomUUID(), true)).selections[0];
-    const draft = { startDate: "2099-09-01", endDate: "2099-09-03",
-      timezone: "America/Denver", people: 1, mealCoverage: ["meal-3"],
-      mode: "balanced" as const, effort: "standard" as const,
-      maxActiveMinutes: null, variety: "high" as const,
-      budgetAmount: null, currency: "USD", locale: "US-CO", lockMode: "none" as const };
-    const preview = await previewShopping(aClient, a.id, { draft, basket: [] });
+    const [date, mine] = ["2099-09-02", await acceptStew("2099-09-02", "meal-3", 0.5)];
+    const preview = await shopPreview(makeDraft("2099-09-01", "2099-09-03", ["meal-3"], "high"));
     expect(preview.blockingIssues).toEqual([]);
-    expect(preview.informationalIssues)
-      .toContain(`Keeps your chosen ${mine.recipeName} on ${date} Meal 3.`);
-    expect(preview.choices.find((row) => row.localDate === date)).toMatchObject({
-      id: mine.id, keptSelectionId: mine.id, recipeRevisionId: mine.recipeRevisionId,
-      servingFraction: 0.5, planRevision: mine.planRevision });
-    expect(preview.lines.some((line) => line.sources.some((source) =>
-      source.localDate === date))).toBe(true);
-
-    // Defence in depth needs 20261209090300 in this database; it is checked, never applied here.
+    expect(preview.informationalIssues).toContain(`Keeps your chosen ${mine.recipeName} on ${date} Meal 3.`);
+    expect(preview.choices.find((r) => r.localDate === date)).toMatchObject({ id: mine.id, keptSelectionId: mine.id,
+      recipeRevisionId: mine.recipeRevisionId, servingFraction: 0.5, planRevision: mine.planRevision });
+    expect(preview.lines.some((l) => l.sources.some((s) => s.localDate === date))).toBe(true);
     const guarded = LOCAL_DB && runSql(`select position('kept selection changed' in
-      pg_get_functiondef('public.recipe_accept_preview(uuid,uuid,boolean)'::regprocedure)) > 0;`)
-      .trim().split("\n").includes("t");
-    if (guarded) {
-      const stored = await admin.from("recipe_plan_previews").select("proof,state_rev")
-        .eq("id", preview.previewId).single();
-      expect(stored.error).toBeNull();
-      const forged = structuredClone(stored.data!.proof) as { choices: Record<string, unknown>[] };
-      for (const row of forged.choices) {
-        if (row.localDate === date) { delete row.keptSelectionId; row.expectedSelectionId = null; }
+      pg_get_functiondef('public.recipe_accept_preview(uuid,uuid,boolean)'::regprocedure)) > 0;`).trim().split("\n").includes("t");
+    if (guarded) await expectCode(acceptForged(preview.previewId, (p) => {
+      for (const r of p.choices as Record<string, unknown>[]) if (r.localDate === date) {
+        delete r.keptSelectionId; r.expectedSelectionId = null;
       }
-      const forgedId = await admin.rpc("recipe_store_preview", { p_user_id: a.id,
-        p_kind: "shopping", p_proof: forged, p_state_rev: stored.data!.state_rev,
-        p_expires_at: expiresAt() });
-      expect(forgedId.error).toBeNull();
-      previewIds.push(forgedId.data as string);
-      const overwrite = await aClient.rpc("recipe_accept_preview", { p_preview_id: forgedId.data,
-        p_request_id: crypto.randomUUID(), p_accept_approximate: true });
-      expect(overwrite.error?.code).toBe("40001");
-    }
-
-    await acceptPreview(aClient, a.id, preview.previewId, crypto.randomUUID(), true);
-    const after = await admin.from("recipe_plan_selections")
+    }), "40001");
+    await shopAccept(preview.previewId);
+    const after = await must<{ id: string; recipe_revision_id: string; serving_fraction: number;
+      plan_revision: number; superseded_at: string | null }>(admin.from("recipe_plan_selections")
       .select("id,recipe_revision_id,serving_fraction,plan_revision,superseded_at")
-      .eq("user_id", a.id).eq("local_date", date).eq("slot_id", "meal-3").single();
-    expect(after.error).toBeNull();
-    expect(after.data).toMatchObject({ id: mine.id, recipe_revision_id: mine.recipeRevisionId,
-      superseded_at: null });
-    expect(Number(after.data!.serving_fraction)).toBe(0.5);
-    if (guarded) expect(after.data!.plan_revision).toBe(mine.planRevision);
+      .eq("user_id", a.id).eq("local_date", date).eq("slot_id", "meal-3").single());
+    expect([after.id, after.recipe_revision_id, after.superseded_at, Number(after.serving_fraction)])
+      .toEqual([mine.id, mine.recipeRevisionId, null, 0.5]);
+    if (guarded) expect(after.plan_revision).toBe(mine.planRevision);
   }, 20_000);
 });

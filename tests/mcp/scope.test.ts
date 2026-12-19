@@ -1,182 +1,90 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HttpError } from "@/lib/server/auth";
 import { withTokenUser } from "@/lib/server/privileged";
 import { resetRateLimits } from "@/lib/server/ratelimit";
-import { HttpError } from "@/lib/server/auth";
 import { emulateTokenUser, type ScopeLog } from "@/tests/helpers/token-user-mock";
+import { mcpJsonPost, mcpPost as post, mcpRpc as rpc } from "./_helpers";
 
 vi.mock("@/lib/server/privileged", () => ({ withTokenUser: vi.fn() }));
-
 const { POST } = await import("@/app/api/mcp/route");
 const mockedWith = vi.mocked(withTokenUser);
-const USER_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 let log: ScopeLog = { required: [] };
-
-function tokenWith(scopes: string[], userId = USER_ID, tokenId = "tok-1") {
+const tokenWith = (scopes: string[], userId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", tokenId = "tok-1") =>
   mockedWith.mockImplementation(emulateTokenUser({ userId, tokenId, scopes }, log) as never);
-}
 
-const RETIRED_TOOLS = [
-  "add_food", "set_food_status", "get_day",
-  "log_gut", "search_foods", "log_food", "rules",
-];
-const READ_TOOLS = [
-  "get_body_data", "get_expenditure_status", "get_targets",
-  "get_constraints", "list_coach_messages", "get_today", "preview_day", "get_nutrition_totals",
-  "get_target_history", "list_foods", "get_pending_proposals",
-];
-
-const SPECIAL = {
-  set_constraints: "constraints:write", log_water: "log:write", list_shopping_lists: "shopping:read",
+const RETIRED = ["add_food", "set_food_status", "get_day", "log_gut", "search_foods", "log_food", "rules"];
+const READ = ["get_body_data", "get_expenditure_status", "get_targets", "get_constraints", "list_coach_messages",
+  "get_today", "preview_day", "get_nutrition_totals", "get_target_history", "list_foods", "get_pending_proposals"];
+const SPECIAL = { set_constraints: "constraints:write", log_water: "log:write", list_shopping_lists: "shopping:read",
   get_shopping_list: "shopping:read", add_shopping_item: "shopping:write", set_shopping_checked: "shopping:write",
-  list_training_sessions: "health:read",
-  get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
-  log_workout: "health:write", log_sleep: "health:write",
-};
-
-function rpc(method: string, name?: string): string {
-  return JSON.stringify({
-    jsonrpc: "2.0", id: 1, method,
-    params: name ? { name, arguments: {} } : {},
-  });
-}
-
-function post(body: string, token = "smc_x"): Request {
-  return new Request("https://app.test/api/mcp", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body,
-  });
-}
-
-async function listedTools(): Promise<string[]> {
-  const res = await POST(new Request("https://app.test/api/mcp", {
-    method: "POST",
-    headers: {
-      authorization: "Bearer smc_x",
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: rpc("tools/list"),
-  }));
-  const dataLine = (await res.text()).split("\n").find((line) => line.startsWith("data: "));
-  const parsed = JSON.parse(dataLine!.slice("data: ".length));
-  return (parsed.result.tools as { name: string }[]).map((tool) => tool.name);
-}
+  list_training_sessions: "health:read", get_workouts: "health:read", get_sleep: "health:read",
+  get_dynamic_nutrition: "health:read", log_workout: "health:write", log_sleep: "health:write" };
 
 describe("the MCP scope gate", () => {
-  beforeEach(() => {
-    mockedWith.mockReset();
-    resetRateLimits();
-    log = { required: [] };
-    tokenWith(["read", "constraints:write"]);
-  });
-
+  beforeEach(() => { mockedWith.mockReset(); resetRateLimits(); log = { required: [] }; tokenWith(["read", "constraints:write"]); });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("registers all 23 user-scoped tools and no others", async () => {
-    const names = await listedTools();
-    expect(names.sort()).toEqual([...READ_TOOLS, ...Object.keys(SPECIAL)].sort());
-    expect(names).not.toEqual(expect.arrayContaining(RETIRED_TOOLS));
-  });
+  it("registers all 23 tools, omits retired names from F-031, enforces read/owner/batch/auth/size/rate checks", async () => {
+    const res = await POST(mcpJsonPost(rpc("tools/list")));
+    const line = (await res.text()).split("\n").find((l) => l.startsWith("data: "));
+    const names = (JSON.parse(line!.slice(6)).result.tools as { name: string }[]).map((t) => t.name);
+    expect(names.sort()).toEqual([...READ, ...Object.keys(SPECIAL)].sort());
+    expect(names).not.toEqual(expect.arrayContaining(RETIRED));
 
-  it("keeps the deleted MCP tool names out of the gut check-in feature row", () => {
-    // F-031 still advertised `log_gut` and `get_day` as MCP tools after §4 deleted the legacy
-    // MCP surface. `log_gut` is gone everywhere; `get_day` survives only inside the coach's own
-    // read registry (F-094, `lib/coach/registry.ts`), which is not MCP, so the gut row may not
-    // claim either one.
     const features = readFileSync("docs/features.md", "utf8");
+    const row = features.split("\n").find((l) => l.startsWith("| F-031 |"));
     expect(features).not.toContain("log_gut");
-    const row = features.split("\n").find((line) => line.startsWith("| F-031 |"));
     expect(row, "F-031 row is missing").toBeTypeOf("string");
     expect(row).not.toContain("get_day");
-    // No backticked tool name may be presented as an MCP tool on this row.
     expect(row).not.toMatch(/MCP `[a-z_]+` tool/);
-  });
 
-  it("asks for read on every read tool and on tool listing", async () => {
-    for (const tool of READ_TOOLS) {
+    for (const tool of READ) {
       log.required = [];
       await POST(post(rpc("tools/call", tool)));
       expect(log.required[0], tool).toEqual(["read"]);
     }
-    log.required = [];
-    await POST(post(rpc("tools/list")));
-    expect(log.required[0]).toEqual(["read"]);
+    log.required = []; await POST(post(rpc("tools/list"))); expect(log.required[0]).toEqual(["read"]);
+    log.required = []; await POST(post(rpc("tools/call", "set_constraints")));
+    expect(log.required[0]).toEqual(["constraints:write"]);
+
+    tokenWith(["read"], "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "tok-2");
+    for (const tool of READ) expect((await POST(post(rpc("tools/call", tool)))).status, tool).not.toBe(404);
+
+    const batch = JSON.stringify([JSON.parse(rpc("tools/call", "set_constraints", 1)), JSON.parse(rpc("tools/call", "get_targets", 2))]);
+    log.required = []; expect((await POST(post(batch))).status).toBe(403);
+    expect(log.required[0]).toEqual(["constraints:write", "read"]);
+
+    mockedWith.mockRejectedValueOnce(new HttpError(403, "forbidden", 'Token lacks the "constraints:write" scope.'));
+    expect((await POST(post(rpc("tools/call", "set_constraints")))).status).toBe(403);
+    mockedWith.mockRejectedValueOnce(new HttpError(401, "unauthorized", "Unknown, revoked or expired token."));
+    const unauth = await POST(post(rpc("tools/list")));
+    expect([unauth.status, unauth.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
+
+    resetRateLimits(); mockedWith.mockClear();
+    expect((await POST(post(JSON.stringify({ pad: "x".repeat(70_000) })))).status).toBe(413);
+    expect((await POST(post("not json"))).status).toBe(400);
+    expect(mockedWith).toHaveBeenCalledTimes(2);
+
+    resetRateLimits(); mockedWith.mockClear();
+    let repeated!: Response;
+    for (let i = 0; i < 31; i += 1) repeated = await POST(post(rpc("tools/list")));
+    expect([repeated.status, mockedWith.mock.calls.length]).toEqual([429, 30]);
+    resetRateLimits(); mockedWith.mockClear();
+    let distinct!: Response;
+    for (let i = 0; i < 31; i += 1) distinct = await POST(post(rpc("tools/list"), { token: `fake-token-${i}` }));
+    expect(distinct.status).toBe(429);
+    expect(mockedWith.mock.calls.length).toBeLessThan(31);
   });
 
-  it.each(Object.entries(SPECIAL))("requires the exact scope for %s", async (name, scope) => {
+  it.each(Object.entries(SPECIAL))("requires exact scope for %s", async (name, scope) => {
     tokenWith(["read"]);
     expect((await POST(post(rpc("tools/call", name)))).status).toBe(403);
     expect(log.required[0]).toEqual([scope]);
   });
 
-  it.each(READ_TOOLS)("refuses %s without read", async name => {
+  it.each(READ)("refuses %s without read", async (name) => {
     tokenWith(["shopping:read", "health:read"]);
     expect((await POST(post(rpc("tools/call", name)))).status).toBe(403);
-  });
-
-  it("asks for constraints:write on set_constraints", async () => {
-    await POST(post(rpc("tools/call", "set_constraints")));
-    expect(log.required[0]).toEqual(["constraints:write"]);
-  });
-
-  it("lets any token owner reach the user-scoped tools", async () => {
-    tokenWith(["read"], "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "tok-2");
-    for (const tool of READ_TOOLS) {
-      const res = await POST(post(rpc("tools/call", tool)));
-      expect(res.status, tool).not.toBe(404);
-    }
-  });
-
-  it("requires every scope a batch needs", async () => {
-    const batch = JSON.stringify([
-      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "set_constraints", arguments: {} } },
-      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_targets", arguments: {} } },
-    ]);
-    tokenWith(["read"]);
-    const res = await POST(post(batch));
-    expect(log.required[0]).toEqual(["constraints:write", "read"]);
-    expect(res.status).toBe(403);
-  });
-
-  it("maps boundary authorization failures to HTTP responses", async () => {
-    mockedWith.mockRejectedValueOnce(
-      new HttpError(403, "forbidden", 'Token lacks the "constraints:write" scope.'),
-    );
-    expect((await POST(post(rpc("tools/call", "set_constraints")))).status).toBe(403);
-
-    mockedWith.mockRejectedValueOnce(
-      new HttpError(401, "unauthorized", "Unknown, revoked or expired token."),
-    );
-    const unauthorized = await POST(post(rpc("tools/list")));
-    expect(unauthorized.status).toBe(401);
-    expect(unauthorized.headers.get("www-authenticate")).toBe("Bearer");
-  });
-
-  it("rejects an oversized or malformed body after authentication", async () => {
-    const oversized = await POST(post(JSON.stringify({ pad: "x".repeat(70_000) })));
-    expect(oversized.status).toBe(413);
-    expect(mockedWith).toHaveBeenCalledTimes(1);
-
-    const malformed = await POST(post("not json"));
-    expect(malformed.status).toBe(400);
-    expect(mockedWith).toHaveBeenCalledTimes(2);
-  });
-
-  it("throttles repeated and distinct fabricated tokens before identity", async () => {
-    let repeated!: Response;
-    for (let i = 0; i < 31; i += 1) repeated = await POST(post(rpc("tools/list")));
-    expect(repeated.status).toBe(429);
-    expect(mockedWith).toHaveBeenCalledTimes(30);
-
-    resetRateLimits();
-    mockedWith.mockClear();
-    let distinct!: Response;
-    for (let i = 0; i < 31; i += 1) {
-      distinct = await POST(post(rpc("tools/list"), `fake-token-${i}`));
-    }
-    expect(distinct.status).toBe(429);
-    expect(mockedWith.mock.calls.length).toBeLessThan(31);
   });
 });

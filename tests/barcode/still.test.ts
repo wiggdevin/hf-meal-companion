@@ -2,79 +2,52 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScanReply } from "@/lib/barcode/client";
 import { fitWithin, gtinFromReply, readBarcodeFromStill, STILL_MAX_SIDE } from "@/lib/barcode/still";
 
-/** A stand-in for the zxing worker: answers each posted frame with `reply` (or never). */
 function fakeWorker(reply: ((id: number) => ScanReply) | null) {
-  const listeners = new Set<(event: Event) => void>();
-  const worker = {
-    posted: [] as unknown[],
-    terminate: vi.fn(),
-    addEventListener: vi.fn((_type: string, listener: (event: Event) => void) => { listeners.add(listener); }),
-    removeEventListener: vi.fn((_type: string, listener: (event: Event) => void) => { listeners.delete(listener); }),
-    postMessage: vi.fn((message: { id: number }) => {
-      worker.posted.push(message);
-      if (!reply) return;
-      queueMicrotask(() => listeners.forEach((listener) =>
-        listener({ data: reply(message.id) } as unknown as Event)));
+  const ls = new Set<(e: Event) => void>();
+  const w = {
+    posted: [] as unknown[], terminate: vi.fn(),
+    addEventListener: vi.fn((_t: string, l: (e: Event) => void) => { ls.add(l); }),
+    removeEventListener: vi.fn((_t: string, l: (e: Event) => void) => { ls.delete(l); }),
+    postMessage: vi.fn((m: { id: number }) => {
+      w.posted.push(m);
+      if (reply) queueMicrotask(() => ls.forEach((l) => l({ data: reply(m.id) } as unknown as Event)));
     }),
   };
-  return worker;
+  return w;
 }
-
 const pixels = { width: 4, height: 4, data: new Uint8ClampedArray(64) } as unknown as ImageData;
 const photo = new Blob(["jpeg"], { type: "image/jpeg" });
-const EAN = "4006381333931"; // a valid EAN-13
-const OTHER = "036000291452"; // a valid UPC-A
+const [EAN, OTHER] = ["4006381333931", "036000291452"];
 
-describe("fitWithin", () => {
-  it("scales the longest side down to the cap and never up", () => {
-    expect(fitWithin(4032, 3024, STILL_MAX_SIDE)).toEqual({ width: 1600, height: 1200 });
-    expect(fitWithin(3024, 4032, STILL_MAX_SIDE)).toEqual({ width: 1200, height: 1600 });
-    expect(fitWithin(800, 600, STILL_MAX_SIDE)).toEqual({ width: 800, height: 600 });
+describe("still barcode helpers", () => {
+  it("scales within cap and validates decoded replies", () => {
+    expect([fitWithin(4032, 3024, STILL_MAX_SIDE), fitWithin(3024, 4032, STILL_MAX_SIDE), fitWithin(800, 600, STILL_MAX_SIDE)])
+      .toEqual([{ width: 1600, height: 1200 }, { width: 1200, height: 1600 }, { width: 800, height: 600 }]);
+    expect([
+      gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }] }),
+      gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }, { text: EAN, format: "EAN-13" }] }),
+      gtinFromReply({ id: 1, results: [{ text: "4006381333932", format: "EAN-13" }] }),
+      gtinFromReply({ id: 1, results: [], error: true }),
+      gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }, { text: OTHER, format: "UPC-A" }] }),
+    ]).toEqual([EAN, EAN, null, null, null]);
   });
-});
 
-describe("gtinFromReply", () => {
-  it("keeps one valid code and refuses a bad check digit, an error or two different codes", () => {
-    expect(gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }] })).toBe(EAN);
-    expect(gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }, { text: EAN, format: "EAN-13" }] }))
-      .toBe(EAN);
-    expect(gtinFromReply({ id: 1, results: [{ text: "4006381333932", format: "EAN-13" }] })).toBeNull();
-    expect(gtinFromReply({ id: 1, results: [], error: true })).toBeNull();
-    expect(gtinFromReply({ id: 1, results: [{ text: EAN, format: "EAN-13" }, { text: OTHER, format: "UPC-A" }] }))
-      .toBeNull();
-  });
-});
-
-describe("readBarcodeFromStill", () => {
-  it("posts one downscaled frame to the scanner's worker and returns the code it read", async () => {
-    const worker = fakeWorker((id) => ({ id, results: [{ text: EAN, format: "EAN-13" }] }));
+  it("posts one frame, handles empty/timeout, terminates worker, and skips worker on decode error", async () => {
+    const w1 = fakeWorker((id) => ({ id, results: [{ text: EAN, format: "EAN-13" }] }));
     const toImageData = vi.fn(async () => pixels);
-    await expect(readBarcodeFromStill(photo, { createWorker: () => worker, toImageData })).resolves.toBe(EAN);
-    expect(toImageData).toHaveBeenCalledWith(photo, STILL_MAX_SIDE);
-    expect(worker.posted).toEqual([{ id: 1, data: pixels }]);
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-  });
+    await expect(readBarcodeFromStill(photo, { createWorker: () => w1, toImageData })).resolves.toBe(EAN);
+    expect([toImageData.mock.calls[0], w1.posted, w1.terminate.mock.calls.length])
+      .toEqual([[photo, STILL_MAX_SIDE], [{ id: 1, data: pixels }], 1]);
 
-  it("returns null when the photo holds no barcode", async () => {
-    const worker = fakeWorker((id) => ({ id, results: [] }));
-    await expect(readBarcodeFromStill(photo, { createWorker: () => worker, toImageData: async () => pixels }))
-      .resolves.toBeNull();
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-  });
-
-  it("gives up after the time limit and still frees the worker", async () => {
-    const worker = fakeWorker(null);
-    await expect(readBarcodeFromStill(photo, {
-      createWorker: () => worker, toImageData: async () => pixels, timeoutMs: 5,
-    })).resolves.toBeNull();
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-  });
-
-  it("returns null when the image cannot be opened, without starting a worker", async () => {
+    for (const [reply, timeoutMs] of [[(id: number) => ({ id, results: [] }), undefined], [null, 5]] as const) {
+      const w = fakeWorker(reply);
+      await expect(readBarcodeFromStill(photo, { createWorker: () => w, toImageData: async () => pixels, timeoutMs }))
+        .resolves.toBeNull();
+      expect(w.terminate).toHaveBeenCalledTimes(1);
+    }
     const createWorker = vi.fn(() => fakeWorker(null));
-    await expect(readBarcodeFromStill(photo, {
-      createWorker, toImageData: async () => { throw new Error("decode failed"); },
-    })).resolves.toBeNull();
+    await expect(readBarcodeFromStill(photo, { createWorker, toImageData: async () => { throw new Error("decode failed"); } }))
+      .resolves.toBeNull();
     expect(createWorker).not.toHaveBeenCalled();
   });
 });

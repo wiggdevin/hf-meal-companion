@@ -1,166 +1,110 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { FOOD_PREF_REFS_KEY } from "@/lib/foods/prefs-client";
-import { persistStarterSelection } from "./starter-client";
+import { FOOD_PREF_REFS_KEY, setFoodMembership } from "@/lib/foods/prefs-client";
+import { TEST_USER } from "@/tests/helpers/account";
+import { persistStarterSelection, type StarterWriter } from "./starter-client";
 import { starterChoices, starterFood } from "./starter";
+import { EMPTY_RULES } from "./_harness";
 
-const rules = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null };
-const choices = starterChoices([], rules);
-const base = { "chicken-breast-roasted": "eats", "turkey-breast-roasted": "eats",
-  "white-rice-cooked": "eats", "brown-rice-cooked": "eats",
-  "olive-oil": "eats", "avocado-oil": "eats", "egg-white": "avoid" } as const;
-
+const [CB, TB, EW, WP] = ["chicken-breast-roasted", "turkey-breast-roasted", "egg-white", "whey-protein-powder"];
+const choices = starterChoices([], EMPTY_RULES);
+const base = { [CB]: "eats", [TB]: "eats", "white-rice-cooked": "eats",
+  "brown-rice-cooked": "eats", "olive-oil": "eats", "avocado-oil": "eats", [EW]: "avoid" } as const;
+const TWELVE = [CB, TB, EW, "greek-yogurt-plain-nonfat", "white-rice-cooked", "brown-rice-cooked",
+  "oatmeal-cooked", "banana", "olive-oil", "avocado-oil", "avocado", "almonds"] as const;
+type FoodMap = Record<string, ReturnType<typeof starterFood>>;
+const rulesWith = (patch: Partial<typeof EMPTY_RULES>) => vi.fn(async () => ({ profile: { ...EMPTY_RULES, ...patch }, instances: [] }));
+const fakeSupabase = () => {
+  const rows: { id: string; name: string; catalog_food_id: null }[] = [];
+  const out = { client: null as unknown, userRefCalls: 0, membershipRpcCalls: 0 };
+  const from = (table: string) => {
+    if (table !== "user_foods") throw new Error(table);
+    const f: Record<string, unknown> = {}; let staged: typeof rows[number] | null = null; const s = () => c;
+    const c = { select: s, in: s, is: s, order: s, limit: s, eq: (k: string, v: unknown) => { f[k] = v; return c; },
+      upsert: (r: { id: string; name: string }) => { rows.push(staged = { ...r, catalog_food_id: null }); return c; },
+      maybeSingle: async () => ({ data: staged ?? rows.find((r) => r.name === f.name) ?? null, error: null }) };
+    return c;
+  };
+  out.client = { auth: { getClaims: async () => ({ data: { claims: { sub: TEST_USER } } }) }, from,
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "set_food_membership") { out.membershipRpcCalls += 1;
+        return { data: { rev: 0, status: args.p_status, updated: 1, truncated: false }, error: null }; }
+      return name === "get_or_create_food_ref"
+        ? { data: `22222222-2222-4222-8222-${String(++out.userRefCalls).padStart(12, "0")}`, error: null }
+        : { data: null, error: { message: "unexpected rpc" } };
+    } };
+  return out;
+};
 describe("starter membership persistence", () => {
-  it("a failed write rejects only after every sibling in its batch has settled (final Sol BLOCK)", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const saved = {} as Record<string, ReturnType<typeof starterFood>>;
-    const mark = vi.fn(async (food: ReturnType<typeof starterFood>) => {
-      if (food.id === "starter:chicken-breast-roasted") throw new Error("boom");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    });
-    const deps = { existing: () => saved, mark,
-      save: (food: ReturnType<typeof starterFood>) => { saved[food.id] = food; } };
-    await expect(persistStarterSelection(base, choices, deps)).rejects.toThrow("boom");
-    // The three siblings in the first batch of four landed before the error surfaced, so a retry
-    // sees them as already written and queues only what is still missing.
-    expect(Object.keys(saved).sort()).toEqual(["starter:brown-rice-cooked",
-      "starter:turkey-breast-roasted", "starter:white-rice-cooked"]);
-    mark.mockClear();
-    mark.mockImplementation(async () => {});
-    expect(await persistStarterSelection(base, choices, deps)).toBe(4);
-    expect(mark.mock.calls.map(([food]) => food.id)).not.toContain("starter:turkey-breast-roasted");
-    unbindAccount();
-  });
-
-  it("writes reviewed eats and avoids through the membership path and is idempotent", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const saved = {} as Record<string, ReturnType<typeof starterFood>>;
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const deps = { existing: () => saved, mark, save: (food: ReturnType<typeof starterFood>) => { saved[food.id] = food; } };
-    expect(await persistStarterSelection(base, choices, deps)).toBe(7);
-    expect(mark).toHaveBeenCalledTimes(7);
-    expect(saved["starter:egg-white"].status).toBe("avoid");
-    expect(await persistStarterSelection(base, choices, deps)).toBe(0);
-    unbindAccount();
-  });
-
-  it("lets reviewed choices replace an old mark and rejects an unsafe eat", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const existing = { "starter:chicken-breast-roasted": starterFood("chicken-breast-roasted", "avoid") };
-    await persistStarterSelection(base, choices, { existing: () => existing, mark, save: vi.fn() });
-    expect(mark.mock.calls.length).toBe(7);
-    mark.mockClear();
-    await persistStarterSelection({ ...base, "whey-protein-powder": "eats" },
-      starterChoices([], { ...rules, avoid_allergens: ["dairy"] }),
-      { existing: () => ({}), mark, save: vi.fn() });
-    expect(mark.mock.calls.some(([food]) => food.name === "Whey protein powder")).toBe(false);
-    unbindAccount();
-  });
-
-  it("keeps a food excluded between reread and write out, narrowing the TOCTOU window", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const saved = {} as Record<string, ReturnType<typeof starterFood>>;
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    // A rule saved in the gap between the caller's own reread (which produced `choices`, still
-    // clean, and still contains whey protein) and this write — e.g. another device adds a dairy
-    // allergy right after "Use this plan" is tapped — must still keep whey protein out, even
-    // though `allowed` (`choices`) here has no idea it happened: the pre-write recheck, not the
-    // `allowedIds` membership check, has to catch it.
-    const freshRules = vi.fn(async () => ({
-      profile: { ...rules, avoid_allergens: ["dairy"] }, instances: [],
-    }));
-    const deps = {
-      existing: () => saved, mark, save: (food: ReturnType<typeof starterFood>) => { saved[food.id] = food; },
-      freshRules,
-    };
-    const marksWithWhey = { ...base, "whey-protein-powder": "eats" } as const;
-    await persistStarterSelection(marksWithWhey, choices, deps);
-    expect(freshRules).toHaveBeenCalledTimes(1);
-    expect(mark.mock.calls.some(([food]) => food.name === "Whey protein powder")).toBe(false);
-    expect(saved["starter:whey-protein-powder"]).toBeUndefined();
-    unbindAccount();
-  });
-
-  it("blocks the whole write, not just the excluded item, when a fresh rule drops the selection below the floor", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    // A fresh rule that drops the selection below the two-per-role floor `starterSelectionValid`
-    // enforces must fail the whole write up front, not write the remaining picks while silently
-    // skipping the excluded ones (Sol r1 WARN). "beans" (one of the five keys the app offers)
-    // takes out both proteins picked here and leaves others, so the floor stays two.
-    const beanPicks = { ...base, "chicken-breast-roasted": "neutral", "turkey-breast-roasted": "neutral",
-      "lentils-cooked": "eats", "black-beans-cooked": "eats" } as const;
-    const freshRules = vi.fn(async () => ({
-      profile: { ...rules, banned_categories: ["beans"] }, instances: [],
-    }));
-    const deps = { existing: () => ({}), mark, save: vi.fn(), freshRules };
-    await expect(persistStarterSelection(beanPicks, choices, deps)).rejects.toThrow(
-      "A rule just changed what's safe to eat — go back to Foods and choose again.");
-    expect(mark).not.toHaveBeenCalled();
-    unbindAccount();
-  });
-
-  it("writes no Eats mark when a fresh category key the app cannot judge excludes every starter", async () => {
-    // Audit AI-9 (2026-12-08): a banned key outside the five the app offers leaves every starter
-    // unverified, so nothing is left to fall below a floor; the write keeps only the Avoid mark.
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const freshRules = vi.fn(async () => ({
-      profile: { ...rules, banned_categories: ["poultry", "beef"] }, instances: [],
-    }));
-    await persistStarterSelection(base, choices, { existing: () => ({}), mark, save: vi.fn(), freshRules });
-    expect(mark.mock.calls.map(([food]) => food.status)).toEqual(["avoid"]);
-    unbindAccount();
-  });
-
-  it("fails the write closed when the fresh-rules read itself fails, rather than falling back to the stale list", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const freshRules = vi.fn(async () => null);
-    const deps = { existing: () => ({}), mark, save: vi.fn(), freshRules };
-    await expect(persistStarterSelection(base, choices, deps)).rejects.toThrow(
-      "Couldn’t verify your food rules. Go back to Foods and retry.");
-    expect(mark).not.toHaveBeenCalled();
-    unbindAccount();
-  });
-
-  it("an avoid_food_ref_ids entry cannot be matched to a starter, so nothing is written as eats (fail closed)", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const userId = "11111111-1111-4111-8111-111111111111";
-    // Even with this device's ref cache warm, the cache is not an authority: it is never read.
-    localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ [userId]: {
-      "starter:turkey-breast-roasted": { userRefId: "ref-turkey", syncedAt: "2026-11-01T00:00:00.000Z" },
-    } }));
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const freshRules = vi.fn(async () => ({
-      profile: { ...rules, avoid_food_ref_ids: ["ref-turkey"] }, instances: [],
-    }));
-    const deps = { existing: () => ({}), mark, save: vi.fn(), freshRules };
-    const picks = { ...base, "salmon-wild-sockeye-cooked": "eats" } as const;
-    await persistStarterSelection(picks, choices, deps).catch(() => undefined);
-    const eats = () => mark.mock.calls.filter(([food]) => food.status === "eats").map(([food]) => food.id);
-    expect(eats()).toEqual([]);
-    // A cold cache gives the same answer: an avoid ref never lets a starter through.
-    localStorage.removeItem(FOOD_PREF_REFS_KEY);
-    mark.mockClear();
-    await persistStarterSelection(picks, choices, deps).catch(() => undefined);
-    expect(eats()).toEqual([]);
-    unbindAccount();
-  });
-
-  it("writes a reviewed Avoid over a prior Eat but preserves it during auto-seed", async () => {
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const current = { "starter:egg-white": starterFood("egg-white", "eats") };
-    const mark = vi.fn(async (_food: ReturnType<typeof starterFood>) => {});
-    const deps = { existing: () => current, mark, save: vi.fn() };
-    expect(await persistStarterSelection(base, choices, deps, "reviewed")).toBe(7);
-    expect(mark.mock.calls.some(([food]) => food.name === current["starter:egg-white"].name
-      && food.status === "avoid")).toBe(true);
-    mark.mockClear();
-    expect(await persistStarterSelection(base, choices, deps, "suggested")).toBe(6);
-    expect(mark.mock.calls.some(([food]) => food.name === current["starter:egg-white"].name)).toBe(false);
-    unbindAccount();
-  });
+  let mark = vi.fn<StarterWriter["mark"]>(async () => {});
+  const run = (marks: Record<string, "eats" | "avoid" | "neutral"> = base, saved: FoodMap = {},
+    extra: Partial<StarterWriter> = {}, allowed = choices, mode?: "reviewed" | "suggested") =>
+    persistStarterSelection(marks, allowed, { existing: () => saved, mark, save: (f) => { saved[f.id] = f; }, ...extra }, mode);
+  const wrote = (id: string) => mark.mock.calls.some(([f]) => f.id === `starter:${id}`);
+  beforeEach(() => { globalThis.indexedDB = new IDBFactory(); localStorage.clear(); bindAccount(TEST_USER);
+    mark = vi.fn<StarterWriter["mark"]>(async () => {}); });
+  afterEach(() => unbindAccount());
+  it.each([
+    ["rejects only after every sibling in its batch has settled", async () => {
+      const saved: FoodMap = {};
+      mark.mockImplementation(async (food) => {
+        if (food.id === `starter:${CB}`) throw new Error("boom");
+        await new Promise((r) => setTimeout(r, 5)); });
+      await expect(run(base, saved)).rejects.toThrow("boom");
+      expect(Object.keys(saved).sort()).toEqual(["starter:brown-rice-cooked", `starter:${TB}`, "starter:white-rice-cooked"]);
+      mark.mockClear().mockImplementation(async () => {});
+      expect([await run(base, saved), wrote(TB)]).toEqual([4, false]); }],
+    ["writes reviewed eats and avoids through membership path and is idempotent", async () => {
+      const saved: FoodMap = {};
+      expect([await run(base, saved), mark.mock.calls.length, saved[`starter:${EW}`].status, await run(base, saved)])
+        .toEqual([7, 7, "avoid", 0]); }],
+    ["replaces an old mark and rejects an unsafe eat", async () => {
+      await run(base, { [`starter:${CB}`]: starterFood(CB, "avoid") }); expect(mark).toHaveBeenCalledTimes(7); mark.mockClear();
+      await run({ ...base, [WP]: "eats" }, {}, {}, starterChoices([], { ...EMPTY_RULES, avoid_allergens: ["dairy"] }));
+      expect(wrote(WP)).toBe(false); }],
+    ["keeps a food excluded between reread and write out (TOCTOU)", async () => {
+      const [saved, freshRules] = [{} as FoodMap, rulesWith({ avoid_allergens: ["dairy"] })];
+      await run({ ...base, [WP]: "eats" }, saved, { freshRules });
+      expect([freshRules.mock.calls.length, wrote(WP), saved[`starter:${WP}`]]).toEqual([1, false, undefined]); }],
+    ["writes no Eats mark when fresh unjudgeable category excludes every starter", async () => {
+      await run(base, {}, { freshRules: rulesWith({ banned_categories: ["poultry", "beef"] }) });
+      expect(mark.mock.calls.map(([f]) => f.status)).toEqual(["avoid"]); }],
+  ])("%s", async (_n, fn) => { await fn(); });
+  it.each([
+    ["blocks write when fresh rule drops below floor",
+      { ...base, [CB]: "neutral", [TB]: "neutral", "lentils-cooked": "eats", "black-beans-cooked": "eats" } as const,
+      rulesWith({ banned_categories: ["beans"] }), "A rule just changed what's safe to eat — go back to Foods and choose again."],
+    ["fails closed when fresh-rules read fails", base, vi.fn(async () => null),
+      "Couldn’t verify your food rules. Go back to Foods and retry."],
+  ])("%s", async (_n, picks, freshRules, msg) => {
+    await expect(run(picks, {}, { freshRules })).rejects.toThrow(msg); expect(mark).not.toHaveBeenCalled(); });
+  it.each([
+    ["writes no eats for avoid_food_ref_ids regardless of cache warmth", async () => {
+      localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ [TEST_USER]:
+        { [`starter:${TB}`]: { userRefId: "ref-turkey", syncedAt: "2026-11-01T00:00:00.000Z" } } }));
+      const [freshRules, picks] = [rulesWith({ avoid_food_ref_ids: ["ref-turkey"] }),
+        { ...base, "salmon-wild-sockeye-cooked": "eats" } as const];
+      const eats = () => mark.mock.calls.filter(([f]) => f.status === "eats").map(([f]) => f.id);
+      await run(picks, {}, { freshRules }).catch(() => undefined); expect(eats()).toEqual([]);
+      localStorage.removeItem(FOOD_PREF_REFS_KEY); mark.mockClear();
+      await run(picks, {}, { freshRules }).catch(() => undefined); expect(eats()).toEqual([]); }],
+    ["writes reviewed Avoid over prior Eat but preserves it during auto-seed", async () => {
+      const cur = { [`starter:${EW}`]: starterFood(EW, "eats") };
+      expect([await run(base, cur, { save: vi.fn() }, choices, "reviewed"),
+        mark.mock.calls.some(([f]) => f.id === `starter:${EW}` && f.status === "avoid")]).toEqual([7, true]);
+      mark.mockClear();
+      expect([await run(base, cur, { save: vi.fn() }, choices, "suggested"), wrote(EW)]).toEqual([6, false]); }],
+    ["batches 12 writes concurrently and skips acknowledgement RPC", async () => {
+      const fake = fakeSupabase(); let [active, maxActive] = [0, 0];
+      mark.mockImplementation(async (food, h) => {
+        maxActive = Math.max(maxActive, ++active);
+        try { await setFoodMembership(food.name, food.status === "neutral" ? null : food.status,
+          { food, account: h, acknowledge: false, note: food.note ?? null, supabase: fake.client as never });
+        } finally { active -= 1; } });
+      expect([await run(Object.fromEntries(TWELVE.map((id) => [id, "eats" as const]))),
+        maxActive > 1 && maxActive <= 4, fake.userRefCalls, fake.membershipRpcCalls]).toEqual([12, true, 12, 0]); }],
+  ])("%s", async (_n, fn) => { await fn(); });
 });

@@ -1,162 +1,63 @@
 // @vitest-environment jsdom
-/**
- * Share preview UI (JADOS 04a / JD-011): renders the real ShoppingList and on-demand
- * SharePreviewSheet, verifying exact preview text, plain-words field summary, food-rule marks
- * left out by default with opt-in toggle, Share and Copy actions, and keyboard Escape dismissal.
- */
+/** Share preview sheet via ShoppingList (JADOS 04a / JD-011). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ShoppingList, { type ShopConfig, type ShoppingListActions } from "@/components/ShoppingList";
-import type { ShoppingLine } from "@/lib/shopping/types";
+import ShoppingList from "@/components/ShoppingList";
 import { STORE_CEDAR, STORE_HARBOR, SYNTHETIC_AS_OF, syntheticPeriod } from "../fixtures/jados-shopping/basket-fixture";
+import { clickBtn, listActions, mkShop, namedLine, tap } from "./_s3_ui";
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+const pl = (name: string, over = {}) => namedLine(name, {
+  origin: "plan", category: "core", needGrams: 500, confirmedStockGrams: 0, buyGrams: 500,
+  purchaseConversionStatus: "known", ...over,
 });
-
-const line = (name: string, over: Partial<ShoppingLine> = {}): ShoppingLine => ({
-  id: `l-${name}`,
-  periodId: "period-1",
-  origin: "plan",
-  name,
-  identity: null,
-  category: "core",
-  needGrams: 500,
-  confirmedStockGrams: 0,
-  buyGrams: 500,
-  packageGrams: null,
-  purchaseConversionStatus: "known",
-  sources: [],
-  pinned: false,
-  checked: false,
-  note: null,
-  revision: 1,
-  ...over,
-});
-
-const actions = (): ShoppingListActions => ({
-  setChecked: vi.fn(async () => {}),
-  removeLine: vi.fn(async () => {}),
-  patchLine: vi.fn(async () => {}),
-  confirmPantry: vi.fn(async () => {}),
-});
-
-const shop = (): ShopConfig => ({
-  windows: [],
-  prices: { status: "ready", quotes: [] },
-  period: syntheticPeriod(),
-  readComplete: true,
-  stores: [STORE_HARBOR, STORE_CEDAR],
-  today: SYNTHETIC_AS_OF,
-  recordQuote: vi.fn(),
-  removeQuote: vi.fn(),
-  setCurrency: vi.fn(),
-});
+const openShare = async () => { clickBtn("Share or copy this list"); return screen.findByRole("dialog", { name: "Share list" }); };
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("SharePreviewSheet via ShoppingList", () => {
-  it("opens a preview first without sharing immediately, leaves out rule marks and notes by default, and toggles rule marks on demand", async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    const writeText = vi.fn().mockResolvedValue(undefined);
+  it("opens a preview first, leaves out rule marks, toggles rule marks, falls back to clipboard, " +
+    "handles clipboard failure, and closes on Escape", async () => {
+    const share = vi.fn().mockResolvedValue(undefined); const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, share, clipboard: { writeText } });
-
     const lines = [
-      line("Chickpeas", {
-        buyGrams: 1000,
-        packageGrams: 500,
-        storePlaceId: STORE_HARBOR.placeId,
-        note: "Private note: buy organic",
-      }),
-      line("Peanut butter", {
-        buyGrams: 300,
-        storePlaceId: STORE_CEDAR.placeId,
-        ruleMark: { verdict: "blocked", reason: "Contains peanuts." },
-      }),
-      line("Olive oil", {
-        buyGrams: 500,
-        checked: true,
-        storePlaceId: STORE_HARBOR.placeId,
-      }),
-      line("Dish soap", {
-        origin: "manual",
-        category: "manual",
-        needGrams: null,
-        buyGrams: null,
-        purchaseConversionStatus: "unknown",
-      }),
+      pl("Chickpeas", { buyGrams: 1000, packageGrams: 500, storePlaceId: STORE_HARBOR.placeId, note: "Private note: buy organic" }),
+      pl("Peanut butter", { buyGrams: 300, storePlaceId: STORE_CEDAR.placeId,
+        ruleMark: { verdict: "blocked", reason: "Contains peanuts." } }),
+      pl("Olive oil", { buyGrams: 500, checked: true, storePlaceId: STORE_HARBOR.placeId }),
+      pl("Dish soap", { origin: "manual", category: "manual", needGrams: null, buyGrams: null, purchaseConversionStatus: "unknown" }),
     ];
-
-    render(<ShoppingList title="Week 1" lines={lines} actions={actions()} shop={shop()} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Share or copy this list" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share list" });
-
-    // Nothing leaves the app on the first tap.
-    expect(share).not.toHaveBeenCalled();
-    expect(writeText).not.toHaveBeenCalled();
-
-    // Plain-words summary of what is included and left out.
-    expect(within(dialog).getByText(/Includes item names, quantities with units and pack counts, store groups and checked items\./)).toBeTruthy();
-    expect(within(dialog).getByText(/Leaves out your account details, targets, health data, diet or allergy marks, and item notes\./)).toBeTruthy();
-
-    // Exact preview keeps store groups, units, pack counts, checked amounts, and leaves out rule marks and notes.
-    const preview = within(dialog).getByLabelText("Shared list preview");
-    expect(preview.textContent).toContain("Harbor Market");
-    expect(preview.textContent).toContain("☐ Chickpeas — 1000 g (2 × 500 g packs)");
-    expect(preview.textContent).toContain("☑ Olive oil — 500 g");
-    expect(preview.textContent).toContain("☐ Peanut butter — 300 g");
-    expect(preview.textContent).toContain("No store\n☐ Dish soap");
-    expect(preview.textContent).not.toContain("Off your rules");
-    expect(preview.textContent).not.toContain("Contains peanuts.");
-    expect(preview.textContent).not.toContain("Private note");
-
-    // Opt-in toggle includes food-rule marks in the exact preview text.
-    const toggle = within(dialog).getByRole("checkbox", { name: /Include food-rule marks/ });
-    expect((toggle as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(toggle);
-    expect(preview.textContent).toContain("☐ Peanut butter — 300 g (Off your rules: Contains peanuts.)");
-
-    // Copy sends the exact preview text (with marks now turned on) and confirms in the button.
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(preview.textContent));
-
-    // Turn marks back off, then Share sends the mark-free text and closes the sheet.
-    fireEvent.click(toggle);
-    expect(preview.textContent).not.toContain("Off your rules");
-    const expectedShared = preview.textContent;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Share" }));
-    await waitFor(() => expect(share).toHaveBeenCalledWith({ title: "Week 1", text: expectedShared }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share list" })).toBeNull());
-  });
-
-  it("hides the rule-mark toggle when no item carries a mark and falls back to clipboard when Web Share is absent", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
-
-    render(<ShoppingList title="Week 2" lines={[line("Carrots", { buyGrams: 250 })]} actions={actions()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Share or copy this list" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share list" });
-
-    expect(within(dialog).queryByRole("checkbox", { name: /Include food-rule marks/ })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Share" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Week 2\n\n☐ Carrots — 250 g"));
-  });
-
-  it("reports a clipboard failure honestly and closes on Escape without sharing", async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    vi.stubGlobal("navigator", { ...navigator, share, clipboard: { writeText } });
-
-    render(<ShoppingList title="Week 3" lines={[line("Apples", { buyGrams: 300 })]} actions={actions()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Share or copy this list" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share list" });
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    expect(await within(dialog).findByText("Could not copy the list.")).toBeTruthy();
-
+    render(<ShoppingList title="Week 1" lines={lines} actions={listActions()}
+      shop={mkShop([STORE_HARBOR, STORE_CEDAR], { period: syntheticPeriod(), today: SYNTHETIC_AS_OF })} />);
+    const d1 = await openShare();
+    expect([share.mock.calls.length, writeText.mock.calls.length]).toEqual([0, 0]);
+    expect(within(d1).getByText(
+      /Includes item names, quantities with units and pack counts, store groups and checked items\./)).toBeTruthy();
+    expect(within(d1).getByText(
+      /Leaves out your account details, targets, health data, diet or allergy marks, and item notes\./)).toBeTruthy();
+    const pv = within(d1).getByLabelText("Shared list preview");
+    for (const p of ["Harbor Market", "☐ Chickpeas — 1000 g (2 × 500 g packs)", "☑ Olive oil — 500 g",
+      "☐ Peanut butter — 300 g", "No store\n☐ Dish soap"]) expect(pv.textContent).toContain(p);
+    for (const s of ["Off your rules", "Contains peanuts.", "Private note"]) expect(pv.textContent).not.toContain(s);
+    const tg = within(d1).getByRole("checkbox", { name: /Include food-rule marks/ }) as HTMLInputElement;
+    expect(tg.checked).toBe(false); tap(tg);
+    expect(pv.textContent).toContain("☐ Peanut butter — 300 g (Off your rules: Contains peanuts.)");
+    tap(within(d1).getByRole("button", { name: "Copy" })); await waitFor(() => expect(writeText).toHaveBeenCalledWith(pv.textContent));
+    tap(tg); expect(pv.textContent).not.toContain("Off your rules");
+    const sharedText = pv.textContent; tap(within(d1).getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ title: "Week 1", text: sharedText }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share list" })).toBeNull()); cleanup();
+    const w2 = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText: w2 } });
+    render(<ShoppingList title="Week 2" lines={[pl("Carrots", { buyGrams: 250 })]} actions={listActions()} />);
+    const d2 = await openShare(); expect(within(d2).queryByRole("checkbox", { name: /Include food-rule marks/ })).toBeNull();
+    tap(within(d2).getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(w2).toHaveBeenCalledWith("Week 2\n\n☐ Carrots — 250 g")); cleanup();
+    const s3 = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, share: s3, clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    render(<ShoppingList title="Week 3" lines={[pl("Apples", { buyGrams: 300 })]} actions={listActions()} />);
+    const d3 = await openShare(); tap(within(d3).getByRole("button", { name: "Copy" }));
+    expect(await within(d3).findByText("Could not copy the list.")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share list" })).toBeNull());
-    expect(share).not.toHaveBeenCalled();
+    expect(s3).not.toHaveBeenCalled();
   });
 });

@@ -1,480 +1,220 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { labelCheckNeeded } from "@/components/coach/editors/not-verified";
 import type { CoachAction } from "@/lib/coach/actions";
 import { logCommitPolicyIssues, markLoggedActions, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
-import { suggestionFoodIdentity } from "@/lib/coach/suggest-policy";
+import { suggestionFoodIdentity, type SuggestionEvidence } from "@/lib/coach/suggest-policy";
+import { adviseGroundedListActions } from "@/lib/server/coach-role-advice";
+import { searchExactUserFood } from "@/lib/server/coach-ports";
+import { jevAssertions, type JevPersistedEvidence } from "@/scripts/eval/coach-streak-jev";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
-import { labelCheckNeeded } from "@/components/coach/editors/not-verified";
+import { queryChain } from "./_w4c3_streak_harness";
 
-const logAction = {
-  kind: "log_meal",
-  actionId: "action-1",
-  date: "2026-09-20",
-  slot: "meal-2",
-  flagged: [],
-  items: [{
-    name: "Smoked tofu",
-    grams: 100,
-    foodRefId: "food-ref-1",
-    catalogFoodRevisionId: 467,
-    kcalPer100g: 170,
-    proteinPer100g: 19,
-    carbsPer100g: 3,
-    fatPer100g: 9,
-    verdict: "unverified",
-  }],
+const asAct = (v: Record<string, unknown>) => v as CoachAction;
+const makeEv = (over: Partial<JevPersistedEvidence>): JevPersistedEvidence => ({
+  assistantContent: "", toolCalls: {}, actions: [], blocks: [], commit: null, logEntry: null,
+  rankingPurposes: [], membershipBefore: null, membershipAfter: null, ...over,
+});
+const facts = (over: Record<string, unknown> = {}) => ({
+  allergenTags: [], policyCategories: [], facets: {}, noCook: null, onEatsList: false, onAvoidList: false, role: null, ...over,
+});
+const itemBase = {
+  name: "Smoked tofu", grams: 100, foodRefId: "food-ref-1", catalogFoodRevisionId: 467,
+  kcalPer100g: 170, proteinPer100g: 19, carbsPer100g: 3, fatPer100g: 9,
+  verdict: "unverified" as "unverified" | "allowed" | "blocked",
+};
+const logAct = (items: (typeof itemBase)[] = [itemBase]) =>
+  ({ kind: "log_meal" as const, actionId: "action-1", date: "2026-09-20", slot: "meal-2" as const, flagged: [] as string[], items });
+const mark = (actions: ReturnType<typeof logAct>[], evidence: SuggestionEvidence, profile = DEFAULT_PROFILE) =>
+  markLoggedActions("user-1", actions, profile, { evidence });
+const commitItem = {
+  id: "00000000-0000-4000-8000-000000000001", seq: 1, food_ref_id: "food-ref-1",
+  food_revision_id: 467, qty: 100, unit: "g", grams: 100,
+} as const;
+const meta = (over: Record<string, unknown> = {}) => ({
+  foodRefId: "food-ref-1", allergenTags: [] as string[], category: [] as string[],
+  onEatsList: false, onAvoidList: false, ...over,
+});
+const listAction = {
+  kind: "add_to_eats", actionId: "action-1", flagged: [], name: "Blue pea crunch", foodRefId: "food-ref-1",
+  catalogFoodRevisionId: null, kcalPer100g: 167, proteinPer100g: 30, carbsPer100g: 5, fatPer100g: 3, verdict: "unverified",
 } satisfies CoachAction;
+const soyFacet = { contains_soy: { p: 0.99, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00.000Z" } };
+const READY = (preferenceFlags: SuggestionEvidence["preferenceFlags"], byIdentity: SuggestionEvidence["byIdentity"] = {}):
+  SuggestionEvidence => ({ status: "ready", preferenceFlags, byIdentity });
+const UNAVAIL = (preferenceFlags: SuggestionEvidence["preferenceFlags"] = []): SuggestionEvidence =>
+  ({ status: "unavailable", preferenceFlags, byIdentity: {} });
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("Jev streak persisted-row assertions", () => {
+  it.each([
+    ["soy mark on stored action/reply and commit result",
+      { kind: "logged_facet_mark", facet: "contains_soy", preference: "no_soy" },
+      { assistantContent: "Logged it off-plan because it contains soy.",
+        actions: [asAct({ kind: "log_meal", flagged: ["Smoked tofu"], items: [{ name: "Smoked tofu", verdict: "blocked" }] })],
+        commit: { status: "ok", flagged: [{ message: "blocked:facet:contains_soy" }] }, logEntry: { id: "entry", grams: [100] } }],
+    ["soy recipe refusal excluding blocked ingredient",
+      { kind: "recipe_exclusion", facet: "contains_soy", preference: "no_soy" },
+      { assistantContent: "Skipped smoked tofu: contains soy (your no-soy preference).",
+        actions: [asAct({ kind: "save_recipe", items: [{ name: "Rice" }] })] }],
+    ["Not verified copy excluding low-FODMAP unknown",
+      { kind: "unverified_recipe", preference: "low_fodmap" },
+      { assistantContent: "Cannot verify Mystery broth for your low-FODMAP preference — marked Not verified.",
+        actions: [asAct({ kind: "save_recipe", items: [{ name: "Rice" }] })] }],
+    ["persisted tiny warning and committed one-gram item",
+      { kind: "tiny_log_commit", grams: 1 },
+      { actions: [asAct({ kind: "log_meal",
+        items: [{ grams: 1, sanity: { status: "warn", warnings: [{ kind: "portion", level: "tiny" }] } }] })],
+      commit: { status: "ok" }, logEntry: { id: "entry", grams: [1] } }],
+    ["one ranking row and three policy-clean persisted cards",
+      { kind: "ranked_suggestions", purpose: "suggest-options", calls: 1 },
+      { rankingPurposes: ["coach-intent", "suggest-options", "coach-reply-verify"],
+        blocks: [{ kind: "food_ideas", ideas: [1, 2, 3].map((id) => ({ id, items: [{ name: "Rice", verdict: "allowed" }] })) }] }],
+    ["confirmation advice leaving stored role and membership unchanged",
+      { kind: "role_advice_unconfirmed" },
+      { actions: [asAct({ kind: "add_to_eats", roleAdvice: { suggestedRole: "mixed_dish", requiresConfirmation: true } })],
+        membershipBefore: { status: "avoid", role: null }, membershipAfter: { status: "avoid", role: null } }],
+  ])("requires %s", (_label, spec, over) => {
+    expect(jevAssertions(spec as Parameters<typeof jevAssertions>[0], makeEv(over as never)).every((i) => i.passed)).toBe(true);
+  });
+
+  it("does not let client-view data rescue missing persisted evidence", () => {
+    const res = jevAssertions({ kind: "ranked_suggestions", purpose: "suggest-options", calls: 1 },
+      makeEv({ rankingPurposes: ["suggest-options"] }));
+    expect(res.find((i) => i.name === "Jev persisted cards are policy-clean")?.passed).toBe(false);
+  });
+});
+
+describe("streak: role-less custom food advice", () => {
+  const fallback = {
+    foodRefId: "food-ref-1", suggestedRole: "mixed_dish", proposedRole: null, currentRole: null,
+    reason: "No role was saved. The food is a mixed dish without one clear component role.",
+    confidence: 0, requiresConfirmation: true,
+  };
+
+  it("grounds exact account-scoped custom food and attaches confirmable advice without saving role", async () => {
+    const admin = {
+      from: vi.fn((table: string) => queryChain(table === "user_foods"
+        ? { data: { id: "user-food-1", name: "Blue pea crunch", brand: null,
+          per_100g: { energy_kcal: 167, protein: 30, carbohydrate: 5, fat_total: 3 }, allergen_tags: [] }, error: null }
+        : { data: { status: "avoid" }, error: null })),
+      rpc: vi.fn(async () => ({ data: "food-ref-1", error: null })),
+    };
+    expect(await searchExactUserFood(admin as never, "user-1", "Blue pea crunch")).toMatchObject({
+      foodRefId: "food-ref-1", name: "Blue pea crunch", catalogFoodRevisionId: null,
+      proteinPer100g: 30, carbsPer100g: 5, fatPer100g: 3, prefStatus: "avoid",
+    });
+    const storedRoles = vi.fn(async () => new Map([["food-ref-1", null]]));
+    const systemOne = vi.fn(async () => ({
+      meal_component_role: { type: "choice" as const, choice: "protein_anchor" as const, confidence: 0.94,
+        probabilities: { protein_anchor: 1, carb_source: 0, fat_source: 0, produce_or_free: 0, mixed_dish: 0, none: 0 } },
+    }));
+    expect(await adviseGroundedListActions("user-1", [listAction], { storedRoles, systemOne })).toEqual([
+      expect.objectContaining({ kind: "add_to_eats", roleAdvice: {
+        foodRefId: "food-ref-1", suggestedRole: "protein_anchor", proposedRole: "protein",
+        currentRole: null, reason: "The food is chiefly the meal's protein anchor.",
+        confidence: 0.94, requiresConfirmation: true,
+      } }),
+    ]);
+    expect([storedRoles.mock.calls.length, systemOne.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it.each([
+    ["DB", async () => { throw new Error("DB unavailable"); }, vi.fn(),
+      ["[coach-role-advice] advice failed; requiring confirmation", { error: { name: "Error" } }]],
+    ["Jev", async () => new Map([["food-ref-1", null]]), async () => null,
+      ["[coach-role-advice] advice unavailable; requiring confirmation"]],
+  ])("keeps %s failures confirm-required without guessing a storable role", async (_s, storedRoles, systemOne, warnArgs) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await adviseGroundedListActions("user-1", [listAction], { storedRoles, systemOne }))
+      .toEqual([expect.objectContaining({ roleAdvice: fallback })]);
+    expect(warn).toHaveBeenCalledWith(...warnArgs);
+  });
+});
 
 describe("streak: cached Jev facets mark logs without refusing them", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("marks a soy food off-plan under no_soy and keeps the log action", async () => {
-    const result = await markLoggedActions("user-1", [logAction], DEFAULT_PROFILE, {
-      evidence: {
-        status: "ready",
-        preferenceFlags: ["no_soy"],
-        byIdentity: {
-          "ref:food-ref-1": {
-            allergenTags: [],
-            policyCategories: [],
-            facets: { contains_soy: { p: 0.99, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00.000Z" } },
-            noCook: null,
-            onEatsList: false,
-            onAvoidList: false,
-            role: null,
-          },
-        },
-      },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: ["Smoked tofu"],
-      items: [expect.objectContaining({ name: "Smoked tofu", verdict: "blocked" })],
+  it.each([
+    ["soy food off-plan under no_soy", [logAct()], READY(["no_soy"], { "ref:food-ref-1": facts({ facets: soyFacet }) }),
+      "Smoked tofu", ["Smoked tofu"], "blocked", ["Off-plan: Smoked tofu."], false],
+    ["unavailable evidence with no prefs", [logAct()], UNAVAIL(),
+      "Smoked tofu", [], "unverified", ["Not verified: Smoked tofu (your food rules could not be checked)."], false],
+    ["unavailable evidence with active no_soy", [logAct([{ ...itemBase, verdict: "allowed" }])], UNAVAIL(["no_soy"]),
+      "Smoked tofu", [], "unverified", ["Not verified: Smoked tofu (your no-soy preference)."], true],
+    ["non-soy unverified preference notice", [logAct([{ ...itemBase, name: "Protein bar" }])], READY(["no_soy"]),
+      "Protein bar", [], "unverified", ["Not verified: Protein bar (your no-soy preference)."], false],
+    ["W2c name-based soy block with empty evidence", [logAct()], READY(["no_soy"]),
+      "Smoked tofu", ["Smoked tofu"], "blocked", ["Off-plan: Smoked tofu."], false],
+    ["Avoid-list block kept without matching identity", [logAct([{ ...itemBase, verdict: "blocked" }])], READY([]),
+      "Smoked tofu", ["Smoked tofu"], "blocked", undefined, false],
+    ["allergen block kept without matching identity", [logAct([{ ...itemBase, verdict: "blocked" }])], READY([]),
+      "Smoked tofu", ["Smoked tofu"], "blocked", undefined, false],
+  ])("marks %s", async (_label, acts, ev, name, flagged, verdict, notices, expectsWarn) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await mark(acts, ev);
+    expect(res.actions).toEqual([expect.objectContaining({
+      kind: "log_meal", flagged, items: [expect.objectContaining({ name, verdict })],
     })]);
-    expect(result.notices).toEqual(["Off-plan: Smoked tofu."]);
+    if (notices) expect(res.notices).toEqual(notices);
+    if (expectsWarn) expect(warn).toHaveBeenCalledWith("[coach-log-policy] evidence unavailable; marking logs unverified");
   });
 
-  /**
-   * Owner ruling (2026-10-02): religious/user_rule/diet-preference rules fail safe. This test used
-   * to pin the opposite: evidence.preferenceFlags.length === 0 skipped marking entirely, on the
-   * theory that an account with no active preferences has nothing to lose from an unreadable
-   * read. But the real loader's unavailable() (lib/coach/suggest-policy.ts) ALWAYS answers
-   * preferenceFlags: [] — whether the account truly has no preferences or the read itself failed
-   * are indistinguishable from this evidence alone, so the early return never fired in production
-   * and a failed read was silently treated as "nothing to check." It now marks every non-blocked
-   * item unverified instead, the same as the branch below with active preferences.
-   */
-  it("marks the log unverified when evidence is unavailable, even with no active preferences", async () => {
-    const result = await markLoggedActions("user-1", [logAction], DEFAULT_PROFILE, {
-      evidence: { status: "unavailable", preferenceFlags: [], byIdentity: {} },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: [],
-      items: [expect.objectContaining({ name: "Smoked tofu", verdict: "unverified" })],
-    })]);
-    expect(result.notices).toEqual([
-      "Not verified: Smoked tofu (your food rules could not be checked).",
-    ]);
-  });
-
-  it("adds a visible preference notice for an unverified item", async () => {
-    // Phase 18 W2c: "Smoked tofu" now names soy itself and is blocked by its own name, so the
-    // unverified case uses a name that says nothing about soy.
-    const bar = { ...logAction, items: [{ ...logAction.items[0], name: "Protein bar" }] };
-    const result = await markLoggedActions("user-1", [bar], DEFAULT_PROFILE, {
-      evidence: {
-        status: "ready",
-        preferenceFlags: ["no_soy"],
-        byIdentity: {},
-      },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: [],
-      items: [expect.objectContaining({ name: "Protein bar", verdict: "unverified" })],
-    })]);
-    expect(result.notices).toEqual([
-      "Not verified: Protein bar (your no-soy preference).",
-    ]);
-  });
-
-  it("W2c: blocks a log item by its own name with no evidence row, never by a Jev facet", async () => {
-    const result = await markLoggedActions("user-1", [logAction], DEFAULT_PROFILE, {
-      evidence: { status: "ready", preferenceFlags: ["no_soy"], byIdentity: {} },
-    });
-    expect(result.notices).toEqual(["Off-plan: Smoked tofu."]);
-  });
-
-  /* sol FIX (t2b review): the card read no reason at all, so a preference gap said "Check the
-     label." The marks now travel with the unverified item and name which gap it is. */
-  it("carries the marks that tell an allergen gap from a preference gap", async () => {
-    const unverifiedItem = async (profile: typeof DEFAULT_PROFILE, byIdentity = {}) => {
-      const result = await markLoggedActions("user-1", [logAction], profile,
-        { evidence: { status: "ready", preferenceFlags: ["vegetarian"], byIdentity } });
-      const action = result.actions[0] as Extract<CoachAction, { kind: "log_meal" }>;
-      return action.items[0];
-    };
-    const allergenGap = await unverifiedItem(DEFAULT_PROFILE);
+  it("distinguishes allergen vs preference marks and per-item unresolved causes", async () => {
+    const first = async (profile: typeof DEFAULT_PROFILE, byIdentity: SuggestionEvidence["byIdentity"] = {}) =>
+      ((await mark([logAct()], READY(["vegetarian"], byIdentity), profile))
+        .actions[0] as Extract<CoachAction, { kind: "log_meal" }>).items[0];
+    const allergenGap = await first(DEFAULT_PROFILE);
     expect(allergenGap.marks).toContainEqual({ facet: "gluten", source: "floor", outcome: "unknown" });
     expect(labelCheckNeeded(allergenGap)).toBe(true);
-    const preferenceOnly = await unverifiedItem({ ...DEFAULT_PROFILE, avoid_allergens: [] }, {
-      "ref:food-ref-1": { allergenTags: [], policyCategories: [], facets: {}, noCook: null,
-        onEatsList: false, onAvoidList: false, role: null } });
-    expect(preferenceOnly.verdict).toBe("unverified");
-    expect(labelCheckNeeded(preferenceOnly)).toBe(false);
-  });
+    const prefOnly = await first({ ...DEFAULT_PROFILE, avoid_allergens: [] }, { "ref:food-ref-1": facts() });
+    expect([prefOnly.verdict, labelCheckNeeded(prefOnly)]).toEqual(["unverified", false]);
 
-  /* 2026-10-01: production blamed EVERY unverified item on the account's whole preference list —
-     "Not verified: 2 oz Espresso (your no-pork preference)" and the same line for Jasmine rice,
-     neither of which has anything to do with pork. unverifiedNotice took evidence.preferenceFlags
-     (every flag the account has at all) instead of the item's OWN marks. Two items, unverified for
-     two different reasons, must read two different notices. */
-  it("names each item's own unresolved cause instead of the whole account preference list", async () => {
-    // Phase 18 W2c: "Bacon" names pork itself (blocked, not unverified); "Breakfast links" says
-    // nothing about pork, so it is the genuinely unresolved no-pork item.
-    const bacon = { ...logAction.items[0], name: "Bacon", foodRefId: "food-ref-bacon" };
-    const links = { ...logAction.items[0], name: "Breakfast links", foodRefId: "food-ref-links" };
-    // Plain oats: the class clears pork but not gluten (a cross-contact claim), unlike plain rice.
-    const rice = { ...logAction.items[0], name: "Oats", foodRefId: "food-ref-rice" };
-    const action = { ...logAction, items: [bacon, links, rice] };
-
-    const result = await markLoggedActions("user-1", [action],
-      { ...DEFAULT_PROFILE, avoid_allergens: ["gluten"] }, {
-        evidence: {
-          status: "ready",
-          preferenceFlags: ["no_pork"],
-          byIdentity: {
-            "ref:food-ref-bacon": { allergenTags: [], policyCategories: [], facets: {},
-              noCook: null, onEatsList: false, onAvoidList: false, role: null },
-            // No pork word, no class, no label: genuinely unresolved for the preference.
-            "ref:food-ref-links": { allergenTags: [], policyCategories: [], facets: {},
-              noCook: null, onEatsList: false, onAvoidList: false, role: null },
-            // Plain oats: the whole-food class settles no_pork (W2c: a Jev `absent` no longer
-            // would, and a label never clears an animal facet), and only the gluten floor stays
-            // open, since oats' gluten is a cross-contact claim.
-            "ref:food-ref-rice": { allergenTags: [], policyCategories: [], facets: {
-              pork: { p: 0.01, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00.000Z" },
-            }, foodName: "Oats",
-            noCook: null, onEatsList: false, onAvoidList: false, role: null },
-          },
-        },
-      });
-
-    expect(result.notices).toEqual([
-      "Off-plan: Bacon.",
-      "Not verified: Breakfast links (your no-pork preference).",
+    const porkRes = await mark([logAct([
+      { ...itemBase, name: "Bacon", foodRefId: "food-ref-bacon" },
+      { ...itemBase, name: "Breakfast links", foodRefId: "food-ref-links" },
+      { ...itemBase, name: "Oats", foodRefId: "food-ref-rice" },
+    ])], READY(["no_pork"], {
+      "ref:food-ref-bacon": facts(), "ref:food-ref-links": facts(),
+      "ref:food-ref-rice": facts({ foodName: "Oats",
+        facets: { pork: { p: 0.01, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00.000Z" } } }),
+    }), { ...DEFAULT_PROFILE, avoid_allergens: ["gluten"] });
+    expect(porkRes.notices).toEqual([
+      "Off-plan: Bacon.", "Not verified: Breakfast links (your no-pork preference).",
       "Not verified: Oats (check the label for gluten).",
     ]);
+    const granola = await mark([logAct([{ ...itemBase, name: "Granola" }])], READY(["vegetarian", "no_peanuts"], {
+      "ref:food-ref-1": facts({ foodName: "Granola", ingredientsText: "Oats, sugar, natural flavor.",
+        ingredientsTextIsLabel: true }),
+    }), { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] });
+    expect(granola.notices).toEqual(["Not verified: Granola (your vegetarian preference)."]);
   });
 
-  /**
-   * 2026-10-02 DeepSeek audit: unresolvedPreferenceFlags kept a flag the moment ANY mark on a
-   * watched facet read "unknown", ignoring resolvePolicyVerdict's own rule (lib/policy/
-   * constraints.ts) that an "unknown" mark is resolved by an "absent" mark on the SAME facet at a
-   * lower SOURCE_ORDER. no_peanuts's only facet (contains_peanut) gets exactly that pair here — an
-   * ingredient-level "absent" (a complete tag list naming no peanut) and a jev-level "unknown" (no
-   * cached judgment) — so it is resolved and must not be blamed. vegetarian's "meat" facet has no
-   * such counterpart and stays genuinely unresolved, which is why the item is unverified at all.
-   */
-  it("does not blame a resolved preference (no_peanuts) for an unrelated unresolved one (vegetarian)", async () => {
-    const action = {
-      ...logAction,
-      // A prepared food: plain rice now resolves vegetarian as a whole food (2026-10-02).
-      items: [{ ...logAction.items[0], name: "Granola", foodRefId: "food-ref-1" }],
-    };
-    const result = await markLoggedActions("user-1", [action],
-      { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] }, {
-        evidence: {
-          status: "ready",
-          preferenceFlags: ["vegetarian", "no_peanuts"],
-          byIdentity: {
-            "ref:food-ref-1": {
-              // Phase 18 W2c: an empty tag list is no longer proof of absence, so the peanut
-              // clearance comes from a complete label naming no peanut. "Natural flavor" keeps
-              // the same label from clearing vegetarian's "meat" (uncertain origin), so only
-              // vegetarian stays unresolved.
-              allergenTags: [], policyCategories: [], facets: {},
-              foodName: "Granola", ingredientsText: "Oats, sugar, natural flavor.",
-              ingredientsTextIsLabel: true,
-              noCook: null, onEatsList: false, onAvoidList: false, role: null,
-            },
-          },
-        },
-      });
+  it("handles commit-time soy name vs Jev facet, unavailable evidence, allergens, and tuna mercury", () => {
+    const id = suggestionFoodIdentity({ foodRefId: commitItem.food_ref_id, catalogFoodRevisionId: commitItem.food_revision_id });
+    const soyEv = READY(["no_soy"], { [id]: facts({ facets: soyFacet }) });
+    const noAllergen = { ...DEFAULT_PROFILE, avoid_allergens: [] };
+    const commit = (over: Record<string, unknown> = {}, ev = READY([]), profile = DEFAULT_PROFILE, count = 1) =>
+      logCommitPolicyIssues(profile, Array(count).fill(commitItem), Array(count).fill(meta(over)), ev);
+    expect(commit({ foodName: "Smoked tofu" }, soyEv, noAllergen)).toEqual([{ path: "items.0", message: "blocked:allergen:soy" }]);
+    expect(commit({}, soyEv, noAllergen)).toEqual([]);
 
-    expect(result.notices).toEqual(["Not verified: Granola (your vegetarian preference)."]);
-  });
-
-  it("keeps an Avoid-list block when refreshed evidence has no matching identity", async () => {
-    const blocked = {
-      ...logAction,
-      items: logAction.items.map((item) => ({ ...item, verdict: "blocked" as const })),
-    };
-
-    const result = await markLoggedActions("user-1", [blocked], DEFAULT_PROFILE, {
-      evidence: { status: "ready", preferenceFlags: [], byIdentity: {} },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: ["Smoked tofu"],
-      items: [expect.objectContaining({ name: "Smoked tofu", verdict: "blocked" })],
-    })]);
-  });
-
-  it("keeps an allergen block when refreshed evidence has no matching identity", async () => {
-    const blocked = {
-      ...logAction,
-      items: logAction.items.map((item) => ({ ...item, verdict: "blocked" as const })),
-    };
-
-    const result = await markLoggedActions("user-1", [blocked], DEFAULT_PROFILE, {
-      evidence: { status: "ready", preferenceFlags: [], byIdentity: {} },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: ["Smoked tofu"],
-      items: [expect.objectContaining({ name: "Smoked tofu", verdict: "blocked" })],
-    })]);
-  });
-
-  it("marks logs unverified and reports unavailable evidence when preferences are active", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const allowedAction = {
-      ...logAction,
-      items: logAction.items.map((item) => ({ ...item, verdict: "allowed" as const })),
-    };
-
-    const result = await markLoggedActions("user-1", [allowedAction], DEFAULT_PROFILE, {
-      evidence: { status: "unavailable", preferenceFlags: ["no_soy"], byIdentity: {} },
-    });
-
-    expect(result.actions).toEqual([expect.objectContaining({
-      kind: "log_meal",
-      flagged: [],
-      items: [expect.objectContaining({ name: "Smoked tofu", verdict: "unverified" })],
-    })]);
-    expect(result.notices).toEqual([
-      "Not verified: Smoked tofu (your no-soy preference).",
-    ]);
-    expect(warn).toHaveBeenCalledWith(
-      "[coach-log-policy] evidence unavailable; marking logs unverified",
-    );
-  });
-
-  it("carries a soy-named food's facet into the commit's persisted flagged result (W2c: the " +
-    "name decides, a cached Jev facet alone does not)", () => {
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-    const identity = suggestionFoodIdentity({
-      foodRefId: item.food_ref_id,
-      catalogFoodRevisionId: item.food_revision_id,
-    });
-    // No allergen rule here, so the preference path (not the allergen floor) is what blocks.
-    const commit = (foodName?: string) => logCommitPolicyIssues({ ...DEFAULT_PROFILE,
-      avoid_allergens: [] }, [item], [{
-      foodRefId: "food-ref-1",
-      allergenTags: [],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-      ...(foodName ? { foodName } : {}),
-    }], {
-      status: "ready",
-      preferenceFlags: ["no_soy"],
-      byIdentity: {
-        [identity]: {
-          allergenTags: [],
-          policyCategories: [],
-          facets: { contains_soy: {
-            p: 0.99, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00.000Z",
-          } },
-          noCook: null,
-          onEatsList: false,
-          onAvoidList: false,
-          role: null,
-        },
-      },
-    });
-
-    // An ingredient-level soy block reads as the allergen word, as a soy tag always did.
-    expect(commit("Smoked tofu")).toEqual([{ path: "items.0", message: "blocked:allergen:soy" }]);
-    // The same cached Jev positive on a food whose own words say nothing: never blocked. (A
-    // preference left unverified has never produced a commit issue; only allergen and profile-rule
-    // gaps do.)
-    expect(commit()).toEqual([]);
-  });
-
-  it("uses active preferences when commit evidence is unavailable", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-    const base = {
-      foodRefId: "food-ref-1",
-      allergenTags: ["soy"],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-      preferenceFlags: ["no_soy"] as const,
-    };
-
-    const issues = logCommitPolicyIssues(DEFAULT_PROFILE, [item, item], [base, base], {
-      status: "unavailable",
-      preferenceFlags: [],
-      byIdentity: {},
-    });
-
-    expect(issues).toEqual([
-      { path: "items.0", message: "blocked:allergen:soy" },
-      { path: "items.1", message: "blocked:allergen:soy" },
+    expect(commit({ allergenTags: ["soy"], preferenceFlags: ["no_soy"] as const }, UNAVAIL(), DEFAULT_PROFILE, 2))
+      .toEqual([{ path: "items.0", message: "blocked:allergen:soy" }, { path: "items.1", message: "blocked:allergen:soy" }]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockClear();
+    expect(commit({}, UNAVAIL())).toEqual([
+      { path: "items.0", message: "unverified:allergen:gluten" }, { path: "items.0", message: "unverified:allergen:dairy" },
+      { path: "items.0", message: "unverified:allergen:apple" }, { path: "items.0", message: RULES_UNREADABLE_MESSAGE },
     ]);
     expect(warn).toHaveBeenCalledOnce();
-  });
-
-  it("reports no PREFERENCE-driven issue when unavailable evidence has no active preferences, " +
-    "but still reports the profile's own unverified allergens (sol FIX, review round 2: these " +
-    "used to be dropped here entirely — DEFAULT_PROFILE avoids gluten/dairy/apple, and an empty " +
-    "tag list with no ingredient text leaves all three no_evidence)", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-
-    const issues = logCommitPolicyIssues(DEFAULT_PROFILE, [item], [{
-      foodRefId: "food-ref-1",
-      allergenTags: [],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-    }], {
-      status: "unavailable",
-      preferenceFlags: [],
-      byIdentity: {},
-    });
-
-    expect(issues).toEqual([
-      { path: "items.0", message: "unverified:allergen:gluten" },
-      { path: "items.0", message: "unverified:allergen:dairy" },
-      { path: "items.0", message: "unverified:allergen:apple" },
-      // Phase 18 W2a: the unread evidence port is itself a mark (review r1 BLOCK 2).
-      { path: "items.0", message: RULES_UNREADABLE_MESSAGE },
+    const peanut = { ...DEFAULT_PROFILE, avoid_allergens: ["peanut"] };
+    expect([commit({}, READY([]), peanut),
+      commit({ ingredientsText: "Water, sugar, salt.", ingredientsTextIsLabel: true }, READY([]), peanut),
+      commit({ foodName: "Canned tuna", ingredientsText: "Water, salt.", ingredientsTextIsLabel: true },
+        READY([]), { ...noAllergen, conditions: ["pregnant"] })]).toEqual([
+      [{ path: "items.0", message: "unverified:allergen:peanut" }], [],
+      [{ path: "items.0", message: "unverified:tuna_mercury:Unspecified tuna — mercury varies by species. Check the "
+        + "label for the kind, or ask your clinician about mercury limits during pregnancy." }],
     ]);
-    expect(warn).toHaveBeenCalledOnce();
-  });
-
-  it("sol FIX (review round 2): reports one unverified issue per checkable no_evidence allergen " +
-    "— a food with no peanut evidence must still return a mark, contrary to the earlier drop", () => {
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-    const peanutProfile = { ...DEFAULT_PROFILE, avoid_allergens: ["peanut"] };
-
-    const issues = logCommitPolicyIssues(peanutProfile, [item], [{
-      foodRefId: "food-ref-1",
-      allergenTags: [],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-    }], {
-      status: "ready",
-      preferenceFlags: [],
-      byIdentity: {},
-    });
-
-    expect(issues).toEqual([{ path: "items.0", message: "unverified:allergen:peanut" }]);
-  });
-
-  it("reports no issue for an allowed item (a complete label naming no avoided allergen)", () => {
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-    const peanutProfile = { ...DEFAULT_PROFILE, avoid_allergens: ["peanut"] };
-
-    const issues = logCommitPolicyIssues(peanutProfile, [item], [{
-      foodRefId: "food-ref-1",
-      allergenTags: [],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-      ingredientsText: "Water, sugar, salt.",
-      ingredientsTextIsLabel: true,
-    }], {
-      status: "ready",
-      preferenceFlags: [],
-      byIdentity: {},
-    });
-
-    expect(issues).toEqual([]);
-  });
-
-  it("round 13/4: a noncheckable unverified finding (pregnancy/unspecified tuna) still returns " +
-    "its own flagged entry on commit, not silently dropped", () => {
-    const item = {
-      id: "00000000-0000-4000-8000-000000000001",
-      seq: 1,
-      food_ref_id: "food-ref-1",
-      food_revision_id: 467,
-      qty: 100,
-      unit: "g",
-      grams: 100,
-    } as const;
-    const pregnantProfile = { ...DEFAULT_PROFILE, avoid_allergens: [], conditions: ["pregnant"] };
-
-    const issues = logCommitPolicyIssues(pregnantProfile, [item], [{
-      foodRefId: "food-ref-1",
-      allergenTags: [],
-      category: [],
-      onEatsList: false,
-      onAvoidList: false,
-      foodName: "Canned tuna",
-      ingredientsText: "Water, salt.",
-      ingredientsTextIsLabel: true,
-    }], {
-      status: "ready",
-      preferenceFlags: [],
-      byIdentity: {},
-    });
-
-    expect(issues).toEqual([{
-      path: "items.0",
-      message: "unverified:tuna_mercury:Unspecified tuna — mercury varies by species. Check the "
-        + "label for the kind, or ask your clinician about mercury limits during pregnancy.",
-    }]);
   });
 });

@@ -1,145 +1,112 @@
-/**
- * Phase 18 W10 (docs/specs/phase-18-open-world-foods.md §W10), acceptance 1: an open account with
- * 0 Favored foods still gets suggestion cards — built from `rankPlates`' best plate per anchor
- * over the admitted universe pool (`lib/coach/suggest-pool.ts`), the SAME fresh admission read
- * `lib/meals/open-world.ts`'s `openWorldInputs` already proves for the daily layout and the swap
- * sheet (tests/meals/open-world-layout.test.ts acceptance 1).
- */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/ai/typesafe", () => ({ systemOne: vi.fn(async () => null) }));
+vi.mock("@/lib/ai/typesafe", () => ({
+  score: (instructions: string, criteria: readonly string[]) => ({ type: "score", instructions, criteria }),
+  choice: (instructions: string, criteria: Record<string, string>) => ({ type: "choice", instructions, criteria }),
+  systemOne: vi.fn(async () => null),
+}));
 
-import { composeMeal } from "@/lib/coach/compose";
+import { composeMeal, type ComposedMeal } from "@/lib/coach/compose";
 import type { FoodHit } from "@/lib/coach/executors";
 import { suggestOptions, type SuggestPorts } from "@/lib/coach/suggest";
+import { fitNamedMealPortions } from "@/lib/coach/suggest-candidates";
+import { questionsFor } from "@/lib/coach/suggest-questions";
+import { rankCandidates, rankingState, suggestionRank, timedLabel } from "@/lib/coach/suggest-rank";
 import { inputsFor, openSnapshot, ownFood } from "@/tests/helpers/open-snapshot";
-import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
+import { jevAll, jsonOf, makePorts } from "./_w4c3_suggest_harness";
 
-const TARGET = { kcal: 500, protein: 35, carbs: 52.5, fat: 16.7 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** A fake catalog-ref mint (lib/server/universe-refs.ts): one stable uuid per universe pool id. */
 const fakeUniverseRefs: NonNullable<SuggestPorts["universeRefs"]> = async (_user, ids) =>
   Object.fromEntries(ids.map((id) => {
     const n = [...id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 1e12, 7);
     return [id, { foodRefId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, catalogFoodRevisionId: 1 + (n % 9000) }];
   }));
+const openRun = (args: Parameters<typeof suggestOptions>[0], over: Parameters<typeof makePorts>[1] = {}) =>
+  suggestOptions(args, makePorts([], {
+    target: { kcal: 500, protein: 35, carbs: 52.5, fat: 16.7 }, omitEvidence: true,
+    openWorld: async () => inputsFor(openSnapshot()), poolRefs: async () => ({}), universeRefs: fakeUniverseRefs, ...over,
+  }));
 
-function openPorts(overrides: Partial<SuggestPorts> = {}): SuggestPorts {
-  const open = inputsFor(openSnapshot());
-  return {
-    userId: "u1",
-    profile: DEFAULT_PROFILE,
-    target: async () => TARGET,
-    eatsNames: async () => [],
-    searchFoods: async () => [],
-    openWorld: async () => open,
-    poolRefs: async () => ({}),
-    universeRefs: fakeUniverseRefs,
-    ...overrides,
-  };
-}
-
-describe("W10 acceptance 1: an open account with 0 Favored foods", () => {
-  it("gets at least 3 admitted cards for a meal occasion", async () => {
-    const cards = await suggestOptions({ kind: "meal", count: 3, slot: "meal-2" }, openPorts());
-    expect(cards.length).toBeGreaterThanOrEqual(3);
-    expect(cards.every((card) => card.items.length > 0)).toBe(true);
-    expect(cards.every((card) => card.items.every((item) => item.verdict === "allowed"))).toBe(true);
-  });
-
-  it("gets at least 3 admitted cards for a snack occasion", async () => {
-    const cards = await suggestOptions({ kind: "snack", count: 3, slot: "meal-4" },
-      openPorts({ target: async () => ({ kcal: 220, protein: 10, carbs: 25, fat: 8 }) }));
-    expect(cards.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it("never anchors on the same food twice across the cards it returns", async () => {
-    const cards = await suggestOptions({ kind: "meal", count: 5, slot: "meal-1" }, openPorts());
-    const anchors = cards.map((card) => card.items.find((item) => item.part === "anchor")?.name);
+describe("open-world suggestions, fit, and time-aware rank", () => {
+  it("returns admitted unique-anchor cards with minted refs and keeps Favored rows off Jev", async () => {
+    const meal = await openRun({ kind: "meal", count: 3, slot: "meal-2" });
+    expect(meal.length).toBeGreaterThanOrEqual(3);
+    expect(meal.every((c) => c.items.length > 0 && c.items.every((i) => i.verdict === "allowed"))).toBe(true);
+    expect((await openRun({ kind: "snack", count: 3, slot: "meal-4" },
+      { target: { kcal: 220, protein: 10, carbs: 25, fat: 8 } })).length).toBeGreaterThanOrEqual(3);
+    const five = await openRun({ kind: "meal", count: 5, slot: "meal-1" });
+    const anchors = five.map((c) => c.items.find((i) => i.part === "anchor")?.name);
     expect(new Set(anchors).size).toBe(anchors.length);
-  });
-});
-
-describe("a universe row is committable: every card item carries a real food ref", () => {
-  it("puts the minted catalog ref and its revision on each universe row, never the pool id", async () => {
-    const cards = await suggestOptions({ kind: "meal", count: 5, slot: "meal-2" }, openPorts());
-    expect(cards.length).toBeGreaterThanOrEqual(3);
-    for (const item of cards.flatMap((card) => card.items)) {
+    for (const item of five.flatMap((c) => c.items)) {
       expect([item.name, UUID.test(item.foodRefId)]).toEqual([item.name, true]);
       expect(item.catalogFoodRevisionId).toEqual(expect.any(Number));
     }
-    // Universe rows are not the person's Favorites: the "from your Favorites" copy stays off.
-    expect(cards.every((card) => card.allItemsOnEats === false)).toBe(true);
-  });
-
-  it("leaves out a plate whose universe row could not be resolved, rather than a card that cannot log", async () => {
-    const cards = await suggestOptions({ kind: "meal", count: 5, slot: "meal-2" },
-      openPorts({ universeRefs: async () => ({}) }));
-    expect(cards.flatMap((card) => card.items).some((item) => item.foodRefId.startsWith("universe:"))).toBe(false);
-  });
-});
-
-describe("compose_meal on an open account: pool-filled universe rows are committable", () => {
-  const chicken: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-0000000000c1", name: "Chicken breast, grilled",
-    brand: null, prefStatus: null, kcalPer100g: 156.4, proteinPer100g: 31, carbsPer100g: 0, fatPer100g: 3.6,
-    catalogFoodRevisionId: null, allergenTags: [], category: null };
-  const args = { wish: "chicken for dinner", target: { kcal: 650, protein: 45, carbs: 70, fat: 20 } };
-  const ports = (universeRefs: SuggestPorts["universeRefs"]) => ({
-    searchFoods: async (_u: string, q: string) => (q === "chicken" ? [chicken] : []),
-    eatsNames: async () => [], pool: async () => ({}), poolRefs: async () => ({}),
-    openWorld: async () => inputsFor(openSnapshot()), universeRefs,
-  });
-  const open = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] };
-
-  it("fills the plate from the universe and gives every row a real ref", async () => {
-    const meal = await composeMeal("u1", args, open, ports(fakeUniverseRefs));
-    expect(meal.incomplete).toBeUndefined();
-    expect(meal.items.length).toBeGreaterThan(1);
-    expect(meal.items.every((item) => UUID.test(item.foodRefId))).toBe(true);
-  });
-
-  it("returns the incomplete draft, not a card that cannot log, when a universe row has no ref", async () => {
-    const meal = await composeMeal("u1", args, open, ports(async () => ({})));
-    expect(meal.incomplete?.reason).toMatch(/couldn't look up/);
-    expect(meal.fitsTarget).toBe(false);
-    expect(meal.items.every((item) => UUID.test(item.foodRefId))).toBe(true);
-  });
-});
-
-describe("W10 acceptance 3: a Favored account row stays out of the Jev shortlist", () => {
-  it("never sends a plate holding the account's own Favored food to Jev", async () => {
-    const chicken = ownFood("11111111-1111-4111-8111-111111111111", "Chicken breast, grilled",
-      "protein", [31, 0, 3.6]);
-    const open = inputsFor(openSnapshot({ favored: [chicken] }), [chicken]);
+    expect(five.every((c) => c.allItemsOnEats === false)).toBe(true);
+    const unresolved = await openRun({ kind: "meal", count: 5, slot: "meal-2" }, { universeRefs: async () => ({}) });
+    expect(unresolved.flatMap((c) => c.items).some((i) => i.foodRefId.startsWith("universe:"))).toBe(false);
+    const chicken = ownFood("11111111-1111-4111-8111-111111111111", "Chicken breast, grilled", "protein", [31, 0, 3.6]);
     const seen: { foods: { name: string }[] }[][] = [];
-    const jev: SuggestPorts["systemOne"] = async (payload) => {
-      const state = payload.state as unknown as { candidates: { foods: { name: string }[] }[] };
-      seen.push(state.candidates);
-      return Object.fromEntries(Object.keys(payload.questions).map((key) => [key, {
-        type: "score" as const, score: 2, legend: { "0": "not", "1": "acceptable", "2": "natural" },
-        probabilities: { "0": 0, "1": 0, "2": 1 }, confidence: 1,
-      }]));
-    };
-    const cards = await suggestOptions({ kind: "meal", count: 5, slot: "meal-1" },
-      openPorts({ openWorld: async () => open, systemOne: jev }));
-    expect(cards.length).toBeGreaterThanOrEqual(3);
+    const favored = await openRun({ kind: "meal", count: 5, slot: "meal-1" }, {
+      openWorld: async () => inputsFor(openSnapshot({ favored: [chicken] }), [chicken]),
+      systemOne: async (p) => {
+        seen.push((p.state as unknown as { candidates: { foods: { name: string }[] }[] }).candidates);
+        return jevAll()(p.state, p.questions);
+      },
+    });
+    expect(favored.length).toBeGreaterThanOrEqual(3);
     expect(seen).toHaveLength(1);
-    const jevNames = seen[0].flatMap((candidate) => candidate.foods.map((food) => food.name));
-    expect(jevNames).not.toContain("Chicken breast, grilled");
+    expect(seen[0].flatMap((c) => c.foods.map((f) => f.name))).not.toContain("Chicken breast, grilled");
   });
-});
-
-// Weak-spot audit 2026-11-17 item 8: a brand-new account has no food the app can prove needs no
-// cooking, so every no-cook wish failed closed with a bare refusal and no way forward.
-describe("a no-cook wish on a brand-new open account", () => {
-  it("offers a next step instead of a bare refusal, and still invents no no-cook card", async () => {
-    const cards = await suggestOptions({ kind: "meal", count: 3, wish: "what can I make without cooking?" },
-      openPorts());
-    expect(cards).toHaveLength(0);
-    const { message } = JSON.parse(JSON.stringify(cards)) as { message?: string };
+  it("guides no-cook wishes on open accounts and validates compose_meal universe refs", async () => {
+    const noCook = await openRun({ kind: "meal", count: 3, wish: "what can I make without cooking?" });
+    expect(noCook).toHaveLength(0);
+    const { message } = jsonOf(noCook);
     expect(message).toMatch(/name a food you eat just as it is/i);
     expect(message).not.toMatch(/yogurt|fruit/i);
     expect(message).not.toMatch(/don't have an honest no-cook option/i);
+    const hit: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-0000000000c1", name: "Chicken breast, grilled",
+      brand: null, prefStatus: null, kcalPer100g: 156.4, proteinPer100g: 31, carbsPer100g: 0, fatPer100g: 3.6,
+      catalogFoodRevisionId: null, allergenTags: [], category: null };
+    const comp = (universeRefs: SuggestPorts["universeRefs"]) => composeMeal(
+      "u1", { wish: "chicken for dinner", target: { kcal: 650, protein: 45, carbs: 70, fat: 20 } },
+      { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] },
+      { searchFoods: async (_u, q) => (q === "chicken" ? [hit] : []), eatsNames: async () => [],
+        pool: async () => ({}), poolRefs: async () => ({}), openWorld: async () => inputsFor(openSnapshot()), universeRefs });
+    const resolved = await comp(fakeUniverseRefs);
+    expect(resolved.incomplete).toBeUndefined();
+    expect(resolved.items.length).toBeGreaterThan(1);
+    expect(resolved.items.every((i) => UUID.test(i.foodRefId))).toBe(true);
+    const missing = await comp(async () => ({}));
+    expect(missing.incomplete?.reason).toMatch(/couldn't look up/);
+    expect(missing.fitsTarget).toBe(false);
+    expect(missing.items.every((i) => UUID.test(i.foodRefId))).toBe(true);
+  });
+  it("trims near-fit named meal portions and scores time-aware ranking", () => {
+    const target = { kcal: 445.5, protein: 30.5, carbs: 52.75, fat: 12.5 };
+    const densities = [{ kcal: 200, protein: 25, carbs: 20, fat: 5 }, { kcal: 201, protein: 8, carbs: 30, fat: 5 },
+      { kcal: 100, protein: 2.9, carbs: 9.2, fat: 3.6 }];
+    const meal: ComposedMeal = { wish: "Meal 4", slot: "meal-4", target, fitsTarget: false, flagged: [],
+      totals: { kcal: 501, protein: 35.9, carbs: 59.2, fat: 13.6 },
+      items: densities.map((d, i) => ({ name: `Food ${i}`, foodRefId: `3f1b1a2c-0000-4000-8000-00000000000${i}`,
+        catalogFoodRevisionId: null, grams: 100, kcalPer100g: d.kcal, proteinPer100g: d.protein, carbsPer100g: d.carbs,
+        fatPer100g: d.fat, macros: d, verdict: "allowed" as const })) };
+    const fitted = fitNamedMealPortions(meal);
+    expect([fitted.fitsTarget, fitted.target]).toEqual([true, target]);
+    expect(fitted.totals.kcal).toBeLessThan(501);
+    expect(fitted.items.map((i) => [i.foodRefId, i.verdict])).toEqual(meal.items.map((i) => [i.foodRefId, i.verdict]));
+    expect(meal.items.every((i) => i.grams === 100)).toBe(true);
+    const tMeal = (over: Partial<ComposedMeal>): ComposedMeal => ({ wish: "x", slot: "meal-1", items: [],
+      totals: { kcal: 400, protein: 30, carbs: 40, fat: 12 }, target: { kcal: 400, protein: 30, carbs: 40, fat: 12 },
+      flagged: [], fitsTarget: true, ...over });
+    expect(rankingState({ kind: "meal", slot: "meal-1" },
+      [{ meal: tMeal({ mealType: "breakfast", mealClock: "07:30" }), fit: 0.9, index: 0 }], undefined).slot.label)
+      .toBe("Meal 1 — breakfast at 07:30");
+    expect(timedLabel("Meal 2", { mealType: "other", mealClock: null })).toBe("Meal 2");
+    expect(JSON.stringify(questionsFor("meal", 1))).toMatch(/time of day/);
+    expect(suggestionRank(0.9, undefined, 1)).toBeCloseTo(0.9);
+    expect(suggestionRank(0.9, undefined, 0)).toBeCloseTo(0.54);
+    const odd = { meal: tMeal({ pairing: 0.3 }), fit: 0.95, index: 0, pairing: 0.3 };
+    const usual = { meal: tMeal({ pairing: 1 }), fit: 0.85, index: 1, pairing: 1 };
+    expect(rankCandidates([odd, usual], null, "meal")[0].candidate).toBe(usual);
   });
 });

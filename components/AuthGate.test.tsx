@@ -1,282 +1,126 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The parts of the gate that are about ROUTES and SESSIONS, plus the one render case that is about
- * the ACCOUNT changing under a mounted gate. The four-state machine, the account-scoped cache and
- * the offline fail-closed shell are driven for real in `tests/onboarding/auth-gate.test.tsx`.
- */
-
-const navigation = vi.hoisted(() => {
-  const replace = vi.fn();
-  // One stable router object: `useRouter` is an effect dependency of the gate, so a fresh literal
-  // per render would re-run the session subscription on every state change.
-  return { pathname: "/sign-in", replace, router: { replace } };
-});
-const supabase = vi.hoisted(() => ({
+const nav = vi.hoisted(() => { const replace = vi.fn(); return { pathname: "/sign-in", replace, router: { replace } }; });
+const sb = vi.hoisted(() => ({
   client: null as unknown,
-  signedOut: {
-    auth: {
-      getSession: () => Promise.resolve({ data: { session: null } }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-    },
-  } as unknown,
+  signedOut: { auth: {
+    getSession: () => Promise.resolve({ data: { session: null } }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+  } } as unknown,
 }));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => navigation.router,
-}));
-
-vi.mock("@/lib/supabase/client", () => ({ browserClient: () => supabase.client }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => sb.client }));
 vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true) }));
-// Phase 9 §0.1: the device half of a session change, stubbed so this file drives the gate only.
-vi.mock("@/lib/device/legacy-adoption", () => ({
-  adoptLegacyDevice: vi.fn(async () => ({ copied: 0, heldOps: 0 })),
-}));
+vi.mock("@/lib/device/legacy-adoption", () => ({ adoptLegacyDevice: vi.fn(async () => ({ copied: 0, heldOps: 0 })) }));
 vi.mock("@/lib/device/forget", () => ({
-  touchAccount: vi.fn(),
-  pendingWork: vi.fn(async () => ({ ops: 0 })), pendingTotal: () => 0,
+  touchAccount: vi.fn(), pendingWork: vi.fn(async () => ({ ops: 0 })), pendingTotal: () => 0,
 }));
 vi.mock("@/components/ActivityMismatchPrompt", () => ({
   ActivityPromptProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 import AuthGate, {
-  applyAccountOnboardingRead,
-  isAuthExempt,
-  sessionUserId,
-  holdLogIntentAcross,
-  signedOutHref,
+  applyAccountOnboardingRead, holdLogIntentAcross, isAuthExempt, sessionUserId, signedOutHref,
 } from "./AuthGate";
-import { accountDisposition } from "@/lib/profile/onboarding-state";
-import { takeHeldLogIntent } from "@/lib/log/held-log-intent";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { __setDepartureDeps } from "@/lib/device/departure";
+import { takeHeldLogIntent } from "@/lib/log/held-log-intent";
+import { accountDisposition } from "@/lib/profile/onboarding-state";
 import { grantAllLocks, newPage } from "@/tests/helpers/new-page";
+import { mountRoot } from "./_helpers-a";
 
 const reload = vi.fn();
-
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-
 beforeEach(async () => {
-  await newPage(null); // every test is a fresh page (reload boundary)
-  grantAllLocks();
-  reload.mockReset();
-  __setDepartureDeps({ reload });
-  navigation.pathname = "/sign-in";
-  navigation.replace.mockClear();
-  supabase.client = supabase.signedOut;
-  localStorage.clear();
+  await newPage(null); grantAllLocks(); reload.mockReset(); __setDepartureDeps({ reload });
+  nav.pathname = "/sign-in"; nav.replace.mockClear(); sb.client = sb.signedOut; localStorage.clear();
 });
 
-describe("isAuthExempt", () => {
-  it("exempts the sign-in route", () => {
-    expect(isAuthExempt("/sign-in")).toBe(true);
-  });
+describe("AuthGate route and session helpers", () => {
+  it.each<[string | null, boolean]>([
+    ["/sign-in", true], ["/auth/callback", true], ["/privacy", true],
+    ["/privacy-settings", false], ["/", false], ["/week", false], [null, false],
+  ])("isAuthExempt(%j) -> %s", (p, expected) => { expect(isAuthExempt(p)).toBe(expected); });
 
-  it("exempts auth callback routes", () => {
-    expect(isAuthExempt("/auth/callback")).toBe(true);
-  });
-
-  it("exempts the public privacy page, and only that path", () => {
-    expect(isAuthExempt("/privacy")).toBe(true);
-    expect(isAuthExempt("/privacy-settings")).toBe(false);
-  });
-
-  it("does not exempt the home route", () => {
-    expect(isAuthExempt("/")).toBe(false);
-  });
-
-  it("does not exempt other routes", () => {
-    expect(isAuthExempt("/week")).toBe(false);
-  });
-
-  it("does not exempt a null pathname", () => {
-    expect(isAuthExempt(null)).toBe(false);
-  });
-
-  it("exempts the /design galleries only in development with the explicit opt-in", () => {
+  it("exempts /design only in dev with opt-in and renders children on /sign-in", () => {
     try {
       expect(isAuthExempt("/design/meal-cards")).toBe(false);
       vi.stubEnv("NEXT_PUBLIC_DESIGN_GALLERY_OPEN", "1");
-      expect(isAuthExempt("/design/meal-cards")).toBe(true);
-      expect(isAuthExempt("/design")).toBe(true);
-      expect(isAuthExempt("/designer")).toBe(false);
+      expect([isAuthExempt("/design/meal-cards"), isAuthExempt("/design"), isAuthExempt("/designer")]).toEqual([true, true, false]);
       vi.stubEnv("NODE_ENV", "production");
       expect(isAuthExempt("/design/meal-cards")).toBe(false);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-});
-
-describe("AuthGate on an exempt path", () => {
-  it("renders children instead of the signed-out card when the pathname is /sign-in", () => {
-    const markup = renderToStaticMarkup(
-      <AuthGate>
-        <p>form</p>
-      </AuthGate>,
-    );
-
-    expect(markup).toContain("form");
-    expect(markup).not.toContain("Signed out");
-  });
-});
-
-// Production smoke 2026-09-13 (feature "body"): every Body-page step lists sign-in as a
-// prerequisite. A session that expires on a deep page like /body must return to /sign-in with
-// `next` set to that page — the same rule middleware.ts applies to every server-side redirect —
-// so signing back in lands on /body instead of on Today.
-describe("signedOutHref", () => {
-  it("sends the browser back to the page it was on", () => {
-    expect(signedOutHref("/body")).toBe("/sign-in?next=%2Fbody");
+    } finally { vi.unstubAllEnvs(); }
+    const markup = renderToStaticMarkup(<AuthGate><p>form</p></AuthGate>);
+    expect(markup).toContain("form"); expect(markup).not.toContain("Signed out");
   });
 
-  it("omits next for the home route", () => {
-    expect(signedOutHref("/")).toBe("/sign-in");
-  });
+  it.each<[string | null, string | undefined, string]>([
+    ["/body", undefined, "/sign-in?next=%2Fbody"], ["/", undefined, "/sign-in"], [null, undefined, "/sign-in"],
+    ["/", "?log=voice&slot=meal-2", `/sign-in?next=${encodeURIComponent("/?log=voice&slot=meal-2")}`],
+    ["/body", "?d=2026-11-21", `/sign-in?next=${encodeURIComponent("/body?d=2026-11-21")}`],
+    ["/", "", "/sign-in"], ["/", "?", "/sign-in"],
+  ])("signedOutHref(%j, %j) -> %s", (p, q, out) => { expect(signedOutHref(p, q)).toBe(out); });
 
-  it("omits next for a null pathname", () => {
-    expect(signedOutHref(null)).toBe("/sign-in");
-  });
-
-  // Fast logging: a /log request opened while signed out must survive the sign-in round trip.
-  it("keeps the query, so a log request opened while signed out still opens after sign-in", () => {
-    expect(signedOutHref("/", "?log=voice&slot=meal-2")).toBe(`/sign-in?next=${encodeURIComponent("/?log=voice&slot=meal-2")}`);
-    expect(signedOutHref("/body", "?d=2026-11-21")).toBe(`/sign-in?next=${encodeURIComponent("/body?d=2026-11-21")}`);
-    expect(signedOutHref("/", "")).toBe("/sign-in");
-    expect(signedOutHref("/", "?")).toBe("/sign-in");
-  });
-});
-
-describe("holdLogIntentAcross (forced onboarding)", () => {
-  it("holds a validated /log request when the gate sends the account to onboarding", () => {
+  it("holds /log intents only across forced onboarding and validates sessionUserId", () => {
     window.sessionStorage.clear();
     holdLogIntentAcross("/onboarding", "/", "?log=barcode&slot=meal-3&d=2026-11-21");
     expect(takeHeldLogIntent()).toEqual({ mode: "barcode", slot: "meal-3" });
-  });
-
-  it("holds nothing on any other navigation, or with no request", () => {
-    window.sessionStorage.clear();
     holdLogIntentAcross(null, "/", "?log=voice");
     holdLogIntentAcross("/", "/onboarding", "?log=voice");
     holdLogIntentAcross("/onboarding", "/", "?d=2026-11-21");
     expect(takeHeldLogIntent()).toBeNull();
-  });
-});
-
-describe("sessionUserId", () => {
-  it("names the account a session belongs to, and nothing else", () => {
     expect(sessionUserId({ user: { id: "user-a" } })).toBe("user-a");
-    expect(sessionUserId(null)).toBeNull();
-    expect(sessionUserId(undefined)).toBeNull();
-    expect(sessionUserId({ user: null })).toBeNull();
-    expect(sessionUserId({ user: { id: "" } })).toBeNull();
-    expect(sessionUserId({ user: { id: 7 } })).toBeNull();
+    for (const s of [null, undefined, { user: null }, { user: { id: "" } }, { user: { id: 7 } }]) expect(sessionUserId(s)).toBeNull();
   });
-});
 
-describe("the onboarding read", () => {
-  it("does not apply an aborted read, and a later read still answers", async () => {
-    let resolveFirst!: (value: {
-      data: { first_opened_at: string; onboarded_at: null };
-    }) => void;
-    const firstResult = new Promise<{
-      data: { first_opened_at: string; onboarded_at: null };
-    }>((resolve) => { resolveFirst = resolve; });
-    const firstClient = {
-      from: () => ({ select: () => ({ maybeSingle: () => firstResult }) }),
-    };
+  it("ignores an aborted onboarding read and still applies a later read", async () => {
+    type Row = { data: { first_opened_at: string; onboarded_at: null } };
+    let resolveFirst!: (v: Row) => void;
+    const client = (p: Promise<Row>) => ({ from: () => ({ select: () => ({ maybeSingle: () => p }) }) });
     let applied: string | null = null;
-    const firstController = new AbortController();
-    const firstRead = applyAccountOnboardingRead(
-      firstClient,
-      firstController.signal,
-      (serverRow) => { applied = accountDisposition(serverRow ?? null); },
-    );
-
-    firstController.abort();
-    resolveFirst({
-      data: { first_opened_at: "2026-09-21T12:00:00.000Z", onboarded_at: null },
-    });
-    await firstRead;
+    const set = (row: unknown) => { applied = accountDisposition(row as never ?? null); };
+    const ctrl = new AbortController();
+    const first = applyAccountOnboardingRead(client(new Promise<Row>((r) => { resolveFirst = r; })), ctrl.signal, set);
+    ctrl.abort();
+    resolveFirst({ data: { first_opened_at: "2026-09-21T12:00:00.000Z", onboarded_at: null } });
+    await first;
     expect(applied).toBeNull();
-
-    const secondClient = {
-      from: () => ({
-        select: () => ({
-          maybeSingle: async () => ({
-            data: { first_opened_at: "2026-09-22T12:00:00.000Z", onboarded_at: null },
-          }),
-        }),
-      }),
-    };
     await applyAccountOnboardingRead(
-      secondClient,
-      new AbortController().signal,
-      (serverRow) => { applied = accountDisposition(serverRow ?? null); },
+      client(Promise.resolve({ data: { first_opened_at: "2026-09-22T12:00:00.000Z", onboarded_at: null } })),
+      new AbortController().signal, set,
     );
-
     expect(applied).toBe("force");
   });
 });
 
-/**
- * Grok pass 1 on T2, FIX 1. `forget()` cleared the cache and the refs when a DIFFERENT auth user
- * id arrived, but left the gate at the previous account's "in" — so children stayed mounted while
- * the new account's disposition was still unknown, and a forced (row-less) account could paint
- * Today on a device somebody else had already signed in on. The gate must close on the change and
- * reopen only on the new account's own read.
- */
-describe("<AuthGate> when the account changes under it", () => {
-  const COMPLETED = { first_opened_at: "2026-09-19T10:00:00.000Z",
-    onboarded_at: "2026-09-19T10:30:00.000Z" };
+describe("<AuthGate> account change reload boundary", () => {
+  const COMPLETED = { first_opened_at: "2026-09-19T10:00:00.000Z", onboarded_at: "2026-09-19T10:30:00.000Z" };
+  let mounted: ReturnType<typeof mountRoot>;
+  beforeEach(() => { nav.pathname = "/"; mounted = mountRoot(); });
+  afterEach(() => mounted.unmount());
 
-
-  let container: HTMLDivElement;
-
-  beforeEach(() => {
-    navigation.pathname = "/";
-    container = document.createElement("div");
-    document.body.append(container);
-  });
-
-  afterEach(() => { container.remove(); });
-
-  it("a session change to B closes the gate at once, binds nothing, and reloads (reload boundary)", async () => {
+  it("closes gate on session change to B, binds nothing, and reloads", async () => {
     let announce!: (session: { user: { id: string } } | null) => void;
-    supabase.client = {
+    sb.client = {
       auth: {
         getSession: async () => ({ data: { session: { user: { id: "user-a" } } } }),
-        onAuthStateChange: (handler: (event: string, session: unknown) => void) => {
-          announce = (session) => handler("SIGNED_IN", session);
-          return { data: { subscription: { unsubscribe: () => {} } } };
+        onAuthStateChange: (h: (e: string, s: unknown) => void) => {
+          announce = (s) => h("SIGNED_IN", s); return { data: { subscription: { unsubscribe: () => {} } } };
         },
       },
       from: () => ({ select: () => ({ maybeSingle: () => Promise.resolve({ data: COMPLETED }) }) }),
     };
-
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(<AuthGate><main data-testid="today">Today</main></AuthGate>);
-    });
-    await flush(); // the page binds and becomes ready for A
-    expect(container.querySelector("[data-testid='today']")).not.toBeNull();
-
+    await mounted.render(<AuthGate><main data-testid="today">Today</main></AuthGate>); await flush();
+    expect(mounted.container.querySelector("[data-testid='today']")).not.toBeNull();
     await act(async () => { announce({ user: { id: "user-b" } }); });
-
-    expect(container.querySelector("[data-testid='today']")).toBeNull();
-    expect(container.textContent).toContain("Saving changes on this phone");
-    expect(currentAccountOrNull()?.userId).not.toBe("user-b"); // B binds only in the next page
+    expect(mounted.container.querySelector("[data-testid='today']")).toBeNull();
+    expect(mounted.container.textContent).toContain("Saving changes on this phone");
+    expect(currentAccountOrNull()?.userId).not.toBe("user-b");
     await act(async () => { await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1)); });
-    expect(currentAccountOrNull()).toBeNull();
-    expect(navigation.replace).not.toHaveBeenCalledWith("/onboarding");
-
-    await act(async () => { root.unmount(); });
+    expect([currentAccountOrNull(), nav.replace.mock.calls.some((c) => c[0] === "/onboarding")]).toEqual([null, false]);
   });
 });

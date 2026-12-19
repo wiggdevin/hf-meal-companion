@@ -1,242 +1,86 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Store } from "@/lib/types";
 import {
-  androidPromptOnCooldown,
-  ANDROID_DECLINE_COOLDOWN_DAYS,
-  hasLoggedAnyMeal,
-  loggedMealCount,
-  meaningfulMomentReached,
-  noteVisibilityHidden,
-  noteVisibilityVisible,
-  OPEN_COUNT_KEY,
-  readOpenCount,
-  recordAndroidPromptDeclined,
-  recordAppOpen,
-  recordPageOpenOnce,
-  __resetPageOpenTrackingForTests,
+  __resetPageOpenTrackingForTests, ANDROID_DECLINE_COOLDOWN_DAYS, androidPromptOnCooldown, hasLoggedAnyMeal,
+  loggedMealCount, meaningfulMomentReached, noteVisibilityHidden, noteVisibilityVisible, OPEN_COUNT_KEY,
+  readOpenCount, recordAndroidPromptDeclined, recordAppOpen, recordPageOpenOnce,
 } from "./readiness";
 
-function fakeStorage(entries: Record<string, string> = {}): Storage {
-  const data: Record<string, string> = { ...entries };
-  return {
-    getItem: (key: string) => data[key] ?? null,
-    setItem: (key: string, value: string) => { data[key] = value; },
-  } as Storage;
-}
-
-function throwingStorage(): Storage {
-  return {
-    getItem: () => { throw new Error("blocked"); },
-    setItem: () => { throw new Error("blocked"); },
-  } as unknown as Storage;
-}
-
-function storeWith(days: Store["days"]): Pick<Store, "days"> {
-  return { days };
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-// A fixed mid-day timestamp so "same calendar day" math is never near a day boundary by accident.
-const NOON = new Date("2026-10-08T12:00:00Z").getTime();
-
-describe("hasLoggedAnyMeal", () => {
-  it("is false with no touched days", () => {
-    expect(hasLoggedAnyMeal(storeWith({}))).toBe(false);
-  });
-
-  it("is true once a day has any eaten slot", () => {
-    expect(hasLoggedAnyMeal(storeWith({
-      "2026-10-08": { date: "2026-10-08", eaten: { "meal-1": "2026-10-08T12:00:00Z" } },
-    }))).toBe(true);
-  });
-
-  it("is true once a day has a logged extra", () => {
-    expect(hasLoggedAnyMeal(storeWith({
-      "2026-10-08": {
-        date: "2026-10-08",
-        extras: [{ id: "x1", name: "Apple", qty: 1, portionLabel: "1", grams: 100 } as never],
-      },
-    }))).toBe(true);
-  });
-
-  it("is false for a day touched only in other ways (no eaten, no extras)", () => {
-    expect(hasLoggedAnyMeal(storeWith({
-      "2026-10-08": { date: "2026-10-08", dayTypeOverride: "training" as never },
-    }))).toBe(false);
-  });
-});
-
-describe("loggedMealCount", () => {
-  it("counts eaten slots and extras across every day", () => {
-    const store = storeWith({
-      "2026-10-08": {
-        date: "2026-10-08",
-        eaten: { "meal-1": "2026-10-08T12:00:00Z", "meal-2": "2026-10-08T18:00:00Z" },
-        extras: [{ id: "x1" } as never],
-      },
+const fakeStorage = (entries: Record<string, string> = {}): Storage => {
+  const data = { ...entries };
+  return { getItem: (k: string) => data[k] ?? null, setItem: (k: string, v: string) => { data[k] = v; } } as Storage;
+};
+const throwing = { getItem: () => { throw new Error("blocked"); },
+  setItem: () => { throw new Error("blocked"); } } as unknown as Storage;
+const store = (days: Store["days"]): Pick<Store, "days"> => ({ days });
+const [DAY_MS, NOON, D, M] = [24 * 60 * 60 * 1000, new Date("2026-10-08T12:00:00Z").getTime(), "2026-10-08", 60_000];
+describe("install readiness", () => {
+  afterEach(() => __resetPageOpenTrackingForTests());
+  it.each([
+    ["no touched days", {}, false],
+    ["eaten slot", { [D]: { date: D, eaten: { "meal-1": "2026-10-08T12:00:00Z" } } }, true],
+    ["logged extra", { [D]: { date: D, extras: [{ id: "x1", name: "Apple", qty: 1, portionLabel: "1", grams: 100 } as never] } }, true],
+    ["override only", { [D]: { date: D, dayTypeOverride: "training" as never } }, false],
+  ])("hasLoggedAnyMeal: %s", (_n, days, want) => expect(hasLoggedAnyMeal(store(days))).toBe(want));
+  it.each([
+    ["counts eaten slots and extras", () => expect(loggedMealCount(store({
+      [D]: { date: D, eaten: { "meal-1": "2026-10-08T12:00:00Z", "meal-2": "2026-10-08T18:00:00Z" }, extras: [{ id: "x1" } as never] },
       "2026-10-07": { date: "2026-10-07", eaten: { "meal-1": "2026-10-07T12:00:00Z" } },
-    });
-    expect(loggedMealCount(store)).toBe(4);
+    }))).toBe(4)],
+    ["zero with nothing logged", () => expect(loggedMealCount(store({}))).toBe(0)],
+    ["recordAppOpen zero on storage error", () => expect(recordAppOpen(throwing, NOON)).toBe(0)],
+    ["not on cooldown before decline", () => expect(androidPromptOnCooldown(fakeStorage(), 1, NOON)).toBe(false)],
+    ["on cooldown after decline", () => {
+      const s = fakeStorage(); recordAndroidPromptDeclined(s, 1, NOON);
+      expect(androidPromptOnCooldown(s, 1, NOON + M)).toBe(true);
+    }],
+    ["cooldown clears after window", () => {
+      const s = fakeStorage(); recordAndroidPromptDeclined(s, 1, NOON);
+      const edge = NOON + ANDROID_DECLINE_COOLDOWN_DAYS * DAY_MS;
+      expect([androidPromptOnCooldown(s, 1, edge - 1), androidPromptOnCooldown(s, 1, edge + 1)]).toEqual([true, false]);
+    }],
+    ["cooldown clears on new meal", () => {
+      const s = fakeStorage(); recordAndroidPromptDeclined(s, 1, NOON);
+      expect([androidPromptOnCooldown(s, 1, NOON + M), androidPromptOnCooldown(s, 2, NOON + M)]).toEqual([true, false]);
+    }],
+    ["cooldown swallows storage error", () => {
+      expect(androidPromptOnCooldown(throwing, 0, NOON)).toBe(false);
+      expect(() => recordAndroidPromptDeclined(throwing, 0, NOON)).not.toThrow();
+    }],
+    ["recordPageOpenOnce records first only", () => {
+      const s = fakeStorage(); expect([recordPageOpenOnce(s, NOON), readOpenCount(s)]).toEqual([1, 1]);
+    }],
+    ["recordPageOpenOnce ignores later calls", () => {
+      const s = fakeStorage();
+      expect([NOON, NOON + 60 * M, NOON + 120 * M].map((t) => recordPageOpenOnce(s, t))).toEqual([1, null, null]);
+      expect(readOpenCount(s)).toBe(1);
+    }],
+    ["visibility ignores call without hidden", () => {
+      const s = fakeStorage(); expect([noteVisibilityVisible(s, NOON), readOpenCount(s)]).toEqual([null, 0]);
+    }],
+    ["visibility never counts twice", () => {
+      const s = fakeStorage({ [OPEN_COUNT_KEY]: "1" }); noteVisibilityHidden(NOON);
+      expect([noteVisibilityVisible(s, NOON + 30 * M), noteVisibilityVisible(s, NOON + 31 * M), readOpenCount(s)]).toEqual([2, null, 2]);
+    }],
+  ])("%s", (_n, fn) => fn());
+  it.each([
+    ["first open", {}, [NOON], [1]],
+    ["reload moments later", {}, [NOON, NOON + M], [1, 1]],
+    ["same-day reopen after 30m", {}, [NOON, NOON + 29 * M, NOON + 30 * M], [1, 1, 2]],
+    ["next local calendar day", {}, [new Date(2026, 9, 8, 23, 59).getTime(), new Date(2026, 9, 9, 0, 2).getTime()], [1, 2]],
+    ["carries stored count", { [OPEN_COUNT_KEY]: "1" }, [NOON], [2]],
+    ["malformed count as zero", { [OPEN_COUNT_KEY]: "not-a-number" }, [NOON], [1]],
+  ])("recordAppOpen: %s", (_n, seed, times, want) => {
+    const s = fakeStorage(seed); expect(times.map((t) => recordAppOpen(s, t))).toEqual(want);
   });
-
-  it("is zero with nothing logged", () => {
-    expect(loggedMealCount(storeWith({}))).toBe(0);
+  it.each([
+    ["meal logged on open 1", true, [1], [true]],
+    ["fallback to open 2", false, [1, 2], [false, true]],
+  ])("meaningfulMomentReached: %s", (_n, logged, opens, want) => {
+    expect(opens.map((o) => meaningfulMomentReached(logged, o))).toEqual(want);
   });
-});
-
-describe("recordAppOpen", () => {
-  it("counts the very first open", () => {
-    expect(recordAppOpen(fakeStorage(), NOON)).toBe(1);
-  });
-
-  // Sol review, 2026-10-08, BLOCK: the old per-tab sessionStorage guard never counted a reload or
-  // reopen of a retained Safari tab as a new open at all.
-  it("does NOT double-count a reload moments later, on the same day", () => {
-    const storage = fakeStorage();
-    expect(recordAppOpen(storage, NOON)).toBe(1);
-    expect(recordAppOpen(storage, NOON + 60_000)).toBe(1);
-  });
-
-  it("counts a reopen on the same day once at least 30 minutes have passed", () => {
-    const storage = fakeStorage();
-    expect(recordAppOpen(storage, NOON)).toBe(1);
-    expect(recordAppOpen(storage, NOON + 29 * 60_000)).toBe(1);
-    expect(recordAppOpen(storage, NOON + 30 * 60_000)).toBe(2);
-  });
-
-  it("counts a reopen on the next calendar day even within a few minutes", () => {
-    // Calendar day is local-time, so these are built from local Date fields (year, month,
-    // day, hour, minute) — a UTC "Z" string would land on a different local day depending on the
-    // machine's own time zone, which is exactly what made this flaky the first time.
-    const storage = fakeStorage();
-    const lateNight = new Date(2026, 9, 8, 23, 59).getTime();
-    const justAfterMidnight = new Date(2026, 9, 9, 0, 2).getTime();
-    expect(recordAppOpen(storage, lateNight)).toBe(1);
-    expect(recordAppOpen(storage, justAfterMidnight)).toBe(2);
-  });
-
-  it("carries the count across separate calls (durable, not per-tab)", () => {
-    const storage = fakeStorage({ [OPEN_COUNT_KEY]: "1" });
-    expect(recordAppOpen(storage, NOON)).toBe(2);
-  });
-
-  it("treats a malformed stored count as zero", () => {
-    const storage = fakeStorage({ [OPEN_COUNT_KEY]: "not-a-number" });
-    expect(recordAppOpen(storage, NOON)).toBe(1);
-  });
-
-  it("never throws: a storage failure answers zero", () => {
-    expect(recordAppOpen(throwingStorage(), NOON)).toBe(0);
-  });
-});
-
-describe("meaningfulMomentReached", () => {
-  it("is reached once a meal is logged, even on the very first open", () => {
-    expect(meaningfulMomentReached(true, 1)).toBe(true);
-  });
-
-  it("falls back to the second app open with nothing logged yet", () => {
-    expect(meaningfulMomentReached(false, 1)).toBe(false);
-    expect(meaningfulMomentReached(false, 2)).toBe(true);
-  });
-});
-
-// Sol review round 3, 2026-10-08, BLOCK: these take the already-derived meal count, not the
-// store, so the caller's effect can depend on that stable primitive instead of the store object's
-// identity (which changes on every render regardless of whether anything logged actually changed).
-describe("androidPromptOnCooldown / recordAndroidPromptDeclined", () => {
-  it("is not on cooldown before any decline", () => {
-    expect(androidPromptOnCooldown(fakeStorage(), 1, NOON)).toBe(false);
-  });
-
-  it("is on cooldown right after a decline, with nothing new logged", () => {
-    const storage = fakeStorage();
-    recordAndroidPromptDeclined(storage, 1, NOON);
-    expect(androidPromptOnCooldown(storage, 1, NOON + 60_000)).toBe(true);
-  });
-
-  it("clears once the cooldown window passes", () => {
-    const storage = fakeStorage();
-    recordAndroidPromptDeclined(storage, 1, NOON);
-    const justUnder = NOON + ANDROID_DECLINE_COOLDOWN_DAYS * DAY_MS - 1;
-    const justOver = NOON + ANDROID_DECLINE_COOLDOWN_DAYS * DAY_MS + 1;
-    expect(androidPromptOnCooldown(storage, 1, justUnder)).toBe(true);
-    expect(androidPromptOnCooldown(storage, 1, justOver)).toBe(false);
-  });
-
-  // Sol review, 2026-10-08, WARN: a declined prompt must also clear the moment a NEW meaningful
-  // moment happens, not just after N days.
-  it("clears as soon as a new meal is logged, even inside the cooldown window", () => {
-    const storage = fakeStorage();
-    recordAndroidPromptDeclined(storage, 1, NOON);
-    expect(androidPromptOnCooldown(storage, 1, NOON + 60_000)).toBe(true);
-    expect(androidPromptOnCooldown(storage, 2, NOON + 60_000)).toBe(false);
-  });
-
-  it("never throws: a storage failure answers not-on-cooldown (safe to show)", () => {
-    expect(androidPromptOnCooldown(throwingStorage(), 0, NOON)).toBe(false);
-    expect(() => recordAndroidPromptDeclined(throwingStorage(), 0, NOON)).not.toThrow();
-  });
-});
-
-// Sol review round 2, 2026-10-08, BLOCK: the component used to call `recordAppOpen` on every
-// re-render (a clock tick producing a new `store` reference counted as a second open with nothing
-// actually reopened). `recordPageOpenOnce` is a module-level flag precisely so repeated calls
-// within one page load — however many times a component remounts or re-renders — only ever record
-// the first one.
-describe("recordPageOpenOnce", () => {
-  afterEach(() => {
-    __resetPageOpenTrackingForTests();
-  });
-
-  it("records the first call for this page load", () => {
-    const storage = fakeStorage();
-    expect(recordPageOpenOnce(storage, NOON)).toBe(1);
-    expect(readOpenCount(storage)).toBe(1);
-  });
-
-  it("answers null, and writes nothing more, on every later call in the same load", () => {
-    const storage = fakeStorage();
-    expect(recordPageOpenOnce(storage, NOON)).toBe(1);
-    // Many more calls — simulating many re-renders/remounts, including a clock tick an hour later
-    // (well past the 30-minute gap `recordAppOpen` alone would have treated as a new open).
-    expect(recordPageOpenOnce(storage, NOON + 60 * 60_000)).toBeNull();
-    expect(recordPageOpenOnce(storage, NOON + 2 * 60 * 60_000)).toBeNull();
-    expect(readOpenCount(storage)).toBe(1);
-  });
-});
-
-describe("noteVisibilityHidden / noteVisibilityVisible", () => {
-  afterEach(() => {
-    __resetPageOpenTrackingForTests();
-  });
-
-  it("counts nothing on a visible call with no prior hidden call", () => {
-    const storage = fakeStorage();
-    expect(noteVisibilityVisible(storage, NOON)).toBeNull();
-    expect(readOpenCount(storage)).toBe(0);
-  });
-
-  it("counts nothing on a quick tab-switch (hidden under 30 minutes)", () => {
-    const storage = fakeStorage({ [OPEN_COUNT_KEY]: "1" });
-    noteVisibilityHidden(NOON);
-    expect(noteVisibilityVisible(storage, NOON + 5 * 60_000)).toBeNull();
-    expect(readOpenCount(storage)).toBe(1);
-  });
-
-  it("counts a new open once hidden for at least 30 minutes", () => {
-    const storage = fakeStorage({ [OPEN_COUNT_KEY]: "1" });
-    noteVisibilityHidden(NOON);
-    expect(noteVisibilityVisible(storage, NOON + 30 * 60_000)).toBe(2);
-    expect(readOpenCount(storage)).toBe(2);
-  });
-
-  it("never counts twice for the same hidden period", () => {
-    const storage = fakeStorage({ [OPEN_COUNT_KEY]: "1" });
-    noteVisibilityHidden(NOON);
-    expect(noteVisibilityVisible(storage, NOON + 30 * 60_000)).toBe(2);
-    // Visible again with no new hidden call in between — nothing to count.
-    expect(noteVisibilityVisible(storage, NOON + 31 * 60_000)).toBeNull();
-    expect(readOpenCount(storage)).toBe(2);
+  it.each([["under 30m hidden", 5 * M, null, 1], ["30m hidden", 30 * M, 2, 2]])("visibility: %s", (_n, d, w, c) => {
+    const s = fakeStorage({ [OPEN_COUNT_KEY]: "1" }); noteVisibilityHidden(NOON);
+    expect([noteVisibilityVisible(s, NOON + d), readOpenCount(s)]).toEqual([w, c]);
   });
 });

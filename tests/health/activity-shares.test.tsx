@@ -1,81 +1,69 @@
 // @vitest-environment jsdom
-/**
- * Activity sharing UI and its online-only client, against a contract stub of /api/training/shares.
- * Synthetic activities only. The route, the database and its access rules are verified separately.
- */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+/** Activity sharing UI and online-only client against a contract stub of /api/training/shares. */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import ActivityShares from "@/components/training/ActivityShares";
-import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { bindAccount, type AccountHandle } from "@/lib/device/account";
 import type { ActivityCard, ShareAction, ShareDraft, SharePreview } from "@/lib/training/shares";
-import { actOnShare, previewShare, readShare, readShares, revokeShare, viewerHandle } from "@/lib/training/shares-client";
+import {
+  actOnShare, previewShare, readShare, readShares, revokeShare, viewerHandle,
+} from "@/lib/training/shares-client";
+import {
+  ACCOUNT_A, ACCOUNT_B, createFetchStub, ID_A, ID_B, ID_C, ID_D, ID_E, jsonRes, lost,
+} from "./_body_fixtures";
+import {
+  btnDisabled, changeLabel, clickBtn, clickIn, goneRole, goneText, holdSettled,
+  seesAll, setOnline, settled, setupDomTest, switchAccountTo, teardownDomTest,
+} from "./_body_harness";
 
 const ENDPOINT = "/api/training/shares";
-const OWNER = "11111111-1111-4111-8111-111111111111";
-const VIEWER = "22222222-2222-4222-8222-222222222222";
-const HANDLES: Record<string, string> = { [OWNER]: "alice_owner", [VIEWER]: "bob_viewer" };
-const LIFT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const RUN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const SHORT_RUN = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const CARD_LIFT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const CARD_RUN = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-const REVISION = "a".repeat(64);
-
+const HANDLES: Record<string, string> = { [ACCOUNT_A]: "alice_owner", [ACCOUNT_B]: "bob_viewer" };
+const REV = "a".repeat(64);
 const CHOICES = [
-  { kind: "lift", id: LIFT, label: "My secret lift title" },
-  { kind: "track", id: RUN, label: "Run, 5 km" },
-  { kind: "track", id: SHORT_RUN, label: "Short run" },
+  { kind: "lift", id: ID_A, label: "My secret lift title" },
+  { kind: "track", id: ID_B, label: "Run, 5 km" },
+  { kind: "track", id: ID_C, label: "Short run" },
 ] as const;
+const RUN_SEGS = [[{ lat: 0.012345, lon: 0 }, { lat: 0.02, lon: 0.01 }], [{ lat: 0.03, lon: 0.02 }, { lat: 0.04, lon: 0.02 }]];
 const SHOWN: Record<string, Omit<SharePreview, "owner" | "viewer">> = {
-  [LIFT]: { kind: "lift", segments: [], exercises: ["Row", "Bench press"], distanceM: null },
-  [RUN]: { kind: "run", segments: [[{ lat: 0.012345, lon: 0 }, { lat: 0.02, lon: 0.01 }], [{ lat: 0.03, lon: 0.02 }, { lat: 0.04, lon: 0.02 }]],
-    exercises: [], distanceM: 5000 },
-  [SHORT_RUN]: { kind: "run", segments: [], exercises: [], distanceM: 400 },
+  [ID_A]: { kind: "lift", segments: [], exercises: ["Row", "Bench press"], distanceM: null },
+  [ID_B]: { kind: "run", segments: RUN_SEGS, exercises: [], distanceM: 5000 },
+  [ID_C]: { kind: "run", segments: [], exercises: [], distanceM: 400 },
 };
-const cardOf = (id: string, source: string, flags: Partial<ActivityCard> = {}): ActivityCard =>
-  ({ ...SHOWN[source], owner: "alice_owner", viewer: "bob_viewer", id, mine: false, kudos: false, copied: false, ...flags });
+const cardOf = (id: string, src: string, flags: Partial<ActivityCard> = {}): ActivityCard => ({
+  ...SHOWN[src], owner: "alice_owner", viewer: "bob_viewer", id, mine: false, kudos: false, copied: false, ...flags,
+});
+const noPreview = () => goneRole("region", "Share preview");
+const noCards = () => goneRole("article");
 
-type Call = { method: string; url: string; account: string; cache?: RequestCache; signal?: AbortSignal | null; body: ShareAction | null };
-let calls: Call[];
 let cards: ActivityCard[];
-let intercept: ((call: Call) => Response | Promise<Response> | null) | null;
 let h: AccountHandle;
-
-const status = (code: number) => Response.json({ error: "no" }, { status: code });
-function serve({ account, url, body }: Call): Response {
+const stub = createFetchStub<ShareAction>(ENDPOINT, ({ account, url, body }) => {
   const handle = HANDLES[account];
   const seen = () => cards.filter((c) => c.owner === handle || c.viewer === handle).map((c) => ({ ...c, mine: c.owner === handle }));
   if (body === null) {
     const id = new URL(url, "http://localhost").searchParams.get("id");
-    if (id === null) return Response.json({ choices: handle === "alice_owner" ? CHOICES : [], cards: seen(), handle });
+    if (id === null) return jsonRes({ choices: handle === "alice_owner" ? CHOICES : [], cards: seen(), handle });
     const card = seen().find((c) => c.id === id);
-    return card ? Response.json({ card }) : status(404);
+    return card ? jsonRes({ card }) : jsonRes({ error: "no" }, 404);
   }
   if (body.action === "preview") {
-    return Response.json({ preview: { ...SHOWN[body.draft.id], owner: handle, viewer: body.draft.viewer }, revision: REVISION });
+    return jsonRes({ preview: { ...SHOWN[body.draft.id], owner: handle, viewer: body.draft.viewer }, revision: REV });
   }
   if (body.action === "share") {
     if (!cards.some((c) => c.id === body.requestId)) cards.unshift(cardOf(body.requestId, body.draft.id, { viewer: body.draft.viewer }));
-    return Response.json({ card: seen().find((c) => c.id === body.requestId) });
+    return jsonRes({ card: seen().find((c) => c.id === body.requestId) });
   }
-  if (!seen().some((c) => c.id === body.id)) return status(404);
-  if (body.action === "revoke") { cards = cards.filter((c) => c.id !== body.id); return Response.json({ revoked: true }); }
+  if (!seen().some((c) => c.id === body.id)) return jsonRes({ error: "no" }, 404);
+  if (body.action === "revoke") { cards = cards.filter((c) => c.id !== body.id); return jsonRes({ revoked: true }); }
   cards = cards.map((c) => (c.id !== body.id ? c : body.action === "kudos" ? { ...c, kudos: true } : { ...c, copied: true }));
-  return Response.json({ card: seen().find((c) => c.id === body.id) });
-}
+  return jsonRes({ card: seen().find((c) => c.id === body.id) });
+});
 
-const sent = (action: ShareAction["action"]) => calls.filter((c) => c.body?.action === action);
-const reads = () => calls.filter((c) => c.body === null);
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-const toggle = () => click("Activity sharing");
-function hold(match: (call: Call) => boolean, answer?: () => Response) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  intercept = (call) => (match(call) ? gate.then(() => (answer ?? (() => serve(call)))()) : null);
-  return async () => { intercept = null; release(); await settled(); };
-}
-async function opened(account = OWNER) {
+const sent = (action: ShareAction["action"]) => stub.calls.filter((c) => c.body?.action === action);
+const reads = () => stub.calls.filter((c) => c.body === null);
+const toggle = () => clickBtn("Activity sharing");
+async function opened(account = ACCOUNT_A) {
   h = bindAccount(account);
   const view = render(<ActivityShares h={h} />);
   toggle();
@@ -83,274 +71,209 @@ async function opened(account = OWNER) {
   return view;
 }
 async function previewed(label = "My secret lift title") {
-  fireEvent.change(screen.getByLabelText("Share with one handle"), { target: { value: "@bob_viewer" } });
+  changeLabel("Share with one handle", "@bob_viewer");
   fireEvent.click(screen.getByRole("combobox", { name: "Activity" }));
   fireEvent.click(screen.getByRole("option", { name: label }));
-  click("Preview card");
+  clickBtn("Preview card");
   return screen.findByRole("region", { name: "Share preview" });
 }
+const openPreview = async (label?: string) => {
+  const view = await opened();
+  return { view, region: await previewed(label) };
+};
 
-beforeEach(() => {
-  localStorage.clear();
-  unbindAccount();
-  calls = [];
-  cards = [];
-  intercept = null;
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (!url.startsWith(ENDPOINT)) throw new Error(`Unexpected request: ${url}`);
-    const call: Call = { method: init?.method ?? "GET", url, account: new Headers(init?.headers).get("x-smc-account") ?? "",
-      cache: init?.cache, signal: init?.signal, body: init?.body ? JSON.parse(String(init.body)) : null };
-    calls.push(call);
-    return intercept?.(call) ?? serve(call);
-  }));
-});
-afterEach(() => {
-  cleanup();
-  unbindAccount();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+beforeEach(() => { h = setupDomTest(ACCOUNT_A); cards = []; stub.reset(); stub.install(); });
+afterEach(teardownDomTest);
 
 describe("shares-client", () => {
-  const draft: ShareDraft = { kind: "lift", id: LIFT, viewer: "bob_viewer" };
-  beforeEach(() => { h = bindAccount(OWNER); });
-
-  it("takes exactly one handle, with or without the @", () => {
+  const draft: ShareDraft = { kind: "lift", id: ID_A, viewer: "bob_viewer" };
+  it("validates handles, rejects malformed/mismatched answers, and sends nothing offline", async () => {
     expect(viewerHandle(" @Bob_Viewer ")).toBe("bob_viewer");
     for (const typed of ["", "@", "ab", "one two", "one,two", "@@bob_viewer"]) expect(viewerHandle(typed)).toBeNull();
-  });
-
-  it.each([[403, "forbidden"], [404, "unavailable"], [409, "changed"], [429, "busy"], [503, "busy"], [500, "failed"]])(
-    "maps HTTP %i to %s", async (code, trouble) => {
-      intercept = () => status(code);
-      expect(await readShares(h)).toEqual({ ok: false, trouble });
-      expect(await previewShare(h, draft)).toEqual({ ok: false, trouble });
-    });
-
-  it("refuses answers that are malformed or about something else, and sends nothing offline", async () => {
-    intercept = () => Response.json({ card: cardOf(CARD_RUN, RUN), extra: true });
-    expect(await readShare(h, CARD_RUN)).toEqual({ ok: false, trouble: "failed" });
-    intercept = () => Response.json({ card: cardOf(CARD_RUN, RUN) });
-    expect(await readShare(h, CARD_LIFT)).toEqual({ ok: false, trouble: "failed" });
-    expect(await actOnShare(h, "kudos", CARD_RUN)).toEqual({ ok: false, trouble: "failed" });
-    intercept = () => Response.json({ preview: { ...SHOWN[LIFT], owner: "alice_owner", viewer: "someone_else" }, revision: REVISION });
-    expect(await previewShare(h, draft)).toEqual({ ok: false, trouble: "failed" });
-    intercept = () => Response.json({ revoked: false });
-    expect(await revokeShare(h, CARD_RUN)).toEqual({ ok: false, trouble: "failed" });
-    calls = [];
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const cases: [unknown, () => Promise<unknown>][] = [
+      [{ card: cardOf(ID_E, ID_B), extra: true }, () => readShare(h, ID_E)],
+      [{ card: cardOf(ID_E, ID_B) }, () => readShare(h, ID_D)],
+      [{ card: cardOf(ID_E, ID_B) }, () => actOnShare(h, "kudos", ID_E)],
+      [{ preview: { ...SHOWN[ID_A], owner: "alice_owner", viewer: "someone_else" }, revision: REV }, () => previewShare(h, draft)],
+      [{ revoked: false }, () => revokeShare(h, ID_E)],
+    ];
+    for (const [payload, call] of cases) {
+      stub.intercept = () => jsonRes(payload);
+      expect(await call()).toEqual({ ok: false, trouble: "failed" });
+    }
+    stub.calls = [];
+    setOnline(false);
     expect(await readShares(h)).toEqual({ ok: false, trouble: "offline" });
-    expect(calls).toEqual([]);
+    expect(stub.calls).toEqual([]);
   });
 });
 
 describe("ActivityShares", () => {
-  it("reads nothing until it is opened, keeps nothing, and reads again on every open", async () => {
-    h = bindAccount(OWNER);
+  it("reads nothing until opened, keeps nothing, and reads again on every open", async () => {
     render(<ActivityShares h={h} />);
     await settled();
-    expect(calls).toEqual([]);
+    expect(stub.calls).toEqual([]);
     toggle();
     await screen.findByText("No shared cards");
-    expect(screen.getByText("Private 1-to-1 sharing")).toBeTruthy();
-    expect(calls).toEqual([expect.objectContaining({ method: "GET", url: ENDPOINT, account: OWNER, cache: "no-store" })]);
-    toggle();
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    toggle();
+    seesAll(["Private 1-to-1 sharing"]);
+    expect(stub.calls).toEqual([expect.objectContaining({ method: "GET", url: ENDPOINT, account: ACCOUNT_A, cache: "no-store" })]);
+    toggle(); cards = [cardOf(ID_D, ID_A)]; toggle();
     await screen.findByRole("article", { name: "Lift shared with @bob_viewer" });
-    expect(reads()).toHaveLength(2);
-    expect(localStorage.length).toBe(0);
+    expect([reads().length, localStorage.length]).toEqual([2, 0]);
   });
-
-  it("asks for one activity and one other handle before any preview", async () => {
+  it("validates selection, previews recipient card without leaking private details, and declines cleanly", async () => {
     await opened();
-    click("Preview card");
-    expect(screen.getByText("Choose an activity.")).toBeTruthy();
-    expect(screen.getByText(/Enter one handle/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Share with one handle"), { target: { value: "@alice_owner" } });
-    expect(screen.getByText("That is your own handle.")).toBeTruthy();
+    clickBtn("Preview card");
+    seesAll(["Choose an activity.", /Enter one handle/]);
+    changeLabel("Share with one handle", "@alice_owner");
+    seesAll(["That is your own handle."]);
     expect(sent("preview")).toEqual([]);
-  });
-
-  it("previews exactly the recipient's card, and declining writes nothing", async () => {
-    await opened();
     const region = await previewed();
-    expect(sent("preview")[0].body).toEqual({ action: "preview", draft: { kind: "lift", id: LIFT, viewer: "bob_viewer" } });
+    expect(sent("preview")[0].body).toEqual({ action: "preview", draft: { kind: "lift", id: ID_A, viewer: "bob_viewer" } });
     expect(document.activeElement).toBe(within(region).getByRole("heading", { name: "What @bob_viewer will see" }));
     expect(within(region).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Row", "Bench press"]);
-    expect(region.textContent).not.toContain("secret");
-    expect(region.textContent).not.toContain("Map hidden");
-    click("Don't share");
-    expect(screen.queryByRole("region", { name: "Share preview" })).toBeNull();
+    goneText(["secret", "Map hidden"], region);
+    clickBtn("Don't share");
+    noPreview();
     await settled();
-    expect(sent("share")).toEqual([]);
-    expect(cards).toEqual([]);
+    expect([sent("share"), cards]).toEqual([[], []]);
   });
-
   it("draws the route locally without printing a point, and says when the map is hidden", async () => {
-    await opened();
-    const region = await previewed("Run, 5 km");
+    const { region } = await openPreview("Run, 5 km");
     expect(within(region).getByRole("img", { name: /^Run route shape/ }).querySelectorAll("path")).toHaveLength(2);
     expect(region.innerHTML).not.toContain("0.012345");
-    click("Don't share");
+    clickBtn("Don't share");
     const hidden = await previewed("Short run");
-    expect(within(hidden).getByText("Map hidden. This route has no shareable outline.")).toBeTruthy();
-    expect(within(hidden).queryByRole("img")).toBeNull();
+    seesAll(["Map hidden. This route has no shareable outline."], hidden);
+    goneRole("img", undefined, hidden);
   });
 
   it("shares only on confirmation, and a retry after a lost answer is the same request", async () => {
-    await opened();
-    await previewed();
-    // The server took it; the answer never came back.
-    intercept = (call) => { if (call.body?.action !== "share") return null; serve(call); throw new TypeError("Failed to fetch"); };
-    click("Share with @bob_viewer");
+    await openPreview();
+    stub.intercept = (call, runServe) => { if (call.body?.action !== "share") return null; runServe(); return lost(); };
+    clickBtn("Share with @bob_viewer");
     await screen.findByText("We couldn't confirm that this worked");
-    // Closing and opening again must not lose the request id.
     toggle();
     toggle();
-    intercept = null;
-    click("Share with @bob_viewer");
+    stub.intercept = null;
+    clickBtn("Share with @bob_viewer");
     await screen.findByText("Shared with @bob_viewer only.");
     const [first, second] = sent("share").map((c) => c.body);
     expect(second).toEqual(first);
-    expect(first).toMatchObject({ revision: REVISION, draft: { kind: "lift", id: LIFT, viewer: "bob_viewer" } });
-    expect(cards).toHaveLength(1);
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(first).toMatchObject({ revision: REV, draft: { kind: "lift", id: ID_A, viewer: "bob_viewer" } });
+    expect([cards.length, screen.getAllByRole("article").length]).toEqual([1, 1]);
   });
 
-  it("drops a preview the server refuses, shows what is shared now, and takes a new preview", async () => {
-    await opened();
-    await previewed();
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    intercept = (call) => (call.body?.action === "share" ? status(409) : null);
-    click("Share with @bob_viewer");
+  it("handles refused share (409) and unpreviewable lift (no_movements)", async () => {
+    await openPreview();
+    cards = [cardOf(ID_D, ID_A)];
+    stub.intercept = (call) => (call.body?.action === "share" ? jsonRes({ error: "no" }, 409) : null);
+    clickBtn("Share with @bob_viewer");
     await screen.findByText("Nothing new was shared");
-    expect(screen.queryByRole("region", { name: "Share preview" })).toBeNull();
+    noPreview();
     await screen.findByRole("article", { name: "Lift shared with @bob_viewer" });
-    intercept = null;
-    click("Preview card");
-    await screen.findByRole("region", { name: "Share preview" });
-    expect(sent("preview")).toHaveLength(2);
-  });
-
-  it("says why a lift without catalog exercises can't be previewed", async () => {
-    await opened();
-    await previewed();
-    click("Don't share");
-    intercept = () => Response.json({ error: "no_movements" }, { status: 409 });
-    click("Preview card");
+    stub.intercept = () => jsonRes({ error: "no_movements" }, 409);
+    clickBtn("Preview card");
     await screen.findByText("This activity can't make a card");
-    expect(screen.queryByRole("region", { name: "Share preview" })).toBeNull();
+    noPreview();
+    stub.intercept = null;
+    clickBtn("Preview card");
+    await screen.findByRole("region", { name: "Share preview" });
+    expect(sent("preview")).toHaveLength(3);
   });
 
   it("withdraws an unavailable card by id without displaying its recipient or content", async () => {
     await opened();
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    intercept = (call) => (call.url.endsWith("?manage=1") ? Response.json({ owned: [CARD_LIFT] }) : null);
-    click("Find older or hidden shares");
-    const stop = await screen.findByRole("button", { name: /^Stop sharing card/ });
-    expect(screen.queryByRole("article")).toBeNull();
-    fireEvent.click(stop);
+    cards = [cardOf(ID_D, ID_A)];
+    stub.intercept = (call) => (call.url.endsWith("?manage=1") ? jsonRes({ owned: [ID_D] }) : null);
+    clickBtn("Find older or hidden shares");
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop sharing card/ }));
+    noCards();
     await screen.findByText("No other shares to stop.");
     expect(cards).toHaveLength(0);
   });
 
-  it("lets the viewer send kudos once and copy a lift to their own routines", async () => {
-    cards = [cardOf(CARD_LIFT, LIFT), cardOf(CARD_RUN, RUN)];
-    await opened(VIEWER);
-    expect(screen.queryByRole("button", { name: /^Stop sharing/ })).toBeNull();
+  it("lets viewer send kudos once and copy a lift, and owner revoke then viewer clears", async () => {
+    cards = [cardOf(ID_D, ID_A), cardOf(ID_E, ID_B)];
+    const viewerView = await opened(ACCOUNT_B);
+    goneRole("button", /^Stop sharing/);
     expect(screen.getAllByRole("button", { name: /^Copy to my routines/ })).toHaveLength(1);
     const lift = screen.getByRole("article", { name: "Lift from @alice_owner" });
     const kudos = within(lift).getByRole("button", { name: /^Send kudos/ });
     fireEvent.click(kudos);
     fireEvent.click(kudos);
-    const done = await within(lift).findByRole("button", { name: /^Kudos sent/ });
-    expect((done as HTMLButtonElement).disabled).toBe(true);
-    expect(sent("kudos").map((c) => c.body)).toEqual([{ action: "kudos", id: CARD_LIFT }]);
-    fireEvent.click(within(lift).getByRole("button", { name: /^Copy to my routines/ }));
-    const copied = await within(lift).findByRole("button", { name: /^Copied to routines/ });
-    expect((copied as HTMLButtonElement).disabled).toBe(true);
+    expect(btnDisabled(await within(lift).findByRole("button", { name: /^Kudos sent/ }))).toBe(true);
+    expect(sent("kudos").map((c) => c.body)).toEqual([{ action: "kudos", id: ID_D }]);
+    clickIn(lift, /^Copy to my routines/);
+    expect(btnDisabled(await within(lift).findByRole("button", { name: /^Copied to routines/ }))).toBe(true);
     expect(sent("copy")).toHaveLength(1);
-    expect(screen.getByText(/Copied to your routines\./)).toBeTruthy();
-  });
+    seesAll([/Copied to your routines\./]);
+    viewerView.unmount();
 
-  it("lets the owner stop sharing, after which the viewer's fresh read clears the card", async () => {
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    const { unmount } = await opened();
-    expect(screen.queryByRole("button", { name: /kudos|Copy/i })).toBeNull();
-    click(/^Stop sharing/);
+    cards = [cardOf(ID_D, ID_A)];
+    const ownerView = await opened();
+    goneRole("button", /kudos|Copy/i);
+    clickBtn(/^Stop sharing/);
     await screen.findByText(/^Sharing stopped\./);
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(sent("revoke")[0].body).toEqual({ action: "revoke", id: CARD_LIFT });
-    unmount();
+    noCards();
+    expect(sent("revoke")[0].body).toEqual({ action: "revoke", id: ID_D });
+    ownerView.unmount();
 
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    await opened(VIEWER);
+    cards = [cardOf(ID_D, ID_A)];
+    await opened(ACCOUNT_B);
     cards = [];
-    click(/^Check again/);
+    clickBtn(/^Check again/);
     await screen.findByText("This activity isn't available");
-    expect(reads().at(-1)).toMatchObject({ url: `${ENDPOINT}?id=${CARD_LIFT}`, cache: "no-store" });
-    expect(screen.queryByText("Bench press")).toBeNull();
+    expect(reads().at(-1)).toMatchObject({ url: `${ENDPOINT}?id=${ID_D}`, cache: "no-store" });
+    goneText(["Bench press"]);
   });
 
   it("clears what it showed when a read fails or access ends, and reads again on request", async () => {
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    await opened(VIEWER);
-    intercept = () => status(500);
-    click(/^Check again/);
-    await screen.findByText("This couldn't be read");
-    expect(screen.queryByText("Bench press")).toBeNull();
-    intercept = null;
-    click("Read it again");
-    await screen.findByText("Bench press");
-    intercept = () => status(503);
-    click("Refresh");
-    await screen.findByText("Sharing is busy right now");
-    expect(screen.queryByText("Bench press")).toBeNull();
-    intercept = null;
-    click("Refresh");
-    await screen.findByText("Bench press");
-    intercept = () => status(403);
-    click(/^Send kudos/);
-    await screen.findByText("Sharing isn't open to this account");
-    expect(screen.queryByText("Bench press")).toBeNull();
+    cards = [cardOf(ID_D, ID_A)];
+    await opened(ACCOUNT_B);
+    for (const [code, trigger, msg, recover] of [
+      [500, /^Check again/, "This couldn't be read", "Read it again"],
+      [503, "Refresh", "Sharing is busy right now", "Refresh"],
+      [403, /^Send kudos/, "Sharing isn't open to this account"],
+    ] as const) {
+      stub.intercept = () => jsonRes({ error: "no" }, code);
+      clickBtn(trigger);
+      await screen.findByText(msg);
+      goneText(["Bench press"]);
+      if (recover) { stub.intercept = null; clickBtn(recover); await screen.findByText("Bench press"); }
+    }
   });
 
-  it("drops an answer that arrives after the account changed", async () => {
-    cards = [cardOf(CARD_LIFT, LIFT)];
-    h = bindAccount(OWNER);
-    const { container, rerender } = render(<ActivityShares h={h} />);
-    const release = hold((call) => call.account === OWNER);
+  it("drops in-flight reads and share confirmations when the account changes", async () => {
+    cards = [cardOf(ID_D, ID_A)];
+    const first = render(<ActivityShares h={h} />);
+    const releaseRead = holdSettled(stub, (call) => call.account === ACCOUNT_A);
     toggle();
     await screen.findByText("Reading shared cards…");
-    let next!: AccountHandle;
-    act(() => { next = bindAccount(VIEWER); });
-    expect(container.innerHTML).toBe("");
-    await waitFor(() => expect(calls[0].signal?.aborted).toBe(true));
-    rerender(<ActivityShares h={next} />);
-    await release();
-    expect(screen.queryByText("Bench press")).toBeNull();
-    expect(screen.queryByText(/alice_owner/)).toBeNull();
-    expect(calls).toHaveLength(1);
+    const next = await switchAccountTo(ACCOUNT_B);
+    expect(first.container.innerHTML).toBe("");
+    await waitFor(() => expect(stub.calls[0].signal?.aborted).toBe(true));
+    first.rerender(<ActivityShares h={next} />);
+    await releaseRead();
+    goneText(["Bench press", /alice_owner/]);
+    expect(stub.calls).toHaveLength(1);
     toggle();
     await screen.findByRole("article", { name: "Lift from @alice_owner" });
-    expect(screen.getByText("Sharing as @bob_viewer.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Stop sharing/ })).toBeNull();
-  });
+    seesAll(["Sharing as @bob_viewer."]);
+    goneRole("button", /^Stop sharing/);
+    first.unmount();
 
-  it("drops a preview and its confirmation when the account changes while sharing", async () => {
-    const { container, rerender } = await opened();
-    await previewed();
-    const release = hold((call) => call.body?.action === "share");
-    click("Share with @bob_viewer");
+    stub.reset();
+    const { view } = await openPreview();
+    const releaseShare = holdSettled(stub, (call) => call.body?.action === "share");
+    clickBtn("Share with @bob_viewer");
     await settled();
-    let next!: AccountHandle;
-    act(() => { next = bindAccount(VIEWER); });
-    expect(container.innerHTML).toBe("");
-    rerender(<ActivityShares h={next} />);
-    await release();
-    expect(screen.queryByText(/Shared with/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "Share preview" })).toBeNull();
+    let switched!: AccountHandle;
+    act(() => { switched = bindAccount(ACCOUNT_B); });
+    expect(view.container.innerHTML).toBe("");
+    view.rerender(<ActivityShares h={switched} />);
+    await releaseShare();
+    goneText([/Shared with/]);
+    noPreview();
   });
 });

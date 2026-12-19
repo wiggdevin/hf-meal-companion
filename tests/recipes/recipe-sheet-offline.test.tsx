@@ -1,439 +1,156 @@
 // @vitest-environment jsdom
-/**
- * T1, 2026-09-12: with the catalog off, a recipe ingredient has to come from the bundled list.
- * `recipe_items.food_ref_id` is a required FK, so a bundled food is adopted (one `user_foods` row
- * plus its `food_refs` row) before it can be saved. `@testing-library/react` is not installed and
- * no dependency may be added (contracts §1), so the tap itself stays a manual phone gate: the
- * pick-to-items transition is a pure, injectable function (lib/recipes/recipe-sheet-state.ts) and
- * that is what these cases drive — for the flag-off bundled pick and the flag-on offline-tier row
- * alike — through to `canSave` and the payload the sheet hands `saveRecipe`.
- */
+/** T1: bundled/offline recipe ingredients adopt before save, refuse off-plan/avoided picks, and recover drafts. */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import type React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import RecipeFoodSearch from "@/components/RecipeFoodSearch";
 import RecipeSheet from "@/components/RecipeSheet";
 import type { CatalogRow } from "@/lib/catalog-client";
 import { dbFood, searchFoods } from "@/lib/food-db";
-import { adoptedSnapshot, bundledFoodUserId, per100gFromBundled,
-  rememberAdopted } from "@/lib/foods/adopt-client";
-import {
-  ADD_FAILED_COPY, addIngredient, addIngredientInto, canSave, pickFromCatalogRow,
-  offPlanCopy, recipeSaveInput, type PickDeps, type SheetState,
-} from "@/lib/recipes/recipe-sheet-state";
+import { adoptedSnapshot, bundledFoodUserId, per100gFromBundled, rememberAdopted } from "@/lib/foods/adopt-client";
+import { ADD_FAILED_COPY, addIngredient, addIngredientInto, canSave, offPlanCopy, pickFromCatalogRow,
+  recipeSaveInput, type PickDeps, type SheetState } from "@/lib/recipes/recipe-sheet-state";
 import { draftFromWire, runLiveStrip, runSave, SAVE_FAILED_COPY, seededDraft, STRIP_FAILED_COPY }
   from "@/lib/recipes/use-recipe-sheet";
 import { provisionalNutrients, saveRecipe } from "@/lib/recipes-client";
 import { allOps, getRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
+import { fTxt, tap, txt } from "./_dom";
 
-let h: AccountHandle;
-
-vi.mock("@/components/Sheet", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@/components/Sheet", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/CatalogSearch", () => ({ default: () => <div data-testid="catalog-search" /> }));
-
-/** `saveRecipe` is stubbed so a case can assert what the sheet hands it; the real one is kept
- *  beside it to prove the wire payload does not grow a client-only field. */
-const mocks = vi.hoisted(() => ({
-  saveRecipe: vi.fn<(input: Record<string, unknown>) =>
-    Promise<{ recipeId: string; rev: number }>>(async () => ({ recipeId: "r-new", rev: 1 })),
-}));
-vi.mock("@/lib/recipes-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/recipes-client")>();
+const mocks = vi.hoisted(() => ({ saveRecipe: vi.fn<(input: Record<string, unknown>) =>
+  Promise<{ recipeId: string; rev: number }>>(async () => ({ recipeId: "r-new", rev: 1 })) }));
+vi.mock("@/lib/recipes-client", async (orig) => {
+  const actual = await orig<typeof import("@/lib/recipes-client")>();
   return { ...actual, saveRecipe: mocks.saveRecipe, realSaveRecipe: actual.saveRecipe };
 });
 
-const CHICKEN = "chicken-breast-roasted";
-const THIGH = "chicken-thigh-roasted";
-/** One food per off-plan flag, straight out of the bundled list's own `flags`. */
-const GLUTEN_FOOD = "fish-sticks";
-const DAIRY_FOOD = "whole-milk";
-const APPLE_FOOD = "apple-with-skin";
-const OFF_PLAN = [
-  { flag: "gluten", bundledId: GLUTEN_FOOD },
-  { flag: "dairy", bundledId: DAIRY_FOOD },
-  { flag: "apple", bundledId: APPLE_FOOD },
-] as const;
+let h: AccountHandle;
+const [CHICKEN, THIGH] = ["chicken-breast-roasted", "chicken-thigh-roasted"];
+const EMPTY: SheetState = { items: [], notice: null };
+const deps = (over: Partial<PickDeps> = {}): PickDeps => ({
+  adopt: async (id) => ({ foodRefId: `ref-${id}`, per100g: per100gFromBundled(dbFood(id)!) }),
+  resolveRef: async (id) => `ref-catalog-${id}`, food: dbFood, ...over });
+const offRow: CatalogRow = { key: `offline:db:${CHICKEN}`, catalogFoodId: null, revisionId: null,
+  description: "Chicken breast, roasted", brand: null, sourceTile: "USDA", qualityFlags: [], prefStatus: null,
+  score: 12, offline: true, offPlan: [], offlineFoodId: CHICKEN, offlineSource: "db" };
+const addChx = () => addIngredient(EMPTY, { source: "bundled", bundledId: CHICKEN }, deps());
+const mkInput = (items: SheetState["items"], name = "Chicken tray", servings = 1, yieldGrams: number | null = null) =>
+  recipeSaveInput({ items, name, servings, yieldGrams });
+const wire = (food_ref_id: string) => draftFromWire({ seq: 1, food_ref_id, qty: 1, unit: "g",
+  grams: 100, state: "cooked", food_revision_id: null });
+beforeEach(async () => { h = await resetTestAccount(); globalThis.indexedDB = new IDBFactory();
+  delete process.env.NEXT_PUBLIC_CATALOG_SEARCH; mocks.saveRecipe.mockClear(); });
+afterEach(async () => { cleanup(); h = await resetTestAccount(); delete process.env.NEXT_PUBLIC_CATALOG_SEARCH; });
 
-/** The three the sheet injects, with the adoption stubbed to what the server would answer. */
-function deps(over: Partial<PickDeps> = {}): PickDeps {
-  return {
-    adopt: async (id) => ({ foodRefId: `ref-${id}`, per100g: per100gFromBundled(dbFood(id)!) }),
-    resolveRef: async (catalogFoodId) => `ref-catalog-${catalogFoodId}`,
-    food: dbFood,
-    ...over,
-  };
-}
+it("adopts bundled/offline picks, rejects off-plan/Avoid, handles concurrency, drafts, strip, and save", async () => {
+  expect(per100gFromBundled(dbFood(CHICKEN)!)).toEqual({
+    energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: 0 });
+  const id = await bundledFoodUserId(CHICKEN);
+  expect([id, await bundledFoodUserId(CHICKEN), id[14], "89ab".includes(id[19]), await bundledFoodUserId(THIGH) !== id])
+    .toEqual(["82edd001-2a46-52cc-8559-9372c6f2afb1", id, "5", true, true]);
+  const state = await addChx(); const input = mkInput(state.items); await saveRecipe(input);
+  expect([state.notice, state.items, canSave(state.items, false, "Chicken tray"), canSave(state.items, false, ""),
+    canSave(state.items, false, "   "), mkInput(state.items, "  Chicken tray  ").name, mocks.saveRecipe.mock.calls.length,
+    mocks.saveRecipe.mock.calls[0][0], input.items[0]]).toEqual([null, [{ seq: 1, foodRefId: `ref-${CHICKEN}`,
+    name: "Chicken breast, roasted", qty: 1, unit: "g", grams: 100, state: "cooked", foodRevisionId: null,
+    per100g: { energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: 0 } }],
+    true, false, false, "Chicken tray", 1, input, expect.objectContaining({ seq: 1, foodRefId: `ref-${CHICKEN}` })]);
+  const off = await addIngredient(EMPTY, pickFromCatalogRow(offRow), deps());
+  await saveRecipe(mkInput(off.items, "Tray", 2, 400));
+  expect([pickFromCatalogRow(offRow), off.items[0], canSave(off.items, false, "Chicken tray"),
+    (mocks.saveRecipe.mock.calls[1][0] as { items: unknown[] }).items.length]).toEqual([
+    expect.objectContaining({ source: "offline", bundledId: CHICKEN, offPlan: [] }),
+    expect.objectContaining({ seq: 1, foodRefId: `ref-${CHICKEN}`, per100g: expect.objectContaining({
+      energy_kcal: 165, protein: 31 }) }), true, 1]);
 
-const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-/** The offline tier of the catalog picker: a bundled hit wearing a catalog row. */
-const offlineRow: CatalogRow = {
-  key: `offline:db:${CHICKEN}`, catalogFoodId: null, revisionId: null,
-  description: "Chicken breast, roasted", brand: null, sourceTile: "USDA", qualityFlags: [],
-  prefStatus: null, score: 12, offline: true, offPlan: [], offlineFoodId: CHICKEN,
-  offlineSource: "db",
-};
-
-beforeEach(async () => {
-  h = await resetTestAccount();
-  globalThis.indexedDB = new IDBFactory();
-  delete process.env.NEXT_PUBLIC_CATALOG_SEARCH;
   mocks.saveRecipe.mockClear();
-});
-afterEach(async () => {
-  cleanup();
-  h = await resetTestAccount();
+  const refused = await addIngredient(EMPTY, { source: "bundled", bundledId: CHICKEN }, deps({ adopt: async () => null }));
+  expect([refused, ADD_FAILED_COPY, canSave(refused.items, false, "Chicken tray"),
+    await addIngredient(EMPTY, { source: "offline", bundledId: null }, deps()), offPlanCopy(["gluten"]),
+    offPlanCopy(["gluten", "dairy"]), offPlanCopy(["apple", "gluten", "dairy"])]).toEqual([
+    { items: [], notice: ADD_FAILED_COPY }, "Can't add this one right now", false, { items: [], notice: ADD_FAILED_COPY },
+    "Not on their plan (gluten)", "Not on their plan (gluten and dairy)", "Not on their plan (apple, gluten and dairy)"]);
+  for (const [flag, bundledId] of [["gluten", "fish-sticks"], ["dairy", "whole-milk"], ["apple", "apple-with-skin"]] as const) {
+    let n = 0; const b = await addIngredient(EMPTY, { source: "bundled", bundledId }, deps({
+      adopt: async (x) => { n += 1; return { foodRefId: `ref-${x}`, per100g: per100gFromBundled(dbFood(x)!) }; } }));
+    const cat = await addIngredient(EMPTY, pickFromCatalogRow({ ...offRow, key: `offline:db:${bundledId}`,
+      description: dbFood(bundledId)!.name, offlineFoodId: bundledId, offPlan: [flag] }), deps());
+    expect([Object.hasOwn(dbFood(bundledId)!, "flags"), n, b.items.length, b.notice, cat,
+      canSave(cat.items, false, "Chicken tray")]).toEqual([false, 1, 1, null,
+      { items: [], notice: `Not on their plan (${flag})` }, false]);
+  }
+  const liveDairy = { ...offRow, key: "catalog:1", catalogFoodId: 1, revisionId: 9, description: "Cheddar cheese",
+    offline: false, offlineFoodId: undefined, offPlan: ["dairy"] };
+  const av = await addIngredient(EMPTY, pickFromCatalogRow({ ...offRow, key: "catalog:2", catalogFoodId: 2, revisionId: 10,
+    description: "Some food they reacted to", offline: false, offlineFoodId: undefined, prefStatus: "avoid", offPlan: [] }), deps());
+  expect([await addIngredient(EMPTY, pickFromCatalogRow(liveDairy), deps()), av.items.length, av.notice !== null,
+    mocks.saveRecipe.mock.calls.length]).toEqual([{ items: [], notice: "Not on their plan (dairy)" }, 0, true, 0]);
+
+  let sheet = EMPTY; const upd = (fn: (prev: SheetState) => SheetState) => { sheet = fn(sheet); };
+  const slow = deps({ adopt: async (x) => { await new Promise((r) => setTimeout(r, 20));
+    return { foodRefId: `ref-${x}`, per100g: per100gFromBundled(dbFood(x)!) }; } });
+  await Promise.all([addIngredientInto(upd, { source: "bundled", bundledId: THIGH }, slow),
+    addIngredientInto(upd, { source: "bundled", bundledId: CHICKEN }, deps())]);
+  expect([sheet.items.map((i) => i.foodRefId), sheet.items.map((i) => i.seq), canSave(sheet.items, false, "Chicken tray")])
+    .toEqual([[`ref-${CHICKEN}`, `ref-${THIGH}`], [1, 2], true]);
+  const p = await provisionalNutrients(state.items, 1);
+  await rememberAdopted(h, `ref-${CHICKEN}`, { name: "Chicken breast, roasted", per100g: per100gFromBundled(dbFood(CHICKEN)!) });
+  const w = wire(`ref-${CHICKEN}`); const seeded = await seededDraft(w);
+  expect([p.perServing.energy_kcal, p.perServing.protein, p.coverage, (await adoptedSnapshot(`ref-${CHICKEN}`))?.name,
+    w.name, seeded.name, (await provisionalNutrients([seeded], 1)).perServing.energy_kcal])
+    .toEqual([165, 31, 1, "Chicken breast, roasted", "Saved food", "Chicken breast, roasted", 165]);
+
+  const offHtml = renderToStaticMarkup(<RecipeSheet onClose={() => {}} onSaved={() => {}} />);
+  process.env.NEXT_PUBLIC_CATALOG_SEARCH = "1";
+  const onHtml = renderToStaticMarkup(<RecipeSheet onClose={() => {}} onSaved={() => {}} />);
   delete process.env.NEXT_PUBLIC_CATALOG_SEARCH;
-});
+  const hits = searchFoods("chicken", {});
+  const sHtml = renderToStaticMarkup(<RecipeFoodSearch query="chicken" mine={{}} onQuery={() => {}} onPick={() => {}} />);
+  expect([offHtml.includes("e.g. chicken, banana, chkn brst"), offHtml.includes('data-testid="catalog-search"'),
+    offHtml.includes("Add what goes in it"), offHtml.includes("kcal a serving"), offHtml.includes("0 items"),
+    onHtml.includes('data-testid="catalog-search"'), onHtml.includes("e.g. chicken, banana, chkn brst"), hits.length,
+    sHtml.includes(`>${hits[0].name}<`), sHtml.includes("Chicken nuggets"), sHtml.includes("off-plan"),
+    (sHtml.match(/<button/g) ?? []).length, sHtml.includes('aria-label="Clear search foods"')])
+    .toEqual([true, false, true, false, false, true, false, 12, true, true, false, hits.length + 1, true]);
+  render(<RecipeSheet onClose={() => {}} onSaved={() => {}} recipe={{ id: "r-offline", name: "Chicken tray",
+    servings: 1, yield_grams: null, rev: 1, nutrients_per_serving: {},
+    items: [{ seq: 1, food_ref_id: `ref-${CHICKEN}`, qty: 1, unit: "g", grams: 100, state: "cooked", food_revision_id: null }] }} />);
+  expect([Boolean(await fTxt("Chicken breast, roasted")),
+    screen.queryByPlaceholderText("e.g. chicken, banana, chkn brst")]).toEqual([true, null]);
+  tap("Add ingredient");
+  expect([Boolean(screen.getByPlaceholderText("e.g. chicken, banana, chkn brst")), Boolean(txt(/^1 items · 100 g/))])
+    .toEqual([true, true]);
 
-describe("a bundled food as a recipe ingredient", () => {
-  it("maps the bundled per-100 g keys onto the nutrient codes the app stores", () => {
-    expect(per100gFromBundled(dbFood(CHICKEN)!)).toEqual({
-      energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: 0,
-    });
-  });
-
-  it("mints one stable version-5 user_foods id per bundled food", async () => {
-    // uuid5(NAMESPACE_DNS, "bundled:<id>") — repeats land on the same row, never a second copy.
-    const id = await bundledFoodUserId(CHICKEN);
-    expect(id).toBe("82edd001-2a46-52cc-8559-9372c6f2afb1");
-    expect(await bundledFoodUserId(CHICKEN)).toBe(id);
-    expect(await bundledFoodUserId(THIGH)).not.toBe(id);
-    expect(id[14]).toBe("5");
-    expect("89ab").toContain(id[19]);
-  });
-
-  it("appends a picked bundled food, enables Save, and hands the item to saveRecipe", async () => {
-    const state = await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps());
-
-    expect(state.notice).toBeNull();
-    expect(state.items).toEqual([{
-      seq: 1, foodRefId: `ref-${CHICKEN}`, name: "Chicken breast, roasted",
-      qty: 1, unit: "g", grams: 100, state: "cooked", foodRevisionId: null,
-      per100g: { energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: 0 },
-    }]);
-    expect(canSave(state.items, false, "Chicken tray")).toBe(true);
-    // A blank or whitespace name never saves: it produced a nameless card on Foods (2026-09-22).
-    expect(canSave(state.items, false, "")).toBe(false);
-    expect(canSave(state.items, false, "   ")).toBe(false);
-    expect(recipeSaveInput({ items: state.items, name: "  Chicken tray  ", servings: 1,
-      yieldGrams: null }).name).toBe("Chicken tray");
-
-    const input = recipeSaveInput({ items: state.items, name: "Chicken tray", servings: 1,
-      yieldGrams: null });
-    await saveRecipe(input);
-    expect(mocks.saveRecipe).toHaveBeenCalledTimes(1);
-    expect(mocks.saveRecipe.mock.calls[0][0]).toBe(input);
-    expect(input.items[0]).toMatchObject({ seq: 1, foodRefId: `ref-${CHICKEN}` });
-  });
-
-  it("appends an offline-tier catalog row through the same transition", async () => {
-    const state = await addIngredient({ items: [], notice: null },
-      pickFromCatalogRow(offlineRow), deps());
-
-    expect(pickFromCatalogRow(offlineRow)).toMatchObject({ source: "offline", bundledId: CHICKEN,
-      offPlan: [] });
-    expect(state.items).toHaveLength(1);
-    expect(state.items[0]).toMatchObject({
-      seq: 1, foodRefId: `ref-${CHICKEN}`, name: "Chicken breast, roasted",
-      per100g: { energy_kcal: 165, protein: 31 },
-    });
-    expect(canSave(state.items, false, "Chicken tray")).toBe(true);
-
-    await saveRecipe(recipeSaveInput({ items: state.items, name: "Tray", servings: 2,
-      yieldGrams: 400 }));
-    const handed = mocks.saveRecipe.mock.calls[0][0] as { items: unknown[] };
-    expect(handed.items).toHaveLength(1);
-  });
-
-  it("shows the inline line and adds nothing when adoption is refused", async () => {
-    const before: SheetState = { items: [], notice: null };
-    const refused = await addIngredient(before, { source: "bundled", bundledId: CHICKEN },
-      deps({ adopt: async () => null }));
-
-    expect(refused).toEqual({ items: [], notice: ADD_FAILED_COPY });
-    expect(ADD_FAILED_COPY).toBe("Can't add this one right now");
-    expect(canSave(refused.items, false, "Chicken tray")).toBe(false);
-    expect(mocks.saveRecipe).not.toHaveBeenCalled();
-
-    // A row with no bundled id (a "mine" hit, or an offline row the DB does not hold) reads the
-    // same way: the line, never a silent return.
-    const unknown = await addIngredient(before, { source: "offline", bundledId: null }, deps());
-    expect(unknown).toEqual({ items: [], notice: ADD_FAILED_COPY });
-  });
-
-  it("refuses a row the account's own rules mark off-plan, and never a bundled food by its name (R6)", async () => {
-    // A recipe is a meal the user plans, so the account's rules bind it: a row the server verdict
-    // marked stays visible and marked, and tapping it shows the line instead of adding. A bundled
-    // food carries no default mark: bread, cheese or an apple is no account's rule by itself.
-    expect(offPlanCopy(["gluten"])).toBe("Not on their plan (gluten)");
-    expect(offPlanCopy(["gluten", "dairy"])).toBe("Not on their plan (gluten and dairy)");
-    expect(offPlanCopy(["apple", "gluten", "dairy"])).toBe("Not on their plan (apple, gluten and dairy)");
-
-    const before: SheetState = { items: [], notice: null };
-    for (const { flag, bundledId } of OFF_PLAN) {
-      expect(dbFood(bundledId)).not.toHaveProperty("flags");
-      let adoptions = 0;
-      const bundled = await addIngredient(before, { source: "bundled", bundledId },
-        deps({ adopt: async (id) => {
-          adoptions += 1;
-          return { foodRefId: `ref-${id}`, per100g: per100gFromBundled(dbFood(id)!) };
-        } }));
-      expect(adoptions).toBe(1);
-      expect(bundled.items).toHaveLength(1);
-      expect(bundled.notice).toBeNull();
-
-      // A row the account's rules blocked (the verdict's tag on `offPlan`) is still refused.
-      const row: CatalogRow = { ...offlineRow, key: `offline:db:${bundledId}`,
-        description: dbFood(bundledId)!.name, offlineFoodId: bundledId, offPlan: [flag] };
-      const catalog = await addIngredient(before, pickFromCatalogRow(row), deps());
-      expect(catalog).toEqual({ items: [], notice: `Not on their plan (${flag})` });
-      expect(canSave(catalog.items, false, "Chicken tray")).toBe(false);
-    }
-    expect(mocks.saveRecipe).not.toHaveBeenCalled();
-  });
-
-  it("refuses an off-plan live catalog row too", async () => {
-    const row: CatalogRow = { ...offlineRow, key: "catalog:1", catalogFoodId: 1, revisionId: 9,
-      description: "Cheddar cheese", offline: false, offlineFoodId: undefined, offPlan: ["dairy"] };
-    const state = await addIngredient({ items: [], notice: null }, pickFromCatalogRow(row), deps());
-    expect(state).toEqual({ items: [], notice: "Not on their plan (dairy)" });
-  });
-
-  it("refuses a catalog row the user personally marked Avoid, even with no allergen or name match (gap-recipes-build-meal-7)", async () => {
-    // A food the user avoids for a personal reason (an allergic reaction, not gluten/dairy/apple) has
-    // no name-regex match and no allergen tag, so `offPlan` is empty — but their own Eats/Avoid
-    // preference is real and the pill CatalogSearch shows for it must not be cosmetic only.
-    const row: CatalogRow = { ...offlineRow, key: "catalog:2", catalogFoodId: 2, revisionId: 10,
-      description: "Some food they reacted to", offline: false, offlineFoodId: undefined,
-      prefStatus: "avoid", offPlan: [] };
-    const state = await addIngredient({ items: [], notice: null }, pickFromCatalogRow(row), deps());
-    expect(state.items).toHaveLength(0);
-    expect(state.notice).not.toBeNull();
-  });
-
-  it("leaves an on-plan pick alone — the rule refuses the flagged one, not the list", async () => {
-    const state = await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps());
-    expect(state.items).toHaveLength(1);
-    expect(state.notice).toBeNull();
-  });
-
-  it("keeps both ingredients, with unique seq, when two picks resolve out of order", async () => {
-    // The sheet's own two lines: `addIngredientInto` resolves off-screen, then lands the outcome
-    // through a functional update, so `applyPick` reads the items that are actually there.
-    let sheet: SheetState = { items: [], notice: null };
-    const update = (apply: (prev: SheetState) => SheetState) => { sheet = apply(sheet); };
-    const slowAdopt: PickDeps = deps({ adopt: async (id) => {
-      await delay(20);
-      return { foodRefId: `ref-${id}`, per100g: per100gFromBundled(dbFood(id)!) };
-    } });
-
-    const slow = addIngredientInto(update, { source: "bundled", bundledId: THIGH }, slowAdopt);
-    const fast = addIngredientInto(update, { source: "bundled", bundledId: CHICKEN }, deps());
-    await Promise.all([slow, fast]);
-
-    expect(sheet.items.map((item) => item.foodRefId))
-      .toEqual([`ref-${CHICKEN}`, `ref-${THIGH}`]);
-    expect(sheet.items.map((item) => item.seq)).toEqual([1, 2]);
-    expect(new Set(sheet.items.map((item) => item.seq)).size).toBe(2);
-    expect(canSave(sheet.items, false, "Chicken tray")).toBe(true);
-  });
-
-  it("reads the bundled numbers on the strip and the bundled name after a reopen", async () => {
-    const state = await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps());
-    // The strip: no cached revision, but the item's own snapshot answers. 165 kcal, nothing
-    // unmeasured — not the "0 kcal · some nutrients unmeasured" of an empty map.
-    const { perServing, coverage } = await provisionalNutrients(state.items, 1);
-    expect([perServing.energy_kcal, perServing.protein, coverage]).toEqual([165, 31, 1]);
-
-    // Reopen: the saved wire item carries no name and no snapshot (the server row is unchanged),
-    // so the adoption index is what puts the bundled name back.
-    await rememberAdopted(h, `ref-${CHICKEN}`,
-      { name: "Chicken breast, roasted", per100g: per100gFromBundled(dbFood(CHICKEN)!) });
-    expect(await adoptedSnapshot(`ref-${CHICKEN}`)).toMatchObject({ name: "Chicken breast, roasted" });
-    const wire = draftFromWire({ seq: 1, food_ref_id: `ref-${CHICKEN}`, qty: 1, unit: "g",
-      grams: 100, state: "cooked", food_revision_id: null });
-    expect(wire.name).toBe("Saved food");
-    const seeded = await seededDraft(wire);
-    expect(seeded.name).toBe("Chicken breast, roasted");
-    expect((await provisionalNutrients([seeded], 1)).perServing.energy_kcal).toBe(165);
-  });
-
-  it("offers the bundled list, not the catalog search, when the catalog flag is unset", () => {
-    const markup = renderToStaticMarkup(<RecipeSheet onClose={() => {}} onSaved={() => {}} />);
-    expect(markup).toContain("e.g. chicken, banana, chkn brst");
-    expect(markup).not.toContain('data-testid="catalog-search"');
-  });
-
-  it("recovers an offline-saved bundled draft on reopen and adds to it from the bundled list", async () => {
-    await rememberAdopted(h, `ref-${CHICKEN}`,
-      { name: "Chicken breast, roasted", per100g: per100gFromBundled(dbFood(CHICKEN)!) });
-    render(<RecipeSheet onClose={() => {}} onSaved={() => {}} recipe={{
-      id: "r-offline", name: "Chicken tray", servings: 1, yield_grams: null, rev: 1,
-      items: [{ seq: 1, food_ref_id: `ref-${CHICKEN}`, qty: 1, unit: "g", grams: 100,
-        state: "cooked", food_revision_id: null }],
-      nutrients_per_serving: {},
-    }} />);
-    expect(await screen.findByText("Chicken breast, roasted")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("e.g. chicken, banana, chkn brst")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add ingredient" }));
-    expect(screen.getByPlaceholderText("e.g. chicken, banana, chkn brst")).toBeTruthy();
-    expect(screen.getByText("Chicken breast, roasted")).toBeTruthy();
-    expect(screen.getByText(/^1 items · 100 g/)).toBeTruthy();
-  });
-
-  it("offers the catalog search once the flag is on", () => {
-    process.env.NEXT_PUBLIC_CATALOG_SEARCH = "1";
-    const markup = renderToStaticMarkup(<RecipeSheet onClose={() => {}} onSaved={() => {}} />);
-    expect(markup).toContain('data-testid="catalog-search"');
-    expect(markup).not.toContain("e.g. chicken, banana, chkn brst");
-  });
-
-  it("shows no strip on an empty recipe", () => {
-    const markup = renderToStaticMarkup(<RecipeSheet onClose={() => {}} onSaved={() => {}} />);
-    expect(markup).toContain("Add what goes in it");
-    expect(markup).not.toContain("kcal a serving");
-    expect(markup).not.toContain("0 items");
-  });
-
-  it("lists the bundled matches for a typed query", () => {
-    const hits = searchFoods("chicken", {});
-    const markup = renderToStaticMarkup(
-      <RecipeFoodSearch query="chicken" mine={{}} onQuery={() => {}} onPick={() => {}} />);
-    expect(hits).toHaveLength(12);
-    expect(markup).toContain(`>${hits[0].name}<`);
-    // A bundled food carries no default mark: nuggets are no account's rule by themselves.
-    expect(markup).toContain("Chicken nuggets");
-    expect(markup).not.toContain("off-plan");
-    // One button per hit, plus the lookup field's own clear button once it holds a query.
-    expect((markup.match(/<button/g) ?? []).length).toBe(hits.length + 1);
-    expect(markup).toContain('aria-label="Clear search foods"');
-  });
-});
-
-describe("the transition against the real recipe client", () => {
-  it("keeps the snapshot out of the wire payload the server row is built from", async () => {
-    const state = await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps());
-    expect(state.items[0].per100g).toBeDefined();
-
-    const client = await import("@/lib/recipes-client") as unknown as {
-      realSaveRecipe: typeof saveRecipe;
-    };
-    const { recipeId } = await client.realSaveRecipe(
-      recipeSaveInput({ items: state.items, name: "Chicken tray", servings: 1, yieldGrams: null }));
-
-    const row = await getRow(h, "recipes", recipeId);
-    expect((row?.items as Record<string, unknown>[])[0]).toEqual({
-      seq: 1, food_ref_id: `ref-${CHICKEN}`, qty: 1, unit: "g", grams: 100, state: "cooked",
-      food_revision_id: null,
-    });
-    expect(JSON.stringify(await allOps(h))).not.toContain("per100g");
-  });
-
-  it("lands the strip on the local row's nutrients, not a zeroed one", async () => {
-    const client = await import("@/lib/recipes-client") as unknown as {
-      realSaveRecipe: typeof saveRecipe;
-    };
-    const state = await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps());
-    const { recipeId } = await client.realSaveRecipe(
-      recipeSaveInput({ items: state.items, name: "Chicken tray", servings: 2, yieldGrams: null }));
-    const row = await getRow(h, "recipes", recipeId);
-    expect((row?.nutrients_per_serving as Record<string, number>).energy_kcal).toBe(82.5);
-    expect((row?.nutrients_per_serving as Record<string, number>).coverage).toBe(1);
-  });
-});
-
-describe("the live strip", () => {
-  it("clears the strip and shows a line when the total fails", async () => {
-    const item = (await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps())).items;
-    const setStrip = vi.fn();
-    const setError = vi.fn();
-
-    await runLiveStrip({ items: item, servings: 1, yieldGrams: null,
-      resolve: async () => { throw new Error("no cached revision"); },
-      setStrip, setError });
-
-    // The stale number is gone, not merely outvoted by an error line beside it.
-    expect(setStrip).toHaveBeenCalledWith(null);
-    expect(setError).toHaveBeenLastCalledWith(STRIP_FAILED_COPY);
-    expect(STRIP_FAILED_COPY).toBe("Could not total this recipe. Try again.");
-  });
-
-  it("runs no total at all for an empty recipe", async () => {
-    const setStrip = vi.fn();
-    const setError = vi.fn();
-    const resolve = vi.fn();
-
-    await runLiveStrip({ items: [], servings: 4, yieldGrams: null, resolve, setStrip, setError });
-
-    expect(resolve).not.toHaveBeenCalled();
-    expect(setStrip).toHaveBeenCalledWith(null);
-  });
-
-  it("keeps kcal unmeasured (null) instead of showing 0 when no item measured it", async () => {
-    const item = (await addIngredient({ items: [], notice: null },
-      { source: "bundled", bundledId: CHICKEN }, deps())).items;
-    const setStrip = vi.fn();
-    const setError = vi.fn();
-
-    // Nothing measured energy_kcal for this recipe (e.g. a cache miss with no adoption snapshot);
-    // computeRecipeNutrients correctly leaves it null. The strip must not coerce that to 0 kcal,
-    // which would read as a measured zero-calorie recipe next to "some nutrients unmeasured".
-    await runLiveStrip({ items: item, servings: 1, yieldGrams: null,
-      resolve: async () => ({ perServing: { energy_kcal: null, protein: 31 }, coverage: 0.5 }),
-      setStrip, setError });
-
-    expect(setStrip).toHaveBeenCalledWith({ kcal: null, coverage: 0.5, nutritionComplete: false });
-  });
-});
-
-describe("saving a recipe", () => {
-  it("clears saving and shows a notice instead of hanging on 'Saving…' when the write rejects", async () => {
-    const setSaving = vi.fn();
-    const setNotice = vi.fn();
-    const onSaved = vi.fn();
-    const input = recipeSaveInput({ items: [], name: "Rice tray", servings: 1, yieldGrams: null });
-
-    await runSave({
-      input, save: async () => { throw new Error("QuotaExceededError"); },
-      setSaving, setNotice, onSaved,
-    });
-
-    // The button must come off "Saving…" even though the write failed.
-    expect(setSaving).toHaveBeenCalledWith(false);
-    expect(setSaving).toHaveBeenLastCalledWith(false);
-    // She sees why, instead of a permanently stuck button with no feedback.
-    expect(setNotice).toHaveBeenCalledWith(SAVE_FAILED_COPY);
-    // The sheet must not close on a save that never happened.
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-
-  it("saves and closes normally when the write succeeds", async () => {
-    const setSaving = vi.fn();
-    const setNotice = vi.fn();
-    const onSaved = vi.fn();
-    const input = recipeSaveInput({ items: [], name: "Rice tray", servings: 1, yieldGrams: null });
-
-    await runSave({
-      input, save: async () => ({ recipeId: "r1", rev: 1 }), setSaving, setNotice, onSaved,
-    });
-
-    expect(setSaving).toHaveBeenCalledWith(true);
-    expect(setSaving).toHaveBeenLastCalledWith(false);
-    expect(onSaved).toHaveBeenCalledWith({ recipeId: "r1", rev: 1 });
-    expect(setNotice).not.toHaveBeenCalled();
-  });
+  const realSave = (await import("@/lib/recipes-client") as unknown as { realSaveRecipe: typeof saveRecipe }).realSaveRecipe;
+  const r1 = await realSave(input);
+  const n = (await getRow(h, "recipes", (await realSave(mkInput(state.items, "Chicken tray", 2))).recipeId))
+    ?.nutrients_per_serving as Record<string, number>;
+  expect([state.items[0].per100g !== undefined, ((await getRow(h, "recipes", r1.recipeId))?.items as unknown[])[0],
+    JSON.stringify(await allOps(h)).includes("per100g"), n.energy_kcal, n.coverage]).toEqual([true,
+    { seq: 1, food_ref_id: `ref-${CHICKEN}`, qty: 1, unit: "g", grams: 100, state: "cooked", food_revision_id: null },
+    false, 82.5, 1]);
+  const [setStrip, setError, resolve] = [vi.fn(), vi.fn(), vi.fn()];
+  await runLiveStrip({ items: state.items, servings: 1, yieldGrams: null,
+    resolve: async () => { throw new Error("no cached revision"); }, setStrip, setError });
+  expect([setStrip.mock.calls.at(-1), setError.mock.calls.at(-1), STRIP_FAILED_COPY])
+    .toEqual([[null], [STRIP_FAILED_COPY], "Could not total this recipe. Try again."]);
+  setStrip.mockClear(); await runLiveStrip({ items: [], servings: 4, yieldGrams: null, resolve, setStrip, setError });
+  expect([resolve.mock.calls.length, setStrip.mock.calls.at(-1)]).toEqual([0, [null]]);
+  await runLiveStrip({ items: state.items, servings: 1, yieldGrams: null,
+    resolve: async () => ({ perServing: { energy_kcal: null, protein: 31 }, coverage: 0.5 }), setStrip, setError });
+  expect(setStrip).toHaveBeenLastCalledWith({ kcal: null, coverage: 0.5, nutritionComplete: false });
+  const [ri, setSaving, setNotice, onSaved] = [mkInput([], "Rice tray"), vi.fn(), vi.fn(), vi.fn()];
+  await runSave({ input: ri, save: async () => { throw new Error("QuotaExceededError"); }, setSaving, setNotice, onSaved });
+  expect([setSaving.mock.calls.at(-1), setNotice.mock.calls[0], onSaved.mock.calls.length])
+    .toEqual([[false], [SAVE_FAILED_COPY], 0]);
+  setSaving.mockClear(); setNotice.mockClear();
+  await runSave({ input: ri, save: async () => ({ recipeId: "r1", rev: 1 }), setSaving, setNotice, onSaved });
+  expect([setSaving.mock.calls, onSaved.mock.calls[0], setNotice.mock.calls.length])
+    .toEqual([[[true], [false]], [{ recipeId: "r1", rev: 1 }], 0]);
 });

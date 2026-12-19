@@ -1,509 +1,154 @@
-/**
- * GET/POST /api/training/routines: account-scoped saved workout routines.
- * Runs the real route handlers and server store over a strict PostgREST stand-in that enforces the
- * `(user_id, id)` primary key and applies only the filters each query actually sends, so a missing
- * account or revision filter fails here. Postgres RLS and DDL live in training-routines-db.test.ts.
- */
+/** GET/POST /api/training/routines over a strict Supabase stand-in (RLS/DDL in training-routines-db.test.ts). */
 import { randomUUID } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_HEADER } from "@/lib/server/auth";
 import { memoryRateLimitStore, resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
 import {
-  MAX_EXERCISE_NAME_LENGTH,
-  MAX_ROUTINE_EXERCISES,
-  MAX_ROUTINE_NAME_LENGTH,
-  MAX_ROUTINE_REQUEST_BYTES,
-  type TrainingRoutine,
+  MAX_EXERCISE_NAME_LENGTH, MAX_ROUTINE_EXERCISES, MAX_ROUTINE_NAME_LENGTH, MAX_ROUTINE_REQUEST_BYTES, type TrainingRoutine,
 } from "@/lib/server/training-routines";
+import { claimsOf, expectJson, jsonReq, makeFakeSupabase, repeatUuid, type DbRow, type QueryState } from "./_helpers";
 
-const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-
-type DbRow = Record<string, unknown>;
-
+const [A, B] = [repeatUuid("a"), repeatUuid("b")];
 let rows: DbRow[];
-let failing: { method?: string; code: string } | null;
-let requests: { method: string; table: string; params: URLSearchParams }[];
+let failing: { code: string } | null;
+let requests: QueryState[];
 const getClaims = vi.fn();
-
-const comparable = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? Date.parse(v) : String(v));
-
-function matches(row: DbRow, column: string, filter: string): boolean {
-  const [, op, wanted] = /^(\w+)\.(.*)$/.exec(filter) ?? [];
-  const held = row[column] ?? null;
-  if (op === "eq") return held !== null && comparable(held) === comparable(wanted);
-  throw new Error(`no stand-in for ${column}=${filter}`);
-}
-
-function project(row: DbRow, select: string | null): DbRow {
-  if (!select || select === "*") return { ...row };
-  const cols = select.split(",").map((c) => c.trim()).filter(Boolean);
-  return Object.fromEntries(cols.map((c) => [c, row[c]]));
-}
-
-async function answer(url: URL, init?: RequestInit): Promise<Response> {
-  const method = (init?.method ?? "GET").toUpperCase();
-  const table = url.pathname.split("/").at(-1)!;
-  requests.push({ method, table, params: url.searchParams });
-
-  if (failing && (!failing.method || failing.method === method)) {
-    return Response.json({ code: failing.code, message: "secret database detail" }, { status: 400 });
-  }
-  if (table !== "training_routines") {
-    return Response.json({ code: "PGRST205", message: `unknown table ${table}` }, { status: 404 });
-  }
-
-  const headers = new Headers(init?.headers);
-  const single = headers.get("accept")?.includes("vnd.pgrst.object") ?? false;
-  const select = url.searchParams.get("select");
-
-  if (method === "POST") {
-    const body = JSON.parse(String(init?.body ?? "{}")) as DbRow;
-    const items = Array.isArray(body) ? body : [body];
-    const inserted: DbRow[] = [];
-    for (const item of items) {
-      if (rows.some((r) => r.user_id === item.user_id && r.id === item.id)) {
-        return Response.json(
-          { code: "23505", message: "duplicate key value violates unique constraint" },
-          { status: 409 },
-        );
-      }
-      const stored: DbRow = {
-        ...item,
-        exercises: Array.isArray(item.exercises) ? [...item.exercises] : item.exercises,
-      };
-      rows.push(stored);
-      inserted.push(project(stored, select));
+const fake = () => makeFakeSupabase({ training_routines: rows }, { cap: 1000, auth: { getClaims }, onQuery: (s) => {
+  requests.push(s);
+  if (failing) return { data: null, error: { code: failing.code, message: "secret database detail" } };
+  if (s.table !== "training_routines") return { data: null, error: { code: "PGRST205", message: `unknown table ${s.table}` } };
+  const list = (Array.isArray(s.payload) ? s.payload : s.payload ? [s.payload] : []) as DbRow[];
+  for (const item of list) {
+    if (s.op === "insert" && rows.some((r) => r.user_id === item.user_id && r.id === item.id)) {
+      return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
     }
-    return Response.json(single ? inserted[0] : inserted, { status: 201 });
+    if ((s.op === "insert" || s.op === "update") && Array.isArray(item.exercises)) item.exercises = [...item.exercises];
   }
-
-  const reserved = ["select", "order", "limit", "offset"];
-  const filters = [...url.searchParams.entries()].filter(([k]) => !reserved.includes(k));
-
-  if (method === "PATCH") {
-    const patch = JSON.parse(String(init?.body ?? "{}")) as DbRow;
-    const updated: DbRow[] = [];
-    for (const row of rows) {
-      if (filters.every(([col, expr]) => matches(row, col, expr))) {
-        Object.assign(row, {
-          ...patch,
-          ...(Array.isArray(patch.exercises) ? { exercises: [...patch.exercises] } : {}),
-        });
-        updated.push(project(row, select));
-      }
-    }
-    if (single) {
-      if (updated.length === 0) {
-        return Response.json({ code: "PGRST116", message: "The result contains 0 rows" }, { status: 406 });
-      }
-      return Response.json(updated[0]);
-    }
-    return Response.json(updated);
-  }
-
-  let matched = rows.filter((row) => filters.every(([col, expr]) => matches(row, col, expr)));
-  for (const key of (url.searchParams.get("order") ?? "").split(",").filter(Boolean).reverse()) {
-    const [column, way] = key.split(".");
-    matched = [...matched].sort((a, b) => {
-      const [x, y] = [comparable(a[column]), comparable(b[column])];
-      return (x < y ? -1 : x > y ? 1 : 0) * (way === "desc" ? -1 : 1);
-    });
-  }
-  const range = headers.get("range");
-  const from = range ? Number(range.split("-")[0]) : Number(url.searchParams.get("offset") ?? 0);
-  const to = range ? Number(range.split("-")[1]) : from + Math.min(1000, Number(url.searchParams.get("limit") ?? 1000)) - 1;
-  const page = matched.slice(from, Math.min(to + 1, from + 1000)).map((r) => project(r, select));
-
-  if (single) {
-    if (page.length === 0) {
-      return Response.json({ code: "PGRST116", message: "The result contains 0 rows" }, { status: 406 });
-    }
-    return Response.json(page[0]);
-  }
-  return Response.json(page);
-}
-
-function makeClient() {
-  const db = createClient("https://example.test", "fixture", {
-    global: { fetch: async (url, init) => answer(new URL(String(url)), init) },
-  });
-  db.auth.getClaims = getClaims;
-  return db;
-}
-
-vi.mock("@/lib/supabase/server", async (original) => ({
-  ...(await original<object>()),
-  createRequestClient: () => makeClient(),
-}));
-
+  return undefined;
+} });
+vi.mock("@/lib/supabase/server", async (orig) => ({ ...(await orig<object>()), createRequestClient: () => fake() }));
 const { GET, POST } = await import("@/app/api/training/routines/route");
 
-const signedInAs = (user: string) => getClaims.mockResolvedValue({ data: { claims: { sub: user } }, error: null });
+const URL_PATH = "https://app.test/api/training/routines";
+const signedInAs = (user: string) => getClaims.mockResolvedValue(claimsOf(user));
+const hdr = (u: string) => ({ [ACCOUNT_HEADER]: u });
+const get = (h: Record<string, string> = hdr(A)) => GET(jsonReq(URL_PATH, undefined, { headers: h }));
+const post = (b: unknown, h: Record<string, string> = hdr(A)) => POST(jsonReq(URL_PATH, b, { headers: h }));
+const expectErr = async (res: Response, status: number, error: string) =>
+  expect([(await expectJson(res, status)).error, res.headers.get("cache-control")]).toEqual([error, "no-store"]);
+const stale = (p: DbRow, h?: Record<string, string>) => post(p, h).then((r) => expectErr(r, 409, "stale"));
+const ok = async <T,>(res: Response) => { expect(res.headers.get("cache-control")).toBe("no-store"); return expectJson<T>(res, 200); };
+const listAs = async (u = A) => { signedInAs(u); return (await ok<{ routines: TrainingRoutine[] }>(await get(hdr(u)))).routines; };
+const saveAs = async (u: string, p: DbRow) => {
+  signedInAs(u); return (await ok<{ routine: TrainingRoutine }>(await post(p, hdr(u)))).routine;
+};
+const rt = (id: string, baseRev: number, name: string, exercises: string[]) => ({ id, baseRev, name, exercises });
+const valid = () => rt(randomUUID(), 0, "Full Body", ["Squat", "Bench Press"]);
+const inv = (patch: DbRow) => ({ ...valid(), ...patch });
+beforeEach(() => { setRateLimitStore(memoryRateLimitStore()); [rows, failing, requests] = [[], null, []]; signedInAs(A); });
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); setRateLimitStore(null); resetRateLimits(); });
 
-function get(headers: Record<string, string> = { [ACCOUNT_HEADER]: A }) {
-  return GET(new Request("https://app.test/api/training/routines", { headers }));
-}
-
-function post(body: unknown, headers: Record<string, string> = { [ACCOUNT_HEADER]: A }) {
-  return POST(
-    new Request("https://app.test/api/training/routines", {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    }),
-  );
-}
-
-async function listAs(user = A): Promise<TrainingRoutine[]> {
-  signedInAs(user);
-  const res = await get({ [ACCOUNT_HEADER]: user });
-  expect(res.status).toBe(200);
-  expect(res.headers.get("cache-control")).toBe("no-store");
-  return ((await res.json()) as { routines: TrainingRoutine[] }).routines;
-}
-
-async function saveAs(user: string, payload: Record<string, unknown>): Promise<TrainingRoutine> {
-  signedInAs(user);
-  const res = await post(payload, { [ACCOUNT_HEADER]: user });
-  expect(res.status).toBe(200);
-  expect(res.headers.get("cache-control")).toBe("no-store");
-  return ((await res.json()) as { routine: TrainingRoutine }).routine;
-}
-
-beforeEach(() => {
-  setRateLimitStore(memoryRateLimitStore());
-  rows = [];
-  failing = null;
-  requests = [];
-  signedInAs(A);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  setRateLimitStore(null);
-  resetRateLimits();
-});
-
-describe("auth", () => {
+describe("auth, CRUD, CAS, paging, and isolation", () => {
   it.each([
     ["no session", { sub: undefined }, { [ACCOUNT_HEADER]: A }, 401, "unauthorized"],
     ["no account header", { sub: A }, {}, 401, "account_header_required"],
     ["another account's header", { sub: B }, { [ACCOUNT_HEADER]: A }, 409, "account_mismatch"],
   ])("GET and POST refuse %s before any DB access", async (_label, claims, headers, status, error) => {
     getClaims.mockResolvedValue({ data: { claims }, error: null });
-    const g = await get(headers as Record<string, string>);
-    expect([g.status, (await g.json()).error]).toEqual([status, error]);
-    expect(g.headers.get("cache-control")).toBe("no-store");
-
-    const p = await post(
-      { id: randomUUID(), baseRev: 0, name: "Push", exercises: ["Bench Press"] },
-      headers as Record<string, string>,
-    );
-    expect([p.status, (await p.json()).error]).toEqual([status, error]);
-    expect(p.headers.get("cache-control")).toBe("no-store");
+    await expectErr(await get(headers as Record<string, string>), status, error);
+    await expectErr(await post(rt(randomUUID(), 0, "Push", ["Bench Press"]), headers as Record<string, string>), status, error);
     expect(requests).toEqual([]);
   });
-
-  it("answers in production environments for an authenticated account", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("VERCEL", "1");
-    vi.stubEnv("VERCEL_ENV", "production");
-
-    const g = await get();
-    expect(g.status).toBe(200);
-    expect(g.headers.get("cache-control")).toBe("no-store");
-
-    const p = await post({ id: randomUUID(), baseRev: 0, name: "Push", exercises: ["Bench Press"] });
-    expect(p.status).toBe(200);
-    expect(p.headers.get("cache-control")).toBe("no-store");
-  });
-});
-
-describe("create, edit, revision CAS and idempotency", () => {
-  it("creates, trims, normalizes UUID, returns exact contract shape, and lists in order", async () => {
+  it("answers in production and handles create, replay, CAS, conflicts, isolation, and 1,005-row paging", async () => {
+    vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("VERCEL", "1"); vi.stubEnv("VERCEL_ENV", "production");
+    const [g, p] = [await get(), await post(rt(randomUUID(), 0, "Push", ["Bench Press"]))];
+    expect([g.status, g.headers.get("cache-control"), p.status, p.headers.get("cache-control")])
+      .toEqual([200, "no-store", 200, "no-store"]);
+    [rows, requests] = [[], []];
     expect(await listAs(A)).toEqual([]);
-
     const upperId = randomUUID().toUpperCase();
-    const created = await saveAs(A, {
-      id: upperId,
-      baseRev: 0,
-      name: "  Upper A  ",
-      exercises: ["  Bench Press ", "  Barbell Row  "],
-    });
-    expect(created).toEqual({
-      id: upperId.toLowerCase(),
-      rev: 1,
-      name: "Upper A",
-      exercises: ["Bench Press", "Barbell Row"],
-    });
-    expect(Object.keys(created).sort()).toEqual(["exercises", "id", "name", "rev"]);
+    const id = upperId.toLowerCase();
+    const created = await saveAs(A, rt(upperId, 0, "  Upper A  ", ["  Bench Press ", "  Barbell Row  "]));
+    expect([created, Object.keys(created).sort()]).toEqual([
+      { id, rev: 1, name: "Upper A", exercises: ["Bench Press", "Barbell Row"] }, ["exercises", "id", "name", "rev"],
+    ]);
+    expect(await saveAs(A, rt(upperId, 0, "  Upper A  ", [" Bench Press", "Barbell Row "]))).toEqual(created);
     expect(await listAs(A)).toEqual([created]);
-  });
-
-  it("treats identical create and edit retries as safe idempotent replays with no duplicates", async () => {
-    const id = randomUUID();
-    const first = await saveAs(A, {
-      id,
-      baseRev: 0,
-      name: "Push",
-      exercises: ["Bench Press", "Dip"],
-    });
-    expect(first.rev).toBe(1);
-
-    // Retry create with untrimmed whitespace and uppercase UUID — normalized content is identical.
-    const retriedCreate = await saveAs(A, {
-      id: id.toUpperCase(),
-      baseRev: 0,
-      name: "  Push  ",
-      exercises: [" Bench Press", "Dip "],
-    });
-    expect(retriedCreate).toEqual(first);
-    expect(await listAs(A)).toEqual([first]);
-
-    // CAS edit from rev 1 -> rev 2.
-    const edited = await saveAs(A, {
-      id,
-      baseRev: 1,
-      name: "Push Heavy",
-      exercises: ["Bench Press", "Overhead Press", "Dip"],
-    });
-    expect(edited).toEqual({
-      id,
-      rev: 2,
-      name: "Push Heavy",
-      exercises: ["Bench Press", "Overhead Press", "Dip"],
-    });
-
-    // Retry the exact same edit (baseRev 1) -> returns rev 2 without incrementing again.
-    const retriedEdit = await saveAs(A, {
-      id,
-      baseRev: 1,
-      name: "Push Heavy",
-      exercises: ["Bench Press", "Overhead Press", "Dip"],
-    });
-    expect(retriedEdit).toEqual(edited);
-    expect(await listAs(A)).toEqual([edited]);
-    expect(rows).toHaveLength(1);
-  });
-
-  it("rejects stale creates, stale edits, reordered conflicts, and missing-row edits with 409 stale", async () => {
-    const id = randomUUID();
-    await saveAs(A, { id, baseRev: 0, name: "Pull", exercises: ["Row", "Pull-up"] });
-
-    // Duplicate create with different name or exercise order -> 409 stale.
-    const dupDiffName = await post({ id, baseRev: 0, name: "Pull B", exercises: ["Row", "Pull-up"] });
-    expect([dupDiffName.status, (await dupDiffName.json()).error]).toEqual([409, "stale"]);
-    expect(dupDiffName.headers.get("cache-control")).toBe("no-store");
-
-    const dupDiffOrder = await post({ id, baseRev: 0, name: "Pull", exercises: ["Pull-up", "Row"] });
-    expect([dupDiffOrder.status, (await dupDiffOrder.json()).error]).toEqual([409, "stale"]);
-
-    // Advance to rev 2.
-    await saveAs(A, { id, baseRev: 1, name: "Pull", exercises: ["Row", "Pull-up", "Curl"] });
-
-    // Stale edit from rev 1 with different content -> 409 stale.
-    const staleEdit = await post({ id, baseRev: 1, name: "Pull", exercises: ["Row"] });
-    expect([staleEdit.status, (await staleEdit.json()).error]).toEqual([409, "stale"]);
-
-    // Late create retry after routine already moved to rev 2 -> 409 stale even if content reverted later.
-    await saveAs(A, { id, baseRev: 2, name: "Pull", exercises: ["Row", "Pull-up"] });
-    const oldCreate = await post({ id, baseRev: 0, name: "Pull", exercises: ["Row", "Pull-up"] });
-    expect([oldCreate.status, (await oldCreate.json()).error]).toEqual([409, "stale"]);
-
-    // Base rev ahead of server -> 409 stale.
-    const futureBase = await post({ id, baseRev: 9, name: "Pull", exercises: ["Row"] });
-    expect([futureBase.status, (await futureBase.json()).error]).toEqual([409, "stale"]);
-
-    // Edit of nonexistent routine -> 409 stale.
-    const missing = await post({ id: randomUUID(), baseRev: 1, name: "Ghost", exercises: ["Squat"] });
-    expect([missing.status, (await missing.json()).error]).toEqual([409, "stale"]);
-  });
-
-  it("pages past PostgREST's 1,000-row cap on GET", async () => {
-    const baseTime = Date.parse("2026-12-01T00:00:00.000Z");
-    for (let i = 0; i < 1005; i += 1) {
-      const ts = new Date(baseTime + i * 1000).toISOString();
-      rows.push({
-        user_id: A,
-        id: randomUUID(),
-        name: `Routine ${i}`,
-        exercises: ["Squat"],
-        rev: 1,
-        created_at: ts,
-        updated_at: ts,
-      });
-    }
-    const list = await listAs(A);
-    expect(list).toHaveLength(1005);
-    expect(list[0].name).toBe("Routine 0");
-    expect(list[1004].name).toBe("Routine 1004");
-  });
-});
-
-describe("account isolation", () => {
-  it("scopes every query to the caller's user_id and prevents cross-account reads or overwrites", async () => {
-    const sharedId = randomUUID();
-    const aRoutine = await saveAs(A, {
-      id: sharedId,
-      baseRev: 0,
-      name: "A Upper",
-      exercises: ["Bench Press"],
-    });
-
-    // B sees nothing and cannot CAS-edit A's routine.
+    await stale(rt(id, 0, "Upper B", ["Bench Press", "Barbell Row"]));
+    await stale(rt(id, 0, "Upper A", ["Barbell Row", "Bench Press"]));
+    const edited = await saveAs(A, rt(id, 1, "Push Heavy", ["Bench Press", "Overhead Press", "Dip"]));
+    expect(edited).toEqual({ id, rev: 2, name: "Push Heavy", exercises: ["Bench Press", "Overhead Press", "Dip"] });
+    expect(await saveAs(A, rt(id, 1, "Push Heavy", ["Bench Press", "Overhead Press", "Dip"]))).toEqual(edited);
+    expect([await listAs(A), rows.length]).toEqual([[edited], 1]);
+    await stale(rt(id, 1, "Pull", ["Row"]));
+    await saveAs(A, rt(id, 2, "Upper A", ["Bench Press", "Barbell Row"]));
+    for (const body of [
+      rt(id, 0, "Upper A", ["Bench Press", "Barbell Row"]), rt(id, 9, "Pull", ["Row"]), rt(randomUUID(), 1, "Ghost", ["Squat"]),
+    ]) await stale(body);
     expect(await listAs(B)).toEqual([]);
     signedInAs(B);
-    const hijack = await post(
-      { id: sharedId, baseRev: 1, name: "Hijacked", exercises: ["Deadlift"] },
-      { [ACCOUNT_HEADER]: B },
-    );
-    expect([hijack.status, (await hijack.json()).error]).toEqual([409, "stale"]);
-
-    // B creating its own routine with the same UUID does not collide with or alter A's row.
-    const bRoutine = await saveAs(B, {
-      id: sharedId,
-      baseRev: 0,
-      name: "B Lower",
-      exercises: ["Squat"],
-    });
-    expect(bRoutine).toEqual({ id: sharedId, rev: 1, name: "B Lower", exercises: ["Squat"] });
-
-    expect(await listAs(A)).toEqual([aRoutine]);
-    expect(await listAs(B)).toEqual([bRoutine]);
-
-    for (const req of requests) {
-      if (req.method !== "POST") {
-        expect(req.params.get("user_id"), `${req.method} ${req.table}`).toMatch(/^eq\./);
-      }
+    await stale(rt(id, 3, "Hijacked", ["Deadlift"]), { [ACCOUNT_HEADER]: B });
+    const bRoutine = await saveAs(B, rt(id, 0, "B Lower", ["Squat"]));
+    expect([bRoutine, await listAs(B), (await listAs(A))[0].name])
+      .toEqual([{ id, rev: 1, name: "B Lower", exercises: ["Squat"] }, [bRoutine], "Upper A"]);
+    for (const s of requests) {
+      if (s.op !== "insert") expect(s.filters.some((f) => f.op === "eq" && f.col === "user_id"), `${s.op} ${s.table}`).toBe(true);
     }
+    rows = Array.from({ length: 1005 }, (_, i) => {
+      const ts = new Date(Date.parse("2026-12-01T00:00:00.000Z") + i * 1000).toISOString();
+      return { user_id: A, id: randomUUID(), name: `Routine ${i}`, exercises: ["Squat"], rev: 1, created_at: ts, updated_at: ts };
+    });
+    const list = await listAs(A);
+    expect([list.length, list[0].name, list[1004].name]).toEqual([1005, "Routine 0", "Routine 1004"]);
   });
 });
 
 describe("validation, limits and errors", () => {
-  const valid = () => ({
-    id: randomUUID(),
-    baseRev: 0,
-    name: "Full Body",
-    exercises: ["Squat", "Bench Press"],
-  });
-
   it("accepts boundary lengths after trimming (60-char name, 12 exercises of 120 chars)", async () => {
-    const exercises = Array.from(
-      { length: MAX_ROUTINE_EXERCISES },
-      (_, i) => `  ${`E${i}_`.padEnd(MAX_EXERCISE_NAME_LENGTH, "x")}  `,
-    );
-    const saved = await saveAs(A, {
-      id: randomUUID(),
-      baseRev: 0,
-      name: `  ${"N".repeat(MAX_ROUTINE_NAME_LENGTH)}  `,
-      exercises,
-    });
-    expect(saved.name).toHaveLength(MAX_ROUTINE_NAME_LENGTH);
-    expect(saved.exercises).toHaveLength(MAX_ROUTINE_EXERCISES);
-    expect(saved.exercises.every((e) => e.length === MAX_EXERCISE_NAME_LENGTH)).toBe(true);
+    const exercises = Array.from({ length: MAX_ROUTINE_EXERCISES }, (_, i) => `  ${`E${i}_`.padEnd(MAX_EXERCISE_NAME_LENGTH, "x")}  `);
+    const saved = await saveAs(A, rt(randomUUID(), 0, `  ${"N".repeat(MAX_ROUTINE_NAME_LENGTH)}  `, exercises));
+    expect([saved.name.length, saved.exercises.length, saved.exercises.every((e) => e.length === MAX_EXERCISE_NAME_LENGTH)])
+      .toEqual([MAX_ROUTINE_NAME_LENGTH, MAX_ROUTINE_EXERCISES, true]);
   });
-
   it.each([
-    ["malformed JSON", "{bad json"],
-    ["non-object JSON", "[]"],
-    ["unknown extra field", { ...valid(), extra: true }],
-    ["invalid UUID", { ...valid(), id: "not-a-uuid" }],
-    ["negative baseRev", { ...valid(), baseRev: -1 }],
-    ["fractional baseRev", { ...valid(), baseRev: 1.5 }],
-    ["string baseRev", { ...valid(), baseRev: "0" }],
-    ["overflow baseRev", { ...valid(), baseRev: 2_147_483_647 }],
-    ["empty name", { ...valid(), name: "" }],
-    ["blank name", { ...valid(), name: "   \t\n  " }],
-    ["name over 60 trimmed chars", { ...valid(), name: "a".repeat(61) }],
-    ["NUL in name", { ...valid(), name: "Push\0Day" }],
-    ["unpaired surrogate in name", { ...valid(), name: "Push\uD800Day" }],
-    ["empty exercises", { ...valid(), exercises: [] }],
-    [
-      "more than 12 exercises",
-      { ...valid(), exercises: Array.from({ length: 13 }, (_, i) => `Exercise ${i}`) },
-    ],
-    ["blank exercise", { ...valid(), exercises: ["Squat", "   "] }],
-    ["exercise over 120 trimmed chars", { ...valid(), exercises: ["x".repeat(121)] }],
-    ["NUL in exercise", { ...valid(), exercises: ["Row\0Bar"] }],
-    ["duplicate exercises exact", { ...valid(), exercises: ["Squat", "Squat"] }],
-    ["duplicate exercises case-insensitive", { ...valid(), exercises: ["Bench Press", "bench press"] }],
-    ["duplicate exercises with surrounding whitespace", { ...valid(), exercises: ["  Row ", "ROW"] }],
-    ["duplicate exercises with internal whitespace", { ...valid(), exercises: ["Bench  Press", "bench press"] }],
+    ["malformed JSON", "{bad json"], ["non-object JSON", "[]"], ["extra field", inv({ extra: true })],
+    ["invalid UUID", inv({ id: "not-a-uuid" })], ["neg baseRev", inv({ baseRev: -1 })], ["frac baseRev", inv({ baseRev: 1.5 })],
+    ["string baseRev", inv({ baseRev: "0" })], ["overflow baseRev", inv({ baseRev: 2_147_483_647 })],
+    ["empty name", inv({ name: "" })], ["blank name", inv({ name: "   \t\n  " })], ["name >60", inv({ name: "a".repeat(61) })],
+    ["NUL name", inv({ name: "Push\0Day" })], ["surrogate", inv({ name: "Push\uD800Day" })],
+    ["empty ex", inv({ exercises: [] })], ["blank ex", inv({ exercises: ["Squat", " "] })],
+    [">12 ex", inv({ exercises: Array.from({ length: 13 }, (_, i) => `Exercise ${i}`) })],
+    ["ex >120", inv({ exercises: ["x".repeat(121)] })], ["NUL ex", inv({ exercises: ["Row\0Bar"] })],
+    ["dup exact", inv({ exercises: ["Squat", "Squat"] })], ["dup case", inv({ exercises: ["Bench", "bench"] })],
+    ["dup trim", inv({ exercises: ["  Row ", "ROW"] })], ["dup spaces", inv({ exercises: ["Bench  Press", "bench press"] })],
   ])("rejects %s with 400 bad_request and no DB calls", async (_label, payload) => {
-    const res = await post(payload);
-    expect([res.status, (await res.json()).error]).toEqual([400, "bad_request"]);
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    await expectErr(await post(payload), 400, "bad_request");
     expect(requests).toEqual([]);
   });
-
-  it("rejects oversized request bodies (both declared and actual) with 413 too_large", async () => {
-    const huge = JSON.stringify({ ...valid(), name: "a".repeat(MAX_ROUTINE_REQUEST_BYTES + 100) });
-    const res = await post(huge);
-    expect([res.status, (await res.json()).error]).toEqual([413, "too_large"]);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-
-    const declared = await post(JSON.stringify(valid()), {
-      [ACCOUNT_HEADER]: A,
-      "content-length": String(MAX_ROUTINE_REQUEST_BYTES + 1),
-    });
-    expect([declared.status, (await declared.json()).error]).toEqual([413, "too_large"]);
-    expect(requests).toEqual([]);
+  it("rejects 413 oversized bodies, 409 unreadable rows, and enforces 60/min POST + 120/min GET limits", async () => {
+    await expectErr(await post(JSON.stringify(inv({ name: "a".repeat(MAX_ROUTINE_REQUEST_BYTES + 100) }))), 413, "too_large");
+    await expectErr(await post(JSON.stringify(valid()),
+      { [ACCOUNT_HEADER]: A, "content-length": String(MAX_ROUTINE_REQUEST_BYTES + 1) }), 413, "too_large");
+    expect(requests).toEqual([]); vi.spyOn(console, "error").mockImplementation(() => {});
+    const ts = "2026-12-01T00:00:00.000Z";
+    rows.push({ user_id: A, id: randomUUID(), name: "Broken", exercises: [], rev: 1, created_at: ts, updated_at: ts });
+    await expectErr(await get(), 409, "routine_unreadable"); rows.pop();
+    setRateLimitStore(memoryRateLimitStore()); resetRateLimits();
+    for (let i = 0; i < 60; i += 1) expect((await post("{bad")).status).toBe(400);
+    const postLim = await post(valid()); expect([postLim.status, postLim.headers.get("cache-control")]).toEqual([429, "no-store"]);
+    for (let i = 0; i < 120; i += 1) expect((await get()).status).toBe(200);
+    const getLim = await get(); expect([getLim.status, getLim.headers.get("cache-control")]).toEqual([429, "no-store"]);
   });
-
-  it.each([
-    ["PGRST205", 503, "unavailable"],
-    ["42P01", 503, "unavailable"],
-    ["XX000", 500, "internal"],
-  ])("maps DB error %s to %i %s without leaking details", async (code, status, error) => {
+  it("maps DB errors without leaking details", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    failing = { code };
-
-    const g = await get();
-    const gText = await g.text();
-    expect([g.status, JSON.parse(gText).error]).toEqual([status, error]);
-    expect(gText).not.toContain("secret database detail");
-    expect(g.headers.get("cache-control")).toBe("no-store");
-
-    const p = await post(valid());
-    const pText = await p.text();
-    expect([p.status, JSON.parse(pText).error]).toEqual([status, error]);
-    expect(pText).not.toContain("secret database detail");
-    expect(p.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("returns 409 routine_unreadable if a stored row is malformed", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    rows.push({
-      user_id: A,
-      id: randomUUID(),
-      name: "Broken",
-      exercises: [],
-      rev: 1,
-      created_at: "2026-12-01T00:00:00.000Z",
-      updated_at: "2026-12-01T00:00:00.000Z",
-    });
-    const res = await get();
-    expect([res.status, (await res.json()).error]).toEqual([409, "routine_unreadable"]);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("enforces separate per-user rate limits on GET (120/min) and POST (60/min)", async () => {
-    for (let i = 0; i < 60; i += 1) {
-      expect((await post("{bad")).status).toBe(400);
+    const errs = [["PGRST205", 503, "unavailable"], ["42P01", 503, "unavailable"], ["XX000", 500, "internal"]] as const;
+    for (const [code, status, error] of errs) {
+      failing = { code };
+      for (const res of [await get(), await post(valid())]) {
+        const text = await res.text();
+        expect([res.status, JSON.parse(text).error, res.headers.get("cache-control")]).toEqual([status, error, "no-store"]);
+        expect(text).not.toContain("secret database detail");
+      }
     }
-    const postLimited = await post(valid());
-    expect(postLimited.status).toBe(429);
-    expect(postLimited.headers.get("cache-control")).toBe("no-store");
-
-    // GET uses its own read bucket and still succeeds until 120 reads.
-    for (let i = 0; i < 120; i += 1) {
-      expect((await get()).status).toBe(200);
-    }
-    const getLimited = await get();
-    expect(getLimited.status).toBe(429);
-    expect(getLimited.headers.get("cache-control")).toBe("no-store");
   });
 });

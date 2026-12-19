@@ -1,109 +1,49 @@
-/**
- * Spec 3.5 canary for lib/server/target-writes.ts: the target authority's write RPCs run on the
- * service-role client (migration 20261228090000 revokes them from `authenticated`), always for the
- * user id the caller verified. B holds a canary revision and a pending proposal. A, on A's own
- * session client, authors a pinned revision and tries to approve B's proposal: A's revision lands
- * for A only, the approval answers 404, and every row B owns is unchanged. The B-side control
- * (the same pinned write for B) proves the canary is the row a write would replace.
- */
-// Refuses any non-local database before anything else runs (review r8).
 import "./local-only";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  HAS_BRANCH, HAS_DB, adminClient, ensureUser, userClient, type TestUser,
-} from "../helpers/supabase";
+import { describe, expect, it } from "vitest";
 import { activeProfile, authorTargets } from "@/lib/server/targets";
 import { decideProposal } from "@/lib/server/proposals";
 import { HttpError } from "@/lib/server/auth";
 import { seedFloorProfile } from "../helpers/floor-profile";
-import { purge } from "./seed";
-import { assertLocalTargets } from "./target-guard";
-
-const CANARY_KCAL = 3737;
-const DATE = "2020-05-05";
-
-async function insert(table: string, row: Record<string, unknown>): Promise<string> {
-  const { data, error } = await adminClient().from(table).insert(row).select("id").single();
-  if (error) throw new Error(`seed ${table}: ${error.message}`);
-  return String((data as { id: string }).id);
-}
-
-async function rowsOf(table: string, owner: string): Promise<string[]> {
-  const { data, error } = await adminClient().from(table).select("*").eq("user_id", owner);
-  if (error) throw new Error(`read ${table}: ${error.message}`);
-  return (data ?? []).map((r) => JSON.stringify(r)).sort();
-}
-
-const revision = (owner: string, kcal: number) => ({ user_id: owner, effective_from: "2020-01-01",
-  kcal_train: kcal, kcal_rest: kcal, authored_by: "user", mode: "grams", protein_g: 100, fat_g: 60,
-  carb_g: 265, protein_g_min: 100, target_source: "manual",
-  training_macros: { kcal, protein: 100, carbs: 265, fat: 60 },
-  rest_macros: { kcal, protein: 100, carbs: 265, fat: 60 },
-  input_weight_kg: 70, input_weight_source: "onboarding", input_training_weekdays: [1],
-  input_activity_level: "moderate", input_goal: "maintain", formula_name: "tenancy" });
-
+import { HAS_BRANCH, HAS_DB, adminClient, mustInsert, pair, seedTarget, sortedRows } from "./_admin-canary-helpers";
+const CANARY_KCAL = 3737, DATE = "2020-05-05";
 const pin = { mode: "grams", effectiveFrom: DATE, kcalTrain: 2400, kcalRest: 2200,
   grams: { proteinG: 140, fatG: 70, carbG: 302 } } as const;
-
+const extra = { target_source: "manual", input_weight_kg: 70, input_weight_source: "onboarding",
+  input_training_weekdays: [1], input_activity_level: "moderate", input_goal: "maintain", formula_name: "tenancy" };
 describe.skipIf(!HAS_BRANCH || !HAS_DB)("target writes (service role) stay with their account (canary)", () => {
-  let a: TestUser;
-  let b: TestUser;
-  let asA: SupabaseClient;
-  let asB: SupabaseClient;
   let bProposal = "";
-
-  beforeAll(async () => {
-    assertLocalTargets();
-    [a, b] = await Promise.all([ensureUser("a"), ensureUser("b")]);
-    await purge([a.id, b.id]);
-    [asA, asB] = await Promise.all([userClient(a), userClient(b)]);
-    // The checked writer reads each account's own profile for its floors (SF002 without one).
-    await seedFloorProfile(adminClient(), a.id, { goal: "maintain" });
-    await seedFloorProfile(adminClient(), b.id, { goal: "maintain" });
-    await insert("target_profiles", revision(a.id, 2000));
-    await insert("target_profiles", revision(b.id, CANARY_KCAL));
-    bProposal = await insert("target_proposals", { user_id: b.id, proposed: {},
-      week_start: "2020-05-04" });
-  });
-
-  afterAll(async () => { await purge([a.id, b.id]); });
-
+  const c = pair({ purge: true, clients: true, setup: async ({ a, b }) => {
+    for (const u of [a, b]) await seedFloorProfile(adminClient(), u.id, { goal: "maintain" });
+    await seedTarget(a.id, "2020-01-01", 2000, { fat: 60, carbs: 265, extra });
+    await seedTarget(b.id, "2020-01-01", CANARY_KCAL, { fat: 60, carbs: 265, extra });
+    bProposal = (await mustInsert<{ id: string }>("target_proposals",
+      { user_id: b.id, proposed: {}, week_start: "2020-05-04" })).id;
+  } });
   it("A's session cannot reach the writers itself", async () => {
     for (const [name, args] of [
-      ["write_target_revision", { p_user_id: a.id, p_row: {} }],
-      ["write_target_revision_checked", { p_user_id: a.id, p_row: {} }],
+      ["write_target_revision", { p_user_id: c.a.id, p_row: {} }],
+      ["write_target_revision_checked", { p_user_id: c.a.id, p_row: {} }],
       ["write_target_revision_if_active_checked",
-        { p_user_id: a.id, p_row: {}, p_expected_id: null, p_expected_settings_rev: null }],
-      ["account_floor", { p_user_id: a.id, p_weight_kg: 70 }],
-      ["account_body_mass_kg", { p_user_id: a.id, p_effective_date: DATE }],
-    ] as const) {
-      const { error } = await asA.rpc(name, args as Record<string, unknown>);
-      expect(error?.code, name).toBe("42501");
-    }
+        { p_user_id: c.a.id, p_row: {}, p_expected_id: null, p_expected_settings_rev: null }],
+      ["account_floor", { p_user_id: c.a.id, p_weight_kg: 70 }],
+      ["account_body_mass_kg", { p_user_id: c.a.id, p_effective_date: DATE }],
+    ] as const) expect((await c.asA.rpc(name, args as Record<string, unknown>)).error?.code, name).toBe("42501");
   });
-
   it("A's pinned revision is written for A only; B's canary stays in force", async () => {
-    const before = await rowsOf("target_profiles", b.id);
-    const written = await authorTargets(asA, a.id, pin);
-    expect(written.resolved.training.kcal).toBe(2400);
-    expect((await activeProfile(adminClient(), a.id, DATE))?.id).toBe(written.id);
-    expect(await rowsOf("target_profiles", b.id)).toEqual(before);
-    expect((await activeProfile(adminClient(), b.id, DATE))?.kcal_train).toBe(CANARY_KCAL);
+    const before = await sortedRows("target_profiles", c.b.id), written = await authorTargets(c.asA, c.a.id, pin);
+    expect([written.resolved.training.kcal, (await activeProfile(adminClient(), c.a.id, DATE))?.id]).toEqual([2400, written.id]);
+    expect(await sortedRows("target_profiles", c.b.id)).toEqual(before);
+    expect((await activeProfile(adminClient(), c.b.id, DATE))?.kcal_train).toBe(CANARY_KCAL);
   });
-
   it("A cannot approve B's proposal: 404, and B's proposal and revisions are unchanged", async () => {
-    const before = [await rowsOf("target_proposals", b.id), await rowsOf("target_profiles", b.id)];
-    const refused = await decideProposal(asA, a.id, bProposal,
-      { decision: "approve", expectedStatus: "pending" }).catch((e: unknown) => e);
-    expect(refused).toBeInstanceOf(HttpError);
-    expect((refused as HttpError).status).toBe(404);
-    expect([await rowsOf("target_proposals", b.id), await rowsOf("target_profiles", b.id)])
-      .toEqual(before);
+    const before = [await sortedRows("target_proposals", c.b.id), await sortedRows("target_profiles", c.b.id)];
+    const refused = await decideProposal(c.asA, c.a.id, bProposal, { decision: "approve", expectedStatus: "pending" })
+      .catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(HttpError); expect((refused as HttpError).status).toBe(404);
+    expect([await sortedRows("target_proposals", c.b.id), await sortedRows("target_profiles", c.b.id)]).toEqual(before);
   });
-
   it("control: the same pinned write for B replaces B's canary", async () => {
-    await authorTargets(asB, b.id, pin);
-    expect((await activeProfile(adminClient(), b.id, DATE))?.kcal_train).not.toBe(CANARY_KCAL);
+    await authorTargets(c.asB, c.b.id, pin);
+    expect((await activeProfile(adminClient(), c.b.id, DATE))?.kcal_train).not.toBe(CANARY_KCAL);
   });
 });

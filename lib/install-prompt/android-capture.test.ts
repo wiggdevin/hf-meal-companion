@@ -1,112 +1,63 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  __resetAndroidInstallCaptureForTests,
-  ANDROID_INSTALLED_EVENT,
-  ANDROID_PROMPT_READY_EVENT,
-  attachAndroidInstallCapture,
-  readDeferredInstallPrompt,
-  triggerAndroidInstall,
-  wasInstalledThisSession,
+  __resetAndroidInstallCaptureForTests, ANDROID_INSTALLED_EVENT, ANDROID_PROMPT_READY_EVENT,
+  attachAndroidInstallCapture, readDeferredInstallPrompt, triggerAndroidInstall, wasInstalledThisSession,
   type BeforeInstallPromptEvent,
 } from "./android-capture";
 
-function fireBeforeInstallPrompt(choice: "accepted" | "dismissed" = "accepted"): {
-  preventDefault: ReturnType<typeof vi.fn>;
-  prompt: ReturnType<typeof vi.fn>;
-} {
+function firePrompt(o: { choice?: "accepted" | "dismissed"; prompt?: () => Promise<void>; getChoice?: () => Promise<unknown> } = {}) {
   const preventDefault = vi.fn();
-  const prompt = vi.fn().mockResolvedValue(undefined);
-  const event = new Event("beforeinstallprompt") as unknown as BeforeInstallPromptEvent;
-  Object.defineProperty(event, "preventDefault", { value: preventDefault });
-  Object.defineProperty(event, "prompt", { value: prompt });
-  Object.defineProperty(event, "userChoice", {
-    value: Promise.resolve({ outcome: choice, platform: "web" }),
+  const prompt = o.prompt ?? vi.fn().mockResolvedValue(undefined);
+  const ev = new Event("beforeinstallprompt") as unknown as BeforeInstallPromptEvent;
+  Object.defineProperties(ev, {
+    preventDefault: { value: preventDefault }, prompt: { value: prompt },
+    userChoice: o.getChoice ? { get: o.getChoice }
+      : { value: Promise.resolve({ outcome: o.choice ?? "accepted", platform: "web" }) },
   });
-  window.dispatchEvent(event);
+  window.dispatchEvent(ev);
   return { preventDefault, prompt };
 }
-
 describe("android install capture", () => {
-  beforeEach(() => {
-    __resetAndroidInstallCaptureForTests();
-    attachAndroidInstallCapture();
-  });
-  afterEach(() => {
-    __resetAndroidInstallCaptureForTests();
-  });
-
-  it("prevents the browser's own mini-infobar and keeps the event", () => {
+  beforeEach(() => { __resetAndroidInstallCaptureForTests(); attachAndroidInstallCapture(); });
+  afterEach(() => __resetAndroidInstallCaptureForTests());
+  it("prevents mini-infobar and retains event", () => {
     expect(readDeferredInstallPrompt()).toBeNull();
-    const { preventDefault } = fireBeforeInstallPrompt();
-    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(firePrompt().preventDefault).toHaveBeenCalledOnce();
     expect(readDeferredInstallPrompt()).not.toBeNull();
   });
-
-  it("announces readiness so a mounted card can react even though it missed the event", () => {
-    const onReady = vi.fn();
-    window.addEventListener(ANDROID_PROMPT_READY_EVENT, onReady);
-    fireBeforeInstallPrompt();
-    expect(onReady).toHaveBeenCalledOnce();
+  it("announces readiness for mounted cards", () => {
+    const onReady = vi.fn(); window.addEventListener(ANDROID_PROMPT_READY_EVENT, onReady);
+    firePrompt(); expect(onReady).toHaveBeenCalledOnce();
     window.removeEventListener(ANDROID_PROMPT_READY_EVENT, onReady);
   });
-
-  it("drives the real prompt and reads userChoice", async () => {
-    const { prompt } = fireBeforeInstallPrompt("accepted");
-    const outcome = await triggerAndroidInstall();
+  it("drives prompt once and reads accepted userChoice", async () => {
+    const { prompt } = firePrompt({ choice: "accepted" });
+    expect([await triggerAndroidInstall(), await triggerAndroidInstall()]).toEqual(["accepted", "unavailable"]);
     expect(prompt).toHaveBeenCalledOnce();
-    expect(outcome).toBe("accepted");
-    // Used once — a second call has nothing left to fire.
-    expect(await triggerAndroidInstall()).toBe("unavailable");
   });
-
-  it("reports a declined prompt as dismissed, not an error", async () => {
-    fireBeforeInstallPrompt("dismissed");
-    expect(await triggerAndroidInstall()).toBe("dismissed");
+  it.each([
+    ["declined prompt as dismissed", { choice: "dismissed" as const }, "dismissed"],
+    ["nothing captured as unavailable", null, "unavailable"],
+    // Lazy getter avoids unhandled rejection when prompt() rejects before userChoice is read.
+    ["prompt() rejection as error", { prompt: () => Promise.reject(new Error("blocked")),
+      getChoice: () => Promise.reject(new Error("unused")) }, "error"],
+    ["userChoice rejection as error", { prompt: () => Promise.resolve(),
+      getChoice: () => Promise.reject(new Error("dismissed-ish")) }, "error"],
+  ])("reports %s", async (_n, opts, want) => {
+    if (opts) firePrompt(opts);
+    await expect(triggerAndroidInstall()).resolves.toBe(want);
   });
-
-  it("answers unavailable when nothing was ever captured", async () => {
-    expect(await triggerAndroidInstall()).toBe("unavailable");
-  });
-
-  // Sol review, 2026-10-08, BLOCK: a rejected prompt()/userChoice left the caller's button stuck
-  // on "Installing…" forever — this must answer, never throw or hang.
-  it("answers error, never throws, when prompt() rejects", async () => {
-    const event = new Event("beforeinstallprompt") as unknown as BeforeInstallPromptEvent;
-    Object.defineProperty(event, "preventDefault", { value: () => {} });
-    Object.defineProperty(event, "prompt", { value: () => Promise.reject(new Error("blocked")) });
-    // A getter, not a pre-built rejected promise: it is created only once `triggerAndroidInstall`
-    // actually reads it, and is awaited (and so handled) in the same call — never unhandled.
-    Object.defineProperty(event, "userChoice", { get: () => Promise.reject(new Error("unused")) });
-    window.dispatchEvent(event);
-    await expect(triggerAndroidInstall()).resolves.toBe("error");
-  });
-
-  it("answers error, never throws, when userChoice rejects", async () => {
-    const event = new Event("beforeinstallprompt") as unknown as BeforeInstallPromptEvent;
-    Object.defineProperty(event, "preventDefault", { value: () => {} });
-    Object.defineProperty(event, "prompt", { value: () => Promise.resolve() });
-    Object.defineProperty(event, "userChoice", { get: () => Promise.reject(new Error("dismissed-ish")) });
-    window.dispatchEvent(event);
-    await expect(triggerAndroidInstall()).resolves.toBe("error");
-  });
-
-  it("marks installed and fires the installed event on appinstalled", () => {
-    fireBeforeInstallPrompt();
-    expect(wasInstalledThisSession()).toBe(false);
-    const onInstalled = vi.fn();
-    window.addEventListener(ANDROID_INSTALLED_EVENT, onInstalled);
+  it("marks installed and emits installed event", () => {
+    firePrompt(); expect(wasInstalledThisSession()).toBe(false);
+    const onInstalled = vi.fn(); window.addEventListener(ANDROID_INSTALLED_EVENT, onInstalled);
     window.dispatchEvent(new Event("appinstalled"));
-    expect(wasInstalledThisSession()).toBe(true);
-    expect(readDeferredInstallPrompt()).toBeNull();
+    expect([wasInstalledThisSession(), readDeferredInstallPrompt()]).toEqual([true, null]);
     expect(onInstalled).toHaveBeenCalledOnce();
     window.removeEventListener(ANDROID_INSTALLED_EVENT, onInstalled);
   });
-
-  it("attaches its listeners only once", () => {
-    attachAndroidInstallCapture();
-    attachAndroidInstallCapture();
-    const { preventDefault } = fireBeforeInstallPrompt();
-    expect(preventDefault).toHaveBeenCalledOnce();
+  it("attaches listeners only once", () => {
+    attachAndroidInstallCapture(); attachAndroidInstallCapture();
+    expect(firePrompt().preventDefault).toHaveBeenCalledOnce();
   });
 });

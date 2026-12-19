@@ -1,5 +1,4 @@
-/** What `useSettingsController` returns once the store has been read, for tests that draw the real
- *  Settings page. Before that it returns null and the page draws nothing. */
+/** Default loaded return value of `useSettingsController` for Settings page tests. */
 import { defaultSettings } from "@/lib/store";
 
 const noop = () => {};

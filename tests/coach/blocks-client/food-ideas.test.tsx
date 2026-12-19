@@ -1,68 +1,57 @@
 // @vitest-environment jsdom
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocked = vi.hoisted(() => ({ foodSignal: vi.fn(), sendFoodSignals: vi.fn() }));
+vi.mock("@/lib/foods/signals-client", () => ({
+  foodSignal: (input: unknown, now?: Date) => mocked.foodSignal(input, now),
+  sendFoodSignals: (events: unknown) => mocked.sendFoodSignals(events),
+}));
+
 import FoodIdeasBlock from "@/components/coach/blocks/food_ideas";
 import type { FoodIdeasBlockV1 } from "@/lib/coach/ui-blocks";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
+import { makeIdea } from "@/tests/coach/blocks/_w4c1_b2_helpers";
 
 afterEach(cleanup);
-
-function idea(name: string, ref: string): FoodIdeasBlockV1["ideas"][number] {
-  return {
-    wish: name, slot: "meal-2", items: [{
-      name, foodRefId: ref, catalogFoodRevisionId: 71, grams: 180,
-      kcalPer100g: 130, proteinPer100g: 2.7, carbsPer100g: 28, fatPer100g: 0.3,
-      macros: { kcal: 234, protein: 4.9, carbs: 50.4, fat: 0.5 }, verdict: "allowed",
-    }],
-    totals: { kcal: 234, protein: 4.9, carbs: 50.4, fat: 0.5 },
-    target: { kcal: 400, protein: 30, carbs: 50, fat: 10 },
-    flagged: [], fitsTarget: true,
-  };
-}
-
-const twoIdeas: FoodIdeasBlockV1 = { kind: "food_ideas", v: 1, id: "ideas-1", ideas: [
-  idea("Rice bowl", "11111111-1111-4111-8111-111111111111"),
-  idea("Chicken plate", "22222222-2222-4222-8222-222222222222"),
-] };
+beforeEach(() => {
+  mocked.foodSignal.mockReset().mockImplementation((i) => ({ ...i, clientEventId: "evt", at: "2026-10-06T18:00:00Z" }));
+  mocked.sendFoodSignals.mockReset().mockResolvedValue(true);
+});
+const R1 = "11111111-1111-4111-8111-111111111111", R2 = "22222222-2222-4222-8222-222222222222";
+const mk = (id: string, ideas: FoodIdeasBlockV1["ideas"]): FoodIdeasBlockV1 => ({ kind: "food_ideas", v: 1, id, ideas });
+const twoIdeas = mk("ideas-1", [makeIdea("Rice bowl", R1), makeIdea("Chicken plate", R2)]);
+const mount = (block: FoodIdeasBlockV1, applyAction = vi.fn()) =>
+  (cleanup(), render(<FoodIdeasBlock block={block} ctx={blockContext({ applyAction })} />), applyAction);
 
 describe("food ideas block", () => {
-  it("renders one existing suggestion card per idea with all three actions", () => {
-    const applyAction = vi.fn();
-    render(<FoodIdeasBlock block={twoIdeas} ctx={blockContext({ applyAction })} />);
-
-    expect(screen.getAllByRole("button", { name: "Log it" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Put it in Meal 2" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Save as recipe" })).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button", { name: "Log it" })[0]);
-    expect(applyAction).toHaveBeenCalledWith(expect.objectContaining({ kind: "log_meal" }));
-  });
-
-  it("hands a tap to the ledger once and removes the tapped idea like a composed card", () => {
-    const applyAction = vi.fn();
-    render(<FoodIdeasBlock block={twoIdeas} ctx={blockContext({ applyAction })} />);
-
-    const logButton = screen.getAllByRole("button", { name: "Log it" })[0];
-    fireEvent.click(logButton);
-    fireEvent.click(logButton);
-
+  it("renders actions per idea and applies a tapped choice once, removing the idea", () => {
+    const applyAction = mount(twoIdeas);
+    for (const name of ["Log it", "Put it in Meal 2", "Save as recipe"]) expect(screen.getAllByRole("button", { name })).toHaveLength(2);
+    const log = screen.getAllByRole("button", { name: "Log it" })[0];
+    fireEvent.click(log);
+    fireEvent.click(log);
     expect(applyAction).toHaveBeenCalledOnce();
-    expect(screen.queryByText("Rice bowl")).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Log it" })).toHaveLength(1);
-    expect(screen.getByRole("heading", { name: "Chicken plate" })).toBeTruthy();
+    expect(applyAction).toHaveBeenCalledWith(expect.objectContaining({ kind: "log_meal" }));
+    expect([screen.queryByText("Rice bowl"), screen.getAllByRole("button", { name: "Log it" }).length,
+      Boolean(screen.getByRole("heading", { name: "Chicken plate" }))]).toEqual([null, 1, true]);
   });
 
-  it("does not apply a second choice from the same idea after the first tap", () => {
-    const applyAction = vi.fn();
-    render(<FoodIdeasBlock block={{ ...twoIdeas, ideas: [twoIdeas.ideas[0]] }}
-      ctx={blockContext({ applyAction })} />);
-
-    const log = screen.getByRole("button", { name: "Log it" });
-    const recipe = screen.getByRole("button", { name: "Save as recipe" });
+  it("ignores a second choice from the same idea and handles food signals", () => {
+    const applyAction = mount(mk("ideas-1", [twoIdeas.ideas[0]]));
+    const log = screen.getByRole("button", { name: "Log it" }), recipe = screen.getByRole("button", { name: "Save as recipe" });
     fireEvent.click(log);
     fireEvent.click(recipe);
-
     expect(applyAction).toHaveBeenCalledOnce();
     expect(applyAction).toHaveBeenCalledWith(expect.objectContaining({ kind: "log_meal" }));
+    mount(twoIdeas);
+    fireEvent.click(screen.getAllByRole("button", { name: "Log it" })[0]);
+    expect(mocked.sendFoodSignals).not.toHaveBeenCalled();
+    mount(mk("ideas-2", [makeIdea("Rice bowl", R1, { foodKey: `food:${R1}` }),
+      makeIdea("Chicken plate", R2, { foodKey: "catalog:42" })]));
+    fireEvent.click(screen.getAllByRole("button", { name: "Log it" })[0]);
+    expect(mocked.sendFoodSignals).toHaveBeenCalledTimes(1);
+    expect(mocked.sendFoodSignals.mock.calls[0][0][0]).toMatchObject({ slateId: "ideas-2", surface: "suggestion_card",
+      kind: "picked", chosenKey: `food:${R1}`, offeredKeys: [`food:${R1}`, "catalog:42"] });
   });
 });

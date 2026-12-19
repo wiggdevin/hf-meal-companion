@@ -2,53 +2,39 @@
 import { describe, expect, it } from "vitest";
 import { localIsoDate, pageForPath, scopeForLocation, scopeLabel } from "@/components/dock/chat-scope";
 import { inertOutside } from "@/components/dock/inert-outside";
-
-describe("the dock ask's scope", () => {
-  it("is page-bound on each dock tab and global on /coach", () => {
-    expect(scopeForLocation("/foods", "", "2026-10-04")).toEqual({ kind: "page", page: "foods" });
-    expect(scopeForLocation("/body", "?x=1", "2026-10-04")).toEqual({ kind: "page", page: "body" });
-    expect(scopeForLocation("/settings", "", "2026-10-04")).toEqual({ kind: "page", page: "settings" });
-    expect(scopeForLocation("/coach", "", "2026-10-04")).toEqual({ kind: "global" });
-    expect(scopeForLocation("/recipes", "", "2026-10-04")).toEqual({ kind: "global" });
-  });
-
-  it("names the day Today is showing, else today's date", () => {
-    expect(scopeForLocation("/", "?d=2026-10-02", "2026-10-04"))
-      .toEqual({ kind: "page", page: "today", date: "2026-10-02" });
-    expect(scopeForLocation("/", "", "2026-10-04")).toEqual({ kind: "page", page: "today", date: "2026-10-04" });
-    expect(scopeForLocation("/", "?d=2026-02-30", "2026-10-04"))
-      .toEqual({ kind: "page", page: "today", date: "2026-10-04" });
-  });
-
-  it("counts a sub-path as its tab", () => {
-    expect(pageForPath("/foods/123")).toBe("foods");
-    expect(pageForPath("/foodstuff")).toBeNull();
-  });
-
-  it("labels the header chip", () => {
-    expect(scopeLabel({ kind: "page", page: "today", date: "2026-10-04" })).toBe("On Today");
-    expect(scopeLabel({ kind: "global" })).toBe("Whole app");
-  });
-
-  it("formats the phone's local date", () => {
-    expect(localIsoDate(new Date(2026, 0, 5, 23, 30))).toBe("2026-01-05");
-  });
-});
-
-describe("inertOutside", () => {
-  it("makes the page inert but keeps the overlay and the dock live, then restores", () => {
+import { lensOffset, LENS_DEFAULTS } from "./liquid-lens";
+describe("chat-scope and inertOutside", () => {
+  it.each([
+    ["/foods", "", { kind: "page", page: "foods" }], ["/body", "?x=1", { kind: "page", page: "body" }],
+    ["/settings", "", { kind: "page", page: "settings" }], ["/coach", "", { kind: "global" }],
+    ["/recipes", "", { kind: "global" }], ["/", "?d=2026-10-02", { kind: "page", page: "today", date: "2026-10-02" }],
+    ["/", "", { kind: "page", page: "today", date: "2026-10-04" }],
+    ["/", "?d=2026-02-30", { kind: "page", page: "today", date: "2026-10-04" }],
+  ])("scopeForLocation(%s, %j)", (p, s, exp) => expect(scopeForLocation(p, s, "2026-10-04")).toEqual(exp));
+  it("maps sub-paths, labels, local dates, and inertOutside restoration", () => {
+    expect([pageForPath("/foods/123"), pageForPath("/foodstuff"), scopeLabel({ kind: "page", page: "today", date: "2026-10-04" }),
+      scopeLabel({ kind: "global" }), localIsoDate(new Date(2026, 0, 5, 23, 30))])
+      .toEqual(["foods", null, "On Today", "Whole app", "2026-01-05"]);
     document.body.innerHTML = `<div id="page"><main id="main"></main></div><div id="already" inert></div>
       <div id="wrap"><div id="overlay"></div><span id="sibling"></span></div><nav id="dock"></nav>`;
-    const byId = (id: string) => document.getElementById(id)!;
-    const release = inertOutside([byId("overlay"), byId("dock")]);
-    expect(byId("page").hasAttribute("inert")).toBe(true);
-    expect(byId("sibling").hasAttribute("inert")).toBe(true);
-    expect(byId("wrap").hasAttribute("inert")).toBe(false);
-    expect(byId("overlay").hasAttribute("inert")).toBe(false);
-    expect(byId("dock").hasAttribute("inert")).toBe(false);
-    release();
-    expect(byId("page").hasAttribute("inert")).toBe(false);
-    expect(byId("sibling").hasAttribute("inert")).toBe(false);
-    expect(byId("already").hasAttribute("inert")).toBe(true);
+    const id = (s: string) => document.getElementById(s)!, release = inertOutside([id("overlay"), id("dock")]);
+    expect(["page", "sibling", "wrap", "overlay", "dock"].map((s) => id(s).hasAttribute("inert")))
+      .toEqual([true, true, false, false, false]);
+    release(); expect(["page", "sibling", "already"].map((s) => id(s).hasAttribute("inert"))).toEqual([false, false, true]);
+  });
+});
+const encodable = (w: number, h: number) => Array.from({ length: h }, (_, y) =>
+  Array.from({ length: w }, (_, x) => lensOffset(x + 0.5, y + 0.5, w, h)))
+  .flat().every(({ dx, dy }) => Math.abs((dx / w) * 255) <= 127.5 && Math.abs((dy / h) * 255) <= 127.5);
+describe("liquid-lens", () => {
+  it("magnifies from center, bends hardest at rim, zeros outside, and stays 8-bit encodable", () => {
+    const [w, h] = [269, 64], c = lensOffset(w / 2, h / 2, w, h), rim = lensOffset(w / 2, 1, w, h);
+    expect([Math.abs(c.dx) < 1e-9, Math.abs(c.dy) < 1e-9]).toEqual([true, true]);
+    expect(lensOffset(w / 2 - 60, h / 2, w, h).dx).toBeGreaterThan(0);
+    expect(lensOffset(w / 2 + 60, h / 2, w, h).dx).toBeLessThan(0);
+    expect(lensOffset(w / 2, h / 2 - 12, w, h).dy).toBeGreaterThan(0);
+    expect(rim.dy).toBeGreaterThan(lensOffset(w / 2, h / 2 - 4, w, h).dy);
+    expect(rim.dy).toBeLessThanOrEqual(LENS_DEFAULTS.rim + (h / 2) * LENS_DEFAULTS.magY);
+    expect([lensOffset(1, 1, w, h), encodable(w, h), encodable(h, h)]).toEqual([{ dx: 0, dy: 0 }, true, true]);
   });
 });

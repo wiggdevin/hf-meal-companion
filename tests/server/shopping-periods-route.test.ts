@@ -1,360 +1,140 @@
-/**
- * UI makeover W7: saved, named and dated shopping lists on the period routes
- * (app/api/shopping/periods/route.ts, app/api/shopping/periods/[id]/route.ts).
- *
- * - POST stores an optional trimmed title (1-60 characters); a blank or 61-character title is 400.
- * - PATCH `title: null` clears it; a patch that omits `title` keeps it.
- * - DELETE soft-deletes on the revision the caller saw: a repeat with the same request id is done,
- *   a stale revision is 409, a list that is gone or another account's is 404; the body is strict.
- * - A PATCH repeated with the same request id replays only when the list still holds what it asked.
- * - GET never lists a deleted list, and keeps the newest of lists starting the same day first.
- * - A line of a deleted list cannot be edited or removed; only a removal replays on a removed line.
- * - Without recipe access every handler is the pilot 404.
- *
- * The real repository runs against an in-memory `shopping_periods` table; the session comes from a
- * mocked `requireUser`, so `requireRecipeUser`'s own gate is what answers the pilot 404.
- */
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { type DbRow, expectJson as j, jsonReq, makeFakeSupabase } from "./_helpers";
 const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), limit: vi.fn() }));
-vi.mock("@/lib/server/auth", async (original) => ({
-  ...(await original<typeof import("@/lib/server/auth")>()),
-  requireUser: mocks.requireUser,
-}));
+vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()),
+  requireUser: mocks.requireUser }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: mocks.limit }));
-vi.mock("@/lib/server/shopping-rule-marks", () => ({
-  markShoppingItems: async (_client: unknown, _user: unknown, lines: unknown[]) => lines,
-}));
-
+vi.mock("@/lib/server/shopping-rule-marks", () => ({ markShoppingItems: async (_c: unknown, _u: unknown, l: unknown[]) => l }));
 import { GET as listRoute, POST as createRoute } from "@/app/api/shopping/periods/route";
-import { DELETE as deleteRoute, GET as getRoute, PATCH as patchRoute }
-  from "@/app/api/shopping/periods/[id]/route";
-import { DELETE as deleteLineRoute, PATCH as patchLineRoute }
-  from "@/app/api/shopping/periods/[id]/lines/[lineId]/route";
-
-const USER = "00000000-0000-4000-8000-0000000000a1";
-const OTHER = "00000000-0000-4000-8000-0000000000b2";
-
-type Row = Record<string, unknown>;
-type Filter = (row: Row) => boolean;
-
-/** A small PostgREST stand-in over in-memory tables: the filters and terminals the repository uses. */
-function memoryClient(tables: Record<string, Row[]>, inserts: Row[]): SupabaseClient {
-  return { from(table: string) {
-    const rows = (tables[table] ??= []);
-    const filters: Filter[] = [];
-    let op: "select" | "insert" | "update" = "select";
-    let payload: Row = {};
-    const orders: { column: string; ascending: boolean }[] = [];
-    let limit = Infinity;
-    let window: [number, number] | null = null;
-    const run = (): { data: Row[] | null; error: { code: string; message: string } | null } => {
-      if (op === "insert") {
-        if (payload.request_id && rows.some((row) => row.user_id === payload.user_id
-          && row.request_id === payload.request_id)) {
-          return { data: null, error: { code: "23505", message: "duplicate key" } };
-        }
-        const row: Row = { id: crypto.randomUUID(), meal_coverage: [], lock_mode: "none",
-          plan_revision: 0, rev: 1, last_request_id: null, deleted_at: null, title: null,
-          updated_at: new Date().toISOString(), ...payload };
-        rows.push(row);
-        return { data: [{ ...row }], error: null };
-      }
-      const matched = rows.filter((row) => filters.every((filter) => filter(row)));
-      if (op === "update") {
-        for (const row of matched) Object.assign(row, payload);
-        return { data: matched.map((row) => ({ ...row })), error: null };
-      }
-      const sorted = [...matched].sort((a, b) => {
-        for (const order of orders) {
-          const sign = order.ascending ? 1 : -1;
-          const cmp = String(a[order.column]).localeCompare(String(b[order.column])) * sign;
-          if (cmp) return cmp;
-        }
-        return 0;
-      });
-      const paged = window ? sorted.slice(window[0], window[1] + 1) : sorted;
-      return { data: paged.slice(0, limit).map((row) => ({ ...row })), error: null };
-    };
-    const query: Record<string, unknown> = {
-      select: () => query,
-      insert: (value: Row) => { op = "insert"; payload = value; inserts.push(value); return query; },
-      update: (value: Row) => { op = "update"; payload = value; return query; },
-      eq: (column: string, value: unknown) => { filters.push((row) => row[column] === value); return query; },
-      is: (column: string, value: unknown) => { filters.push((row) => (row[column] ?? null) === value); return query; },
-      gte: (column: string, value: string) => { filters.push((row) => String(row[column]) >= value); return query; },
-      lte: (column: string, value: string) => { filters.push((row) => String(row[column]) <= value); return query; },
-      order: (column: string, options?: { ascending?: boolean }) => {
-        orders.push({ column, ascending: options?.ascending ?? true }); return query;
-      },
-      limit: (n: number) => { limit = n; return query; },
-      range: (from: number, to: number) => { window = [from, to]; return query; },
-      maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
-      single: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
-      then: (resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) =>
-        Promise.resolve(run()).then(resolve, reject),
-    };
-    return query;
-  } } as unknown as SupabaseClient;
-}
-
-const draft = { startDate: "2026-10-19", endDate: "2026-10-25", timezone: "UTC", people: 1,
-  mealCoverage: ["meal-1"], mode: "simple", effort: "none", maxActiveMinutes: null,
-  variety: "balanced", budgetAmount: null, currency: null, locale: null, lockMode: "none" };
-
-function json(method: string, body: unknown, url = "http://test/api/shopping/periods"): Request {
-  return new Request(url, { method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(body) });
-}
-const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-const itemUrl = (id: string) => `http://test/api/shopping/periods/${id}`;
-
-let tables: Record<string, Row[]>;
-let inserts: Row[];
-
+import { DELETE as deleteRoute, GET as getRoute, PATCH as patchRoute } from "@/app/api/shopping/periods/[id]/route";
+import { DELETE as deleteLineRoute, PATCH as patchLineRoute } from "@/app/api/shopping/periods/[id]/lines/[lineId]/route";
+const [BASE, USER, OTHER] = ["http://test/api/shopping/periods",
+  "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000b2"];
+const draft = { startDate: "2026-10-19", endDate: "2026-10-25", timezone: "UTC", people: 1, mealCoverage: ["meal-1"],
+  mode: "simple", effort: "none", maxActiveMinutes: null, variety: "balanced", budgetAmount: null, currency: null,
+  locale: null, lockMode: "none" };
+const req = (method: string, body: unknown, url = BASE) => jsonReq(url, body, { method });
+const [itemUrl, ctx, uid] = [(id: string) => `${BASE}/${id}`, (id: string) => ({ params: Promise.resolve({ id }) }),
+  () => crypto.randomUUID()];
+const memoryClient = (tables: Record<string, DbRow[]>, inserts: DbRow[]) => makeFakeSupabase(tables, { onQuery: (s) => {
+  if (s.op !== "insert") return undefined;
+  const [payload, rows] = [s.payload as DbRow, (tables[s.table] ??= [])];
+  inserts.push(payload);
+  if (payload.request_id && rows.some((r) => r.user_id === payload.user_id && r.request_id === payload.request_id)) {
+    return { data: null, error: { code: "23505", message: "duplicate key" } };
+  }
+  const row: DbRow = { id: uid(), meal_coverage: [], lock_mode: "none", plan_revision: 0, rev: 1, last_request_id: null,
+    deleted_at: null, title: null, updated_at: new Date().toISOString(), ...payload };
+  rows.push(row);
+  return { data: s.mode === "many" ? [{ ...row }] : { ...row }, error: null };
+} });
+let tables: Record<string, DbRow[]>;
+let inserts: DbRow[];
+const sp = () => tables.shopping_periods;
+const create = (p: Record<string, unknown> = draft, requestId = uid()) => createRoute(req("POST", { requestId, period: p }));
+const remove = (id: string, expectedRevision: number, requestId = uid()) => delRaw({ expectedRevision, requestId }, id);
+const created = async (period: Record<string, unknown> = draft) =>
+  (await j<{ period: { id: string; revision: number; title: string | null } }>(await create(period), 201)).period;
+const delRaw = (body: unknown, id: string) => deleteRoute(req("DELETE", body, itemUrl(id)), ctx(id));
+const patch = (id: string, expectedRevision: number, body: Record<string, unknown>, requestId = uid()) =>
+  patchRoute(req("PATCH", { expectedRevision, requestId, patch: body }, itemUrl(id)), ctx(id));
+const getP = (id: string) => getRoute(new Request(itemUrl(id)), ctx(id));
+const listP = () => listRoute(new Request(BASE));
 beforeEach(() => {
   vi.stubEnv("RECIPE_PLANNING_USER_IDS", USER);
   tables = { shopping_periods: [], shopping_lines: [], shopping_purchase_windows: [] };
   inserts = [];
   mocks.limit.mockReset().mockResolvedValue(undefined);
-  mocks.requireUser.mockReset().mockImplementation(async () =>
-    ({ client: memoryClient(tables, inserts), userId: USER }));
+  mocks.requireUser.mockReset().mockImplementation(async () => ({ client: memoryClient(tables, inserts), userId: USER }));
 });
 afterEach(() => { vi.unstubAllEnvs(); });
-
-async function create(period: Record<string, unknown> = draft, requestId = crypto.randomUUID()) {
-  return createRoute(json("POST", { requestId, period }));
-}
-async function created(period: Record<string, unknown> = draft): Promise<{ id: string; revision: number; title: string | null }> {
-  const response = await create(period);
-  expect(response.status).toBe(201);
-  return (await response.json() as { period: { id: string; revision: number; title: string | null } }).period;
-}
-function remove(id: string, expectedRevision: number, requestId: string) {
-  return deleteRoute(json("DELETE", { expectedRevision, requestId }, itemUrl(id)), ctx(id));
-}
-function patch(id: string, expectedRevision: number, body: Record<string, unknown>) {
-  return patchRoute(json("PATCH", { expectedRevision, requestId: crypto.randomUUID(), patch: body },
-    itemUrl(id)), ctx(id));
-}
-
-describe("POST /api/shopping/periods title", () => {
-  it("stores a trimmed title and answers it", async () => {
-    const period = await created({ ...draft, title: "  Weekly shop  " });
-    expect(period.title).toBe("Weekly shop");
-    expect(tables.shopping_periods[0].title).toBe("Weekly shop");
-    expect(inserts[0].title).toBe("Weekly shop");
-  });
-
-  it("writes no title column when the draft has none, and answers null", async () => {
-    const period = await created();
-    expect(period.title).toBeNull();
-    expect(inserts[0]).not.toHaveProperty("title");
-  });
-
-  it("accepts an explicit null and a 60-character title", async () => {
-    expect((await created({ ...draft, title: null })).title).toBeNull();
-    expect(inserts[0].title).toBeNull();
-    expect((await created({ ...draft, title: "a".repeat(60) })).title).toBe("a".repeat(60));
-  });
-
-  it("refuses a 61-character or blank title with 400 and writes nothing", async () => {
+describe("shopping periods routes", () => {
+  it("POST/PATCH validate, trim, omit, preserve, clear titles, and replay PATCH idempotently", async () => {
+    const [s1, s2, s3, s4] = [await created({ ...draft, title: "  Weekly shop  " }), await created(),
+      await created({ ...draft, title: null }), await created({ ...draft, title: "a".repeat(60) })];
+    expect([s1.title, sp()[0].title, inserts[0].title, s2.title, "title" in inserts[1], s3.title, inserts[2].title, s4.title])
+      .toEqual(["Weekly shop", "Weekly shop", "Weekly shop", null, false, null, null, "a".repeat(60)]);
+    const count = sp().length;
     for (const title of ["a".repeat(61), "", "   "]) {
-      const response = await create({ ...draft, title });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ error: "bad_request" });
+      expect(await j(await create({ ...draft, title }), 400)).toMatchObject({ error: "bad_request" });
     }
-    expect(tables.shopping_periods).toHaveLength(0);
+    expect(sp()).toHaveLength(count);
+    const p = await created({ ...draft, title: "Party" });
+    expect((await j(await patch(p.id, 1, { people: 2 }), 200)).period).toMatchObject({ title: "Party", people: 2, revision: 2 });
+    expect((await j(await patch(p.id, 2, { title: " Big party " }), 200)).period).toMatchObject({ title: "Big party", revision: 3 });
+    expect((await j(await patch(p.id, 3, { title: null }), 200)).period).toMatchObject({ title: null, revision: 4 });
+    expect([(await patch(p.id, 4, { title: "b".repeat(61) })).status, sp()[count]])
+      .toEqual([400, expect.objectContaining({ title: null, rev: 4 })]);
+    const reqId = uid();
+    expect((await patch(p.id, 4, { title: "Weekly shop" }, reqId)).status).toBe(200);
+    sp()[count].rev = 9;
+    expect((await j(await patch(p.id, 4, { title: "Weekly shop" }, reqId), 200)).period).toMatchObject({ title: "Weekly shop" });
+    expect([(await j(await patch(p.id, 4, { title: "Other" }, reqId), 409)).error, sp()[count].title])
+      .toEqual(["stale_revision", "Weekly shop"]);
   });
-});
-
-describe("PATCH /api/shopping/periods/[id] title", () => {
-  it("clears the title with null and keeps it when the patch omits it", async () => {
-    const period = await created({ ...draft, title: "Party" });
-    const kept = await patch(period.id, 1, { people: 2 });
-    expect(kept.status).toBe(200);
-    expect((await kept.json()).period).toMatchObject({ title: "Party", people: 2, revision: 2 });
-
-    const renamed = await patch(period.id, 2, { title: " Big party " });
-    expect((await renamed.json()).period).toMatchObject({ title: "Big party", revision: 3 });
-
-    const cleared = await patch(period.id, 3, { title: null });
-    expect(cleared.status).toBe(200);
-    expect((await cleared.json()).period).toMatchObject({ title: null, revision: 4 });
-    expect(tables.shopping_periods[0].title).toBeNull();
+  it("guards lines on deleted lists and replays only removals on removed lines", async () => {
+    const addLine = (period_id: string): DbRow => {
+      const row: DbRow = { id: uid(), period_id, user_id: USER, origin: "manual", name: "Eggs", identity: null, category: "manual",
+        need_grams: null, confirmed_stock_grams: null, buy_grams: null, package_grams: null, purchase_conversion_status: "unknown",
+        sources: [], pinned: false, checked: false, note: null, rev: 1, last_request_id: null, deleted_at: null };
+      tables.shopping_lines.push(row);
+      return row;
+    };
+    const [lineUrl, lCtx] = [(p: string, l: string) => `${itemUrl(p)}/lines/${l}`,
+      (id: string, lineId: string) => ({ params: Promise.resolve({ id, lineId }) })];
+    const edit = (pid: string, lid: string, requestId = uid()) =>
+      patchLineRoute(req("PATCH", { expectedRevision: 1, requestId, patch: { checked: true } }, lineUrl(pid, lid)), lCtx(pid, lid));
+    const drop = (pid: string, lid: string, requestId = uid()) =>
+      deleteLineRoute(req("DELETE", { expectedRevision: 1, requestId }, lineUrl(pid, lid)), lCtx(pid, lid));
+    const [p1, p2] = [await created(), await created()];
+    const [r1, r2, reqId] = [addLine(p1.id), addLine(p2.id), uid()];
+    expect((await remove(p1.id, 1)).status).toBe(200);
+    expect([(await edit(p1.id, String(r1.id))).status, (await drop(p1.id, String(r1.id))).status, r1])
+      .toEqual([404, 404, expect.objectContaining({ checked: false, deleted_at: null, rev: 1 })]);
+    expect([(await drop(p2.id, String(r2.id), reqId)).status, (await drop(p2.id, String(r2.id), reqId)).status,
+      (await edit(p2.id, String(r2.id), reqId)).status, r2.checked]).toEqual([200, 200, 404, false]);
   });
-
-  it("refuses a 61-character title with 400", async () => {
-    const period = await created({ ...draft, title: "Party" });
-    const response = await patch(period.id, 1, { title: "b".repeat(61) });
-    expect(response.status).toBe(400);
-    expect(tables.shopping_periods[0]).toMatchObject({ title: "Party", rev: 1 });
-  });
-});
-
-describe("PATCH /api/shopping/periods/[id] replay", () => {
-  function patchWith(id: string, expectedRevision: number, requestId: string, body: Record<string, unknown>) {
-    return patchRoute(json("PATCH", { expectedRevision, requestId, patch: body }, itemUrl(id)), ctx(id));
-  }
-  it("replays a lost answer even after the list moved on, and refuses the id with other values", async () => {
-    const period = await created();
-    const requestId = crypto.randomUUID();
-    expect((await patchWith(period.id, 1, requestId, { title: "Weekly shop" })).status).toBe(200);
-    // Something else moved the list on (an accept, a later edit) before the retry arrived.
-    tables.shopping_periods[0].rev = 5;
-    const retry = await patchWith(period.id, 1, requestId, { title: "Weekly shop" });
-    expect(retry.status).toBe(200);
-    expect((await retry.json()).period).toMatchObject({ title: "Weekly shop" });
-    const reused = await patchWith(period.id, 1, requestId, { title: "Something else" });
-    expect(reused.status).toBe(409);
-    expect((await reused.json()).error).toBe("stale_revision");
-    expect(tables.shopping_periods[0].title).toBe("Weekly shop");
-  });
-});
-
-describe("shopping lines on a deleted list", () => {
-  function addLine(periodId: string, over: Row = {}): Row {
-    const row: Row = { id: crypto.randomUUID(), period_id: periodId, user_id: USER, origin: "manual",
-      name: "Eggs", identity: null, category: "manual", need_grams: null, confirmed_stock_grams: null,
-      buy_grams: null, package_grams: null, purchase_conversion_status: "unknown", sources: [],
-      pinned: false, checked: false, note: null, rev: 1, last_request_id: null, deleted_at: null, ...over };
-    tables.shopping_lines.push(row);
-    return row;
-  }
-  const lineUrl = (periodId: string, lineId: string) => `${itemUrl(periodId)}/lines/${lineId}`;
-  const lineCtx = (id: string, lineId: string) => ({ params: Promise.resolve({ id, lineId }) });
-  const editLine = (periodId: string, lineId: string, requestId = crypto.randomUUID()) => patchLineRoute(
-    json("PATCH", { expectedRevision: 1, requestId, patch: { checked: true } }, lineUrl(periodId, lineId)),
-    lineCtx(periodId, lineId));
-  const dropLine = (periodId: string, lineId: string, requestId = crypto.randomUUID()) => deleteLineRoute(
-    json("DELETE", { expectedRevision: 1, requestId }, lineUrl(periodId, lineId)), lineCtx(periodId, lineId));
-
-  it("refuses to edit or remove a line once its list is deleted (404, untouched)", async () => {
-    const period = await created();
-    const row = addLine(period.id);
-    expect((await remove(period.id, 1, crypto.randomUUID())).status).toBe(200);
-    expect((await editLine(period.id, String(row.id))).status).toBe(404);
-    expect((await dropLine(period.id, String(row.id))).status).toBe(404);
-    expect(row).toMatchObject({ checked: false, deleted_at: null, rev: 1 });
-  });
-
-  it("replays only the removal itself on a removed line; an edit reusing its id is 404", async () => {
-    const period = await created();
-    const row = addLine(period.id);
-    const requestId = crypto.randomUUID();
-    expect((await dropLine(period.id, String(row.id), requestId)).status).toBe(200);
-    expect((await dropLine(period.id, String(row.id), requestId)).status).toBe(200);
-    expect((await editLine(period.id, String(row.id), requestId)).status).toBe(404);
-    expect(row.checked).toBe(false);
-  });
-});
-
-describe("DELETE /api/shopping/periods/[id]", () => {
-  it("soft-deletes on the revision the caller saw, behind the item limiter, no-store", async () => {
-    const period = await created();
+  it("DELETE soft-deletes behind limiter with no-store, replays id, rejects other/stale/foreign/bad bodies", async () => {
+    const [p1, reqId] = [await created(), uid()];
     mocks.limit.mockClear();
-    const response = await remove(period.id, 1, crypto.randomUUID());
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: true });
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(mocks.limit).toHaveBeenCalledWith(`shopping-period-item:${USER}`, 60, 60);
-    // Soft: the row stays, marked deleted, with the next revision.
-    expect(tables.shopping_periods).toHaveLength(1);
-    expect(tables.shopping_periods[0]).toMatchObject({ rev: 2 });
-    expect(tables.shopping_periods[0].deleted_at).toEqual(expect.any(String));
-    // The deleted list no longer reads.
-    const read = await getRoute(new Request(itemUrl(period.id)), ctx(period.id));
-    expect(read.status).toBe(404);
+    const res = await remove(p1.id, 1, reqId);
+    expect([await j(res, 200), res.headers.get("Cache-Control"), mocks.limit.mock.calls[0], sp()[0]])
+      .toEqual([{ deleted: true }, "no-store", [`shopping-period-item:${USER}`, 60, 60],
+        expect.objectContaining({ rev: 2, last_request_id: reqId, deleted_at: expect.any(String) })]);
+    expect([(await getP(p1.id)).status, await j(await remove(p1.id, 1, reqId), 200)]).toEqual([404, { deleted: true }]);
+    expect(await j(await remove(p1.id, 2), 404)).toMatchObject({ error: "not_found" });
+    const p2 = await created();
+    expect((await patch(p2.id, 1, { title: "Renamed" })).status).toBe(200);
+    expect([await j(await remove(p2.id, 1), 409), (await remove(uid(), 1)).status])
+      .toEqual([expect.objectContaining({ error: "stale_revision" }), 404]);
+    const theirs: DbRow = { id: uid(), user_id: OTHER, ...draft, rev: 1, deleted_at: null, last_request_id: null, title: "Theirs" };
+    sp().push(theirs);
+    expect([(await remove(String(theirs.id), 1)).status, theirs])
+      .toEqual([404, expect.objectContaining({ rev: 1, deleted_at: null })]);
+    for (const [b, id] of [[{ expectedRevision: 1, requestId: uid(), force: true }, p2.id],
+      [{ requestId: uid() }, p2.id], [{ expectedRevision: 1, requestId: uid() }, "not-a-uuid"]] as const) {
+      expect((await delRaw(b, id)).status).toBe(400);
+    }
+    expect(sp()[1].deleted_at).toBeNull();
   });
-
-  it("answers a repeat of the same request as done, and another request on it as gone", async () => {
-    const period = await created();
-    const requestId = crypto.randomUUID();
-    expect((await remove(period.id, 1, requestId)).status).toBe(200);
-    const repeat = await remove(period.id, 1, requestId);
-    expect(repeat.status).toBe(200);
-    expect(await repeat.json()).toEqual({ deleted: true });
-    expect(tables.shopping_periods[0]).toMatchObject({ rev: 2, last_request_id: requestId });
-
-    const other = await remove(period.id, 2, crypto.randomUUID());
-    expect(other.status).toBe(404);
-    expect(await other.json()).toMatchObject({ error: "not_found" });
-  });
-
-  it("is 409 stale_revision when the list moved on since the caller read it", async () => {
-    const period = await created();
-    expect((await patch(period.id, 1, { title: "Renamed" })).status).toBe(200);
-    const response = await remove(period.id, 1, crypto.randomUUID());
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "stale_revision" });
-    expect(tables.shopping_periods[0].deleted_at).toBeNull();
-  });
-
-  it("is 404 for an unknown list and for another account's list, which it leaves alone", async () => {
-    expect((await remove(crypto.randomUUID(), 1, crypto.randomUUID())).status).toBe(404);
-    const theirs = { id: crypto.randomUUID(), user_id: OTHER, ...draft, rev: 1, deleted_at: null,
-      last_request_id: null, title: "Theirs" };
-    tables.shopping_periods.push(theirs);
-    const response = await remove(theirs.id, 1, crypto.randomUUID());
-    expect(response.status).toBe(404);
-    expect(theirs).toMatchObject({ rev: 1, deleted_at: null });
-  });
-
-  it("takes a strict body: an unknown key or a missing revision is 400", async () => {
-    const period = await created();
-    const extra = await deleteRoute(json("DELETE", { expectedRevision: 1,
-      requestId: crypto.randomUUID(), force: true }, itemUrl(period.id)), ctx(period.id));
-    expect(extra.status).toBe(400);
-    const missing = await deleteRoute(json("DELETE", { requestId: crypto.randomUUID() },
-      itemUrl(period.id)), ctx(period.id));
-    expect(missing.status).toBe(400);
-    const badId = await deleteRoute(json("DELETE", { expectedRevision: 1,
-      requestId: crypto.randomUUID() }, itemUrl("not-a-uuid")), ctx("not-a-uuid"));
-    expect(badId.status).toBe(400);
-    expect(tables.shopping_periods[0].deleted_at).toBeNull();
-  });
-});
-
-describe("GET /api/shopping/periods", () => {
-  it("never lists a deleted list", async () => {
+  it("GET omits deleted lists, orders same-day newest-first, and enforces pilot 404 when off", async () => {
     const kept = await created({ ...draft, title: "Kept" });
     const gone = await created({ ...draft, startDate: "2026-10-26", endDate: "2026-11-01", title: "Gone" });
-    expect((await remove(gone.id, 1, crypto.randomUUID())).status).toBe(200);
-    const response = await listRoute(new Request("http://test/api/shopping/periods"));
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    const { periods } = await response.json() as { periods: { id: string; title: string | null }[] };
-    expect(periods.map((period) => [period.id, period.title])).toEqual([[kept.id, "Kept"]]);
-  });
-
-  it("orders lists that start the same day newest-updated first", async () => {
-    const older = await created({ ...draft, title: "Older" });
+    expect((await remove(gone.id, 1)).status).toBe(200);
+    const res = await listP();
+    expect([res.headers.get("Cache-Control"), (await j<{ periods: { id: string; title: string | null }[] }>(res, 200)).periods
+      .map((p) => [p.id, p.title])]).toEqual(["no-store", [[kept.id, "Kept"]]]);
     const newer = await created({ ...draft, title: "Newer" });
-    tables.shopping_periods.find((row) => row.id === older.id)!.updated_at = "2026-10-19T08:00:00.000Z";
-    tables.shopping_periods.find((row) => row.id === newer.id)!.updated_at = "2026-10-19T09:00:00.000Z";
-    const { periods } = await (await listRoute(new Request("http://test/api/shopping/periods"))).json() as
-      { periods: { id: string }[] };
-    expect(periods.map((period) => period.id)).toEqual([newer.id, older.id]);
-  });
-});
-
-describe("recipe access off", () => {
-  it("answers the pilot 404 on every handler and touches no list", async () => {
+    sp().find((r) => r.id === kept.id)!.updated_at = "2026-10-19T08:00:00.000Z";
+    sp().find((r) => r.id === newer.id)!.updated_at = "2026-10-19T09:00:00.000Z";
+    expect((await j<{ periods: { id: string }[] }>(await listP(), 200)).periods.map((p) => p.id)).toEqual([newer.id, kept.id]);
     vi.stubEnv("RECIPE_PLANNING_USER_IDS", OTHER);
-    const id = crypto.randomUUID();
-    const answers = [
-      await listRoute(new Request("http://test/api/shopping/periods")),
-      await create({ ...draft, title: "Nope" }),
-      await getRoute(new Request(itemUrl(id)), ctx(id)),
-      await patch(id, 1, { title: "Nope" }),
-      await remove(id, 1, crypto.randomUUID()),
-    ];
-    for (const response of answers) {
-      expect(response.status).toBe(404);
-      expect(await response.json()).toMatchObject({ error: "recipe_pilot_unavailable" });
+    const [id, before] = [uid(), sp().length];
+    mocks.limit.mockClear();
+    for (const r of [await listP(), await create({ ...draft, title: "Nope" }), await getP(id),
+      await patch(id, 1, { title: "Nope" }), await remove(id, 1)]) {
+      expect(await j(r, 404)).toMatchObject({ error: "recipe_pilot_unavailable" });
     }
-    expect(tables.shopping_periods).toHaveLength(0);
-    expect(mocks.limit).not.toHaveBeenCalled();
+    expect([sp().length, mocks.limit.mock.calls.length]).toEqual([before, 0]);
   });
 });

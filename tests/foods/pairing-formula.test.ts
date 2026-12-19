@@ -1,134 +1,56 @@
-/**
- * Phase 18 W1c, acceptance 4 and 5 (docs/specs/phase-18-open-world-foods.md D8 part 5): a curated
- * "not with this" pair stays excluded and no feature moves a scored pair below the 0.3 floor; with
- * the Jev weight at 0 the bundled table equals the table built without Jev labels; and (round 2)
- * with the co weight at 0 it equals the table built with no co term, so every curated score stands.
- */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parsePairingTable } from "@/lib/foods/pairing/schema";
 import {
-  adjustedPair, buildPairingTable, PAIR_CO_TARGET_WEIGHT, PAIRING_CURATED_SHA256, PAIR_FLOOR, PAIR_JEV_TARGET_WEIGHT, PAIR_WEIGHTS, pairingIndex, pairKey, PAIRING_DIR,
-  pairWithFeatures, TABLE_FILE,
+  adjustedPair, buildPairingTable, PAIR_CO_TARGET_WEIGHT, PAIR_FLOOR, PAIR_JEV_TARGET_WEIGHT, PAIR_WEIGHTS,
+  PAIRING_CURATED_SHA256, pairingIndex, pairKey, pairWithFeatures,
 } from "@/lib/foods/pairing/table";
 import { PAIR_FLOOR as MEALS_FLOOR } from "@/lib/meals/affinity";
-import { readCoFeatures, pairingText } from "@/scripts/pairing/artifact-io";
-import { curatedHash, fixedPairs } from "@/scripts/pairing/pairs";
+import { pairingText } from "@/scripts/pairing/artifact-io";
+import { curatedHash } from "@/scripts/pairing/pairs";
 import { prng } from "@/scripts/priors/metrics";
-
-const pairs = fixedPairs();
-const committedText = readFileSync(path.join(PAIRING_DIR, TABLE_FILE), "utf8");
-const committed = parsePairingTable(JSON.parse(committedText))!;
-const co = readCoFeatures();
-/** The table at the co target weight: never shipped, used to exercise the formula on real rows. */
-const preview = buildPairingTable(pairs, { co, jev: null, comp: null }, { ...PAIR_WEIGHTS, co: PAIR_CO_TARGET_WEIGHT });
-
-describe("acceptance 4: the floor and curated exclusions", () => {
-  it("uses the meal engine's floor", () => {
+import { CO_FEATURES, CO_TABLE, COMMITTED_TABLE as ct, COMMITTED_TABLE_TEXT as ctText, PAIRS } from "./_pairing_helpers";
+describe("pairing formula, floor, and zero-weight shipping", () => {
+  it("uses meal floor, keeps exclusions untouched, clamps scored pairs, and adjusts history B", () => {
     expect(PAIR_FLOOR).toBe(MEALS_FLOOR);
-  });
-
-  it("returns a curated exclusion unchanged whatever the features say", () => {
-    for (const features of [{ co: 1, jev: 1, comp: 1 }, { co: 0 }, {}]) {
-      expect(pairWithFeatures(0.1, features, { co: 0.2, jev: 0.15, comp: 0.05 })).toBe(0.1);
-    }
-  });
-
-  it("never moves a scored pair below the floor or above 1 (random property)", () => {
-    const random = prng(7);
+    const w = { co: 0.2, jev: 0.15, comp: 0.05 }, r = prng(7);
+    for (const f of [{ co: 1, jev: 1, comp: 1 }, { co: 0 }, {}]) expect(pairWithFeatures(0.1, f, w)).toBe(0.1);
     for (let i = 0; i < 5000; i += 1) {
-      const b = PAIR_FLOOR + random() * (1 - PAIR_FLOOR);
-      const value = pairWithFeatures(b, { co: random(), jev: random(), comp: random() }, { co: random(), jev: random(), comp: random() });
-      expect(value).toBeGreaterThanOrEqual(PAIR_FLOOR);
-      expect(value).toBeLessThanOrEqual(1);
+      const v = pairWithFeatures(PAIR_FLOOR + r() * (1 - PAIR_FLOOR), { co: r(), jev: r(), comp: r() }, { co: r(), jev: r(), comp: r() });
+      expect(v >= PAIR_FLOOR && v <= 1).toBe(true);
     }
     expect(pairWithFeatures(0.32, { co: 0 }, { co: 1, jev: 0, comp: 0 })).toBe(PAIR_FLOOR);
-  });
-
-  it("has curated exclusions in the fixed list, and none of them has a table row", () => {
-    const excluded = pairs.filter((pair) => pair.b < PAIR_FLOOR);
+    const excluded = PAIRS.filter((p) => p.b < PAIR_FLOOR), idx = pairingIndex(ct);
     expect(excluded.length).toBeGreaterThan(100);
-    const index = pairingIndex(committed);
-    for (const pair of excluded) {
-      expect(index.has(pairKey(pair.anchor, pair.side, pair.template))).toBe(false);
-      expect(adjustedPair(index, committed, pair.anchor, pair.side, pair.template, pair.b)).toBe(pair.b);
+    for (const p of excluded) {
+      expect([idx.has(pairKey(p.anchor, p.side, p.template)), adjustedPair(idx, ct, p.anchor, p.side, p.template, p.b)])
+        .toEqual([false, p.b]);
     }
-  });
-
-  it("at the co target weight every row stays at or above the floor and follows the formula", () => {
-    expect(preview.rows.length).toBeGreaterThan(1000);
-    for (const row of preview.rows) {
+    expect(CO_TABLE.rows.length).toBeGreaterThan(1000);
+    for (const row of CO_TABLE.rows) {
       expect(row.pair).toBeGreaterThanOrEqual(PAIR_FLOOR);
-      expect(row.pair).toBe(pairWithFeatures(row.b, { co: row.co, jev: row.jev, comp: row.comp }, preview.weights));
+      expect(row.pair).toBe(pairWithFeatures(row.b, { co: row.co, jev: row.jev, comp: row.comp }, CO_TABLE.weights));
     }
+    const pIdx = pairingIndex(CO_TABLE), row = CO_TABLE.rows.find((it) => it.b < 0.85)!;
+    expect(adjustedPair(pIdx, CO_TABLE, row.anchor, row.side, row.template, 0.85))
+      .toBe(pairWithFeatures(0.85, { co: row.co }, CO_TABLE.weights));
+    expect(adjustedPair(pIdx, CO_TABLE, "no-family", "rice", "main", 0.6)).toBe(0.6);
   });
-
-  it("an account's history B (≥ 0.85) is adjusted from the same features, still within [floor, 1]", () => {
-    const index = pairingIndex(preview);
-    const row = preview.rows.find((item) => item.b < 0.85)!;
-    const value = adjustedPair(index, preview, row.anchor, row.side, row.template, 0.85);
-    expect(value).toBe(pairWithFeatures(0.85, { co: row.co }, preview.weights));
-    expect(adjustedPair(index, preview, "no-family", "rice", "main", 0.6)).toBe(0.6);
-  });
-});
-
-describe("acceptance 5: the Jev weight at 0", () => {
-  const jev = new Map(pairs.slice(0, 500).map((pair) => [pairKey(pair.anchor, pair.side, pair.template), 0.9] as const));
-
-  it("ships at 0, with 0.15 as the target only", () => {
-    expect(PAIR_WEIGHTS.jev).toBe(0);
-    expect(PAIR_JEV_TARGET_WEIGHT).toBe(0.15);
-    expect(committed.weights.jev).toBe(0);
-    expect(committed.absent).toContain("jev");
-    expect(committed.rows.some((row) => row.jev !== undefined)).toBe(false);
-  });
-
-  it("gives the same bytes with and without Jev labels", () => {
-    const withJev = buildPairingTable(pairs, { co, jev, comp: null });
-    const without = buildPairingTable(pairs, { co, jev: null, comp: null });
-    expect(pairingText(withJev)).toBe(pairingText(without));
-  });
-
-  it("the committed table is the table built without Jev labels", () => {
-    expect(pairingText(buildPairingTable(pairs, { co, jev: null, comp: null }))).toBe(committedText);
-  });
-
-  it("would differ once the weight leaves 0 (the check has teeth)", () => {
-    const weights = { ...PAIR_WEIGHTS, jev: PAIR_JEV_TARGET_WEIGHT };
-    expect(pairingText(buildPairingTable(pairs, { co, jev, comp: null }, weights)))
-      .not.toBe(pairingText(buildPairingTable(pairs, { co, jev: null, comp: null }, weights)));
-  });
-});
-
-describe("round 2: the co weight at 0", () => {
-  it("pins the curated scores the table was built on", () => {
-    expect(curatedHash(pairs)).toBe(PAIRING_CURATED_SHA256);
-  });
-
-  it("ships at 0, with 0.2 as the target only, and the co data stays in its own artifact", () => {
-    expect(PAIR_WEIGHTS.co).toBe(0);
-    expect(PAIR_CO_TARGET_WEIGHT).toBe(0.2);
-    expect(committed.weights.co).toBe(0);
-    expect(committed.absent).toContain("co");
-    expect(committed.rows).toEqual([]);
-    expect(co.size).toBeGreaterThan(1000);
-  });
-
-  it("gives the same bytes as the table built with no co term, and the committed table is that table", () => {
-    const withCo = pairingText(buildPairingTable(pairs, { co, jev: null, comp: null }));
-    const without = pairingText(buildPairingTable(pairs, { co: null, jev: null, comp: null }));
-    expect(withCo).toBe(without);
-    expect(committedText).toBe(without);
-  });
-
-  it("leaves every curated score unchanged: lamb with couscous stays 1", () => {
-    const index = pairingIndex(committed);
-    const lamb = pairs.find((pair) => pair.anchor === "lamb" && pair.side === "couscous-cooked" && pair.template === "main")!;
-    expect(lamb.b).toBe(1);
-    expect(co.get(pairKey("lamb", "couscous-cooked", "main"))).toBe(0);
-    expect(adjustedPair(index, committed, "lamb", "couscous-cooked", "main", lamb.b)).toBe(1);
-    for (const pair of pairs) expect(adjustedPair(index, committed, pair.anchor, pair.side, pair.template, pair.b)).toBe(pair.b);
-    expect(adjustedPair(pairingIndex(preview), preview, "lamb", "couscous-cooked", "main", 1)).toBe(0.8);
+  it("pins curated hash, ships Jev/co at 0 with identical bytes, and preserves curated scores", () => {
+    const jev = new Map(PAIRS.slice(0, 500).map((p) => [pairKey(p.anchor, p.side, p.template), 0.9] as const));
+    expect([PAIR_WEIGHTS.jev, PAIR_JEV_TARGET_WEIGHT, ct.weights.jev, PAIR_WEIGHTS.co, PAIR_CO_TARGET_WEIGHT, ct.weights.co, ct.rows])
+      .toEqual([0, 0.15, 0, 0, 0.2, 0, []]);
+    expect([ct.absent.includes("jev"), ct.absent.includes("co"), ct.rows.some((r) => r.jev !== undefined)]).toEqual([true, true, false]);
+    const base = pairingText(buildPairingTable(PAIRS, { co: null, jev: null, comp: null }));
+    const withCo = pairingText(buildPairingTable(PAIRS, { co: CO_FEATURES, jev: null, comp: null }));
+    const withJev = pairingText(buildPairingTable(PAIRS, { co: CO_FEATURES, jev, comp: null }));
+    expect([withJev, withCo, ctText, curatedHash(PAIRS), CO_FEATURES.size > 1000])
+      .toEqual([withCo, base, base, PAIRING_CURATED_SHA256, true]);
+    const w = { ...PAIR_WEIGHTS, jev: PAIR_JEV_TARGET_WEIGHT }, idx = pairingIndex(ct);
+    expect(pairingText(buildPairingTable(PAIRS, { co: CO_FEATURES, jev, comp: null }, w)))
+      .not.toBe(pairingText(buildPairingTable(PAIRS, { co: CO_FEATURES, jev: null, comp: null }, w)));
+    const lamb = PAIRS.find((p) => p.anchor === "lamb" && p.side === "couscous-cooked" && p.template === "main")!;
+    expect([lamb.b, CO_FEATURES.get(pairKey("lamb", "couscous-cooked", "main")),
+      adjustedPair(idx, ct, "lamb", "couscous-cooked", "main", lamb.b)]).toEqual([1, 0, 1]);
+    for (const p of PAIRS) expect(adjustedPair(idx, ct, p.anchor, p.side, p.template, p.b)).toBe(p.b);
+    expect(adjustedPair(pairingIndex(CO_TABLE), CO_TABLE, "lamb", "couscous-cooked", "main", 1)).toBe(0.8);
   });
 });

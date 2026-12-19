@@ -1,456 +1,159 @@
 import { describe, expect, it } from "vitest";
-import {
-  distanceMeters,
-  projectShareTrace,
-  shareTrace,
-  type SharePoint,
-  type ShareTrackInput,
-} from "@/lib/training/share-trace";
+import { distanceMeters, projectShareTrace, shareTrace, type SharePoint, type ShareTrackInput } from "@/lib/training/share-trace";
+import { exampleTrack, trackSchema, trackSummary, trackSummarySchema } from "@/lib/training/track";
 
-const EARTH_RADIUS_M = 6_371_000;
-const METERS_PER_DEG = (Math.PI / 180) * EARTH_RADIUS_M;
-
-function wrapLon(lon: number): number {
-  const w = (((lon + 180) % 360) + 360) % 360 - 180;
+const M_PER_DEG = (Math.PI / 180) * 6_371_000;
+const wrapLon = (lon: number) => {
+  const w = ((((lon + 180) % 360) + 360) % 360) - 180;
   return w === -180 && lon > 0 ? 180 : w;
-}
-
-/** Build a coordinate offset by (eastM, northM) from a local origin. */
-function offsetPoint(origin: SharePoint, eastM: number, northM: number): SharePoint {
-  const cosLat = Math.cos((origin.lat * Math.PI) / 180);
-  return {
-    lat: origin.lat + northM / METERS_PER_DEG,
-    lon: wrapLon(origin.lon + eastM / (METERS_PER_DEG * cosLat)),
-  };
-}
-
-/** Build a Track-shaped input from ordered segments of raw coordinates. */
-function buildTrack(segments: SharePoint[][]): ShareTrackInput {
+};
+const off = (o: SharePoint, e: number, n: number): SharePoint => ({
+  lat: o.lat + n / M_PER_DEG, lon: wrapLon(o.lon + e / (M_PER_DEG * Math.cos((o.lat * Math.PI) / 180))),
+});
+const path = (o: SharePoint, coords: readonly (readonly [number, number])[]) => coords.map(([x, y]) => off(o, x, y));
+const line = (o: SharePoint, n: number, dx: number, dy: number, x0 = 0) => Array.from({ length: n }, (_, i) => off(o, x0 + i * dx, i * dy));
+const dense = (o: SharePoint, verts: readonly (readonly [number, number])[], steps: number) =>
+  verts.slice(1).reduce<SharePoint[]>((acc, b, idx) => [...acc, ...Array.from({ length: steps }, (_, i) => {
+    const [a, t] = [verts[idx], (i + 1) / steps];
+    return off(o, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+  })], [off(o, verts[0][0], verts[0][1])]);
+function trace(...segments: SharePoint[][]) {
   const baseMs = Date.UTC(2026, 11, 13, 8, 0, 0);
   let tick = 0;
-  const timed = segments.map((seg, segIdx) => {
-    if (segIdx > 0) tick += 30; // 30 s pause gap between segments
-    return seg.map((p) => {
-      tick += 5;
-      return { lat: p.lat, lon: p.lon, at: new Date(baseMs + tick * 1000).toISOString() };
-    });
-  });
-  return { segments: timed };
+  return shareTrace({ segments: segments.map((seg, i) => {
+    if (i > 0) tick += 30;
+    return seg.map((p) => ({ lat: p.lat, lon: p.lon, at: new Date(baseMs + (tick += 5) * 1000).toISOString() }));
+  }) });
 }
-
-function exampleTrack(): ShareTrackInput {
-  const at = (i: number) => new Date(Date.UTC(2026, 11, 12, 16, 0, 8 * i)).toISOString();
-  const points = Array.from({ length: 121 }, (_, i) => ({
-    lat: Number((0.003 * Math.sin(i / 10)).toFixed(6)),
-    lon: i * 0.00019,
-    at: at(i),
-  }));
-  return { segments: [points.slice(0, 55), points.slice(65)] };
-}
-
-function strokeLengthMeters(stroke: readonly SharePoint[]): number {
-  let total = 0;
-  for (let i = 1; i < stroke.length; i++) {
-    total += distanceMeters(stroke[i - 1], stroke[i]);
-  }
-  return total;
-}
-
-function traceLengthMeters(strokes: readonly (readonly SharePoint[])[]): number {
-  return strokes.reduce((sum, s) => sum + strokeLengthMeters(s), 0);
-}
-
-/** Minimum distance in meters from a point C to a synthetic chord A -> B near origin (0, 0). */
-function minPointToChordMeters(a: SharePoint, b: SharePoint, c: SharePoint): number {
-  const ax = (a.lon - c.lon) * METERS_PER_DEG;
-  const ay = (a.lat - c.lat) * METERS_PER_DEG;
-  const bx = (b.lon - c.lon) * METERS_PER_DEG;
-  const by = (b.lat - c.lat) * METERS_PER_DEG;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
-  return Math.hypot(ax + t * dx, ay + t * dy);
-}
-
-/** Minimum distance in meters from any point or chord in `strokes` to `center`. */
-function minTraceDistanceMeters(strokes: readonly (readonly SharePoint[])[], center: SharePoint): number {
+const sLen = (s: readonly SharePoint[]) => s.slice(1).reduce((sum, p, i) => sum + distanceMeters(s[i], p), 0);
+const tLen = (ss: readonly (readonly SharePoint[])[]) => ss.reduce((sum, s) => sum + sLen(s), 0);
+const expectLens = (ss: readonly (readonly SharePoint[])[], lens: number[]) => {
+  expect(ss).toHaveLength(lens.length);
+  lens.forEach((l, i) => expect(sLen(ss[i])).toBeCloseTo(l, 0));
+};
+function minDist(ss: readonly (readonly SharePoint[])[], c: SharePoint) {
   let best = Infinity;
-  for (const stroke of strokes) {
-    for (let i = 1; i < stroke.length; i++) {
-      best = Math.min(best, minPointToChordMeters(stroke[i - 1], stroke[i], center));
-    }
+  for (const s of ss) for (let i = 1; i < s.length; i++) {
+    const [ax, ay] = [(s[i - 1].lon - c.lon) * M_PER_DEG, (s[i - 1].lat - c.lat) * M_PER_DEG];
+    const [dx, dy] = [(s[i].lon - c.lon) * M_PER_DEG - ax, (s[i].lat - c.lat) * M_PER_DEG - ay];
+    const t = dx * dx + dy * dy === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
   }
   return best;
 }
-
-function boundingBox(strokes: readonly (readonly SharePoint[])[]) {
-  const pts = strokes.flat();
-  const lats = pts.map((p) => p.lat);
-  const lons = pts.map((p) => p.lon);
-  return {
-    minLat: Math.min(...lats),
-    maxLat: Math.max(...lats),
-    minLon: Math.min(...lons),
-    maxLon: Math.max(...lons),
-  };
+function bbox(ss: readonly (readonly SharePoint[])[]) {
+  const pts = ss.flat();
+  const [lats, lons] = [pts.map((p) => p.lat), pts.map((p) => p.lon)];
+  return { minLat: Math.min(...lats), maxLat: Math.max(...lats), minLon: Math.min(...lons), maxLon: Math.max(...lons) };
 }
-
 describe("shareTrace", () => {
-  const sf: SharePoint = { lat: 37.7749, lon: -122.4194 };
-  const tokyo: SharePoint = { lat: 35.6762, lon: 139.6503 };
-
-  describe("short routes and suppression", () => {
-    it("returns [] when total moving distance is below 1000 m", () => {
-      const pts = Array.from({ length: 20 }, (_, i) => offsetPoint(sf, i * 50, 0)); // 950 m
-      expect(shareTrace(buildTrack([pts]))).toEqual([]);
-
-      const almost = [offsetPoint(sf, 0, 0), offsetPoint(sf, 999, 0)];
-      expect(shareTrace(buildTrack([almost]))).toEqual([]);
-    });
-
-    it("excludes pause jumps from moving distance when checking the 1000 m minimum", () => {
-      const seg1 = [offsetPoint(sf, 0, 0), offsetPoint(sf, 500, 0)];
-      const seg2 = [offsetPoint(sf, 2500, 0), offsetPoint(sf, 2950, 0)]; // 950 m moving, 2 km jump
-      expect(shareTrace(buildTrack([seg1, seg2]))).toEqual([]);
-    });
-
-    it("returns [] when a >= 1000 m route stays entirely within 250 m of its endpoints", () => {
-      // Back-and-forth within 200 m of origin (1200 m total moving distance).
-      const pts = [0, 200, 0, 200, 0, 200, 0].map((x) => offsetPoint(sf, x, 0));
-      expect(shareTrace(buildTrack([pts]))).toEqual([]);
-
-      // 0 -> 400 -> 0 -> 400 (1200 m total): S=0 hides [0,250), E=400 hides (150,400].
-      const covered = [0, 400, 0, 400].map((x) => offsetPoint(sf, x, 0));
-      expect(shareTrace(buildTrack([covered]))).toEqual([]);
-    });
+  const [sf, tokyo, origin] = [{ lat: 37.7749, lon: -122.4194 }, { lat: 35.6762, lon: 139.6503 }, { lat: 0, lon: 0 }];
+  const chord: [number, number][] = [[0, 0], [-600, 0], [-600, 600], [600, -600], [600, 0], [0, 0]];
+  it("suppresses short tracks, pause jumps, endpoint-covered routes, poles, cross-globe jumps, and NaN", () => {
+    const p = path(sf, [[0, 0], [1500, 0]]);
+    const nanInput: ShareTrackInput = { segments: [[p[0], { lat: Number.NaN, lon: p[1].lon }]] };
+    expect([trace(line(sf, 20, 50, 0)), trace(path(sf, [[0, 0], [999, 0]])),
+      trace(path(sf, [[0, 0], [500, 0]]), path(sf, [[2500, 0], [2950, 0]])),
+      trace([0, 200, 0, 200, 0, 200, 0].map((x) => off(sf, x, 0))), trace([0, 400, 0, 400].map((x) => off(sf, x, 0))),
+      trace([{ lat: 89.5, lon: 0 }, { lat: 89.52, lon: 0 }]), trace([{ lat: -85.0, lon: 10 }, { lat: -85.02, lon: 10 }]),
+      trace([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.01 }], [{ lat: 0, lon: 100 }, { lat: 0, lon: 100.01 }]), shareTrace(nanInput)])
+      .toEqual([[], [], [], [], [], [], [], [], []]);
   });
-
-  describe("straight routes and privacy", () => {
-    it("hides the first and last 250 m, centers at origin, preserves direction, and strips metadata", () => {
-      // 2000 m straight northeast (45 deg): ~1414.2 m east and ~1414.2 m north.
-      const step = 100 / Math.SQRT2;
-      const pts = Array.from({ length: 21 }, (_, i) => offsetPoint(sf, i * step, i * step));
-      const result = shareTrace(buildTrack([pts]));
-
-      expect(result).toHaveLength(1);
-      expect(result[0].length).toBeGreaterThanOrEqual(2);
-      expect(traceLengthMeters(result)).toBeCloseTo(1500, 0);
-
-      // Direction preserved: monotonically northeast.
-      const first = result[0][0];
-      const last = result[0][result[0].length - 1];
-      expect(last.lat).toBeGreaterThan(first.lat);
-      expect(last.lon).toBeGreaterThan(first.lon);
-      expect((last.lon - first.lon) / (last.lat - first.lat)).toBeCloseTo(1, 2);
-
-      // Synthetic origin-centered coordinates: real SF coordinates never appear.
-      const box = boundingBox(result);
-      expect((box.minLat + box.maxLat) / 2).toBeCloseTo(0, 10);
-      expect((box.minLon + box.maxLon) / 2).toBeCloseTo(0, 10);
-      expect(Math.abs(box.maxLat)).toBeLessThan(0.02);
-      expect(Math.abs(box.maxLon)).toBeLessThan(0.02);
-
-      // Strictly finite { lat, lon } objects with no timestamps, ids, or extra keys.
-      for (const stroke of result) {
-        for (const p of stroke) {
-          expect(Object.keys(p).sort()).toEqual(["lat", "lon"]);
-          expect(Number.isFinite(p.lat)).toBe(true);
-          expect(Number.isFinite(p.lon)).toBe(true);
-        }
-      }
-    });
-
-    it("produces identical synthetic geometry for the same route shape at different locations", () => {
-      const shape = (origin: SharePoint) =>
-        [
-          [0, 0],
-          [600, 0],
-          [600, 800],
-          [1200, 800],
-        ].map(([x, y]) => offsetPoint(origin, x, y));
-
-      const sfTrace = shareTrace(buildTrack([shape(sf)]));
-      const tokyoTrace = shareTrace(buildTrack([shape(tokyo)]));
-
-      expect(sfTrace).toHaveLength(1);
-      expect(tokyoTrace).toHaveLength(1);
-      expect(sfTrace[0].length).toBe(tokyoTrace[0].length);
-      for (let i = 0; i < sfTrace[0].length; i++) {
-        expect(sfTrace[0][i].lat).toBeCloseTo(tokyoTrace[0][i].lat, 5);
-        expect(sfTrace[0][i].lon).toBeCloseTo(tokyoTrace[0][i].lon, 5);
-      }
-    });
-
-    it("keeps the middle 500 m for a straight route just over 1000 m", () => {
-      const pts = [offsetPoint(sf, 0, 0), offsetPoint(sf, 1001, 0)];
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(1);
-      expect(traceLengthMeters(result)).toBeCloseTo(501, 0);
-    });
+  it("hides 250 m ends, centers at origin, preserves direction, strips metadata, and is location-invariant", () => {
+    const step = 100 / Math.SQRT2;
+    const res = trace(line(sf, 21, step, step));
+    expectLens(res, [1500]); expect(res[0].length).toBeGreaterThanOrEqual(2);
+    const [first, last, box] = [res[0][0], res[0].at(-1)!, bbox(res)];
+    expect(last.lat).toBeGreaterThan(first.lat); expect(last.lon).toBeGreaterThan(first.lon);
+    expect((last.lon - first.lon) / (last.lat - first.lat)).toBeCloseTo(1, 2);
+    expect((box.minLat + box.maxLat) / 2).toBeCloseTo(0, 10); expect((box.minLon + box.maxLon) / 2).toBeCloseTo(0, 10);
+    expect(Math.max(Math.abs(box.maxLat), Math.abs(box.maxLon))).toBeLessThan(0.02);
+    for (const s of res) for (const p of s) {
+      expect([Object.keys(p).sort(), Number.isFinite(p.lat), Number.isFinite(p.lon)]).toEqual([["lat", "lon"], true, true]);
+    }
+    const shape = (o: SharePoint) => path(o, [[0, 0], [600, 0], [600, 800], [1200, 800]]);
+    const [a, b] = [trace(shape(sf)), trace(shape(tokyo))];
+    expect([a.length, b.length, a[0].length]).toEqual([1, 1, b[0].length]);
+    for (let i = 0; i < a[0].length; i++) {
+      expect(a[0][i].lat).toBeCloseTo(b[0][i].lat, 5); expect(a[0][i].lon).toBeCloseTo(b[0][i].lon, 5);
+    }
+    expectLens(trace(path(sf, [[0, 0], [1001, 0]])), [501]);
   });
-
-  describe("out-and-back routes", () => {
-    it("hides both ends of a 1200 m out-and-back and keeps the outer stem", () => {
-      const outbound = Array.from({ length: 13 }, (_, i) => offsetPoint(sf, i * 50, 0)); // 0 -> 600
-      const inbound = Array.from({ length: 12 }, (_, i) => offsetPoint(sf, (11 - i) * 50, 0)); // 550 -> 0
-      const result = shareTrace(buildTrack([[...outbound, ...inbound]]));
-
-      expect(result).toHaveLength(1);
-      expect(traceLengthMeters(result)).toBeCloseTo(700, 0); // 250 -> 600 -> 250
-      const box = boundingBox(result);
-      expect((box.maxLon - box.minLon) * METERS_PER_DEG).toBeCloseTo(350, 0);
-    });
-
-    it("breaks a double out-and-back when it re-enters the 250 m origin zone mid-route", () => {
-      const leg = (from: number, to: number, steps: number) =>
-        Array.from({ length: steps }, (_, i) => offsetPoint(sf, from + ((to - from) * (i + 1)) / steps, 0));
-      const pts = [
-        offsetPoint(sf, 0, 0),
-        ...leg(0, 600, 12),
-        ...leg(600, 0, 12),
-        ...leg(0, 600, 12),
-        ...leg(600, 0, 12),
-      ];
-      const result = shareTrace(buildTrack([pts]));
-
-      expect(result).toHaveLength(2);
-      expect(strokeLengthMeters(result[0])).toBeCloseTo(700, 0);
-      expect(strokeLengthMeters(result[1])).toBeCloseTo(700, 0);
-    });
+  it("handles out-and-backs, revisited origin/finish loops, pauses, singleton drops, and exampleTrack SVG", () => {
+    const oab = trace([...line(sf, 13, 50, 0), ...Array.from({ length: 12 }, (_, i) => off(sf, (11 - i) * 50, 0))]);
+    expectLens(oab, [700]); expect((bbox(oab).maxLon - bbox(oab).minLon) * M_PER_DEG).toBeCloseTo(350, 0);
+    expectLens(trace(dense(sf, [[0, 0], [600, 0], [0, 0], [600, 0], [0, 0]], 12)), [700, 700]);
+    const fig8 = trace(dense(sf, [[0, 0], [600, 0], [600, 600], [0, 600], [0, 0], [-600, 0], [-600, -600], [0, -600], [0, 0]], 12));
+    expectLens(fig8, [1900, 1900]); expect(minDist(fig8, origin)).toBeGreaterThanOrEqual(249.5);
+    expectLens(trace(path(sf, [[0, 0], [0, 800], [0, 1400], [800, 1400], [800, 800], [0, 800]])), [300, 2300]);
+    const paused = trace(line(sf, 17, 50, 0), line(sf, 21, 50, 0, 1000));
+    expectLens(paused, [550, 750]); expect(distanceMeters(paused[0].at(-1)!, paused[1][0])).toBeCloseTo(200, 0);
+    const dropped = trace(path(sf, [[0, 0], [250, 0]]), path(sf, [[300, 0], [1600, 0]]));
+    expectLens(dropped, [1050]); expect(dropped[0].length).toBeGreaterThanOrEqual(2);
+    const exPts = Array.from({ length: 121 }, (_, i) => ({ lat: Number((0.003 * Math.sin(i / 10)).toFixed(6)), lon: i * 0.00019,
+      at: new Date(Date.UTC(2026, 11, 12, 16, 0, 8 * i)).toISOString() }));
+    const ex = shareTrace({ segments: [exPts.slice(0, 55), exPts.slice(65)] });
+    expect(ex).toHaveLength(2);
+    for (const s of ex) expect(s.length).toBeGreaterThanOrEqual(2);
+    const svgPaths = projectShareTrace(ex);
+    expect(svgPaths).toHaveLength(2);
+    for (const d of svgPaths) expect(d).toMatch(/^M[\d.-]+ [\d.-]+(?: L[\d.-]+ [\d.-]+)+$/);
   });
-
-  describe("loops passing origin or endpoint mid-way", () => {
-    it("excludes a mid-way revisit through the origin and breaks into two separate strokes", () => {
-      const denseSegment = (from: [number, number], to: [number, number], steps: number) =>
-        Array.from({ length: steps }, (_, i) => {
-          const t = (i + 1) / steps;
-          return offsetPoint(sf, from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t);
-        });
-
-      const vertices: [number, number][] = [
-        [0, 0],
-        [600, 0],
-        [600, 600],
-        [0, 600],
-        [0, 0],
-        [-600, 0],
-        [-600, -600],
-        [0, -600],
-        [0, 0],
-      ];
-      const pts: SharePoint[] = [offsetPoint(sf, 0, 0)];
-      for (let i = 1; i < vertices.length; i++) {
-        pts.push(...denseSegment(vertices[i - 1], vertices[i], 12));
-      }
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(2);
-      expect(minTraceDistanceMeters(result, { lat: 0, lon: 0 })).toBeGreaterThanOrEqual(249.5);
-      expect(strokeLengthMeters(result[0])).toBeCloseTo(1900, 0);
-      expect(strokeLengthMeters(result[1])).toBeCloseTo(1900, 0);
-    });
-
-    it("excludes mid-route geometry within 250 m of a distinct finish endpoint", () => {
-      const pts = [
-        [0, 0],
-        [0, 800],
-        [0, 1400],
-        [800, 1400],
-        [800, 800],
-        [0, 800],
-      ].map(([x, y]) => offsetPoint(sf, x, y));
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(2);
-      expect(strokeLengthMeters(result[0])).toBeCloseTo(300, 0);
-      expect(strokeLengthMeters(result[1])).toBeCloseTo(350 + 800 + 600 + 550, 0);
-    });
+  it("clips sparse chords across origin/date-line disks and preserves high-latitude/date-line geometry", () => {
+    const c1 = trace(path(sf, chord));
+    expect(c1).toHaveLength(2); expect(minDist(c1, origin)).toBeGreaterThanOrEqual(249.5);
+    const c2 = trace(path(sf, [[0, 0], [0, 600], [-600, 600], [-600, 0], [1200, 0], [1200, -600], [600, -600], [600, 0]]));
+    expect(c2).toHaveLength(3); expect(sLen(c2[1])).toBeCloseTo(100, 0);
+    const dlChord = path({ lat: 60.0, lon: 179.998 }, chord);
+    expect(dlChord[1].lon).toBeGreaterThan(179); expect(dlChord[3].lon).toBeLessThan(-179);
+    const c3 = trace(dlChord);
+    expect(c3).toHaveLength(2); expect(minDist(c3, origin)).toBeGreaterThanOrEqual(249.5);
+    const hi = trace(path({ lat: 70.0, lon: 19.0 }, [[0, 0], [1000, 0], [1000, 1000]]));
+    expect([hi.length, hi[0].length]).toEqual([1, 3]);
+    const [east, north] = [(hi[0][1].lon - hi[0][0].lon) * M_PER_DEG, (hi[0][2].lat - hi[0][1].lat) * M_PER_DEG];
+    expect(east).toBeCloseTo(750, 0); expect(north).toBeCloseTo(750, 0); expect(east / north).toBeCloseTo(1, 2);
+    const coords = Array.from(projectShareTrace(hi, 200, 200, 20)[0].matchAll(/[ML]([\d.-]+) ([\d.-]+)/g), (m) => [+m[1], +m[2]]);
+    expect(coords).toHaveLength(3);
+    const [w, h] = [coords[1][0] - coords[0][0], coords[1][1] - coords[2][1]];
+    expect(Math.min(w, h)).toBeGreaterThan(0); expect(w / h).toBeCloseTo(1, 2);
+    const dl = path({ lat: 10.0, lon: 179.995 }, [[0, 0], [700, 0], [1400, 0], [2000, 0], [2000, 1000]]);
+    expect(dl[0].lon).toBeGreaterThan(179); expect(dl.at(-1)!.lon).toBeLessThan(-179);
+    const dlRes = trace(dl);
+    expect(dlRes).toHaveLength(1); expect(tLen(dlRes)).toBeCloseTo(2500, 0);
+    const dlBox = bbox(dlRes);
+    expect((dlBox.maxLon - dlBox.minLon) * M_PER_DEG).toBeCloseTo(1750, 0);
+    expect((dlBox.maxLat - dlBox.minLat) * M_PER_DEG).toBeCloseTo(750, 0);
   });
-
-  describe("pauses and singleton strokes", () => {
-    it("never joins across a pause and preserves both surviving strokes", () => {
-      const seg1 = Array.from({ length: 17 }, (_, i) => offsetPoint(sf, i * 50, 0)); // 0 -> 800 m
-      const seg2 = Array.from({ length: 21 }, (_, i) => offsetPoint(sf, 1000 + i * 50, 0)); // 1000 -> 2000 m
-      const result = shareTrace(buildTrack([seg1, seg2]));
-
-      expect(result).toHaveLength(2);
-      expect(strokeLengthMeters(result[0])).toBeCloseTo(550, 0); // 250 -> 800
-      expect(strokeLengthMeters(result[1])).toBeCloseTo(750, 0); // 1000 -> 1750
-
-      const gap = distanceMeters(result[0][result[0].length - 1], result[1][0]);
-      expect(gap).toBeCloseTo(200, 0);
-    });
-
-    it("drops segments wholly hidden or touching the 250 m boundary at a single point", () => {
-      const seg1 = [offsetPoint(sf, 0, 0), offsetPoint(sf, 250, 0)];
-      const seg2 = [offsetPoint(sf, 300, 0), offsetPoint(sf, 1600, 0)];
-      const result = shareTrace(buildTrack([seg1, seg2]));
-
-      expect(result).toHaveLength(1);
-      expect(result[0].length).toBeGreaterThanOrEqual(2);
-      expect(strokeLengthMeters(result[0])).toBeCloseTo(1050, 0);
-    });
-
-    it("handles exampleTrack() cleanly and produces valid SVG paths", () => {
-      const trace = shareTrace(exampleTrack());
-      expect(trace).toHaveLength(2);
-      for (const stroke of trace) {
-        expect(stroke.length).toBeGreaterThanOrEqual(2);
-      }
-      const paths = projectShareTrace(trace);
-      expect(paths).toHaveLength(2);
-      for (const d of paths) {
-        expect(d).toMatch(/^M[\d.-]+ [\d.-]+(?: L[\d.-]+ [\d.-]+)+$/);
-      }
-    });
+});
+describe("private route interchange", () => {
+  const sample = exampleTrack();
+  const [a, b] = sample.segments[0];
+  const workout = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  it("normalizes Apple workout ID, rejects undeclared fields, enforces 10k cap, summarizes, and wraps date line", () => {
+    const apple = { ...sample, source: "healthkit", id: sample.id.toUpperCase() };
+    expect([trackSchema.parse(apple).id, trackSchema.safeParse({ ...apple, notes: "personal" }).success,
+      trackSchema.safeParse({ ...apple, segments: [[a, { ...b, accuracy: 5 }]] }).success]).toEqual([sample.id, false, false]);
+    const values = Array.from({ length: 10_001 }, (_, i) => ({ ...a, at: new Date(Date.parse(a.at) + i * 50).toISOString() }));
+    const input = { ...sample, segments: [values.slice(0, 5000), values.slice(5000, -1)] };
+    expect(trackSchema.safeParse(input).success).toBe(true);
+    input.segments[1].push(values[10_000]);
+    const [c, d] = sample.segments[1];
+    const route = trackSchema.parse({ ...sample, segments: [
+      [{ ...a, lat: 0, lon: 0 }, { ...b, lat: 0, lon: 0.001 }],
+      [{ ...c, lat: 0, lon: 100 }, { ...d, lat: 0, lon: 100.001 }]] });
+    const summary = trackSummary(route, workout);
+    expect([trackSchema.safeParse(input).success, summary, "segments" in summary, trackSummarySchema.parse(summary),
+      trackSummarySchema.safeParse({ ...summary, segments: route.segments }).success])
+      .toEqual([false, expect.objectContaining({ distanceM: 222, pointCount: 4, segmentCount: 2, workoutId: workout }),
+        false, summary, false]);
+    expect(distanceMeters({ lat: 0, lon: 179.999 }, { lat: 0, lon: -179.999 })).toBeCloseTo(222.39, 1);
   });
-
-  describe("sparse chords", () => {
-    it("clips a single sparse connecting chord that cuts straight across the 250 m origin disk", () => {
-      const pts = [
-        [0, 0],
-        [-600, 0],
-        [-600, 600],
-        [600, -600],
-        [600, 0],
-        [0, 0],
-      ].map(([x, y]) => offsetPoint(sf, x, y));
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(2);
-      expect(minTraceDistanceMeters(result, { lat: 0, lon: 0 })).toBeGreaterThanOrEqual(249.5);
-    });
-
-    it("splits a single sparse chord crossing both start and end 250 m disks into three strokes", () => {
-      const pts = [
-        [0, 0],
-        [0, 600],
-        [-600, 600],
-        [-600, 0],
-        [1200, 0],
-        [1200, -600],
-        [600, -600],
-        [600, 0],
-      ].map(([x, y]) => offsetPoint(sf, x, y));
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(3);
-      expect(strokeLengthMeters(result[1])).toBeCloseTo(100, 0);
-    });
-  });
-
-  describe("high latitude, date line, and unsupported geography", () => {
-    it("preserves aspect ratio and direction at high latitude (70 deg N) including in SVG projection", () => {
-      const highLat: SharePoint = { lat: 70.0, lon: 19.0 };
-      const pts = [
-        offsetPoint(highLat, 0, 0),
-        offsetPoint(highLat, 1000, 0),
-        offsetPoint(highLat, 1000, 1000),
-      ];
-      const result = shareTrace(buildTrack([pts]));
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toHaveLength(3);
-
-      const [p0, corner, p2] = result[0];
-      const eastSpan = (corner.lon - p0.lon) * METERS_PER_DEG;
-      const northSpan = (p2.lat - corner.lat) * METERS_PER_DEG;
-      expect(eastSpan).toBeCloseTo(750, 0);
-      expect(northSpan).toBeCloseTo(750, 0);
-      expect(eastSpan / northSpan).toBeCloseTo(1, 2);
-
-      const [path] = projectShareTrace(result, 200, 200, 20);
-      const coords = Array.from(path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g), (m) => ({
-        x: Number(m[1]),
-        y: Number(m[2]),
-      }));
-      expect(coords).toHaveLength(3);
-      const svgWidth = coords[1].x - coords[0].x;
-      const svgHeight = coords[1].y - coords[2].y;
-      expect(svgWidth).toBeGreaterThan(0);
-      expect(svgHeight).toBeGreaterThan(0);
-      expect(svgWidth / svgHeight).toBeCloseTo(1, 2);
-    });
-
-    it("handles a route crossing the international date line smoothly without wrap artifacts", () => {
-      const dateLineOrigin: SharePoint = { lat: 10.0, lon: 179.995 };
-      const pts = [
-        offsetPoint(dateLineOrigin, 0, 0),
-        offsetPoint(dateLineOrigin, 700, 0),
-        offsetPoint(dateLineOrigin, 1400, 0),
-        offsetPoint(dateLineOrigin, 2000, 0),
-        offsetPoint(dateLineOrigin, 2000, 1000),
-      ];
-      expect(pts[0].lon).toBeGreaterThan(179);
-      expect(pts[pts.length - 1].lon).toBeLessThan(-179);
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(1);
-      expect(traceLengthMeters(result)).toBeCloseTo(2500, 0);
-
-      const box = boundingBox(result);
-      expect((box.maxLon - box.minLon) * METERS_PER_DEG).toBeCloseTo(1750, 0);
-      expect((box.maxLat - box.minLat) * METERS_PER_DEG).toBeCloseTo(750, 0);
-    });
-
-    it("clips a sparse chord crossing the date line right through the origin disk", () => {
-      const origin: SharePoint = { lat: 60.0, lon: 179.998 };
-      const pts = [
-        [0, 0],
-        [-600, 0],
-        [-600, 600],
-        [600, -600],
-        [600, 0],
-        [0, 0],
-      ].map(([x, y]) => offsetPoint(origin, x, y));
-
-      expect(pts[1].lon).toBeGreaterThan(179);
-      expect(pts[3].lon).toBeLessThan(-179);
-
-      const result = shareTrace(buildTrack([pts]));
-      expect(result).toHaveLength(2);
-      expect(minTraceDistanceMeters(result, { lat: 0, lon: 0 })).toBeGreaterThanOrEqual(249.5);
-    });
-
-    it("falls back safely to [] near the poles", () => {
-      const northPole = [
-        { lat: 89.5, lon: 0 },
-        { lat: 89.52, lon: 0 },
-      ];
-      const southPole = [
-        { lat: -85.0, lon: 10 },
-        { lat: -85.02, lon: 10 },
-      ];
-      expect(shareTrace(buildTrack([northPole]))).toEqual([]);
-      expect(shareTrace(buildTrack([southPole]))).toEqual([]);
-    });
-
-    it("falls back safely to [] on unsupported cross-globe jumps or non-finite coordinates", () => {
-      const crossGlobe = buildTrack([
-        [
-          { lat: 0, lon: 0 },
-          { lat: 0, lon: 0.01 },
-        ],
-        [
-          { lat: 0, lon: 100 },
-          { lat: 0, lon: 100.01 },
-        ],
-      ]);
-      expect(shareTrace(crossGlobe)).toEqual([]);
-
-      const base = buildTrack([
-        [offsetPoint(sf, 0, 0), offsetPoint(sf, 1500, 0)],
-      ]);
-      const withNaN: ShareTrackInput = {
-        segments: [
-          [
-            base.segments[0][0],
-            { ...base.segments[0][1], lat: Number.NaN },
-          ],
-        ],
-      };
-      expect(shareTrace(withNaN)).toEqual([]);
-    });
-  });
+  it.each([
+    { version: 2 }, { id: "bad" }, { source: "manual" }, { sport: "lift" }, { tz: "Wrong/Zone" },
+    { start: sample.end }, { start: b.at }, { end: b.at }, { end: "2026-12-14T17:00:00Z" },
+    { start: "2026-12-12T16:00:00" }, { start: "2026-12-13T15:00:00+23:00" }, { segments: [] }, { segments: [[a]] },
+    { segments: [[a, a]] }, { segments: [[b, a]] }, { segments: [[a, b], [a, b]] },
+    { segments: [[a, { ...b, lat: 90.01 }]] }, { segments: [[a, { ...b, lon: -181 }]] },
+    { segments: [[a, { ...b, lat: NaN }]] }, { segments: [[a, { ...b, at: "yesterday" }]] },
+  ])("rejects invalid track %i", (patch) => { expect(trackSchema.safeParse({ ...sample, ...patch }).success).toBe(false); });
 });

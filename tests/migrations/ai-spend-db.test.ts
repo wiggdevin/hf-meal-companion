@@ -1,392 +1,154 @@
-/**
- * Scale S2, migration 20261218090100 `ai_spend_reservations`: the atomic spend reservation. The
- * text half runs in every unit shard; the database half runs on the migrated local stack (the CI
- * Integration job). Nothing here can reach production (tests/tenancy/local-only).
- */
+/** Scale S2: 20261218090100 `ai_spend_reservations` (local-only; text half always runs). */
 import "../tenancy/local-only";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  HAS_BRANCH, HAS_DB, adminClient, anonClient, ensureUser, runSql, type TestUser,
-} from "../helpers/supabase";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { HAS_BRANCH, HAS_DB, anonClient, ensureUser, runSql, type TestUser } from "../helpers/supabase";
+import { migPair, readMig, sqlCode } from "./_sql-read";
+import { SPEND_GD as GD, SPEND_T as T, SPEND_UD as UD, dropSpend, expectCap, expectRoundTrip, expectTimeouts, expireHold,
+  fnBody, hasAll, privSql, reserveBasic as resv, resetSpend, rpcOk, settleSpend as settle, sqlNum, sweepSpend, userSpent,
+  type SpendReserve } from "./_mig-a-helpers";
 
-const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
-const UP = read("supabase/migrations/20261218090100_ai_spend_reservations.sql");
-const DOWN = read("supabase/migrations/down/20261218090100_ai_spend_reservations.down.sql");
-const INDEXES = read("supabase/migrations/20261218090200_user_id_fk_indexes.sql");
-const code = (sql: string) => sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
-
-type Reserve = { reservation_id: string | null; allowed: boolean; reason: string | null;
-  user_committed_usd: number; global_committed_usd: number };
-
-async function reserve(user: string, amount: number, userCap: number, globalCap: number): Promise<Reserve> {
-  const { data, error } = await adminClient().rpc("ai_spend_reserve", { p_user_id: user,
-    p_amount_usd: amount, p_user_cap_usd: userCap, p_global_cap_usd: globalCap, p_ttl_seconds: 300 });
-  if (error) throw new Error(error.message);
-  return (data as Reserve[])[0];
-}
-
-async function settle(id: string, actual: number): Promise<boolean> {
-  const { data, error } = await adminClient().rpc("ai_spend_settle", {
-    p_reservation_id: id, p_actual_usd: actual });
-  if (error) throw new Error(error.message);
-  return data as boolean;
-}
-
-describe("20261218090100 ai_spend_reservations (text)", () => {
-  it("is live-safe and service_role only", () => {
-    for (const file of [UP, DOWN, INDEXES]) {
-      expect(file).toContain("set local lock_timeout = '3s';");
-      expect(file).toContain("set local statement_timeout = '30s';");
-    }
-    for (const fn of ["ai_spend_reserve(uuid, numeric, numeric, numeric, integer)",
-      "ai_spend_settle(uuid, numeric)", "ai_spend_sweep(integer)"]) {
-      expect(code(UP)).toContain(`revoke all on function public.${fn}`);
-    }
-    expect(code(UP)).toMatch(/from public, anon, authenticated;/);
-  });
-
-  it("locks the global day row before the user's, and reserve runs no sweep", () => {
-    const lock = code(UP).slice(code(UP).indexOf("create function public._ai_spend_lock_day"));
-    expect(lock.indexOf("_ai_spend_shard(p_user_id) for update")).toBeGreaterThan(-1);
-    expect(lock.indexOf("ai_spend_global_days")).toBeLessThan(lock.indexOf("ai_spend_user_days"));
+const [UP, DOWN] = migPair("20261218090100_ai_spend_reservations.sql"); const INDEXES = readMig("20261218090200_user_id_fk_indexes.sql");
+const FK = ["api_tokens", "client_timings", "favorites_meals", "ingest_events", "job_runs",
+  "media_objects", "oauth_states", "recipes", "target_profiles"];
+const FNS = ["ai_spend_reserve(uuid,numeric,numeric,numeric,integer)", "ai_spend_settle(uuid,numeric)", "ai_spend_sweep(integer)"];
+const C = "public.ai_calls";
+describe("20261218090100 ai_spend_reservations + 20270104140000 seed (text)", () => {
+  it("is live-safe, service_role only, locks global before user, indexes 9 FKs, and seeds unreserved only", () => {
+    expectTimeouts([UP, DOWN, INDEXES]); const c = sqlCode(UP);
+    hasAll(c, ["ai_spend_reserve(uuid, numeric, numeric, numeric, integer)",
+      "ai_spend_settle(uuid, numeric)", "ai_spend_sweep(integer)"].map((f) => `revoke all on function public.${f}`));
+    expect(c).toMatch(/from public, anon, authenticated;/);
+    const lock = fnBody(UP, "_ai_spend_lock_day");
+    expect(lock.indexOf("_ai_spend_shard(p_user_id) for update") > -1
+      && lock.indexOf("ai_spend_global_days") < lock.indexOf("ai_spend_user_days")).toBe(true);
     for (const fn of ["ai_spend_reserve", "ai_spend_settle", "ai_spend_sweep"]) {
-      const body = code(UP).slice(code(UP).indexOf(`create function public.${fn}`));
-      expect(body).toContain("_ai_spend_lock_day(");
+      expect(c.slice(c.indexOf(`create function public.${fn}`))).toContain("_ai_spend_lock_day(");
     }
-    const reserveBody = code(UP).slice(code(UP).indexOf("create function public.ai_spend_reserve"),
-      code(UP).indexOf("create function public.ai_spend_settle"));
-    expect(reserveBody).not.toMatch(/ai_spend_sweep/);
+    const rb = fnBody(UP, "ai_spend_reserve"); expect(rb).not.toMatch(/ai_spend_sweep/);
     expect(UP).toContain("a cap can be exceeded by at most one call's overrun beyond its estimate");
-    // The global check reads every shard and every open hold in ONE statement (one snapshot).
-    const check = reserveBody.slice(reserveBody.indexOf("select u.spent_usd,"));
-    const statement = check.slice(0, check.indexOf(";"));
-    expect(statement).toMatch(/ai_spend_global_days/);
-    expect(statement).toMatch(/r\.day = v_day and r\.settled_at is null/);
-    expect(reserveBody.match(/from public\.ai_spend_global_days/g)).toHaveLength(2);
-  });
-
-  it("indexes all nine flagged user_id keys, IF NOT EXISTS, with the no-CONCURRENTLY note", () => {
-    for (const t of ["api_tokens", "client_timings", "favorites_meals", "ingest_events", "job_runs",
-      "media_objects", "oauth_states", "recipes", "target_profiles"]) {
-      expect(code(INDEXES)).toContain(`create index if not exists ${t}_user_id on public.${t} (user_id);`);
-    }
+    const stmt = rb.slice(rb.indexOf("select u.spent_usd,")).split(";")[0];
+    expect(stmt).toMatch(/ai_spend_global_days/); expect(stmt).toMatch(/r\.day = v_day and r\.settled_at is null/);
+    expect(rb.match(/from public\.ai_spend_global_days/g)).toHaveLength(2);
+    hasAll(sqlCode(INDEXES), FK.map((t) => `create index if not exists ${t}_user_id on public.${t} (user_id);`));
     expect(INDEXES).toMatch(/not CONCURRENTLY/i);
+    const [SEED, SEED_DOWN] = migPair("20270104140000_ai_spend_seed_unreserved.sql"); expectTimeouts([SEED, SEED_DOWN]);
+    expect(sqlCode(SEED).match(/c\.spend_reservation_id is null/g)).toHaveLength(2);
+    expect(sqlCode(SEED)).toContain("create or replace function public._ai_spend_lock_day");
+    expect(sqlCode(SEED_DOWN)).not.toContain("spend_reservation_id");
   });
 });
-
-describe("20270104140000 ai_spend_seed_unreserved (text)", () => {
-  const SEED = read("supabase/migrations/20270104140000_ai_spend_seed_unreserved.sql");
-  const SEED_DOWN = read("supabase/migrations/down/20270104140000_ai_spend_seed_unreserved.down.sql");
-
-  it("seeds the global and user rows from unreserved ai_calls only, and the down restores both reads", () => {
-    for (const file of [SEED, SEED_DOWN]) {
-      expect(file).toContain("set local lock_timeout = '3s';");
-      expect(file).toContain("set local statement_timeout = '30s';");
-    }
-    expect(code(SEED).match(/c\.spend_reservation_id is null/g)).toHaveLength(2);
-    expect(code(SEED)).toContain("create or replace function public._ai_spend_lock_day");
-    expect(code(SEED_DOWN)).not.toContain("spend_reservation_id");
-  });
-});
-
 describe.skipIf(!HAS_DB || !HAS_BRANCH)("20261218090100 ai_spend_reservations (database)", () => {
-  let a: TestUser;
-  let b: TestUser;
-  const clean = () => runSql(`delete from public.ai_spend_reservations where user_id in ('${a.id}', '${b.id}');
-    delete from public.ai_spend_user_days where user_id in ('${a.id}', '${b.id}');
-    delete from public.ai_calls where user_id in ('${a.id}', '${b.id}') and purpose = 'spend-db-test';
-    delete from public.ai_spend_global_days;
-    -- Day rows start at zero, so other suites' ai_calls rows today never seed these cases.
-    insert into public.ai_spend_global_days (day, shard, spent_usd)
-      select (now() at time zone 'utc')::date, g, 0 from generate_series(0, 15) g;
-    insert into public.ai_spend_user_days (user_id, day, spent_usd) values
-      ('${a.id}', (now() at time zone 'utc')::date, 0), ('${b.id}', (now() at time zone 'utc')::date, 0);`);
-
-  beforeAll(async () => {
-    a = await ensureUser("a");
-    b = await ensureUser("b");
-  });
-  afterAll(() => { clean(); runSql(`delete from public.ai_spend_user_days where user_id in ('${a.id}', '${b.id}'); delete from public.ai_spend_global_days`); });
-
-  it("parallel reservations never let one user's holds pass the user cap", async () => {
-    clean();
-    const results = await Promise.all(Array.from({ length: 30 }, () => reserve(a.id, 0.1, 1, 1000)));
-    expect(results.filter((r) => r.allowed)).toHaveLength(10);
-    expect(results.filter((r) => !r.allowed).every((r) => r.reason === "user_cap")).toBe(true);
-  });
-
-  it("parallel reservations from two users pass the global ceiling by at most the in-flight holds", async () => {
-    clean();
-    const results = await Promise.all(Array.from({ length: 40 }, (_, i) =>
-      reserve(i % 2 ? a.id : b.id, 0.1, 1000, 1)));
-    // One locked shard per user: each other shard can have one reservation in flight unseen.
-    const shards = Number(runSql(`select count(distinct public._ai_spend_shard(u))
-      from unnest(array['${a.id}'::uuid, '${b.id}'::uuid]) u`));
-    const allowed = results.filter((r) => r.allowed).length;
-    expect(allowed).toBeGreaterThanOrEqual(10);
-    expect(allowed).toBeLessThanOrEqual(10 + (shards - 1));
-    expect(results.filter((r) => !r.allowed).every((r) => r.reason === "global_cap")).toBe(true);
-  });
-
-  it("settle releases the difference, once; a second settle is a no-op", async () => {
-    clean();
-    const held = await reserve(a.id, 0.8, 1, 1000);
-    expect(held.allowed).toBe(true);
-    expect((await reserve(a.id, 0.3, 1, 1000)).allowed).toBe(false);
-    expect(await settle(held.reservation_id as string, 0.2)).toBe(true);
-    expect(await settle(held.reservation_id as string, 0.9)).toBe(false);
-    const after = await reserve(a.id, 0.3, 1, 1000);
-    expect(after.allowed).toBe(true);
-    expect(Number(after.user_committed_usd)).toBeCloseTo(0.5, 6);
-    expect(runSql(`select spent_usd from public.ai_spend_user_days where user_id = '${a.id}'`)).toBe("0.2");
-  });
-
-  const spent = (user: TestUser) =>
-    Number(runSql(`select spent_usd from public.ai_spend_user_days where user_id = '${user.id}'
-      and day = (now() at time zone 'utc')::date`));
-  const expire = (id: string | null) => runSql(`update public.ai_spend_reservations
-    set expires_at = now() - interval '1 second' where id = '${id}'`);
-  const sweep = async () => {
-    const { error } = await adminClient().rpc("ai_spend_sweep", { p_max: 2000 });
-    if (error) throw new Error(error.message);
-  };
-
-  it("an actual cost over the hold is recorded in full, and the next reserve refuses", async () => {
-    clean();
-    const held = await reserve(a.id, 0.5, 1, 1000);
-    expect(await settle(held.reservation_id as string, 1.2)).toBe(true);
-    expect(spent(a)).toBeCloseTo(1.2, 6);
-    // Spent has reached the cap: even a zero estimate is refused.
-    expect((await reserve(a.id, 0, 1, 1000)).reason).toBe("user_cap");
-    expect((await reserve(a.id, 0.01, 1, 1000)).reason).toBe("user_cap");
-  });
-
-  const ledgerRow = (user: TestUser, id: string | null, cost: number) => runSql(`insert into
-    public.ai_calls (user_id, purpose, provider, model_id, sdk_version, cost_estimate,
-    spend_reservation_id) values ('${user.id}', 'spend-db-test', 'test', 'm', '1', ${cost}, '${id}')`);
-
-  it("a user's own abandoned holds that fill the cap are reconciled by their next reserve", async () => {
-    clean();
-    const holds = [await reserve(a.id, 0.5, 1, 1000), await reserve(a.id, 0.5, 1, 1000)];
-    expect((await reserve(a.id, 0.1, 1, 1000)).reason).toBe("user_cap");
-    // The functions crashed after their calls were written but before settling.
-    for (const h of holds) { ledgerRow(a, h.reservation_id, 0.05); expire(h.reservation_id); }
-    const next = await reserve(a.id, 0.1, 1, 1000);
-    expect(next.allowed).toBe(true);
-    expect(spent(a)).toBeCloseTo(0.1, 6);
-    expect(runSql(`select string_agg(distinct settled_by, ',') from public.ai_spend_reservations
-      where id in ('${holds[0].reservation_id}', '${holds[1].reservation_id}')`)).toBe("reconcile");
-  });
-
-  it("an abandoned hold with no ledger row is charged in full, so it still counts as spent", async () => {
-    clean();
-    const held = await reserve(a.id, 0.9, 1, 1000);
-    expire(held.reservation_id);
-    expect((await reserve(a.id, 0.5, 1, 1000)).reason).toBe("user_cap");
-    expect(spent(a)).toBeCloseTo(0.9, 6);
-  });
-
-  it("other users' abandoned holds that fill the global ceiling are cleared by the sweep", async () => {
-    clean();
-    const holds = await Promise.all([0, 1, 2].map(() => reserve(b.id, 0.3, 1000, 1)));
-    expect(holds.every((h) => h.allowed)).toBe(true);
-    expect((await reserve(a.id, 0.2, 1000, 1)).reason).toBe("global_cap");
-    for (const h of holds) { ledgerRow(b, h.reservation_id, 0.01); expire(h.reservation_id); }
-    // A's own reserve does not reconcile B's holds; the cron's sweep does.
-    expect((await reserve(a.id, 0.2, 1000, 1)).reason).toBe("global_cap");
-    expect(Number(runSql("select public.ai_spend_expired_count()"))).toBeGreaterThanOrEqual(3);
-    await sweep();
-    expect(Number(runSql("select public.ai_spend_expired_count()"))).toBe(0);
-    expect((await reserve(a.id, 0.2, 1000, 1)).allowed).toBe(true);
-  });
-
-  it("a settle on another shard can never let a reserve pass once spend + holds reach the ceiling", async () => {
-    clean();
-    // B holds the whole ceiling in ten pieces; each settles to exactly its hold, so at every
-    // instant settled + open == ceiling. A reserve that read spend and holds in two snapshots
-    // could see a piece as neither and pass; one statement never can.
-    const pieces = await Promise.all(Array.from({ length: 10 }, () => reserve(b.id, 0.1, 1000, 1)));
-    expect(pieces.every((p) => p.allowed)).toBe(true);
-    const results = await Promise.all([
-      ...pieces.map((p) => settle(p.reservation_id as string, 0.1).then(() => null)),
-      ...Array.from({ length: 60 }, () => reserve(a.id, 0.001, 1000, 1)),
-    ]);
-    const passed = results.filter((r) => r !== null && (r as Reserve).allowed);
-    expect(passed).toEqual([]);
-  });
-
-  it("history: an old hold is reconciled before its day goes, and never re-seeds a pruned day", async () => {
-    const old = "2020-02-02";
-    const purge = () => runSql(`delete from public.ai_spend_reservations where day = '${old}';
-      delete from public.ai_spend_user_days where day = '${old}';
-      delete from public.ai_spend_global_days where day = '${old}';
-      delete from public.ai_calls where purpose = 'spend-db-old'`);
+  let [a, b] = [] as TestUser[];
+  const Q = runSql; const extra = () => `delete from ${C} where user_id in ('${a.id}','${b.id}') and purpose='spend-db-test';`;
+  const rst = () => resetSpend([a.id, b.id], extra());
+  const [ra, rb] = [(amt: number, u = 1, g = 1000) => resv(a.id, amt, u, g), (amt: number, u = 1000, g = 1) => resv(b.id, amt, u, g)];
+  const call = (u: string, cost: number, rid: string | null) => Q(`insert into ${C} (user_id,purpose,provider,model_id,` +
+    `sdk_version,cost_estimate,spend_reservation_id) values ('${u}','spend-db-test','test','m','1',${cost},'${rid}')`);
+  const par = (n: number, fn: (i: number) => Promise<SpendReserve>) => Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
+  const close = (v: number, w: number) => expect(v).toBeCloseTo(w, 6);
+  beforeAll(async () => { [a, b] = await Promise.all([ensureUser("a"), ensureUser("b")]); });
+  beforeEach(rst); afterAll(() => dropSpend([a.id, b.id], extra()));
+  it("enforces caps, settle diff/overrun, abandoned holds, sweep, shard race, and history pruning", async () => {
+    expectCap(await par(30, () => ra(0.1)), 10, "user_cap");
+    rst(); const res = await par(40, (i) => resv(i % 2 ? a.id : b.id, 0.1, 1000, 1));
+    const shards = sqlNum(`select count(distinct public._ai_spend_shard(u)) from unnest(array['${a.id}'::uuid,'${b.id}'::uuid]) u`);
+    const ok = res.filter((r) => r.allowed).length;
+    expect(ok >= 10 && ok <= 10 + (shards - 1) && res.filter((r) => !r.allowed).every((r) => r.reason === "global_cap")).toBe(true);
+    rst(); const held = await ra(0.8);
+    expect([held.allowed, (await ra(0.3)).allowed]).toEqual([true, false]);
+    expect([await settle(held.reservation_id!, 0.2), await settle(held.reservation_id!, 0.9)]).toEqual([true, false]);
+    const after = await ra(0.3); expect([after.allowed, userSpent(a.id)]).toEqual([true, 0.2]);
+    close(Number(after.user_committed_usd), 0.5);
+    rst(); expect(await settle((await ra(0.5)).reservation_id!, 1.2)).toBe(true); close(userSpent(a.id), 1.2);
+    expect([(await ra(0)).reason, (await ra(0.01)).reason]).toEqual(["user_cap", "user_cap"]);
+    rst(); const holds = [await ra(0.5), await ra(0.5)];
+    expect((await ra(0.1)).reason).toBe("user_cap");
+    for (const h of holds) { call(a.id, 0.05, h.reservation_id); expireHold(h.reservation_id); }
+    expect((await ra(0.1)).allowed).toBe(true); close(userSpent(a.id), 0.1);
+    const ids = holds.map((h) => `'${h.reservation_id}'`).join(",");
+    expect(Q(`select string_agg(distinct settled_by,',') from ${T} where id in (${ids})`)).toBe("reconcile");
+    rst(); expireHold((await ra(0.9)).reservation_id);
+    expect((await ra(0.5)).reason).toBe("user_cap"); close(userSpent(a.id), 0.9);
+    rst(); const bh = await par(3, () => rb(0.3));
+    expect([bh.every((h) => h.allowed), (await ra(0.2, 1000, 1)).reason]).toEqual([true, "global_cap"]);
+    for (const h of bh) { call(b.id, 0.01, h.reservation_id); expireHold(h.reservation_id); }
+    expect((await ra(0.2, 1000, 1)).reason).toBe("global_cap");
+    expect(sqlNum("select public.ai_spend_expired_count()")).toBeGreaterThanOrEqual(3); await sweepSpend();
+    expect([sqlNum("select public.ai_spend_expired_count()"), (await ra(0.2, 1000, 1)).allowed]).toEqual([0, true]);
+    rst(); const pieces = await par(10, () => rb(0.1)); expect(pieces.every((p) => p.allowed)).toBe(true);
+    const race = await Promise.all([...pieces.map((p) => settle(p.reservation_id!, 0.1).then(() => null)),
+      ...Array.from({ length: 60 }, () => ra(0.001, 1000, 1))]);
+    expect(race.filter((r) => r !== null && r.allowed)).toEqual([]);
+    const old = "2020-02-02"; const cnt = () => [T, UD, GD].map((t) => Q(`select count(*) from ${t} where day='${old}'`));
+    const purge = () => Q(`delete from ${T} where day='${old}'; delete from ${UD} where day='${old}'; ` +
+      `delete from ${GD} where day='${old}'; delete from ${C} where purpose='spend-db-old'`);
     purge();
-    runSql(`insert into public.ai_spend_global_days (day, shard, spent_usd)
-        select '${old}', g, 0 from generate_series(0, 15) g;
-      insert into public.ai_spend_user_days (user_id, day, spent_usd) values ('${a.id}', '${old}', 0);
-      insert into public.ai_spend_reservations (id, user_id, day, amount_usd, created_at, expires_at)
-        values ('00000000-0000-4000-8000-000000000001', '${a.id}', '${old}', 0.4,
-                now() - interval '1 hour', now() - interval '30 minutes')`);
-    // While the hold is open its day rows stay, and the hold is charged before anything is pruned.
-    await sweep();
-    expect(runSql(`select settled_by || ':' || actual_usd from public.ai_spend_reservations
-      where day = '${old}'`)).toBe("reconcile:0.4");
-    expect(runSql(`select spent_usd from public.ai_spend_user_days where day = '${old}' and user_id = '${a.id}'`)).toBe("0.4");
-    // Once the settled hold is old enough to prune (> 2 days), it goes, and then its day rows.
-    runSql(`update public.ai_spend_reservations set created_at = '${old}T10:00:00Z' where day = '${old}'`);
-    await sweep();
-    expect(runSql(`select count(*) from public.ai_spend_reservations where day = '${old}'`)).toBe("0");
-    expect(runSql(`select count(*) from public.ai_spend_user_days where day = '${old}'`)).toBe("0");
-    expect(runSql(`select count(*) from public.ai_spend_global_days where day = '${old}'`)).toBe("0");
-    // A stray hold for a day already pruned is reconciled without re-creating (and re-seeding) it.
-    runSql(`insert into public.ai_calls (user_id, purpose, provider, model_id, sdk_version, cost_estimate,
-        created_at) values ('${a.id}', 'spend-db-old', 'test', 'm', '1', 5, '${old}T09:00:00Z');
-      insert into public.ai_spend_reservations (user_id, day, amount_usd, created_at, expires_at)
-        values ('${a.id}', '${old}', 0.4, now() - interval '1 hour', now() - interval '30 minutes')`);
-    await sweep();
-    expect(runSql(`select settled_by from public.ai_spend_reservations where day = '${old}'`)).toBe("reconcile");
-    expect(runSql(`select count(*) from public.ai_spend_user_days where day = '${old}'`)).toBe("0");
-    expect(runSql(`select count(*) from public.ai_spend_global_days where day = '${old}'`)).toBe("0");
-    purge();
+    Q(`insert into ${GD} (day,shard,spent_usd) select '${old}',g,0 from generate_series(0,15) g; insert into ${UD} ` +
+      `(user_id,day,spent_usd) values ('${a.id}','${old}',0); insert into ${T} (id,user_id,day,amount_usd,created_at,expires_at) ` +
+      `values ('00000000-0000-4000-8000-000000000001','${a.id}','${old}',0.4,now()-interval '1 hour',now()-interval '30 minutes')`);
+    await sweepSpend();
+    expect([Q(`select settled_by || ':' || actual_usd from ${T} where day='${old}'`),
+      Q(`select spent_usd from ${UD} where day='${old}' and user_id='${a.id}'`)]).toEqual(["reconcile:0.4", "0.4"]);
+    Q(`update ${T} set created_at='${old}T10:00:00Z' where day='${old}'`); await sweepSpend(); expect(cnt()).toEqual(["0", "0", "0"]);
+    Q(`insert into ${C} (user_id,purpose,provider,model_id,sdk_version,cost_estimate,created_at) values ` +
+      `('${a.id}','spend-db-old','test','m','1',5,'${old}T09:00:00Z'); insert into ${T} (user_id,day,amount_usd,created_at,` +
+      `expires_at) values ('${a.id}','${old}',0.4,now()-interval '1 hour',now()-interval '30 minutes')`);
+    await sweepSpend();
+    expect([Q(`select settled_by from ${T} where day='${old}'`), ...cnt().slice(1)]).toEqual(["reconcile", "0", "0"]); purge();
   });
-
-  it("the sweep charges the call's ai_calls cost when a row names the reservation", async () => {
-    clean();
-    const held = await reserve(a.id, 0.9, 1, 1000);
-    runSql(`insert into public.ai_calls (user_id, purpose, provider, model_id, sdk_version,
-      cost_estimate, spend_reservation_id) values ('${a.id}', 'spend-db-test', 'test', 'm', '1', 0.3,
-      '${held.reservation_id}')`);
-    expire(held.reservation_id);
-    await sweep();
-    expect(spent(a)).toBeCloseTo(0.3, 6);
-    expect((await reserve(a.id, 0.6, 1, 1000)).allowed).toBe(true);
+  it.each([["with ledger row", 0.3, 0.3, null], ["without ledger row, late settle adjusts", null, 0.9, 0.25],
+    ["settle before sweep leaves it alone", "pre", 0.4, null]] as const)("sweep reconciliation: %s", async (_, m, exp, late) => {
+    const h = await ra(0.9); if (m === 0.3) call(a.id, 0.3, h.reservation_id);
+    if (m === "pre") expect(await settle(h.reservation_id!, 0.4)).toBe(true);
+    expireHold(h.reservation_id); await sweepSpend(); close(userSpent(a.id), exp);
+    if (m === 0.3) expect((await ra(0.6)).allowed).toBe(true);
+    if (late !== null) {
+      expect([await settle(h.reservation_id!, late), await settle(h.reservation_id!, 0.8)]).toEqual([true, false]);
+      await sweepSpend(); close(userSpent(a.id), late);
+    }
   });
-
-  it("the sweep charges the whole hold when no row names it; a late settle adjusts to the actual", async () => {
-    clean();
-    const held = await reserve(a.id, 0.9, 1, 1000);
-    expire(held.reservation_id);
-    await sweep();
-    expect(spent(a)).toBeCloseTo(0.9, 6);
-    expect(await settle(held.reservation_id as string, 0.25)).toBe(true);
-    expect(spent(a)).toBeCloseTo(0.25, 6);
-    // A second client settle and a second sweep change nothing.
-    expect(await settle(held.reservation_id as string, 0.8)).toBe(false);
-    await sweep();
-    expect(spent(a)).toBeCloseTo(0.25, 6);
-  });
-
-  it("settle then sweep: the sweep leaves a settled hold alone", async () => {
-    clean();
-    const held = await reserve(a.id, 0.9, 1, 1000);
-    expect(await settle(held.reservation_id as string, 0.4)).toBe(true);
-    expire(held.reservation_id);
-    await sweep();
-    expect(spent(a)).toBeCloseTo(0.4, 6);
-  });
-
   it("benchmark: 100 parallel reserve + settle pairs (p50/p95/max logged)", async () => {
-    clean();
-    const pair = async (i: number) => {
-      const started = performance.now();
-      const r = await reserve(i % 2 ? a.id : b.id, 0.001, 1000, 1000);
-      await settle(r.reservation_id as string, 0.0005);
-      return performance.now() - started;
-    };
-    const baseline = async () => {
-      const started = performance.now();
-      const { error } = await adminClient().rpc("rate_limit_hit", {
-        p_key: `bench:${crypto.randomUUID()}`, p_limit: 5, p_window_seconds: 60 });
-      if (error) throw new Error(error.message);
-      const { error: e2 } = await adminClient().rpc("rate_limit_hit", {
-        p_key: `bench:${crypto.randomUUID()}`, p_limit: 5, p_window_seconds: 60 });
-      if (e2) throw new Error(e2.message);
-      return performance.now() - started;
+    const tm = async (fn: () => Promise<unknown>) => { const t0 = performance.now(); await fn(); return performance.now() - t0; };
+    const pair = (i: number) => tm(async () => settle((await resv(i % 2 ? a.id : b.id, 0.001, 1000, 1000)).reservation_id!, 0.0005));
+    const hit = () => rpcOk("rate_limit_hit", { p_key: `bench:${crypto.randomUUID()}`, p_limit: 5, p_window_seconds: 60 });
+    const stats = (xs: number[]) => {
+      const s = [...xs].sort((x, y) => x - y); const at = (q: number) => Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))]);
+      return { p50: at(0.5), p95: at(0.95), max: Math.round(s.at(-1) ?? 0) };
     };
     await Promise.all(Array.from({ length: 10 }, (_, i) => pair(i)));
-    const stats = (xs: number[]) => {
-      const sorted = [...xs].sort((x, y) => x - y);
-      const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-      return { p50: Math.round(at(0.5)), p95: Math.round(at(0.95)), max: Math.round(sorted.at(-1) ?? 0) };
-    };
     const spend = stats(await Promise.all(Array.from({ length: 100 }, (_, i) => pair(i))));
-    const base = stats(await Promise.all(Array.from({ length: 100 }, () => baseline())));
-    console.log("ai_spend reserve+settle x100 parallel (ms)", spend,
-      "| two uncontended rate_limit_hit calls x100 parallel (ms)", base);
-    expect(spent(a) + spent(b)).toBeCloseTo(0.0005 * 110, 6);
+    const base = stats(await Promise.all(Array.from({ length: 100 }, () => tm(async () => { await hit(); await hit(); }))));
+    console.log("ai_spend reserve+settle x100 parallel (ms)", spend, "| two uncontended rate_limit_hit calls x100 parallel (ms)", base);
+    close(userSpent(a.id) + userSpent(b.id), 0.0005 * 110);
   });
-
-  it("seeds a new day row from that day's ai_calls, and a zero cap is the kill switch", async () => {
-    clean();
-    runSql(`delete from public.ai_spend_user_days where user_id = '${b.id}'`);
-    runSql(`delete from public.ai_calls where user_id = '${b.id}'`);
-    runSql(`insert into public.ai_calls (user_id, purpose, provider, model_id, sdk_version, cost_estimate)
-      values ('${b.id}', 'spend-db-test', 'test', 'm', '1', 0.95)`);
-    const r = await reserve(b.id, 0.1, 1, 1000);
-    expect(r).toMatchObject({ allowed: false, reason: "user_cap" });
-    expect(Number(r.user_committed_usd)).toBeCloseTo(0.95, 6);
-    expect((await reserve(a.id, 0.01, 0, 1000)).reason).toBe("user_cap");
-  });
-
-  // W068, migration 20270104140000: a call that reserved before UTC midnight and logged after it
-  // is charged to the day it reserved on, so the new day's seed must not count it again.
-  it("seeds a new day only from ai_calls rows with no reservation (UTC midnight)", () => {
-    clean();
-    const day = "2020-01-02";
-    runSql(`delete from public.ai_spend_user_days where user_id = '${b.id}' and day = '${day}';
-      delete from public.ai_spend_global_days where day = '${day}';
-      delete from public.ai_calls where user_id = '${b.id}';
-      insert into public.ai_calls (user_id, purpose, provider, model_id, sdk_version, cost_estimate,
-        created_at, spend_reservation_id) values
-        ('${b.id}', 'spend-db-test', 'test', 'm', '1', 0.40, '${day} 00:05:00+00', gen_random_uuid()),
-        ('${b.id}', 'spend-db-test', 'test', 'm', '1', 0.10, '${day} 00:06:00+00', null)`);
-    const out = runSql(`select user_spent from public._ai_spend_lock_day('${b.id}', date '${day}', true)`);
-    expect(Number(out.trim())).toBeCloseTo(0.1, 6);
-    const global = runSql(`select sum(spent_usd) from public.ai_spend_global_days where day = '${day}'`);
-    expect(Number(global.trim())).toBeCloseTo(0.1, 6);
-    runSql(`delete from public.ai_calls where user_id = '${b.id}' and purpose = 'spend-db-test';
-      delete from public.ai_spend_user_days where user_id = '${b.id}' and day = '${day}';
-      delete from public.ai_spend_global_days where day = '${day}'`);
-  });
-
-  it("no client role can reserve, settle or read the tables", async () => {
-    const rpc = await anonClient().rpc("ai_spend_reserve", { p_user_id: a.id, p_amount_usd: 0,
-      p_user_cap_usd: 1, p_global_cap_usd: 1, p_ttl_seconds: 300 });
-    expect(rpc.error).not.toBeNull();
+  it("seeds unreserved ai_calls, blocks client roles, sweeps old rows, round-trips, and indexes 9 FKs", async () => {
+    Q(`delete from ${UD} where user_id='${b.id}'; delete from ${C} where user_id='${b.id}'; insert into ${C} ` +
+      `(user_id,purpose,provider,model_id,sdk_version,cost_estimate) values ('${b.id}','spend-db-test','test','m','1',0.95)`);
+    const r = await rb(0.1, 1, 1000); expect(r).toMatchObject({ allowed: false, reason: "user_cap" });
+    close(Number(r.user_committed_usd), 0.95); expect((await ra(0.01, 0, 1000)).reason).toBe("user_cap");
+    const d = "2020-01-02"; const ds = `day='${d}'`;
+    Q(`delete from ${UD} where user_id='${b.id}' and ${ds}; delete from ${GD} where ${ds}; delete from ${C} where user_id='${b.id}'; ` +
+      `insert into ${C} (user_id,purpose,provider,model_id,sdk_version,cost_estimate,created_at,spend_reservation_id) values ` +
+      `('${b.id}','spend-db-test','test','m','1',0.40,'${d} 00:05:00+00',gen_random_uuid()),` +
+      `('${b.id}','spend-db-test','test','m','1',0.10,'${d} 00:06:00+00',null)`);
+    close(sqlNum(`select user_spent from public._ai_spend_lock_day('${b.id}',date '${d}',true)`), 0.1);
+    close(sqlNum(`select sum(spent_usd) from ${GD} where ${ds}`), 0.1);
+    Q(`delete from ${C} where user_id='${b.id}' and purpose='spend-db-test'; delete from ${UD} where user_id='${b.id}' and ${ds}; ` +
+      `delete from ${GD} where ${ds}`);
+    expect((await anonClient().rpc("ai_spend_reserve", { p_user_id: a.id, p_amount_usd: 0, p_user_cap_usd: 1,
+      p_global_cap_usd: 1, p_ttl_seconds: 300 })).error).not.toBeNull();
+    const tbls = ["ai_spend_reservations", "ai_spend_user_days", "ai_spend_global_days"];
     for (const role of ["anon", "authenticated"]) {
-      expect(runSql(`select bool_or(x) from (values
-        (has_function_privilege('${role}', 'public.ai_spend_reserve(uuid,numeric,numeric,numeric,integer)', 'execute')),
-        (has_function_privilege('${role}', 'public.ai_spend_settle(uuid,numeric)', 'execute')),
-        (has_function_privilege('${role}', 'public.ai_spend_sweep(integer)', 'execute')),
-        (has_table_privilege('${role}', 'public.ai_spend_reservations', 'select')),
-        (has_table_privilege('${role}', 'public.ai_spend_user_days', 'select')),
-        (has_table_privilege('${role}', 'public.ai_spend_global_days', 'select'))) v(x)`)).toBe("f");
+      const checks = [...FNS.map((f) => `(${privSql(role, f, "execute")})`),
+        ...tbls.map((t) => `(${privSql(role, t, "select", "table")})`)];
+      expect(Q(`select bool_or(x) from (values ${checks.join(",")}) v(x)`)).toBe("f");
     }
-  });
-
-  it("the sweep removes old settled reservations; down then up re-applies (rolled back)", async () => {
-    runSql(`insert into public.ai_spend_reservations (user_id, day, amount_usd, created_at, expires_at,
-      settled_at, actual_usd, settled_by) values ('${a.id}', '2020-01-01', 0.1, now() - interval '3 days',
-      now() - interval '3 days', now() - interval '3 days', 0.1, 'client')`);
-    const { data, error } = await adminClient().rpc("ai_spend_sweep", { p_max: 5000 });
-    expect(error).toBeNull();
-    expect(Number(data)).toBeGreaterThanOrEqual(1);
-    expect(runSql(`select count(*) from public.ai_spend_reservations where day = '2020-01-01'`)).toBe("0");
-    const out = runSql(`begin; ${DOWN}
-      select to_regclass('public.ai_spend_reservations') is null; ${UP}
-      select to_regclass('public.ai_spend_reservations') is not null; rollback;`);
-    expect(out.split("\n").filter((l) => l === "t" || l === "f")).toEqual(["t", "t"]);
-  });
-
-  it("every flagged user_id key now has an index leading with user_id", () => {
-    const uncovered = runSql(`select string_agg(t, ',') from unnest(array['api_tokens','client_timings',
-      'favorites_meals','ingest_events','job_runs','media_objects','oauth_states','recipes',
-      'target_profiles']) t where not exists (select 1 from pg_index i join pg_class c on c.oid = i.indrelid
-      join pg_attribute att on att.attrelid = c.oid and att.attnum = i.indkey[0]
-      where c.relname = t and c.relnamespace = 'public'::regnamespace and att.attname = 'user_id')`);
-    expect(uncovered).toBe("");
+    Q(`insert into ${T} (user_id,day,amount_usd,created_at,expires_at,settled_at,actual_usd,settled_by) values ` +
+      `('${a.id}','2020-01-01',0.1,now()-interval '3 days',now()-interval '3 days',now()-interval '3 days',0.1,'client')`);
+    expect([Number(await sweepSpend(5000)) >= 1, Q(`select count(*) from ${T} where day='2020-01-01'`)]).toEqual([true, "0"]);
+    expectRoundTrip(DOWN, UP, `to_regclass('${T}')`);
+    expect(Q(`select string_agg(t,',') from unnest(array[${FK.map((t) => `'${t}'`).join(",")}]) t where not exists (` +
+      "select 1 from pg_index i join pg_class c on c.oid=i.indrelid join pg_attribute att on att.attrelid=c.oid " +
+      "and att.attnum=i.indkey[0] where c.relname=t and c.relnamespace='public'::regnamespace and att.attname='user_id')")).toBe("");
   });
 });

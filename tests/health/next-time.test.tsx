@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
-/**
- * "Next time" on a finished lift: the example rule, the match against the account's saved day, and the
- * action on the real SessionReview. Synthetic data only.
- */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+/** "Next time" on a finished lift: example rule, match against saved day, and SessionReview action. */
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SessionReview from "@/components/training/SessionReview";
@@ -15,57 +12,64 @@ import { liveSets } from "@/lib/training/shared";
 import { USER_ID } from "@/tests/fixtures/jados-health";
 import { begin, clock, db, held, record, setUpDevices, sync } from "@/tests/fixtures/jados-health/training-devices";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
+import { ACCOUNT_B, deferred, jsonRes, lost, TZ_LA } from "./_body_fixtures";
+import { btnDisabled, clickBtn, goneText, seesAll, setOnline, settled, teardownDomTest } from "./_body_harness";
 
-const OTHER = "22222222-2222-4222-8222-222222222222";
-const START = "2027-03-10T04:00:00.000Z"; // 20:00 on the 9th in Los Angeles
+const START = "2027-03-10T04:00:00.000Z";
 const DATE = "2027-03-09";
+const ADVICE = "Try 20 kg, 9 reps";
+const ADVICE_8 = "Try 20 kg, 8 reps";
 
-const set = (over: Partial<TrainingSet> = {}): TrainingSet => ({ id: randomUUID(), exercise: "Row", done: true, doneAt: START,
-  addedAt: START, removedAt: null, rev: 2, load: 20, unit: "kg", reps: 8, rpe: 7, side: null, group: null,
-  suggestion: null, bodyweight: false, ...over });
-const lift = (over: Partial<TrainingSession> = {}): TrainingSession => ({ id: randomUUID(), kind: "lift", origin: "web",
-  tz: "America/Los_Angeles", status: "finished", startedAt: START, endedAt: "2027-03-10T05:00:00.000Z", pauses: [],
+const set = (over: Partial<TrainingSet> = {}): TrainingSet => ({
+  id: randomUUID(), exercise: "Row", done: true, doneAt: START, addedAt: START, removedAt: null,
+  rev: 2, load: 20, unit: "kg", reps: 8, rpe: 7, side: null, group: null, suggestion: null, bodyweight: false, ...over,
+});
+const lift = (over: Partial<TrainingSession> = {}): TrainingSession => ({
+  id: randomUUID(), kind: "lift", origin: "web", tz: TZ_LA, status: "finished", startedAt: START,
+  endedAt: "2027-03-10T05:00:00.000Z", pauses: [],
   details: { title: null, notes: null, rpe: null, activeKcal: null, distanceM: null }, detailsRev: 1,
-  sets: [set()], rest: null, history: [], rev: 4, ...over });
-/** The fields the server's projection sends (lib/server/training-day.ts) that this feature may read. */
-const dayOf = (sessions: TrainingSession[], accountId = TEST_USER, date = DATE) => ({ accountId, date,
-  day: { status: "needs_profile", targets: null, slots: [], complete: false },
-  training: { unreadable: [] as unknown[], sessions: sessions.map((s) => ({ id: s.id, rev: s.rev, detailsRev: s.detailsRev,
-    kind: s.kind, status: s.status, tz: s.tz, startedAt: s.startedAt, sets: liveSets(s) })) } });
+  sets: [set()], rest: null, history: [], rev: 4, ...over,
+});
+const dayOf = (sessions: TrainingSession[], accountId = TEST_USER, date = DATE) => ({
+  accountId, date, day: { status: "needs_profile", targets: null, slots: [], complete: false },
+  training: {
+    unreadable: [] as unknown[],
+    sessions: sessions.map(({ id, rev, detailsRev, kind, status, tz, startedAt, sets }) => (
+      { id, rev, detailsRev, kind, status, tz, startedAt, sets: liveSets({ sets }) }
+    )),
+  },
+});
 
 describe("the example rule", () => {
   const one = (over: Partial<RuleSet>) => nextTime([set(over)])[0];
-
-  it.each([[7, 9, "one_more_rep"], [8, 9, "one_more_rep"], [8.5, 8, "same_again"], [9, 8, "same_again"], [10, 8, "same_again"]])(
-    "8 reps at effort %s gives %s at the same load", (rpe, reps, why) => {
-      expect(one({ rpe })).toMatchObject({ eligible: true, why, next: { load: 20, unit: "kg", reps }, last: { reps: 8, rpe } });
-    });
-
+  it.each<[number, number, string]>([
+    [7, 9, "one_more_rep"], [8, 9, "one_more_rep"], [8.5, 8, "same_again"], [9, 8, "same_again"], [10, 8, "same_again"],
+  ])("8 reps at effort %s gives %s at the same load", (rpe, reps, why) => {
+    expect(one({ rpe })).toMatchObject({ eligible: true, why, next: { load: 20, unit: "kg", reps }, last: { reps: 8, rpe } });
+  });
   it.each<[string, Partial<RuleSet>]>([
     ["no_completed_set", { done: false }], ["one_sided", { side: "left" }], ["bodyweight", { bodyweight: true }],
-    ["bodyweight", { bodyweight: true, load: null, unit: null }], ["no_load", { load: null, unit: null }], ["no_load", { load: 0 }],
-    ["no_load", { load: -5 }], ["no_load", { unit: null }], ["no_reps", { reps: null }], ["reps_range", { reps: 0 }],
-    ["reps_range", { reps: 100 }], ["no_effort", { rpe: null }],
+    ["bodyweight", { bodyweight: true, load: null, unit: null }], ["no_load", { load: null, unit: null }],
+    ["no_load", { load: 0 }], ["no_load", { load: -5 }], ["no_load", { unit: null }], ["no_reps", { reps: null }],
+    ["reps_range", { reps: 0 }], ["reps_range", { reps: 100 }], ["no_effort", { rpe: null }],
   ])("says %s and gives no figures for %o", (why, over) => {
     expect(one(over)).toMatchObject({ eligible: false, why });
     expect(one(over)).not.toHaveProperty("next");
   });
-
-  it("covers 1 to 99 reps and keeps the unit", () => {
+  it("covers 1 to 99 reps, keeps unit, picks last completed set per exercise, and rejects missing effort", () => {
     expect(one({ reps: 1, unit: "lb" })).toMatchObject({ next: { reps: 2, unit: "lb" } });
     expect(one({ reps: 99, rpe: 9 })).toMatchObject({ next: { reps: 99 } });
-  });
-
-  it("takes the last completed, nonremoved set in session order, per exercise whatever its spelling", () => {
-    const sets = [set({ reps: 5 }), set({ exercise: "Squat", load: 80, rpe: 9 }), set({ exercise: " row ", reps: 6, doneAt: "2027-03-10T03:00:00.000Z" }),
-      set({ reps: 11, removedAt: START }), set({ reps: 12, done: false }), set({ exercise: "Press", done: false })];
+    const sets = [
+      set({ reps: 5 }), set({ exercise: "Squat", load: 80, rpe: 9 }),
+      set({ exercise: " row ", reps: 6, doneAt: "2027-03-10T03:00:00.000Z" }),
+      set({ reps: 11, removedAt: START }), set({ reps: 12, done: false }), set({ exercise: "Press", done: false }),
+    ];
     const before = structuredClone(sets);
-    expect(nextTime(sets)).toMatchObject([{ exercise: "Row", next: { reps: 7 } }, { exercise: "Squat", next: { load: 80, reps: 8 } },
-      { exercise: "Press", why: "no_completed_set", last: null }]);
+    expect(nextTime(sets)).toMatchObject([
+      { exercise: "Row", next: { reps: 7 } }, { exercise: "Squat", next: { load: 80, reps: 8 } },
+      { exercise: "Press", why: "no_completed_set", last: null },
+    ]);
     expect(sets).toEqual(before);
-  });
-
-  it("does not fall back to an earlier set when the last completed one has no effort", () => {
     expect(nextTime([set(), set({ rpe: null })])).toMatchObject([{ eligible: false, why: "no_effort" }]);
   });
 });
@@ -73,22 +77,29 @@ describe("the example rule", () => {
 describe("matching the saved day", () => {
   const seen = lift();
   const match = (body: unknown) => matchDay(body, seen, TEST_USER, DATE).state;
-  const bad = (over: object) => { const body = dayOf([seen]); Object.assign(body.training.sessions[0], over); return body; };
-
-  it("gives advice for the same owner, date, lift and revision, with no target revision needed", () => {
-    expect(matchDay(dayOf([lift(), seen]), seen, TEST_USER, DATE)).toMatchObject({ state: "advice", advice: [{ next: { reps: 9 } }] });
-  });
-  it.each([["newer revision", { rev: 5 }], ["older revision", { rev: 3 }], ["live lift", { status: "active" }], ["run", { kind: "run" }],
-    ["different sets", { sets: [set()] }], ["different set revision", { sets: [{ ...seen.sets[0], rev: 3 }] }]])(
-    "a %s is a changed copy", (_name, over) => { expect(match(bad(over))).toBe("changed"); });
-  it("a lift that is absent or unreadable there is missing", () => {
+  const bad = (over: object) => {
+    const body = dayOf([seen]);
+    Object.assign(body.training.sessions[0], over);
+    return body;
+  };
+  it("gives advice for the same owner, date, lift and revision, and treats absent/unreadable as missing", () => {
+    expect(matchDay(dayOf([lift(), seen]), seen, TEST_USER, DATE))
+      .toMatchObject({ state: "advice", advice: [{ next: { reps: 9 } }] });
     expect(match(dayOf([lift()]))).toBe("missing");
-    expect(match({ ...dayOf([]), training: { sessions: [], unreadable: [{ id: seen.id, status: "finished", rev: 4 }] } })).toBe("missing");
+    expect(match({ ...dayOf([]), training: { sessions: [], unreadable: [{ id: seen.id, status: "finished", rev: 4 }] } }))
+      .toBe("missing");
   });
-  it.each([["another owner", dayOf([seen], OTHER)], ["another date", dayOf([seen], TEST_USER, "2027-03-10")], ["nothing", null],
-    ["no training", { accountId: TEST_USER, date: DATE }], ["a set that does not parse", bad({ sets: [{ id: "x" }] })],
-    ["a figure as text", bad({ sets: [{ ...seen.sets[0], reps: "8" }] })]])(
-    "an answer with %s is a failed read", (_name, body) => { expect(match(body)).toBe("failed"); });
+  it.each<[string, string, unknown]>([
+    ["changed", "newer revision", bad({ rev: 5 })], ["changed", "older revision", bad({ rev: 3 })],
+    ["changed", "live lift", bad({ status: "active" })], ["changed", "run", bad({ kind: "run" })],
+    ["changed", "different sets", bad({ sets: [set()] })],
+    ["changed", "different set revision", bad({ sets: [{ ...seen.sets[0], rev: 3 }] })],
+    ["failed", "another owner", dayOf([seen], ACCOUNT_B)],
+    ["failed", "another date", dayOf([seen], TEST_USER, "2027-03-10")],
+    ["failed", "nothing", null], ["failed", "no training", { accountId: TEST_USER, date: DATE }],
+    ["failed", "a set that does not parse", bad({ sets: [{ id: "x" }] })],
+    ["failed", "a figure as text", bad({ sets: [{ ...seen.sets[0], reps: "8" }] })],
+  ])("classifies %s: %s", (state, _name, body) => { expect(match(body)).toBe(state); });
 });
 
 describe("the real client's copy", () => {
@@ -124,9 +135,26 @@ describe("the action on the review", () => {
   const open = vi.fn(async () => null);
   const resend = vi.fn(async () => undefined);
   const reads = () => calls.filter((c) => c.url.startsWith("/api/training/day"));
-  const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
+  const review = (s: TrainingSession, over: { readOnly?: boolean; synced?: boolean } = {}) =>
+    <SessionReview store={store} session={s} readOnly={false} synced {...over} />;
+  const btn = () => screen.queryByRole("button", { name: "Next time" });
+  const ask = () => fireEvent.click(btn()!);
+  const again = () => clickBtn("Try again");
+  const holdRes = () => { const d = deferred<Response>(); answer = () => d.promise; return (r: Response) => d.resolve(r); };
+  const newerOf = (s: TrainingSession) => ({ ...s, rev: 5, sets: [{ ...s.sets[0], rev: 3, rpe: 9 }] });
+  const mount = (s = lift(), over?: { readOnly?: boolean; synced?: boolean }) => {
+    answer = () => jsonRes(dayOf([s]));
+    return { session: s, view: render(review(s, over)) };
+  };
+  const mountAsk = async (s = lift(), text: string | RegExp = ADVICE, over?: { readOnly?: boolean; synced?: boolean }) => {
+    const ctx = mount(s, over);
+    ask();
+    await screen.findByText(text);
+    return ctx;
+  };
 
   beforeEach(async () => {
+    setOnline(true);
     h = await resetTestAccount();
     store = { h, change, open, sync: resend } as unknown as TrainingStore;
     [change, open, resend].forEach((fn) => fn.mockClear());
@@ -134,211 +162,158 @@ describe("the action on the review", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, method: init?.method ?? "GET", account: new Headers(init?.headers).get("x-smc-account") });
-      return url.startsWith("/api/training/day") ? answer() : Response.json({ linked: null, candidates: [] });
+      return url.startsWith("/api/training/day") ? answer() : jsonRes({ linked: null, candidates: [] });
     }));
   });
   afterEach(() => {
-    cleanup();
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(change).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
+    teardownDomTest();
   });
 
-  const review = (session: TrainingSession, over: { readOnly?: boolean; synced?: boolean } = {}) =>
-    <SessionReview store={store} session={session} readOnly={false} synced {...over} />;
-  const button = () => screen.queryByRole("button", { name: "Next time" });
-  const ask = () => fireEvent.click(button()!);
-  const again = () => fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-  const ADVICE = "Try 20 kg, 9 reps";
-  const held = () => { let send!: (r: Response) => void; answer = () => new Promise((r) => { send = r; }); return (r: Response) => send(r); };
-
-  it("reads nothing until it is tapped, then shows the example, its reason and the unchanged record", async () => {
-    const session = lift({ sets: [set(), set({ exercise: "Pull-up", bodyweight: true, load: null, unit: null })] });
-    answer = () => Response.json(dayOf([session]));
-    render(review(session));
+  it("reads nothing until tapped, shows advice in production too, and omits ineligible sessions", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mount(lift({ sets: [set(), set({ exercise: "Pull-up", bodyweight: true, load: null, unit: null })] }));
     await settled();
     expect(reads()).toEqual([]);
+    expect(btn()).not.toBeNull();
     ask();
     await screen.findByText(ADVICE);
-    expect(screen.getByText(/adds one rep at the same weight/)).toBeTruthy();
-    expect(screen.getByText(/not bodyweight sets/)).toBeTruthy();
-    expect(screen.getByText("20 kg, 8 reps, effort 7")).toBeTruthy();
+    seesAll([/adds one rep at the same weight/, /not bodyweight sets/, "20 kg, 8 reps, effort 7"]);
     expect(reads()).toEqual([{ url: `/api/training/day?date=${DATE}`, method: "GET", account: TEST_USER }]);
   });
-
-  it("is offered in production builds too", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    const session = lift();
-    answer = () => Response.json(dayOf([session]));
-    render(review(session));
-    expect(button()).not.toBeNull();
-    ask();
-    await screen.findByText(ADVICE);
-  });
-
   it.each<[string, TrainingSession, object]>([
     ["a run", lift({ kind: "run", sets: [] }), {}],
     ["a session closed to changes", lift(), { readOnly: true }],
     ["an unfinished lift", lift({ status: "paused", endedAt: null }), {}],
-  ])("is not offered for %s", async (_name, session, over) => {
-    render(review(session, over));
+  ])("is not offered for %s", async (_name, s, over) => {
+    render(review(s, over));
     await settled();
-    expect(button()).toBeNull();
+    expect(btn()).toBeNull();
   });
 
   it.each<[string, (s: TrainingSession) => Response, RegExp, boolean]>([
-    ["changed", (s) => Response.json(dayOf([{ ...s, rev: 5 }])), /different copy of this lift/, true],
-    ["missing", () => Response.json(dayOf([])), /can't be read in your account's saved day/, true],
-    ["an unreadable plan", () => Response.json({ error: "plan_unreadable" }, { status: 409 }), /saved day couldn't be read/, false],
-    ["refused", () => Response.json({ error: "not_found" }, { status: 404 }), /saved day couldn't be read/, false],
-    ["unavailable", () => Response.json({ error: "unavailable" }, { status: 503 }), /saved day couldn't be read/, false],
+    ["changed", (s) => jsonRes(dayOf([{ ...s, rev: 5 }])), /different copy of this lift/, true],
+    ["missing", () => jsonRes(dayOf([])), /can't be read in your account's saved day/, true],
+    ["an unreadable plan", () => jsonRes({ error: "plan_unreadable" }, 409), /saved day couldn't be read/, false],
+    ["refused", () => jsonRes({ error: "not_found" }, 404), /saved day couldn't be read/, false],
+    ["unavailable", () => jsonRes({ error: "unavailable" }, 503), /saved day couldn't be read/, false],
     ["not JSON", () => new Response("<html>"), /saved day couldn't be read/, false],
-    ["lost", () => { throw new TypeError("Failed to fetch"); }, /saved day couldn't be read/, false],
+    ["lost", lost, /saved day couldn't be read/, false],
   ])("a read that is %s says so, and a retry can succeed", async (_name, first, words, refreshes) => {
-    const session = lift();
-    answer = () => first(session);
-    render(review(session));
+    const s = lift();
+    answer = () => first(s);
+    render(review(s));
     ask();
     await screen.findByText(words);
-    expect(screen.queryByText(/^Try 20 kg/)).toBeNull();
-    answer = () => Response.json(dayOf([session]));
+    goneText([/^Try 20 kg/]);
+    answer = () => jsonRes(dayOf([s]));
     again();
     await screen.findByText(ADVICE);
-    expect(screen.queryByText(words)).toBeNull();
-    expect(open.mock.calls).toEqual(refreshes ? [[session.id]] : []);
+    goneText([words]);
+    expect(open.mock.calls).toEqual(refreshes ? [[s.id]] : []);
   });
 
-  it("a copy changed elsewhere: the retry fetches it, and advice comes from the new copy once it is on the screen", async () => {
-    const session = lift();
-    const newer = { ...session, rev: 5, sets: [{ ...session.sets[0], rev: 3, rpe: 9 }] };
-    answer = () => Response.json(dayOf([newer]));
-    const { rerender } = render(review(session));
+  it("a copy changed elsewhere: retry fetches it, advice comes from the new copy once shown", async () => {
+    const s = lift();
+    const newer = newerOf(s);
+    answer = () => jsonRes(dayOf([newer]));
+    const { rerender } = render(review(s));
     ask();
     await screen.findByText(/different copy of this lift/);
     again();
-    expect(open).toHaveBeenCalledWith(session.id);
+    expect(open).toHaveBeenCalledWith(s.id);
     await waitFor(() => expect(reads()).toHaveLength(2));
-    rerender(review(newer)); // what the store shows once the account has answered
+    rerender(review(newer));
     await settled();
-    expect(screen.queryByText(/different copy of this lift/)).toBeNull();
+    goneText([/different copy of this lift/]);
     ask();
-    await screen.findByText("Try 20 kg, 8 reps");
+    await screen.findByText(ADVICE_8);
   });
 
-  it("a sign-in the server sees first shows nothing and does not stay on reading", async () => {
-    const session = lift();
-    answer = () => Response.json({ error: "account_mismatch" }, { status: 409 });
-    render(review(session));
+  it("handles sign-in mismatch, empty sets, offline retry, and unsent retry", async () => {
+    answer = () => jsonRes({ error: "account_mismatch" }, 409);
+    const v1 = render(review(lift()));
     ask();
-    expect(screen.getByText(/Reading your saved lift/)).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText(/Reading your saved lift/)).toBeNull());
-    expect((button() as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(/^Try 20 kg/)).toBeNull();
-  });
+    seesAll([/Reading your saved lift/]);
+    await waitFor(() => goneText([/Reading your saved lift/]));
+    expect(btnDisabled(btn()!)).toBe(false);
+    goneText([/^Try 20 kg/]);
+    v1.unmount();
 
-  it("a lift with no sets says so", async () => {
-    const session = lift({ sets: [] });
-    answer = () => Response.json(dayOf([session]));
-    render(review(session));
-    ask();
-    await screen.findByText("No sets were recorded in this lift");
-  });
+    const v2 = await mountAsk(lift({ sets: [] }), "No sets were recorded in this lift");
+    v2.view.unmount();
 
-  it("offline it asks nothing, and reads on a retry once back online", async () => {
-    const session = lift();
-    answer = () => Response.json(dayOf([session]));
-    online(false);
-    render(review(session));
-    ask();
-    await screen.findByText("Next time needs a connection");
+    calls = [];
+    setOnline(false);
+    const v3 = await mountAsk(lift(), "Next time needs a connection");
     expect(reads()).toEqual([]);
-    online(true);
+    setOnline(true);
     again();
     await screen.findByText(ADVICE);
-  });
+    v3.view.unmount();
 
-  it("an unsent lift asks nothing and sends what waits on a retry; once saved the line is gone", async () => {
-    const session = lift();
-    answer = () => Response.json(dayOf([session]));
-    const { rerender } = render(review(session, { synced: false }));
-    ask();
-    await screen.findByText(/isn't fully saved/);
+    calls = [];
+    const { session, view } = await mountAsk(lift(), /isn't fully saved/, { synced: false });
     again();
-    expect(resend).toHaveBeenCalledTimes(1);
-    expect(reads()).toEqual([]);
-    rerender(review(session));
-    expect(screen.queryByText(/isn't fully saved/)).toBeNull();
+    expect([resend.mock.calls.length, reads()]).toEqual([1, []]);
+    view.rerender(review(session));
+    goneText([/isn't fully saved/]);
     ask();
     await screen.findByText(ADVICE);
   });
 
   it.each<[string, (s: TrainingSession) => TrainingSession]>([
-    ["revision", (s) => ({ ...s, rev: s.rev + 1 })], ["session", (s) => ({ ...s, id: randomUUID() })]])(
-    "another %s drops the answer, and one that arrives late", async (_name, next) => {
-      const session = lift();
-      answer = () => Response.json(dayOf([session]));
-      const { rerender } = render(review(session));
-      ask();
-      await screen.findByText(ADVICE);
-      rerender(review(next(session)));
-      expect(screen.queryByText(ADVICE)).toBeNull();
-
-      rerender(review(session));
-      const send = held();
-      ask();
-      await waitFor(() => expect(reads()).toHaveLength(2));
-      rerender(review(next(session)));
-      expect((button() as HTMLButtonElement).disabled).toBe(false);
-      send(Response.json(dayOf([session])));
-      await settled();
-      expect(screen.queryByText(ADVICE)).toBeNull();
-    });
+    ["revision", (s) => ({ ...s, rev: s.rev + 1 })], ["session", (s) => ({ ...s, id: randomUUID() })],
+  ])("another %s drops the answer, and one that arrives late", async (_name, next) => {
+    const { session, view } = await mountAsk();
+    view.rerender(review(next(session)));
+    goneText([ADVICE]);
+    view.rerender(review(session));
+    const send = holdRes();
+    ask();
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    view.rerender(review(next(session)));
+    expect(btnDisabled(btn()!)).toBe(false);
+    send(jsonRes(dayOf([session])));
+    await settled();
+    goneText([ADVICE]);
+  });
 
   it("a late answer does not replace the one asked for after it", async () => {
-    const session = lift();
-    const newer = { ...session, rev: 5, sets: [{ ...session.sets[0], rev: 3, rpe: 9 }] };
-    const send = held();
-    const { rerender } = render(review(session));
+    const s = lift();
+    const newer = newerOf(s);
+    const send = holdRes();
+    const { rerender } = render(review(s));
     ask();
     await waitFor(() => expect(reads()).toHaveLength(1));
     rerender(review(newer));
-    answer = () => Response.json(dayOf([newer]));
+    answer = () => jsonRes(dayOf([newer]));
     ask();
-    await screen.findByText("Try 20 kg, 8 reps");
-    send(Response.json(dayOf([session])));
+    await screen.findByText(ADVICE_8);
+    send(jsonRes(dayOf([s])));
     await settled();
-    expect(screen.getByText("Try 20 kg, 8 reps")).toBeTruthy();
-    expect(screen.queryByText(ADVICE)).toBeNull();
+    seesAll([ADVICE_8]);
+    goneText([ADVICE]);
   });
 
-  it("another account leaves nothing: not the shown advice, nor an answer on its way", async () => {
-    const session = lift();
-    answer = () => Response.json(dayOf([session]));
-    render(review(session));
-    ask();
-    await screen.findByText(ADVICE);
-    const send = held();
+  it("another account leaves nothing: not shown advice, nor an answer on its way", async () => {
+    const { session } = await mountAsk();
+    const send = holdRes();
     ask();
     await waitFor(() => expect(reads()).toHaveLength(2));
-    act(() => { unbindAccount(); bindAccount(OTHER); });
-    expect(button()).toBeNull();
-    send(Response.json(dayOf([session])));
+    act(() => { unbindAccount(); bindAccount(ACCOUNT_B); });
+    expect(btn()).toBeNull();
+    send(jsonRes(dayOf([session])));
     await settled();
-    expect(screen.queryByText(ADVICE)).toBeNull();
-    expect(button()).toBeNull();
+    goneText([ADVICE]);
+    expect(btn()).toBeNull();
   });
 
   it("advice already shown goes when the account does, and the old handle reads nothing more", async () => {
-    const session = lift();
-    answer = () => Response.json(dayOf([session]));
-    render(review(session));
-    ask();
-    await screen.findByText(ADVICE);
+    const { session } = await mountAsk();
     act(() => { unbindAccount(); });
-    expect(screen.queryByText(ADVICE)).toBeNull();
+    goneText([ADVICE]);
     await expect(readNextTime(h, session)).rejects.toThrow("account changed");
     expect(reads()).toHaveLength(1);
   });

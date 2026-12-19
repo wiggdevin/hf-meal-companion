@@ -1,39 +1,40 @@
 // @vitest-environment jsdom
-/**
- * UI audit 2026-10-18, section 2 (Body page and health sources): the connection code appears in
- * the section that made it, destructive actions ask twice, Connect Oura reports a failure, the
- * sheet follows the connection, and each source row says when it last sent.
- */
+/** HealthSourcesSheet audit checks, Oura returnTo / error messages, and Apple Health setup recipes. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { oauthReturnTo, safeReturnTo } from "@/lib/health/oura-return";
 import { TEST_USER } from "@/tests/helpers/account";
+import { btnDisabled, clickBtn, goneText, seesAll, setOnline, setupDomTest, teardownDomTest } from "./_body_harness";
 
-const health = vi.hoisted(() => ({ revoke: vi.fn(), connect: vi.fn(), issue: vi.fn(),
-  disconnect: vi.fn() }));
-vi.mock("@/lib/health-client", () => ({
-  connectOura: health.connect, disconnectOura: health.disconnect, issueToken: health.issue,
-  revokeToken: health.revoke,
+const health = vi.hoisted(() => ({ revoke: vi.fn(), connect: vi.fn(), issue: vi.fn(), disconnect: vi.fn() }));
+vi.mock("@/lib/health-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/health-client")>()),
+  connectOura: health.connect, disconnectOura: health.disconnect, issueToken: health.issue, revokeToken: health.revoke,
 }));
 
-const { default: HealthSourcesSheet } = await import("@/components/HealthSourcesSheet");
+const { default: HealthSourcesSheet, HealthSourceRecipes } = await import("@/components/HealthSourcesSheet");
+const { HealthRequestError } = await import("@/lib/health-client");
 
-const SHORTCUT = { id: "s1", kind: "apple_health_shortcut", device_label: "Apple Health Shortcut",
-  last_received_at: null, revoked: false };
+const SHORTCUT = { id: "s1", kind: "apple_health_shortcut", device_label: "Apple Health Shortcut", last_received_at: null, revoked: false };
+const OURA = { id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false };
+const sheet = (sources: unknown[] = [], appleOnly = false) => render(
+  <MotionConfig reducedMotion="always">
+    <HealthSourcesSheet appleOnly={appleOnly} onClose={() => {}} onChanged={() => {}} sources={sources as never} />
+  </MotionConfig>,
+);
+const connectAt = async (address?: string) => {
+  if (address) window.history.replaceState(null, "", address);
+  sheet();
+  await act(async () => { clickBtn("Connect Oura"); });
+};
 
-function sheet(sources: unknown[] = [], appleOnly = false) {
-  return render(<MotionConfig reducedMotion="always"><HealthSourcesSheet appleOnly={appleOnly}
-    onClose={() => {}} onChanged={() => {}} sources={sources as never} /></MotionConfig>);
-}
-
-let onLine = true;
 beforeEach(() => {
-  unbindAccount(); bindAccount(TEST_USER); onLine = true;
-  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => onLine });
+  setupDomTest(TEST_USER);
+  window.history.replaceState(null, "", "/body");
   for (const fn of Object.values(health)) fn.mockReset();
 });
-afterEach(() => { cleanup(); unbindAccount(); vi.useRealTimers(); });
+afterEach(teardownDomTest);
 
 describe("the health connections sheet (UI audit 2026-10-18)", () => {
   it("shows the code inside the tapped section and stops a second code", async () => {
@@ -44,8 +45,7 @@ describe("the health connections sheet (UI audit 2026-10-18)", () => {
     const code = screen.getByText("tok-123");
     expect(shortcut.closest("section")?.contains(code)).toBe(true);
     expect(screen.getByText(/shown once/).getAttribute("role")).toBe("status");
-    const done = screen.getByRole("button", { name: "Code created, copy it below" });
-    expect((done as HTMLButtonElement).disabled).toBe(true);
+    expect(btnDisabled(screen.getByRole("button", { name: "Code created, copy it below" }))).toBe(true);
     expect(document.activeElement?.contains(code)).toBe(true);
   });
 
@@ -53,7 +53,7 @@ describe("the health connections sheet (UI audit 2026-10-18)", () => {
     vi.useFakeTimers();
     health.revoke.mockResolvedValue(undefined);
     sheet([SHORTCUT], true);
-    act(() => { fireEvent.click(screen.getByRole("button", { name: "Revoke Apple Health Shortcut" })); });
+    act(() => { clickBtn("Revoke Apple Health Shortcut"); });
     expect(health.revoke).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(4100); });
     expect(screen.getByRole("button", { name: "Revoke Apple Health Shortcut" })).toBeTruthy();
@@ -62,49 +62,101 @@ describe("the health connections sheet (UI audit 2026-10-18)", () => {
 
   it("disconnects Oura only on a second tap", () => {
     health.disconnect.mockResolvedValue(undefined);
-    sheet([{ id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false }]);
-    act(() => { fireEvent.click(screen.getByRole("button", { name: "Disconnect Oura" })); });
+    sheet([OURA]);
+    act(() => { clickBtn("Disconnect Oura"); });
     expect(health.disconnect).not.toHaveBeenCalled();
-    act(() => { fireEvent.click(screen.getByRole("button", { name: "Tap again to disconnect" })); });
+    act(() => { clickBtn("Tap again to disconnect"); });
     expect(health.disconnect).toHaveBeenCalledOnce();
   });
 
   it("JE-020: says that removing a connection keeps its history, only where one can be removed", () => {
     const words = /What it already sent stays in your history/;
-    const oura = { id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false };
-    sheet([SHORTCUT], true);
-    expect(screen.getByText(words)).toBeTruthy();
-    cleanup();
-    sheet([oura]);
-    expect(screen.getByText(words)).toBeTruthy();
-    cleanup();
-    sheet([{ ...SHORTCUT, revoked: true }]);
-    expect(screen.queryByText(words)).toBeNull();
-    cleanup();
-    sheet([oura], true);
-    expect(screen.queryByText(words)).toBeNull();
+    for (const [sources, appleOnly, shown] of [
+      [[SHORTCUT], true, true], [[OURA], false, true], [[{ ...SHORTCUT, revoked: true }], false, false], [[OURA], true, false],
+    ] as const) {
+      sheet([...sources], appleOnly);
+      expect(screen.queryByText(words) !== null).toBe(shown);
+      cleanup();
+    }
   });
 
   it("says when Connect Oura fails", async () => {
     health.connect.mockRejectedValue(new Error("down"));
-    sheet();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect Oura" })); });
+    await connectAt();
     expect(screen.getByRole("alert").textContent).toContain("did not go through");
   });
 
   it("turns its buttons back on when the connection returns", () => {
-    onLine = false;
+    setOnline(false);
     sheet([SHORTCUT], true);
-    expect(screen.getByText("These need a connection.")).toBeTruthy();
-    onLine = true;
+    seesAll(["These need a connection."]);
+    setOnline(true);
     act(() => { window.dispatchEvent(new Event("online")); });
-    expect(screen.queryByText("These need a connection.")).toBeNull();
-    expect((screen.getByRole("button", { name: "Revoke Apple Health Shortcut" }) as HTMLButtonElement).disabled).toBe(false);
+    goneText(["These need a connection."]);
+    expect(btnDisabled(screen.getByRole("button", { name: "Revoke Apple Health Shortcut" }))).toBe(false);
   });
 
   it("says when each source last sent", () => {
     sheet([SHORTCUT, { ...SHORTCUT, id: "s2", last_received_at: new Date().toISOString() }], true);
-    expect(screen.getByText(/last received never/)).toBeTruthy();
-    expect(screen.getByText(/last received (0 min ago|just now)/)).toBeTruthy();
+    seesAll([/last received never/, /last received (0 min ago|just now)/]);
+  });
+});
+
+describe("HealthSourcesSheet Oura start", () => {
+  it.each(["/body", "/train?tab=sleep#sleep", "/body?tab=sleep#sleep", "/train?d=2026-12-10", "/body#sleep"])(
+    "passes the address it was opened from: %s", async (address) => {
+      health.connect.mockResolvedValue(undefined);
+      await connectAt(address);
+      expect(health.connect.mock.calls[0][1]).toEqual({ returnTo: address });
+      if (address !== "/body") expect(safeReturnTo(address, window.location.origin)).toBe(address);
+    });
+
+  it("falls back to the bare page when the address is too long, and preserves valid accented URLs", async () => {
+    health.connect.mockResolvedValue(undefined);
+    await connectAt(`/train?note=${"a".repeat(600)}#sleep`);
+    expect(health.connect.mock.calls[0][1]).toEqual({ returnTo: "/train" });
+    cleanup();
+    await connectAt(`/train?note=${"a".repeat(380)}&q=${"é".repeat(18)}#sleep`);
+    const { returnTo } = health.connect.mock.calls[1][1];
+    expect(returnTo).toContain("#sleep");
+    expect(oauthReturnTo(`nonce.${Buffer.from(returnTo).toString("base64url")}`, window.location.origin)).toBe(returnTo);
+  });
+
+  it("leaves returnTo to the server default anywhere but /body", async () => {
+    health.connect.mockResolvedValue(undefined);
+    await connectAt("/onboarding");
+    expect(health.connect.mock.calls[0][1]).toEqual({ returnTo: undefined });
+  });
+
+  it("shows the server's message, and keeps offline copy for a real network failure", async () => {
+    health.connect.mockRejectedValueOnce(new HealthRequestError(503, "unavailable", "Health ingest is off."));
+    await connectAt();
+    seesAll(["Health ingest is off."]);
+    goneText([/when you have a connection/]);
+    cleanup();
+    health.connect.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await connectAt();
+    seesAll([/when you have a connection/]);
+  });
+});
+
+describe("Apple Health setup recipes", () => {
+  it("orders Shortcut before paid exporter, shows Add Shortcut only with URL, and enforces 44px targets", () => {
+    const { container } = render(<HealthSourceRecipes shortcutUrl={null} busy={false} online onIssue={() => {}} />);
+    const text = container.textContent ?? "";
+    const free = "Free (Shortcut) · needs your phone unlocked at the sync time";
+    const paid = "Most reliable (Health Auto Export, paid app)";
+    expect(text.indexOf(free)).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf(free)).toBeLessThan(text.indexOf(paid));
+    expect(text).toContain("Premium is $1.99/month, $6.99/year, or $24.99 lifetime.");
+    expect(text).toContain("The ready-made Shortcut is not published yet");
+    expect(text).toContain('"source_kind": "apple_health_shortcut"');
+    for (const control of screen.getAllByRole("button")) {
+      expect(control.className).toMatch(/(?:\bbtn-(?:md|lg)\b|h-11|min-h-1[12])/);
+    }
+    cleanup();
+    const url = "https://www.icloud.com/shortcuts/example";
+    render(<HealthSourceRecipes shortcutUrl={url} busy={false} online onIssue={() => {}} />);
+    expect(screen.getByRole("link", { name: "Add Shortcut" }).getAttribute("href")).toBe(url);
   });
 });

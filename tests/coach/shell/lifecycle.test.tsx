@@ -1,352 +1,374 @@
 // @vitest-environment jsdom
-
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import CoachShell from "@/components/coach/CoachShell";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ShellComposedCards from "@/components/coach/ShellComposedCards";
 import { COACH_DOCK_STATE_EVENT, type DockComposerState } from "@/components/coach/use-dock-composer-state";
+import type { CoachAction } from "@/lib/coach/actions";
+import type { CoachAttachment } from "@/lib/coach/attachments";
+import { CoachError, type CachedMessage } from "@/lib/coach-client";
+import type { ComposedMeal } from "@/lib/coach/compose";
+import type { CoachMessageView } from "@/lib/coach/message-view";
 import { HISTORY_PAGE_SIZE } from "@/lib/coach/thread-history";
 import type { CoachTurnResponse } from "@/lib/coach/types";
-
-// A CI shard under load can take past the 1 s default to render, restore and fail a turn.
-const SLOW = { timeout: 3000 };
-
-/** The pending/success glow CoachShell broadcasts for the dock's one send control to carry (the
- *  page composer that used to show it directly is gone); CoachShell itself renders no such button. */
-function dockStates(): { seen: DockComposerState[]; stop: () => void } {
-  const seen: DockComposerState[] = [];
-  const receive = (event: Event) => seen.push((event as CustomEvent<DockComposerState>).detail);
-  window.addEventListener(COACH_DOCK_STATE_EVENT, receive);
-  return { seen, stop: () => window.removeEventListener(COACH_DOCK_STATE_EVENT, receive) };
-}
-
+import type { FoodIdeasBlockV1, LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { barcodeResponse, captureProposal } from "@/tests/coach/editors/fixtures";
+import { composedMeal, FIRST, savedMessage, SECOND } from "../fixtures/composed-cards";
+import {
+  bindTestAccount, btn, deferred, findBtn, findTap, findTxt, makeMessages, makePage, makeTurn,
+  noBtn, noTxt, renderShell, resetFns, sendViaDock, setScrollGeometry, SHELL_THREAD, tap, txt,
+} from "./_w4c3_shell_harness";
 const mocks = vi.hoisted(() => ({
-  fetchOlder: vi.fn(),
-  getThread: vi.fn(),
-  postAttachmentTurn: vi.fn(),
-  postTurn: vi.fn(),
+  fetchOlder: vi.fn(), getThread: vi.fn(), postTurn: vi.fn(), postAttachmentTurn: vi.fn(),
+  writeCache: vi.fn(), applyCoachAction: vi.fn(), undoCoachAction: vi.fn(), listCoachUndos: vi.fn(),
+  cache: { messages: [] as unknown[], actions: [] as unknown[] },
 }));
-
-vi.mock("@/lib/coach-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/coach-client")>();
-  return {
-    ...actual,
-    fetchOlder: mocks.fetchOlder,
-    getThread: mocks.getThread,
-    postAttachmentTurn: mocks.postAttachmentTurn,
-    postTurn: mocks.postTurn,
-    readCache: () => ({
-      messages: [{ id: "cached-1", role: "assistant", content: "Cached", seq: 1 }],
-      actions: [],
-    }),
-    writeCache: vi.fn(),
-  };
-});
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
-function mockScrollGeometry(scrollHeight = 600, clientHeight = 300) {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scrollHeight);
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(clientHeight);
-}
-
-/** The dock is the one way into a turn now (CoachShell owns no composer of its own); this is the
- *  same event the dock's ask field and `useCoachDockSubmit` already use in production. */
-function sendViaDock(text: string): void {
-  act(() => window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text } })));
-}
-
+vi.mock("@/lib/coach-client", async (o) => ({ ...await o<typeof import("@/lib/coach-client")>(),
+  fetchOlder: mocks.fetchOlder, getThread: mocks.getThread, postTurn: mocks.postTurn,
+  postAttachmentTurn: mocks.postAttachmentTurn, readCache: () => mocks.cache, writeCache: mocks.writeCache }));
+vi.mock("@/lib/coach/apply-client", async (o) => ({ ...await o<typeof import("@/lib/coach/apply-client")>(),
+  applyCoachAction: mocks.applyCoachAction, undoCoachAction: mocks.undoCoachAction }));
+vi.mock("@/lib/coach/undo-client", async (o) => ({ ...await o<typeof import("@/lib/coach/undo-client")>(),
+  listCoachUndos: mocks.listCoachUndos }));
+const [SLOW, UUID_10, UUID_11] = [{ timeout: 3000 }, "3f1b1a2c-0000-4000-8000-000000000010",
+  "3f1b1a2c-0000-4000-8000-000000000011"];
+const mediaPath = "media/3f1b1a2c-0000-4000-8000-000000000001/3f1b1a2c-0000-4000-8000-000000000002.jpg";
+const photo: CoachAttachment = { kind: "capture", v: 1, method: "photo", mediaPath, localDate: "2026-09-19" };
+const t = (messages: CoachTurnResponse["messages"], over: Partial<CoachTurnResponse> = {}) => makeTurn({ messages, ...over });
+const p = (messages: CachedMessage[], id = "thread-1") => makePage(messages, { id });
+const dockStates = () => {
+  const seen: DockComposerState[] = [];
+  const rx = (e: Event) => seen.push((e as CustomEvent<DockComposerState>).detail);
+  window.addEventListener(COACH_DOCK_STATE_EVENT, rx);
+  return { seen, stop: () => window.removeEventListener(COACH_DOCK_STATE_EVENT, rx) };
+};
+const m = (id: string, role: "user" | "assistant", content: string, seq: number, extra = {}) =>
+  ({ id, role, content, seq, ...extra });
+const stubVibrate = () => {
+  const v = vi.fn(() => true); Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: v }); return v;
+};
+const applyCalls = () => mocks.applyCoachAction.mock.calls;
+const uuid = () => vi.spyOn(crypto, "randomUUID").mockReturnValue(UUID_10);
+const waitApplied = (n = 1) => waitFor(() => expect(mocks.applyCoachAction).toHaveBeenCalledTimes(n));
+const openReview = (onThreadOpened?: (id: string, c: boolean, k?: string) => void) =>
+  renderShell({ userId: "u", threadId: "review-1", onThreadOpened });
+beforeEach(() => { mocks.cache = { messages: [], actions: [] }; mocks.listCoachUndos.mockResolvedValue([]); });
 afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  mocks.fetchOlder.mockReset();
-  mocks.getThread.mockReset();
-  mocks.postAttachmentTurn.mockReset();
-  mocks.postTurn.mockReset();
+  cleanup(); vi.restoreAllMocks();
+  resetFns(mocks.fetchOlder, mocks.getThread, mocks.postTurn, mocks.postAttachmentTurn,
+    mocks.writeCache, mocks.applyCoachAction, mocks.undoCoachAction, mocks.listCoachUndos);
 });
-
-describe("coach shell lifecycle", () => {
-  it("sends a query submitted from the selected JADOS dock field", async () => {
-    mocks.postTurn.mockReturnValue(new Promise(() => {}));
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000009");
-    render(<CoachShell userId="user-1" threadId={null}
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
-
-    act(() => window.dispatchEvent(new CustomEvent("coach:dock-submit", {
-      detail: { text: "Swap bread for a tortilla" },
-    })));
-
-    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
-    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({
-      threadId: null,
-      messageId: "3f1b1a2c-0000-4000-8000-000000000009",
-      text: "Swap bread for a tortilla",
-    });
+describe("coach screen: gated actions need a Confirm tap", () => {
+  const peanut = { name: "Peanuts, roasted", foodRefId: "11111111-1111-4111-8111-111111111111",
+    catalogFoodRevisionId: 1, kcalPer100g: 585, proteinPer100g: 24, carbsPer100g: 21, fatPer100g: 50 };
+  const GATED = [
+    { actionId: "g1", kind: "remove_from_avoid", flagged: [], verdict: "blocked", ...peanut },
+    { actionId: "g2", kind: "add_to_eats", flagged: ["Peanuts, roasted"], verdict: "blocked", ...peanut },
+    { actionId: "g3", kind: "add_to_eats", flagged: [], verdict: "unverified", ...peanut },
+  ] as CoachAction[];
+  const AUTO = [
+    { actionId: "a1", kind: "move_slot", date: "2026-12-08", slot: "meal-3", time: "19:30", flagged: [] },
+    { actionId: "a2", kind: "set_targets", dayType: "both", kcal: 1000, proteinG: 50, flagged: [] },
+    { actionId: "a3", kind: "update_profile", weightKg: 50, trainingWeekdays: [1, 3], flagged: [] },
+    { actionId: "a4", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
+  ] as CoachAction[];
+  const askAct = (a: CoachAction) => {
+    mocks.postTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Here is the change.", 2)], { actions: [a] }));
+    renderShell({ ask: "go", clickAsk: true });
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 20));
+  beforeEach(() => { bindTestAccount(); mocks.applyCoachAction.mockResolvedValue({ status: "applied", token: { kind: "x" } }); });
+  it.each(GATED.map((a) => [a.kind, a] as const))("%s waits for Confirm and applies once", async (_k, action) => {
+    askAct(action); const confirm = await findBtn("Confirm"); txt("Nothing has changed yet.");
+    await pause(); expect(mocks.applyCoachAction).not.toHaveBeenCalled();
+    fireEvent.click(confirm); fireEvent.click(confirm); await findTxt("Done");
+    expect(mocks.applyCoachAction).toHaveBeenCalledOnce();
+    expect(applyCalls()[0][0].actionId).toBe(action.actionId);
+    expect(applyCalls()[0][1]).toMatchObject({ confirmed: true }); noBtn("Confirm");
   });
-
+  it.each(GATED.map((a) => [a.kind, a] as const))("%s dismissed is never applied", async (_k, action) => {
+    askAct(action); await findTap("Dismiss"); await findTxt("Dismissed"); await pause();
+    expect(mocks.applyCoachAction).not.toHaveBeenCalled(); noBtn("Confirm");
+  });
+  it("a proposal says what Confirm would take away", async () => {
+    askAct(GATED[1]); await findBtn("Confirm");
+    txt("Adding Peanuts, roasted to your Favored list");
+    txt("Peanuts, roasted is on your Avoid list. Confirming takes it off.");
+  });
+  it.each(AUTO.map((a) => [a.kind, a] as const))("%s applies without a tap", async (_k, action) => {
+    askAct(action); await waitApplied(); expect(applyCalls()[0][1].confirmed).toBeUndefined(); noBtn("Confirm");
+  });
+  it("an apply finding the food on Avoid now asks instead of failing", async () => {
+    mocks.applyCoachAction.mockResolvedValueOnce({ status: "failed", askConfirm: true,
+      reason: "Peanuts, roasted is on your Avoid list now." });
+    askAct({ ...GATED[1], actionId: "late", verdict: "allowed", flagged: [] } as CoachAction);
+    const confirm = await findBtn("Confirm"); txt("Peanuts, roasted is on your Avoid list now.");
+    fireEvent.click(confirm); await findTxt("Done");
+    expect(mocks.applyCoachAction).toHaveBeenCalledTimes(2);
+    expect(applyCalls()[1][1]).toMatchObject({ confirmed: true });
+  });
+});
+describe("coach shell attachment state", () => {
+  const barcode: CoachAttachment = { kind: "barcode", v: 1, gtin14: barcodeResponse.gtin14,
+    foodRefId: barcodeResponse.match.foodRefId, revisionId: String(barcodeResponse.match.revisionId),
+    localDate: "2026-09-19", scannedAt: "2026-09-19T16:00:00.000Z" };
+  const draft = (id: string, source: "capture" | "barcode", data: unknown, extra = {}) => ({
+    kind: "log_draft" as const, v: 1 as const, id, source, localDate: "2026-09-19",
+    draft: data, policy: { blocked: false }, status: "pending" as const, ...extra,
+  }) as LogDraftBlockV1;
+  const block = draft("photo-block", "capture", captureProposal, { method: "photo" });
+  const photoShell = (extras: boolean | { commitCapture: unknown; deleteEntry: (d: string, id: string) => Promise<void> } = false) =>
+    renderShell({ attach: { attachment: photo, label: "Sent a photo" }, extras });
+  const expectCached = (last: boolean, blockObj: Record<string, unknown>) => waitFor(() =>
+    expect(mocks.writeCache)[last ? "toHaveBeenLastCalledWith" : "toHaveBeenCalledWith"](
+      expect.objectContaining({ userId: "user-1" }), SHELL_THREAD,
+      expect.objectContaining({ messages: expect.arrayContaining([
+        expect.objectContaining({ blocks: [expect.objectContaining(blockObj)] })]) })));
+  beforeEach(() => bindTestAccount());
+  it("keeps the barcode user row when the assistant-only reply renders its log draft", async () => {
+    mocks.postAttachmentTurn.mockResolvedValue(t([m("a2", "assistant", "Check it", 2,
+      { blocks: [draft("barcode-block", "barcode", barcodeResponse)] })])); uuid();
+    renderShell({ attach: { attachment: barcode, label: "Scanned Plain rice crackers", button: "Scan" }, extras: true });
+    tap("Scan"); await findBtn("Log it"); txt("Scanned Plain rice crackers");
+    expect(mocks.postAttachmentTurn).toHaveBeenCalledOnce();
+  });
+  it("keeps a photo on the user row and reruns the same media path once as label", async () => {
+    const [first, second] = [deferred<CoachTurnResponse>(), deferred<CoachTurnResponse>()];
+    mocks.postAttachmentTurn.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(UUID_10).mockReturnValueOnce(UUID_11);
+    photoShell(true); tap("Attach photo");
+    await act(async () => first.resolve(t([m("assistant-2", "assistant", "Check it", 2, { blocks: [block] })])));
+    tap("This was a nutrition label"); await waitFor(() => expect(mocks.postAttachmentTurn).toHaveBeenCalledTimes(2));
+    expect(mocks.postAttachmentTurn.mock.calls[1][0]).toMatchObject({
+      messageId: UUID_11, attachment: { kind: "capture", method: "label", mediaPath } });
+    await act(async () => second.resolve(t([m("assistant-4", "assistant", "Label ready", 4,
+      { blocks: [{ ...block, id: "label-block", method: "label" }] })])));
+    noBtn("This was a nutrition label");
+  });
+  it("persists live card status and entry ids through committed then dismissed", async () => {
+    mocks.postAttachmentTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Check it", 2, { blocks: [block] })])); uuid();
+    const commitCapture = vi.fn().mockResolvedValue({ entryIds: ["entry-1"], summary: "Chicken" });
+    const deleteEntry = vi.fn().mockResolvedValue(undefined);
+    photoShell({ commitCapture, deleteEntry }); tap("Attach photo");
+    await findTap("Log it"); await findTxt("Logged");
+    await expectCached(false, { id: "photo-block", status: "committed", entryIds: ["entry-1"] });
+    tap("Undo"); await findTxt("Dismissed"); expect(deleteEntry).toHaveBeenCalledWith("2026-09-19", "entry-1");
+    await expectCached(true, { id: "photo-block", status: "dismissed" });
+  });
+  it("retries a 503 attachment failure with the same message id and attachment", async () => {
+    mocks.postAttachmentTurn.mockRejectedValueOnce(new CoachError(503, "timeout", "Try again."))
+      .mockResolvedValueOnce(makeTurn()); uuid();
+    photoShell(); tap("Attach photo"); const retry = await findBtn("Try again");
+    expect(screen.getAllByText("Sent a photo")).toHaveLength(1); fireEvent.click(retry);
+    await waitFor(() => expect(mocks.postAttachmentTurn).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText("Sent a photo")).toHaveLength(1);
+    expect(mocks.postAttachmentTurn.mock.calls[1][0]).toEqual(mocks.postAttachmentTurn.mock.calls[0][0]);
+    expect(mocks.postTurn).not.toHaveBeenCalled();
+  });
+  it("retries the newest failed text turn rather than an older failed attachment", async () => {
+    mocks.postTurn.mockResolvedValueOnce(t([m("u1", "user", "Hello", 1), m("a2", "assistant", "Hi", 2)]))
+      .mockRejectedValueOnce(new CoachError(503, "timeout", "Try again.")).mockReturnValueOnce(new Promise(() => {}));
+    mocks.postAttachmentTurn.mockRejectedValueOnce(new CoachError(503, "timeout", "Try again."));
+    photoShell(); sendViaDock("Hello"); await findTxt("Hi"); tap("Attach photo"); await findBtn("Try again");
+    sendViaDock("Tell me more"); await findTap("Try again");
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(3));
+    expect(mocks.postAttachmentTurn).toHaveBeenCalledTimes(1);
+    expect(mocks.postTurn.mock.calls[2][0].messageId).toBe(mocks.postTurn.mock.calls[1][0].messageId);
+  });
+  it("uses the attachment error status and retry delay", async () => {
+    mocks.postAttachmentTurn.mockRejectedValue(new CoachError(429, "rate_limited", "Raw error", 120)); uuid();
+    photoShell(); tap("Attach photo");
+    await findTxt("That is enough turns with JADOS for now. Try again in about 2 minutes.");
+  });
+});
+describe("a composed card in the chat", () => {
+  const [rice, eggs] = [composedMeal("Rice bowl"), composedMeal("Egg wrap")];
+  const live = async (message: CoachMessageView, composed: ComposedMeal[], extras = true) => {
+    cleanup(); mocks.postTurn.mockResolvedValue(t([message], { composed }));
+    renderShell({ ask: "ideas", extras, clickAsk: true }); await screen.findAllByRole("button", { name: "Log it" });
+  };
+  const reopened = async (message: CoachMessageView) => {
+    cleanup(); mocks.getThread.mockResolvedValue(makePage([message], { id: SHELL_THREAD }));
+    renderShell({ threadId: SHELL_THREAD, extras: true }); await screen.findAllByRole("button", { name: "Log it" });
+  };
+  const apply = mocks.applyCoachAction;
+  const tapCard = async (name: string, idx = 0) => {
+    const n = apply.mock.calls.length;
+    fireEvent.click(screen.getAllByRole("button", { name })[idx]); await waitApplied(n + 1);
+    return (apply.mock.lastCall![0] as CoachAction).actionId;
+  };
+  beforeEach(() => { bindTestAccount(); apply.mockReset().mockResolvedValue({ status: "applied", token: { kind: "log_meal" } }); });
+  const expectBoth = (sel: string) => screen.getAllByRole("button", { name: sel });
+  it("asks for the same action after reload, and under vs inside the transcript", async () => {
+    const both = savedMessage(FIRST, [rice, eggs], [rice, eggs]);
+    await live(both, [rice, eggs]); const first = await tapCard("Log it", 1);
+    await reopened(both); expect(await tapCard("Log it", 1)).toBe(first);
+    const mixed = savedMessage(FIRST, [eggs, rice], [rice]);
+    await live(mixed, [eggs, rice], false); const under = await tapCard("Log it", 1);
+    await reopened(mixed); expect(await tapCard("Log it")).toBe(under);
+  });
+  it("JG-012: gives one meal offered for two slots two actions, in transcript and under it", async () => {
+    const twice = [rice, { ...rice, slot: "meal-3" }];
+    await live(savedMessage(FIRST, twice, twice), twice); expect(await tapCard("Log it")).not.toBe(await tapCard("Log it"));
+    await live(savedMessage(SECOND, twice, twice), twice);
+    expect(await tapCard("Save as recipe")).not.toBe(await tapCard("Save as recipe"));
+    await live(savedMessage(FIRST, twice, [twice[1]]), twice); expect(expectBoth("Log it")).toHaveLength(2);
+  });
+  it("gives two messages, split cards, and sequential buttons distinct actions", async () => {
+    await live(savedMessage(FIRST, [rice], [rice]), [rice]); const a = await tapCard("Log it");
+    await live(savedMessage(SECOND, [rice], [rice]), [rice]); expect(await tapCard("Log it")).not.toBe(a);
+    await live(savedMessage(FIRST, [rice]), [rice]); const f = await tapCard("Log it");
+    await live(savedMessage(SECOND, [rice]), [rice]); expect(await tapCard("Log it")).not.toBe(f);
+    await live(savedMessage(FIRST, [eggs, rice], [rice]), [eggs, rice]);
+    expect(await tapCard("Log it")).not.toBe(await tapCard("Log it"));
+    const message = savedMessage(FIRST, [rice, eggs]);
+    await live(message, [rice, eggs]); const ids = [await tapCard("Log it"), await tapCard("Log it")];
+    await live(message, [rice, eggs]); ids.push(await tapCard("Put it in Meal 2"));
+    expect(new Set(ids).size).toBe(3);
+  });
+  it("never names a card after an older message when its own was not saved", () => {
+    const actions: CoachAction[] = [];
+    render(<ShellComposedCards composed={[{ ...rice, sourceMessageId: null, sourceIndex: 0 }]}
+      messages={[{ ...savedMessage(FIRST, []), role: "assistant" as const }]} blocksShown tz="UTC"
+      onAction={(a) => actions.push(a)} />);
+    tap("Log it"); expect(actions[0].actionId).not.toContain(FIRST);
+  });
+});
+describe("food ideas through the coach action ledger", () => {
+  const idea = composedMeal("Rice bowl");
+  const ideas: FoodIdeasBlockV1 = { kind: "food_ideas", v: 1, id: "ideas-1", ideas: [{
+    wish: "Rice bowl", slot: "meal-2", items: [{ ...idea.items[0], foodRefId: "11111111-1111-4111-8111-111111111111" }],
+    totals: idea.totals, target: idea.target, flagged: [], fitsTarget: true }] };
+  const askIdeas = () => { renderShell({ ask: "ideas", extras: true, clickAsk: true }); return findBtn("Log it"); };
+  beforeEach(() => {
+    bindTestAccount();
+    mocks.postTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Some ideas", 2, { blocks: [ideas] })]));
+  });
+  it("applies for opened account (JG-003), dedupes double-tap with Undo, and retries failures", async () => {
+    mocks.applyCoachAction.mockResolvedValueOnce({ status: "failed", reason: "no" });
+    const log1 = await askIdeas(); bindTestAccount("user-2"); fireEvent.click(log1); await waitApplied();
+    expect(applyCalls()[0][1]).toMatchObject({ owner: "user-1" }); cleanup(); bindTestAccount(); mocks.applyCoachAction.mockReset();
+    const token = { kind: "log_meal" } as never;
+    mocks.applyCoachAction.mockResolvedValueOnce({ status: "applied", token }); mocks.undoCoachAction.mockResolvedValueOnce(undefined);
+    const log2 = await askIdeas(); fireEvent.click(log2); fireEvent.click(log2);
+    const undo = await findBtn("Undo"); expect(mocks.applyCoachAction).toHaveBeenCalledOnce();
+    const [action] = applyCalls()[0]; expect(action).toMatchObject({ kind: "log_meal", slot: "snack" }); noBtn("Log it");
+    fireEvent.click(undo); await findTxt("Undone");
+    expect(mocks.undoCoachAction).toHaveBeenCalledWith(action.actionId, token, expect.anything());
+    cleanup(); mocks.applyCoachAction.mockReset();
+    mocks.applyCoachAction.mockResolvedValue({ status: "failed", reason: "That meal did not save." });
+    fireEvent.click(await askIdeas()); await findTxt("That meal did not save."); await findTap("Retry");
+    await waitApplied(2); expect(applyCalls()[1][0].actionId).toBe(applyCalls()[0][0].actionId);
+  });
+});
+describe("coach shell lifecycle", () => {
+  beforeEach(() => { mocks.cache = { messages: [m("cached-1", "assistant", "Cached", 1)], actions: [] }; });
+  it("sends a dock query and confirms success via glow/vibrate only after acceptance", async () => {
+    const vibrate = stubVibrate(); const replied = deferred<CoachTurnResponse>();
+    mocks.postTurn.mockReturnValue(replied.promise); uuid();
+    const states = dockStates(); renderShell(); sendViaDock("Hello");
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
+    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ threadId: null, messageId: UUID_10, text: "Hello" });
+    expect(states.seen.at(-1)?.sendFeedbackState).toBe("pending"); expect(vibrate).not.toHaveBeenCalled();
+    await act(async () => replied.resolve(t([m(UUID_10, "user", "Hello", 1), m("a2", "assistant", "Hi", 2)],
+      { threadId: "thread-1" })));
+    expect(states.seen.at(-1)?.sendFeedbackState).toBe("success"); expect(vibrate).toHaveBeenCalledTimes(1); states.stop();
+  });
   it("follows the bottom through open, restore, a dock send, and the reply", async () => {
-    mockScrollGeometry();
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
     const restored = deferred<Awaited<ReturnType<typeof import("@/lib/coach-client")["getThread"]>>>();
     const replied = deferred<CoachTurnResponse>();
-    mocks.getThread.mockReturnValue(restored.promise);
-    mocks.postTurn.mockReturnValue(replied.promise);
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
-
-    const dock = dockStates();
-    const view = render(<CoachShell userId="user-1" threadId="thread-1"
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
+    mocks.getThread.mockReturnValue(restored.promise); mocks.postTurn.mockReturnValue(replied.promise); uuid();
+    const dock = dockStates(); const view = renderShell({ threadId: "thread-1" });
     expect(mocks.getThread).toHaveBeenCalledWith("thread-1", { limit: HISTORY_PAGE_SIZE });
     expect(dock.seen.at(-1)?.expression).toBe("idle");
-    const scroller = view.getByLabelText("Conversation");
-    expect(scroller.scrollTop).toBe(600);
-
-    scroller.scrollTop = 250;
-    await act(async () => restored.resolve({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: [{ id: "server-1", role: "assistant", content: "Restored", seq: 1 }],
-      cleared: true,
-    }));
-    expect(scroller.scrollTop).toBe(600);
-
-    expect(dock.seen.at(-1)?.expression).toBe("idle");
-    scroller.scrollTop = 250;
-    sendViaDock("Hello");
-    expect(dock.seen.at(-1)?.expression).toBe("think");
-    expect(view.getByText("Thinking…")).not.toBeNull();
-    expect(scroller.scrollTop).toBe(600);
-
-    // A reply follows a reader who is still at the bottom (within FOLLOW_SLACK of it).
+    const scroller = view.getByLabelText("Conversation"); expect(scroller.scrollTop).toBe(600); scroller.scrollTop = 250;
+    await act(async () => restored.resolve(p([m("server-1", "assistant", "Restored", 1)])));
+    expect(scroller.scrollTop).toBe(600); expect(dock.seen.at(-1)?.expression).toBe("idle");
+    scroller.scrollTop = 250; sendViaDock("Hello");
+    expect(dock.seen.at(-1)?.expression).toBe("think"); txt("Thinking…"); expect(scroller.scrollTop).toBe(600);
     scroller.scrollTop = 270;
-    await act(async () => replied.resolve({
-      threadId: "thread-1",
-      suggestions: [], actions: [], draft: null, deflected: false, toolsUsed: [],
-      messages: [
-        { id: "user-2", role: "user", content: "Hello", seq: 2 },
-        { id: "assistant-3", role: "assistant", content: "Hi", seq: 3 },
-      ],
-      model: { provider: "gemini", modelId: "test" },
-    }));
-    expect(view.getByText("Hi")).not.toBeNull();
-    expect(dock.seen.at(-1)?.expression).toBe("done");
+    await act(async () => replied.resolve(t([m("u2", "user", "Hello", 2), m("a3", "assistant", "Hi", 3)],
+      { threadId: "thread-1" })));
+    txt("Hi"); expect(dock.seen.at(-1)?.expression).toBe("done");
     await waitFor(() => expect(dock.seen.at(-1)?.expression).toBe("idle"), SLOW);
-    dock.stop();
-    expect(scroller.scrollTop).toBe(600);
+    dock.stop(); expect(scroller.scrollTop).toBe(600);
   });
-
-  it("renders toolbar and message extras without remounting the toolbar for an attachment turn", async () => {
-    const replied = deferred<CoachTurnResponse>();
-    mocks.postAttachmentTurn.mockReturnValue(replied.promise);
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
-    const attachment = {
-      kind: "capture" as const, v: 1 as const, method: "photo" as const,
-      mediaPath: "media/3f1b1a2c-0000-4000-8000-000000000011/3f1b1a2c-0000-4000-8000-000000000012.jpg",
-      localDate: "2026-09-19",
-    };
-    const view = render(<CoachShell userId="user-1" threadId={null}
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined}
-      toolbar={(controls) => <button type="button"
-        onClick={() => controls.sendAttachment(attachment, "Photo attached")}>Attach photo</button>}
-      renderExtras={(message) => <span>Extra for {message.id}</span>} />);
-    const toolbar = view.getByRole("button", { name: "Attach photo" });
-
-    fireEvent.click(toolbar);
-
-    expect(view.getByText("Photo attached")).not.toBeNull();
-    expect(view.getByText("Extra for 3f1b1a2c-0000-4000-8000-000000000010")).not.toBeNull();
-    expect(view.getByRole("button", { name: "Attach photo" })).toBe(toolbar);
-
-    await act(async () => replied.resolve({
-      threadId: "thread-1", suggestions: [], actions: [], draft: null, deflected: false,
-      toolsUsed: [],
-      messages: [{ id: "assistant-2", role: "assistant", content: "I found it.", seq: 2 }],
-      model: { provider: "gemini", modelId: "test" },
-    }));
-    expect(view.getByText("Extra for assistant-2")).not.toBeNull();
-    expect(view.getByRole("button", { name: "Attach photo" })).toBe(toolbar);
+  it("renders toolbar and message extras without remounting toolbar for an attachment turn", async () => {
+    const replied = deferred<CoachTurnResponse>(); mocks.postAttachmentTurn.mockReturnValue(replied.promise); uuid();
+    renderShell({ attach: { attachment: photo, label: "Photo attached" }, renderExtras: (x) => <span>Extra for {x.id}</span> });
+    const toolbar = btn("Attach photo"); fireEvent.click(toolbar);
+    txt("Photo attached"); txt(`Extra for ${UUID_10}`); expect(btn("Attach photo")).toBe(toolbar);
+    await act(async () => replied.resolve(t([m("a2", "assistant", "I found it.", 2)], { threadId: "thread-1" })));
+    txt("Extra for a2"); expect(btn("Attach photo")).toBe(toolbar);
   });
-
   it("shows a retry row when older history fails and retries from it", async () => {
-    mocks.getThread.mockResolvedValue({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: Array.from({ length: 50 }, (_, index) => ({
-        id: `message-${index + 51}`, role: "assistant" as const,
-        content: `Message ${index + 51}`, seq: index + 51,
-      })),
-    });
-    mocks.fetchOlder.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: [],
-    });
-    const view = render(<CoachShell userId="user-1" threadId="thread-1"
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
-    const scroller = await view.findByLabelText("Conversation");
-    await view.findByText("Message 100");
-
-    fireEvent.scroll(scroller);
-
-    const alert = await view.findByRole("alert");
-    expect(mocks.fetchOlder).toHaveBeenNthCalledWith(
-      1, "thread-1", 51, HISTORY_PAGE_SIZE,
-    );
+    mocks.getThread.mockResolvedValue(p(makeMessages(51, 50)));
+    mocks.fetchOlder.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(p([]));
+    const view = renderShell({ threadId: "thread-1" });
+    const scroller = await view.findByLabelText("Conversation"); await findTxt("Message 100");
+    fireEvent.scroll(scroller); const alert = await view.findByRole("alert");
+    expect(mocks.fetchOlder).toHaveBeenNthCalledWith(1, "thread-1", 51, HISTORY_PAGE_SIZE);
     expect(alert.textContent).toContain("Couldn’t load earlier messages.");
-    expect(alert.compareDocumentPosition(view.getByText("Message 51"))
-      & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    fireEvent.click(view.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(mocks.fetchOlder).toHaveBeenCalledTimes(2));
-    expect(view.queryByText("Couldn’t load earlier messages.")).toBeNull();
+    expect(alert.compareDocumentPosition(screen.getByText("Message 51")) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    tap("Retry"); await waitFor(() => expect(mocks.fetchOlder).toHaveBeenCalledTimes(2));
+    noTxt("Couldn’t load earlier messages.");
   });
-
-  it("preserves the reader through an in-flight reply and keeps loading full older pages", async () => {
-    mocks.getThread.mockResolvedValue({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: Array.from({ length: 50 }, (_, index) => ({
-        id: `message-${index + 101}`, role: "assistant" as const,
-        content: `Message ${index + 101}`, seq: index + 101,
-      })),
-    });
-    const firstPage = deferred<Awaited<ReturnType<typeof import("@/lib/coach-client")["fetchOlder"]>>>();
-    const secondPage = deferred<Awaited<ReturnType<typeof import("@/lib/coach-client")["fetchOlder"]>>>();
-    const firstReply = deferred<CoachTurnResponse>();
-    const secondReply = deferred<CoachTurnResponse>();
-    mocks.fetchOlder.mockReturnValueOnce(firstPage.promise).mockReturnValueOnce(secondPage.promise);
-    mocks.postTurn.mockReturnValueOnce(firstReply.promise).mockReturnValueOnce(secondReply.promise);
-    vi.spyOn(crypto, "randomUUID")
-      .mockReturnValueOnce("3f1b1a2c-0000-4000-8000-000000000020")
+  it("preserves reader through an in-flight reply and keeps loading full older pages", async () => {
+    mocks.getThread.mockResolvedValue(p(makeMessages(101, 50)));
+    type Page = Awaited<ReturnType<typeof import("@/lib/coach-client")["fetchOlder"]>>;
+    const [p1, p2, r1, r2] = [deferred<Page>(), deferred<Page>(), deferred<CoachTurnResponse>(), deferred<CoachTurnResponse>()];
+    mocks.fetchOlder.mockReturnValueOnce(p1.promise).mockReturnValueOnce(p2.promise);
+    mocks.postTurn.mockReturnValueOnce(r1.promise).mockReturnValueOnce(r2.promise);
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce("3f1b1a2c-0000-4000-8000-000000000020")
       .mockReturnValueOnce("3f1b1a2c-0000-4000-8000-000000000023");
-    const view = render(<CoachShell userId="user-1" threadId="thread-1"
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
+    const view = renderShell({ threadId: "thread-1" });
     const scroller = await view.findByLabelText("Conversation");
-    let scrollHeight = 300;
-    let scrollTop = 100;
-    Object.defineProperties(scroller, {
-      scrollHeight: { configurable: true, get: () => scrollHeight },
-      clientHeight: { configurable: true, get: () => 200 },
-      scrollTop: { configurable: true, get: () => scrollTop,
-        set: (value: number) => { scrollTop = value; } },
-    });
-    await view.findByText("Message 150");
-
-    fireEvent.scroll(scroller);
-    expect(mocks.fetchOlder).toHaveBeenCalledTimes(1);
-    fireEvent.scroll(scroller);
-    expect(mocks.fetchOlder).toHaveBeenCalledTimes(1);
-
-    sendViaDock("While loading");
-    expect(scrollTop).toBe(100);
-    scrollHeight = 320;
-    await act(async () => firstReply.resolve({
-      threadId: "thread-1", suggestions: [], actions: [], draft: null, deflected: false,
-      toolsUsed: [], model: { provider: "gemini", modelId: "test" },
-      messages: [
-        { id: "3f1b1a2c-0000-4000-8000-000000000020", role: "user",
-          content: "While loading", seq: 151 },
-        { id: "assistant-152", role: "assistant", content: "Still here", seq: 152 },
-      ],
-    }));
-    expect(scrollTop).toBe(100);
-
-    scrollHeight = 370;
-    await act(async () => firstPage.resolve({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: Array.from({ length: 50 }, (_, index) => ({
-        id: `message-${index + 51}`, role: "assistant" as const,
-        content: `Message ${index + 51}`, seq: index + 51,
-      })),
-      cleared: true,
-    }));
+    const g = setScrollGeometry(scroller, { scrollHeight: 300, clientHeight: 200, scrollTop: 100 });
+    await findTxt("Message 150"); fireEvent.scroll(scroller); fireEvent.scroll(scroller);
+    expect(mocks.fetchOlder).toHaveBeenCalledTimes(1); sendViaDock("While loading"); expect(g.top()).toBe(100); g.setHeight(320);
+    await act(async () => r1.resolve(t([m("3f1b1a2c-0000-4000-8000-000000000020", "user", "While loading", 151),
+      m("a152", "assistant", "Still here", 152)], { threadId: "thread-1" })));
+    expect(g.top()).toBe(100); g.setHeight(370); await act(async () => p1.resolve(p(makeMessages(51, 50))));
     await waitFor(() => expect(mocks.fetchOlder).toHaveBeenCalledTimes(2));
-    expect(mocks.fetchOlder).toHaveBeenNthCalledWith(
-      2, "thread-1", 51, HISTORY_PAGE_SIZE,
-    );
-
-    scrollHeight = 380;
-    await act(async () => secondPage.resolve({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: [{ id: "message-50", role: "assistant", content: "Message 50", seq: 50 }],
-      cleared: true,
-    }));
-    await waitFor(() => expect(view.getByText("Message 50")).not.toBeNull());
-    expect(mocks.fetchOlder).toHaveBeenCalledTimes(2);
-
-    scrollTop = 180;
-    fireEvent.scroll(scroller);
-    sendViaDock("Pinned now");
-    expect(scrollTop).toBe(380);
-    scrollHeight = 400;
-    await act(async () => secondReply.resolve({
-      threadId: "thread-1", suggestions: [], actions: [], draft: null, deflected: false,
-      toolsUsed: [], model: { provider: "gemini", modelId: "test" },
-      messages: [
-        { id: "3f1b1a2c-0000-4000-8000-000000000023", role: "user",
-          content: "Pinned now", seq: 153 },
-        { id: "assistant-154", role: "assistant", content: "At the bottom", seq: 154 },
-      ],
-    }));
-    expect(scrollTop).toBe(400);
+    expect(mocks.fetchOlder).toHaveBeenNthCalledWith(2, "thread-1", 51, HISTORY_PAGE_SIZE);
+    g.setHeight(380); await act(async () => p2.resolve(p(makeMessages(50, 1))));
+    await findTxt("Message 50"); expect(mocks.fetchOlder).toHaveBeenCalledTimes(2);
+    g.setTop(180); fireEvent.scroll(scroller); sendViaDock("Pinned now"); expect(g.top()).toBe(380); g.setHeight(400);
+    await act(async () => r2.resolve(t([m("3f1b1a2c-0000-4000-8000-000000000023", "user", "Pinned now", 153),
+      m("a154", "assistant", "At the bottom", 154)], { threadId: "thread-1" })));
+    expect(g.top()).toBe(400);
   });
-
-  it("shows the existing honest network error when a turn fails", async () => {
-    mocks.getThread.mockResolvedValue({
-      thread: { id: "thread-1", title: null, kind: "chat", lastMessageAt: null },
-      messages: [],
+  it("shows honest network error on restore thread and keeps failed dock send flat/silent", async () => {
+    mocks.getThread.mockResolvedValue(p([])); mocks.postTurn.mockRejectedValue(new TypeError("Failed to fetch")); uuid();
+    renderShell({ threadId: "thread-1" }); await waitFor(() => noTxt("Loading saved messages…"), SLOW);
+    sendViaDock("Hello"); expect(await screen.findByText(/No connection to JADOS/, {}, SLOW)).not.toBeNull(); cleanup();
+    const vibrate = stubVibrate(); const view = renderShell(); sendViaDock("Hello");
+    await findTxt("Could not confirm this message was sent. No connection to JADOS.");
+    expect(view.getAllByRole("alert")).toHaveLength(1); txt(/This reply may have saved/);
+    expect(view.container.querySelector('[data-feedback-state="failed"]')).toBeNull(); expect(vibrate).not.toHaveBeenCalled();
+  });
+});
+describe("the opening read (thread-opened)", () => {
+  const page = makePage([m("m-1", "assistant", "Your week", 1)],
+    { id: "review-1", title: "Weekly review", kind: "weekly_review", cleared: true });
+  it.each([["success", true, "weekly_review"], ["uncleared", false, "weekly_review"],
+    ["failed after unmount", false, undefined]] as const)("reports %s read", async (mode, cleared, kind) => {
+      const read = deferred<typeof page>(); mocks.getThread.mockReturnValue(read.promise);
+      const opened = vi.fn(); const view = openReview(opened); expect(opened).not.toHaveBeenCalled();
+      if (mode === "failed after unmount") {
+        view.unmount(); await act(async () => read.reject(new CoachError(503, "timeout", "No answer.")));
+        expect(opened).toHaveBeenCalledWith("review-1", false);
+      } else {
+        await act(async () => read.resolve({ ...page, cleared })); expect(opened).toHaveBeenCalledWith("review-1", cleared, kind);
+      }
     });
-    mocks.postTurn.mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
-    const view = render(<CoachShell userId="user-1" threadId="thread-1"
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
-    await waitFor(() => expect(view.queryByText("Loading saved messages…")).toBeNull(), SLOW);
-
-    sendViaDock("Hello");
-
-    expect(await view.findByText(/No connection to JADOS/, {}, SLOW)).not.toBeNull();
-  });
-
-  it("confirms a sent message only after the server accepts it", async () => {
-    const vibrate = vi.fn(() => true);
-    Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-    const replied = deferred<CoachTurnResponse>();
-    mocks.postTurn.mockReturnValue(replied.promise);
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
-    const states = dockStates();
-    render(<CoachShell userId="user-1" threadId={null}
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
-
-    sendViaDock("Hello");
-
-    expect(states.seen.at(-1)?.sendFeedbackState).toBe("pending");
-    expect(vibrate).not.toHaveBeenCalled();
-
-    await act(async () => replied.resolve({
-      threadId: "thread-1", suggestions: [], actions: [], draft: null, deflected: false,
-      toolsUsed: [], model: { provider: "gemini", modelId: "test" },
-      messages: [
-        { id: "3f1b1a2c-0000-4000-8000-000000000010", role: "user", content: "Hello", seq: 1 },
-        { id: "assistant-2", role: "assistant", content: "Hi", seq: 2 },
-      ],
-    }));
-
-    expect(states.seen.at(-1)?.sendFeedbackState).toBe("success");
-    expect(vibrate).toHaveBeenCalledTimes(1);
-    states.stop();
-  });
-
-  it("keeps a failed dock send flat, silent, and explained by a toast", async () => {
-    const vibrate = vi.fn(() => true);
-    Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-    mocks.postTurn.mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("3f1b1a2c-0000-4000-8000-000000000010");
-    const view = render(<CoachShell userId="user-1" threadId={null}
-      onOpenDraft={() => undefined} onThreadSaved={() => undefined} />);
-
-    sendViaDock("Hello");
-
-    expect(await view.findByText("Could not confirm this message was sent. No connection to JADOS.")).not.toBeNull();
-    expect(view.getAllByRole("alert")).toHaveLength(1);
-    expect(view.getByText(/This reply may have saved/)).not.toBeNull();
-    expect(view.container.querySelector('[data-feedback-state="failed"]')).toBeNull();
-    expect(vibrate).not.toHaveBeenCalled();
+  it("blocks sends until read completes, then sends a reply in a weekly review", async () => {
+    mocks.getThread.mockReturnValueOnce(new Promise(() => {}));
+    openReview(); sendViaDock("Hi"); expect(mocks.postTurn).not.toHaveBeenCalled(); cleanup();
+    mocks.getThread.mockResolvedValue(page); mocks.postTurn.mockReturnValue(new Promise(() => {}));
+    openReview(); await act(async () => { await Promise.resolve(); });
+    sendViaDock("How was my week?"); await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
+    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ threadId: "review-1", text: "How was my week?" });
   });
 });

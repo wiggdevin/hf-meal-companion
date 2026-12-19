@@ -1,114 +1,43 @@
-import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { clientFiles, readClient, stripComments } from "./_harness";
 
-/**
- * Phase 9 §0.4: every storage key in client code is account-scoped (`smc:u:<id>:…` through
- * lib/device/account-storage.ts) or on the device-level allow-list below.
- */
-const SERVER_ONLY = /^(lib\/server|lib\/mcp|lib\/ai|app\/api)\//;
 const ALLOWED = [
-  // device-level
-  "smc:body_capability", "meal-companion:install-prompt-dismissed", "smc:device:",
-  "smc:coach:return",
-  // device-level: whether/when THIS DEVICE has been opened, declined an Android install prompt,
-  // etc. — same precedent as install-prompt-dismissed above, never account data.
-  "meal-companion:install-prompt-opens", "meal-companion:install-prompt-last-open-at",
-  "meal-companion:install-prompt-android-declined-at",
-  "meal-companion:install-prompt-android-declined-meals",
-  // account-scoped by construction
-  "smc:u:", "smc:legacy:", "smc-u-",
-  // already per account by user id in the key or the value
-  "meal-companion:onboarding-disposition:", "smc:coach:current:", "meal-companion:food-pref-refs",
-  // window event names, not storage
-  "meal-companion:synced", "meal-companion:outbox-queued", "meal-companion:targets-changed",
-  "meal-companion:log-queued", "meal-companion:body-profile-changed", "meal-companion:settings-changed", "smc:session-check",
-  "meal-companion:android-install-ready", "meal-companion:android-installed",
-  "meal-companion:install-prompt-opens-changed",
-  // a BroadcastChannel name and a Web Lock name (reload boundary), not storage
-  "smc:device", "smc:writer:",
+  "smc:body_capability", "meal-companion:install-prompt-dismissed", "smc:device:", "smc:coach:return", "smc:u:",
+  "meal-companion:install-prompt-opens", "meal-companion:install-prompt-last-open-at", "smc:legacy:", "smc-u-",
+  "meal-companion:install-prompt-android-declined-at", "meal-companion:install-prompt-android-declined-meals",
+  "meal-companion:onboarding-disposition:", "smc:coach:current:", "meal-companion:food-pref-refs", "smc:session-check",
+  "meal-companion:synced", "meal-companion:outbox-queued", "meal-companion:targets-changed", "meal-companion:log-queued",
+  "meal-companion:body-profile-changed", "meal-companion:settings-changed", "meal-companion:android-install-ready",
+  "meal-companion:android-installed", "meal-companion:install-prompt-opens-changed", "smc:device", "smc:writer:",
+];
+// W056 inventory (scope details in docs/readiness/2026-10-11/w056-device-storage.md).
+const STORAGE_FILES = [
+  "lib/store.ts", "lib/coach-client.ts", "lib/barcode/scan-cache.ts", "lib/capture/drafts.ts", "lib/coach/action-receipt.ts",
+  "lib/coach/apply-client.ts", "lib/coach/apply-shopping.ts", "lib/coach/line-chain.ts", "lib/coach/undo-client.ts",
+  "lib/device/account-storage.ts", "lib/device/boot.ts", "lib/device/forget.ts", "lib/device/erase.ts", "lib/device/tab-signal.ts",
+  "lib/device/legacy-recovery.ts", "lib/device/legacy-adoption.ts", "lib/design/ground-boot.ts", "lib/design/ground-pref.ts",
+  "lib/device/writer-lock.ts", "lib/foods/pref-ref-store.ts", "lib/foods/starter-seed.ts", "lib/feedback-client.ts",
+  "lib/health/capability.ts", "lib/log/held-log-intent.ts", "lib/profile/onboarding-state.ts", "lib/recipes/session-checks.ts",
+  "lib/sync/idb.ts", "lib/training/tab-lock.ts", "components/AuthGate.tsx", "components/DayNutrients.tsx",
+  "components/InstallPrompt.tsx", "components/InstallPromptCapture.tsx", "components/RecipeResults.tsx",
+  "components/ShoppingRoot.tsx", "components/shopping/BuildListCard.tsx", "components/shopping/build/StepStores.tsx",
+  "lib/shopping/legacy-store-picks.ts", "lib/shopping/pantry-levels.ts", "components/coach/RoleConfirm.tsx",
+  "components/coach/coach-resume.ts", "components/coach/taste-chips-storage.ts", "components/Onboarding/v2/draft-store.ts",
+  "components/today/care/sound.ts",
 ];
 const LITERAL = /["'`]((?:smc|meal-companion)[:-][A-Za-z0-9_:.-]*)/g;
-
-function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-}
-
-function clientFiles(): string[] {
-  return ["lib", "components", "app"].flatMap((dir) =>
-    (readdirSync(dir, { recursive: true }) as string[]).map((f) => `${dir}/${f}`))
-    .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !SERVER_ONLY.test(f));
-}
-
-describe("every storage key is account-scoped or device-level", () => {
-  it("has no unscoped smc:/meal-companion: literal in client code", () => {
-    const offenders: string[] = [];
-    for (const file of clientFiles()) {
-      // reads the old keys once, by design (spec §0.6)
-      if (file === "lib/device/legacy-adoption.ts") continue;
-      for (const m of stripComments(readFileSync(file, "utf8")).matchAll(LITERAL)) {
-        const lit = m[1];
-        if (!ALLOWED.some((a) => lit === a || lit.startsWith(a))) offenders.push(`${file}: ${lit}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-});
-
-/**
- * W056 (B159): every client file that touches browser storage, and how its keys are scoped. A new
- * file fails this test until it is listed here; the runtime proof is two-account-storage.test.tsx
- * and the result is docs/readiness/2026-10-11/w056-device-storage.md.
- */
-const STORAGE_FILES: Record<string, string> = {
-  "lib/store.ts": "account: smc:u:<id>:store",
-  "lib/coach-client.ts": "account: smc:u:<id>:coach:<thread> (memory fallback when storage is blocked)",
-  "lib/barcode/scan-cache.ts": "account: smc:u:<id>:pending_scans",
-  "lib/capture/drafts.ts": "account: smc:u:<id>:draft:<id>",
-  "lib/coach/action-receipt.ts": "account: smc:u:<id>:coach-action:<id>:receipt (a content print and its state)",
-  "lib/coach/apply-client.ts": "account: smc:u:<id>:coach-action:*",
-  "lib/coach/apply-shopping.ts": "account: smc:u:<id>:coach-shopping-retry:<action id> (a count per item)",
-  "lib/coach/line-chain.ts": "account: smc:u:<id>:coach-line-chains (ids of line edits per meal, no food data)",
-  "lib/coach/undo-client.ts": "account: smc:u:<id>:coach-undo:*",
-  "lib/device/account-storage.ts": "account: the smc:u:<id>: helpers",
-  "lib/device/boot.ts": "IndexedDB presence check before legacy adoption; no key",
-  "lib/device/forget.ts": "device: smc:device:accounts registry (ids only); reads smc-u-<id>",
-  "lib/device/erase.ts": "account, after deletion: removes smc:u:<id>:*, local and session keys naming <id>, its registry entry and IndexedDB smc-u-<id>",
-  "lib/device/legacy-recovery.ts": "device: smc:device:legacy-recovered:<op id> → owner id (W055 owner-run recovery; reads the legacy smc database, never writes it)",
-  "lib/device/legacy-adoption.ts": "legacy: moves old keys under smc:legacy:, holds the smc database",
-  "lib/device/tab-signal.ts": "device: smc:device:signal",
-  "lib/design/ground-boot.ts": "device: smc:device:ground (pre-paint read)",
-  "lib/design/ground-pref.ts": "account: ground; device: smc:device:ground",
-  "lib/device/writer-lock.ts": "device, per account id: smc:device:writer:<id>",
-  "lib/foods/pref-ref-store.ts": "account by value: meal-companion:food-pref-refs { <id>: … } (reads and writes)",
-  "lib/foods/starter-seed.ts": "account: smc:u:<id>:starter-suggestions-seeded-v1",
-  "lib/feedback-client.ts": "account (session): smc:u:<id>:feedback-draft",
-  "lib/health/capability.ts": "device (session): smc:body_capability",
-  "lib/log/held-log-intent.ts": "device (session): smc:device:log-intent (a /log mode and slot held across onboarding, 30 min)",
-  "lib/profile/onboarding-state.ts": "account: smc:u:<id>:onboarding-invite-dismissed-at",
-  "lib/recipes/session-checks.ts": "account (session): smc:u:<id>:recipe-checks:<revision>",
-  "lib/sync/idb.ts": "account: IndexedDB smc-u-<id>",
-  "lib/training/tab-lock.ts": "device: smc:device:training-device-id, smc:device:training-lock:<name>; account: smc:u:<id>:training-tab-ledger",
-  "components/AuthGate.tsx": "account id in key: meal-companion:onboarding-disposition:<id>",
-  "components/DayNutrients.tsx": "account (session): smc:u:<id>:today-dismissed:*",
-  "components/InstallPrompt.tsx": "device: meal-companion:install-prompt-*",
-  "components/InstallPromptCapture.tsx": "device: meal-companion:install-prompt-opens*",
-  "components/RecipeResults.tsx": "account id in key (session): recipe-expanded:<id>:<block>",
-  "components/ShoppingRoot.tsx": "account id in key: shopping-location:<id>, shopping-stores:<id>, shopping-pending-deletes:<id> (list deletes not yet confirmed: list id, revision, request id, time)",
-  "components/shopping/BuildListCard.tsx": "account id in key: reads shopping-location:<id> only, as a new list's locale (at most 80 characters)",
-  "components/shopping/build/StepStores.tsx": "account id in key: reads shopping-location:<id>; shopping-build-area:<id> (the typed store area, never sent as locale). Saved stores are on the account, not here",
-  "lib/shopping/legacy-store-picks.ts": "account id in key: reads shopping-picked-stores:<id> (store names, at most 5) once to send them to the account, then removes it after a 200; never writes it",
-  "lib/shopping/pantry-levels.ts": "account: smc:u:<id>:pantry-full-grams (per-pantry-item full pack grams for remaining level chips)",
-  "components/coach/RoleConfirm.tsx": "account: smc:u:<id>:role-confirm:<action>",
-  "components/coach/coach-resume.ts": "account id in key: smc:coach:current:<id>",
-  "components/coach/taste-chips-storage.ts": "account: smc:u:<id>:taste-chips:<proposal>",
-  "components/Onboarding/v2/draft-store.ts": "account by record key: IndexedDB onboarding-draft-v2, key <id>",
-  "components/today/care/sound.ts": "device: care:sound-muted",
-};
 const STORAGE_USE = /\b(localStorage|sessionStorage|indexedDB)\b|\bopenDB\(/;
 
-describe("every file that touches browser storage is inventoried", () => {
+describe("storage key scoping (Phase 9 §0.4, W056)", () => {
+  it("has no unscoped smc:/meal-companion: literal in client code", () => {
+    const offenders = clientFiles().filter((f) => f !== "lib/device/legacy-adoption.ts").flatMap((file) =>
+      [...stripComments(readClient(file)).matchAll(LITERAL)]
+        .filter((m) => !ALLOWED.some((a) => m[1] === a || m[1].startsWith(a))).map((m) => `${file}: ${m[1]}`));
+    expect(offenders).toEqual([]);
+  });
+
   it("lists exactly the client files that use localStorage, sessionStorage or IndexedDB", () => {
-    const users = clientFiles().filter((f) => STORAGE_USE.test(stripComments(readFileSync(f, "utf8"))));
-    expect(users.sort()).toEqual(Object.keys(STORAGE_FILES).sort());
+    expect(clientFiles().filter((f) => STORAGE_USE.test(stripComments(readClient(f)))).sort())
+      .toEqual([...STORAGE_FILES].sort());
   });
 });

@@ -1,509 +1,314 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetRateLimits } from "@/lib/server/ratelimit";
+import { seqCeiling } from "@/lib/coach/thread-paging";
+import {
+  ThreadsError, ThreadsUnavailable, cleanTitle, clearThreadMessages, countUnreadThreads, deleteThread,
+  renameThread, searchThreads,
+} from "@/lib/coach/threads-client";
+import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { HttpError } from "@/lib/server/auth";
+import {
+  assertChatCapacity, persist, resolveThread, searchChatThreads, storedTurn, threadHistory, type MessageRow,
+} from "@/lib/server/coach-threads";
+import { resetRateLimits } from "@/lib/server/ratelimit";
+import { makeFakeSupabase, routeParams, type Db, type Row } from "./_w4c3_undo_thread_harness";
 
-vi.mock("@/lib/server/auth", async (original) => ({
-  ...(await original<typeof import("@/lib/server/auth")>()), requireUser: vi.fn(),
-}));
+vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 
 const { requireUser } = await import("@/lib/server/auth");
-const { DELETE: deleteThreadRoute, GET: getThreadRoute, PATCH: patchThreadRoute } =
-  await import("@/app/api/coach/threads/[id]/route");
+const { DELETE: delRoute, GET: getRoute, PATCH: patchRoute } = await import("@/app/api/coach/threads/[id]/route");
 const { DELETE: clearRoute } = await import("@/app/api/coach/threads/[id]/messages/route");
-const { GET: listOrSearchRoute } = await import("@/app/api/coach/threads/route");
+const { GET: listRoute } = await import("@/app/api/coach/threads/route");
 const { GET: unreadRoute } = await import("@/app/api/coach/threads/unread/route");
 
-const OWN_CHAT = "3f1b1a2c-0000-4000-8000-000000000001";
-const OWN_PLAN = "3f1b1a2c-0000-4000-8000-000000000002";
-const FOREIGN_CHAT = "3f1b1a2c-0000-4000-8000-000000000003";
-const MSG_1 = "3f1b1a2c-0000-4000-8000-000000000011";
-const MSG_2 = "3f1b1a2c-0000-4000-8000-000000000012";
+const [OWN_CHAT, OWN_PLAN, FOREIGN_CHAT] = [1, 2, 3].map((n) => `3f1b1a2c-0000-4000-8000-00000000000${n}`);
+const [WEEKLY, FOREIGN_WEEKLY, DELETED_WEEKLY] = [4, 5, 6].map((n) => `3f1b1a2c-0000-4000-8000-00000000000${n}`);
+const [MSG_1, MSG_2] = ["3f1b1a2c-0000-4000-8000-000000000011", "3f1b1a2c-0000-4000-8000-000000000012"];
+const DELIVERED = "2026-10-12T00:30:00.000Z";
+const asUser = (userId: string, client: unknown) =>
+  vi.mocked(requireUser).mockResolvedValue({ userId, client: client as never });
+const unauth = () => vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in."));
+const readRows = async (client: unknown, table: string, col: string, id: string) =>
+  (await (client as { from: (t: string) => { select: () => { eq: (c: string, v: string) => Promise<{ data: Row[] }> } } })
+    .from(table).select().eq(col, id)).data;
 
-type Row = Record<string, unknown>;
+const mkThread = (id: string, user_id: string, kind: string, title: string, over: Row = {}): Row => ({
+  id, user_id, kind, title, last_message_at: "2026-10-01T12:00:00Z", deleted_at: null, summary: null, unread_at: null, ...over,
+});
+const baseSeed = (): Db => ({
+  coach_threads: [
+    mkThread(OWN_CHAT, "u1", "chat", "Tofu plans", { summary: "a running summary" }),
+    mkThread(OWN_PLAN, "u1", "plan", "Plan sheet", { last_message_at: "2026-10-01T10:00:00Z" }),
+    mkThread(FOREIGN_CHAT, "u2", "chat", "Someone else's chat", { last_message_at: "2026-10-01T09:00:00Z" }),
+  ],
+  coach_messages: [
+    { id: MSG_1, thread_id: OWN_CHAT, user_id: "u1", role: "user", content: "I really enjoy tofu for breakfast",
+      seq: 1, created_at: "2026-10-01T12:00:00Z" },
+    { id: MSG_2, thread_id: OWN_PLAN, user_id: "u1", role: "user", content: "tofu stir fry for dinner",
+      seq: 1, created_at: "2026-10-01T10:00:00Z" },
+  ],
+});
+const reviewDb = (unreadAt: string | null = DELIVERED): Db => ({
+  coach_threads: [
+    mkThread(OWN_CHAT, "u1", "chat", "Tofu plans"),
+    mkThread(OWN_PLAN, "u1", "plan", "Plan sheet", { last_message_at: null }),
+    mkThread(WEEKLY, "u1", "weekly_review", "Weekly review", { last_message_at: DELIVERED, unread_at: unreadAt, summary: "s" }),
+    mkThread(DELETED_WEEKLY, "u1", "weekly_review", "Weekly review",
+      { last_message_at: DELIVERED, deleted_at: DELIVERED, unread_at: DELIVERED }),
+    mkThread(FOREIGN_WEEKLY, "u2", "weekly_review", "Weekly review", { last_message_at: DELIVERED, unread_at: DELIVERED }),
+  ],
+  coach_messages: [{ id: MSG_1, thread_id: WEEKLY, user_id: "u1", role: "assistant",
+    content: "Based on your logged week, logging was the strongest pattern.", seq: 1,
+    created_at: DELIVERED, tool_calls: [], review_week: "2026-10-05" }],
+});
+const delReq = (id: string) => new Request(`https://app.test/api/coach/threads/${id}`, { method: "DELETE" });
+const clrReq = (id: string) => new Request(`https://app.test/api/coach/threads/${id}/messages`, { method: "DELETE" });
+const patchReq = (id: string, body: unknown) => new Request(`https://app.test/api/coach/threads/${id}`,
+  { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const qReq = (q?: string) => new Request(`https://app.test/api/coach/threads${q !== undefined ? `?q=${encodeURIComponent(q)}` : ""}`);
+const openReq = (id: string, qs = "") => getRoute(new Request(`https://app.test/api/coach/threads/${id}${qs}`), routeParams(id));
+const unreadReq = () => new Request("https://app.test/api/coach/threads/unread");
 
-/** A small in-memory stand-in for the supabase-js query builder: enough chaining to exercise
- * select/update/delete with eq/is/in/textSearch/order/range/limit and maybeSingle. */
-function makeClient(seed: { coach_threads: Row[]; coach_messages: Row[] }) {
-  const data: Record<string, Row[]> = {
-    coach_threads: seed.coach_threads.map((row) => ({ ...row })),
-    coach_messages: seed.coach_messages.map((row) => ({ ...row })),
-  };
-  const from = (table: string) => {
-    const filters: ((row: Row) => boolean)[] = [];
-    let mode: "select" | "update" | "delete" = "select";
-    let patch: Row = {};
-    let head = false;
-    const matched = () => (data[table] ?? []).filter((row) => filters.every((pick) => pick(row)));
-    const apply = () => {
-      const rows = matched();
-      if (mode === "update") rows.forEach((row) => Object.assign(row, patch));
-      if (mode === "delete") {
-        data[table] = (data[table] ?? []).filter((row) => !rows.includes(row));
-      }
-      return rows;
+describe("thread management routes", () => {
+  beforeEach(() => { resetRateLimits(); vi.stubEnv("COACH_ENABLED", "1"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it("DELETE, clear, PATCH work on owned chats; enforce plan/foreign 404 and signed-out 401", async () => {
+    const client = makeFakeSupabase(baseSeed()); asUser("u1", client);
+    const patched = await patchRoute(patchReq(OWN_CHAT, { title: "New title" }), routeParams(OWN_CHAT));
+    expect([patched.status, await patched.json()])
+      .toEqual([200, expect.objectContaining({ id: OWN_CHAT, title: "New title", kind: "chat" })]);
+    expect([(await patchRoute(patchReq(OWN_CHAT, { title: "" }), routeParams(OWN_CHAT))).status,
+      (await patchRoute(patchReq(OWN_CHAT, { title: "x".repeat(81) }), routeParams(OWN_CHAT))).status]).toEqual([400, 400]);
+    expect((await clearRoute(clrReq(OWN_CHAT), routeParams(OWN_CHAT))).status).toBe(204);
+    expect((await readRows(client, "coach_threads", "id", OWN_CHAT))[0])
+      .toMatchObject({ title: "New title", summary: null, last_message_at: null });
+    expect(await readRows(client, "coach_messages", "thread_id", OWN_CHAT)).toHaveLength(0);
+    const del = await delRoute(delReq(OWN_CHAT), routeParams(OWN_CHAT));
+    expect([del.status, await del.json()]).toEqual([200, { ok: true }]);
+    for (const call of [
+      (id: string) => delRoute(delReq(id), routeParams(id)),
+      (id: string) => clearRoute(clrReq(id), routeParams(id)),
+      (id: string) => patchRoute(patchReq(id, { title: "Nope" }), routeParams(id)),
+    ]) {
+      asUser("u1", makeFakeSupabase(baseSeed()));
+      expect([(await call(OWN_PLAN)).status, (await call(FOREIGN_CHAT)).status]).toEqual([404, 404]);
+      unauth(); expect((await call(OWN_CHAT)).status).toBe(401);
+    }
+  });
+  it("searches active owned chats, handles title-only, validates query length, and lists without q", async () => {
+    asUser("u1", makeFakeSupabase(baseSeed()));
+    const { results } = await (await listRoute(qReq("tofu"))).json() as
+      { results: { threadId: string; matches: { messageId: string }[] }[] };
+    expect([results.length, results[0].threadId, results[0].matches[0]?.messageId]).toEqual([1, OWN_CHAT, MSG_1]);
+    const tOnly = await (await listRoute(qReq("Tofu plans"))).json() as { results: { threadId: string; matches: unknown[] }[] };
+    expect(tOnly.results.find((r) => r.threadId === OWN_CHAT)?.matches).toEqual([]);
+    expect([(await listRoute(qReq("ab"))).status, (await listRoute(qReq("x".repeat(101)))).status]).toEqual([400, 400]);
+    expect(((await (await listRoute(qReq())).json()) as { id: string }[]).map((r) => r.id)).toEqual([OWN_CHAT, OWN_PLAN]);
+  });
+  it("tracks weekly-review unread across list/open/paging/accounts and GET /threads/unread", async () => {
+    const listed = async () => (await (await listRoute(qReq())).json()) as { id: string; unread: boolean }[];
+    const count = async () => {
+      const r = await unreadRoute(unreadReq()); expect(r.status).toBe(200);
+      return ((await r.json()) as { unread: number }).unread;
     };
-    const chain: Record<string, unknown> = {
-      select: (_cols?: string, opts?: { head?: boolean; count?: string }) => {
-        head = opts?.head === true && opts.count === "exact"; return chain;
-      },
-      update: (p: Row) => { mode = "update"; patch = p; return chain; },
-      delete: () => { mode = "delete"; return chain; },
-      eq: (col: string, val: unknown) => { filters.push((row) => row[col] === val); return chain; },
-      is: (col: string, val: unknown) => {
-        filters.push((row) => (row[col] ?? null) === val); return chain;
-      },
-      lt: (col: string, val: number) => { filters.push((row) => Number(row[col]) < val); return chain; },
-      lte: (col: string, val: string) => {
-        filters.push((row) => row[col] != null && Date.parse(String(row[col])) <= Date.parse(val));
-        return chain;
-      },
-      not: (col: string, operator: string, val: unknown) => {
-        if (operator !== "is" || val !== null) throw new Error(`unsupported not(${operator})`);
-        filters.push((row) => (row[col] ?? null) !== null); return chain;
-      },
-      in: (col: string, vals: unknown[]) => {
-        filters.push((row) => vals.includes(row[col])); return chain;
-      },
-      textSearch: (col: string, q: string) => {
-        const needle = q.toLocaleLowerCase("en-US");
-        filters.push((row) => String(row[col] ?? "").toLocaleLowerCase("en-US").includes(needle));
-        return chain;
-      },
-      order: () => chain,
-      range: () => chain,
-      limit: () => chain,
-      maybeSingle: async () => {
-        const rows = apply();
-        return { data: rows[0] ?? null, error: null };
-      },
-      then: (resolve: (value: { data: Row[] | null; error: null; count?: number }) => unknown) => {
-        const rows = apply();
-        return Promise.resolve(head ? { data: null, error: null, count: rows.length }
-          : { data: rows, error: null }).then(resolve);
-      },
-    };
-    return chain;
-  };
-  return { from } as never;
-}
-
-function seeded() {
-  return makeClient({
-    coach_threads: [
-      { id: OWN_CHAT, user_id: "u1", title: "Tofu plans", kind: "chat",
-        last_message_at: "2026-10-01T12:00:00Z", deleted_at: null, summary: "a running summary" },
-      { id: OWN_PLAN, user_id: "u1", title: "Plan sheet", kind: "plan",
-        last_message_at: "2026-10-01T10:00:00Z", deleted_at: null, summary: null },
-      { id: FOREIGN_CHAT, user_id: "u2", title: "Someone else's chat", kind: "chat",
-        last_message_at: "2026-10-01T09:00:00Z", deleted_at: null, summary: null },
-    ],
-    coach_messages: [
-      { id: MSG_1, thread_id: OWN_CHAT, user_id: "u1", role: "user",
-        content: "I really enjoy tofu for breakfast", seq: 1, created_at: "2026-10-01T12:00:00Z" },
-      { id: MSG_2, thread_id: OWN_PLAN, user_id: "u1", role: "user",
-        content: "tofu stir fry for dinner", seq: 1, created_at: "2026-10-01T10:00:00Z" },
-    ],
-  });
-}
-
-const deleteReq = (id: string) =>
-  new Request(`https://app.test/api/coach/threads/${id}`, { method: "DELETE" });
-const clearReq = (id: string) =>
-  new Request(`https://app.test/api/coach/threads/${id}/messages`, { method: "DELETE" });
-const patchReq = (id: string, body: unknown) =>
-  new Request(`https://app.test/api/coach/threads/${id}`, {
-    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  });
-const listReq = (q?: string) => new Request(
-  `https://app.test/api/coach/threads${q !== undefined ? `?q=${encodeURIComponent(q)}` : ""}`);
-
-beforeEach(() => {
-  resetRateLimits();
-  vi.stubEnv("COACH_ENABLED", "1");
-});
-afterEach(() => { vi.unstubAllEnvs(); });
-
-describe("DELETE /api/coach/threads/[id]", () => {
-  it("soft-deletes an owned chat", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await deleteThreadRoute(deleteReq(OWN_CHAT), { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-  });
-
-  it("404s a plan thread, and a foreign chat, like an unknown id", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await deleteThreadRoute(deleteReq(OWN_PLAN),
-      { params: Promise.resolve({ id: OWN_PLAN }) })).status).toBe(404);
-    expect((await deleteThreadRoute(deleteReq(FOREIGN_CHAT),
-      { params: Promise.resolve({ id: FOREIGN_CHAT }) })).status).toBe(404);
-  });
-
-  it("401s when the caller is not signed in", async () => {
-    vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in to continue."));
-    const res = await deleteThreadRoute(deleteReq(OWN_CHAT), { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(401);
-  });
-});
-
-describe("DELETE /api/coach/threads/[id]/messages (clear)", () => {
-  it("deletes every message, nulls the summary and last_message_at, keeps the title", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await clearRoute(clearReq(OWN_CHAT), { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(204);
-    /* eslint-disable @typescript-eslint/no-explicit-any */
-    const raw = client as any;
-    const { data: threadRows } = await raw.from("coach_threads").select().eq("id", OWN_CHAT);
-    expect(threadRows[0]).toMatchObject({ title: "Tofu plans", summary: null, last_message_at: null });
-    const { data: messageRows } = await raw.from("coach_messages").select().eq("thread_id", OWN_CHAT);
-    expect(messageRows).toHaveLength(0);
-    /* eslint-enable @typescript-eslint/no-explicit-any */
-  });
-
-  it("404s a plan thread and a foreign chat", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await clearRoute(clearReq(OWN_PLAN),
-      { params: Promise.resolve({ id: OWN_PLAN }) })).status).toBe(404);
-    expect((await clearRoute(clearReq(FOREIGN_CHAT),
-      { params: Promise.resolve({ id: FOREIGN_CHAT }) })).status).toBe(404);
-  });
-
-  it("401s when the caller is not signed in", async () => {
-    vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in to continue."));
-    const res = await clearRoute(clearReq(OWN_CHAT), { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(401);
-  });
-});
-
-describe("PATCH /api/coach/threads/[id] (rename)", () => {
-  it("renames an owned chat and returns the thread summary shape", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await patchThreadRoute(patchReq(OWN_CHAT, { title: "New title" }),
-      { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ id: OWN_CHAT, title: "New title", kind: "chat" });
-  });
-
-  it("400s an empty or over-long title", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await patchThreadRoute(patchReq(OWN_CHAT, { title: "" }),
-      { params: Promise.resolve({ id: OWN_CHAT }) })).status).toBe(400);
-    expect((await patchThreadRoute(patchReq(OWN_CHAT, { title: "x".repeat(81) }),
-      { params: Promise.resolve({ id: OWN_CHAT }) })).status).toBe(400);
-  });
-
-  it("404s a plan thread and a foreign chat", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await patchThreadRoute(patchReq(OWN_PLAN, { title: "Nope" }),
-      { params: Promise.resolve({ id: OWN_PLAN }) })).status).toBe(404);
-    expect((await patchThreadRoute(patchReq(FOREIGN_CHAT, { title: "Nope" }),
-      { params: Promise.resolve({ id: FOREIGN_CHAT }) })).status).toBe(404);
-  });
-
-  it("401s when the caller is not signed in", async () => {
-    vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in to continue."));
-    const res = await patchThreadRoute(patchReq(OWN_CHAT, { title: "Nope" }),
-      { params: Promise.resolve({ id: OWN_CHAT }) });
-    expect(res.status).toBe(401);
-  });
-});
-
-describe("GET /api/coach/threads?q= (search)", () => {
-  it("matches a thread by title and a thread by message content, active chats only", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await listOrSearchRoute(listReq("tofu"));
-    expect(res.status).toBe(200);
-    const { results } = await res.json() as { results: { threadId: string; title: string | null;
-      matches: { messageId: string; snippet: string; at: string }[] }[] };
-    // Only the owned chat (OWN_PLAN is kind "plan" and FOREIGN_CHAT belongs to u2).
-    expect(results).toHaveLength(1);
-    expect(results[0].threadId).toBe(OWN_CHAT);
-    expect(results[0].matches).toHaveLength(1);
-    expect(results[0].matches[0]).toMatchObject({ messageId: MSG_1 });
-  });
-
-  it("a title-only match still appears, with an empty matches array", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await listOrSearchRoute(listReq("Tofu plans"));
-    const { results } = await res.json() as { results: { threadId: string; matches: unknown[] }[] };
-    expect(results.find((r) => r.threadId === OWN_CHAT)?.matches).toEqual([]);
-  });
-
-  it("400s a query shorter than 3 or longer than 100 characters", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await listOrSearchRoute(listReq("ab"))).status).toBe(400);
-    expect((await listOrSearchRoute(listReq("x".repeat(101)))).status).toBe(400);
-  });
-
-  it("without q, behaves exactly like the existing listing", async () => {
-    const client = seeded();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await listOrSearchRoute(listReq());
-    const rows = await res.json() as { id: string }[];
-    expect(rows.map((r) => r.id)).toEqual([OWN_CHAT, OWN_PLAN]);
-  });
-});
-
-describe("weekly-review unread badge (audit P2 #15)", () => {
-  const WEEKLY = "3f1b1a2c-0000-4000-8000-000000000004";
-  const FOREIGN_WEEKLY = "3f1b1a2c-0000-4000-8000-000000000005";
-  const DELIVERED = "2026-10-12T00:30:00.000Z";
-
-  function withReview() {
-    return makeClient({
-      coach_threads: [
-        { id: OWN_CHAT, user_id: "u1", title: "Tofu plans", kind: "chat",
-          last_message_at: "2026-10-01T12:00:00Z", deleted_at: null, unread_at: null },
-        { id: WEEKLY, user_id: "u1", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: null, unread_at: DELIVERED },
-        { id: FOREIGN_WEEKLY, user_id: "u2", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: null, unread_at: DELIVERED },
-      ],
-      coach_messages: [
-        { id: MSG_1, thread_id: WEEKLY, user_id: "u1", role: "assistant",
-          content: "Based on your logged week, logging was the strongest pattern.", seq: 1,
-          created_at: DELIVERED, tool_calls: [] },
-      ],
-    });
-  }
-  const open = (id: string, query = "") => getThreadRoute(
-    new Request(`https://app.test/api/coach/threads/${id}${query}`),
-    { params: Promise.resolve({ id }) });
-  const listed = async () => (await (await listOrSearchRoute(listReq())).json()) as
-    { id: string; unread: boolean }[];
-
-  it("lists a delivered review as unread, and only this account's threads", async () => {
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: withReview() });
-    const rows = await listed();
-    expect(Object.fromEntries(rows.map((r) => [r.id, r.unread])))
-      .toEqual({ [WEEKLY]: true, [OWN_CHAT]: false });
-  });
-
-  it("opening the thread clears the mark; the listing then reads it as read", async () => {
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: withReview() });
-    const res = await open(WEEKLY, "?limit=50");
-    expect(res.status).toBe(200);
-    const body = await res.json() as { thread: Record<string, unknown> };
-    expect(body.thread).not.toHaveProperty("unread_at");
-    expect((await listed()).find((r) => r.id === WEEKLY)?.unread).toBe(false);
-  });
-
-  it("loading an older page is not an open and leaves the mark", async () => {
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: withReview() });
-    expect((await open(WEEKLY, "?before=5&limit=20")).status).toBe(200);
-    expect((await listed()).find((r) => r.id === WEEKLY)?.unread).toBe(true);
-  });
-
-  it("another account's review cannot be opened or cleared", async () => {
-    const client = withReview();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await open(FOREIGN_WEEKLY)).status).toBe(404);
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u2", client });
-    expect((await listed()).map((r) => [r.id, r.unread])).toEqual([[FOREIGN_WEEKLY, true]]);
-  });
-});
-
-describe("GET /api/coach/threads/unread", () => {
-  const WEEKLY = "3f1b1a2c-0000-4000-8000-000000000004";
-  const FOREIGN_WEEKLY = "3f1b1a2c-0000-4000-8000-000000000005";
-  const DELETED_WEEKLY = "3f1b1a2c-0000-4000-8000-000000000006";
-  const DELIVERED = "2026-10-12T00:30:00.000Z";
-  const unreadReq = () => new Request("https://app.test/api/coach/threads/unread");
-
-  function withReviews() {
-    return makeClient({
-      coach_threads: [
-        { id: OWN_CHAT, user_id: "u1", title: "Tofu plans", kind: "chat",
-          last_message_at: "2026-10-01T12:00:00Z", deleted_at: null, unread_at: null },
-        { id: WEEKLY, user_id: "u1", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: null, unread_at: DELIVERED },
-        { id: DELETED_WEEKLY, user_id: "u1", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: DELIVERED, unread_at: DELIVERED },
-        { id: FOREIGN_WEEKLY, user_id: "u2", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: null, unread_at: DELIVERED },
-      ],
-      coach_messages: [],
-    });
-  }
-  const count = async () => {
-    const res = await unreadRoute(unreadReq());
-    expect(res.status).toBe(200);
-    return (await res.json()) as { unread: number };
-  };
-
-  it("counts only this account's live unread threads, never another account's", async () => {
-    const client = withReviews();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect(await count()).toEqual({ unread: 1 });
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u3", client });
-    expect(await count()).toEqual({ unread: 0 });
-  });
-
-  it("agrees with the listing and drops to zero once the thread is opened", async () => {
-    const client = withReviews();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const listed = (await (await listOrSearchRoute(listReq())).json()) as { unread: boolean }[];
-    expect((await count()).unread).toBe(listed.filter((row) => row.unread).length);
-    await getThreadRoute(new Request(`https://app.test/api/coach/threads/${WEEKLY}`),
-      { params: Promise.resolve({ id: WEEKLY }) });
-    expect(await count()).toEqual({ unread: 0 });
-    // Opening u1's review leaves the other account's mark alone.
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u2", client });
-    expect(await count()).toEqual({ unread: 1 });
-  });
-
-  it("is rate limited per account at the thread list's 60 per minute", async () => {
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: withReviews() });
+    const client = makeFakeSupabase(reviewDb()); asUser("u1", client);
+    expect(Object.fromEntries((await listed()).map((r) => [r.id, r.unread])))
+      .toEqual({ [WEEKLY]: true, [OWN_CHAT]: false, [OWN_PLAN]: false });
+    expect([await count(), (await openReq(WEEKLY, "?before=5&limit=20")).status]).toEqual([1, 200]);
+    expect([(await listed()).find((r) => r.id === WEEKLY)?.unread, (await openReq(FOREIGN_WEEKLY)).status]).toEqual([true, 404]);
+    asUser("u3", client); expect(await count()).toBe(0);
+    asUser("u1", client); const opened = await openReq(WEEKLY, "?limit=50");
+    expect(opened.status).toBe(200);
+    expect(((await opened.json()) as { thread: Row }).thread).not.toHaveProperty("unread_at");
+    expect([(await listed()).find((r) => r.id === WEEKLY)?.unread, await count()]).toEqual([false, 0]);
+    asUser("u2", client);
+    expect([(await listed()).map((r) => [r.id, r.unread]), await count()]).toEqual([[[FOREIGN_WEEKLY, true]], 1]);
+    resetRateLimits(); asUser("u1", makeFakeSupabase(reviewDb()));
     for (let i = 0; i < 60; i += 1) expect((await unreadRoute(unreadReq())).status).toBe(200);
     expect((await unreadRoute(unreadReq())).status).toBe(429);
-  });
-
-  it("answers 500 when the count cannot be read, and 404 with the coach off", async () => {
-    const broken = { from: () => {
-      const chain: Record<string, unknown> = {
-        then: (resolve: (value: unknown) => unknown) =>
-          Promise.resolve({ data: null, count: null, error: { message: "down" } }).then(resolve),
-      };
-      for (const name of ["select", "eq", "is", "not"]) chain[name] = () => chain;
-      return chain;
-    } } as never;
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: broken });
+    resetRateLimits(); asUser("u1", makeFakeSupabase({}, { failing: new Set(["coach_threads"]) }));
     expect((await unreadRoute(unreadReq())).status).toBe(500);
-    vi.stubEnv("COACH_ENABLED", "0");
-    expect((await unreadRoute(unreadReq())).status).toBe(404);
+    unauth(); expect((await unreadRoute(unreadReq())).status).toBe(401);
+    vi.stubEnv("COACH_ENABLED", "0"); expect((await unreadRoute(unreadReq())).status).toBe(404);
   });
-
-  it("refuses an unauthenticated caller", async () => {
-    vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in."));
-    expect((await unreadRoute(unreadReq())).status).toBe(401);
+  it("manages weekly-review thread like a chat while 404ing plan and foreign threads", async () => {
+    const client = makeFakeSupabase(reviewDb()); asUser("u1", client);
+    expect(await (await patchRoute(patchReq(WEEKLY, { title: "Sunday notes" }), routeParams(WEEKLY))).json())
+      .toMatchObject({ id: WEEKLY, title: "Sunday notes", kind: "weekly_review" });
+    expect((await clearRoute(clrReq(WEEKLY), routeParams(WEEKLY))).status).toBe(204);
+    expect((await readRows(client, "coach_threads", "id", WEEKLY))[0])
+      .toMatchObject({ title: "Sunday notes", summary: null, last_message_at: null, unread_at: null });
+    expect(await readRows(client, "coach_messages", "thread_id", WEEKLY)).toHaveLength(0);
+    expect((await delRoute(delReq(WEEKLY), routeParams(WEEKLY))).status).toBe(200);
+    expect((await readRows(client, "coach_threads", "id", WEEKLY))[0].deleted_at).toEqual(expect.any(String));
+    const fresh = makeFakeSupabase(reviewDb());
+    for (const [uid, id] of [["u1", OWN_PLAN], ["u2", WEEKLY]] as const) {
+      asUser(uid, fresh);
+      for (const call of [patchRoute(patchReq(id, { title: "x" }), routeParams(id)),
+        clearRoute(clrReq(id), routeParams(id)), delRoute(delReq(id), routeParams(id))])
+        expect((await call).status).toBe(404);
+    }
+  });
+  it.each<[string, string | null, boolean, string, boolean]>([
+    ["cleared", DELIVERED, false, "", true], ["nothing to clear", null, false, "", true],
+    ["older page", DELIVERED, true, "?before=5", true], ["write failure", DELIVERED, true, "", false],
+  ])("GET /threads/[id] cleared=%s", async (_l, unreadAt, failUpdate, qs, expected) => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    asUser("u1", makeFakeSupabase(reviewDb(unreadAt), failUpdate ? { failUpdate: new Set(["coach_threads"]) } : {}));
+    const body = await (await openReq(WEEKLY, qs)).json() as { cleared: boolean; messages?: unknown[] };
+    expect(body.cleared).toBe(expected); if (!expected) expect(body).toHaveProperty("messages");
+    spy.mockRestore();
   });
 });
-
-describe("the weekly-review thread is managed like a chat (UI gap b)", () => {
-  const WEEKLY = "3f1b1a2c-0000-4000-8000-000000000007";
-  const DELIVERED = "2026-10-12T00:30:00.000Z";
-  function withReviewThread() {
-    return makeClient({
-      coach_threads: [
-        { id: WEEKLY, user_id: "u1", title: "Weekly review", kind: "weekly_review",
-          last_message_at: DELIVERED, deleted_at: null, unread_at: DELIVERED, summary: "s" },
-        { id: OWN_PLAN, user_id: "u1", title: "Plan sheet", kind: "plan",
-          last_message_at: null, deleted_at: null, unread_at: null, summary: null },
-      ],
+describe("saved chat cap, seqCeiling, pending draft, and searchChatThreads", () => {
+  const rows: MessageRow[] = [{ id: "m1", thread_id: OWN_CHAT, user_id: "u1", role: "user", content: "hi",
+    seq: 1, tool_calls: [], policy_checks: [], deflected: false, model_id: null, ai_call_id: null }];
+  const model = { provider: "gemini" as const, modelId: "" };
+  const INT4_MAX = 2_147_483_647;
+  it("enforces chat capacity, atomic cap RPC mapping, plan persistence, and kind guards", async () => {
+    const filters: Row = {};
+    const chain = { select: () => chain, eq: (k: string, v: unknown) => { filters[k] = v; return chain; },
+      is: (k: string, v: unknown) => { filters[k] = v; return chain; },
+      then: (res: (v: unknown) => unknown) => Promise.resolve({ count: 9, error: null }).then(res) };
+    await expect(assertChatCapacity({ from: () => chain } as never, "u1")).rejects.toMatchObject({ status: 409, code: "chat_limit" });
+    expect(filters).toEqual({ user_id: "u1", kind: "chat", deleted_at: null });
+    const calls: { fn: string; args: Row }[] = [];
+    const mkAdmin = (error: unknown, data: unknown) =>
+      ({ rpc: async (fn: string, args: Row) => { calls.push({ fn, args }); return { data, error }; } }) as never;
+    await expect(persist({} as never, OWN_CHAT, rows, "hi", undefined, "chat",
+      mkAdmin({ code: "P0001", message: "coach_chat_limit" }, null))).rejects.toMatchObject({ status: 409, code: "chat_limit" });
+    expect(calls.map((c) => c.fn)).toEqual(["coach_save_turn"]); calls.length = 0;
+    await persist({} as never, OWN_CHAT, rows, "Meal ideas", null, "plan", mkAdmin(null, [{ id: "m1", seq: 1 }]));
+    expect(calls).toEqual([{ fn: "coach_save_turn", args: { p_user_id: "u1", p_thread_id: OWN_CHAT,
+      p_kind: "plan", p_new_title: "Meal ideas", p_rows: rows, p_summary: null } }]);
+    const turnDb = (kind: string | null, role: "user" | "assistant" = "user") => makeFakeSupabase({
+      coach_threads: kind ? [{ id: OWN_CHAT, user_id: "u1", kind, deleted_at: null }] : [],
+      coach_messages: [{ id: "m1", thread_id: OWN_CHAT, user_id: "u1", role, content: "why?", seq: 2, tool_calls: [] },
+        { id: "m2", thread_id: OWN_CHAT, user_id: "u1", role: "assistant", content: "Because…", seq: 3, tool_calls: [] }],
+    });
+    const plan = turnDb("plan");
+    await expect(resolveThread(plan, "u1", OWN_CHAT, () => "new", "chat")).rejects.toMatchObject({ status: 404 });
+    await expect(resolveThread(plan, "u1", OWN_CHAT, () => "new", "plan")).resolves.toBe(OWN_CHAT);
+    for (const src of [plan, turnDb(null), turnDb("chat", "assistant")])
+      await expect(storedTurn(src, src, "u1", "m1", model, { threadId: null, kind: "chat" })).rejects.toMatchObject({ status: 404 });
+    await expect(storedTurn(turnDb("chat"), turnDb("chat"), "u1", "m1", model,
+      { threadId: "3f1b1a2c-0000-4000-8000-000000000099", kind: "chat" })).rejects.toMatchObject({ status: 404 });
+    const weekly = turnDb("weekly_review");
+    expect([await resolveThread(weekly, "u1", OWN_CHAT, () => "new", "chat"),
+      await resolveThread(weekly, "u1", OWN_CHAT, () => "new")]).toEqual([OWN_CHAT, OWN_CHAT]);
+    await expect(resolveThread(weekly, "u1", OWN_CHAT, () => "new", "plan")).rejects.toMatchObject({ status: 404 });
+    const replay = await storedTurn(weekly, weekly, "u1", "m1", model, { threadId: OWN_CHAT, kind: "chat" });
+    expect([replay?.threadId, replay?.messages.map((m) => m.id)]).toEqual([OWN_CHAT, ["m1", "m2"]]);
+    await expect(storedTurn(weekly, weekly, "u1", "m1", model, { threadId: OWN_CHAT, kind: "plan" }))
+      .rejects.toMatchObject({ status: 404 });
+  });
+  it.each<[string | null, number]>([
+    [null, INT4_MAX], ["100", 100], ["1", 1], [String(INT4_MAX + 1), INT4_MAX], [String(Number.MAX_SAFE_INTEGER), INT4_MAX],
+    ["not-a-number", INT4_MAX], ["", INT4_MAX], ["Infinity", INT4_MAX], ["-5", INT4_MAX], ["0", INT4_MAX],
+  ])("seqCeiling(%j) -> %i", (input, expected) => expect(seqCeiling(input)).toBe(expected));
+  it("handles pending drafts and ranks searchChatThreads per thread before capping", async () => {
+    const di = (seq: number, label: string, grams: number) => ({ seq, label, foodRefId: null, catalogFoodRevisionId: null,
+      grams, qty: grams, unit: "g", portionId: null, confidence: 0.8, policy: { verdict: "unverified" as const },
+      alternatives: [], autoResolved: true });
+    const draft = (status: "pending" | "dismissed" = "pending"): LogDraftBlockV1 => ({
+      kind: "log_draft", v: 1, id: "draft-1", source: "capture", method: "photo", localDate: "2026-09-20", slot: "coffee",
+      policy: { blocked: false }, status, draft: { draftId: "draft-1", method: "photo", notes: [],
+        spend: { usedToday: 0, softCap: 10 }, items: [di(0, "Toast with butter and jam", 60),
+          di(1, "Scrambled eggs", 120), di(2, "Sausage patty", 85), di(3, "Sauteed mushrooms", 50)] },
+    });
+    const mi = (name: string, grams: number, ref: string, rev: number | null = null) => ({ name, grams,
+      foodRefId: `3f1b1a2c-0000-4000-8000-0000000000${ref}`, catalogFoodRevisionId: rev,
+      kcalPer100g: 150, proteinPer100g: 12, carbsPer100g: 10, fatPer100g: 6, verdict: "allowed" });
+    const dDb = (msgs: Row[]) => makeFakeSupabase({ coach_threads: [{ id: OWN_CHAT, summary: null }], coach_messages: msgs });
+    const turn = (status: "pending" | "dismissed" = "pending"): Row => ({
+      thread_id: OWN_CHAT, role: "assistant", content: "Found.", seq: 2, tool_calls: { blocks: [draft(status)] } });
+    const after = async (action: Row) => (await threadHistory(dDb([turn(),
+      { thread_id: OWN_CHAT, role: "assistant", content: "Done.", seq: 4, tool_calls: { actions: [action] } }]), OWN_CHAT)).pendingDraft;
+    const open = await threadHistory(dDb([turn()]), OWN_CHAT);
+    for (const txt of ["Sausage patty, 85 g", "Scrambled eggs, 120 g", "coffee"]) expect(open.pendingDraft).toContain(txt);
+    expect(await after({ actionId: "a1", kind: "log_meal", date: "2026-09-20", slot: "coffee", flagged: [],
+      items: [mi("Toast with butter and jam", 60, "11"), mi("Scrambled eggs", 120, "12"),
+        mi("bison patty", 85, "2a"), mi("Sauteed mushrooms", 50, "13")] })).toBeNull();
+    expect(await after({ actionId: "a2", kind: "log_meal", date: "2026-09-20", slot: "snack", flagged: [],
+      items: [mi("Banana, raw", 118, "3b", 12)] })).toContain("Sausage patty, 85 g");
+    expect(await after({ kind: "log_weight", actionId: "a2", kg: 81.6, flagged: [] })).toContain("Sausage patty, 85 g");
+    expect((await threadHistory(dDb([turn("dismissed")]), OWN_CHAT)).pendingDraft).toBeNull();
+    expect(await threadHistory(dDb([]), null)).toMatchObject({ pendingDraft: null, messages: [] });
+    const searchDb = (): Db => ({
+      coach_threads: [mkThread("busy", "account", "chat", "Daily log", { last_message_at: "2026-10-10T00:00:00Z" }),
+        mkThread("quiet", "account", "chat", "Dinner ideas", { last_message_at: "2026-09-01T00:00:00Z" })],
       coach_messages: [
-        { id: MSG_1, thread_id: WEEKLY, user_id: "u1", role: "assistant", content: "Your week",
-          seq: 1, created_at: DELIVERED, review_week: "2026-10-05" },
+        ...Array.from({ length: 300 }, (_, i) => ({ id: `b-${String(i).padStart(3, "0")}`, user_id: "account",
+          thread_id: "busy", content: "chicken again",
+          created_at: `2026-10-0${1 + (i % 9)}T00:00:${String(i % 60).padStart(2, "0")}Z` })),
+        ...[1, 2].map((n) => ({ id: `q-${n}`, user_id: "account", thread_id: "quiet",
+          content: "a chicken curry", created_at: `2026-08-0${n}T00:00:00Z` })),
       ],
     });
-  }
-  /* eslint-disable @typescript-eslint/no-explicit-any */
-  const rows = async (client: unknown, table: string, col: string, id: string) =>
-    (await (client as any).from(table).select().eq(col, id)).data as Row[];
-  /* eslint-enable @typescript-eslint/no-explicit-any */
-  const params = (id: string) => ({ params: Promise.resolve({ id }) });
-
-  it("renames it", async () => {
-    const client = withReviewThread();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    const res = await patchThreadRoute(patchReq(WEEKLY, { title: "Sunday notes" }), params(WEEKLY));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ id: WEEKLY, title: "Sunday notes", kind: "weekly_review" });
-  });
-
-  it("clears its transcript and its unread mark, keeping the title", async () => {
-    const client = withReviewThread();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await clearRoute(clearReq(WEEKLY), params(WEEKLY))).status).toBe(204);
-    expect((await rows(client, "coach_threads", "id", WEEKLY))[0]).toMatchObject({
-      title: "Weekly review", summary: null, last_message_at: null, unread_at: null });
-    expect(await rows(client, "coach_messages", "thread_id", WEEKLY)).toHaveLength(0);
-  });
-
-  it("deletes it", async () => {
-    const client = withReviewThread();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await deleteThreadRoute(deleteReq(WEEKLY), params(WEEKLY))).status).toBe(200);
-    expect((await rows(client, "coach_threads", "id", WEEKLY))[0].deleted_at).toEqual(expect.any(String));
-  });
-
-  it("still 404s a plan thread on rename, clear and delete", async () => {
-    const client = withReviewThread();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client });
-    expect((await patchThreadRoute(patchReq(OWN_PLAN, { title: "x" }), params(OWN_PLAN))).status).toBe(404);
-    expect((await clearRoute(clearReq(OWN_PLAN), params(OWN_PLAN))).status).toBe(404);
-    expect((await deleteThreadRoute(deleteReq(OWN_PLAN), params(OWN_PLAN))).status).toBe(404);
-  });
-
-  it("still 404s another account's review thread", async () => {
-    const client = withReviewThread();
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u2", client });
-    expect((await patchThreadRoute(patchReq(WEEKLY, { title: "x" }), params(WEEKLY))).status).toBe(404);
-    expect((await clearRoute(clearReq(WEEKLY), params(WEEKLY))).status).toBe(404);
-    expect((await deleteThreadRoute(deleteReq(WEEKLY), params(WEEKLY))).status).toBe(404);
+    const ranked = await searchChatThreads(makeFakeSupabase(searchDb()), "account", "chicken");
+    expect([ranked.map((r) => r.threadId), ranked[0].matches.length, ranked[1].matches.map((m) => m.messageId)])
+      .toEqual([["busy", "quiet"], 3, ["q-2", "q-1"]]);
+    expect(await searchChatThreads(makeFakeSupabase(searchDb()), "account", "Dinner"))
+      .toEqual([{ threadId: "quiet", title: "Dinner ideas", matches: [] }]);
+    await expect(searchChatThreads(makeFakeSupabase(searchDb(), { failing: new Set(["coach_messages"]) }), "account", "chicken"))
+      .rejects.toMatchObject({ status: 503, code: "history_unavailable" });
   });
 });
-
-describe("GET /api/coach/threads/[id] says whether the unread mark was cleared (UI gap a)", () => {
-  const WEEKLY = "3f1b1a2c-0000-4000-8000-000000000008";
-  const DELIVERED = "2026-10-12T00:30:00.000Z";
-  const seed = (unreadAt: string | null) => makeClient({
-    coach_threads: [{ id: WEEKLY, user_id: "u1", title: "Weekly review", kind: "weekly_review",
-      last_message_at: DELIVERED, deleted_at: null, unread_at: unreadAt }],
-    coach_messages: [],
-  });
-  /** The same client, with every coach_threads update refused. */
-  function refusingClears(client: unknown) {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
-    return { from: (table: string) => {
-      const chain = (client as any).from(table);
-      if (table !== "coach_threads") return chain;
-      chain.update = () => {
-        const failed: Record<string, unknown> = {
-          eq: () => failed, lte: () => failed,
-          then: (resolve: (value: unknown) => unknown) =>
-            Promise.resolve({ data: null, error: { message: "down" } }).then(resolve),
-        };
-        return failed;
-      };
-      return chain;
-    } } as never;
-    /* eslint-enable @typescript-eslint/no-explicit-any */
-  }
-  const open = async (client: unknown, query = "") => {
-    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: client as never });
-    const res = await getThreadRoute(new Request(`https://app.test/api/coach/threads/${WEEKLY}${query}`),
-      { params: Promise.resolve({ id: WEEKLY }) });
-    expect(res.status).toBe(200);
-    return (await res.json()) as { cleared: boolean };
+describe("threads-client", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const reply = (status: number, body?: unknown, ct = "application/json") => {
+    const fn = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => new Response(
+      body === undefined ? null : typeof body === "string" ? body : JSON.stringify(body),
+      { status, headers: { "content-type": ct } }));
+    return fn as unknown as typeof fetch & typeof fn;
   };
-
-  it("is true when the open cleared the mark", async () => {
-    expect((await open(seed(DELIVERED))).cleared).toBe(true);
-  });
-
-  it("is true when there was nothing to clear", async () => {
-    expect((await open(seed(null))).cleared).toBe(true);
-  });
-
-  it("is true for an older page, which is not an open and clears nothing", async () => {
-    expect((await open(refusingClears(seed(DELIVERED)), "?before=5")).cleared).toBe(true);
-  });
-
-  it("is false, with the transcript still answered, when the clear write fails", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const body = await open(refusingClears(seed(DELIVERED)));
-    expect(body.cleared).toBe(false);
-    expect(body).toHaveProperty("messages");
-    spy.mockRestore();
+  beforeEach(() => { unbindAccount(); bindAccount(A); });
+  afterEach(() => { unbindAccount(); });
+  it("handles delete, clear, rename, search, and unread count client contracts", async () => {
+    const del = reply(204);
+    expect(await deleteThread("t 1", { fetchImpl: del })).toBe("deleted");
+    expect([del.mock.calls[0][0], del.mock.calls[0][1]?.method, new Headers(del.mock.calls[0][1]?.headers).get("x-smc-account")])
+      .toEqual(["/api/coach/threads/t%201", "DELETE", A]);
+    expect(await deleteThread("t1", { fetchImpl: reply(404, { error: "not_found" }) })).toBe("missing");
+    for (const bad of [reply(405, ""), reply(404, "<html>", "text/html")])
+      await expect(deleteThread("t1", { fetchImpl: bad })).rejects.toBeInstanceOf(ThreadsUnavailable);
+    await expect(deleteThread("t1", { fetchImpl: reply(429, { error: "rate_limited", message: "Slow down." }) }))
+      .rejects.toMatchObject({ name: "ThreadsError", status: 429, message: "Slow down." });
+    const drop = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+    await expect(deleteThread("t1", { fetchImpl: drop })).rejects.toMatchObject({ message: "No connection. Try again." });
+    const clr = reply(204);
+    expect(await clearThreadMessages("t1", { fetchImpl: clr })).toBe("cleared");
+    expect([clr.mock.calls[0][0], clr.mock.calls[0][1]?.method]).toEqual(["/api/coach/threads/t1/messages", "DELETE"]);
+    await expect(clearThreadMessages("t1", { fetchImpl: reply(404, "Not found", "text/plain") }))
+      .rejects.toBeInstanceOf(ThreadsUnavailable);
+    const ren = reply(200, { id: "t1", title: "Dinner ideas", kind: "chat", lastMessageAt: null });
+    expect(await renameThread("t1", "  Dinner   ideas ", { fetchImpl: ren }))
+      .toEqual({ id: "t1", title: "Dinner ideas", kind: "chat", lastMessageAt: null });
+    expect([ren.mock.calls[0][1]?.method, JSON.parse(String(ren.mock.calls[0][1]?.body))])
+      .toEqual(["PATCH", { title: "Dinner ideas" }]);
+    const unused = reply(200, {});
+    for (const bad of ["   ", "x".repeat(81)])
+      await expect(renameThread("t1", bad, { fetchImpl: unused })).rejects.toBeInstanceOf(ThreadsError);
+    expect(cleanTitle("x".repeat(80))).toHaveLength(80);
+    await expect(renameThread("t1", "New", { fetchImpl: reply(404, { error: "not_found" }) }))
+      .rejects.toMatchObject({ status: 404 });
+    const results = [{ threadId: "t1", title: "Salmon",
+      matches: [{ messageId: "m1", snippet: "…grilled salmon…", at: "2026-10-01T12:00:00Z" }] }];
+    const srch = reply(200, { results });
+    expect(await searchThreads(" salm ", { fetchImpl: srch })).toEqual(results);
+    expect(srch.mock.calls[0][0]).toBe("/api/coach/threads?q=salm");
+    for (const bad of ["sa", "x".repeat(101)]) expect(await searchThreads(bad, { fetchImpl: unused })).toEqual([]);
+    expect(unused).not.toHaveBeenCalled();
+    await expect(searchThreads("salmon", { fetchImpl: reply(200, [{ id: "t1" }]) }))
+      .rejects.toBeInstanceOf(ThreadsUnavailable);
+    expect(await searchThreads("salmon", { fetchImpl: reply(200, { results: [...results, { title: "no id" }, null] }) }))
+      .toEqual(results);
+    const cnt = reply(200, { unread: 2 });
+    expect(await countUnreadThreads({ fetchImpl: cnt })).toBe(2);
+    expect([cnt.mock.calls[0][0], cnt.mock.calls[0][1]?.cache, new Headers(cnt.mock.calls[0][1]?.headers).get("x-smc-account")])
+      .toEqual(["/api/coach/threads/unread", "no-store", A]);
+    expect(await countUnreadThreads({ fetchImpl: reply(404, { error: "not_found" }) })).toBeNull();
+    for (const bad of [reply(429, { error: "rate_limited" }), reply(200, { unread: "2" }), reply(200, { unread: -1 })])
+      await expect(countUnreadThreads({ fetchImpl: bad })).rejects.toBeInstanceOf(ThreadsError);
   });
 });

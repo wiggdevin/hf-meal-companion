@@ -1,29 +1,14 @@
-/**
- * The contrast table (2026-10-04, owner: the Settings protein card's explanation was "unreadable" —
- * cream `text-on-olive` on a 7 % tint over ivory, 1.1:1). Every text role the design system defines,
- * on every surface it defines, with the WCAG 2.2 contrast computed from the token hex values in
- * app/design-tokens.css and app/globals.css — never from numbers copied here — so a token edit that
- * breaks a pair fails tests/design/contrast.test.ts.
- *
- * `use` says what the pair is for: "text" (body and small text, ≥ 4.5:1), "large" (≥ 24 px, or
- * ≥ 18.66 px at 700, ≥ 3:1) or "icon" (glyphs, rims a person must see, ≥ 3:1). `allowed: false`
- * rows are pairs the system forbids; the test proves they really fail, and
- * tests/design/contrast-scan.test.ts keeps the class combinations that would produce them out of
- * components. DESIGN.md §Contrast embeds the rendered table (between the contrast-table markers).
- */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+/** WCAG 2.2 contrast table computed live from app/design-tokens.css and app/globals.css. */
+import { blockAfter, readText, ROOT } from "./_helpers";
 
-export const ROOT = new URL("../../", import.meta.url).pathname;
-const TOKENS_CSS = readFileSync(join(ROOT, "app/design-tokens.css"), "utf8");
-export const GLOBALS_CSS = readFileSync(join(ROOT, "app/globals.css"), "utf8");
-
+export { ROOT };
+export const GLOBALS_CSS = readText("app/globals.css");
 export const MIN = { text: 4.5, large: 3, icon: 3 } as const;
 export type Use = keyof typeof MIN;
-
-// ---- WCAG 2.2 relative luminance and contrast ----
-
 export type Rgb = readonly [number, number, number];
+export type Surface = { id: string; scope: "light" | "matte" | "olive"; shades: Rgb[] };
+export type Role = { id: string; use: Use; color: Rgb; scope: Surface["scope"] };
+export type Pair = { role: string; surface: string; use: Use; ratio: number; allowed: boolean; why?: string };
 
 export function hexToRgb(hex: string): Rgb {
   const value = hex.replace("#", "");
@@ -31,252 +16,167 @@ export function hexToRgb(hex: string): Rgb {
   if (!/^[0-9a-f]{6}$/i.test(full)) throw new Error(`not a hex colour: ${hex}`);
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as unknown as Rgb;
 }
-
-function channel(value: number): number {
-  const c = value / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-export function luminance([r, g, b]: Rgb): number {
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-export function contrast(a: Rgb, b: Rgb): number {
+const channel = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+export const luminance = ([r, g, b]: Rgb): number => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+export const contrast = (a: Rgb, b: Rgb): number => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
-}
+};
+export const over = (top: Rgb, alpha: number, base: Rgb): Rgb =>
+  top.map((c, i) => Math.round(c * alpha + base[i] * (1 - alpha))) as unknown as Rgb;
+export const worst = (color: Rgb, shades: Rgb[]): number => Math.min(...shades.map((s) => contrast(color, s)));
 
-/** `top` at `alpha` over an opaque `base`. */
-export function over(top: Rgb, alpha: number, base: Rgb): Rgb {
-  return top.map((c, i) => Math.round(c * alpha + base[i] * (1 - alpha))) as unknown as Rgb;
-}
-
-// ---- Token values, read from the CSS ----
-
-/** The declarations of the rule whose selector line starts with `selector`. */
-function block(selector: string): string {
-  const start = GLOBALS_CSS.indexOf(`\n${selector}`);
-  if (start < 0) throw new Error(`no CSS block for ${selector}`);
-  const open = GLOBALS_CSS.indexOf("{", start);
-  return GLOBALS_CSS.slice(open + 1, GLOBALS_CSS.indexOf("}", open));
-}
-
-function hexVars(css: string): Map<string, string> {
-  return new Map(Array.from(css.matchAll(/--color-([a-z0-9-]+)\s*:\s*(#[0-9a-f]{3,6})\b/gi),
-    (m) => [m[1], m[2]] as [string, string]));
-}
-
-/** Light-scope colour tokens: the exported tokens, then globals.css @theme (which wins). */
-const THEME = new Map([...hexVars(TOKENS_CSS), ...hexVars(GLOBALS_CSS.split(/\n:root \{/)[0])]);
+const block = (sel: string) => blockAfter(GLOBALS_CSS, `\n${sel}`);
+const hexVars = (css: string) => new Map(Array.from(
+  css.matchAll(/--color-([a-z0-9-]+)\s*:\s*(#[0-9a-f]{3,6})\b/gi), (m) => [m[1], m[2]] as [string, string]));
+const THEME = new Map([...hexVars(readText("app/design-tokens.css")), ...hexVars(GLOBALS_CSS.split(/\n:root \{/)[0])]);
 const MATTE = new Map([...THEME, ...hexVars(block(".matte {"))]);
 const RESET = new Map([...THEME, ...hexVars(block(".matte-reset,"))]);
 
-/** Light text roles `.matte-reset` (and `.notice`) must map back to their ink values. */
-export const RESET_ROLES = ["charcoal", "graphite", "muted", "text-primary", "text-secondary", "text-muted",
-  "text-faint", "text-hint", "icon"] as const;
-
-/** [role, the light value, the .matte-reset value]. */
-export function resetValues(): [string, string | undefined, string | undefined][] {
-  return RESET_ROLES.map((name) => [name, THEME.get(name)?.toLowerCase(), RESET.get(name)?.toLowerCase()]);
-}
+export const RESET_ROLES = [
+  "charcoal", "graphite", "muted", "text-primary", "text-secondary", "text-muted", "text-faint", "text-hint", "icon",
+] as const;
+export const resetValues = (): [string, string | undefined, string | undefined][] =>
+  RESET_ROLES.map((n) => [n, THEME.get(n)?.toLowerCase(), RESET.get(n)?.toLowerCase()]);
 
 export function token(name: string, scope: Map<string, string> = THEME): Rgb {
   const hex = scope.get(name);
   if (!hex) throw new Error(`no colour token --color-${name}`);
   return hexToRgb(hex);
 }
-
-/** Every hex stop of a `--grad-*` recipe in :root. */
 export function gradient(name: string): Rgb[] {
   const match = new RegExp(`--grad-${name}:\\s*linear-gradient\\(([^;]*)\\);`).exec(GLOBALS_CSS);
   if (!match) throw new Error(`no gradient --grad-${name}`);
   return Array.from(match[1].matchAll(/#[0-9a-f]{6}/gi), (m) => hexToRgb(m[0]));
 }
+const alphaIn = (sel: string, re: RegExp) => {
+  const m = re.exec(block(sel));
+  if (!m) throw new Error(`no alpha in ${sel}`);
+  return Number(m[1]);
+};
+const rgbMap = (re: RegExp): Record<string, Rgb> =>
+  Object.fromEntries(Array.from(GLOBALS_CSS.matchAll(re), (m) => [m[1], [+m[2], +m[3], +m[4]] as Rgb]));
 
-function alphaIn(selector: string, pattern: RegExp): number {
-  const match = pattern.exec(block(selector));
-  if (!match) throw new Error(`no alpha in ${selector}`);
-  return Number(match[1]);
-}
-
-export const SECTIONS: Record<string, Rgb> = Object.fromEntries(
-  Array.from(GLOBALS_CSS.matchAll(/\[data-section="([a-z]+)"\]\s*\{\s*--section-rgb:\s*(\d+) (\d+) (\d+);/g),
-    (m) => [m[1], [Number(m[2]), Number(m[3]), Number(m[4])] as Rgb]));
-
-const MEALS: Record<string, Rgb> = Object.fromEntries(
-  Array.from(GLOBALS_CSS.matchAll(/\.plan-head\[data-meal="([a-z]+)"\]\s*\{\s*--meal-rgb:\s*(\d+) (\d+) (\d+);/g),
-    (m) => [m[1], [Number(m[2]), Number(m[3]), Number(m[4])] as Rgb]));
-
+export const SECTIONS = rgbMap(/\[data-section="([a-z]+)"\]\s*\{\s*--section-rgb:\s*(\d+) (\d+) (\d+);/g);
+const MEALS = rgbMap(/\.plan-head\[data-meal="([a-z]+)"\]\s*\{\s*--meal-rgb:\s*(\d+) (\d+) (\d+);/g);
 export const PANEL_ALPHA = alphaIn(".olive-panel {", /background: rgb\(var\(--section-rgb\) \/ ([\d.]+)\)/);
 const BAND_ALPHA = alphaIn(".plan-head {", /rgb\(var\(--meal-rgb\) \/ ([\d.]+)\) 0%/);
 const GLYPH_ALPHA = alphaIn(".plan-head-glyph {", /background: rgb\(var\(--meal-rgb\) \/ ([\d.]+)\)/);
 const CHIP_ALPHA = alphaIn(".plan-chip {", /background: rgb\(255 255 255 \/ ([\d.]+)\)/);
 const WHITE: Rgb = [255, 255, 255];
 
-// ---- Surfaces: every shade a text role may sit on ----
-
-export type Surface = { id: string; scope: "light" | "matte" | "olive"; shades: Rgb[] };
-
 const ivory = [...gradient("card"), ...gradient("panel"), ...gradient("sheet"), token("surface")];
 const matte = gradient("matte");
-/** The plan header sits in the attached panel or the pop-up: every ivory shade under each tint. */
-const bandsOf = (meal: Rgb) => ivory.map((shade) => over(meal, BAND_ALPHA, shade));
+const bandsOf = (meal: Rgb) => ivory.map((s) => over(meal, BAND_ALPHA, s));
 const bands = Object.values(MEALS).flatMap(bandsOf);
+const tintOver = (bases: Rgb[]) => Object.values(SECTIONS).flatMap((hue) => bases.map((s) => over(hue, PANEL_ALPHA, s)));
 
+const sf = (id: string, shades: Rgb[], scope: Surface["scope"] = "light"): Surface => ({ id, scope, shades });
 export const SURFACES: Surface[] = [
-  { id: "porcelain ground", scope: "light", shades: [token("paper"), token("background")] },
-  { id: "white card (.surface, sheets)", scope: "light", shades: ivory },
-  { id: "lifted card (CardFrame raised)", scope: "light", shades: gradient("card") },
-  { id: "inset card (nested .surface, CardFrame recess)", scope: "light", shades: gradient("card-inset") },
-  { id: "tray (.well, trays)", scope: "light", shades: [...gradient("recess"), token("fog")] },
-  { id: "field", scope: "light", shades: [token("field")] },
-  { id: "sage wash", scope: "light", shades: [token("sage-wash")] },
-  { id: "amber wash", scope: "light", shades: [token("yellow-wash")] },
-  { id: "tomato wash", scope: "light", shades: [token("orange-wash")] },
-  { id: "red wash", scope: "light", shades: [token("red-wash")] },
-  { id: ".olive-panel on ivory", scope: "light",
-    shades: Object.values(SECTIONS).flatMap((hue) => ivory.map((shade) => over(hue, PANEL_ALPHA, shade))) },
-  { id: "plan header band", scope: "light", shades: bands },
-  { id: "plan header chip", scope: "light", shades: bands.map((band) => over(WHITE, CHIP_ALPHA, band)) },
-  { id: "plan header glyph", scope: "light",
-    shades: Object.values(MEALS).flatMap((meal) => bandsOf(meal).map((band) => over(meal, GLYPH_ALPHA, band))) },
-  { id: ".matte-reset tray", scope: "light", shades: gradient("recess") },
-  { id: "ink fill (primary)", scope: "olive", shades: [...gradient("ink"), token("primary")] },
-  { id: "charcoal matte", scope: "matte", shades: [...matte, token("charcoal")] },
-  { id: "ink inset (a card inside CardFrame ink)", scope: "matte", shades: gradient("card-ink-inset") },
-  { id: ".olive-panel in .matte", scope: "matte",
-    shades: Object.values(SECTIONS).flatMap((hue) => matte.map((shade) => over(hue, PANEL_ALPHA, shade))) },
+  sf("porcelain ground", [token("paper"), token("background")]),
+  sf("white card (.surface, sheets)", ivory),
+  sf("lifted card (CardFrame raised)", gradient("card")),
+  sf("inset card (nested .surface, CardFrame recess)", gradient("card-inset")),
+  sf("tray (.well, trays)", [...gradient("recess"), token("fog")]),
+  sf("field", [token("field")]),
+  sf("sage wash", [token("sage-wash")]),
+  sf("amber wash", [token("yellow-wash")]),
+  sf("tomato wash", [token("orange-wash")]),
+  sf("red wash", [token("red-wash")]),
+  sf(".olive-panel on ivory", tintOver(ivory)),
+  sf("plan header band", bands),
+  sf("plan header chip", bands.map((b) => over(WHITE, CHIP_ALPHA, b))),
+  sf("plan header glyph", Object.values(MEALS).flatMap((m) => bandsOf(m).map((b) => over(m, GLYPH_ALPHA, b)))),
+  sf(".matte-reset tray", gradient("recess")),
+  sf("ink fill (primary)", [...gradient("ink"), token("primary")], "olive"),
+  sf("charcoal matte", [...matte, token("charcoal")], "matte"),
+  sf("ink inset (a card inside CardFrame ink)", gradient("card-ink-inset"), "matte"),
+  sf(".olive-panel in .matte", tintOver(matte), "matte"),
 ];
 
-// ---- Text roles ----
-
-export type Role = { id: string; use: Use; color: Rgb; scope: Surface["scope"] };
-
-const sectionRoles = (use: Use): Role[] => Object.entries(SECTIONS)
-  .map(([name, hue]) => ({ id: `section hue: ${name}`, use, color: hue, scope: "light" as const }));
-
+const rl = (id: string, color: Rgb, scope: Surface["scope"] = "light", use: Use = "text"): Role => ({ id, use, color, scope });
 export const ROLES: Role[] = [
-  // Light scope (ivory, oat, beige, field, washes, panels, .matte-reset trays)
-  { id: "text-charcoal / text-text-primary", use: "text", color: token("charcoal"), scope: "light" },
-  { id: "text-graphite / text-text-secondary", use: "text", color: token("graphite"), scope: "light" },
-  { id: "text-muted / text-text-muted / text-text-hint", use: "text", color: token("muted"), scope: "light" },
-  { id: "text-text-faint", use: "text", color: token("text-faint"), scope: "light" },
-  { id: "text-alert / text-red-ink", use: "text", color: token("alert"), scope: "light" },
-  { id: "text-warning / text-amber / text-yellow-ink", use: "text", color: token("yellow-ink"), scope: "light" },
-  { id: ".kcal / .macro-ink-kcal (tomato ink)", use: "text", color: token("orange-ink"), scope: "light" },
-  { id: "text-sage-ink / .macro-ink-carbs", use: "text", color: token("sage-ink"), scope: "light" },
-  { id: "text-plum / .macro-ink-protein", use: "text", color: token("plum"), scope: "light" },
-  { id: "text-primary (ink as text)", use: "text", color: token("primary"), scope: "light" },
-  ...sectionRoles("text"),
-  { id: "text-icon (line icons)", use: "icon", color: token("icon"), scope: "light" },
-  // On the olive fill
-  { id: "text-on-primary / text-on-selected", use: "text", color: token("on-primary"), scope: "olive" },
-  { id: "text-on-olive on the olive fill", use: "text", color: token("on-olive"), scope: "olive" },
-  { id: "text-on-olive-muted (glyphs only)", use: "icon", color: token("on-olive-muted"), scope: "olive" },
-  // Inside .matte (the meal card, the dock, toasts): the remapped roles
-  { id: ".matte text-charcoal", use: "text", color: token("charcoal", MATTE), scope: "matte" },
-  { id: ".matte text-graphite", use: "text", color: token("graphite", MATTE), scope: "matte" },
-  { id: ".matte text-muted", use: "text", color: token("muted", MATTE), scope: "matte" },
-  { id: ".matte text-text-faint", use: "text", color: token("text-faint", MATTE), scope: "matte" },
-  { id: ".matte text-on-olive", use: "text", color: token("on-olive", MATTE), scope: "matte" },
-  { id: ".matte .kcal / .macro-ink-kcal", use: "text", color: token("kcal-on-ink"), scope: "matte" },
-  { id: ".matte .olive-panel .kcal", use: "text", color: token("kcal-on-ink"), scope: "matte" },
-  { id: ".matte .macro-ink-protein", use: "text", color: token("protein-on-ink"), scope: "matte" },
-  { id: ".matte .macro-ink-carbs", use: "text", color: token("gauge-carbs"), scope: "matte" },
-  { id: ".matte .macro-ink-fat", use: "text", color: token("gauge-fat"), scope: "matte" },
-  { id: ".matte text-icon", use: "icon", color: token("icon", MATTE), scope: "matte" },
+  rl("text-charcoal / text-text-primary", token("charcoal")),
+  rl("text-graphite / text-text-secondary", token("graphite")),
+  rl("text-muted / text-text-muted / text-text-hint", token("muted")),
+  rl("text-text-faint", token("text-faint")),
+  rl("text-alert / text-red-ink", token("alert")),
+  rl("text-warning / text-amber / text-yellow-ink", token("yellow-ink")),
+  rl(".kcal / .macro-ink-kcal (tomato ink)", token("orange-ink")),
+  rl("text-sage-ink / .macro-ink-carbs", token("sage-ink")),
+  rl("text-plum / .macro-ink-protein", token("plum")),
+  rl("text-primary (ink as text)", token("primary")),
+  ...Object.entries(SECTIONS).map(([name, hue]) => rl(`section hue: ${name}`, hue)),
+  rl("text-icon (line icons)", token("icon"), "light", "icon"),
+  rl("text-on-primary / text-on-selected", token("on-primary"), "olive"),
+  rl("text-on-olive on the olive fill", token("on-olive"), "olive"),
+  rl("text-on-olive-muted (glyphs only)", token("on-olive-muted"), "olive", "icon"),
+  rl(".matte text-charcoal", token("charcoal", MATTE), "matte"),
+  rl(".matte text-graphite", token("graphite", MATTE), "matte"),
+  rl(".matte text-muted", token("muted", MATTE), "matte"),
+  rl(".matte text-text-faint", token("text-faint", MATTE), "matte"),
+  rl(".matte text-on-olive", token("on-olive", MATTE), "matte"),
+  rl(".matte .kcal / .macro-ink-kcal", token("kcal-on-ink"), "matte"),
+  rl(".matte .olive-panel .kcal", token("kcal-on-ink"), "matte"),
+  rl(".matte .macro-ink-protein", token("protein-on-ink"), "matte"),
+  rl(".matte .macro-ink-carbs", token("gauge-carbs"), "matte"),
+  rl(".matte .macro-ink-fat", token("gauge-fat"), "matte"),
+  rl(".matte text-icon", token("icon", MATTE), "matte", "icon"),
 ];
 
-/** A light role that is only for some light surfaces (DESIGN.md §Colors: faint is for ivory). */
 const ONLY_ON: Record<string, string[]> = {
   "text-text-faint": ["white card (.surface, sheets)", "field"],
   ".matte .kcal / .macro-ink-kcal": ["charcoal matte", "ink inset (a card inside CardFrame ink)"],
   ".matte .olive-panel .kcal": [".olive-panel in .matte"],
 };
+const ok = (role: string, surface: string, use: Use, ratio: number): Pair => ({ role, surface, use, ratio, allowed: true });
 
-/** The plan header's glyph tile shows only its own meal ink, checked in GLYPHS below. */
-const NOT_A_TEXT_SURFACE = new Set(["plan header glyph"]);
+export const allowedPairs = (): Pair[] => ROLES.flatMap((role) => SURFACES
+  .filter((s) => s.scope === role.scope && s.id !== "plan header glyph")
+  .filter((s) => !ONLY_ON[role.id] || ONLY_ON[role.id].includes(s.id))
+  .map((s) => ok(role.id, s.id, role.use, worst(role.color, s.shades))));
 
-export type Pair = { role: string; surface: string; use: Use; ratio: number; allowed: boolean; why?: string };
-
-function worst(color: Rgb, shades: Rgb[]): number {
-  return Math.min(...shades.map((shade) => contrast(color, shade)));
-}
-
-/** Every allowed role × surface pair, at its worst shade. */
-export function allowedPairs(): Pair[] {
-  return ROLES.flatMap((role) => SURFACES
-    .filter((surface) => surface.scope === role.scope && !NOT_A_TEXT_SURFACE.has(surface.id))
-    .filter((surface) => !ONLY_ON[role.id] || ONLY_ON[role.id].includes(surface.id))
-    .map((surface) => ({ role: role.id, surface: surface.id, use: role.use,
-      ratio: worst(role.color, surface.shades), allowed: true })));
-}
-
-/** The plan header glyph: each meal's ink on its own tinted tile (an icon, ≥ 3:1). */
 export function glyphPairs(): Pair[] {
   const inks: Record<string, Rgb> = {
-    breakfast: token("yellow-ink"), lunch: token("sage-ink"), dinner: token("primary"),
-    snack: token("plum"), other: token("muted"),
+    breakfast: token("yellow-ink"), lunch: token("sage-ink"), dinner: token("primary"), snack: token("plum"), other: token("muted"),
   };
-  return Object.entries(MEALS).map(([meal, hue]) => ({
-    role: `plan glyph ink: ${meal}`, surface: "plan header glyph", use: "icon" as const,
-    ratio: worst(inks[meal], bandsOf(hue).map((band) => over(hue, GLYPH_ALPHA, band))), allowed: true,
-  }));
+  return Object.entries(MEALS).map(([meal, hue]) =>
+    ok(`plan glyph ink: ${meal}`, "plan header glyph", "icon", worst(inks[meal], bandsOf(hue).map((b) => over(hue, GLYPH_ALPHA, b)))));
 }
 
-/** Notice tones: the title ink and body graphite on each wash (components/ui/Notice). */
 export function noticePairs(): Pair[] {
   const tones: [string, Rgb, Rgb][] = [
-    ["info / success", token("sage-wash"), token("sage-ink")],
-    ["attention", token("yellow-wash"), token("yellow-ink")],
-    ["error", token("red-wash"), token("red-ink")],
-    ["neutral", token("fog"), token("charcoal")],
+    ["info / success", token("sage-wash"), token("sage-ink")], ["attention", token("yellow-wash"), token("yellow-ink")],
+    ["error", token("red-wash"), token("red-ink")], ["neutral", token("fog"), token("charcoal")],
   ];
   return tones.flatMap(([tone, wash, ink]) => [
-    { role: `notice title (${tone})`, surface: `notice ${tone}`, use: "text" as const, ratio: contrast(ink, wash), allowed: true },
-    { role: "notice body (graphite)", surface: `notice ${tone}`, use: "text" as const,
-      ratio: contrast(token("graphite"), wash), allowed: true },
-    { role: "notice mark (tone ink)", surface: `notice ${tone}`, use: "icon" as const, ratio: contrast(ink, wash), allowed: true },
-  ]).concat([
-    // The armed danger button (globals.css .btn-danger[data-armed]): white label on the red-ink fill.
-    { role: "armed danger label", surface: "btn-danger armed", use: "text" as const,
-      ratio: contrast(token("surface"), token("red-ink")), allowed: true },
-  ]);
+    ok(`notice title (${tone})`, `notice ${tone}`, "text", contrast(ink, wash)),
+    ok("notice body (graphite)", `notice ${tone}`, "text", contrast(token("graphite"), wash)),
+    ok("notice mark (tone ink)", `notice ${tone}`, "icon", contrast(ink, wash)),
+  ]).concat(ok("armed danger label", "btn-danger armed", "text", contrast(token("surface"), token("red-ink"))));
 }
 
-/** The neutral Tag's ink wash (components/ui/Tag.tsx `bg-charcoal/N`), read from the component. */
-const TAG_WASH = Number(/neutral: "bg-charcoal\/(\d+) text-graphite"/
-  .exec(readFileSync(join(ROOT, "components/ui/Tag.tsx"), "utf8"))![1]) / 100;
-/** The coach bubble's section tint stops (`--grad-bubble`), over any section hue. */
+const TAG_WASH = Number(/neutral: "bg-charcoal\/(\d+) text-graphite"/.exec(readText("components/ui/Tag.tsx"))![1]) / 100;
 const BUBBLE_ALPHAS = Array.from(/--grad-bubble:([^;]*);/.exec(GLOBALS_CSS)![1]
   .matchAll(/rgb\(var\(--section-rgb\) \/ ([\d.]+)\)/g), (m) => Number(m[1]));
 
-/**
- * The neutral Tag: graphite text on its own ink wash over whatever card it sits on. It carries the AI
- * label (components/ui/AiLabel.tsx) on white cards, beige trays, the field, the oat ground, the
- * coach's tinted bubble (any section hue) and inside the matte, where both roles turn cream.
- */
 export function tagPairs(): Pair[] {
   const ground = [token("paper"), token("background")];
-  const bubble = Object.values(SECTIONS).flatMap((hue) => BUBBLE_ALPHAS.flatMap((alpha) =>
-    [...ivory, ...ground].map((shade) => over(hue, alpha, shade))));
+  const bubble = Object.values(SECTIONS).flatMap((hue) =>
+    BUBBLE_ALPHAS.flatMap((a) => [...ivory, ...ground].map((s) => over(hue, a, s))));
+  const wash = (ink: Rgb, shades: Rgb[]) => shades.map((s) => over(ink, TAG_WASH, s));
   const light: [string, Rgb[]][] = [
     ["white card", ivory], ["tray", [...gradient("recess"), token("fog")]], ["field", [token("field")]],
     ["porcelain ground", ground], ["coach bubble", bubble],
   ];
-  const wash = (ink: Rgb, shades: Rgb[]) => shades.map((shade) => over(ink, TAG_WASH, shade));
   return [
-    ...light.map(([id, shades]) => ({ role: "neutral tag (text-graphite)", surface: `neutral tag on ${id}`,
-      use: "text" as const, ratio: worst(token("graphite"), wash(token("charcoal"), shades)), allowed: true })),
-    { role: ".matte neutral tag", surface: "neutral tag in the matte", use: "text" as const,
-      ratio: worst(token("graphite", MATTE), wash(token("charcoal", MATTE), [...matte, token("charcoal")])), allowed: true },
+    ...light.map(([id, s]) => ok("neutral tag (text-graphite)", `neutral tag on ${id}`, "text",
+      worst(token("graphite"), wash(token("charcoal"), s)))),
+    ok(".matte neutral tag", "neutral tag in the matte", "text",
+      worst(token("graphite", MATTE), wash(token("charcoal", MATTE), [...matte, token("charcoal")]))),
   ];
 }
 
-/**
- * Pairs the system forbids, with the reason. Each must really fail its threshold (so this list is
- * true), and contrast-scan.test.ts rejects the class combinations that would draw them.
- */
 export function forbiddenPairs(): Pair[] {
   const panel = SURFACES.find((s) => s.id === ".olive-panel on ivory")!.shades;
   const rows: [string, string, Use, Rgb, Rgb[], string][] = [
@@ -285,37 +185,35 @@ export function forbiddenPairs(): Pair[] {
     ["text-on-olive (cream)", "white card", "text", token("on-olive"), ivory, "cream is for the olive fill and the matte only"],
     ["text-on-primary", "white card", "text", token("on-primary"), ivory,
       "`text-on-primary` needs the olive fill under it (`btn-primary`, `bg-primary`, a lens)"],
-    ["text-on-primary", "tray (.well)", "text", token("on-primary"), gradient("recess"),
-      "`text-on-primary` on a well or pill track"],
+    ["text-on-primary", "tray (.well)", "text", token("on-primary"), gradient("recess"), "`text-on-primary` on a well or pill track"],
     ["gauge carbs (.macro-carbs) as text", "white card", "text", token("gauge-carbs"), ivory,
       "gauge hues are fills and dots; text uses `.macro-ink-*`"],
     ["gauge fat (.macro-fat, text-yellow) as text", "white card", "text", token("gauge-fat"), ivory,
       "use `text-yellow-ink` or `.macro-ink-fat`"],
     ["gauge protein (.macro-protein) as text", "white card", "text", token("gauge-protein"), ivory,
       "teal is a fill and a dot on white; teal text is `text-link` (the darker teal)"],
-    ["gauge water (.macro-water) as text", "white card", "text", token("gauge-water"), ivory, "slate blue is a fill; water text is ink"],
+    ["gauge water (.macro-water) as text", "white card", "text", token("gauge-water"), ivory,
+      "slate blue is a fill; water text is ink"],
     ["warm orange rim (text-orange-warm)", "white card", "text", token("orange-warm"), ivory, "rims only"],
-    ["white on clay or teal fill (text)", "clay-300 / teal fill (macro bars)", "text", WHITE, [token("orange-warm"), token("gauge-protein")],
-      "labels on a clay-300 or teal fill are ink"],
+    ["white on clay or teal fill (text)", "clay-300 / teal fill (macro bars)", "text", WHITE,
+      [token("orange-warm"), token("gauge-protein")], "labels on a clay-300 or teal fill are ink"],
     ["text-text-faint", "hairline fill", "text", token("text-faint"), [token("border")], "faint is for the white card and field"],
   ];
-  return rows.map(([role, surface, use, color, shades, why]) =>
-    ({ role, surface, use, ratio: worst(color, shades), allowed: false, why }));
+  return rows.map(([role, surface, use, color, shades, why]) => ({ role, surface, use, ratio: worst(color, shades), allowed: false, why }));
 }
 
 /** The table DESIGN.md §Contrast embeds: one row per role, its worst allowed surface. */
 export function markdownTable(): string {
   const rows = new Map<string, Pair>();
   for (const pair of [...allowedPairs(), ...glyphPairs(), ...noticePairs(), ...tagPairs()]) {
-    const current = rows.get(pair.role);
-    if (!current || pair.ratio < current.ratio) rows.set(pair.role, pair);
+    const cur = rows.get(pair.role);
+    if (!cur || pair.ratio < cur.ratio) rows.set(pair.role, pair);
   }
   const fmt = (n: number) => `${n.toFixed(2)}:1`;
-  const allowed = [...rows.values()].map((p) =>
-    `| ${p.role} | ${p.use} (≥ ${MIN[p.use]}) | ${p.surface} | ${fmt(p.ratio)} |`);
-  const forbidden = forbiddenPairs().map((p) => `| ${p.role} | ${p.surface} | ${fmt(p.ratio)} | ${p.why} |`);
   return [
-    "| Role | Use | Worst allowed surface | Contrast |", "|---|---|---|---|", ...allowed, "",
-    "| Forbidden pair | On | Contrast | Instead |", "|---|---|---|---|", ...forbidden,
+    "| Role | Use | Worst allowed surface | Contrast |", "|---|---|---|---|",
+    ...[...rows.values()].map((p) => `| ${p.role} | ${p.use} (≥ ${MIN[p.use]}) | ${p.surface} | ${fmt(p.ratio)} |`), "",
+    "| Forbidden pair | On | Contrast | Instead |", "|---|---|---|---|",
+    ...forbiddenPairs().map((p) => `| ${p.role} | ${p.surface} | ${fmt(p.ratio)} | ${p.why} |`),
   ].join("\n");
 }

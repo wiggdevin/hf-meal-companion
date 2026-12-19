@@ -1,24 +1,19 @@
 // @vitest-environment jsdom
-/**
- * PR #248 review r1 #6: a scan that A started and that answers after B signed in populates
- * nothing of B's — no offline revision, no queued scan — and hands nothing to B's screen.
- */
+/** Account-switch isolation, rules-epoch stamping, and IndexedDB read-error resilience for resolveScan. */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { closeAllAccountDbs, openAccountDb } from "@/lib/sync/idb";
 import { resolveScan } from "@/lib/barcode/resolve-scan";
-import { readPendingScans } from "@/lib/barcode/scan-cache";
+import * as scanCache from "@/lib/barcode/scan-cache";
 import { offlineMatch } from "@/lib/barcode/client";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
 import { foodRulesEpoch, noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { GTIN } from "./_helpers";
 
-const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const GTIN = "04006381333931";
-
-const resolved = {
+const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
+const RESOLVED = {
   status: "resolved", gtin14: GTIN,
   match: {
     catalogFoodId: 7, revisionId: 70, foodRefId: "dddddddd-4444-4444-8444-444444444444",
@@ -26,63 +21,50 @@ const resolved = {
     per100g: {}, portions: [], allergenTags: [], policy: { verdict: "allowed" },
   },
 };
-
-async function catalogRows(userId: string): Promise<unknown[]> {
-  unbindAccount();
-  const h = bindAccount(userId);
-  return (await openAccountDb(h)).getAll("catalog_revisions");
-}
+const catalogRows = async (uid: string) => (unbindAccount(), (await openAccountDb(bindAccount(uid))).getAll("catalog_revisions"));
+const deferred = () => {
+  const d = { resolve: (_r: Response) => {}, reject: (_e: Error) => {} };
+  const fetchImpl = vi.fn(() => new Promise<Response>((res, rej) => { d.resolve = res; d.reject = rej; }));
+  return { fetchImpl, resolve: (r: Response) => d.resolve(r), reject: (e: Error) => d.reject(e) };
+};
+const run = (fetchImpl: unknown) => resolveScan(bindAccount(A), GTIN, undefined, undefined, { fetchImpl: fetchImpl as never });
 
 beforeEach(async () => {
+  vi.restoreAllMocks();
   await closeAllAccountDbs();
   unbindAccount();
   localStorage.clear();
   globalThis.indexedDB = new IDBFactory();
 });
 
-describe("resolveScan across a switch", () => {
-  it("caches nothing for B and answers gone when the lookup lands after B binds", async () => {
-    let answer!: (r: Response) => void;
-    const fetchImpl = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
-    const a = bindAccount(A);
-    const pending = resolveScan(a, GTIN, undefined, undefined, { fetchImpl: fetchImpl as never });
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+describe("resolveScan", () => {
+  it("returns gone and writes nothing for B when A's lookup settles after B binds", async () => {
+    const ok = deferred();
+    const p1 = run(ok.fetchImpl);
+    await vi.waitFor(() => expect(ok.fetchImpl).toHaveBeenCalled());
     bindAccount(B);
-    answer(Response.json(resolved));
-    await expect(pending).resolves.toEqual({ kind: "gone" });
+    ok.resolve(Response.json(RESOLVED));
+    await expect(p1).resolves.toEqual({ kind: "gone" });
     expect(await catalogRows(B)).toEqual([]);
-  });
 
-  it("queues no scan for B when A's lookup fails after B binds", async () => {
-    let fail!: (e: Error) => void;
-    const fetchImpl = vi.fn(() => new Promise<Response>((_r, reject) => { fail = reject; }));
-    const a = bindAccount(A);
-    const pending = resolveScan(a, GTIN, undefined, undefined, { fetchImpl: fetchImpl as never });
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    const fail = deferred();
+    const p2 = run(fail.fetchImpl);
+    await vi.waitFor(() => expect(fail.fetchImpl).toHaveBeenCalled());
     bindAccount(B);
-    fail(new TypeError("offline"));
-    await expect(pending).resolves.toEqual({ kind: "gone" });
-    expect(readPendingScans()).toEqual([]);
+    fail.reject(new TypeError("offline"));
+    await expect(p2).resolves.toEqual({ kind: "gone" });
+    expect(scanCache.readPendingScans()).toEqual([]);
   });
 
-  it("caches the match for the account that scanned", async () => {
-    const fetchImpl = vi.fn(async () => Response.json(resolved));
-    const a = bindAccount(A);
-    const out = await resolveScan(a, GTIN, undefined, undefined, { fetchImpl: fetchImpl as never });
-    expect(out.kind).toBe("resolved");
-    expect(await catalogRows(A)).toHaveLength(1);
-  });
-
-  it("W014 review: stamps the verdict with the rules epoch from before the lookup", async () => {
+  it("caches for A with the pre-lookup rules epoch and survives offline cache read errors", async () => {
     const before = foodRulesEpoch();
-    const fetchImpl = vi.fn(async () => {
-      noteFoodRulesChanged(); // a rule saved while the lookup is in flight
-      return Response.json(resolved);
-    });
-    const a = bindAccount(A);
-    await resolveScan(a, GTIN, undefined, undefined, { fetchImpl: fetchImpl as never });
-    const [row] = await catalogRows(A) as CachedRevision[];
-    expect(row.rules_epoch).toBe(before);
-    expect(offlineMatch(row)?.policy).toEqual({ verdict: "unverified" });
+    const out = await run(vi.fn(async () => (noteFoodRulesChanged(), Response.json(RESOLVED))));
+    expect(out.kind).toBe("resolved");
+    const rows = await catalogRows(A) as CachedRevision[];
+    expect([rows.length, rows[0].rules_epoch, offlineMatch(rows[0])?.policy]).toEqual([1, before, { verdict: "unverified" }]);
+
+    vi.spyOn(scanCache, "resolveOffline").mockRejectedValueOnce(new Error("IndexedDB unavailable"));
+    expect(await run(vi.fn(async () => { throw new TypeError("Failed to fetch"); }))).toEqual({ kind: "offline" });
+    expect(scanCache.readPendingScans().map((r) => r.gtin14)).toEqual([GTIN]);
   });
 });

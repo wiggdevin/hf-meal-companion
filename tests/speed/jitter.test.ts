@@ -1,7 +1,4 @@
-/**
- * Scale S1: client retries are jittered, so phones that failed in the same outage do not all come
- * back on the same second (lib/jitter.ts). The outbox's own cases live in lib/sync/outbox.test.ts.
- */
+/** Scale S1: client retries apply equal jitter inside [delay/2, delay]. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { equalJitter } from "@/lib/jitter";
 import { RECIPE_RETRY_MS, RecipeReader } from "@/lib/recipes/recipe-freshness";

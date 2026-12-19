@@ -10,16 +10,13 @@ const meal: UiMealNode = { type: "meal", view: "plate", name: "Salmon rice bowl"
   kcal: 541, protein: 52, carbs: 56, fat: 13 };
 
 describe("MealPanel", () => {
-  it("shows the plate by default and skips the toggle without ingredients", () => {
+  it("shows plate by default, skips toggle when empty, and leaves historical lists without checkboxes", () => {
     const { container, rerender } = render(<GeneratedMeal node={meal} />);
     expect(container.querySelector("details")?.open).toBe(false);
     expect(screen.getByRole("heading").textContent).toBe(meal.name);
     rerender(<GeneratedMeal node={{ ...meal, items: [] }} />);
     expect(container.querySelector("details")).toBeNull();
-  });
-
-  it("keeps historical ingredient lists readable without adding prep controls", () => {
-    render(<GeneratedMeal node={{ ...meal, view: undefined }} />);
+    rerender(<GeneratedMeal node={{ ...meal, view: undefined }} />);
     expect(screen.getByText(/150 g Salmon/)).toBeTruthy();
     expect(screen.queryByRole("checkbox", { hidden: true })).toBeNull();
   });
@@ -36,10 +33,8 @@ describe("MealPanel", () => {
 });
 
 describe("DayRings", () => {
-  it("changes the selected ring and retains exact totals over target", () => {
-    render(<DayRings type="progress" items={[
-      { nutrient: "protein", value: 55, target: 100 }, { nutrient: "carbs", value: 125, target: 100 },
-    ]} />);
+  it("updates selected ring and retains exact totals over target", () => {
+    render(<DayRings type="progress" items={[{ nutrient: "protein", value: 55, target: 100 }, { nutrient: "carbs", value: 125, target: 100 }]} />);
     expect(document.querySelector(".gen-dial strong")?.textContent).toBe("55%");
     const select = screen.getByRole("button", { name: /Carbs/ });
     fireEvent.click(select);

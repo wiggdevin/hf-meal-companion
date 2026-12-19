@@ -1,280 +1,126 @@
 import { describe, expect, it } from "vitest";
-import {
-  EMPTY_PROFILE,
-  evaluatePolicy,
-  loadProfile,
-  type ConstraintProfile,
-  type PolicyEvidence,
-} from "./constraints";
-/**
- * D1 §6.1 removed the code default that used to be `DEFAULT_PROFILE`. The evaluator cases below
- * still need a profile that avoids things, so they take the same values from an explicit test
- * fixture; `tests/constraints/neutral-defaults.test.ts` is where the new empty default is pinned.
- */
-import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
+import { TEST_PROFILE as P } from "@/tests/helpers/constraint-profile";
+import { EMPTY_PROFILE, evaluatePolicy, loadProfile, type ConstraintProfile, type PolicyEvidence } from "./constraints";
+import { parseCustomRules } from "./custom-rules";
+import { reasonFragment, reasonLabel } from "./reason-words";
 
-function evidence(overrides: Partial<PolicyEvidence> = {}): PolicyEvidence {
-  return {
-    foodRefId: null, allergenTags: [], category: null,
-    onEatsList: false, onAvoidList: false, ...overrides,
-  };
-}
-
-/**
- * Evidence that clears every allergen TEST_PROFILE avoids (Phase 13 §5): dairy is one of the nine
- * and a complete label lists none; gluten and apple are not, so the user checked this product.
- */
+const ev = (o: Partial<PolicyEvidence> = {}): PolicyEvidence => ({
+  foodRefId: null, allergenTags: [], category: null, onEatsList: false, onAvoidList: false, ...o,
+});
 const CLEARED: Partial<PolicyEvidence> = {
-  allergenEvidence: { dairy: { level: "not_listed", labelComplete: true } },
-  checkedAllergens: ["gluten", "apple"],
+  allergenEvidence: { dairy: { level: "not_listed", labelComplete: true } }, checkedAllergens: ["gluten", "apple"],
 };
-
-describe("EMPTY_PROFILE", () => {
-  it("restricts nothing, because no account's rules live in code", () => {
-    expect(EMPTY_PROFILE).toEqual({
-      avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-    });
-  });
+const withAvoid = { ...P, avoid_food_ref_ids: ["abc-123"] };
+const B = (reason: string) => ({ verdict: "blocked", reason });
+const [A, U] = [{ verdict: "allowed" }, { verdict: "unverified" }];
+const ep = (p: ConstraintProfile, i: Partial<PolicyEvidence> = {}) => evaluatePolicy(p, ev(i));
+const FULL: ConstraintProfile = {
+  avoid_allergens: ["shellfish"], avoid_food_ref_ids: ["11111111-1111-1111-1111-111111111111"],
+  banned_categories: ["fried"], conditions: ["pregnant"],
+};
+const pregnant: ConstraintProfile = { ...EMPTY_PROFILE, conditions: ["pregnant"] };
+const NO_RULES: ConstraintProfile = { ...EMPTY_PROFILE, conditions: [] };
+const food = ev({ foodRefId: "cat-1", allergenTags: null, category: [], onEatsList: false });
+describe("EMPTY_PROFILE, loadProfile & evaluatePolicy", () => {
+  it("EMPTY_PROFILE restricts nothing", () => expect(EMPTY_PROFILE)
+    .toEqual({ avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] }));
+  it.each<[string, Partial<ConstraintProfile> | null, ConstraintProfile]>([
+    ["null", null, EMPTY_PROFILE],
+    ["partial", { avoid_allergens: ["gluten"] },
+      { avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], conditions: [] }],
+    ["full row", FULL, FULL],
+  ])("loadProfile: %s", (_n, row, exp) => expect(loadProfile(row)).toEqual(exp));
+  it.each<[string, ConstraintProfile, Partial<PolicyEvidence>, Record<string, unknown>]>([
+    ["allergen match is case-insensitive", P, { allergenTags: ["Gluten"] }, B("allergen:gluten")],
+    ["foodRefId on avoid list blocks", withAvoid, { foodRefId: "abc-123" }, B("avoid_list")],
+    ["banned category is case-insensitive", P, { category: ["Simple_Sugars"] }, B("category:Simple_Sugars")],
+    ["null allergenTags without Eats is unverified", P, { allergenTags: null }, U],
+    ["Eats does not clear an active allergen", P, { allergenTags: null, onEatsList: true }, U],
+    ["blocked wins over unverified", withAvoid, { foodRefId: "abc-123", allergenTags: null }, B("avoid_list")],
+    ["onAvoidList blocks", P, { onAvoidList: true }, B("avoid_list")],
+    ["allergen outranks avoid list", P, { allergenTags: ["gluten"], onAvoidList: true }, B("allergen:gluten")],
+    ["avoid list outranks banned category", P, { category: ["simple_sugars"], onAvoidList: true }, B("avoid_list")],
+    ["avoid_food_ref_ids outranks avoid list", withAvoid, { foodRefId: "abc-123", onAvoidList: true }, B("avoid_list")],
+    ["onAvoidList blocks instead of unverified", P, { allergenTags: null, onAvoidList: true }, B("avoid_list")],
+    ["category array blocks on match", P, { category: ["onion_garlic", "beans"] }, B("category:onion_garlic")],
+    ["empty category array does not block", P, { category: [], ...CLEARED }, A],
+    ["switched-off category stops blocking", { ...P, banned_categories: ["beans"] }, { category: ["onion_garlic"], ...CLEARED }, A],
+  ])("%s", (_n, profile, input, exp) => expect(ep(profile, input)).toMatchObject(exp));
+  it.each<[string, () => void]>([
+    ["no allergen rule lets Eats clear missing evidence", () => expect(
+      ep({ ...P, avoid_allergens: [] }, { allergenTags: null, onEatsList: true, category: [] })).toEqual(A)],
+    ["legacy empty tag list says Check the label", () => {
+      const v = ep(P, { allergenTags: [] });
+      expect([v.verdict, v.allergens?.map((f) => f.text)])
+        .toEqual(["unverified", ["Check the label for gluten", "Check the label for dairy", "Check the label for apple"]]);
+    }],
+    ["allowed when every avoided allergen is cleared", () => {
+      const v = ep(P, { allergenTags: ["peanut"], category: ["protein"], ...CLEARED });
+      expect([v.verdict, v.allergens?.map((f) => f.text)])
+        .toEqual(["allowed", ["You checked this label for gluten", "No dairy listed on the label", "You checked this label for apple"]]);
+    }],
+    ["pregnancy/tuna is unverified for unspecified tuna", () => {
+      const v = ep(pregnant, { ingredientsText: "Tuna, water, salt" });
+      expect(v.verdict).toBe("unverified");
+      expect(v.allergens).toMatchObject([{ allergen: "tuna_mercury", outcome: "unknown" }]);
+    }],
+    ["pregnancy/tuna allows specified species", () => {
+      const v = ep(pregnant, { ingredientsText: "Skipjack tuna, water, salt" });
+      expect([v.verdict, v.allergens ?? []]).toEqual(["allowed", []]);
+    }],
+    ["pregnancy/tuna skipped without pregnancy", () => {
+      const v = ep(EMPTY_PROFILE, { ingredientsText: "Tuna, water, salt" });
+      expect([v.verdict, v.allergens ?? []]).toEqual(["allowed", []]);
+    }],
+    ["pregnancy/tuna never blocks", () => expect(ep(pregnant, { ingredientsText: "Tuna, water, salt" }).verdict).not.toBe("blocked")],
+    ["no-rules allows catalog food", () => expect([ep(NO_RULES, food), ep(NO_RULES, { ...food, preferenceFlags: [] }).verdict])
+      .toEqual([A, "allowed"])],
+    ["no-rules + allergen unverified", () => expect(ep({ ...NO_RULES, avoid_allergens: ["peanut"] }, food).verdict).toBe("unverified")],
+    ["no-rules + stated condition keeps gate", () => expect(ep({ ...NO_RULES, conditions: ["celiac"] }, food).verdict).toBe("unverified")],
+    ["no-rules + missing category keeps gate", () => expect(ep(NO_RULES, { ...food, category: null }).verdict).toBe("unverified")],
+    ["unread conditions fail closed", () => expect(ep(EMPTY_PROFILE, food).verdict).toBe("unverified")],
+    ["active banned category keeps unknown category unverified", () => {
+      const beans = { ...NO_RULES, banned_categories: ["beans"] };
+      expect([ep(beans, { ...food, category: null }).verdict, ep(beans, food).verdict]).toEqual(["unverified", "allowed"]);
+    }],
+    ["Avoid mark and avoided food ref still block", () => {
+      expect(ep(NO_RULES, { ...food, onAvoidList: true })).toMatchObject(B("avoid_list"));
+      expect(ep({ ...NO_RULES, avoid_food_ref_ids: ["cat-1"] }, food)).toMatchObject(B("avoid_list"));
+    }],
+    ["banned category blocks and unknown diet facet stays unverified", () => {
+      expect(ep({ ...NO_RULES, banned_categories: ["beans"] }, { ...food, category: ["beans"] }).verdict).toBe("blocked");
+      expect(ep(NO_RULES, { ...food, foodName: "Mystery stew", preferenceFlags: ["vegan"] }).verdict).not.toBe("allowed");
+    }],
+  ])("%s", (_n, fn) => fn());
 });
-
-describe("loadProfile", () => {
-  it("returns EMPTY_PROFILE for a null row", () => {
-    expect(loadProfile(null)).toEqual(EMPTY_PROFILE);
+describe("custom rules & reason words", () => {
+  it("accepts only complete literal rule items", () => {
+    const r = { id: crypto.randomUUID(), kind: "ingredient", text: "garlic" };
+    expect(parseCustomRules([r])).toEqual([r]);
+    for (const bad of [null, {}, { ...r, text: null }, { ...r, kind: "claim" }, { ...r, id: "bad" }, { ...r, extra: true }]) {
+      expect(() => parseCustomRules([bad])).toThrow("Invalid stored");
+    }
   });
-
-  it("fills missing arrays on a partial row empty", () => {
-    const result = loadProfile({ avoid_allergens: ["gluten"] });
-    expect(result).toEqual({
-      avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], conditions: [],
-    });
+  it.each<[string, Array<[string, string]>, Array<[string, string]>]>([
+    ["W2c diet facets", [["facet:meat", "contains meat, which your rules exclude."],
+      ["facet:pork", "contains pork, which your rules exclude."],
+      ["facet:fish_seafood", "contains fish or seafood, which your rules exclude."],
+      ["facet:animal_product", "contains animal products, which your rules exclude."],
+      ["facet:alcohol", "contains alcohol, which your rules exclude."]], [["facet:meat", "Meat"], ["facet:beef", "Contains beef"]]],
+    ["profile hard rules", [["rule:pork", "contains pork, which your rules exclude."],
+      ["rule:contains_dairy", "contains dairy, which your rules exclude."],
+      ["rule:custom_ingredient:egg", "matches your rule against egg."]], [["rule:custom_ingredient:egg", "Your rule: egg"]]],
+    ["allergen, category and Avoid", [["allergen:tree_nut", "has tree nut, which your rules exclude."],
+      ["category:onion_garlic", "is in a category your rules exclude (onion garlic)."],
+      ["avoid_list", "is on your Avoid list."]], [["allergen:peanut", "Contains peanut"]]],
+  ])("reason words: %s", (_n, frags, labels) => {
+    for (const [code, exp] of frags) expect(reasonFragment(code)).toBe(exp);
+    for (const [code, exp] of labels) expect(reasonLabel(code)).toBe(exp);
   });
-
-  it("passes through a fully specified row unchanged, conditions included", () => {
-    const row: ConstraintProfile = {
-      avoid_allergens: ["shellfish"],
-      avoid_food_ref_ids: ["11111111-1111-1111-1111-111111111111"],
-      banned_categories: ["fried"],
-      conditions: ["pregnant"],
-    };
-    expect(loadProfile(row)).toEqual(row);
-  });
-});
-
-describe("evaluatePolicy", () => {
-  it("blocks on an allergen match, case-insensitively, reason allergen:<tag>", () => {
-    const verdict = evaluatePolicy(DEFAULT_PROFILE, evidence({ allergenTags: ["Gluten"] }));
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "allergen:gluten" });
-  });
-
-  it("blocks when foodRefId is on the avoid list, reason avoid_list", () => {
-    const profile: ConstraintProfile = { ...DEFAULT_PROFILE, avoid_food_ref_ids: ["abc-123"] };
-    const verdict = evaluatePolicy(profile, evidence({ foodRefId: "abc-123", allergenTags: [] }));
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("blocks on a banned category, case-insensitively, reason category:<c>", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: [], category: ["Simple_Sugars"] }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "category:Simple_Sugars" });
-  });
-
-  it("is unverified when allergenTags is null and not on the eats list", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: null, onEatsList: false }),
-    );
-    expect(verdict.verdict).toBe("unverified");
-  });
-
-  it("the Eats list no longer clears an active allergen (Phase 13 §5)", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: null, onEatsList: true }),
-    );
-    expect(verdict.verdict).toBe("unverified");
-  });
-
-  it("with no allergen rule, the Eats list still clears missing evidence as before", () => {
-    const verdict = evaluatePolicy(
-      { ...DEFAULT_PROFILE, avoid_allergens: [] },
-      // Known categories (none banned): a null category would leave the profile's ban unknown.
-      evidence({ allergenTags: null, onEatsList: true, category: [] }),
-    );
-    expect(verdict).toEqual({ verdict: "allowed" });
-  });
-
-  it("a legacy empty tag list is not evidence: unverified, 'Check the label' (§9 R2)", () => {
-    const verdict = evaluatePolicy(DEFAULT_PROFILE, evidence({ allergenTags: [] }));
-    expect(verdict.verdict).toBe("unverified");
-    expect(verdict.allergens?.map((finding) => finding.text)).toEqual([
-      "Check the label for gluten", "Check the label for dairy", "Check the label for apple",
-    ]);
-  });
-
-  it("a blocked verdict wins over unverified", () => {
-    const profile: ConstraintProfile = { ...DEFAULT_PROFILE, avoid_food_ref_ids: ["abc-123"] };
-    const verdict = evaluatePolicy(
-      profile,
-      evidence({ foodRefId: "abc-123", allergenTags: null, onEatsList: false }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("is allowed when nothing matches and every avoided allergen is cleared", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: ["peanut"], category: ["protein"], ...CLEARED }),
-    );
-    expect(verdict).toMatchObject({ verdict: "allowed" });
-    expect(verdict.allergens?.map((finding) => finding.text)).toEqual([
-      "You checked this label for gluten", "No dairy listed on the label",
-      "You checked this label for apple",
-    ]);
-  });
-
-  it("blocks when the food is on her avoid list, reason avoid_list", () => {
-    const verdict = evaluatePolicy(DEFAULT_PROFILE, evidence({ onAvoidList: true }));
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("an allergen outranks the avoid list", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: ["gluten"], onAvoidList: true }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "allergen:gluten" });
-  });
-
-  it("the avoid list outranks a banned category", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: [], category: ["simple_sugars"], onAvoidList: true }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("avoid_food_ref_ids still outranks the avoid list, and both read avoid_list", () => {
-    const profile: ConstraintProfile = { ...DEFAULT_PROFILE, avoid_food_ref_ids: ["abc-123"] };
-    const verdict = evaluatePolicy(
-      profile,
-      evidence({ foodRefId: "abc-123", allergenTags: [], onAvoidList: true }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("onAvoidList never turns unverified into allowed — it blocks instead", () => {
-    // The avoid branch runs BEFORE the unverified check, so a food with no ingredient evidence
-    // that she has marked Avoid is blocked, never quietly upgraded.
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: null, onEatsList: false, onAvoidList: true }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("blocks on any element of the category array, naming the one that matched", () => {
-    const verdict = evaluatePolicy(
-      DEFAULT_PROFILE,
-      evidence({ allergenTags: [], category: ["onion_garlic", "beans"] }),
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "category:onion_garlic" });
-  });
-
-  it("an empty category array is evidence of no banned category, not a block", () => {
-    const verdict = evaluatePolicy(DEFAULT_PROFILE,
-      evidence({ allergenTags: [], category: [], ...CLEARED }));
-    expect(verdict).toMatchObject({ verdict: "allowed" });
-  });
-
-  it("a switched-off category stops blocking", () => {
-    const profile: ConstraintProfile = { ...DEFAULT_PROFILE, banned_categories: ["beans"] };
-    const verdict = evaluatePolicy(
-      profile,
-      evidence({ allergenTags: [], category: ["onion_garlic"], ...CLEARED }),
-    );
-    expect(verdict).toMatchObject({ verdict: "allowed" });
-  });
-});
-
-/** Phase 13 §9 R1: "Unspecified tuna is unverified for the pregnancy profile." */
-describe("evaluatePolicy: pregnancy/tuna (§9 R1)", () => {
-  // EMPTY_PROFILE avoids nothing, so this isolates the tuna check from allergen findings.
-  const pregnant: ConstraintProfile = { ...EMPTY_PROFILE, conditions: ["pregnant"] };
-
-  it("is unverified for unspecified tuna on a pregnancy profile, even with no allergy at all", () => {
-    const verdict = evaluatePolicy(pregnant,
-      evidence({ allergenTags: [], ingredientsText: "Tuna, water, salt" }));
-    expect(verdict.verdict).toBe("unverified");
-    expect(verdict.allergens).toMatchObject([{ allergen: "tuna_mercury", outcome: "unknown" }]);
-  });
-
-  it("stays allowed once the species is specified", () => {
-    const verdict = evaluatePolicy(pregnant,
-      evidence({ allergenTags: [], ingredientsText: "Skipjack tuna, water, salt" }));
-    expect(verdict.verdict).toBe("allowed");
-    expect(verdict.allergens ?? []).toEqual([]);
-  });
-
-  it("does not apply without the pregnancy condition", () => {
-    const verdict = evaluatePolicy(EMPTY_PROFILE,
-      evidence({ allergenTags: [], ingredientsText: "Tuna, water, salt" }));
-    expect(verdict.verdict).toBe("allowed");
-    expect(verdict.allergens ?? []).toEqual([]);
-  });
-
-  it("never blocks by itself — it only ever reads unverified", () => {
-    const verdict = evaluatePolicy(pregnant,
-      evidence({ allergenTags: [], ingredientsText: "Tuna, water, salt" }));
-    expect(verdict.verdict).not.toBe("blocked");
-  });
-});
-
-describe("evaluatePolicy: no allow list for an account with no allergen rule and no condition (2026-10-08)", () => {
-  /** A server-read profile (lib/server/constraints.ts): `conditions` was selected and is empty. */
-  const NO_RULES: ConstraintProfile = { ...EMPTY_PROFILE, conditions: [] };
-  /** A catalog food with no allergen tag list, not on Eats: the case the legacy gate used to refuse. */
-  const catalogFood = evidence({ foodRefId: "cat-1", allergenTags: null, category: [], onEatsList: false });
-
-  it("a no-rules account gets a catalog food as allowed, Eats mark or not", () => {
-    expect(evaluatePolicy(NO_RULES, catalogFood)).toEqual({ verdict: "allowed" });
-    expect(evaluatePolicy(NO_RULES, { ...catalogFood, preferenceFlags: [] }).verdict).toBe("allowed");
-  });
-
-  it("an account with an allergen rule still gets unverified", () => {
-    expect(evaluatePolicy({ ...NO_RULES, avoid_allergens: ["peanut"] }, catalogFood).verdict).toBe("unverified");
-  });
-
-  it("an account with a stated condition keeps the gate: unverified", () => {
-    expect(evaluatePolicy({ ...NO_RULES, conditions: ["celiac"] }, catalogFood).verdict).toBe("unverified");
-  });
-
-  it("a food with no evidence entry (no category evidence read) keeps the gate (Sol r1 BLOCK 1)", () => {
-    expect(evaluatePolicy(NO_RULES, { ...catalogFood, category: null }).verdict).toBe("unverified");
-  });
-
-  it("with a banned category active, a food whose category cannot be determined stays unverified", () => {
-    expect(evaluatePolicy({ ...NO_RULES, banned_categories: ["beans"] }, { ...catalogFood, category: null }).verdict)
-      .toBe("unverified");
-    expect(evaluatePolicy({ ...NO_RULES, banned_categories: ["beans"] }, catalogFood).verdict).toBe("allowed");
-  });
-
-  it("a profile whose conditions were never read keeps the gate (fail closed)", () => {
-    expect(evaluatePolicy(EMPTY_PROFILE, catalogFood).verdict).toBe("unverified");
-  });
-
-  it("Avoid still blocks: the account's Avoid mark and an avoided food ref", () => {
-    expect(evaluatePolicy(NO_RULES, { ...catalogFood, onAvoidList: true }))
-      .toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-    expect(evaluatePolicy({ ...NO_RULES, avoid_food_ref_ids: ["cat-1"] }, catalogFood))
-      .toMatchObject({ verdict: "blocked", reason: "avoid_list" });
-  });
-
-  it("diet and category rules still decide: a banned category blocks, an unknown diet facet stays unverified", () => {
-    expect(evaluatePolicy({ ...NO_RULES, banned_categories: ["beans"] }, { ...catalogFood, category: ["beans"] }).verdict)
-      .toBe("blocked");
-    expect(evaluatePolicy(NO_RULES, { ...catalogFood, foodName: "Mystery stew", preferenceFlags: ["vegan"] }).verdict)
-      .not.toBe("allowed");
+  it("reason words never show an unknown code", () => {
+    for (const code of ["facet:new_thing", "rule:new_thing", "weird", undefined]) {
+      expect([/:|_/.test(reasonFragment(code)), reasonLabel(code)]).toEqual([false, "Off your rules"]);
+    }
+    expect(reasonLabel("weird", "Off-plan")).toBe("Off-plan");
   });
 });

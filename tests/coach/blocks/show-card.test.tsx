@@ -1,155 +1,115 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderBlock } from "@/components/coach/blocks";
-import { hydrateShowCard, showCardArgsSchema, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
-import { runDirectBlockTool, isDirectBlockTool, type BlockHydrationContext } from "@/lib/coach/blocks";
+import { isDirectBlockTool, runDirectBlockTool, type BlockHydrationContext } from "@/lib/coach/blocks";
+import { hydrateShowCard, showCardArgsSchema, type CardContext, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import { lookupTool } from "@/lib/coach/registry";
-import type { CardContext as CoachContext } from "@/lib/coach/blocks/show-card";
-import type { UiNode } from "@/lib/coach/ui-blocks";
+import { proposeDraftSchema, uiBlockSchema, uiBlockV1Schema, type UiNode } from "@/lib/coach/ui-blocks";
+import { captureProposal } from "@/tests/coach/editors/fixtures";
 
-/** Generative cards (2026-12-09): the model picks parts; every number comes from the account's day. */
 const context = {
   now: "2026-12-09T12:00:00Z", tz: "UTC", date: "2026-12-09",
   lists: { eats: [], avoid: [], eatsMore: 0, avoidMore: 0 }, recipes: [], recipesMore: 0,
-  day: {
-    date: "2026-12-09", dayType: "rest",
-    targets: { kcal: 2000, protein: 140, carbs: 200, fat: 70 },
-    consumed: { kcal: 820, protein: 66, carbs: 90, fat: 25 },
-    remaining: { kcal: 1180, protein: 74, carbs: 110, fat: 45 },
-    consumedPartial: false, stillToEat: "1180 kcal 74P 110C 45F", entries: [],
-    slots: [
-      { slot: "meal-2", label: "Meal 2", title: "Chicken, brown rice and broccoli", time: "12:30",
-        state: "pending", prepAllowed: true, macros: "541 kcal 52P 56C 13F", totals: { kcal: 541, protein: 52, carbs: 56, fat: 13 },
+  day: { date: "2026-12-09", dayType: "rest", consumedPartial: false, stillToEat: "1180 kcal 74P 110C 45F", entries: [],
+    targets: { kcal: 2000, protein: 140, carbs: 200, fat: 70 }, consumed: { kcal: 820, protein: 66, carbs: 90, fat: 25 },
+    remaining: { kcal: 1180, protein: 74, carbs: 110, fat: 45 }, slots: [
+      { slot: "meal-2", label: "Meal 2", title: "Chicken, brown rice and broccoli", time: "12:30", state: "pending", prepAllowed: true,
+        macros: "541 kcal 52P 56C 13F", totals: { kcal: 541, protein: 52, carbs: 56, fat: 13 },
         items: ["150 g Chicken breast - 248 kcal 46P 0C 5F", "1 cup Brown rice - 216 kcal 5P 45C 2F"] },
       { slot: "meal-3", label: "Meal 3", title: "No meal planned", time: "16:00", state: "empty",
         macros: "0 kcal 0P 0C 0F", totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, items: [] },
-    ],
-  },
-} as unknown as CoachContext;
-
-const children = (args: ShowCardArgs, ctx: CoachContext | null = context) => {
-  const block = hydrateShowCard("card-1", args, ctx);
-  return block?.root.type === "card" ? block.root.children as UiNode[] : null;
+    ] },
+} as unknown as CardContext;
+const ch = (parts: unknown[], ctx: CardContext | null = context, title?: string) => {
+  const args = showCardArgsSchema.parse({ ...(title ? { title } : {}), parts }) as ShowCardArgs;
+  const b = hydrateShowCard("card-1", args, ctx);
+  return b?.root.type === "card" ? b.root.children as UiNode[] : null;
 };
+const slot = (i: number) => context.day.slots[i];
+const withSlot = (over: Record<string, unknown>) =>
+  ({ ...context, day: { ...context.day, slots: [{ ...slot(0), ...over }] } }) as CardContext;
+const dayWith = (over: Record<string, unknown>) => ({ ...context, day: { ...context.day, ...over } }) as CardContext;
+const renderUi = (b: unknown, isLatestAssistant = true) =>
+  renderToStaticMarkup(renderBlock(b, { sendText: vi.fn(), isLatestAssistant, commitLogDraft: vi.fn(), openFood: vi.fn() } as never)!);
+const TREE = { kind: "ui", v: 1, id: "ui-1", root: { type: "card", title: "Lunch adjustment", children: [
+  { type: "text", variant: "body", text: "Swap the rice for quinoa and you land on target." },
+  { type: "metric_row", items: [{ label: "Calories", value: "450 kcal", delta: "-120" },
+    { label: "Protein", value: "42 g", delta: "+10" }] },
+  { type: "food_item", name: "Grilled chicken salad", detail: "200 g breast, greens, 10 ml olive oil", grams: 320 },
+  { type: "list", rows: [{ title: "Quinoa, cooked", meta: "120 kcal", trailing: "100 g" }] },
+  { type: "button_group", actions: [{ id: "apply", label: "Update Meal 2", variant: "primary" },
+    { id: "keep", label: "Keep current", variant: "quiet" }] },
+] } };
 
-describe("show_card hydration", () => {
-  it("fills progress and the meal from the day, never from the model", () => {
-    // A model that tries to send its own numbers has them stripped by the args schema.
-    const args = showCardArgsSchema.parse({ title: "Today", parts: [
-      { part: "progress", nutrients: ["protein", "kcal"], value: 9999 },
-      { part: "meal", slot: "meal-2", kcal: 1 },
-    ] });
-    const [progress, meal] = children(args)!;
-    expect(progress).toEqual({ type: "progress", items: [
-      { nutrient: "protein", value: 66, target: 140 }, { nutrient: "kcal", value: 820, target: 2000 },
-    ] });
-    expect(meal).toMatchObject({ type: "meal", name: "Chicken, brown rice and broccoli", kcal: 541,
-      protein: 52, eyebrow: "Meal 2 · 12:30 PM", items: ["150 g Chicken breast", "1 cup Brown rice"] });
-  });
-
-  it("lets Dash open prep without letting it supply ingredients or quantities", () => {
-    const args = showCardArgsSchema.parse({ parts: [
-      { part: "meal", slot: "meal-2", view: "prep", items: ["Invented food"], protein: 999 },
-    ] });
-    expect(children(args)?.[0]).toMatchObject({ view: "prep", protein: 52,
-      items: ["150 g Chicken breast", "1 cup Brown rice"] });
-    expect(showCardArgsSchema.safeParse({ parts: [{ part: "meal", slot: "meal-2", view: "html" }] }).success).toBe(false);
-    expect(children({ parts: [{ part: "meal", slot: "meal-3", view: "prep" }] })).toBeNull();
-  });
-
-  it.each([false, undefined])("withholds a meal without a clear food-rule result (%s)", (prepAllowed) => {
-    const ctx = { ...context, day: { ...context.day, slots: [{ ...context.day.slots[0], prepAllowed }] } };
-    const args = showCardArgsSchema.parse({ parts: [{ part: "meal", slot: "meal-2", view: "prep", prepAllowed: true }] });
-    expect(children(args, ctx)).toBeNull();
-    expect(children({ parts: [{ part: "meal", slot: "meal-2" }] }, ctx)).toBeNull();
-  });
-
-  it("labels capped prep lists instead of implying all ingredients are shown", () => {
-    const slot = { ...context.day.slots[0], items: Array.from({ length: 9 }, (_, i) => `Food ${i}`) };
-    const ctx = { ...context, day: { ...context.day, slots: [slot] } };
-    const meal = children({ parts: [{ part: "meal", slot: "meal-2", view: "prep" }] }, ctx)?.[0];
-    expect(meal).toMatchObject({ type: "meal", partialItems: true, items: slot.items.slice(0, 8) });
-  });
-
-  it("drops a part with nothing true to show, and the card when none is left", () => {
-    expect(children({ parts: [{ part: "meal", slot: "meal-3" }] })).toBeNull();
-    expect(children({ parts: [{ part: "progress" }] }, null)).toBeNull();
-    const partial = { ...context, day: { ...context.day, consumedPartial: true } } as CoachContext;
-    expect(children({ parts: [{ part: "progress" }] }, partial)).toBeNull();
-    const noTargets = { ...context, day: { ...context.day, targets: null } } as CoachContext;
-    expect(children({ parts: [{ part: "progress" }, { part: "note", text: "Eat lunch soon." }] }, noTargets))
-      .toEqual([{ type: "note", text: "Eat lunch soon." }]);
-  });
-
-  it("drops a note with a link and puts one deduplicated button row last", () => {
-    const nodes = children({ parts: [
-      { part: "replies", options: ["Log it", "log it", "Swap it"] },
-      { part: "note", text: "See www.example.com" },
-      { part: "note", eyebrow: "Next", text: "  Lunch   covers most of your protein. " },
-    ] })!;
-    expect(nodes.map((node) => node.type)).toEqual(["note", "button_group"]);
-    expect(nodes[0]).toEqual({ type: "note", eyebrow: "Next", text: "Lunch covers most of your protein." });
-    expect(nodes[1]).toMatchObject({ actions: [
-      { label: "Log it", variant: "primary" }, { label: "Swap it", variant: "outline" },
-    ] });
-  });
-
-  it("keeps numbers out of the model's words: a title or note with a digit is dropped", () => {
-    const block = hydrateShowCard("card-1", { title: "Day 3", parts: [
-      { part: "note", text: "You have 900 kcal left." }, { part: "note", text: "Dinner is the big one." },
-    ] }, context);
-    expect(block?.root).toMatchObject({ type: "card" });
-    expect((block?.root as { title?: string }).title).toBeUndefined();
-    expect(children({ parts: [{ part: "note", text: "You have 900 kcal left." }] })).toBeNull();
-  });
-
-  it("shows only a pending meal: an eaten or empty slot is dropped", () => {
-    for (const state of ["eaten", "empty"]) {
-      const day = { ...context.day, slots: [{ ...context.day.slots[0], state }] };
-      expect(children({ parts: [{ part: "meal", slot: "meal-2" }] }, { ...context, day } as CoachContext)).toBeNull();
+describe("show_card & ui blocks", () => {
+  it("hydrates from account day, strips model fields, withholds unclear/empty/digit/link parts, and orders replies last", async () => {
+    const [progress, meal] = ch([{ part: "progress", nutrients: ["protein", "kcal"], value: 9999 },
+      { part: "meal", slot: "meal-2", kcal: 1 }], context, "Today")!;
+    expect([progress, meal]).toMatchObject([
+      { type: "progress", items: [{ nutrient: "protein", value: 66, target: 140 }, { nutrient: "kcal", value: 820, target: 2000 }] },
+      { type: "meal", name: "Chicken, brown rice and broccoli", kcal: 541, protein: 52,
+        eyebrow: "Meal 2 · 12:30 PM", items: ["150 g Chicken breast", "1 cup Brown rice"] },
+    ]);
+    expect(ch([{ part: "meal", slot: "meal-2", view: "prep", items: ["Invented food"], protein: 999 }])?.[0])
+      .toMatchObject({ view: "prep", protein: 52, items: ["150 g Chicken breast", "1 cup Brown rice"] });
+    expect([showCardArgsSchema.safeParse({ parts: [{ part: "meal", slot: "meal-2", view: "html" }] }).success,
+      ch([{ part: "meal", slot: "meal-3", view: "prep" }]), ch([{ part: "meal", slot: "meal-3" }]),
+      ch([{ part: "progress" }], null), ch([{ part: "progress" }], dayWith({ consumedPartial: true }))])
+      .toEqual([false, null, null, null, null]);
+    for (const prepAllowed of [false, undefined]) {
+      const ctx = withSlot({ prepAllowed });
+      expect([ch([{ part: "meal", slot: "meal-2", view: "prep", prepAllowed: true }], ctx),
+        ch([{ part: "meal", slot: "meal-2" }], ctx)]).toEqual([null, null]);
     }
-  });
-
-  it("names the day when the card is not about today", () => {
+    const items = Array.from({ length: 9 }, (_, i) => `Food ${i}`);
+    expect(ch([{ part: "meal", slot: "meal-2", view: "prep" }], withSlot({ items }))?.[0])
+      .toMatchObject({ type: "meal", partialItems: true, items: items.slice(0, 8) });
+    for (const state of ["eaten", "empty"]) expect(ch([{ part: "meal", slot: "meal-2" }], withSlot({ state }))).toBeNull();
+    expect(ch([{ part: "progress" }, { part: "note", text: "Eat lunch soon." }], dayWith({ targets: null })))
+      .toEqual([{ type: "note", text: "Eat lunch soon." }]);
+    expect(ch([{ part: "replies", options: ["Log it", "log it", "Swap it"] }, { part: "note", text: "See www.example.com" },
+      { part: "note", eyebrow: "Next", text: "  Lunch   covers most of your protein. " }])).toEqual([
+      { type: "note", eyebrow: "Next", text: "Lunch covers most of your protein." },
+      expect.objectContaining({ type: "button_group", actions: [
+        expect.objectContaining({ label: "Log it", variant: "primary" }),
+        expect.objectContaining({ label: "Swap it", variant: "outline" })] }),
+    ]);
+    const digit = hydrateShowCard("card-1", { title: "Day 3", parts: [{ part: "note", text: "You have 900 kcal left." },
+      { part: "note", text: "Dinner is the big one." }] }, context);
+    expect([digit?.root.type, (digit?.root as { title?: string }).title, ch([{ part: "note", text: "You have 900 kcal left." }])])
+      .toEqual(["card", undefined, null]);
     const past = hydrateShowCard("card-1", { parts: [{ part: "progress" }] }, context, "2026-12-10");
-    const nodes = (past?.root as { children: UiNode[] }).children;
-    expect(nodes[0]).toEqual({ type: "text", variant: "eyebrow", text: "Wed, Dec 9" });
     const today = hydrateShowCard("card-1", { parts: [{ part: "progress" }] }, context, "2026-12-09");
-    expect((today?.root as { children: UiNode[] }).children[0]?.type).toBe("progress");
-  });
-
-  it("is a registered direct block tool that tells the model only which parts it got", async () => {
-    expect(isDirectBlockTool("show_card")).toBe(true);
-    expect(lookupTool("show_card")?.effect).toBe("read");
+    expect([(past?.root as { children: UiNode[] }).children[0], (today?.root as { children: UiNode[] }).children[0]?.type,
+      isDirectBlockTool("show_card"), lookupTool("show_card")?.effect])
+      .toEqual([{ type: "text", variant: "eyebrow", text: "Wed, Dec 9" }, "progress", true, "read"]);
     const ctx = { context, newId: () => "id-1" } as unknown as BlockHydrationContext;
-    const ok = await runDirectBlockTool("show_card", { parts: [{ part: "progress" }] }, ctx);
-    expect(ok.data).toEqual({ ok: true, block: "card", parts: ["progress"] });
-    const none = await runDirectBlockTool("show_card", { parts: [{ part: "meal", slot: "meal-3" }] }, ctx);
-    expect(none.block).toBeNull();
-  });
-});
-
-describe("the generative parts render", () => {
-  it("draws the meal with the meal card's panel, progress bars and a note, with no inline colour", () => {
-    const block = hydrateShowCard("card-1", { parts: [
-      { part: "meal", slot: "meal-2" }, { part: "progress", nutrients: ["protein"] },
-      { part: "note", text: "Lunch covers most of your protein." },
-    ] }, context);
-    const html = renderToStaticMarkup(renderBlock(block, { sendText: vi.fn(), isLatestAssistant: true } as never)!);
-    expect(html).toContain("Chicken, brown rice and broccoli");
-    expect(html).toContain("data-after-dark-nutrition");
-    expect(html).toContain("47%");
-    expect(html).toContain("Lunch covers most of your protein.");
-    expect(html).not.toMatch(/style="[^"]*color/);
+    expect([(await runDirectBlockTool("show_card", { parts: [{ part: "progress" }] }, ctx)).data,
+      (await runDirectBlockTool("show_card", { parts: [{ part: "meal", slot: "meal-3" }] }, ctx)).block])
+      .toEqual([{ ok: true, block: "card", parts: ["progress"] }, null]);
   });
 
-  it("shows the reply buttons only on the latest coach message", () => {
-    const block = hydrateShowCard("card-1", { parts: [
-      { part: "note", text: "Lunch is next." }, { part: "replies", options: ["Log lunch"] },
-    ] }, context);
-    const render = (isLatestAssistant: boolean) =>
-      renderToStaticMarkup(renderBlock(block, { sendText: vi.fn(), isLatestAssistant } as never)!);
-    expect(render(true)).toContain("Log lunch");
-    expect(render(false)).not.toContain("Log lunch");
+  it("validates ui schemas/alternatives and renders generative cards and static trees safely", () => {
+    const proposal = { ...captureProposal, items: [{ ...captureProposal.items[0],
+      alternatives: [{ foodRefId: "ref-banana", catalogFoodRevisionId: 70, label: "Banana, raw", score: 0.9 }] }] };
+    expect(proposeDraftSchema.parse(proposal).items[0].alternatives[0])
+      .toMatchObject({ foodRefId: "ref-banana", catalogFoodRevisionId: 70 });
+    expect([uiBlockV1Schema.safeParse(TREE).success, uiBlockSchema.safeParse(TREE).success]).toEqual([true, true]);
+    const deep = { type: "card", children: [{ type: "card", children: [{ type: "card", children: [{ type: "card", children: [] }] }] }] };
+    const bad = [{ ...TREE, root: { type: "iframe", src: "x" } }, { ...TREE, root: { ...TREE.root, style: { color: "red" } } },
+      { ...TREE, root: { ...TREE.root, className: "bg-red-500" } }, { ...TREE, root: deep },
+      { ...TREE, root: { type: "button_group", actions: [{ id: "a", label: "x", variant: "danger" }] } }];
+    for (const b of bad) expect(uiBlockV1Schema.safeParse(b).success).toBe(false);
+    const cardHtml = renderUi(hydrateShowCard("card-1", { parts: [{ part: "meal", slot: "meal-2" },
+      { part: "progress", nutrients: ["protein"] }, { part: "note", text: "Lunch covers most of your protein." }] }, context));
+    const replies = hydrateShowCard("card-1", { parts: [{ part: "note", text: "Lunch is next." },
+      { part: "replies", options: ["Log lunch"] }] }, context);
+    const treeHtml = renderUi(TREE);
+    for (const s of ["Chicken, brown rice and broccoli", "data-after-dark-nutrition", "47%",
+      "Lunch covers most of your protein."]) expect(cardHtml).toContain(s);
+    for (const s of ["Lunch adjustment", 'class="gen-card', '<span class="kcal font-semibold tabular-nums">450</span> kcal',
+      "Grilled chicken salad", "gen-list", 'data-variant="primary"', "Keep current"]) expect(treeHtml).toContain(s);
+    expect([/style="[^"]*color/.test(cardHtml), renderUi(replies, true).includes("Log lunch"),
+      renderUi(replies, false).includes("Log lunch")]).toEqual([false, true, false]);
   });
 });

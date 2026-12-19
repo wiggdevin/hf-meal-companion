@@ -1,313 +1,113 @@
-/**
- * T9 §1 guard — `/settings` is moved into smaller files, never rewritten.
- *
- * The page is a client component whose state arrives in an effect, so a plain
- * `renderToStaticMarkup` would only ever see the `store === null` early return.
- * `useEffect` is therefore mocked to run during render (React supports a
- * render-phase state update, and `loadStore` here returns one frozen object, so
- * the re-render bails out on the second pass instead of looping). Everything the
- * effects reach — the store, the two client fetchers, `window` — is pinned, so
- * the markup is a pure function of the fixture below.
- *
- * What it asserts: the page's STRUCTURE for two fixed states — its one h1, the
- * order of its labelled sections, and the headings inside them — not its exact
- * markup. Until the UI makeover (docs/plans/2026-10-19-ui-makeover.md §8, W0) it
- * held two full snapshots, which every class change to a settings card broke; the
- * makeover restyles those cards in parallel workstreams, so the guard now pins what
- * a move must keep (what is on the page, and in which order) and leaves styling to
- * the card specs. A section added, dropped, renamed or reordered still fails here.
- *
- * History of the old snapshot baseline: it moved once on purpose, in the new-user run: design §5 deletes the authored ramp
- * and `RampControl` with it, and design §5.3 puts the "Finish your profile" card in the targets
- * group for an account with no revision. Both show in the refreshed snapshot. Nothing else about
- * the page changed, and the guard is as strict as it was. It moved again on 2026-10-03 for one
- * insertion: the Water section (unit chips) between the targets and the schedule. And on 2026-10-04
- * (UI pass U16/U17): no "Working around a job", no "Food preferences", calendar reminders inside the
- * meal-times card, and Data & account as one card. On 2026-10-05 (owner notes): "Body profile & units"
- * left for the profile card's details, Goals & targets became one card, and the daily targets show
- * each macro's amount and short name once. On 2026-10-07 (owner: "Choose a mascot"): one insertion,
- * the Your companion section (off the UI since 2026-11-17, lib/today/companion-ui.ts); next/image is pinned to a plain img (its module reads
- * `document` when it loads, which this server render has not got). On 2026-12-13 (gate 02): the page is
- * titled Profile, so its first section, which held that name, is "Your details"; the meal-times card names
- * the saved time zone (JA-007).
- */
+/** T9 §1 structural guard for `/settings`: runs controller mount effects synchronously during SSR. */
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Settings, Store } from "@/lib/types";
 
-const BASE_SETTINGS: Settings = {
-  trainingKcal: null,
-  restKcal: null,
-  proteinG: null,
-  proteinLocked: true,
-  slotTimes: {},
-  shiftMinutes: 0,
-  changedAt: null,
-};
-
-/** One frozen object per state: `setStore(loadStore())` must be reference-stable. */
-const DEFAULT_STORE: Store = {
-  version: 1, firstOpenedAt: "2026-09-01", settings: BASE_SETTINGS, days: {}, foods: {},
-};
-const PINNED_STORE: Store = {
-  version: 1,
-  firstOpenedAt: "2026-09-01",
-  settings: {
-    ...BASE_SETTINGS,
-    trainingKcal: 2400,
-    restKcal: 2000,
-    proteinG: 150,
-    proteinLocked: false,
-    changedAt: "2026-09-16T10:00:00.000Z",
-  },
-  days: {},
-  foods: {},
-};
-
-let current: Store = DEFAULT_STORE;
-
-/**
- * The page mounts three effects; only the third (`setStore(loadStore())`) reaches the markup.
- * A render-phase update always schedules another pass in Fizz, equal state or not, so the budget
- * is spent on exactly that one pass — the second pass then runs no effects and the render settles.
- */
+const BASE: Settings = { trainingKcal: null, restKcal: null, proteinG: null, proteinLocked: true,
+  slotTimes: {}, shiftMinutes: 0, changedAt: null };
+const DEFAULT_STORE: Store = { version: 1, firstOpenedAt: "2026-09-01", settings: BASE, days: {}, foods: {} };
+const PINNED_STORE: Store = { ...DEFAULT_STORE, settings: { ...BASE, trainingKcal: 2400, restKcal: 2000,
+  proteinG: 150, proteinLocked: false, changedAt: "2026-09-16T10:00:00.000Z" } };
 const PAGE_EFFECTS = 3;
+let current: Store = DEFAULT_STORE;
 let effectBudget = 0;
-
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
-  return {
-    ...actual,
-    useEffect: (fn: () => void | (() => void)) => {
-      if (effectBudget > 0) { effectBudget -= 1; fn(); }
-    },
-  };
-});
-
-/** The one day this test is ever run on. `changedAt` in PINNED_STORE is the day before. */
-const TODAY = "2026-09-17";
-
-vi.mock("@/lib/settings/date", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/settings/date")>();
-  return { ...actual, todayIso: () => TODAY };
-});
-
+vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()),
+  useEffect: (fn: () => void | (() => void)) => { if (effectBudget > 0) { effectBudget -= 1; fn(); } } }));
+vi.mock("@/lib/settings/date", async (orig) => ({ ...(await orig<typeof import("@/lib/settings/date")>()), todayIso: () => "2026-09-17" }));
 vi.mock("next/image", () => ({
-  // Lazy, as next/image renders without `priority`, so React adds no preload link to the markup.
   default: ({ src, alt, className, sizes, draggable }: {
     src: string; alt: string; className?: string; sizes?: string; draggable?: boolean;
-  }) =>
-    // eslint-disable-next-line @next/next/no-img-element -- a test double for next/image itself
-    <img src={src} alt={alt} className={className} sizes={sizes} draggable={draggable} loading="lazy" />,
+    // eslint-disable-next-line @next/next/no-img-element -- test double for next/image
+  }) => <img src={src} alt={alt} className={className} sizes={sizes} draggable={draggable} loading="lazy" />,
 }));
-
-vi.mock("@/lib/store", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/store")>();
-  return { ...actual, loadStore: () => current, saveStore: () => {} };
-});
-
-vi.mock("@/lib/health-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/health-client")>();
-  return { ...actual, fetchDaily: () => new Promise(() => {}) };
-});
-
-vi.mock("@/lib/estimator-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/estimator-client")>();
-  return {
-    ...actual,
-    fetchExpenditure: () => new Promise(() => {}),
-    fetchTargets: () => new Promise(() => {}),
-  };
-});
-
+vi.mock("@/lib/store", async (orig) => ({
+  ...(await orig<typeof import("@/lib/store")>()), loadStore: () => current, saveStore: () => {},
+}));
+vi.mock("@/lib/health-client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/health-client")>()), fetchDaily: () => new Promise(() => {}) }));
+vi.mock("@/lib/estimator-client", async (orig) => ({ ...(await orig<typeof import("@/lib/estimator-client")>()),
+  fetchExpenditure: () => new Promise(() => {}), fetchTargets: () => new Promise(() => {}) }));
 const noop = () => {};
-vi.stubGlobal("window", {
-  addEventListener: noop, removeEventListener: noop,
-  setInterval: () => 0, clearInterval: noop,
-  matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
-});
+vi.stubGlobal("window", { addEventListener: noop, removeEventListener: noop, setInterval: () => 0, clearInterval: noop,
+  matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }) });
 
-// Resolving and transforming the settings page's whole component tree (`import("@/app/settings/page")`)
-// is a one-time cold-module cost, not per-test work — paying it inside the first test's own 5s
-// default budget made that test time out under the full suite's default parallelism (many workers
-// doing module transforms at once). `beforeAll` pays it once, with a budget sized for that load,
-// and every test then only measures the actual render.
 let SettingsPage: ComponentType | null = null;
-
-beforeAll(async () => {
-  SettingsPage = (await import("@/app/settings/page")).default;
-}, 20_000);
-
-async function markupFor(store: Store): Promise<string> {
-  current = store;
-  effectBudget = PAGE_EFFECTS;
-  const Page = SettingsPage!;
-  return renderToStaticMarkup(<Page />);
-}
+beforeAll(async () => { SettingsPage = (await import("@/app/settings/page")).default; }, 20_000);
+const markupFor = (store: Store) => {
+  current = store; effectBudget = PAGE_EFFECTS; const Page = SettingsPage!; return renderToStaticMarkup(<Page />);
+};
+const SUB_SECTIONS = new Set(["Meals per day", "Meal times", "Export", "Sync", "Send feedback", "Sign out"]);
+const SECTIONS = [
+  "Your details", "Health connections", "AI Connectors &amp; MCP", "Goals &amp; targets", "Water",
+  "Cuisines and country", "Background", "How JADOS works", "Schedule &amp; reminders", "Meals per day",
+  "Meal times", "Data &amp; account", "Export", "Sync", "Send feedback", "Sign out", "Who handles your data",
+];
+const GROUPS = SECTIONS.filter((s) => !SUB_SECTIONS.has(s));
+const CARDS = ["Your profile", "Meals per day", "Shift the whole day", "One slot’s own time", "Time zone", "Calendar reminders", "Export"];
+const matchesOf = (html: string, re: RegExp) => [...html.matchAll(re)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
+const headingsOf = (html: string, tag: "h1" | "h2" | "h3") => matchesOf(html, new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"));
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("the effect budget", () => {
-  /**
-   * The budget is spent once and then effects become no-ops, so a FOURTH mount effect would be
-   * skipped in silence and whatever it puts on the screen would quietly leave these assertions.
-   * Counting the source keeps the two honest about each other.
-   */
   it("matches the number of effects the settings controller actually mounts", () => {
-    const page = readFileSync("components/settings/use-settings-controller.ts", "utf8");
-    // A call at the start of its own line: the import and the one in a comment are not mounts.
-    expect(page.match(/^\s*useEffect\(/gm) ?? []).toHaveLength(PAGE_EFFECTS);
+    expect(readFileSync("components/settings/use-settings-controller.ts", "utf8").match(/^\s*useEffect\(/gm) ?? [])
+      .toHaveLength(PAGE_EFFECTS);
   });
 });
 
 describe("the settings page's structure is fixed by its state", () => {
-  it("renders the settings sections in user order", async () => {
-    const markup = await markupFor(DEFAULT_STORE);
-    const headings = [
-      "Your details",
-      "Health connections",
-      "Goals &amp; targets",
-      "Schedule &amp; reminders",
-      "Data &amp; account",
-    ];
-    const positions = headings.map((heading) => markup.indexOf(heading));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
-    expect(markup).not.toContain("What you burn");
-    expect(markup).not.toContain("Weight trend");
-    expect(markup.indexOf("Account email")).toBeGreaterThan(positions.at(-1)!);
-  });
-
-  it("uses second-person copy without operator or infrastructure language", async () => {
-    const markup = await markupFor(DEFAULT_STORE);
+  it("renders sections in user order with second-person copy", () => {
+    const markup = markupFor(DEFAULT_STORE);
+    const top = ["Your details", "Health connections", "Goals &amp; targets", "Schedule &amp; reminders", "Data &amp; account"];
+    const pos = top.map((h) => markup.indexOf(h));
+    expect(pos.every((p) => p >= 0)).toBe(true);
+    expect(pos).toEqual([...pos].sort((a, b) => a - b));
+    expect(markup).not.toContain("What you burn"); expect(markup).not.toContain("Weight trend");
+    expect(markup.indexOf("Account email")).toBeGreaterThan(pos.at(-1)!);
     expect(markup).not.toMatch(/\b(?:devin|she|her)\b|ingest token/i);
   });
-
-  it("keeps guidance disclosed, body fields singular, and targets consolidated", async () => {
-    const markup = await markupFor(DEFAULT_STORE);
-
-    // U16/U17 (2026-10-04): "Working around a job" only repeated "Shift the whole day", and "Food
-    // preferences" only linked back to Foods; both are gone, and calendar reminders joined the
-    // meal-times card.
-    expect(markup).not.toContain("Working around a job");
-    expect(markup).not.toContain("Food preferences");
-    expect(markup.match(/Calendar reminders/g)).toHaveLength(1);
-    // 2026-10-05 (owner): "Body profile & units" repeated what Edit profile edits. It left; the
-    // profile card shows the details instead, so no body field is edited on the page itself.
-    expect(markup).not.toContain("Body profile &amp; units");
-    for (const label of ["Height unit", "Weight unit", "Birth year", "Body fat percentage"]) {
-      expect(markup).not.toContain(`aria-label="${label}"`);
+  it("keeps guidance disclosed, body fields singular, and targets consolidated", () => {
+    const markup = markupFor(DEFAULT_STORE);
+    for (const gone of ["Working around a job", "Food preferences", "Body profile &amp; units"]) expect(markup).not.toContain(gone);
+    for (const lbl of ["Height unit", "Weight unit", "Birth year", "Body fat percentage"]) {
+      expect(markup).not.toContain(`aria-label="${lbl}"`);
     }
-    expect(markup.match(/>Height</g)).toHaveLength(1);
-    expect(markup.match(/aria-label="Goals &amp; targets"/g)).toHaveLength(1);
+    expect([markup.match(/Calendar reminders/g)?.length, markup.match(/>Height</g)?.length,
+      markup.match(/aria-label="Goals &amp; targets"/g)?.length]).toEqual([1, 1, 1]);
   });
-
-  it("JA-007: names the account's saved time zone, and says so when none is saved or read yet", async () => {
-    const zoned = (timeZone?: string | null): Store => ({ ...DEFAULT_STORE,
-      settings: { ...BASE_SETTINGS, ...(timeZone === undefined ? {} : { timeZone }) } });
+  it("JA-007: names the saved time zone, or says so when unset or unread", () => {
+    const zoned = (timeZone?: string | null): Store =>
+      ({ ...DEFAULT_STORE, settings: { ...BASE, ...(timeZone === undefined ? {} : { timeZone }) } });
     const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const saved = here === "Pacific/Auckland" ? "America/Denver" : "Pacific/Auckland";
-    expect(await markupFor(zoned(saved))).toContain(`>${saved}</span>`);
-    for (const [value, words] of [[null, "No time zone saved yet"], ["  ", "No time zone saved yet"],
-      [undefined, "Not loaded yet"]] as const) {
-      const markup = await markupFor(zoned(value));
-      expect(markup).toContain(`>${words}</span>`);
-      expect(markup).not.toContain(here); // this device's own zone is never offered as the saved one
+    expect(markupFor(zoned(saved))).toContain(`>${saved}</span>`);
+    for (const [val, words] of [
+      [null, "No time zone saved yet"], ["  ", "No time zone saved yet"], [undefined, "Not loaded yet"],
+    ] as const) {
+      const markup = markupFor(zoned(val));
+      expect(markup).toContain(`>${words}</span>`); expect(markup).not.toContain(here);
     }
   });
-
-  it("renders the coach's plan, unpinned: one h1, the sections in order, their headings", async () => {
-    const markup = await markupFor(DEFAULT_STORE);
-    expectStructure(markup);
-    expect(buttonsOf(markup)).not.toContain("Reset to your plan");
-  });
-
-  it("renders every pin, the unlocked protein panel and the reset button in the same structure", async () => {
-    const markup = await markupFor(PINNED_STORE);
-    expectStructure(markup);
-    expect(buttonsOf(markup)).toContain("Reset to your plan");
-    // The reset belongs to Goals & targets: after that group opens, before Water does.
-    const reset = markup.indexOf(">Reset to your plan<");
-    expect(reset).toBeGreaterThan(markup.indexOf('aria-label="Goals &amp; targets"'));
-    expect(reset).toBeLessThan(markup.indexOf('aria-label="Water"'));
-  });
+  it.each([["unpinned", DEFAULT_STORE, false], ["pinned", PINNED_STORE, true]] as const)(
+    "renders %s plan structure with expected Reset button placement", (_, store, hasReset) => {
+      const markup = markupFor(store);
+      expect(headingsOf(markup, "h1")).toEqual(["Profile"]);
+      expect(matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g)).toEqual(SECTIONS);
+      expect(headingsOf(markup, "h2")).toEqual(GROUPS);
+      expect(headingsOf(markup, "h3")).toEqual(CARDS);
+      for (const h of GROUPS) {
+        const name = esc(h);
+        expect(markup).toMatch(new RegExp(`<section[^>]*aria-label="${name}"[^>]*>(?:(?!<section|<h[1-6])[\\s\\S])*<h2[^>]*>${name}</h2>`));
+      }
+      const hasBtn = matchesOf(markup, /<button[^>]*>([\s\S]*?)<\/button>/g).includes("Reset to your plan");
+      expect(hasBtn).toBe(hasReset);
+      if (hasReset) {
+        const reset = markup.indexOf(">Reset to your plan<");
+        expect(reset).toBeGreaterThan(markup.indexOf('aria-label="Goals &amp; targets"'));
+        expect(reset).toBeLessThan(markup.indexOf('aria-label="Water"'));
+      }
+    },
+  );
 });
-
-/** The page's labelled sections, top to bottom: the groups and the cards inside them. */
-const SECTION_ORDER = [
-  "Your details",
-  "Health connections",
-  "AI Connectors &amp; MCP",
-  "Goals &amp; targets",
-  "Water",
-  "Cuisines and country",
-  "Background",
-  "How JADOS works",
-  "Schedule &amp; reminders",
-  "Meals per day",
-  "Meal times",
-  "Data &amp; account",
-  "Export",
-  "Sync",
-  "Send feedback",
-  "Sign out",
-  "Who handles your data",
-];
-
-/** The group headings (h2), in order. Every one opens the labelled section of the same name. */
-const GROUP_HEADINGS = [
-  "Your details",
-  "Health connections",
-  "AI Connectors &amp; MCP",
-  "Goals &amp; targets",
-  "Water",
-  "Cuisines and country",
-  "Background",
-  "How JADOS works",
-  "Schedule &amp; reminders",
-  "Data &amp; account",
-  "Who handles your data",
-];
-
-/** The card headings (h3), in order. */
-const CARD_HEADINGS = [
-  "Your profile",
-  "Meals per day",
-  "Shift the whole day",
-  "One slot’s own time",
-  "Time zone",
-  "Calendar reminders",
-  "Export",
-];
-
-const textOf = (html: string): string => html.replace(/<[^>]+>/g, "").trim();
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The text of every `tag` heading, in document order. */
-function headingsOf(markup: string, tag: "h1" | "h2" | "h3"): string[] {
-  return [...markup.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"))]
-    .map((match) => textOf(match[1]));
-}
-
-/** The `aria-label` of every `<section>`, in document order. */
-function sectionLabelsOf(markup: string): string[] {
-  return [...markup.matchAll(/<section[^>]*\baria-label="([^"]*)"/g)].map((match) => match[1]);
-}
-
-/** The visible text of every button, in document order. */
-function buttonsOf(markup: string): string[] {
-  return [...markup.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((match) => textOf(match[1]));
-}
-
-function expectStructure(markup: string): void {
-  expect(headingsOf(markup, "h1")).toEqual(["Profile"]);
-  expect(sectionLabelsOf(markup)).toEqual(SECTION_ORDER);
-  expect(headingsOf(markup, "h2")).toEqual(GROUP_HEADINGS);
-  expect(headingsOf(markup, "h3")).toEqual(CARD_HEADINGS);
-  for (const heading of GROUP_HEADINGS) {
-    const name = escapeRegExp(heading);
-    // The group's own h2 is the first heading inside its section, whatever wraps it.
-    expect(markup).toMatch(new RegExp(
-      `<section[^>]*aria-label="${name}"[^>]*>(?:(?!<section|<h[1-6])[\\s\\S])*<h2[^>]*>${name}</h2>`));
-  }
-}

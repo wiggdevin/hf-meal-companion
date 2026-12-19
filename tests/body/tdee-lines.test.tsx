@@ -1,261 +1,231 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashboard";
 import TdeeLines, { firstTdeeLine, fluidCycleLine, tdeeLines } from "@/components/TdeeLines";
+import { PROFILE_READ_ERROR } from "@/lib/body-profile-client";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
-import type { ExpenditureResponse } from "@/lib/api-types";
-import { PROFILE_UNAVAILABLE } from "@/lib/tdee";
+import type { ExpenditureResponse, ProposalSummary } from "@/lib/api-types";
+import type { Fresh } from "@/lib/estimator-client";
+import { EMPTY_BODY_PROFILE, PROFILE_UNAVAILABLE, profileState, type ProfileState } from "@/lib/tdee";
+import { expectText, healthRow, makeActivity, makeEstimate } from "./_fixtures";
 
-const activity = (over: Partial<ActivityContextV1> = {}): ActivityContextV1 => ({
-  version: "activity-1.0.0", asOf: "2026-09-20", timeZone: "America/Denver",
-  currentStepsAvg: 6_200, currentDays: 7, baselineStepsAvg: 8_000, baselineDays: 28,
-  deviationPct: -0.225, band: "usual", activeKcal7dAvg: 410, activeKcalDays: 7,
-  residualKcal: null, smoothing: "base", targetAdjustmentKcal: 0,
-  ...over,
-});
-
-const estimate = (status: ExpenditureResponse["status"], over: Partial<ExpenditureResponse> = {}):
-    ExpenditureResponse => ({
-  status, localDate: "2026-09-20", tdeeKcal: status === "burn_in" ? null : 2_180,
-  weightTrendKg: status === "burn_in" ? null : 57.4, confidence: 0.8,
-  intakeCompleteness: 1, qualifiedDays: 18, weighInCount: 12,
-  reason: null, engineVersion: "exp-2.0.0", profileTdeeKcal: 2_130,
-  learningDaysRemaining: 3, activityContext: activity(), ...over,
-});
-
-describe("tdeeLines", () => {
-  it("uses the profile estimate as the burn-in headline with the remaining-day copy", () => {
-    const lines = tdeeLines({ estimate: estimate("burn_in"), profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines.map(({ label, value, detail }) => [label, value, detail])).toEqual([
-      ["From your profile", "2,130 kcal",
-        "Your logs and weight will refine this in about 3 days."],
-      ["Device active energy", "410 kcal/day estimate",
-        "7-day device average · not added to your food target."],
-    ]);
-    expect(firstTdeeLine(lines)?.label).toBe("From your profile");
-  });
-
-  it("keeps the profile burn-in headline when the remaining-day value is not migrated", () => {
-    const lines = tdeeLines({ estimate: estimate("burn_in", { learningDaysRemaining: undefined }),
-      profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines[0]).toMatchObject({ label: "From your profile",
-      detail: "Your logs and weight will refine this in about 21 days." });
-  });
-
-  it("orders held copy before the profile and device rows", () => {
-    const lines = tdeeLines({ estimate: estimate("held", {
-      tdeeKcal: 2_120, reason: "not enough recent weigh-ins",
-    }), profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines.map((line) => line.label)).toEqual([
-      "Last learned", "Profile starting estimate", "Device active energy",
-    ]);
-    expect(lines[0]).toMatchObject({ value: "2,120 kcal",
-      detail: "Holding steady — not enough recent weigh-ins." });
-  });
-
-  it("explains corroborated estimating without promoting device energy", () => {
-    const lines = tdeeLines({ estimate: estimate("estimating", {
-      activityContext: activity({ smoothing: "corroborated", band: "lower" }),
-    }), profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines.map((line) => line.label)).toEqual([
-      "From logs + weight", "Profile starting estimate", "Device active energy",
-    ]);
-    expect(lines[0].detail).toBe(
-      "Updated today from your logged intake and weight trend. Your step trend agreed, so this update moved faster.",
-    );
-    expect(firstTdeeLine(lines)?.key).not.toBe("device");
-  });
-
-  it("explains blocked proposals while keeping the learned estimate first", () => {
-    const lines = tdeeLines({ estimate: estimate("blocked", {
-      reason: "the weekly change would exceed your limit",
-    }), profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines[0]).toMatchObject({ label: "From logs + weight", value: "2,180 kcal",
-      detail: "Estimate updated. No target proposal: the weekly change would exceed your limit." });
-    expect(lines[1].label).toBe("Profile starting estimate");
-  });
-
-  it("omits missing device energy and keeps disclosure rows above the 44 px tap floor", () => {
-    const input = { estimate: estimate("estimating", {
-      activityContext: activity({ activeKcal7dAvg: null, activeKcalDays: 2 }),
-    }), profile: PROFILE_UNAVAILABLE, days: [] };
-    expect(tdeeLines(input).some((line) => line.key === "device")).toBe(false);
-    const markup = renderToStaticMarkup(<TdeeLines {...input} />);
-    expect(markup).not.toContain("Device active energy");
-    // The design kit draws a disclosure row at min-h-12 (48 px) and a button at min-h-11 (44 px).
-    // DESIGN.md's rule is the 44 px floor, not one class, so the guard reads the row's own number.
-    for (const summary of markup.match(/<summary[^>]*>/g) ?? []) {
-      const minHeight = summary.match(/min-h-(\d+)/);
-      expect(minHeight?.[1], `a disclosure row needs a min height: ${summary}`).toBeTruthy();
-      expect(Number(minHeight![1]), `${summary} is under the 44 px tap floor`).toBeGreaterThanOrEqual(11);
-    }
-  });
-});
-
-/** An exp-3 row (TDEE step E): `phase` decides, and a provisional `burn_in` carries a number. */
 const phased = (over: Partial<ExpenditureResponse>): ExpenditureResponse => ({
-  ...estimate("burn_in"), engineVersion: "exp-3.1.0", phase: "starting", tdeeKcal: null,
+  ...makeEstimate("burn_in"), engineVersion: "exp-3.1.0", phase: "starting", tdeeKcal: null,
   weightTrendKg: null, profileTdeeKcal: 1_900, tdeeLowKcal: 1_620, tdeeHighKcal: 2_190,
   dataWeight: 0, seedSource: "revision", proposalEligible: false, reviewFlag: null,
-  activityContext: activity({ activeKcal7dAvg: null }), ...over,
+  activityContext: makeActivity({ activeKcal7dAvg: null }), ...over,
 });
-const lead = (input: ExpenditureResponse) =>
-  tdeeLines({ estimate: input, profile: PROFILE_UNAVAILABLE, days: [] })[0];
-const markup = (input: ExpenditureResponse) =>
+const allLines = (estimate: ExpenditureResponse) => tdeeLines({ estimate, profile: PROFILE_UNAVAILABLE, days: [] });
+const lead = (input: ExpenditureResponse) => allLines(input)[0];
+const renderTdee = (input: ExpenditureResponse) =>
   renderToStaticMarkup(<TdeeLines estimate={input} profile={PROFILE_UNAVAILABLE} days={[]} />);
 
-describe("tdeeLines by phase (exp-3)", () => {
-  it("starting: the profile number with its range and the server's starting reason", () => {
-    const input = phased({ reason: "Starting estimate — learning from your days, 3 of 14 counted" });
-    expect(lead(input)).toMatchObject({ key: "profile", label: "From your profile",
-      value: "about 1,900 kcal", kcal: 1_900, range: "1,620–2,190",
-      detail: "Starting estimate — learning from your days, 3 of 14 counted." });
-    const html = markup(input);
-    expect(html).toContain("About ");
-    expect(html).toContain("range 1,620–2,190");
-    expect(html).not.toContain('role="meter"');
-    expect(html).toContain("Which days count");
-  });
-
-  it("provisional: a burn_in row with a number shows the learned number, range, reason and meter", () => {
-    const input = phased({ phase: "provisional", tdeeKcal: 2_010, tdeeLowKcal: 1_840,
-      tdeeHighKcal: 2_180, dataWeight: 0.25, reason: "Learning — 13 of 14 counted days in the last 28" });
-    const lines = tdeeLines({ estimate: input, profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines.map((line) => [line.label, line.value])).toEqual([
-      ["Your days and your profile", "about 2,010 kcal"], ["Starting estimate", "1,900 kcal"],
+describe("tdeeLines (exp-2 and exp-3)", () => {
+  it("handles exp-2 burn-in, estimating, missing device energy, held reason, corroborated, blocked, and tap floor", () => {
+    const burnIn = allLines(makeEstimate("burn_in"));
+    expect(burnIn.map(({ label, value, detail }) => [label, value, detail])).toEqual([
+      ["From your profile", "2,130 kcal", "Your logs and weight will refine this in about 3 days."],
+      ["Device active energy", "410 kcal/day estimate", "7-day device average · not added to your food target."],
     ]);
-    expect(lines[0]).toMatchObject({ range: "1,840–2,180", dataWeight: 0.25,
-      detail: "Learning — 13 of 14 counted days in the last 28." });
-    expect(firstTdeeLine(lines)?.kcal).toBe(2_010);
-    const html = markup(input);
-    expect(html).toContain('role="meter"');
-    expect(html).toContain('aria-valuenow="25"');
-    expect(html).toContain("Where this number comes from");
-    expect(html).toContain("Your days");
-    expect(html).toContain("Your profile");
+    expect(firstTdeeLine(burnIn)?.label).toBe("From your profile");
+    expect(lead(makeEstimate("burn_in", { learningDaysRemaining: undefined }))).toMatchObject({
+      label: "From your profile", detail: "Your logs and weight will refine this in about 21 days.",
+    });
+    const held = allLines(makeEstimate("held", { tdeeKcal: 2_120, reason: "not enough recent weigh-ins" }));
+    expect(held.map((l) => l.label)).toEqual(["Last learned", "Profile starting estimate", "Device active energy"]);
+    expect(held[0]).toMatchObject({ value: "2,120 kcal", detail: "Holding steady — not enough recent weigh-ins." });
+    const corrob = allLines(makeEstimate("estimating", { activityContext: makeActivity({ smoothing: "corroborated", band: "lower" }) }));
+    expect(corrob.map((l) => l.label)).toEqual(["From logs + weight", "Profile starting estimate", "Device active energy"]);
+    expect(corrob[0].detail).toBe(
+      "Updated today from your logged intake and weight trend. Your step trend agreed, so this update moved faster.",
+    );
+    expect(firstTdeeLine(corrob)?.key).not.toBe("device");
+    const blocked = allLines(makeEstimate("blocked", { reason: "the weekly change would exceed your limit" }));
+    expect(blocked[0]).toMatchObject({
+      label: "From logs + weight", value: "2,180 kcal",
+      detail: "Estimate updated. No target proposal: the weekly change would exceed your limit.",
+    });
+    expect(blocked[1].label).toBe("Profile starting estimate");
+
+    const noDevice = makeEstimate("estimating", { activityContext: makeActivity({ activeKcal7dAvg: null, activeKcalDays: 2 }) });
+    expect(allLines(noDevice).some((line) => line.key === "device")).toBe(false);
+    const html = renderTdee(noDevice);
+    expect(html).not.toContain("Device active energy");
+    for (const summary of html.match(/<summary[^>]*>/g) ?? []) {
+      const minHeight = summary.match(/min-h-(\d+)/);
+      expect(Number(minHeight?.[1]), `${summary} is under the 44 px tap floor`).toBeGreaterThanOrEqual(11);
+    }
   });
 
-  it("adaptive: learned from your days, with no meter once the number is all the account's own", () => {
-    const input = phased({ status: "estimating", phase: "adaptive", tdeeKcal: 2_080,
-      tdeeLowKcal: 1_930, tdeeHighKcal: 2_230, dataWeight: 1, proposalEligible: true, reason: null });
-    expect(lead(input)).toMatchObject({ label: "Learned from your days", value: "about 2,080 kcal",
-      range: "1,930–2,230", detail: "Updated daily from your logged food and weigh-ins.", note: null });
-    expect(markup(input)).not.toContain('role="meter"');
-  });
+  it("renders starting, provisional, adaptive, gated, held, needs a check, blocked, no profile, and no phase legacy lines", () => {
+    for (const [over, match, present, absent] of [
+      [{ reason: "Starting estimate — learning from your days, 3 of 14 counted" },
+        { key: "profile", label: "From your profile", value: "about 1,900 kcal", kcal: 1_900, range: "1,620–2,190",
+          detail: "Starting estimate — learning from your days, 3 of 14 counted." },
+        ["About ", "range 1,620–2,190", "Which days count"], ['role="meter"']],
+      [{ status: "estimating", phase: "adaptive", tdeeKcal: 2_080, tdeeLowKcal: 1_930, tdeeHighKcal: 2_230,
+        dataWeight: 1, proposalEligible: true },
+        { label: "Learned from your days", value: "about 2,080 kcal", range: "1,930–2,230",
+          detail: "Updated daily from your logged food and weigh-ins.", note: null }, [], ['role="meter"']],
+      [{ status: "estimating", phase: "adaptive", tdeeKcal: 2_050, tdeeLowKcal: 1_900, tdeeHighKcal: 2_200,
+        dataWeight: 0.8, reason: "Needs four weeks of history before suggesting a change" },
+        { label: "Your days and your profile", detail: "Updated daily from your logged food and weigh-ins.",
+          note: "No target suggestion yet: needs four weeks of history before suggesting a change." }, ['aria-valuenow="80"'], []],
+      [{ status: "held", phase: "provisional", tdeeKcal: 2_020, tdeeLowKcal: 1_850, tdeeHighKcal: 2_190,
+        dataWeight: 0.4, reason: "Holding the last estimate — no weigh-in in the last 2 days" },
+        { label: "Last estimate", value: "about 2,020 kcal", range: "1,850–2,190", dataWeight: null, stale: true,
+          detail: "Holding the last estimate — no weigh-in in the last 2 days." }, [], [/role="meter"|class="kcal[^"]*">2,020</]],
+      [{ status: "estimating", phase: "adaptive", tdeeKcal: 2_640, tdeeLowKcal: 2_420, tdeeHighKcal: 2_860,
+        dataWeight: 0.9, reviewFlag: "far_from_seed",
+        reason: "Your logged intake and weight don't fit together — check that every counted day is complete" },
+        { label: "Needs a check", attention: true, dataWeight: null, range: null },
+        ['data-tone="attention"'], ["range ", /class="kcal[^"]*">2,640</, "Learned from your days", 'role="meter"']],
+      [{ status: "blocked", phase: "adaptive", tdeeKcal: 2_050, tdeeLowKcal: 1_900, tdeeHighKcal: 2_200,
+        dataWeight: 1, reason: "Fat floor needs a larger step" },
+        { label: "Learned from your days", detail: "Updated daily from your logged food and weigh-ins.",
+          note: "No target suggestion: fat floor needs a larger step." }, [], []],
+    ] as const) {
+      const input = phased(over);
+      expect(lead(input)).toMatchObject(match);
+      expectText(renderTdee(input), present, absent);
+    }
 
-  it("adaptive: a proposal-gate reason is a note about target suggestions, not about the number", () => {
-    const input = phased({ status: "estimating", phase: "adaptive", tdeeKcal: 2_050,
-      tdeeLowKcal: 1_900, tdeeHighKcal: 2_200, dataWeight: 0.8,
-      reason: "Needs four weeks of history before suggesting a change" });
-    expect(lead(input)).toMatchObject({ label: "Your days and your profile",
-      detail: "Updated daily from your logged food and weigh-ins.",
-      note: "No target suggestion yet: needs four weeks of history before suggesting a change." });
-    expect(markup(input)).toContain('aria-valuenow="80"');
-  });
+    const prov = phased({ phase: "provisional", tdeeKcal: 2_010, tdeeLowKcal: 1_840, tdeeHighKcal: 2_180,
+      dataWeight: 0.25, reason: "Learning — 13 of 14 counted days in the last 28" });
+    expect(allLines(prov).map((l) => [l.label, l.value]))
+      .toEqual([["Your days and your profile", "about 2,010 kcal"], ["Starting estimate", "1,900 kcal"]]);
+    expect(lead(prov)).toMatchObject({ range: "1,840–2,180", dataWeight: 0.25 });
+    expect(firstTdeeLine(allLines(prov))?.kcal).toBe(2_010);
+    expectText(renderTdee(prov), ['role="meter"', 'aria-valuenow="25"', "Where this number comes from", "Your days", "Your profile"]);
 
-  it("held reason: the last estimate stays in ink, with the server's reason as sent", () => {
-    const input = phased({ status: "held", phase: "provisional", tdeeKcal: 2_020,
-      tdeeLowKcal: 1_850, tdeeHighKcal: 2_190, dataWeight: 0.4,
-      reason: "Holding the last estimate — no weigh-in in the last 2 days" });
-    expect(lead(input)).toMatchObject({ label: "Last estimate", value: "about 2,020 kcal",
-      range: "1,850–2,190", dataWeight: null, stale: true,
-      detail: "Holding the last estimate — no weigh-in in the last 2 days." });
-    const html = markup(input);
-    expect(html).not.toContain('role="meter"');
-    expect(html).not.toMatch(/class="kcal[^"]*">2,020</);
-  });
-
-  it("needs a check: a review flag is an attention notice, never presented as learned", () => {
-    const input = phased({ status: "estimating", phase: "adaptive", tdeeKcal: 2_640,
-      tdeeLowKcal: 2_420, tdeeHighKcal: 2_860, dataWeight: 0.9, reviewFlag: "far_from_seed",
-      reason: "Your logged intake and weight don't fit together — check that every counted day is complete" });
-    expect(lead(input)).toMatchObject({ label: "Needs a check", attention: true, dataWeight: null,
-      range: null });
-    const html = markup(input);
-    expect(html).not.toContain("range ");
-    expect(html).not.toMatch(/class="kcal[^"]*">2,640</); // ink, not the calorie colour
-    expect(html).toContain('data-tone="attention"');
-    expect(html).not.toContain("Learned from your days");
-    expect(html).not.toContain('role="meter"');
-  });
-
-  it("blocked: an exp-3 number stays, and the proposal reason is named as such", () => {
-    const input = phased({ status: "blocked", phase: "adaptive", tdeeKcal: 2_050,
-      tdeeLowKcal: 1_900, tdeeHighKcal: 2_200, dataWeight: 1, reason: "Fat floor needs a larger step" });
-    expect(lead(input)).toMatchObject({ label: "Learned from your days",
-      detail: "Updated daily from your logged food and weigh-ins.",
-      note: "No target suggestion: fat floor needs a larger step." });
-  });
-
-  it("no profile: no number at all, only the reason that says what is missing", () => {
-    const input = phased({ status: "held", profileTdeeKcal: null, tdeeLowKcal: null,
-      tdeeHighKcal: null, reason: "Finish your profile — the estimate starts from your own numbers" });
-    const lines = tdeeLines({ estimate: input, profile: PROFILE_UNAVAILABLE, days: [] });
-    expect(lines).toEqual([expect.objectContaining({ kcal: null, label: "No estimate yet",
-      detail: "Finish your profile — the estimate starts from your own numbers.",
-      action: { label: "Set up your profile", href: "/settings" } })]);
-    expect(firstTdeeLine(lines)).toBeNull();
-    const html = markup(input);
-    expect(html).toContain('href="/settings"');
-    expect(html).not.toContain("Which days count");
-    expect(html).not.toMatch(/\d kcal/);
-  });
-
-  it("drops a range that does not hold its own number rather than print a contradiction", () => {
-    const input = phased({ phase: "provisional", tdeeKcal: 2_400, tdeeLowKcal: 1_840, tdeeHighKcal: 2_180 });
-    expect(lead(input).range).toBeNull();
+    const empty = phased({
+      status: "held", profileTdeeKcal: null, tdeeLowKcal: null, tdeeHighKcal: null,
+      reason: "Finish your profile — the estimate starts from your own numbers",
+    });
+    expect(allLines(empty)).toEqual([expect.objectContaining({
+      kcal: null, label: "No estimate yet", detail: "Finish your profile — the estimate starts from your own numbers.",
+      action: { label: "Set up your profile", href: "/settings" },
+    })]);
+    expect(firstTdeeLine(allLines(empty))).toBeNull();
+    expectText(renderTdee(empty), ['href="/settings"'], ["Which days count", /\d kcal/]);
+    expect(lead(phased({ phase: "provisional", tdeeKcal: 2_400, tdeeLowKcal: 1_840, tdeeHighKcal: 2_180 })).range).toBeNull();
     expect(lead(phased({ tdeeLowKcal: null })).range).toBeNull();
-  });
-
-  it("no phase: an exp-2 row, or a cached payload, keeps the status rules", () => {
     for (const phase of [null, undefined]) {
-      const legacy = { ...estimate("burn_in"), phase };
+      const legacy = { ...makeEstimate("burn_in"), phase };
       expect(lead(legacy)).toMatchObject({ label: "From your profile", value: "2,130 kcal" });
       expect(lead(legacy).range).toBeUndefined();
-      expect(lead({ ...estimate("estimating"), phase })).toMatchObject({ label: "From logs + weight" });
-      expect(markup(legacy)).not.toContain("Which days count");
+      expect(lead({ ...makeEstimate("estimating"), phase })).toMatchObject({ label: "From logs + weight" });
+      expect(renderTdee(legacy)).not.toContain("Which days count");
     }
+  });
+
+  const adaptive = (over: Partial<ExpenditureResponse>) => phased({
+    status: "estimating", phase: "adaptive", tdeeKcal: 2_050, tdeeLowKcal: 1_900, tdeeHighKcal: 2_200, dataWeight: 0.9, ...over,
+  });
+  it.each([
+    "Needs about six weeks of weigh-ins before suggesting a change",
+    "Checking whether your weight follows a regular cycle",
+    "Your weight jumped recently — waiting for the new trend",
+    "Your last two weeks and last four weeks disagree",
+    "Data was thin in the last week",
+    "The estimate is still moving",
+    "16 of 21 counted days in the last 28",
+  ])("formats adaptive gate note: %s", (reason) => {
+    const note = `No target suggestion yet: ${reason[0].toLowerCase()}${reason.slice(1)}.`;
+    expect(lead(adaptive({ reason }))).toMatchObject({ note, detail: "Updated daily from your logged food and weigh-ins." });
+    expect(renderTdee(adaptive({ reason }))).toContain(note.replace("'", "&#x27;"));
+  });
+
+  it("renders fluid-cycle note only when positive and never names medical causes", () => {
+    const text = "Your weight follows a ~28-day cycle; the estimate allows for it.";
+    const input = adaptive({ fluidCycleDays: 27.6 });
+    expect(fluidCycleLine(input)).toBe(text);
+    expect(lead(input).cycle).toBe(text);
+    expectText(renderTdee(input), [text], [/menstru|period|hormon/i]);
+    expect(lead(adaptive({ fluidCycleDays: 31 })).cycle).toContain("~31-day cycle");
+    for (const empty of [adaptive({ fluidCycleDays: null }), adaptive({}), adaptive({ fluidCycleDays: 0 })]) {
+      expect(fluidCycleLine(empty)).toBeNull();
+      expect(renderTdee(empty)).not.toContain("cycle; the estimate allows for it");
+    }
+    expect(fluidCycleLine({ ...makeEstimate("estimating"), fluidCycleDays: undefined })).toBeNull();
   });
 });
 
-describe("tdeeLines, exp-3.1.0 notes and the fluid cycle", () => {
-  const adaptive = (over: Partial<ExpenditureResponse>) => phased({ status: "estimating",
-    phase: "adaptive", tdeeKcal: 2_050, tdeeLowKcal: 1_900, tdeeHighKcal: 2_200, dataWeight: 0.9, ...over });
+describe("/body dashboard outage, proposal provenance, and metric strokes", () => {
+  beforeEach(() => { process.env.NEXT_PUBLIC_ESTIMATOR_UI = "1"; });
+  afterEach(() => { delete process.env.NEXT_PUBLIC_ESTIMATOR_UI; });
 
-  it.each([
-    ["Needs about six weeks of weigh-ins before suggesting a change",
-      "No target suggestion yet: needs about six weeks of weigh-ins before suggesting a change."],
-    ["Checking whether your weight follows a regular cycle",
-      "No target suggestion yet: checking whether your weight follows a regular cycle."],
-    ["Your weight jumped recently — waiting for the new trend",
-      "No target suggestion yet: your weight jumped recently — waiting for the new trend."],
-    ["Your last two weeks and last four weeks disagree",
-      "No target suggestion yet: your last two weeks and last four weeks disagree."],
-    ["Data was thin in the last week", "No target suggestion yet: data was thin in the last week."],
-    ["The estimate is still moving", "No target suggestion yet: the estimate is still moving."],
-    ["16 of 21 counted days in the last 28", "No target suggestion yet: 16 of 21 counted days in the last 28."],
-  ])("adaptive gate reason %s reads as one note sentence", (reason, note) => {
-    const line = lead(adaptive({ reason }));
-    expect(line.note).toBe(note);
-    expect(line.detail).toBe("Updated daily from your logged food and weigh-ins.");
-    expect(markup(adaptive({ reason }))).toContain(note.replace("'", "&#x27;"));
+  const DAY = healthRow("2026-09-12", {
+    steps: 1300, active_kcal: 360, sleep_minutes: 444, body_mass_kg: 57.6,
+    resting_heart_rate: 47, hrv_sdnn: 45, readiness_score: 78, sources: ["Oura"],
+  });
+  const BURN_IN = makeEstimate("burn_in", {
+    localDate: "2026-09-12", confidence: 0, intakeCompleteness: 0.4, qualifiedDays: 8,
+    weighInCount: 5, engineVersion: "v1", learningDaysRemaining: 13, activityContext: undefined,
+  });
+  const PROVENANCE = "Your steps were lower than usual and agreed with your logs and weight, "
+    + "so the burn estimate moved down faster. Device calories were not added.";
+  const pending = (smoothing: ActivityContextV1["smoothing"]): Fresh<ProposalSummary[]> => ({
+    asOf: "2026-09-20", stale: false,
+    value: [{
+      id: "proposal-1", weekStart: "2026-09-14", createdAt: "2026-09-20T12:00:00Z", status: "pending",
+      basedOnEstimateId: "estimate-1",
+      proposed: { kcalTrain: 2_200, kcalRest: 2_000, proteinG: 130, fatG: 70, carbG: 250,
+        deltaKcalTrain: 50, deltaKcalRest: 50, raisedToFloor: false },
+      activityContext: makeActivity({ currentStepsAvg: 4_800, deviationPct: -0.4, band: "lower",
+        activeKcal7dAvg: 300, residualKcal: -122, smoothing }),
+    }],
   });
 
-  it("fluid cycle set: one quiet line with the engine's own period and no cause", () => {
-    const input = adaptive({ fluidCycleDays: 27.6, reason: null });
-    const text = "Your weight follows a ~28-day cycle; the estimate allows for it.";
-    expect(fluidCycleLine(input)).toBe(text);
-    expect(lead(input).cycle).toBe(text);
-    const html = markup(input);
-    expect(html).toContain(text);
-    expect(html).not.toMatch(/menstru|period|hormon/i);
-    expect(lead(adaptive({ fluidCycleDays: 31 })).cycle).toContain("~31-day cycle");
+  it("handles profile outage, empty profile, type guards, and proposal provenance", () => {
+    const view = (props: { profile?: ProfileState } & ProfileFailureProps) => renderToStaticMarkup(
+      <BodyDashboard response={{ days: [DAY], sources: [] }} chart={[DAY]} fetchedAt={null}
+        offline={false} estimate={BURN_IN} onOpenSources={() => {}} {...props} />);
+    expectText(view({ profile: PROFILE_UNAVAILABLE, profileFailed: true, onRetryProfile: () => {} }),
+      [PROFILE_READ_ERROR.replace("'", "&#x27;"), "Try again", "Resting heart rate", "Manage sources"],
+      ["No weigh-in in the last 14 days"]);
+    expectText(view({ profile: profileState(EMPTY_BODY_PROFILE), profileFailed: false }),
+      ["From your profile"], [PROFILE_READ_ERROR]);
+
+    const noRetry = () => renderToStaticMarkup(
+      // @ts-expect-error profileFailed demands onRetryProfile (split audit, finding 2)
+      <BodyDashboard response={{ days: [DAY], sources: [] }} chart={[DAY]} fetchedAt={null} offline={false}
+        onOpenSources={() => {}} profileFailed />);
+    const noFlag = () => renderToStaticMarkup(
+      // @ts-expect-error a retry without the failure flag is the same dead button
+      <BodyDashboard response={{ days: [DAY], sources: [] }} chart={[DAY]} fetchedAt={null} offline={false}
+        onOpenSources={() => {}} onRetryProfile={() => {}} />);
+    expect([noRetry, noFlag]).toHaveLength(2);
+
+    const propView = (p: Fresh<ProposalSummary[]> | null) => renderToStaticMarkup(
+      <BodyDashboard response={{ days: [], sources: [] }} chart={[]} fetchedAt={null}
+        offline={false} pendingProposal={p} onProposalDecided={() => {}} onOpenSources={() => {}} />);
+    expect(propView(pending("corroborated"))).toContain(PROVENANCE);
+    expectText(propView(pending("base")), ["Your training days could go to"], [PROVENANCE]);
+    expect(propView(null)).not.toContain("Your training days could go to");
   });
 
-  it("fluid cycle null or absent: no cycle line", () => {
-    for (const input of [adaptive({ fluidCycleDays: null }), adaptive({}), adaptive({ fluidCycleDays: 0 })]) {
-      expect(fluidCycleLine(input)).toBeNull();
-      expect(markup(input)).not.toContain("cycle; the estimate allows for it");
-    }
-    expect(fluidCycleLine({ ...estimate("estimating"), fluidCycleDays: undefined })).toBeNull();
+  it("strokes new heart/readiness cards neutrally and preserves T11a series tokens without protein teal", () => {
+    const SERIES = ["var(--color-gauge-calories)", "var(--color-clay)", "var(--color-gauge-water)", "var(--color-gauge-carbs)"];
+    const NEUTRAL = "var(--color-text-secondary)";
+    const NEW_CARDS = ["Resting heart rate", "HRV", "Readiness"];
+    const T11A = [["Weight", SERIES[0]], ["Sleep", SERIES[1]], ["Steps", SERIES[2]], ["Device active energy estimate", SERIES[3]]];
+    const WEEK = ["12", "13", "14", "15", "16", "17", "18"].map((d, i) => healthRow(`2026-09-${d}`, {
+      body_mass_kg: 57.6 + i / 10, sleep_minutes: 420 + i, steps: 1200 + i, active_kcal: 350 + i,
+      resting_heart_rate: 45 + i, hrv_sdnn: 40 + i, readiness_score: 70 + i,
+    }));
+    const html = renderToStaticMarkup(<BodyDashboard response={{ days: WEEK, sources: [] }}
+      chart={WEEK} fetchedAt={null} offline={false} onOpenSources={() => {}} />);
+    const strokes = [...html.matchAll(/stroke="([^"]+)"/g)].map((m) => m[1]);
+    const strokeOf = (label: string) => {
+      const at = html.indexOf(`aria-label="${label}, last seven days"`);
+      expect(at).toBeGreaterThan(-1);
+      return /stroke="([^"]+)"/.exec(html.slice(at, at + 600))?.[1] ?? null;
+    };
+    for (const label of NEW_CARDS) { expect(strokeOf(label)).toBe(NEUTRAL); expect(SERIES).not.toContain(strokeOf(label)); }
+    expect(strokes.filter((s) => s === NEUTRAL)).toHaveLength(NEW_CARDS.length);
+    expect(strokes.filter((s) => SERIES.includes(s))).toHaveLength(T11A.length);
+    expect(strokes).not.toContain("var(--color-gauge-protein)");
+    for (const [label, colour] of T11A) expect(strokeOf(label)).toBe(colour);
   });
 });

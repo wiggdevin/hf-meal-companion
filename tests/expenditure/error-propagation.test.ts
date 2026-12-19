@@ -1,126 +1,76 @@
 import { describe, expect, it } from "vitest";
-import { buildScenario, intakeErrorScenarios, replayScenario, START_DATE, toScenarioDay }
-  from "@/lib/expenditure.fixtures";
+import { intakeErrorScenarios, replayScenario, START_DATE, toScenarioDay } from "@/lib/expenditure.fixtures";
+import { dayDelta, flat } from "./_fixtures";
 
-describe("intake-error fixtures keep eaten energy separate from recorded energy", () => {
-  it("a logging bias changes recorded intake without creating tissue loss", () => {
-    const scenario = buildScenario({ label: "biased log", seed: 3001, days: 3,
-      noiseKg: 0, noiseKcal: 0, tdee: () => 2130, intake: () => 2130,
-      loggedIntake: (_day, eaten) => eaten * 0.85 });
-    expect(scenario.intake.map((day) => day.kcal)).toEqual([1811, 1811, 1811]);
-    expect(scenario.weighIns.map((day) => day.kg)).toEqual([57.6, 57.6, 57.6]);
-  });
-
-  it("an incomplete log can carry an explicit (possibly false) complete mark", () => {
-    const scenario = buildScenario({ label: "false mark", seed: 3002, days: 1,
-      noiseKg: 0, noiseKcal: 0, tdee: () => 2130, intake: () => 2130,
-      loggedIntake: () => 1600, energyCoverage: () => 0.75,
-      userMarkedComplete: () => true });
-    expect(scenario.intake).toEqual([{ date: "2026-06-01", kcal: 1600,
-      energyCoverage: 0.75, userMarkedComplete: true }]);
-    expect(scenario.weighIns[0].kg).toBe(57.6);
-  });
-});
-
-// Known synthetic truth: 2,130 kcal eaten and expended daily; no weight noise or fluid cycle.
-// A log-only change must not be mistaken for a true physiological change in this experiment.
-// With a flat scale and a fully faded seed, observed TDEE is mean(logged kcal), rounded to 10.
 const scenarios = intakeErrorScenarios();
-const runs = Object.fromEntries(Object.entries(scenarios).map(([key, scenario]) =>
-  [key, replayScenario(scenario, { marksStartedOn: key === "falseComplete"
-    || key === "incompleteControl" ? START_DATE : null })])) as
-  Record<keyof typeof scenarios, ReturnType<typeof replayScenario>>;
-const mature = (key: keyof typeof scenarios) =>
-  runs[key].filter((run) => toScenarioDay(run.date) >= 42);
-const on = (key: keyof typeof scenarios, day: number) => {
-  const run = runs[key].find((run) => toScenarioDay(run.date) === day);
-  if (!run) throw new Error(`missing replay day ${day}`);
-  return run.result;
-};
+type Key = keyof typeof scenarios;
+const runs = Object.fromEntries(Object.entries(scenarios).map(([k, s]) =>
+  [k, replayScenario(s, { marksStartedOn: k === "falseComplete" || k === "incompleteControl" ? START_DATE : null })])) as
+  Record<Key, ReturnType<typeof replayScenario>>;
+const mature = (k: Key) => runs[k].filter((r) => toScenarioDay(r.date) >= 42);
+const on = (k: Key, day: number) => dayDelta(runs[k], day);
 
 describe("offline intake-error propagation — numerical limits, not clinical validation", () => {
-  it("all five probes leave true tissue unchanged and reproduce without unseeded noise", () => {
+  it("separates logging bias and false complete marks from tissue mass", () => {
+    const biased = flat("biased log", 3001, 2130, { days: 3, loggedIntake: (_d, e) => e * 0.85 });
+    expect([biased.intake.map((d) => d.kcal), biased.weighIns.map((d) => d.kg)])
+      .toEqual([[1811, 1811, 1811], [57.6, 57.6, 57.6]]);
+    const marked = flat("false mark", 3002, 2130, { days: 1, loggedIntake: () => 1600,
+      energyCoverage: () => 0.75, userMarkedComplete: () => true });
+    expect([marked.intake, marked.weighIns[0].kg]).toEqual([
+      [{ date: "2026-06-01", kcal: 1600, energyCoverage: 0.75, userMarkedComplete: true }], 57.6]);
+  });
+
+  it("reproduces probes, propagates constant −15 % bias and omitted fat without blocking", () => {
     expect(intakeErrorScenarios()).toEqual(scenarios);
-    for (const scenario of Object.values(scenarios)) {
-      expect(scenario.weighIns).toHaveLength(120);
-      expect(scenario.weighIns.every((reading) => reading.kg === 57.6)).toBe(true);
+    for (const s of Object.values(scenarios)) {
+      expect([s.weighIns.length, s.weighIns.every((r) => r.kg === 57.6)]).toEqual([120, true]);
     }
-    expect(new Set(scenarios.randomError.intake.map((day) => day.kcal)).size).toBeGreaterThan(1);
-    expect(mature("control").length).toBe(79);
-    expect(mature("control").every((run) => run.result.tdeeKcal === 2130
-      && run.result.proposalEligible)).toBe(true);
-  });
-
-  it("constant −15 % bias becomes a −320 kcal learned bias and does not block proposals", () => {
-    expect(scenarios.constantBias.intake.every((day) => day.kcal === 1811)).toBe(true);
-    // round(2130 × .85) = 1811 in the recorded log; nearest-10 display is 1810.
+    expect(new Set(scenarios.randomError.intake.map((d) => d.kcal)).size).toBeGreaterThan(1);
+    expect([mature("control").length,
+      mature("control").every((r) => r.result.tdeeKcal === 2130 && r.result.proposalEligible)]).toEqual([79, true]);
+    expect(scenarios.constantBias.intake.every((d) => d.kcal === 1811)).toBe(true);
     for (const { result } of mature("constantBias")) {
-      expect(result.tdeeKcal).toBe(1810);
+      expect(result).toMatchObject({ tdeeKcal: 1810, proposalEligible: true, reviewFlag: null });
       expect(result.tdeeKcal! - 2130).toBe(-320);
-      expect(result.proposalEligible).toBe(true);
-      expect(result.reviewFlag).toBeNull();
     }
-    expect(runs.constantBias.filter((run) => toScenarioDay(run.date) < 39)
-      .every((run) => !run.result.proposalEligible)).toBe(true);
+    expect(runs.constantBias.filter((r) => toScenarioDay(r.date) < 39).every((r) => !r.result.proposalEligible)).toBe(true);
+    expect(scenarios.omittedFat.intake.every((d) => d.kcal === 2010)).toBe(true);
+    for (const { result } of mature("omittedFat")) expect(result).toMatchObject({ tdeeKcal: 2010, proposalEligible: true });
   });
 
-  it("a day-45 method switch creates a false −320 kcal step; its transient disagreement blocks day 59", () => {
-    expect(scenarios.methodSwitch.intake.slice(0, 45).every((day) => day.kcal === 2130)).toBe(true);
-    expect(scenarios.methodSwitch.intake.slice(45).every((day) => day.kcal === 1811)).toBe(true);
-    expect(on("methodSwitch", 45).tdeeKcal).toBe(2130);
+  it("method switch steps −320 kcal (day 59 blocked); random error stays in ±125/±5", () => {
+    expect([scenarios.methodSwitch.intake.slice(0, 45).every((d) => d.kcal === 2130),
+      scenarios.methodSwitch.intake.slice(45).every((d) => d.kcal === 1811), on("methodSwitch", 45).tdeeKcal])
+      .toEqual([true, true, 2130]);
     for (const { date, result } of mature("methodSwitch")) {
       expect(result.tdeeKcal).not.toBeNull();
-      expect(result.tdeeKcal! - 2130).toBeGreaterThanOrEqual(-320);
-      expect(result.tdeeKcal! - 2130).toBeLessThanOrEqual(0);
-      // Day 59: 14 biased vs 14 clean days in the long window. Short-long difference
-      // 159.5 exceeds 8% × 1970.5 = 157.64; all other mature nights agree.
-      expect(result.proposalEligible).toBe(toScenarioDay(date) !== 59);
+      expect([result.tdeeKcal! - 2130 >= -320 && result.tdeeKcal! - 2130 <= 0, result.proposalEligible])
+        .toEqual([true, toScenarioDay(date) !== 59]);
     }
     expect(on("methodSwitch", 59).reason).toContain("disagree");
-    for (const { result } of runs.methodSwitch.filter((run) => toScenarioDay(run.date) >= 73)) {
-      expect(result.tdeeKcal).toBe(1810);
-      expect(result.proposalEligible).toBe(true);
+    for (const { result } of runs.methodSwitch.filter((r) => toScenarioDay(r.date) >= 73)) {
+      expect(result).toMatchObject({ tdeeKcal: 1810, proposalEligible: true });
     }
-  });
-
-  it("seeded ±120 kcal random error stays within its input envelope plus 5 kcal rounding", () => {
-    expect(scenarios.randomError.intake.every((day) => Math.abs(day.kcal - 2130) <= 120)).toBe(true);
+    expect(scenarios.randomError.intake.every((d) => Math.abs(d.kcal - 2130) <= 120)).toBe(true);
     for (const { date, result } of mature("randomError")) {
       const day = toScenarioDay(date);
-      const loggedMean = scenarios.randomError.intake.slice(day - 28, day)
-        .reduce((sum, row) => sum + row.kcal, 0) / 28;
+      const mean = scenarios.randomError.intake.slice(day - 28, day).reduce((sum, r) => sum + r.kcal, 0) / 28;
       expect(result.tdeeKcal).not.toBeNull();
-      expect(Math.abs(result.tdeeKcal! - 2130)).toBeLessThanOrEqual(125);
-      expect(Math.abs(result.tdeeKcal! - loggedMean)).toBeLessThanOrEqual(5);
-      // Adjacent 14-day means in ±120 differ by at most 240; short-minus-long is
-      // half that (≤120), below the ≥150 agreement floor. The range also stays ≤200.
-      expect(result.proposalEligible).toBe(true);
+      expect([Math.abs(result.tdeeKcal! - 2130) <= 125, Math.abs(result.tdeeKcal! - mean) <= 5, result.proposalEligible])
+        .toEqual([true, true, true]);
     }
   });
 
-  it("omitting 120 kcal of daily cooking fat becomes a −120 kcal eligible estimate", () => {
-    expect(scenarios.omittedFat.intake.every((day) => day.kcal === 2010)).toBe(true);
-    for (const { result } of mature("omittedFat")) {
-      expect(result.tdeeKcal).toBe(2010);
-      expect(result.proposalEligible).toBe(true);
-    }
-  });
-
-  it("false completeness admits a 600 kcal omission on 20 % of days and biases mature TDEE by 110–130 kcal", () => {
-    expect(scenarios.falseComplete.intake.filter((day) => day.kcal === 1530)).toHaveLength(24);
-    expect(scenarios.falseComplete.intake.every((day) => day.userMarkedComplete)).toBe(true);
+  it("false completeness admits 24 omitted days and biases mature TDEE by 110–130 kcal", () => {
+    expect([scenarios.falseComplete.intake.filter((d) => d.kcal === 1530).length,
+      scenarios.falseComplete.intake.every((d) => d.userMarkedComplete)]).toEqual([24, true]);
     for (const { date, result } of mature("falseComplete")) {
-      // Any 28-day window has 5 or 6 false marks: 600 × {5,6}/28 = 107.14–128.57
-      // kcal/day of missing intake, rounded to 110 or 130 kcal at the point estimate.
-      expect(result.qualifiedDays).toBe(28);
+      expect(result).toMatchObject({ qualifiedDays: 28, proposalEligible: true });
       expect(result.tdeeKcal).not.toBeNull();
-      expect(result.tdeeKcal! - 2130).toBeGreaterThanOrEqual(-130);
-      expect(result.tdeeKcal! - 2130).toBeLessThanOrEqual(-110);
-      expect(result.proposalEligible).toBe(true);
+      expect(result.tdeeKcal! - 2130 >= -130 && result.tdeeKcal! - 2130 <= -110).toBe(true);
       const honest = on("incompleteControl", toScenarioDay(date));
-      expect([22, 23]).toContain(honest.qualifiedDays);
-      expect(honest.tdeeKcal).toBe(2130);
-      expect(honest.proposalEligible).toBe(true);
+      expect([[22, 23].includes(honest.qualifiedDays), honest.tdeeKcal, honest.proposalEligible]).toEqual([true, 2130, true]);
     }
   });
 });

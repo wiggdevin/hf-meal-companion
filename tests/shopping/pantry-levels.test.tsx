@@ -1,32 +1,21 @@
 // @vitest-environment jsdom
-/**
- * Track 2 Pantry level chips & partial remaining amounts (Blueprint §3.4, §8):
- * - Pure arithmetic & account-scoped `pantry-full-grams` storage isolation.
- * - Photo draft row with "Half" + pack 400 g confirms 200 g and stores baseline 400 g.
- * - Inline "¼" tap on a saved PantryPanel row PUTs 100 g with expectedRevision & handles 409.
- */
+/** Track 2 Pantry level chips & partial amounts (Blueprint §3.4, §8) plus ShoppingIngredientPicker UI. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
-import {
-  formatLevelSummary, getFullGrams, gramsForLevel, nearestLevel, setFullGrams,
-} from "@/lib/shopping/pantry-levels";
+import { formatLevelSummary, getFullGrams, gramsForLevel, nearestLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
+import { ShoppingStaleRevision } from "@/lib/shopping-client";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
-import { ShoppingStaleRevision } from "@/lib/shopping-client";
-import type { PantryItem } from "@/lib/shopping/types";
+import ShoppingIngredientPicker from "@/components/ShoppingIngredientPicker";
+import { pantryRow } from "./_s2_plan";
 import { identity } from "./fixture";
-
-const mocked = vi.hoisted(() => ({
-  upload: vi.fn(async () => "media/pantry-levels.jpg"),
-  draft: vi.fn(async () => ["Greek yogurt"]),
-  confirm: vi.fn(),
-}));
+const mocked = vi.hoisted(() => ({ upload: vi.fn(async () => "media/pantry-levels.jpg"),
+  draft: vi.fn(async () => ["Greek yogurt"]), confirm: vi.fn() }));
+vi.mock("@/lib/favorites-client", () => ({ listFavorites: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/shopping/pantry-photo-client", () => ({
-  uploadPantryPhoto: mocked.upload,
-  draftPantryPhoto: mocked.draft,
-  confirmPantryPhoto: mocked.confirm,
+  uploadPantryPhoto: mocked.upload, draftPantryPhoto: mocked.draft, confirmPantryPhoto: mocked.confirm,
   PantryPhotoError: class PantryPhotoError extends Error {},
 }));
 vi.mock("@/components/PhotoCapture", () => ({
@@ -35,157 +24,84 @@ vi.mock("@/components/PhotoCapture", () => ({
   ),
 }));
 
-const USER_A = "11111111-1111-4111-8111-111111111111";
-const USER_B = "22222222-2222-4222-8222-222222222222";
+const [USER_A, USER_B] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+const rice = pantryRow("Rice", { id: "pi-rice", userId: USER_A, confirmedGrams: 200,
+  confirmedAt: "2026-12-16T00:00:00Z", revision: 4 });
+const pickHalf = (item: string) => {
+  const btn = within(screen.getByRole("group", { name: `${item} amount left` })).getByRole("button", { name: "Half" });
+  fireEvent.click(btn);
+  fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "400" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  return btn;
+};
+const pickCooked = (query: string) => {
+  fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: query } });
+  const select = screen.getByRole("combobox", { name: "Purchase state" });
+  expect(select.textContent).toContain("Raw");
+  fireEvent.click(select); fireEvent.click(screen.getByRole("option", { name: "Cooked" }));
+  expect(select.textContent).toContain("Cooked");
+};
+const tapQuarter = async (onUpdateGrams: () => Promise<void>) => {
+  setFullGrams(bindAccount(USER_A), "pi-rice", 400);
+  render(<PantryPanel pantry={[rice]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
+  fireEvent.click(screen.getByRole("button", { name: /Rice · Half · 200 g/ }));
+  const btn = within(screen.getByRole("group", { name: "Rice amount left" })).getByRole("button", { name: "¼" });
+  await act(async () => { fireEvent.click(btn); });
+};
 
-beforeEach(() => {
-  window.localStorage.clear();
-  unbindAccount();
-  markAccountReady(bindAccount(USER_A));
-});
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-  unbindAccount();
-});
-
-describe("pantry-levels math and account-scoped storage", () => {
-  it("computes rounded grams per level chip and snaps back idempotently", () => {
-    expect(gramsForLevel(400, "full")).toBe(400);
-    expect(gramsForLevel(400, "three_quarters")).toBe(300);
-    expect(gramsForLevel(400, "half")).toBe(200);
-    expect(gramsForLevel(400, "quarter")).toBe(100);
-    expect(gramsForLevel(400, "almost_out")).toBe(32);
-
-    expect(nearestLevel(200, 400)).toBe("half");
-    // Tapping Half twice produces the same grams and level (idempotent).
-    const first = gramsForLevel(400, "half");
-    const second = gramsForLevel(400, nearestLevel(first, 400)!);
-    expect(second).toBe(200);
-
-    expect(formatLevelSummary(200, 400)).toBe("Half · 200 g");
-    expect(formatLevelSummary(500, null)).toBe("500 g");
-    expect(formatLevelSummary(null, null)).toBe("quantity not confirmed");
-  });
-
-  it("isolates pantry-full-grams by account handle", () => {
-    const hA = bindAccount(USER_A);
-    setFullGrams(hA, "item-1", 400);
-    expect(getFullGrams(hA, "item-1")).toBe(400);
-
-    unbindAccount();
-    const hB = bindAccount(USER_B);
-    expect(getFullGrams(hB, "item-1")).toBeNull();
-  });
-});
-
-describe("PantryLevelChips", () => {
-  it("renders 44px level chips with --fill glyph and asks for Full pack size? (g) when unknown", () => {
+beforeEach(() => { window.localStorage.clear(); unbindAccount(); markAccountReady(bindAccount(USER_A)); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); unbindAccount(); });
+describe("pantry levels and ShoppingIngredientPicker UI", () => {
+  it("computes level grams idempotently, isolates per account, prompts pack size, saves photo/inline levels, and handles 409", async () => {
+    const half = gramsForLevel(400, "half");
+    const hA = bindAccount(USER_A); setFullGrams(hA, "item-1", 400);
+    const aFull = getFullGrams(hA, "item-1"); unbindAccount();
+    expect([["full", 400], ["three_quarters", 300], ["half", 200], ["quarter", 100], ["almost_out", 32]]
+      .map(([l, g]) => [gramsForLevel(400, l as never), g])).toEqual([[400, 400], [300, 300], [200, 200], [100, 100], [32, 32]]);
+    expect([nearestLevel(200, 400), gramsForLevel(400, nearestLevel(half, 400)!), formatLevelSummary(200, 400),
+      formatLevelSummary(500, null), formatLevelSummary(null, null), aFull, getFullGrams(bindAccount(USER_B), "item-1")])
+      .toEqual(["half", 200, "Half · 200 g", "500 g", "quantity not confirmed", 400, null]);
+    unbindAccount(); const activeA = bindAccount(USER_A); markAccountReady(activeA);
     const onSelectLevel = vi.fn();
-    render(
-      <PantryLevelChips
-        itemName="Yogurt"
-        grams={null}
-        fullGrams={null}
-        onSelectLevel={onSelectLevel}
-      />,
-    );
-    const group = screen.getByRole("group", { name: "Yogurt amount left" });
-    const halfBtn = within(group).getByRole("button", { name: "Half" });
-    expect(halfBtn.className).toContain("min-h-11");
-
-    fireEvent.click(halfBtn);
-    const packInput = screen.getByLabelText("Full pack size? (g)");
-    fireEvent.change(packInput, { target: { value: "400" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    render(<PantryLevelChips itemName="Yogurt" grams={null} fullGrams={null} onSelectLevel={onSelectLevel} />);
+    expect(pickHalf("Yogurt").className).toContain("min-h-11");
     expect(onSelectLevel).toHaveBeenLastCalledWith("half", 200, 400);
-  });
-});
-
-describe("PantryPhotoCapture partial levels (Blueprint §8)", () => {
-  it("saves 200 g on Confirm when Half + pack 400 g is selected on a draft row", async () => {
-    mocked.confirm.mockResolvedValue({
-      items: [{
-        id: "pi-yogurt",
-        userId: USER_A,
-        name: "Greek yogurt",
-        identity: identity("greek-yogurt"),
-        confirmedGrams: 200,
-        confirmedAt: "2026-12-16T00:00:00Z",
-        revision: 1,
-        source: "photo",
-        ruleMark: null,
-      }],
-      failed: [],
-    });
-
-    const onConfirmed = vi.fn();
-    render(<PantryPhotoCapture onConfirmed={onConfirmed} />);
+    cleanup();
+    mocked.confirm.mockResolvedValue({ items: [{ id: "pi-yogurt", userId: USER_A, name: "Greek yogurt",
+      identity: identity("greek-yogurt"), confirmedGrams: 200, confirmedAt: "2026-12-16T00:00:00Z",
+      revision: 1, source: "photo", ruleMark: null }], failed: [] });
+    render(<PantryPhotoCapture onConfirmed={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Add from a photo" }));
     fireEvent.click(screen.getByRole("button", { name: "Photograph your pantry" }));
     await screen.findByText("Is this right?");
-
-    const group = screen.getByRole("group", { name: "Greek yogurt amount left" });
-    fireEvent.click(within(group).getByRole("button", { name: "Half" }));
-    fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "400" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
+    pickHalf("Greek yogurt");
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(mocked.confirm).toHaveBeenCalledTimes(1));
-    const [, , payload] = mocked.confirm.mock.calls[0];
-    expect(payload).toEqual([{ name: "Greek yogurt", grams: 200 }]);
-    expect(getFullGrams({ userId: USER_A, epoch: 1 }, "pi-yogurt")).toBe(400);
-  });
-});
-
-describe("PantryPanel inline level editing (Blueprint §8)", () => {
-  const rice: PantryItem = {
-    id: "pi-rice",
-    userId: USER_A,
-    name: "Rice",
-    identity: identity("rice"),
-    confirmedGrams: 200,
-    confirmedAt: "2026-12-16T00:00:00Z",
-    revision: 4,
-    source: "manual",
-  };
-
-  it("expands chips on tap and saves ¼ of 400 g as 100 g via onUpdateGrams", async () => {
-    setFullGrams(bindAccount(USER_A), "pi-rice", 400);
+    expect([mocked.confirm.mock.calls[0][2], getFullGrams(activeA, "pi-yogurt")])
+      .toEqual([[{ name: "Greek yogurt", grams: 200 }], 400]);
+    cleanup();
     const onUpdateGrams = vi.fn(async () => {});
-    render(
-      <PantryPanel
-        pantry={[rice]}
-        removing={new Set()}
-        error={null}
-        onUpdateGrams={onUpdateGrams}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Rice · Half · 200 g/ }));
-    const group = screen.getByRole("group", { name: "Rice amount left" });
-    await act(async () => {
-      fireEvent.click(within(group).getByRole("button", { name: "¼" }));
-    });
+    await tapQuarter(onUpdateGrams);
     expect(onUpdateGrams).toHaveBeenCalledWith(rice, 100);
-  });
-
-  it("shows Changed on another device when a 409 stale revision is returned", async () => {
-    setFullGrams(bindAccount(USER_A), "pi-rice", 400);
-    const onUpdateGrams = vi.fn(async () => { throw new ShoppingStaleRevision(); });
-    render(
-      <PantryPanel
-        pantry={[rice]}
-        removing={new Set()}
-        error={null}
-        onUpdateGrams={onUpdateGrams}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Rice · Half · 200 g/ }));
-    const group = screen.getByRole("group", { name: "Rice amount left" });
-    await act(async () => {
-      fireEvent.click(within(group).getByRole("button", { name: "¼" }));
-    });
+    cleanup();
+    await tapQuarter(vi.fn(async () => { throw new ShoppingStaleRevision(); }));
     expect(await screen.findByText(/Changed on another device/)).toBeTruthy();
+  });
+  it("keeps purchase state in basket identity and resets search/state on account switch", () => {
+    unbindAccount();
+    const change = vi.fn();
+    render(<ShoppingIngredientPicker lines={[]} pantry={[]} selected={[]} onChange={change} />);
+    pickCooked("Chicken breast, roasted");
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    expect(change).toHaveBeenCalledWith([expect.objectContaining({
+      foodDbId: "chicken-breast-roasted", purchaseState: "cooked", variantKey: "cooked" })]);
+    cleanup();
+    markAccountReady(bindAccount(USER_A));
+    render(<ShoppingIngredientPicker lines={[]} pantry={[]} selected={[]} onChange={vi.fn()} />);
+    pickCooked("chicken");
+    act(() => { unbindAccount(); markAccountReady(bindAccount(USER_B)); });
+    expect((screen.getByLabelText("Search foods") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: "chicken" } });
+    expect(screen.getByRole("combobox", { name: "Purchase state" }).textContent).toContain("Raw");
   });
 });

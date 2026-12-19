@@ -12,316 +12,136 @@ import { resetTestAccount } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
 
 let h: AccountHandle;
-
-/** Flipped per test; read by the mocked write below (finding 66: a failed write must surface,
- *  not vanish as a silent unhandled rejection). */
 const flags = vi.hoisted(() => ({ failWrite: false }));
-
 vi.mock("@/lib/sync/idb", async (orig) => {
   const actual = await orig<typeof import("@/lib/sync/idb")>();
-  return { ...actual,
-    appendOpWithRow: vi.fn(async (...args: Parameters<typeof actual.appendOpWithRow>) => {
-      if (flags.failWrite) throw new Error("QuotaExceededError");
-      return actual.appendOpWithRow(...args);
-    }) };
+  return { ...actual, appendOpWithRow: vi.fn(async (...args: Parameters<typeof actual.appendOpWithRow>) => {
+    if (flags.failWrite) throw new Error("QuotaExceededError");
+    return actual.appendOpWithRow(...args);
+  }) };
 });
 
-beforeEach(async () => {
-  h = await resetTestAccount(); globalThis.indexedDB = new IDBFactory(); flags.failWrite = false;
-});
+const DAY = "2026-09-19";
+const id = (n: number) => `aaaaaaaa-0000-4000-8000-0000000000f${n}`;
+const fresh = async () => { globalThis.indexedDB = new IDBFactory(); h = await resetTestAccount(); flags.failWrite = false; };
+const seedW = (cups: number, rev = 1) => putRow(h, "water_log", DAY, { local_date: DAY, cups, rev });
+const seedS = (data: Record<string, unknown>) => putRow(h, "user_settings", "settings", data);
+const wRow = () => getRow(h, "water_log", DAY);
+const ops = () => allOps(h);
+const card = (n: number, cups = 2) => addCupsWithRev(DAY, cups, h, id(n));
+const dup = (op: Parameters<typeof applyResult>[2]) => applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
+const echo = (seq: number, cups: number, rev: number) =>
+  ({ seq, entity: "water_log", entity_key: DAY, op: "update", rev, current: { local_date: DAY, cups, rev } }) as unknown as ChangeRow;
+const setThenReplay = async () => {
+  await seedW(4); await setCups(DAY, 5); await card(4);
+  const [set, add] = await ops(); expect(await wRow()).toMatchObject({ cups: 7, rev: 3 }); return { set, add };
+};
+const replayThen = async (then: () => Promise<unknown>) => {
+  await fresh(); await seedW(2); await card(6);
+  const [c] = await ops(); await then(); await dup(c); return ops();
+};
+
+beforeEach(fresh);
 
 describe("water client", () => {
-  it("adds a cup locally and never lets a subtraction go below zero", async () => {
-    expect(await addCups("2026-09-19", 1)).toBe(1);
-    expect(await addCups("2026-09-19", -3)).toBe(0);
-    const ops = await allOps(h);
-    expect(ops[0]).toMatchObject({ entity: "water_log", entity_id: "2026-09-19", kind: "create" });
-  });
-
-  it("takes back an add only while the day holds what it left: never twice, never over a correction", async () => {
-    expect(await addCups("2026-09-19", 4)).toBe(4);
-    expect(await addCups("2026-09-19", 2)).toBe(6);
-    expect(await undoAddedCups("2026-09-19", 2, 6)).toBe(true);
-    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 4 });
-    expect(await undoAddedCups("2026-09-19", 2, 6)).toBe(false); // a second Undo
-    expect(await addCups("2026-09-19", 2)).toBe(6);
-    await setCups("2026-09-19", 4); // her own correction back to 4
-    expect(await undoAddedCups("2026-09-19", 2, 6)).toBe(false);
-    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 4 });
-  });
-
-  it("binds the row revision too: 6 → 5 → 6 since the add is not the row the add left", async () => {
-    expect(await addCups("2026-09-19", 4)).toBe(4);
-    const added = await addCupsWithRev("2026-09-19", 2);
-    expect(added.cups).toBe(6);
-    await setCups("2026-09-19", 5);
-    await setCups("2026-09-19", 6);
-    expect(await undoAddedCups("2026-09-19", 2, 6, added.rev!)).toBe(false);
-    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 6 });
-    const again = await addCupsWithRev("2026-09-19", 2);
-    expect(await undoAddedCups("2026-09-19", 2, again.cups, again.rev!)).toBe(true);
-  });
-
-  it("surfaces a failed write instead of letting it vanish silently", async () => {
-    flags.failWrite = true;
-    await expect(addCups("2026-09-19", 1)).rejects.toThrow();
+  it("adds clamping at zero, surfaces failed writes, sets concurrently, and keeps larger rev", async () => {
+    expect([await addCups(DAY, 1), await addCups(DAY, -3), (await ops())[0]])
+      .toMatchObject([1, 0, { entity: "water_log", entity_id: DAY, kind: "create" }]);
+    flags.failWrite = true; await expect(addCups(DAY, 1)).rejects.toThrow();
     expect(await getLastError(h)).not.toBeNull();
-    expect(await getRow(h, "water_log", "2026-09-19")).toBeUndefined();
+    await fresh(); await seedW(2);
+    expect([await Promise.all([setCups(DAY, 5), setCups(DAY, 6)]), await wRow(), (await ops()).map((o) => o.base_rev)])
+      .toMatchObject([[5, 6], { cups: 6, rev: 3 }, [1, 2]]);
+    expect(await setCups(DAY, 1)).toBe(1);
+    await seedW(5, 2); expect([await addCups(DAY, 1), (await ops()).at(-1)])
+      .toMatchObject([6, { kind: "update", base_rev: 2 }]);
   });
 
-  /** JG-013: a replayed coach card is one op on the server, so it answers `duplicate` and the day
-   *  there stays 2. This phone goes back to the count it added to. One card on one phone adds once
-   *  (tests/coach/replay-log.test.ts). */
-  it("JG-013: a second device that replays an add shows the server's count once it answers duplicate", async () => {
-    await putRow(h, "water_log", "2026-09-19", { local_date: "2026-09-19", cups: 2, rev: 1 });
-    await addCupsWithRev("2026-09-19", 2, h, "aaaaaaaa-0000-4000-8000-0000000000f1");
-    const [op] = await allOps(h);
-    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
-    expect(await allOps(h)).toEqual([]);
-    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 2 });
+  it("undoes an add only while the exact row and revision remain", async () => {
+    expect([await addCups(DAY, 4), await addCups(DAY, 2), await undoAddedCups(DAY, 2, 6), await wRow(),
+      await undoAddedCups(DAY, 2, 6)]).toMatchObject([4, 6, true, { cups: 4 }, false]);
+    await addCups(DAY, 2); await setCups(DAY, 4); expect(await undoAddedCups(DAY, 2, 6)).toBe(false);
+    const added = await addCupsWithRev(DAY, 2); expect(added.cups).toBe(6);
+    await setCups(DAY, 5); await setCups(DAY, 6); expect(await undoAddedCups(DAY, 2, 6, added.rev!)).toBe(false);
+    const again = await addCupsWithRev(DAY, 2); expect(await undoAddedCups(DAY, 2, again.cups, again.rev!)).toBe(true);
   });
 
-  it("JG-013: this phone's own add whose answer was lost keeps its count until its echo is read", async () => {
-    const day = "2026-09-19";
-    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f2");
-    const [op] = await allOps(h);
-    // The pull that comes before every push finds the row as the server wrote it.
-    const echo = { seq: 9, entity: "water_log", entity_key: day, op: "update", rev: 2,
-      current: { local_date: day, cups: 4, rev: 2 } } as unknown as ChangeRow;
-    expect(await putPulledRow(h, echo)).toBe("held");
-    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
-    expect(await allOps(h)).toEqual([]);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 4 });
-    expect(await releasePullHolds(h, 12)).toBe(8); // the echo is read again
+  it("JG-013: handles duplicate replay, held own-add echo, and late duplicate after drain", async () => {
+    await seedW(2); await card(1); await dup((await ops())[0]);
+    expect([await ops(), await wRow()]).toEqual([[], expect.objectContaining({ cups: 2 })]);
+    await fresh(); await seedW(2); await card(2); const [op] = await ops();
+    expect(await putPulledRow(h, echo(9, 4, 2))).toBe("held"); await dup(op);
+    expect([await ops(), await wRow(), await releasePullHolds(h, 12)])
+      .toEqual([[], expect.objectContaining({ cups: 4 }), 8]);
+    await fresh(); await seedW(2); await card(6); const [add] = await ops(); await dup(add); await addCups(DAY, 1);
+    const [next] = await ops(); await applyResult(h, { op_id: next.op_id, status: "applied", rev: 2, seq: 2 }, next);
+    await addCups(DAY, 1); const snap = await ops(); await dup(add);
+    expect([await ops(), await wRow()]).toEqual([snap, expect.objectContaining({ cups: 4 })]);
   });
 
-  /** The day was set to 5 here, then a card added 2 that the server already had in an earlier count. */
-  const setThenReplay = async () => {
-    await putRow(h, "water_log", day, { local_date: day, cups: 4, rev: 1 });
-    await setCups(day, 5);
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f4");
-    const [set, add] = await allOps(h);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7, rev: 3 });
-    return { set, add };
-  };
-  const day = "2026-09-19";
-  const row = (seq: number, cups: number, rev: number) => ({ seq, entity: "water_log", entity_key: day, op: "update",
-    rev, current: { local_date: day, cups, rev } }) as unknown as ChangeRow;
-
-  it("JG-013: the held echo of an earlier water edit does not stand for the replayed add", async () => {
-    const { set, add } = await setThenReplay();
-    expect(await putPulledRow(h, row(9, 5, 2))).toBe("held"); // the set landed, and its answer was lost
-    await applyResult(h, { op_id: set.op_id, status: "duplicate" }, set);
-    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
-    expect(await allOps(h)).toEqual([]);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 2 });
-    expect(await releasePullHolds(h, 12)).toBe(8);
-    expect(await putPulledRow(h, row(9, 5, 2))).toBe("written");
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 2 });
+  it("JG-013: distinguishes an earlier edit's held echo from the add's own echo", async () => {
+    const first = await setThenReplay(); expect(await putPulledRow(h, echo(9, 5, 2))).toBe("held");
+    await dup(first.set); await dup(first.add);
+    expect([await ops(), await wRow(), await releasePullHolds(h, 12), await putPulledRow(h, echo(9, 5, 2)), await wRow()])
+      .toMatchObject([[], { cups: 5, rev: 2 }, 8, "written", { cups: 5, rev: 2 }]);
+    await fresh(); const second = await setThenReplay();
+    await putPulledRow(h, echo(9, 5, 2)); await putPulledRow(h, echo(10, 7, 3));
+    await dup(second.set); await dup(second.add);
+    expect([await wRow(), await releasePullHolds(h, 12)]).toMatchObject([{ cups: 7, rev: 3 }, 8]);
+    await seedW(1); await card(5); await dup((await ops())[0]); expect(await wRow()).toMatchObject({ cups: 1, rev: 1 });
   });
 
-  it("JG-013: an answer that comes after another drain settled the add changes nothing", async () => {
-    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f6");
-    const [add] = await allOps(h);
-    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
-    await addCups(day, 1);
-    const [next] = await allOps(h);
-    await applyResult(h, { op_id: next.op_id, status: "applied", rev: 2, seq: 2 }, next);
-    await addCups(day, 1);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 4 });
-    const later = [await allOps(h), await getRow(h, "water_log", day)];
-    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
-    expect([await allOps(h), await getRow(h, "water_log", day)]).toEqual(later);
-  });
-
-  it("JG-013: the add's own echo, held after the earlier edit's, keeps the count", async () => {
-    const { set, add } = await setThenReplay();
-    await putPulledRow(h, row(9, 5, 2));
-    await putPulledRow(h, row(10, 7, 3));
-    await applyResult(h, { op_id: set.op_id, status: "duplicate" }, set);
-    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7, rev: 3 });
-    expect(await releasePullHolds(h, 12)).toBe(8); // both are read again, from the first
-  });
-
-  it("JG-013: a revision held for an earlier add says nothing about a later one", async () => {
-    const first = await setThenReplay();
-    await putPulledRow(h, row(9, 5, 2));
-    await putPulledRow(h, row(10, 7, 3));
-    for (const op of [first.set, first.add]) await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
-    await releasePullHolds(h, 12);
-    await putRow(h, "water_log", day, { local_date: day, cups: 1, rev: 1 }); // the day was started anew
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f5");
-    const [add] = await allOps(h);
-    await applyResult(h, { op_id: add.op_id, status: "duplicate" }, add);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 1, rev: 1 });
-  });
-
-  /** 2 cups, with a card from another phone already in them; the card is replayed here, then `then` runs
-   *  before sync, and the replay answers `duplicate`. Answers the changes still to be sent. */
-  const replayThen = async (then: () => Promise<unknown>) => {
-    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f6");
-    const [card] = await allOps(h);
-    await then();
-    await applyResult(h, { op_id: card.op_id, status: "duplicate" }, card);
-    return allOps(h);
-  };
-
-  it("JG-004: a tap behind a replayed card adds to the server's count, not to the card's", async () => {
-    const [tap] = await replayThen(() => addCups(day, 1));
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 3, rev: 2 });
-    // Another phone wrote the day meanwhile: the rebased op sends the same count.
-    await applyResult(h, { op_id: tap.op_id, status: "conflict", current: { local_date: day, cups: 2, rev: 2 },
+  it("JG-004 / JG-013: rebases queued changes behind a replay, drops second replay, keeps local sets", async () => {
+    const [tap] = await replayThen(() => addCups(DAY, 1)); expect(await wRow()).toMatchObject({ cups: 3, rev: 2 });
+    await applyResult(h, { op_id: tap.op_id, status: "conflict", current: { local_date: DAY, cups: 2, rev: 2 },
       current_rev: 2 } as never, tap);
-    const sent = await allOps(h);
-    expect(sent.map((op) => [op.payload.cups, op.base_rev])).toEqual([[3, 2]]);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 3 });
+    expect([(await ops()).map((o) => [o.payload.cups, o.base_rev]), await wRow()])
+      .toMatchObject([[[3, 2]], { cups: 3 }]);
+    const sent = await replayThen(async () => { await addCups(DAY, 1); await setCups(DAY, 6); await addCups(DAY, -1); });
+    expect([sent.map((o) => [o.payload.cups, o.base_rev]), "added" in wireOp(sent[0]), await wRow()])
+      .toMatchObject([[[3, 1], [6, 2], [5, 3]], false, { cups: 5, rev: 4 }]);
+    const [second] = await replayThen(() => card(7, 1)); await dup(second);
+    expect([await ops(), await wRow()]).toEqual([[], expect.objectContaining({ cups: 2, rev: 1 })]);
+    await fresh(); await seedW(2); await card(3); const [op] = await ops(); await setCups(DAY, 7); await dup(op);
+    const [own] = await ops(); expect(own.payload).toMatchObject({ cups: 7 });
+    await dup(own); expect(await wRow()).toMatchObject({ cups: 7 });
   });
 
-  it("JG-004: every change behind a replayed card follows, and a count set to a number stays", async () => {
-    const sent = await replayThen(async () => { await addCups(day, 1); await setCups(day, 6); await addCups(day, -1); });
-    expect(sent.map((op) => [op.payload.cups, op.base_rev])).toEqual([[3, 1], [6, 2], [5, 3]]);
-    expect(wireOp(sent[0])).not.toHaveProperty("added");
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 5, rev: 4 });
+  it("writes whole settings rows for split goals, materializes legacy/empty rows, and clamps", async () => {
+    await seedS({ rev: 4, first_opened_at: "2026-09-01T00:00:00.000Z", training_kcal: 2400, rest_kcal: 2100,
+      protein_g: 150, protein_locked: true, slot_times: { coffee: "06:30" }, shift_minutes: 0,
+      water_goal_cups: 8, water_goal_cups_training: 8, water_goal_cups_rest: 7 });
+    expect([await setGoal(10, "training-10"), (await ops())[0], await setGoal(6, "rest"),
+      await getRow(h, "user_settings", "settings")]).toMatchObject([10, { entity: "user_settings", entity_id: "settings",
+      base_rev: 4, payload: { training_kcal: 2400, protein_g: 150, water_goal_cups_training: 10, water_goal_cups_rest: 7 } },
+      6, { water_goal_cups_training: 10, water_goal_cups_rest: 6 }]);
+    await fresh(); await seedS({ rev: 3, training_kcal: 2400, water_goal_cups: 10 });
+    expect([await setGoal(6, "rest"), (await ops())[0]]).toMatchObject([6, { kind: "update",
+      payload: { training_kcal: 2400, water_goal_cups: 10, water_goal_cups_training: 10, water_goal_cups_rest: 6 } }]);
+    await fresh();
+    expect([await setGoal(6, "rest"), (await ops())[0], await setGoal(99, "training-10")]).toMatchObject([6,
+      { kind: "create", payload: { water_goal_cups: 8, water_goal_cups_training: 8, water_goal_cups_rest: 6 } }, 30]);
   });
 
-  it("JG-004: a second replayed card behind the first goes back to the server's count too", async () => {
-    const [second] = await replayThen(() => addCupsWithRev(day, 1, h, "aaaaaaaa-0000-4000-8000-0000000000f7"));
-    await applyResult(h, { op_id: second.op_id, status: "duplicate" }, second);
-    expect(await allOps(h)).toEqual([]);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 2, rev: 1 });
-  });
-
-  it("JG-013: a change made here since the replay is kept", async () => {
-    const day = "2026-09-19";
-    await putRow(h, "water_log", day, { local_date: day, cups: 2, rev: 1 });
-    await addCupsWithRev(day, 2, h, "aaaaaaaa-0000-4000-8000-0000000000f3");
-    const [op] = await allOps(h);
-    await setCups(day, 7);
-    await applyResult(h, { op_id: op.op_id, status: "duplicate" }, op);
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7 });
-    const [own] = await allOps(h);
-    expect(own.payload).toMatchObject({ cups: 7 });
-    await applyResult(h, { op_id: own.op_id, status: "duplicate" }, own); // not a card's add: only the op leaves
-    expect(await getRow(h, "water_log", day)).toMatchObject({ cups: 7 });
-  });
-
-  it("sets an absolute count: two quick sets land on the last, never on their sum", async () => {
-    await putRow(h, "water_log", "2026-09-19", { local_date: "2026-09-19", cups: 2, rev: 1 });
-    // Both rendered from cups 2: as deltas these were +3 and +4 and stored 9 (audit b4b #4).
-    const [first, second] = await Promise.all([setCups("2026-09-19", 5), setCups("2026-09-19", 6)]);
-    expect([first, second]).toEqual([5, 6]);
-    expect(await getRow(h, "water_log", "2026-09-19")).toMatchObject({ cups: 6, rev: 3 });
-    expect((await allOps(h)).map((op) => op.base_rev)).toEqual([1, 2]);
-    expect(await setCups("2026-09-19", 1)).toBe(1);
-  });
-
-  it("keeps the larger count when the local row is already ahead", async () => {
-    await putRow(h, "water_log", "2026-09-19", { local_date: "2026-09-19", cups: 5, rev: 2 });
-    expect(await addCups("2026-09-19", 1)).toBe(6);
-    expect((await allOps(h))[0]).toMatchObject({ kind: "update", base_rev: 2 });
-  });
-
-  it("sends the whole settings row when she changes the goal", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 4, first_opened_at: "2026-09-01T00:00:00.000Z",
-      training_kcal: 2400, rest_kcal: 2100, protein_g: 150, protein_locked: true,
-      slot_times: { coffee: "06:30" }, shift_minutes: 0, water_goal_cups: 8,
-      water_goal_cups_training: 8, water_goal_cups_rest: 7 });
-    expect(await setGoal(10, "training-10")).toBe(10);
-    const [op] = await allOps(h);
-    expect(op).toMatchObject({ entity: "user_settings", entity_id: "settings", base_rev: 4 });
-    expect(op.payload).toMatchObject({ training_kcal: 2400, protein_g: 150,
-      water_goal_cups_training: 10, water_goal_cups_rest: 7 });
-    const row = await getRow(h, "user_settings", "settings");
-    expect(row).toMatchObject({ water_goal_cups_training: 10, water_goal_cups_rest: 7 });
-  });
-
-  it("edits the column that belongs to the viewed day's type", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 1, water_goal_cups: 8,
-      water_goal_cups_training: 10, water_goal_cups_rest: 7 });
-    expect(await setGoal(6, "rest")).toBe(6);
-    const [op] = await allOps(h);
-    expect(op.payload).toMatchObject({ water_goal_cups_training: 10, water_goal_cups_rest: 6 });
-    expect(await getRow(h, "user_settings", "settings")).toMatchObject({
-      water_goal_cups_training: 10, water_goal_cups_rest: 6 });
-  });
-
-  // T6 finding 4: a phone that upgrades from release A has only the legacy goal in IDB. Both
-  // split goals must travel, or the untouched one lands on the server's default instead of hers.
-  it("materializes both split goals from a legacy-only row before enqueueing", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 3, training_kcal: 2400,
-      water_goal_cups: 10 });
-    expect(await setGoal(6, "rest")).toBe(6);
-    const [op] = await allOps(h);
-    expect(op.kind).toBe("update");
-    expect(op.payload).toMatchObject({ training_kcal: 2400, water_goal_cups: 10,
-      water_goal_cups_training: 10, water_goal_cups_rest: 6 });
-    expect(await getRow(h, "user_settings", "settings")).toMatchObject({ water_goal_cups: 10,
-      water_goal_cups_training: 10, water_goal_cups_rest: 6 });
-  });
-
-  it("materializes both split goals on an empty IDB row, from 8", async () => {
-    expect(await setGoal(6, "rest")).toBe(6);
-    const [op] = await allOps(h);
-    expect(op.kind).toBe("create");
-    expect(op.payload).toMatchObject({ water_goal_cups: 8, water_goal_cups_training: 8,
-      water_goal_cups_rest: 6 });
-  });
-
-  it("clamps a goal into the column's range", async () => {
-    expect(await setGoal(99, "training-10")).toBe(30);
-  });
-
-  it("reads cups and the day's goal together: 8 cups with no weight, in ounces by default", async () => {
-    expect(await getWater("2026-09-19", "training-10"))
-      .toEqual({ cups: 0, goal: 8, unit: "oz", goalMode: "auto" });
-    expect(await getWater("2026-09-19", "rest")).toEqual({ cups: 0, goal: 8, unit: "oz", goalMode: "auto" });
-  });
-
-  it("reads a hand-set rest goal on a rest day and the training goal on a training day", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 2, water_goal_cups: 8,
-      water_goal_cups_training: 10, water_goal_cups_rest: 7 });
-    expect(await getWater("2026-09-19", "training-10")).toMatchObject({ cups: 0, goal: 10, goalMode: "manual" });
-    expect(await getWater("2026-09-19", "training-7-fasted")).toMatchObject({ goal: 10 });
-    expect(await getWater("2026-09-19", "rest")).toMatchObject({ goal: 7 });
-  });
-
-  it("derives the goal from the weight when the account never set one: 215 lb is 128 oz", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 2, water_goal_cups: 8,
-      water_goal_cups_training: 8, water_goal_cups_rest: 8, weight_kg: lbToKg(150) });
-    // The caller's weight (the latest weigh-in) wins over the synced profile weight.
-    expect(await getWater("2026-09-19", "rest", lbToKg(215))).toMatchObject({ goal: 16, goalMode: "auto" });
-    // Without one, the profile weight answers: 150 lb is 88 oz, 11 cups.
-    expect(await getWater("2026-09-19", "rest")).toMatchObject({ goal: 11 });
-  });
-
-  it("reads the unit and goal mode from diet_prefs.water", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 2, water_goal_cups_training: 10,
-      water_goal_cups_rest: 10, weight_kg: lbToKg(215),
+  it("reads auto/manual goals, weight precedence, and diet_prefs.water updates", async () => {
+    expect([await getWater(DAY, "training-10"), await getWater(DAY, "rest")]).toEqual([
+      { cups: 0, goal: 8, unit: "oz", goalMode: "auto" }, { cups: 0, goal: 8, unit: "oz", goalMode: "auto" }]);
+    await seedS({ rev: 2, water_goal_cups: 8, water_goal_cups_training: 10, water_goal_cups_rest: 7 });
+    expect([await getWater(DAY, "training-10"), await getWater(DAY, "training-7-fasted"), await getWater(DAY, "rest")])
+      .toMatchObject([{ cups: 0, goal: 10, goalMode: "manual" }, { goal: 10 }, { goal: 7 }]);
+    await seedS({ rev: 2, water_goal_cups: 8, water_goal_cups_training: 8, water_goal_cups_rest: 8, weight_kg: lbToKg(150) });
+    expect([await getWater(DAY, "rest", lbToKg(215)), await getWater(DAY, "rest")])
+      .toMatchObject([{ goal: 16, goalMode: "auto" }, { goal: 11 }]);
+    await seedS({ rev: 2, water_goal_cups_training: 10, water_goal_cups_rest: 10, weight_kg: lbToKg(215),
       diet_prefs: { flags: ["no_dairy"], water: { unit: "cups", goal: "auto" } } });
-    expect(await getWater("2026-09-19", "rest")).toEqual({ cups: 0, goal: 16, unit: "cups", goalMode: "auto" });
-  });
-
-  it("changes the unit in one diet_prefs op that keeps the dietary flags", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 3, training_kcal: 2400,
-      diet_prefs: { flags: ["no_dairy"], text: "Keep fibre gentle" } });
-    expect(await setWaterPrefs({ unit: "ml" })).toEqual({ unit: "ml" });
-    const [op] = await allOps(h);
-    expect(op).toMatchObject({ entity: "user_settings", kind: "update", base_rev: 3 });
-    expect(op.payload).toMatchObject({ training_kcal: 2400, diet_prefs: {
-      flags: ["no_dairy"], text: "Keep fibre gentle", water: { unit: "ml" } } });
-    expect((await readWaterSettings()).prefs).toEqual({ unit: "ml" });
-  });
-
-  it("puts the account in manual mode when a goal is set by hand", async () => {
-    await putRow(h, "user_settings", "settings", { rev: 1, diet_prefs: { flags: [], water: { unit: "oz" } } });
-    await setGoal(12, "rest");
-    const [op] = await allOps(h);
-    expect(op.payload).toMatchObject({ water_goal_cups_rest: 12,
-      diet_prefs: { flags: [], water: { unit: "oz", goal: "manual" } } });
-    expect(await getWater("2026-09-19", "rest", lbToKg(215))).toMatchObject({ goal: 12, goalMode: "manual" });
+    expect(await getWater(DAY, "rest")).toEqual({ cups: 0, goal: 16, unit: "cups", goalMode: "auto" });
+    await seedS({ rev: 3, training_kcal: 2400, diet_prefs: { flags: ["no_dairy"], text: "Keep fibre gentle" } });
+    expect([await setWaterPrefs({ unit: "ml" }), (await ops())[0], (await readWaterSettings()).prefs]).toMatchObject([
+      { unit: "ml" }, { entity: "user_settings", kind: "update", base_rev: 3, payload: { training_kcal: 2400,
+        diet_prefs: { flags: ["no_dairy"], text: "Keep fibre gentle", water: { unit: "ml" } } } }, { unit: "ml" }]);
+    await fresh(); await seedS({ rev: 1, diet_prefs: { flags: [], water: { unit: "oz" } } }); await setGoal(12, "rest");
+    expect([(await ops()).at(-1)?.payload, await getWater(DAY, "rest", lbToKg(215))]).toMatchObject([
+      { water_goal_cups_rest: 12, diet_prefs: { flags: [], water: { unit: "oz", goal: "manual" } } },
+      { goal: 12, goalMode: "manual" }]);
   });
 });

@@ -1,89 +1,110 @@
-/**
- * Onboarding v2 question set: the beats' answers, the safety round as `SafetyAnswers`, and the
- * plan card's named defaults (QUESTION-SET-v2.md §1b, §4, §6).
- */
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { defaultSettings } from "@/lib/store";
+import { SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
+import { emptyFacts } from "../facts";
+import { backTarget } from "./beat-history";
+import { applyFactsToSettings, buildOnboardingStateFromFacts, knownPreferenceFlags } from "./facts-bridge";
 import {
   activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
   safetyAnswersFrom, type PlanAnswers, type SafetyRound,
 } from "./plan-answers";
+import { mergeEligibility, readStoredEligibility } from "./stored-eligibility";
+import { ACCOUNT_A, EMPTY_RULES } from "../_test-helpers";
 
 const none: SafetyRound = { picks: [], pregnancy: null, medicines: [], conditionText: "" };
+const ORDER = ["opener", "facts", "week", "safety", "pace", "day", "minor"] as const;
+type Beat = (typeof ORDER)[number];
+const maleBody = { sex: "male" as const, birthYear: 1990, heightCm: 180, weightKg: 80 };
 
-describe("plan answers", () => {
-  it("infers activity from movement and workout days, and the person's chip wins", () => {
-    expect(activityFor(null)).toBe("sedentary");
+describe("onboarding v2 pure logic & stored holds", () => {
+  it("covers activityFor, safetyAnswersFrom, eligibilityFor, isMinor, paceBeatNeeded, clock12, and planCardNotes", () => {
     const week = { trainingWeekdays: [1, 3, 5], noWorkouts: false, dailyMovement: "mostly_sitting" as const,
       activityOverride: null, skipped: false };
-    expect(activityFor(week)).toBe("light");
-    expect(activityFor({ ...week, activityOverride: "moderate" })).toBe("moderate");
-    expect(activityFor({ ...week, noWorkouts: true })).toBe("sedentary");
-  });
-
-  it("maps the safety round onto the backend's SafetyAnswers, ignoring follow-ups of unpicked chips", () => {
+    expect([activityFor(null), activityFor(week), activityFor({ ...week, activityOverride: "moderate" }),
+      activityFor({ ...week, noWorkouts: true })]).toEqual(["sedentary", "light", "moderate", "sedentary"]);
     expect(safetyAnswersFrom(none)).toEqual({ pregnancy: null, clinicianDiet: false, conditionText: null });
-    expect(safetyAnswersFrom({ ...none, picks: ["pregnancy"], pregnancy: "pregnant" }).pregnancy).toBe("pregnant");
-    expect(safetyAnswersFrom({ ...none, picks: [], pregnancy: "pregnant" }).pregnancy).toBeNull();
-    expect(safetyAnswersFrom({ ...none, picks: ["condition"], conditionText: "  kidney disease " }).conditionText)
-      .toBe("kidney disease");
-  });
-
-  it("holds the pace for pregnancy, breastfeeding, kidney words and a clinician diet; not for trying to conceive", () => {
-    const answers = (round: SafetyRound): PlanAnswers => ({ ...emptyPlanAnswers(), safety: round });
-    expect(eligibilityFor(answers({ ...none, picks: ["pregnancy"], pregnancy: "pregnant" })).holds).toEqual(["pregnancy"]);
-    expect(eligibilityFor(answers({ ...none, picks: ["pregnancy"], pregnancy: "breastfeeding" })).holds)
-      .toEqual(["breastfeeding"]);
-    expect(eligibilityFor(answers({ ...none, picks: ["pregnancy"], pregnancy: "trying_to_conceive" })).holds).toEqual([]);
-    expect(eligibilityFor(answers({ ...none, picks: ["condition"], conditionText: "CKD stage 3" })).holds).toEqual(["kidney"]);
-    expect(eligibilityFor(answers({ ...none, picks: ["clinician_diet"] })).holds).toEqual(["clinician_diet"]);
-  });
-
-  it("stops under 18 by birth year, and only then", () => {
-    expect(isMinor(2010, "2026-10-08")).toBe(true);
-    expect(isMinor(2008, "2026-10-08")).toBe(false);
-    expect(isMinor(undefined, "2026-10-08")).toBe(false);
-  });
-
-  it("shows a pace beat only for chips or the minimum statement", () => {
-    expect(paceBeatNeeded(null)).toBe(false);
-    expect(paceBeatNeeded({ kind: "held", goal: "lose_fat" })).toBe(false);
-    expect(paceBeatNeeded({ kind: "none", goal: "maintain" })).toBe(false);
-    expect(paceBeatNeeded({ kind: "minimum", goal: "lose_fat", storeBp: -25, kcalMin: 1214, tdeeKcal: 1134 }))
-      .toBe(true);
-  });
-
-  it("formats clock times in US 12-hour", () => {
-    expect(clock12("08:00")).toBe("8:00 AM");
-    expect(clock12("12:30")).toBe("12:30 PM");
-    expect(clock12("18:30")).toBe("6:30 PM");
-    expect(clock12("00:15")).toBe("12:15 AM");
-  });
-
-  it("names every skipped default on the plan card", () => {
-    const notes = planCardNotes({ goal: "lose_fat", answers: emptyPlanAnswers(), pace: null,
-      mealCount: 3, firstMealTime: "08:00" });
-    expect(notes.map((note) => note.id)).toEqual(["training", "activity", "meals", "first_meal"]);
-    expect(notes.find((note) => note.id === "activity")?.text).toMatch(/Activity: Sedentary/);
-    expect(notes.find((note) => note.id === "meals")?.text).toBe("3 meals a day, set from your calories.");
-    expect(notes.find((note) => note.id === "first_meal")?.text).toBe("First meal at 8:00 AM.");
-  });
-
-  it("names nothing the person chose, and adds the route notes", () => {
-    const answers: PlanAnswers = {
+    expect([safetyAnswersFrom({ ...none, picks: ["pregnancy"], pregnancy: "pregnant" }).pregnancy,
+      safetyAnswersFrom({ ...none, picks: [], pregnancy: "pregnant" }).pregnancy,
+      safetyAnswersFrom({ ...none, picks: ["condition"], conditionText: "  kidney disease " }).conditionText])
+      .toEqual(["pregnant", null, "kidney disease"]);
+    const holdsFor = (r: SafetyRound) => eligibilityFor({ ...emptyPlanAnswers(), safety: r } as PlanAnswers).holds;
+    expect([holdsFor({ ...none, picks: ["pregnancy"], pregnancy: "pregnant" }),
+      holdsFor({ ...none, picks: ["pregnancy"], pregnancy: "breastfeeding" }),
+      holdsFor({ ...none, picks: ["pregnancy"], pregnancy: "trying_to_conceive" }),
+      holdsFor({ ...none, picks: ["condition"], conditionText: "CKD stage 3" }),
+      holdsFor({ ...none, picks: ["clinician_diet"] })])
+      .toEqual([["pregnancy"], ["breastfeeding"], [], ["kidney"], ["clinician_diet"]]);
+    expect([isMinor(2010, "2026-10-08"), isMinor(2008, "2026-10-08"), isMinor(undefined, "2026-10-08")]).toEqual([true, false, false]);
+    expect([paceBeatNeeded(null), paceBeatNeeded({ kind: "held", goal: "lose_fat" }), paceBeatNeeded({ kind: "none", goal: "maintain" }),
+      paceBeatNeeded({ kind: "minimum", goal: "lose_fat", storeBp: -25, kcalMin: 1214, tdeeKcal: 1134 })])
+      .toEqual([false, false, false, true]);
+    expect(["08:00", "12:30", "18:30", "00:15"].map(clock12)).toEqual(["8:00 AM", "12:30 PM", "6:30 PM", "12:15 AM"]);
+    const notes = planCardNotes({ goal: "lose_fat", answers: emptyPlanAnswers(), pace: null, mealCount: 3, firstMealTime: "08:00" });
+    expect(notes.map((n) => n.id)).toEqual(["training", "activity", "meals", "first_meal"]);
+    expect(notes.find((n) => n.id === "activity")?.text).toMatch(/Activity: Sedentary/);
+    expect(notes.find((n) => n.id === "meals")?.text).toBe("3 meals a day, set from your calories.");
+    expect(notes.find((n) => n.id === "first_meal")?.text).toBe("First meal at 8:00 AM.");
+    const chosen: PlanAnswers = {
       week: { trainingWeekdays: [1], noWorkouts: false, dailyMovement: "feet_some", activityOverride: null, skipped: false },
       safety: { ...none, picks: ["pregnancy", "condition"], pregnancy: "pregnant", conditionText: "kidney" },
-      paceBp: null, goalWeightLb: null,
-      day: { mealsPerDay: 4, firstMealTime: "07:30", inUs: true },
+      paceBp: null, goalWeightLb: null, day: { mealsPerDay: 4, firstMealTime: "07:30", inUs: true },
     };
-    const ids = planCardNotes({ goal: "lose_fat", answers, pace: { kind: "held", goal: "lose_fat" },
-      mealCount: 4, firstMealTime: "07:30" }).map((note) => note.id);
-    expect(ids).toEqual(["held", "pregnancy", "kidney"]);
+    expect(planCardNotes({ goal: "lose_fat", answers: chosen, pace: { kind: "held", goal: "lose_fat" },
+      mealCount: 4, firstMealTime: "07:30" }).map((n) => n.id)).toEqual(["held", "pregnancy", "kidney"]);
+    const insulin: PlanAnswers = { ...emptyPlanAnswers(), safety: { ...none, picks: ["medicine"], medicines: ["insulin"] } };
+    expect(planCardNotes({ goal: "lose_fat", answers: insulin, pace: null, mealCount: 3, firstMealTime: "08:00" })
+      .some((n) => n.id === "insulin")).toBe(true);
   });
 
-  it("adds the insulin referral line on a loss goal", () => {
-    const answers: PlanAnswers = { ...emptyPlanAnswers(),
-      safety: { ...none, picks: ["medicine"], medicines: ["insulin"] } };
-    const notes = planCardNotes({ goal: "lose_fat", answers, pace: null, mealCount: 3, firstMealTime: "08:00" });
-    expect(notes.some((note) => note.id === "insulin")).toBe(true);
+  it("covers backTarget and facts bridge onto settings & OnboardingState", () => {
+    expect(backTarget<Beat>(["opener", "facts", "week", "safety"], "day", ORDER))
+      .toEqual({ target: "safety", rest: ["opener", "facts", "week"] });
+    expect(backTarget<Beat>(["facts", "safety"], "day", ORDER)?.target).toBe("safety");
+    expect(backTarget<Beat>(["facts", "minor", "day"], "day", ORDER, ["minor"])).toEqual({ target: "facts", rest: [] });
+    expect([backTarget<Beat>([], "week", ORDER), backTarget<Beat>([], "opener", ORDER)]).toEqual([{ target: "facts", rest: [] }, null]);
+    const base = { ...defaultSettings(), heightUnit: "cm" as const };
+    expect(applyFactsToSettings(base, { ...emptyFacts(), goal: "recomp", heightCm: 170, weightKg: 68 }))
+      .toMatchObject({ goal: "recomp", heightCm: 170, weightKg: 68, heightUnit: "cm", sex: base.sex });
+    for (const sex of ["unspecified", "female"] as const) {
+      expect(applyFactsToSettings(defaultSettings(), { ...emptyFacts(), sex }).sex).toBe(sex);
+    }
+    expect([knownPreferenceFlags(["vegan", "made_up_flag", "halal"]), knownPreferenceFlags(undefined)])
+      .toEqual([["vegan", "halal"], []]);
+    const s = applyFactsToSettings(defaultSettings(), { ...emptyFacts(), goal: "lose_fat", ...maleBody });
+    expect(buildOnboardingStateFromFacts(s, { ...emptyFacts(), goal: "lose_fat", dietFlags: ["vegetarian", "not_a_real_flag"] }))
+      .toMatchObject({ step: 5, flags: ["vegetarian"], goal: "lose_fat", goalRateBpWeek: null, activityLevel: "sedentary",
+        body: { birthYear: "1990" } });
+    expect(buildOnboardingStateFromFacts(s, { ...emptyFacts(), goal: "lose_fat" }, {
+      goalRateBpWeek: -25, activityLevel: "light", trainingWeekdays: [5, 1, 3],
+      mealsPerDay: 4, firstMealTime: "07:30", countryCode: "US",
+    })).toMatchObject({ goalRateBpWeek: -25, activityLevel: "light", trainingWeekdays: [1, 3, 5],
+      mealsPerDay: 4, firstMealTime: "07:30", countryCode: "US" });
+    const unspec = applyFactsToSettings(defaultSettings(), { ...emptyFacts(), ...maleBody, sex: "unspecified" });
+    expect(buildOnboardingStateFromFacts(unspec, { ...emptyFacts(), sex: "unspecified" }).body.sex).toBe("unspecified");
+    const saved = { ...defaultSettings(), dietPrefs: { flags: ["vegan", "halal"] } };
+    expect(buildOnboardingStateFromFacts(saved, { ...emptyFacts(), goal: "maintain" }).flags).toEqual(["vegan", "halal"]);
+    expect(buildOnboardingStateFromFacts(saved, { ...emptyFacts(), dietFlags: ["halal"] }).flags).toEqual(["halal"]);
+  });
+
+  describe("stored pace holds", () => {
+    beforeEach(() => { bindAccount(ACCOUNT_A); });
+    afterEach(() => { unbindAccount(); });
+    it("reads stored conditions, handles failed read, and names stored holds on plan card", async () => {
+      const inst = vi.fn(async () => ({ instances: [], catalog: [], legacyProfileIds: [] }));
+      const stored = await readStoredEligibility({
+        constraints: vi.fn(async () => ({ profile: { ...EMPTY_RULES, conditions: [SAFETY_CONDITION_TEXT.pregnant] }, rev: 3 })),
+        instances: inst,
+      } as never);
+      expect([stored?.holds, mergeEligibility({ holds: [], minor: false }, stored)])
+        .toEqual([["pregnancy"], { holds: ["pregnancy"], minor: false }]);
+      const missing = await readStoredEligibility({ constraints: vi.fn(async () => null), instances: inst } as never);
+      expect([missing, mergeEligibility({ holds: ["kidney"], minor: false }, missing)])
+        .toEqual([null, { holds: ["kidney"], minor: false }]);
+      const notes = planCardNotes({ goal: "lose_fat", answers: emptyPlanAnswers(), pace: { kind: "held", goal: "lose_fat" },
+        mealCount: 3, firstMealTime: "08:00", eligibility: { holds: ["kidney"], minor: false } });
+      expect(notes.map((n) => n.id)).toEqual(expect.arrayContaining(["held", "kidney"]));
+    });
   });
 });

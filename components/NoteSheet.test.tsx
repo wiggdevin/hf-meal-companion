@@ -1,218 +1,85 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { btn, fill, makeLoggedFood, makeLoggedItem, stubVibrate, tap } from "./_helpers-a";
 import NoteSheet from "./NoteSheet";
-import type { LoggedFood } from "@/lib/types";
 
-const catalogEntry: LoggedFood = {
-  id: "e1",
-  foodId: "f1",
-  name: "Bread",
-  portionLabel: "1 slice",
-  qty: 1,
-  grams: 30,
-  macros: { kcal: 80, protein: 3, carbs: 15, fat: 1 },
-  flags: ["gluten"],
-  items: [
-    {
-      id: "i1",
-      seq: 0,
-      food_ref_id: "f1",
-      grams: 30,
-      qty: 1,
-      unit: "slice",
-      snapshot: {},
-      foodId: "f1",
-      name: "Bread",
-      portionLabel: "1 slice",
-      macros: { kcal: 80, protein: 3, carbs: 15, fat: 1 },
-    },
-  ],
-  at: "2026-09-13T12:00:00.000Z",
-};
-
-describe("NoteSheet off-plan line", () => {
-  it("shows the off-plan flags for a catalog (items-carrying) entry", () => {
-    const markup = renderToStaticMarkup(
-      <NoteSheet
-        title="Bread"
-        note=""
-        entry={catalogEntry}
-        onSave={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(markup).toContain("off-plan: gluten");
-  });
+const entry = makeLoggedFood({
+  id: "e1", foodId: "f1", name: "Bread", portionLabel: "1 slice", grams: 30,
+  macros: { kcal: 80, protein: 3, carbs: 15, fat: 1 }, flags: ["gluten"], at: "2026-09-13T12:00:00.000Z",
+  items: [makeLoggedItem({
+    food_ref_id: "f1", grams: 30, unit: "slice", foodId: "f1", name: "Bread",
+    portionLabel: "1 slice", macros: { kcal: 80, protein: 3, carbs: 15, fat: 1 },
+  })],
 });
+type Props = Partial<Parameters<typeof NoteSheet>[0]>;
+const sheet = (over: Props = {}) => <NoteSheet title="Bread" note="" entry={entry} onSave={() => {}} onClose={() => {}} {...over} />;
+const show = (over: Props = {}) => render(sheet(over));
+const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 
-describe("NoteSheet's own states", () => {
-  it("opens empty: no note text, and nothing to remove", () => {
-    const markup = renderToStaticMarkup(
-      <NoteSheet title="Bread" note="" entry={catalogEntry} onSave={() => {}} onClose={() => {}} />,
-    );
-    expect(markup).toContain("How it went, how you felt after, what you&#x27;d change…");
-    expect(markup).not.toContain("Toast with butter");
-  });
-
-  it("opens editing the note the entry already carries", () => {
-    const markup = renderToStaticMarkup(
-      <NoteSheet title="Bread" note="Toast with butter" entry={catalogEntry}
-        onSave={() => {}} onClose={() => {}} />,
-    );
-    expect(markup).toContain("Toast with butter");
-  });
-});
-
-describe("NoteSheet save feedback", () => {
-  const vibrate = vi.fn(() => true);
-  beforeEach(() => {
-    vibrate.mockClear();
-    Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-  });
+describe("NoteSheet", () => {
+  let vibrate: ReturnType<typeof stubVibrate>;
+  beforeEach(() => { vibrate = stubVibrate(); });
   afterEach(cleanup);
 
-  it("confirms a saved note with the shared haptic, then closes", async () => {
-    const onSave = vi.fn(async () => {});
-    const onClose = vi.fn();
-    render(<NoteSheet title="Bread" note="" entry={catalogEntry} onSave={onSave} onClose={onClose} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "felt fine" } });
-    const button = screen.getByRole("button", { name: "Save note" });
-    // The sheet primary of the button system (52 px); every button presses alike (app/globals.css).
-    expect(button.className).toContain("btn-lg");
-    await act(async () => { fireEvent.click(button); });
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("felt fine");
-    expect(vibrate).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
+  it("renders off-plan flag, empty placeholder, and existing note", () => {
+    const empty = renderToStaticMarkup(sheet());
+    expect(empty).toContain("off-plan: gluten");
+    expect(empty).toContain("How it went, how you felt after, what you&#x27;d change…");
+    expect(empty).not.toContain("Toast with butter");
+    expect(renderToStaticMarkup(sheet({ note: "Toast with butter" }))).toContain("Toast with butter");
   });
 
-  it("keeps the sheet and the typed note on failure, with the shared alert and no haptic", async () => {
-    const onSave = vi.fn(async () => { throw new Error("offline"); });
-    const onClose = vi.fn();
-    render(<NoteSheet title="Bread" note="" entry={catalogEntry} onSave={onSave} onClose={onClose} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hurt later" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
+  it("confirms save with haptic + btn-lg, keeps raw note on failure, and never traps close", async () => {
+    const onSave = vi.fn(async () => {}), onClose = vi.fn();
+    show({ onSave, onClose }); fill(box(), "felt fine");
+    expect(btn("Save note").className).toContain("btn-lg");
+    await act(async () => { tap("Save note"); });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("felt fine");
+    expect([vibrate.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1]);
+
+    cleanup(); vibrate.mockClear(); onClose.mockClear();
+    const fail = vi.fn(async () => { throw new Error("offline"); });
+    show({ onSave: fail, onClose }); fill(box(), "hurt later  ");
+    await act(async () => { tap("Save note"); });
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Could not save your note. Please try again.");
     expect(alert.querySelector('button[aria-label="Dismiss notification"]')).toBeTruthy();
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("hurt later");
-    expect(onClose).not.toHaveBeenCalled();
-    expect(vibrate).not.toHaveBeenCalled();
-  });
+    expect([box().value, onClose.mock.calls.length, vibrate.mock.calls.length]).toEqual(["hurt later  ", 0, 0]);
 
-  it("never traps the user: a second close after a failed save leaves", async () => {
-    const onSave = vi.fn(async () => { throw new Error("offline"); });
-    const onClose = vi.fn();
-    render(<NoteSheet title="Bread" note="" entry={catalogEntry} onSave={onSave} onClose={onClose} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hurt later" } });
+    cleanup(); fail.mockClear(); onClose.mockClear();
+    show({ onSave: fail, onClose }); fill(box(), "hurt later");
     const close = () => screen.getAllByRole("button", { name: "Close" }).at(-1)!;
+    await act(async () => { fireEvent.click(close()); }); expect(onClose).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(close()); });
-    expect(screen.getByRole("alert").textContent).toContain("Could not save your note.");
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(close()); });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect([onClose.mock.calls.length, fail.mock.calls.length]).toEqual([1, 1]);
   });
 
-  it("does not rewrite an unchanged note on blur", async () => {
-    const onSave = vi.fn(async () => {});
-    render(<NoteSheet title="Bread" note="same" entry={catalogEntry} onSave={onSave} onClose={() => {}} />);
-    await act(async () => { fireEvent.blur(screen.getByRole("textbox")); });
-    expect(onSave).not.toHaveBeenCalled();
-  });
-});
+  it("ignores unchanged/whitespace editing, reports trimmed replacement across blurs, and confirms Remove", async () => {
+    const onSave = vi.fn(async () => {}), onSaved = vi.fn(), onClose = vi.fn();
+    show({ note: "same", onSave, onSaved, onClose });
+    await act(async () => { fireEvent.blur(box()); });
+    fill(box(), "same   ");
+    await act(async () => { fireEvent.blur(box()); });
+    await act(async () => { tap("Save note"); });
+    expect([onSave, onSaved, vibrate, onClose].map((fn) => fn.mock.calls.length)).toEqual([0, 0, 0, 1]);
 
-describe("NoteSheet reports what a closing save replaced", () => {
-  afterEach(cleanup);
+    cleanup(); const view = show({ note: "before", onSave, onSaved });
+    fill(box(), "middle"); await act(async () => { fireEvent.blur(box()); });
+    view.rerender(sheet({ note: "middle", onSave, onSaved })); expect(onSaved).not.toHaveBeenCalled();
+    fill(box(), "  after \n"); await act(async () => { tap("Save note"); });
+    expect(onSave).toHaveBeenLastCalledWith("after"); expect(onSaved).toHaveBeenCalledExactlyOnceWith("before", "after");
 
-  it("reports the opening note and the saved one when a changed note closes, across blur saves", async () => {
-    const onSaved = vi.fn();
-    const onSave = vi.fn(async () => {});
-    const { rerender } = render(<NoteSheet title="Bread" note="before" entry={catalogEntry}
-      onSave={onSave} onSaved={onSaved} onClose={() => {}} />);
-    const box = screen.getByRole("textbox");
-    fireEvent.change(box, { target: { value: "middle" } });
-    await act(async () => { fireEvent.blur(box); });
-    // Today re-renders the open sheet with the note it now stores.
-    rerender(<NoteSheet title="Bread" note="middle" entry={catalogEntry}
-      onSave={onSave} onSaved={onSaved} onClose={() => {}} />);
+    cleanup(); onSaved.mockClear();
+    show({ note: "same", onSave: async () => { throw new Error("offline"); }, onSaved });
+    await act(async () => { tap("Save note"); }); fill(box(), "changed"); await act(async () => { tap("Save note"); });
     expect(onSaved).not.toHaveBeenCalled();
-    fireEvent.change(box, { target: { value: "after" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("before", "after");
-  });
 
-  it("reports nothing for an unchanged note or a failed save", async () => {
-    const onSaved = vi.fn();
-    render(<NoteSheet title="Bread" note="same" entry={catalogEntry}
-      onSave={async () => { throw new Error("offline"); }} onSaved={onSaved} onClose={() => {}} />);
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "changed" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-});
-
-describe("NoteSheet compares the note it stores, not the typed whitespace", () => {
-  const vibrate = vi.fn(() => true);
-  beforeEach(() => {
-    vibrate.mockClear();
-    Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-  });
-  afterEach(cleanup);
-
-  it("reports the trimmed note it saved, so Undo can recognise it", async () => {
-    const onSaved = vi.fn();
-    const onSave = vi.fn(async () => {});
-    render(<NoteSheet title="Bread" note="before" entry={catalogEntry}
-      onSave={onSave} onSaved={onSaved} onClose={() => {}} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "  after \n" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("after");
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("before", "after");
-  });
-
-  it("writes nothing, reports nothing and plays no haptic for a whitespace-only edit", async () => {
-    const onSaved = vi.fn();
-    const onSave = vi.fn(async () => {});
-    const onClose = vi.fn();
-    render(<NoteSheet title="Bread" note="same" entry={catalogEntry}
-      onSave={onSave} onSaved={onSaved} onClose={onClose} />);
-    const box = screen.getByRole("textbox");
-    fireEvent.change(box, { target: { value: "same   " } });
-    await act(async () => { fireEvent.blur(box); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    expect(onSave).not.toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(vibrate).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the typed text, whitespace and all, when the save fails", async () => {
-    render(<NoteSheet title="Bread" note="" entry={catalogEntry}
-      onSave={async () => { throw new Error("offline"); }} onClose={() => {}} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hurt later  " } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
-    expect(screen.getByRole("alert")).toBeTruthy();
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("hurt later  ");
-  });
-});
-
-describe("NoteSheet Remove (UI audit 2026-10-18)", () => {
-  afterEach(cleanup);
-
-  it("asks once more before removing, and names the day it removes from", () => {
-    const onRemove = vi.fn();
-    render(<NoteSheet title="Bread" note="" entry={catalogEntry} onSave={() => {}} onClose={() => {}}
-      onRemove={onRemove} removeLabel="Remove from this day" />);
-    fireEvent.click(screen.getByRole("button", { name: "Remove from this day" }));
-    expect(onRemove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    expect(onRemove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove from this day" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(onRemove).toHaveBeenCalledTimes(1);
+    cleanup(); const onRemove = vi.fn();
+    show({ onRemove, removeLabel: "Remove from this day" });
+    tap("Remove from this day"); expect(onRemove).not.toHaveBeenCalled();
+    tap("Keep it"); expect(onRemove).not.toHaveBeenCalled();
+    tap("Remove from this day"); tap("Remove"); expect(onRemove).toHaveBeenCalledTimes(1);
   });
 });

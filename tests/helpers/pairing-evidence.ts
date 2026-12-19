@@ -1,8 +1,4 @@
-/**
- * Test-only validation evidence for the W1c activation gate (lib/foods/pairing/gate.ts): a passed
- * holdout calibration with the §5 numbers and a W8 replay-lift record. No such evidence exists for
- * any real term; fixtures use it to show what the gate would accept, and that it refuses less.
- */
+/** Test-only passing calibration/replay evidence for the W1c activation gate. */
 import type { ActivationEvidence } from "@/lib/foods/pairing/schema";
 
 export const PASSING_EVIDENCE: ActivationEvidence = {

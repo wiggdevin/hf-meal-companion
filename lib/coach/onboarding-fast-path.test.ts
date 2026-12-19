@@ -1,279 +1,150 @@
-/**
- * BRIEF.md §6 Lane 1 acceptance: "10+ bare-number vs. unit-worded utterances banded correctly."
- * Every case below asserts both the extracted value AND its confidence band (never presence
- * alone — a wrong band is as much a bug here as a wrong value).
- */
 import { describe, expect, it } from "vitest";
-import { onboardingConfidenceBand } from "@/lib/coach/ui-blocks";
 import {
   extractFastPath, GHOST_CONFIDENCE, HIGH_CONFIDENCE, redactAgeAndSex, sanitizeDietFlags,
 } from "@/lib/coach/onboarding-fast-path";
+import { PLAN_GHOST, PLAN_HIGH } from "@/lib/coach/onboarding-fast-path-plan";
+import { onboardingFactsSchema, onboardingModelFactsSchema, onboardingConfidenceBand } from "@/lib/coach/ui-blocks";
+import { shiftForFirstMeal } from "@/lib/plan";
 
 const NOW = new Date("2026-10-06T12:00:00Z");
+const read = (text: string) => extractFastPath(text, new Date("2026-10-08T12:00:00Z"));
 
-describe("extractFastPath — unit-worded utterances band HIGH", () => {
-  it("height in feet and inches, with the apostrophe mark", () => {
-    const r = extractFastPath("I'm 5'10 and want to get started", NOW);
-    expect(r.heightCm).toBeCloseTo(177.8, 1);
-    expect(r.confidence.heightCm).toBe(HIGH_CONFIDENCE);
-    expect(onboardingConfidenceBand(r.confidence.heightCm)).toBe("high");
+describe("extractFastPath — body, goal, sex & negation", () => {
+  it.each([
+    ["I'm 5'10 and want to get started", "heightCm", 177.8, HIGH_CONFIDENCE, "high", true],
+    ["I'm 178 cm tall", "heightCm", 178, HIGH_CONFIDENCE],
+    ["I weigh 165 lbs right now", "weightKg", 74.84, HIGH_CONFIDENCE, undefined, true],
+    ["about 75 kg these days", "weightKg", 75, HIGH_CONFIDENCE],
+    ["I'm 34 years old", "birthYear", 1992, HIGH_CONFIDENCE],
+    ["born in 1990, if that matters", "birthYear", 1990, HIGH_CONFIDENCE],
+    ["34 y.o. looking to get started", "birthYear", 1992, HIGH_CONFIDENCE],
+    ["I want to lose some fat", "goal", "lose_fat", HIGH_CONFIDENCE],
+    ["trying to build muscle this year", "goal", "gain_muscle", HIGH_CONFIDENCE],
+    ["just want to maintain for now", "goal", "maintain", HIGH_CONFIDENCE],
+    ["I'm a 34 year old male", "sex", "male", HIGH_CONFIDENCE],
+    ["I'm female, 28", "sex", "female", HIGH_CONFIDENCE],
+    ["I'd rather not say, but I'm 34 and want to lose fat", "sex", "unspecified", HIGH_CONFIDENCE],
+    ["I am male; prefer not to say my weight", "sex", "male", HIGH_CONFIDENCE],
+    ["I'm 34, want to get in shape", "birthYear", 1992, GHOST_CONFIDENCE, "ghost"],
+    ["1992 I think", "birthYear", 1992, GHOST_CONFIDENCE],
+    ["I weigh about 165", "weightKg", undefined, GHOST_CONFIDENCE, "ghost"],
+    ["I'm pretty tall, like 178", "heightCm", 178, GHOST_CONFIDENCE],
+    ["I don't want to lose weight right now", "goal", undefined, undefined],
+    ["I'm not male, by the way", "sex", undefined, undefined],
+    ["I want to lose weight", "goal", "lose_fat", HIGH_CONFIDENCE],
+    ["I'm male", "sex", "male", HIGH_CONFIDENCE],
+    ["I don't smoke; want to lose fat", "goal", "lose_fat", HIGH_CONFIDENCE],
+    ["I don't smoke, but I'm male", "sex", "male", HIGH_CONFIDENCE],
+    ["I don't want to lose weight, actually I do want to lose fat", "goal", "lose_fat", HIGH_CONFIDENCE],
+  ] as const)("%s", (text, field, expected, conf, band?, approx?) => {
+    const r = extractFastPath(text, NOW);
+    if (approx) expect(r[field]).toBeCloseTo(expected as number, 1);
+    else if (expected !== undefined || conf === undefined) expect(r[field]).toBe(expected);
+    expect(r.confidence[field]).toBe(conf);
+    if (band) expect(onboardingConfidenceBand(r.confidence[field])).toBe(band);
   });
 
-  it("height in explicit centimeters", () => {
-    const r = extractFastPath("I'm 178 cm tall", NOW);
-    expect(r.heightCm).toBe(178);
-    expect(r.confidence.heightCm).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("weight in explicit pounds", () => {
-    const r = extractFastPath("I weigh 165 lbs right now", NOW);
-    expect(r.weightKg).toBeCloseTo(74.84, 1);
-    expect(r.confidence.weightKg).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("weight in explicit kilograms", () => {
-    const r = extractFastPath("about 75 kg these days", NOW);
-    expect(r.weightKg).toBe(75);
-    expect(r.confidence.weightKg).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("age with the 'years old' unit word maps to a birth year, visibly", () => {
-    const r = extractFastPath("I'm 34 years old", NOW);
-    expect(r.birthYear).toBe(1992); // 2026 - 34
-    expect(r.confidence.birthYear).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("an explicit 'born in' year", () => {
-    const r = extractFastPath("born in 1990, if that matters", NOW);
-    expect(r.birthYear).toBe(1990);
-    expect(r.confidence.birthYear).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("goal phrase: lose fat", () => {
-    const r = extractFastPath("I want to lose some fat", NOW);
-    expect(r.goal).toBe("lose_fat");
-    expect(r.confidence.goal).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("goal phrase: build muscle", () => {
-    const r = extractFastPath("trying to build muscle this year", NOW);
-    expect(r.goal).toBe("gain_muscle");
-    expect(r.confidence.goal).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("goal phrase: maintain", () => {
-    const r = extractFastPath("just want to maintain for now", NOW);
-    expect(r.goal).toBe("maintain");
-    expect(r.confidence.goal).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("explicit sex word: male", () => {
-    const r = extractFastPath("I'm a 34 year old male", NOW);
-    expect(r.sex).toBe("male");
-    expect(r.confidence.sex).toBe(HIGH_CONFIDENCE);
-  });
-
-  it("explicit sex word: female", () => {
-    const r = extractFastPath("I'm female, 28", NOW);
-    expect(r.sex).toBe("female");
-    expect(r.confidence.sex).toBe(HIGH_CONFIDENCE);
-  });
-});
-
-describe("extractFastPath — bare numbers with no unit word band GHOST, never HIGH", () => {
-  it("a bare age with no 'years old'", () => {
-    const r = extractFastPath("I'm 34, want to get in shape", NOW);
-    expect(r.birthYear).toBe(1992);
-    expect(r.confidence.birthYear).toBe(GHOST_CONFIDENCE);
-    expect(onboardingConfidenceBand(r.confidence.birthYear)).toBe("ghost");
-  });
-
-  it("a bare 4-digit year with no 'born' anchor", () => {
-    const r = extractFastPath("1992 I think", NOW);
-    expect(r.birthYear).toBe(1992);
-    expect(r.confidence.birthYear).toBe(GHOST_CONFIDENCE);
-  });
-
-  it("a bare weight number near 'weigh' with no unit", () => {
-    const r = extractFastPath("I weigh about 165", NOW);
-    expect(r.confidence.weightKg).toBe(GHOST_CONFIDENCE);
-    expect(onboardingConfidenceBand(r.confidence.weightKg)).toBe("ghost");
-  });
-
-  it("a bare height-range number near 'tall' with no unit", () => {
-    const r = extractFastPath("I'm pretty tall, like 178", NOW);
-    expect(r.heightCm).toBe(178);
-    expect(r.confidence.heightCm).toBe(GHOST_CONFIDENCE);
-  });
-
-  it("never promotes a bare number to HIGH confidence, whatever the field", () => {
-    const utterances = ["I'm 34", "1992", "I weigh about 165", "I'm pretty tall, like 178"];
-    for (const text of utterances) {
-      const r = extractFastPath(text, NOW);
-      for (const score of Object.values(r.confidence)) expect(score).toBeLessThan(HIGH_CONFIDENCE);
+  it("caps bare numbers below HIGH, handles activity ordering, misses, and combined sentences", () => {
+    for (const text of ["I'm 34", "1992", "I weigh about 165", "I'm pretty tall, like 178"]) {
+      for (const s of Object.values(extractFastPath(text, NOW).confidence)) expect(s).toBeLessThan(HIGH_CONFIDENCE);
     }
-  });
-});
-
-describe("extractFastPath — negation (Sol r1 WARN)", () => {
-  it("never reads a negated goal as a positive one", () => {
-    const r = extractFastPath("I don't want to lose weight right now", NOW);
-    expect(r.goal).toBeUndefined();
-    expect(r.confidence.goal).toBeUndefined();
-  });
-
-  it("never reads a negated sex word as that sex", () => {
-    const r = extractFastPath("I'm not male, by the way", NOW);
-    expect(r.sex).toBeUndefined();
-    expect(r.confidence.sex).toBeUndefined();
-  });
-
-  it("still reads an un-negated goal or sex normally", () => {
-    expect(extractFastPath("I want to lose weight", NOW).goal).toBe("lose_fat");
-    expect(extractFastPath("I'm male", NOW).sex).toBe("male");
-  });
-
-  // Sol r2 WARN: a negation in an earlier, unrelated clause must not suppress a later one.
-  it("a negation in an earlier clause does not suppress a goal in a later clause", () => {
-    expect(extractFastPath("I don't smoke; want to lose fat", NOW).goal).toBe("lose_fat");
-  });
-
-  it("a negation in an earlier clause does not suppress a sex word in a later clause", () => {
-    expect(extractFastPath("I don't smoke, but I'm male", NOW).sex).toBe("male");
-  });
-
-  // Sol r2 WARN: checking only the first occurrence of a pattern missed a later affirmative
-  // repeat of the SAME goal after an earlier negated mention of it.
-  it("reads a later affirmative repeat even when an earlier mention of the same goal was negated", () => {
-    const r = extractFastPath("I don't want to lose weight, actually I do want to lose fat", NOW);
-    expect(r.goal).toBe("lose_fat");
-    expect(r.confidence.goal).toBe(HIGH_CONFIDENCE);
-  });
-});
-
-describe("extractFastPath — activity level ordering (Sol r1 WARN)", () => {
-  it("reads 'lightly active' as light, not the generic active level", () => {
-    const r = extractFastPath("I'm lightly active most days", NOW);
-    expect(r.activity).toBe("light");
-  });
-
-  it("reads 'moderately active' as moderate, not the generic active level", () => {
-    const r = extractFastPath("I'd say I'm moderately active", NOW);
-    expect(r.activity).toBe("moderate");
-  });
-
-  it("still reads a bare 'active' as the active level", () => {
+    expect(extractFastPath("I'm lightly active most days", NOW).activity).toBe("light");
+    expect(extractFastPath("I'd say I'm moderately active", NOW).activity).toBe("moderate");
     expect(extractFastPath("I'm pretty active", NOW).activity).toBe("active");
+    expect(extractFastPath("", NOW)).toEqual({ confidence: {} });
+    expect(extractFastPath("just saying hello", NOW)).toEqual({ confidence: {} });
+    const r = extractFastPath("I'm a 34 year old male, 5'10, 165 lbs, want to build muscle", NOW);
+    expect(r).toMatchObject({ sex: "male", birthYear: 1992, goal: "gain_muscle" });
+    expect(r.heightCm).toBeCloseTo(177.8, 1);
+    expect(r.weightKg).toBeCloseTo(74.84, 1);
+    for (const k of ["sex", "birthYear", "heightCm", "weightKg", "goal"] as const) expect(r.confidence[k]).toBe(HIGH_CONFIDENCE);
   });
 });
 
-describe("extractFastPath — 'y.o.' age shorthand (Sol r1 NIT)", () => {
-  it("reads '34 y.o.' followed by a period", () => {
-    const r = extractFastPath("34 y.o. looking to get started", NOW);
-    expect(r.birthYear).toBe(1992);
-    expect(r.confidence.birthYear).toBe(HIGH_CONFIDENCE);
-  });
-});
-
-describe("extractFastPath — declining to say (coordinator scope addition)", () => {
-  it("reads an explicit decline as sex: unspecified, at high confidence", () => {
-    const r = extractFastPath("I'd rather not say, but I'm 34 and want to lose fat", NOW);
-    expect(r.sex).toBe("unspecified");
-    expect(r.confidence.sex).toBe(HIGH_CONFIDENCE);
-  });
-
-  // Sol r2 WARN: an unanchored decline phrase about something ELSE (weight, here) must never
-  // override an explicit sex word already given.
-  it("an explicit sex word wins over a decline phrase about something else", () => {
-    const r = extractFastPath("I am male; prefer not to say my weight", NOW);
-    expect(r.sex).toBe("male");
-    expect(r.confidence.sex).toBe(HIGH_CONFIDENCE);
-  });
-});
-
-describe("redactAgeAndSex (coordinator privacy ruling, tests/ai/no-demographics-payload.test.ts)", () => {
-  it("strips the exact spans extractFastPath reads as age or sex, nothing else", () => {
-    const text = "I'm a 34 year old woman who wants to lose fat";
-    const redacted = redactAgeAndSex(text);
-    expect(redacted).not.toMatch(/\b34\b/);
-    expect(redacted).not.toMatch(/\bwoman\b/);
-    expect(redacted).toContain("wants to lose fat");
-  });
-
-  it("leaves height, weight and goal content untouched", () => {
-    const redacted = redactAgeAndSex("5'10, 165 lbs, want to lose fat");
-    expect(redacted).toBe("5'10, 165 lbs, want to lose fat");
-  });
-
-  it("redacts a bare age, an explicit sex word, and a decline phrase", () => {
+describe("redactAgeAndSex & sanitizeDietFlags", () => {
+  it("strips age/sex spans, hyphenated forms, decline phrases, case-insensitively, and sanitizes flags", () => {
+    const r1 = redactAgeAndSex("I'm a 34 year old woman who wants to lose fat");
+    expect(r1).not.toMatch(/\b34\b|\bwoman\b/);
+    expect(r1).toContain("wants to lose fat");
+    expect(redactAgeAndSex("5'10, 165 lbs, want to lose fat")).toBe("5'10, 165 lbs, want to lose fat");
     expect(redactAgeAndSex("I'm 34")).not.toMatch(/34/);
     expect(redactAgeAndSex("I'm male")).not.toMatch(/\bmale\b/);
     expect(redactAgeAndSex("prefer not to say")).not.toMatch(/prefer not to say/);
-  });
-
-  it("is case-insensitive, same as the extractors read normalized text", () => {
     expect(redactAgeAndSex("I'm 34 Years Old, a WOMAN")).not.toMatch(/34|woman/i);
-  });
-
-  // Sol privacy-round BLOCK: "34-year-old" (hyphenated, no spaces) slipped through untouched.
-  it("redacts the hyphenated 'NN-year-old' form, not only the spaced-out one", () => {
-    const text = "I am a 34-year-old vegetarian woman and moderately active";
-    const redacted = redactAgeAndSex(text);
-    expect(redacted).not.toMatch(/34/);
-    expect(redacted).not.toMatch(/\bwoman\b/);
-    expect(redacted).toContain("vegetarian");
-    expect(redacted).toContain("moderately active");
-  });
-
-  it("never throws on non-string input", () => {
+    const r2 = redactAgeAndSex("I am a 34-year-old vegetarian woman and moderately active");
+    expect(r2).not.toMatch(/34|\bwoman\b/);
+    expect(r2).toContain("vegetarian");
+    expect(r2).toContain("moderately active");
     expect(redactAgeAndSex(undefined as unknown as string)).toBe("");
-  });
-
-  it("collapses the whitespace a removed span leaves behind", () => {
     expect(redactAgeAndSex("I'm 34, 5'10")).not.toMatch(/\s{2,}/);
-  });
-});
-
-describe("sanitizeDietFlags (Sol privacy-round WARN: a hallucinated reply could echo a " +
-  "demographic word back into a diet flag)", () => {
-  it("drops a flag containing a digit", () => {
     expect(sanitizeDietFlags(["vegetarian", "34"])).toEqual(["vegetarian"]);
-  });
-
-  it("drops a flag that is a sex word", () => {
     expect(sanitizeDietFlags(["woman", "no shellfish"])).toEqual(["no shellfish"]);
-  });
-
-  it("returns undefined, not an empty array, when every flag was dropped", () => {
     expect(sanitizeDietFlags(["34", "woman"])).toBeUndefined();
-  });
-
-  it("passes undefined through and leaves a clean list untouched", () => {
     expect(sanitizeDietFlags(undefined)).toBeUndefined();
     expect(sanitizeDietFlags(["vegetarian", "no pork"])).toEqual(["vegetarian", "no pork"]);
   });
 });
 
-describe("extractFastPath — misses say nothing rather than guess", () => {
-  it("empty text yields an empty draft, not a guess", () => {
-    expect(extractFastPath("", NOW)).toEqual({ confidence: {} });
+describe("plan fast path & widened facts schema", () => {
+  it.each([
+    ["I lift Mon, Wed and Fri", [1, 3, 5]], ["I work out Monday through Friday", [1, 2, 3, 4, 5]],
+    ["gym on tues and thurs", [2, 4]], ["I train on weekends", [0, 6]],
+    ["I run every day", [0, 1, 2, 3, 4, 5, 6]], ["I lift Mon-Wed but not Sunday", [1, 2, 3]],
+    ["I don't train on weekends, I lift Mon and Thu", [1, 4]],
+  ])("training weekdays: %s → %j", (text, days) => {
+    expect(read(text).trainingWeekdays).toEqual(days);
+    expect(read(text).confidence.trainingWeekdays).toBe(PLAN_HIGH);
   });
 
-  it("text with no recognizable field yields an empty draft", () => {
-    expect(extractFastPath("just saying hello", NOW)).toEqual({ confidence: {} });
-  });
-
-  it("a combined sentence resolves every field it can, independently", () => {
-    const r = extractFastPath("I'm a 34 year old male, 5'10, 165 lbs, want to build muscle", NOW);
-    expect(r.sex).toBe("male");
-    expect(r.birthYear).toBe(1992);
-    expect(r.heightCm).toBeCloseTo(177.8, 1);
-    expect(r.weightKg).toBeCloseTo(74.84, 1);
-    expect(r.goal).toBe("gain_muscle");
-    expect(r.confidence.sex).toBe(HIGH_CONFIDENCE);
-    expect(r.confidence.birthYear).toBe(HIGH_CONFIDENCE);
-    expect(r.confidence.heightCm).toBe(HIGH_CONFIDENCE);
-    expect(r.confidence.weightKg).toBe(HIGH_CONFIDENCE);
-    expect(r.confidence.goal).toBe(HIGH_CONFIDENCE);
+  it("handles meal count, first meal, shift, pace, goal weight, and widened schema", () => {
+    expect(read("I don't work out right now")).toMatchObject({ trainingWeekdays: [] });
+    expect(read("I sat in the sun on Saturday").trainingWeekdays).toBeUndefined();
+    expect(read("I want to lose weight").trainingWeekdays).toBeUndefined();
+    expect(read("I eat 3 meals a day")).toMatchObject({ mealsPerDay: 3, confidence: { mealsPerDay: PLAN_HIGH } });
+    expect(read("five times per day")).toMatchObject({ mealsPerDay: 5 });
+    expect(read("usually 4 meals")).toMatchObject({ mealsPerDay: 4, confidence: { mealsPerDay: PLAN_GHOST } });
+    expect(read("I don't eat 3 meals a day").mealsPerDay).toBeUndefined();
+    expect(read("I eat 9 meals a day").mealsPerDay).toBeUndefined();
+    expect(read("breakfast at 7:30am")).toMatchObject({ firstMealTime: "07:30", confidence: { firstMealTime: PLAN_HIGH } });
+    expect(read("my first meal is around 10 am")).toMatchObject({ firstMealTime: "10:00" });
+    expect(read("I eat first at 1")).toMatchObject({ firstMealTime: "13:00", confidence: { firstMealTime: PLAN_GHOST } });
+    expect(read("breakfast at 12 pm")).toMatchObject({ firstMealTime: "12:00" });
+    expect([shiftForFirstMeal("07:30"), shiftForFirstMeal("10:00", { mealsPerDay: 2 }), shiftForFirstMeal("7:30")])
+      .toEqual([-30, 60, null]);
+    expect(read("I want to lose 2 pounds a week")).toMatchObject({ requestedPaceLbPerWeek: 2, goal: "lose_fat" });
+    expect(read("about a pound a week")).toMatchObject({ requestedPaceLbPerWeek: 1 });
+    expect(read("half a pound a week is fine")).toMatchObject({ requestedPaceLbPerWeek: 0.5 });
+    expect(read("1 kg per week")).toMatchObject({ requestedPaceLbPerWeek: 2.2 });
+    const gw = read("I weigh 210 lbs and want to get down to 180 lbs");
+    expect(gw.weightKg).toBeCloseTo(95.3, 1);
+    expect(gw.targetWeightKg).toBeCloseTo(81.6, 1);
+    expect(gw.confidence.targetWeightKg).toBe(PLAN_HIGH);
+    const delta = read("I want to lose 50 pounds, I'm 5'8\"");
+    expect(delta.weightKg).toBeUndefined();
+    expect(delta.goal).toBe("lose_fat");
+    expect(read("lose 30 lbs, I weigh 250 lbs").weightKg).toBeCloseTo(113.4, 1);
+    expect(onboardingFactsSchema.safeParse({
+      goal: "lose_fat", goalRateBpWeek: -50, trainingWeekdays: [1, 3, 5], dailyMovement: "feet_some",
+      mealsPerDay: 4, firstMealTime: "07:30", targetWeightKg: 80, requestedPaceLbPerWeek: 1,
+      confidence: { goal: 0.9, goalRateBpWeek: 1, trainingWeekdays: 0.9, dailyMovement: 1,
+        mealsPerDay: 0.9, firstMealTime: 0.9, targetWeightKg: 0.9, requestedPaceLbPerWeek: 0.9 },
+    }).success).toBe(true);
+    for (const [extra, confidence] of [
+      [{ goalRateBpWeek: -100 }, { goalRateBpWeek: 1 }],
+      [{ goal: "lose_fat", goalRateBpWeek: 20 }, { goal: 1, goalRateBpWeek: 1 }],
+      [{ trainingWeekdays: [1, 1] }, { trainingWeekdays: 1 }],
+      [{ firstMealTime: "7:30" }, { firstMealTime: 1 }],
+      [{ mealsPerDay: 3 }, {}],
+    ] as [Record<string, unknown>, Record<string, number>][]) {
+      expect(onboardingFactsSchema.safeParse({ ...extra, confidence }).success).toBe(false);
+    }
+    for (const k of ["goalRateBpWeek", "targetWeightKg", "trainingWeekdays", "mealsPerDay",
+      "firstMealTime", "dailyMovement", "requestedPaceLbPerWeek"]) {
+      expect(onboardingModelFactsSchema.safeParse({ [k]: 1, confidence: {} }).success, k).toBe(false);
+    }
+    for (const t of ["I lift Mon, Wed and Fri, 3 meals a day, breakfast at 7am, a pound a week",
+      "I weigh 210 lbs and want to get down to 180 lbs", "I don't work out right now"]) {
+      expect(onboardingFactsSchema.safeParse(read(t)).success, t).toBe(true);
+    }
   });
 });

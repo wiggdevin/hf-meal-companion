@@ -1,131 +1,91 @@
 // @vitest-environment jsdom
-/**
- * UI audit 2026-10-07 (Shopping r1 BLOCK): a tick made once shadowed every later read of its line,
- * so a line unticked on another device stayed "in cart" here and left the to-buy list.
- */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ShoppingList, { type ShoppingListActions } from "./ShoppingList";
+import { btn, qbtn, qrole, role, typeIn } from "./_helpers-b";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
-function line(over: Partial<ShoppingLine> = {}): ShoppingLine {
-  return { id: "milk", periodId: "p1", origin: "manual", name: "Milk", identity: null, category: "manual",
-    needGrams: null, confirmedStockGrams: null, buyGrams: null, packageGrams: null,
-    purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: false, note: null,
-    revision: 1, ...over };
-}
-
-function actions(over: Partial<ShoppingListActions> = {}): ShoppingListActions {
-  return { setChecked: vi.fn(async () => {}), removeLine: vi.fn(async () => {}),
-    patchLine: vi.fn(async () => {}), confirmPantry: vi.fn(async () => {}), ...over };
-}
-
-const list = (lines: ShoppingLine[], a: ShoppingListActions) =>
-  <ShoppingList title="This week" lines={lines} actions={a} />;
+const line = (over: Partial<ShoppingLine> = {}): ShoppingLine => ({
+  id: "milk", periodId: "p1", origin: "manual", name: "Milk", identity: null, category: "manual",
+  needGrams: null, confirmedStockGrams: null, buyGrams: null, packageGrams: null,
+  purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: false, note: null, revision: 1, ...over,
+});
+const actions = (over: Partial<ShoppingListActions> = {}): ShoppingListActions => ({
+  setChecked: vi.fn(async () => {}), removeLine: vi.fn(async () => {}),
+  patchLine: vi.fn(async () => {}), confirmPantry: vi.fn(async () => {}), ...over,
+});
+const list = (lines: ShoppingLine[], a: ShoppingListActions) => <ShoppingList title="This week" lines={lines} actions={a} />;
 const summary = () => screen.getByText(/in cart · This week/).textContent;
-
+const tick = (name: string) => act(async () => { fireEvent.click(role("checkbox", name)); });
 afterEach(cleanup);
 
-describe("a shopping tick", () => {
-  it("gives way to a newer read of its line", async () => {
+describe("ShoppingList ticks and add-field shortcuts", () => {
+  it("gives way to a newer read and rolls back failures without clobbering newer queued ticks", async () => {
     const a = actions();
     const { rerender } = render(list([line()], a));
-    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Milk, to buy" })); });
-    expect(summary()).toBe("1 of 1 in cart · This week");
-    // This save's answer, then another device unticks it: each newer revision is the truth.
-    rerender(list([line({ checked: true, revision: 2 })], a));
-    expect(summary()).toBe("1 of 1 in cart · This week");
+    await tick("Milk, to buy"); expect(summary()).toBe("1 of 1 in cart · This week");
+    rerender(list([line({ checked: true, revision: 2 })], a)); expect(summary()).toBe("1 of 1 in cart · This week");
     rerender(list([line({ checked: false, revision: 3 })], a));
-    expect(summary()).toBe("0 of 1 in cart · This week");
-    expect(screen.getByRole("checkbox", { name: "Milk, to buy" })).toBeTruthy();
-  });
-
-  it("rolls a failed tick back to the line as last read, not over a newer tick", async () => {
+    expect([summary(), Boolean(role("checkbox", "Milk, to buy"))]).toEqual(["0 of 1 in cart · This week", true]);
+    cleanup();
     let failFirst!: (error: Error) => void;
     const setChecked = vi.fn()
-      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { failFirst = reject; }))
+      .mockImplementationOnce(() => new Promise<void>((_r, reject) => { failFirst = reject; }))
       .mockImplementation(async () => {});
     render(list([line()], actions({ setChecked })));
-    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Milk, to buy" })); });
-    fireEvent.click(screen.getByRole("button", { name: /In cart/ }));
-    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Milk, in cart" })); });
-    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Milk, to buy" })); });
+    await tick("Milk, to buy"); fireEvent.click(btn(/In cart/));
+    await tick("Milk, in cart"); await tick("Milk, to buy");
     expect(summary()).toBe("1 of 1 in cart · This week");
     await act(async () => { failFirst(new Error("offline")); });
-    // The newest tick (in cart) stands; the failed first one neither flips it nor speaks over it.
-    // Taps made while the first save was out wait for it, and only the newest is then sent.
-    expect(summary()).toBe("1 of 1 in cart · This week");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText("offline")).toBeNull();
-    expect(setChecked.mock.calls.map((call) => call[1])).toEqual([true, true]);
+    expect([summary(), qrole("alert"), screen.queryByText("offline"), setChecked.mock.calls.map((c) => c[1])])
+      .toEqual(["1 of 1 in cart · This week", null, null, [true, true]]);
   });
-});
 
-describe("finding items in the add field", () => {
-  it("puts a partial match in the cart once without creating a duplicate", async () => {
-    const a = actions();
-    const add = vi.fn();
+  it("checks off a partial match once and hides marked/recalled rows from shortcuts", async () => {
+    const a = actions(), add = vi.fn();
     render(<ShoppingList title="This week" lines={[line()]} actions={a} onAddItems={add} />);
-    const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "mi" } });
-    expect(screen.getByRole("button", { name: "Add new" })).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Put Milk in cart" })); });
-    expect(add).not.toHaveBeenCalled();
-    expect(a.setChecked).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("img", { name: "1 of 1 items collected" })).toBeTruthy();
-    expect((input as HTMLInputElement).value).toBe("");
-  });
-
-  it("keeps warnings in view by excluding marked and recalled rows from shortcuts", () => {
-    const lines = [line({ ruleMark: { verdict: "blocked", reason: "Dairy" } }),
-      line({ id: "oat", name: "Oat milk" })];
-    render(<ShoppingList title="This week" lines={lines} actions={actions()} onAddItems={vi.fn()}
-      recalls={new Map([["oat", []]])} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "milk" } });
-    expect(screen.queryByRole("group", { name: "On your list" })).toBeNull();
+    const input = role("textbox") as HTMLInputElement;
+    typeIn(input, "mi"); expect(btn("Add new")).toBeTruthy();
+    await act(async () => { fireEvent.click(btn("Put Milk in cart")); });
+    expect([add.mock.calls.length, (a.setChecked as ReturnType<typeof vi.fn>).mock.calls.length,
+      Boolean(role("img", "1 of 1 items collected")), input.value]).toEqual([0, 1, true, ""]);
+    cleanup();
+    const lines = [line({ ruleMark: { verdict: "blocked", reason: "Dairy" } }), line({ id: "oat", name: "Oat milk" })];
+    render(<ShoppingList title="This week" lines={lines} actions={actions()} onAddItems={vi.fn()} recalls={new Map([["oat", []]])} />);
+    typeIn(role("textbox"), "milk");
+    expect(qrole("group", "On your list")).toBeNull();
   });
 });
 
 describe("stale pantry prompt (JD-005)", () => {
-  const chickpeasId = { foodRefId: "ref-chickpeas", catalogFoodRevisionId: 1, purchaseState: "raw" as const, variantKey: "plain" };
+  const id = { foodRefId: "ref-chickpeas", catalogFoodRevisionId: 1, purchaseState: "raw" as const, variantKey: "plain" };
   const prompt = "Still have Chickpeas? Pantry stock (300 g) is over 14 days old and was not subtracted.";
-  const staleLine = (over: Partial<ShoppingLine> = {}) => line({
-    id: "l-chickpeas", origin: "plan", name: "Chickpeas", identity: chickpeasId, category: "core",
-    needGrams: 400, confirmedStockGrams: 0, purchaseConversionStatus: "known",
-    pantryCheck: { staleGrams: 300, confirmedAt: "2026-11-26T12:00:00Z", prompt },
-    ...over,
+  const stale = (over: Partial<ShoppingLine> = {}) => line({
+    id: "l-chickpeas", origin: "plan", name: "Chickpeas", identity: id, category: "core", needGrams: 400,
+    confirmedStockGrams: 0, purchaseConversionStatus: "known",
+    pantryCheck: { staleGrams: 300, confirmedAt: "2026-11-26T12:00:00Z", prompt }, ...over,
   });
+  const checkName = "Confirm or update pantry stock for Chickpeas";
 
-  it("shows the pantry prompt with screen-reader context and opens the existing stock confirmation flow", async () => {
+  it("opens stock confirmation from the notice and routes custom or text-only fallbacks", async () => {
     const a = actions();
-    render(list([staleLine(), line()], a));
+    render(list([stale(), line()], a));
     const notices = screen.getAllByRole("status");
-    expect(notices).toHaveLength(1);
-    expect(notices[0].textContent).toContain("Pantry check for Chickpeas");
-    expect(screen.getByText(prompt)).toBeTruthy();
-
-    const checkBtn = screen.getByRole("button", { name: "Confirm or update pantry stock for Chickpeas" });
-    expect(checkBtn.className).toContain("min-h-11");
-    fireEvent.click(checkBtn);
-
-    const stockInput = screen.getByLabelText("Have already (grams)") as HTMLInputElement;
-    expect(stockInput.value).toBe("300");
-    expect(document.activeElement).toBe(stockInput);
-    fireEvent.change(stockInput, { target: { value: "250" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm stock" })); });
+    expect([notices.length, notices[0].textContent?.includes("Pantry check for Chickpeas"),
+      Boolean(screen.getByText(prompt)), btn(checkName).className.includes("min-h-11")]).toEqual([1, true, true, true]);
+    fireEvent.click(btn(checkName));
+    const input = screen.getByLabelText("Have already (grams)") as HTMLInputElement;
+    expect([input.value, document.activeElement]).toEqual(["300", input]);
+    typeIn(input, "250");
+    await act(async () => { fireEvent.click(btn("Confirm stock")); });
     expect(a.confirmPantry).toHaveBeenCalledWith(expect.objectContaining({ id: "l-chickpeas" }), 250);
-  });
-
-  it("routes to the supplied pantryCheckAction when provided, and falls back to text only without a confirm flow", () => {
+    cleanup();
     const openPantry = vi.fn();
-    const { rerender } = render(<ShoppingList title="This week" lines={[staleLine()]} actions={actions()}
+    const { rerender } = render(<ShoppingList title="This week" lines={[stale()]} actions={actions()}
       pantryCheckAction={(row) => row.id === "l-chickpeas" ? openPantry : undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm or update pantry stock for Chickpeas" }));
-    expect(openPantry).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText("Have already (grams)")).toBeNull();
-
-    rerender(<ShoppingList title="This week" lines={[staleLine({ identity: null })]} actions={actions()} />);
-    expect(screen.getByText(prompt)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Confirm or update pantry stock for Chickpeas" })).toBeNull();
+    fireEvent.click(btn(checkName));
+    expect([openPantry.mock.calls.length, screen.queryByLabelText("Have already (grams)")]).toEqual([1, null]);
+    rerender(list([stale({ identity: null })], actions()));
+    expect([Boolean(screen.getByText(prompt)), qbtn(checkName)]).toEqual([true, null]);
   });
 });

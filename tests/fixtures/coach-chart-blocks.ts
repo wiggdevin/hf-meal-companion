@@ -1,7 +1,4 @@
-/**
- * Stored `chart` blocks a replay must refuse (lib/coach/ui-blocks.ts `chartBlockV1Schema`): each
- * one is a valid block with one field broken. `VALID_TREND` is the base they are built from.
- */
+/** Stored `chart` blocks `chartBlockV1Schema` must refuse (each breaks one field of `VALID_TREND`). */
 export const VALID_TREND = {
   kind: "chart", v: 1, id: "chart-valid", chart: "macros_trend", days: 14,
   start: "2026-09-06", end: "2026-09-19", focus: "protein",
@@ -11,32 +8,23 @@ export const VALID_TREND = {
   ],
   unit: "g", caption: "Protein, carbs and fat, Sep 6 – Sep 19, 2026 (2 logged days)", partial: true,
 } as const;
-
 const many = (n: number) => Array.from({ length: n }, (_, i) =>
   ({ x: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), y: 1 }));
-
+const pt = (x: string, y: number | null, partial?: boolean) =>
+  [{ label: "Protein", points: [{ x, y, ...(partial === undefined ? {} : { partial }) }] }];
+const wt = (x: string, y: number | null) =>
+  ({ ...VALID_TREND, chart: "weight_trend", days: 30, series: [{ label: "Weight", points: [{ x, y }] }] });
+const bad = (label: string, patch: Record<string, unknown>): [string, unknown] => [label, { ...VALID_TREND, ...patch }];
 export const INVALID_CHART_BLOCKS: readonly [string, unknown][] = [
-  ["a fractional days", { ...VALID_TREND, days: 14.5 }],
-  ["days over 90", { ...VALID_TREND, days: 91 }],
-  ["a macros_trend window under 7 days", { ...VALID_TREND, days: 3 }],
-  ["days of 0", { ...VALID_TREND, chart: "kcal_week", days: 0 }],
-  ["an x that is not a date", { ...VALID_TREND, series: [{ label: "Protein", points: [{ x: "protein", y: 1 }] }] }],
-  ["an impossible date", { ...VALID_TREND, series: [{ label: "Protein", points: [{ x: "2026-02-30", y: 1 }] }] }],
-  ["a weight point that is not a date", { ...VALID_TREND, chart: "weight_trend", days: 30,
-    series: [{ label: "Weight", points: [{ x: "yesterday", y: 60 }] }] }],
-  ["a null weight point", { ...VALID_TREND, chart: "weight_trend", days: 30,
-    series: [{ label: "Weight", points: [{ x: "2026-09-19", y: null }] }] }],
-  ["more than 120 points", { ...VALID_TREND, start: undefined, end: undefined,
-    series: [{ label: "Protein", points: many(121) }] }],
-  ["more than 8 series", { ...VALID_TREND, series: Array.from({ length: 9 }, () => ({ label: "Protein", points: [] })) }],
-  ["a start after its end", { ...VALID_TREND, start: "2026-09-20" }],
-  ["a start that is not a date", { ...VALID_TREND, start: "Sep 6" }],
-  ["a start with no end", { ...VALID_TREND, end: undefined }],
-  ["an end with no start", { ...VALID_TREND, start: undefined }],
-  ["a range over 90 days", { ...VALID_TREND, start: "2026-06-20" }],
-  ["a point before the range", { ...VALID_TREND, series: [{ label: "Protein", points: [{ x: "2026-09-05", y: 1 }] }] }],
-  ["a point after the range", { ...VALID_TREND, series: [{ label: "Protein", points: [{ x: "2026-09-20", y: 1 }] }] }],
-  ["an unknown focus", { ...VALID_TREND, focus: "fibre" }],
-  ["a partial flag that is not true", { ...VALID_TREND, series: [{ label: "Protein",
-    points: [{ x: "2026-09-19", y: 1, partial: false }] }] }],
+  bad("a fractional days", { days: 14.5 }), bad("days over 90", { days: 91 }),
+  bad("a macros_trend window under 7 days", { days: 3 }), bad("days of 0", { chart: "kcal_week", days: 0 }),
+  bad("an x that is not a date", { series: pt("protein", 1) }), bad("an impossible date", { series: pt("2026-02-30", 1) }),
+  ["a weight point that is not a date", wt("yesterday", 60)], ["a null weight point", wt("2026-09-19", null)],
+  bad("more than 120 points", { start: undefined, end: undefined, series: [{ label: "Protein", points: many(121) }] }),
+  bad("more than 8 series", { series: Array.from({ length: 9 }, () => ({ label: "Protein", points: [] })) }),
+  bad("a start after its end", { start: "2026-09-20" }), bad("a start that is not a date", { start: "Sep 6" }),
+  bad("a start with no end", { end: undefined }), bad("an end with no start", { start: undefined }),
+  bad("a range over 90 days", { start: "2026-06-20" }), bad("a point before the range", { series: pt("2026-09-05", 1) }),
+  bad("a point after the range", { series: pt("2026-09-20", 1) }), bad("an unknown focus", { focus: "fibre" }),
+  bad("a partial flag that is not true", { series: pt("2026-09-19", 1, false) }),
 ];

@@ -1,146 +1,122 @@
 // @vitest-environment jsdom
-/**
- * W020: `add_to_shopping_list` runs as one account from the gate to the last write, against the
- * real access and shopping clients (only `fetch` is stubbed). A switch part-way rejects the apply
- * and nothing more is written — not to the new account's list, and no rollback under it.
- */
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+/** W020: shopping adds keep one account end-to-end, handle lost answers/races, and guard lazy chunk loads. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, ACCOUNT_HEADER, bindAccount, unbindAccount } from "@/lib/device/account";
 import { applyAddToShoppingList, SHOPPING_SWITCH_PARTIAL_REASON } from "@/lib/coach/apply-shopping";
 import { TEST_USER } from "@/tests/helpers/account";
 import { withWebLocks } from "./fixtures/web-locks";
+import { jsonRes } from "./_w4c1_helpers";
 
 type Call = { url: string; method: string; account: string | null };
-
-const action = { kind: "add_to_shopping_list" as const, names: ["eggs", "oat milk"],
-  actionId: "a1", flagged: [] as string[] };
+const action = { kind: "add_to_shopping_list" as const, names: ["eggs", "oat milk"], actionId: "a1", flagged: [] as string[] };
 const PERIOD = { id: "p1", startDate: "2026-10-01", endDate: "2026-10-07", revision: 1 };
 const ctx = { tz: "America/Denver", now: new Date("2026-10-02T12:00:00Z") };
+const rebind = () => { unbindAccount(); bindAccount(TEST_USER); };
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status });
-}
-
-/** Answers like the routes do; `switchOn` signs another account in while that request is in flight.
- *  `lose` commits the request, then loses its answer (the fetch rejects); `live` is the list as
- *  the server holds it, keyed by line id. */
-function stubRoutes(switchOn: (call: Call, index: number) => boolean,
-  lose: (call: Call & { name?: string }) => boolean = () => false,
-  live = new Map<string, string>()): Call[] {
+function stubRoutes(switchOn: (call: Call) => boolean,
+  lose: (call: Call & { name?: string }) => boolean = () => false, live = new Map<string, string>()): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
-    const call = { url, method: init.method ?? "GET",
-      account: new Headers(init.headers).get(ACCOUNT_HEADER) };
+    const call = { url, method: init.method ?? "GET", account: new Headers(init.headers).get(ACCOUNT_HEADER) };
     calls.push(call);
-    if (switchOn(call, calls.length - 1)) { unbindAccount(); bindAccount("other-user"); }
-    const answer = (name?: string): Response => {
-      if (url === "/api/recipes/access") return json({ enabled: true });
-      if (url.split("?")[0] === "/api/shopping/periods") return json({ periods: [PERIOD] });
+    if (switchOn(call)) { unbindAccount(); bindAccount("other-user"); }
+    const name = init.body ? (JSON.parse(String(init.body)) as { line?: { name: string } }).line?.name : undefined;
+    const response = (() => {
+      if (url === "/api/recipes/access") return jsonRes({ enabled: true });
+      if (url.split("?")[0] === "/api/shopping/periods") return jsonRes({ periods: [PERIOD] });
       if (url.endsWith("/lines") && call.method === "POST") {
         const sent = JSON.parse(String(init.body)) as { requestId: string; line: { name: string } };
-        const created = !live.has(sent.requestId);
-        live.set(sent.requestId, sent.line.name);
-        return json({ created, line: { id: sent.requestId, periodId: PERIOD.id, name: sent.line.name, revision: 1 } }, 201);
+        const created = !live.has(sent.requestId); live.set(sent.requestId, sent.line.name);
+        return jsonRes({ created, line: { id: sent.requestId, periodId: PERIOD.id, name: sent.line.name, revision: 1 } }, 201);
       }
-      live.delete(decodeURIComponent(url.split("/").pop() ?? ""));
-      return json({ deleted: true, name });
-    };
-    const name = init.body
-      ? (JSON.parse(String(init.body)) as { line?: { name: string } }).line?.name : undefined;
-    const response = answer(name);
+      live.delete(decodeURIComponent(url.split("/").pop() ?? "")); return jsonRes({ deleted: true, name });
+    })();
     if (lose({ ...call, name })) throw new TypeError("Failed to fetch");
     return response;
   }));
   return calls;
 }
 
-beforeEach(() => { localStorage.clear(); unbindAccount(); bindAccount(TEST_USER); withWebLocks(); });
+beforeEach(() => { localStorage.clear(); rebind(); withWebLocks(); });
 afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); });
 
-it("rejects with no write when the account switches during the access check", async () => {
-  const calls = stubRoutes((call) => call.url === "/api/recipes/access");
-  await expect(applyAddToShoppingList(action, ctx)).rejects.toBeInstanceOf(AccountChanged);
-  expect(calls).toEqual([{ url: "/api/recipes/access", method: "GET", account: TEST_USER }]);
+describe("add_to_shopping_list guards", () => {
+  it("stops on account switch during access check, list read, add, or rejected list read", async () => {
+    const run = async (sw: (c: Call) => boolean, lose?: (c: Call) => boolean) => {
+      rebind();
+      const calls = stubRoutes(sw, lose);
+      const err = await applyAddToShoppingList(action, ctx).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AccountChanged);
+      expect(calls.every((c) => c.account === TEST_USER)).toBe(true);
+      return { calls, err: err as Error };
+    };
+    expect((await run((c) => c.url === "/api/recipes/access")).calls)
+      .toEqual([{ url: "/api/recipes/access", method: "GET", account: TEST_USER }]);
+    expect((await run((c) => c.url.startsWith("/api/shopping/periods?"))).calls.filter((c) => c.method !== "GET")).toEqual([]);
+    const post = await run((c) => c.method === "POST");
+    expect([post.err.message, post.calls.filter((c) => c.method === "POST").length, post.calls.filter((c) => c.method === "DELETE")])
+      .toEqual([SHOPPING_SWITCH_PARTIAL_REASON, 1, []]);
+    expect((await run((c) => c.url.startsWith("/api/shopping/periods?"), (c) => c.url.startsWith("/api/shopping/periods?")))
+      .calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("reports uncertain lines on lost answers and never deletes another tab's line", async () => {
+    const lost = async (loseDel: boolean, want: string) => {
+      const live = new Map<string, string>();
+      const calls = stubRoutes(() => false, (c) => (c.method === "POST" && c.name === "oat milk") || (loseDel && c.method === "DELETE"),
+        live);
+      const res = await applyAddToShoppingList(action, ctx);
+      expect([...live.values()]).toEqual(["oat milk"]);
+      expect(res).toEqual({ status: "failed", reason: want });
+      return { calls, res: res as { reason: string } };
+    };
+    const r1 = await lost(false, "I couldn't confirm that every item saved. oat milk may still be on your list, and this card can't "
+      + "undo it. Check Shopping and remove it there.");
+    expect(r1.calls.filter((c) => c.method === "POST")).toHaveLength(3);
+    const r2 = await lost(true, "I couldn't confirm that every item saved. eggs and oat milk may still be on your list, and this "
+      + "card can't undo them. Check Shopping and remove them there.");
+    expect(r2.res.reason).not.toMatch(/is still|are still/);
+
+    const live3 = new Map<string, string>(); let refused = 0; stubRoutes(() => false, () => false, live3);
+    const routes = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (String(init.body ?? "").includes("oat milk") && refused < 2) {
+        if ((refused += 1) === 2) await new Promise((r) => setTimeout(r, 100));
+        return jsonRes({ error: "too_many_requests" }, 429);
+      }
+      return routes(url, init);
+    }));
+    const openTab = async () => {
+      vi.resetModules(); (await import("@/lib/device/account")).bindAccount(TEST_USER);
+      return (await import("@/lib/coach/apply-shopping")).applyAddToShoppingList;
+    };
+    const [one, two] = [await openTab(), await openTab()];
+    const first = one(action, ctx);
+    await vi.waitFor(() => expect(refused).toBe(2), { interval: 5 });
+    const results = await Promise.all([first, two(action, ctx)]);
+    expect(results.map((r) => r.status)).toEqual(["failed", "applied"]);
+    const tok = results[1].status === "applied" ? results[1].token as { lines: { id: string; name: string }[] } : null;
+    expect(tok?.lines.map((l) => live3.get(l.id))).toEqual(["eggs", "oat milk"]);
+  });
 });
 
-it("rejects with no write when the account switches while the list is read", async () => {
-  const calls = stubRoutes((call) => call.url.startsWith("/api/shopping/periods?"));
-  await expect(applyAddToShoppingList(action, ctx)).rejects.toBeInstanceOf(AccountChanged);
-  expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-  expect(calls.every((call) => call.account === TEST_USER)).toBe(true);
-});
-
-it("writes nothing more, and rolls nothing back, once the account switches during the adds", async () => {
-  const calls = stubRoutes((call) => call.method === "POST");
-  const error = await applyAddToShoppingList(action, ctx).catch((e: unknown) => e);
-  expect(error).toBeInstanceOf(AccountChanged);
-  // The first add may have landed on the first account's list: the card says so, with no Undo.
-  expect((error as Error).message).toBe(SHOPPING_SWITCH_PARTIAL_REASON);
-  // The switch lands while the first add is in flight: the second is refused before it is sent,
-  // and there is no retry, no DELETE and no request as the new account.
-  expect(calls.every((call) => call.account === TEST_USER)).toBe(true);
-  expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
-  expect(calls.filter((call) => call.method === "DELETE")).toEqual([]);
-});
-
-it("rejects, with no rollback, when the list read fails after the account switched", async () => {
-  // The read rejects, so accountFetch never runs its post-answer check: the apply still must.
-  const calls = stubRoutes((call) => call.url.startsWith("/api/shopping/periods?"),
-    (call) => call.url.startsWith("/api/shopping/periods?"));
-  await expect(applyAddToShoppingList(action, ctx)).rejects.toBeInstanceOf(AccountChanged);
-  expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-  expect(calls.every((call) => call.account === TEST_USER)).toBe(true);
-});
-
-it("says an add may still be on the list when it committed but both answers were lost", async () => {
-  const live = new Map<string, string>();
-  const calls = stubRoutes(() => false, (call) => call.method === "POST" && call.name === "oat milk", live);
-  const result = await applyAddToShoppingList(action, ctx);
-  // eggs is taken back; oat milk saved (one row, both tries under one request id) and may stay.
-  expect([...live.values()]).toEqual(["oat milk"]);
-  expect(calls.filter((call) => call.method === "POST")).toHaveLength(3);
-  expect(result).toEqual({ status: "failed",
-    reason: "I couldn't confirm that every item saved. oat milk may still be on your list, and this card can't undo it. "
-      + "Check Shopping and remove it there." });
-});
-
-it("never says a line is still on the list when its rollback delete committed but lost its answer", async () => {
-  const live = new Map<string, string>();
-  stubRoutes(() => false, (call) => (call.method === "POST" && call.name === "oat milk")
-    || call.method === "DELETE", live);
-  const result = await applyAddToShoppingList(action, ctx);
-  expect([...live.values()]).toEqual(["oat milk"]);
-  expect(result).toEqual({ status: "failed",
-    reason: "I couldn't confirm that every item saved. eggs and oat milk may still be on your list, and this card can't "
-      + "undo them. Check Shopping and remove them there." });
-  expect((result as { reason: string }).reason).not.toMatch(/is still|are still/);
-});
-
-it("never takes back a line another tab's run of the card was given", async () => {
-  const live = new Map<string, string>();
-  let refused = 0;
-  stubRoutes(() => false, () => false, live);
-  const routes = fetch;
-  // The server turns oat milk away twice (the first tab's two tries), then takes it.
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
-    if (String(init.body ?? "").includes("oat milk") && refused < 2) {
-      refused += 1;
-      if (refused === 2) await new Promise((resolve) => setTimeout(resolve, 100));
-      return json({ error: "too_many_requests" }, 429);
-    }
-    return routes(url, init);
-  }));
-  const openTab = async () => {
-    vi.resetModules();
-    (await import("@/lib/device/account")).bindAccount(TEST_USER);
-    return (await import("@/lib/coach/apply-shopping")).applyAddToShoppingList;
+describe("lazy shopping module load", () => {
+  const add = vi.fn(async () => ({ status: "applied", token: {} }));
+  const tap = async (during: (acct: typeof import("@/lib/device/account")) => void) => {
+    add.mockClear(); vi.resetModules();
+    const acct = await import("@/lib/device/account"); acct.unbindAccount(); acct.bindAccount(TEST_USER);
+    vi.doMock("@/lib/coach/apply-online", () => { during(acct); return { applyAddToShoppingList: add, undoAddToShoppingList: vi.fn() }; });
+    const { applyBindingFor } = await import("@/lib/coach/actions/apply");
+    return applyBindingFor("add_to_shopping_list")!.apply(
+      { kind: "add_to_shopping_list", actionId: "a1", names: ["eggs"], flagged: [] } as never, { tz: "UTC" });
   };
-  const [one, two] = [await openTab(), await openTab()];
-  const first = one(action, ctx);
-  await vi.waitFor(() => expect(refused).toBe(2), { interval: 5 }); // its second answer is still on the way
-  const results = await Promise.all([first, two(action, ctx)]);
-  expect(results.map((result) => result.status)).toEqual(["failed", "applied"]);
-  // Every line the second tab calls saved is on the list.
-  const token = results[1].status === "applied" ? results[1].token as { lines: { id: string; name: string }[] } : null;
-  expect(token?.lines.map((line) => live.get(line.id))).toEqual(["eggs", "oat milk"]);
+  afterEach(() => vi.doUnmock("@/lib/coach/apply-online"));
+
+  it("adds for the tapping account, and writes nothing on switch or load failure", async () => {
+    await tap(() => {}); expect(add).toHaveBeenCalledOnce();
+    const err = await tap((a) => { a.unbindAccount(); a.bindAccount("22222222-2222-4222-8222-222222222222"); }).catch((e: unknown) => e);
+    expect((err as Error).name).toBe("AccountChanged"); expect(add).not.toHaveBeenCalled();
+    await expect(tap(() => { throw new Error("chunk"); })).rejects.toThrow(/did not load\. Connect and try again\./);
+    expect(add).not.toHaveBeenCalled();
+  });
 });

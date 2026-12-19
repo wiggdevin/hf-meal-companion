@@ -1,271 +1,211 @@
-/**
- * Coach latency, 2026-09-23. The owner saw "The coach did not answer in time" on a turn that the
- * server finished with a 200 — 43 s after the request started, 3 s after the phone gave up at its
- * 40 s deadline (lib/fetch-with-deadline.ts). Production evidence (ai_calls + coach_messages):
- *
- *   request start -> first model call      ~9.0 s  (DB reads, intent, context)
- *   model call 1                            3.2 s
- *   three search_foods, one after another  ~16  s  <- the largest single cost
- *   model call 2                            3.9 s
- *   grounding, verify, persist             ~11  s
- *
- * Model time was 7.1 s of 43 s. The server's own budget (75 s, counted from AFTER the intent
- * call) was larger than the phone's, so nothing on the server stopped the turn in time.
- */
+// Coach turn latency, deadlines, and round-trip counts (2026-09-23 r1–r3).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runTurn } from "@/tests/coach/fixtures/run-turn";
+import type { CoachActionInput } from "@/lib/coach/actions";
+import { groundActions } from "@/lib/coach/ground";
 import { PER_CALL_TIMEOUT_MS, TURN_LIMITS, TURN_REPLY_DEADLINE_MS } from "@/lib/coach/turn";
 import { DEADLINES } from "@/lib/fetch-with-deadline";
+import { defaultPorts } from "@/lib/server/coach-ports";
+import { runTurn } from "@/tests/coach/fixtures/run-turn";
+import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
+import { emptyPorts, fakeDb, noClassify } from "./_w4c2_db";
 
-const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000011", text: "" };
-
-function db() {
-  const chain: Record<string, unknown> = {};
-  Object.assign(chain, {
-    select: () => chain, eq: () => chain, in: () => chain, is: () => chain, gte: () => chain,
-    order: () => chain, limit: () => chain, insert: () => chain, update: () => chain,
-    delete: () => chain,
-    maybeSingle: async () => ({ data: null, error: null }),
-    single: async () => ({ data: null, error: null }),
-    then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-      Promise.resolve({ data: [], error: null }).then(resolve),
-  });
-  return { from: () => chain, rpc: async () => ({ data: null, error: null }) } as never;
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const DELAY_BY_QUERY: Record<string, number> = { oats: 300, eggs: 200, rice: 100 };
-
-const ports = {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const REF = (s: string) => `3f1b1a2c-0000-4000-8000-0000000000${s}`;
+const REQ = { threadId: null, messageId: REF("11"), text: "" };
+const DELAY: Record<string, number> = { oats: 300, eggs: 200, rice: 100 };
+const ports = emptyPorts({
   dayTotals: async () => ({ local_date: "2026-09-23", nutrients: [] }),
-  weekTotals: async () => [],
   activeTargets: async () => ({ kcal_train: 2200, protein_g: 135 }),
-  latestEstimate: async () => ({ status: "burn_in", tdeeKcal: null }),
-  searchFoods: async (_userId: string, query: string) => {
-    await sleep(DELAY_BY_QUERY[query] ?? 0);
-    return [{ foodRefId: null, name: `${query}-hit`, brand: null, kcalPer100g: 100,
-      prefStatus: null }];
+  searchFoods: async (_u: string, q: string) => {
+    await sleep(DELAY[q] ?? 0);
+    return [{ foodRefId: null, name: `${q}-hit`, brand: null, kcalPer100g: 100, prefStatus: null }];
   },
-  getConstraints: async () => ({ avoid_allergens: [] }),
-  recentGut: async () => [],
-  newDraftId: () => "draft-1",
+});
+const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
+const kaleIntent = () => vi.fn(async () => ({ intent: "add_to_eats", confidence: 0.99, args: { name: "kale" }, argConfidence: {} }));
+const slowDb = (delayMs: number, tables: Record<string, Record<string, unknown>[]> = {}, rpcs: Record<string, unknown> = {}) =>
+  fakeDb({ delayMs, tables, rpc: async (name) => ({ data: rpcs[name] ?? null, error: null }) }).client;
+const stallDb = (stall: string[], writes: { table: string; op: string; row: unknown }[] = []) => {
+  const never = new Promise<never>(() => {});
+  const from = (table: string) => {
+    const ans = <T,>(v: T) => (stall.includes(table) ? never : Promise.resolve(v));
+    const c: Record<string, unknown> = {
+      select: () => c, eq: () => c, in: () => c, is: () => c, gte: () => c, order: () => c, limit: () => c, delete: () => c,
+      insert: (row: unknown) => { writes.push({ table, op: "insert", row }); return c; },
+      update: (row: unknown) => { writes.push({ table, op: "update", row }); return c; },
+      maybeSingle: () => ans({ data: null, error: null }), single: () => ans({ data: null, error: null }),
+      then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => ans({ data: [], error: null }).then(res, rej),
+    };
+    return c;
+  };
+  return { from, rpc: async () => ({ data: null, error: null }) } as never;
 };
+const rt = (text: string, generate: unknown, deps: Record<string, unknown> = {}, dbs = [fakeDb().client, fakeDb().client]) =>
+  runTurn(dbs[0], dbs[1], "u1", { ...REQ, text }, {
+    generate: generate as never, ports, now: () => 0, newId: () => "id-1", classifyIntent: noClassify(), ...deps });
 
-const noIntent = () => vi.fn().mockResolvedValue(null) as never;
+beforeEach(() => vi.stubEnv("COACH_ENABLED", "1"));
+afterEach(() => vi.unstubAllEnvs());
 
-describe("coach turn latency", () => {
-  beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); });
-  afterEach(() => { vi.unstubAllEnvs(); });
-
-  it("runs one batch of tool calls concurrently, and keeps their results in call order", async () => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool", calls: [
-        { name: "search_foods", args: { query: "oats" } },
-        { name: "search_foods", args: { query: "eggs" } },
-        { name: "search_foods", args: { query: "rice" } },
-      ] })
+describe("coach turn latency & deadlines", () => {
+  it("runs tool batches concurrently in call order and enforces wall/reply budgets", async () => {
+    const calls = ["oats", "eggs", "rice"].map((query) => ({ name: "search_foods", args: { query } }));
+    const g1 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls })
       .mockResolvedValueOnce({ kind: "final", text: "Oats, eggs and rice all fit." });
-
-    const started: string[] = [];
-    const release = new Map<string, () => void>();
-    const controlledPorts = { ...ports, searchFoods: async (_userId: string, query: string) =>
-      new Promise<Awaited<ReturnType<typeof ports.searchFoods>>>((resolve) => {
-        started.push(query);
-        release.set(query, () => resolve([{ foodRefId: null, name: `${query}-hit`, brand: null,
-          kcalPer100g: 100, prefStatus: null }]));
-      }) };
-    const turn = runTurn(db(), db(), "u1", { ...REQ, text: "breakfast ideas" },
-      { generate: generate as never, ports: controlledPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent() });
-    // All three must start before any can finish. Release in reverse completion order.
+    const started: string[] = []; const release = new Map<string, () => void>();
+    const controlled = { ...ports, searchFoods: async (_u: string, q: string) => new Promise<never>((res) => {
+      started.push(q);
+      release.set(q, () => res([{ foodRefId: null, name: `${q}-hit`, brand: null, kcalPer100g: 100, prefStatus: null }] as never));
+    }) };
+    const t1 = rt("breakfast ideas", g1, { ports: controlled });
     await vi.waitFor(() => expect(started).toEqual(["oats", "eggs", "rice"]));
     release.get("rice")!(); release.get("eggs")!(); release.get("oats")!();
-    const res = await turn;
-    expect(res.messages.at(-1)!.content).toContain("Oats");
-    // The model reads the results in the order it asked for them, whichever landed first.
-    const prompt = (generate.mock.calls[1][0] as { payload: { parts: { text: string }[] } }).payload.parts[0].text;
-    const at = (name: string) => prompt.indexOf(`${name}-hit`);
-    expect(at("oats")).toBeGreaterThan(-1);
-    expect(at("oats")).toBeLessThan(at("eggs"));
-    expect(at("eggs")).toBeLessThan(at("rice"));
-  });
+    expect((await t1).messages.at(-1)!.content).toContain("Oats");
+    const prompt = g1.mock.calls[1][0].payload.parts[0].text as string;
+    expect(prompt.indexOf("oats-hit")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("oats-hit")).toBeLessThan(prompt.indexOf("eggs-hit"));
+    expect(prompt.indexOf("eggs-hit")).toBeLessThan(prompt.indexOf("rice-hit"));
 
-  it("counts the turn's budget from the start of the turn, not from after the intent call", async () => {
-    const generate = vi.fn();
+    const g2 = vi.fn();
     const slowIntent = vi.fn(async () => { await sleep(80); return null; });
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "what should I eat" },
-      { generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-        classifyIntent: slowIntent as never, wallClockMs: 50 });
-    expect(generate).not.toHaveBeenCalled();
-    expect(res.messages.at(-1)!.content).toContain("took too long");
-  });
+    expect((await rt("what should I eat", g2, { classifyIntent: slowIntent, wallClockMs: 50 })).messages.at(-1)!.content)
+      .toContain("took too long");
+    expect(g2).not.toHaveBeenCalled();
 
-  it("does not start another model call once the tools have spent the budget", async () => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "oats" } }] })
+    const g3 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "oats" } }] })
       .mockResolvedValueOnce({ kind: "final", text: "too late to be read" });
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "breakfast ideas" },
-      { generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100 });
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect(res.messages.at(-1)!.content).toContain("took too long");
+    expect((await rt("breakfast ideas", g3, { wallClockMs: 100 })).messages.at(-1)!.content).toContain("took too long");
+    expect(g3).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("coach turn deadline (review r1, BLOCK 1)", () => {
-  beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); });
-  afterEach(() => { vi.unstubAllEnvs(); });
-
-  it("abandons a tool batch that outlives the turn's budget", async () => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "slow" } }] })
+  it("abandons slow tool batches, grounding, fast-path grounding, and clears cards/memory on timeout", async () => {
+    const budget = { ports: slowPorts, wallClockMs: 100, replyDeadlineMs: 150 };
+    let t0 = Date.now();
+    const g1 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "slow" } }] })
       .mockResolvedValueOnce({ kind: "final", text: "never read" });
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    const started = Date.now();
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "breakfast ideas" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100, replyDeadlineMs: 150 });
-    expect(Date.now() - started).toBeLessThan(300);
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect(res.messages.at(-1)!.content).toContain("took too long");
-  });
+    expect((await rt("breakfast ideas", g1, budget)).messages.at(-1)!.content).toContain("took too long");
+    expect(Date.now() - t0).toBeLessThan(300); expect(g1).toHaveBeenCalledTimes(1);
 
-  it("stops grounding the final reply at the reply deadline and says so", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Adding kale.",
-      actions: [{ kind: "add_to_eats", name: "kale" }] });
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    const started = Date.now();
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "add kale to my eats" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100, replyDeadlineMs: 150 });
-    expect(Date.now() - started).toBeLessThan(300);
-    expect(res.actions).toEqual([]);
-    expect(res.messages.at(-1)!.content).toContain("ran out of time");
-  });
-});
+    t0 = Date.now();
+    const g2 = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Adding kale.",
+      suggestions: [{ name: "kale", foodRefId: null, grams: 50 }], actions: [{ kind: "add_to_eats", name: "kale" }] });
+    const r2 = await rt("add kale to my eats", g2, budget);
+    expect(Date.now() - t0).toBeLessThan(300);
+    expect([r2.actions, r2.suggestions, r2.composed ?? [], r2.draft]).toEqual([[], [], [], null]);
+    expect(r2.messages.at(-1)!.content).toContain("ran out of time");
 
-describe("coach turn deadline (review r2)", () => {
-  beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); });
-  afterEach(() => { vi.unstubAllEnvs(); });
-
-  it("starts no model after a shorter fast-path reply deadline aborts the turn", async () => {
-    const generate = vi.fn();
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    const classifyIntent = vi.fn(async () => ({ intent: "add_to_eats", confidence: 0.99,
-      args: { name: "kale" }, argConfidence: {} }));
-    await expect(runTurn(db(), db(), "u1", { ...REQ, text: "add kale to my eats" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: classifyIntent as never, wallClockMs: 10_000, replyDeadlineMs: 50 }))
+    const g3 = vi.fn();
+    await expect(rt("add kale to my eats", g3,
+      { ports: slowPorts, classifyIntent: kaleIntent(), wallClockMs: 10_000, replyDeadlineMs: 50 }))
       .rejects.toMatchObject({ code: "coach_unavailable" });
-    expect(generate).not.toHaveBeenCalled();
-  });
+    expect(g3).not.toHaveBeenCalled();
 
-  it("bounds fast-path grounding by the reply deadline (BLOCK 1)", async () => {
-    const generate = vi.fn();
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    const classifyIntent = vi.fn(async () => ({ intent: "add_to_eats", confidence: 0.99,
-      args: { name: "kale" }, argConfidence: {} }));
-    const started = Date.now();
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "add kale to my eats" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: classifyIntent as never, wallClockMs: 100, replyDeadlineMs: 150 });
-    expect(Date.now() - started).toBeLessThan(300);
-    expect(generate).not.toHaveBeenCalled();
-    expect(res.actions).toEqual([]);
-    expect(res.messages.at(-1)!.content).toContain("took too long");
-  });
+    t0 = Date.now();
+    const r4 = await rt("add kale to my eats", g3, { ...budget, classifyIntent: kaleIntent() });
+    expect(Date.now() - t0).toBeLessThan(300); expect(g3).not.toHaveBeenCalled();
+    expect(r4.actions).toEqual([]); expect(r4.messages.at(-1)!.content).toContain("took too long");
 
-  it("clears every card when final grounding runs out of time (FIX 4)", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Adding kale.",
-      suggestions: [{ name: "kale", foodRefId: null, grams: 50 }],
-      actions: [{ kind: "add_to_eats", name: "kale" }] });
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    const res = await runTurn(db(), db(), "u1", { ...REQ, text: "add kale to my eats" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100, replyDeadlineMs: 150 });
-    expect(res.actions).toEqual([]);
-    expect(res.suggestions).toEqual([]);
-    expect(res.composed ?? []).toEqual([]);
-    expect(res.draft).toBeNull();
-    expect(res.messages.at(-1)!.content).toContain("ran out of time");
-  });
-});
-
-/** Like db(), but records writes and never answers for the tables in `stall`. */
-function stallDb(stall: string[], writes: { table: string; op: string; row: unknown }[] = []) {
-  const never = new Promise<never>(() => {});
-  const api = (table: string) => {
-    const chain: Record<string, unknown> = {};
-    const answer = <T,>(value: T) => stall.includes(table) ? never : Promise.resolve(value);
-    Object.assign(chain, {
-      select: () => chain, eq: () => chain, in: () => chain, is: () => chain, gte: () => chain,
-      order: () => chain, limit: () => chain, delete: () => chain,
-      insert: (row: unknown) => { writes.push({ table, op: "insert", row }); return chain; },
-      update: (row: unknown) => { writes.push({ table, op: "update", row }); return chain; },
-      maybeSingle: () => answer({ data: null, error: null }),
-      single: () => answer({ data: null, error: null }),
-      then: (resolve: (v: { data: unknown[]; error: null }) => unknown,
-        reject?: (e: unknown) => unknown) => answer({ data: [], error: null }).then(resolve, reject),
-    });
-    return chain;
-  };
-  return { from: (table: string) => api(table), rpc: async () => ({ data: null, error: null }) } as never;
-}
-
-describe("coach turn deadline (review r3)", () => {
-  beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); });
-  afterEach(() => { vi.unstubAllEnvs(); });
-
-  it("keeps a late answer's memory out of the thread (BLOCK 2)", async () => {
     const writes: { table: string; op: string; row: unknown }[] = [];
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Adding kale.",
-      memory: ["liked_food|kale"], actions: [{ kind: "add_to_eats", name: "kale" }] });
-    const slowPorts = { ...ports, searchFoods: async () => { await sleep(400); return []; } };
-    await runTurn(stallDb([], writes), stallDb([], writes), "u1", { ...REQ, text: "add kale" },
-      { generate: generate as never, ports: slowPorts, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100, replyDeadlineMs: 150 });
+    await rt("add kale", vi.fn().mockResolvedValueOnce({ kind: "final", text: "Adding kale.",
+      memory: ["liked_food|kale"], actions: [{ kind: "add_to_eats", name: "kale" }] }), budget, [stallDb([], writes), stallDb([], writes)]);
     const patches = writes.filter((w) => w.table === "coach_threads" && w.op === "update");
     expect(patches.length).toBeGreaterThan(0);
-    for (const patch of patches) expect(patch.row).not.toHaveProperty("summary");
-  });
+    for (const p of patches) expect(p.row).not.toHaveProperty("summary");
 
-  it("answers 503 instead of hanging when a setup read stalls (BLOCK 1)", async () => {
-    const started = Date.now();
-    await expect(runTurn(stallDb(["coach_messages"]), stallDb([]), "u1", { ...REQ, text: "hi" },
-      { generate: vi.fn() as never, ports, now: () => 0, newId: () => "id-1",
-        classifyIntent: noIntent(), wallClockMs: 100, replyDeadlineMs: 150 }))
+    t0 = Date.now();
+    await expect(rt("hi", vi.fn(), { wallClockMs: 100, replyDeadlineMs: 150 }, [stallDb(["coach_messages"]), stallDb([])]))
       .rejects.toMatchObject({ status: 503 });
-    expect(Date.now() - started).toBeLessThan(300);
-  });
+    expect(Date.now() - t0).toBeLessThan(300);
 
-  it("does not hold the reply for a stalled telemetry write (BLOCK 1)", async () => {
-    const classifyIntent = vi.fn(async () => ({ intent: "log_water", confidence: 0.99,
-      args: { ml: 500 }, argConfidence: {} }));
-    const started = Date.now();
-    const res = await runTurn(stallDb([]), stallDb(["coach_intent_events"]), "u1",
-      { ...REQ, text: "log 500 ml water" },
-      { generate: vi.fn() as never, ports, now: () => 0, newId: () => "id-1",
-        classifyIntent: classifyIntent as never, wallClockMs: 100, replyDeadlineMs: 150 });
-    expect(Date.now() - started).toBeLessThan(300);
-    expect(res.fastPath).toBe(true);
+    t0 = Date.now();
+    const waterIntent = vi.fn(async () => ({ intent: "log_water", confidence: 0.99, args: { ml: 500 }, argConfidence: {} }));
+    const rFast = await rt("log 500 ml water", vi.fn(), { classifyIntent: waterIntent, wallClockMs: 100, replyDeadlineMs: 150 },
+      [stallDb([]), stallDb(["coach_intent_events"])]);
+    expect(Date.now() - t0).toBeLessThan(300); expect(rFast.fastPath).toBe(true);
+    expect(TURN_LIMITS.wallClockMs).toBeLessThanOrEqual(DEADLINES.coach - 8_000);
+    expect(TURN_REPLY_DEADLINE_MS).toBeGreaterThan(TURN_LIMITS.wallClockMs);
+    expect(TURN_REPLY_DEADLINE_MS).toBeLessThanOrEqual(DEADLINES.coach - 3_000);
+    expect(PER_CALL_TIMEOUT_MS).toBeLessThan(TURN_LIMITS.wallClockMs);
   });
 });
 
-describe("coach budgets", () => {
-  it("stops the model loop well inside the phone's deadline", () => {
-    // Grounding, the verify call and the writes run after the loop, then the response has to
-    // travel. 2026-09-23 measured 11 s for that tail on a bad turn and ~2-3 s on ordinary ones.
-    expect(TURN_LIMITS.wallClockMs).toBeLessThanOrEqual(DEADLINES.coach - 8_000);
+describe("latency hops (round 2)", () => {
+  const hitRow = (id: number) => ({ catalog_food_id: id, revision_id: id * 10, description: `Food ${id}`, brand: null,
+    source: "fdc_foundation", quality_class: "A", quality_flags: [], prep_state: null, score: 0.9 - id / 100,
+    pref_status: null, category: null, policy_categories: [] });
+  it("runs search_foods in exactly 4 hops and aborts before minting refs", async () => {
+    vi.useFakeTimers();
+    try {
+      const D = 60;
+      const db = slowDb(D, { catalog_versions: [{ version_label: "fdc-2026-04" }], catalog_food_revisions: [{
+        id: 10, catalog_food_id: 1, description: "Food 1", brand: null, category: null, policy_categories: [],
+        prep_state: null, quality_class: "A", quality_flags: [], catalog_foods: { source: "fdc_foundation" },
+        catalog_food_nutrients: [], catalog_portions: [], catalog_ingredients: [] }] },
+      { catalog_search: [1, 2, 3].map(hitRow), get_or_create_food_ref: REF("21") });
+      const t0 = Date.now();
+      const p = defaultPorts(db, db, () => "id-1", { tz: "UTC", date: "2026-09-23" }).searchFoods("u1", "chicken breast", 3);
+      await vi.runAllTimersAsync();
+      expect(await p).toHaveLength(3); expect(Date.now() - t0).toBe(4 * D);
+    } finally { vi.useRealTimers(); }
+
+    const rpcs: string[] = [];
+    const inner = slowDb(0, { catalog_versions: [{ version_label: "v" }] }, { catalog_search: [hitRow(1)] }) as
+      unknown as { from: unknown; rpc: (n: string) => Promise<unknown> };
+    const ctrl = new AbortController(); ctrl.abort();
+    await expect(defaultPorts({ ...inner, rpc: (n: string) => { rpcs.push(n); return inner.rpc(n); } } as never, inner as never,
+      () => "id-1", { tz: "UTC", date: "2026-09-23" }, { signal: ctrl.signal }).searchFoods("u1", "chicken", 3)).rejects.toThrow();
+    expect(rpcs).not.toContain("get_or_create_food_ref");
   });
 
-  it("finishes the reply, grounding included, before the phone gives up", () => {
-    expect(TURN_REPLY_DEADLINE_MS).toBeGreaterThan(TURN_LIMITS.wallClockMs);
-    // Persisting the turn and sending the response still have to fit after it.
-    expect(TURN_REPLY_DEADLINE_MS).toBeLessThanOrEqual(DEADLINES.coach - 3_000);
+  it("grounds independent actions concurrently and waits for all failures before reporting the first", async () => {
+    let n = 0; const t0 = Date.now();
+    const res = await groundActions("u1", [{ kind: "add_to_eats", name: "kale" }, { kind: "add_to_avoid", name: "oats" },
+      { kind: "add_to_eats", name: "rice" }], TEST_PROFILE, { newActionId: () => `action-${++n}`,
+      searchFoods: vi.fn(async (_u: string, q: string) => {
+        await sleep(100);
+        return [{ foodRefId: REF(q === "kale" ? "31" : q === "oats" ? "32" : "33"), name: `${q}, raw`, brand: null,
+          catalogFoodRevisionId: 7, kcalPer100g: 30, proteinPer100g: 1, carbsPer100g: 5, fatPer100g: 0.2, prefStatus: null }];
+      }) });
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(res.actions.map((a) => [a.kind, (a as { name: string }).name, a.actionId])).toEqual([
+      ["add_to_eats", "kale, raw", "action-1"], ["add_to_avoid", "oats, raw", "action-2"], ["add_to_eats", "rice, raw", "action-3"]]);
+
+    const failSearch = (settled: string[], slowName: string, slowMs: number, fastMs: number) =>
+      vi.fn(async (_u: string, q: string) => {
+        await sleep(q === slowName ? slowMs : fastMs); settled.push(q); throw new Error(q);
+      });
+    const s1: string[] = [];
+    await expect(groundActions("u1", [{ kind: "add_to_eats", name: "first" }, { kind: "add_to_eats", name: "second" }],
+      TEST_PROFILE, { newActionId: () => "a", searchFoods: failSearch(s1, "first", 100, 10) })).rejects.toThrow("first");
+    expect(s1.sort()).toEqual(["first", "second"]);
+
+    const s2: string[] = [];
+    const meal: CoachActionInput[] = [{ kind: "log_meal", date: "2026-09-23", slot: "meal_1", title: "Lunch",
+      items: [{ name: "slow", grams: 100 }, { name: "fast", grams: 100 }] } as never];
+    await expect(groundActions("u1", meal, TEST_PROFILE, { newActionId: () => "a", searchFoods: failSearch(s2, "slow", 80, 5) }))
+      .rejects.toThrow("slow");
+    expect(s2.sort()).toEqual(["fast", "slow"]);
   });
 
-  it("never gives one model call the whole turn", () => {
-    expect(PER_CALL_TIMEOUT_MS).toBeLessThan(TURN_LIMITS.wallClockMs);
+  it("skips day context on fast path and reaches first model call in <6 hops", async () => {
+    const seen: string[] = [];
+    const profile = [{ rev: 1, conditions: [], notes: null, avoid_allergens: [], avoid_food_ref_ids: [],
+      banned_categories: [], custom_rules: [] }];
+    const inner = slowDb(0, { constraint_profiles: profile }) as unknown as { from: (t: string) => unknown; rpc: unknown };
+    const tracked = { ...inner, from: (t: string) => { seen.push(t); return inner.from(t); } } as never;
+    const fast = await runTurn(tracked, tracked, "u1", { threadId: null, messageId: REF("ac"), text: "log 500 ml water" },
+      { generate: vi.fn() as never, now: () => Date.now(), newId: () => REF("ad"),
+        classifyIntent: vi.fn(async () => ({ intent: "log_water", confidence: 0.99, args: { ml: 500 }, argConfidence: {} })) as never });
+    await sleep(20); expect(fast.fastPath).toBe(true);
+    expect(seen).not.toContain("recipes"); expect(seen).not.toContain("user_food_prefs");
+
+    const D = 40; const threadId = REF("aa");
+    const db = slowDb(D, { coach_threads: [{ id: threadId, user_id: "u1", kind: "chat", summary: null }], constraint_profiles: profile });
+    let firstModelAt = 0; const t0 = Date.now();
+    const gen = vi.fn(async () => { firstModelAt ||= Date.now(); return { kind: "final", text: "Hello." }; });
+    await runTurn(db, db, "u1", { threadId, messageId: REF("ab"), text: "hi" },
+      { generate: gen as never, now: () => Date.now(), newId: () => "id-1",
+        classifyIntent: vi.fn(async () => { await sleep(D); return null; }) as never });
+    expect(gen).toHaveBeenCalled(); expect((firstModelAt - t0) / D).toBeLessThan(6);
   });
 });

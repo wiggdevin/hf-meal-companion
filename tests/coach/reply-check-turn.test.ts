@@ -1,356 +1,131 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
+import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
+import { baseTurnPorts, fakeTurnDb, foodHit, lastAssistant, noRules, TURN_REQ, type Writes } from "./_w4c3_reply_harness";
 
-const policyMock = vi.hoisted(() => ({
-  notices: [] as string[],
-}));
+const policyMock = vi.hoisted(() => ({ notices: [] as string[] }));
 vi.mock("@/lib/server/coach-role-advice", async (original) => ({
   ...(await original<typeof import("@/lib/server/coach-role-advice")>()),
   applyGroundedActionPolicies: async (_a: unknown, _u: string, actions: unknown[]) => ({
-    actions, logNotices: policyMock.notices, recipeRefusals: [],
-  }),
+    actions, logNotices: policyMock.notices, recipeRefusals: [] }),
 }));
-
 const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
+beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); policyMock.notices = []; });
+afterEach(() => vi.unstubAllEnvs());
 
-beforeEach(() => {
-  vi.stubEnv("COACH_ENABLED", "1");
-  vi.stubEnv("TYPESAFE_API_KEY", "");
-  policyMock.notices = [];
-});
-afterEach(() => { vi.unstubAllEnvs(); });
-
-const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000099", text: "dinner?" };
-const FISH = [{ avoid_allergens: ["fish"], avoid_food_ref_ids: [],
-  banned_categories: [], custom_rules: [] }];
-
-type Writes = { rows: { table: string; row: unknown }[] };
-function db(tables: Record<string, unknown[]>, writes: Writes) {
-  const api = (table: string) => {
-    const chain: Record<string, unknown> = {};
-    Object.assign(chain, {
-      select: () => chain, eq: () => chain, neq: () => chain, lte: () => chain,
-      in: () => chain, is: () => chain, gte: () => chain, gt: () => chain, lt: () => chain,
-      order: () => chain, limit: () => chain, range: () => chain,
-      maybeSingle: async () => ({ data: (tables[table] ?? [])[0] ?? null, error: null }),
-      single: async () => ({ data: (tables[table] ?? [])[0] ?? null, error: null }),
-      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-        Promise.resolve({ data: tables[table] ?? [], error: null }).then(resolve),
-      insert: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-      update: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-    });
-    return chain;
-  };
-  return { from: (t: string) => api(t), rpc: async () => ({ data: [], error: null }) } as never;
-}
-
-const ports = {
-  dayTotals: async () => ({ local_date: "2026-09-11", nutrients: [] }),
-  weekTotals: async () => [],
-  activeTargets: async () => ({ kcal_train: 2200, protein_g: 135 }),
-  latestEstimate: async () => ({ status: "burn_in", tdeeKcal: null }),
-  searchFoods: async () => [] as FoodHit[],
-  getConstraints: async () => ({}),
-  recentGut: async () => [],
-  newDraftId: () => "draft-1",
-};
-const salmon: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001b",
-  name: "Salmon, Atlantic, cooked", brand: null, kcalPer100g: 200, prefStatus: null,
-  allergenTags: ["fish"], category: null };
-
-function assistantRow(writes: Writes) {
-  return writes.rows.filter((w) => w.table === "coach_messages").at(-1)!.row as {
-    content: string; tool_calls: { blocks: { kind: string }[]; composed: unknown[] };
-  };
+const prof = (a: string) => [{ avoid_allergens: [a], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }];
+const FISH = prof("fish"), GLUTEN = prof("gluten");
+const salmon = foodHit({ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001b", name: "Salmon, Atlantic, cooked",
+  kcalPer100g: 200, allergenTags: ["fish"] });
+const sourdough = foodHit({ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001e", name: "Sourdough bread",
+  kcalPer100g: 270, allergenTags: ["gluten"] });
+const banana = foodHit({ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001f", name: "Banana, raw", kcalPer100g: 89 });
+const finalGen = (body: Record<string, unknown>) => vi.fn().mockResolvedValueOnce({ kind: "final", ...body });
+const logAct = (slot: string, title: string, name: string, grams: number, at: string) =>
+  ({ kind: "log_meal", date: "2026-09-11", slot, title, items: [{ name, grams }], at });
+async function turn(o: { profiles?: unknown[]; text?: string; generate: ReturnType<typeof vi.fn>;
+  ports?: Partial<typeof baseTurnPorts>; extra?: Record<string, unknown>; newId?: () => string }) {
+  resetRateLimits();
+  const writes: Writes = { rows: [] };
+  await runTurn(fakeTurnDb({ constraint_profiles: o.profiles ?? FISH }, writes), fakeTurnDb({}, writes), "u1",
+    { ...TURN_REQ, ...(o.text ? { text: o.text } : {}) },
+    { generate: o.generate as never, ports: { ...baseTurnPorts, ...o.ports }, now: () => 0,
+      newId: o.newId ?? (() => "id-1"), ...o.extra });
+  return lastAssistant(writes);
 }
 
 describe("runTurn — the live reply check (§6 row 5, §9 R7)", () => {
-  it("starts the reply check before coach-verify settles, and re-asks on a hard hit", async () => {
+  it("starts reply check before verify settles, scans with log notices, and drops cards on re-ask", async () => {
     const events: string[] = [];
-    const searchFoods = vi.fn(async () => { events.push("search"); return [salmon]; });
     const verifyReply = vi.fn(async () => {
-      events.push("verify:start");
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      events.push("verify:end");
-      return { flagged: false };
+      events.push("verify:start"); await new Promise((r) => setTimeout(r, 30)); events.push("verify:end"); return { flagged: false };
     });
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Try grilled salmon." });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-      verifyReply: verifyReply as never,
-      replyCheck: { searchFoods, profileRules: async () => null },
-    });
-    expect(events.indexOf("search")).toBeGreaterThanOrEqual(0);
-    expect(events.indexOf("search")).toBeLessThan(events.indexOf("verify:end"));
-    expect(isReask(assistantRow(writes).content)).toBe(true);
-  });
-
-  it("still scans the model's prose when a log-policy note is appended to it", async () => {
+    const r1 = await turn({ generate: finalGen({ text: "Try grilled salmon." }), extra: { verifyReply: verifyReply as never,
+      replyCheck: { searchFoods: vi.fn(async () => { events.push("search"); return [salmon]; }), profileRules: noRules } } });
+    expect([events.indexOf("search") >= 0, events.indexOf("search") < events.indexOf("verify:end"), isReask(r1.content)])
+      .toEqual([true, true, true]);
     policyMock.notices = ["Off-plan: Smoked tofu."];
-    const searchFoods = vi.fn(async () => [salmon]);
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Try grilled salmon." });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-      replyCheck: { searchFoods },
-    });
-    expect(searchFoods).toHaveBeenCalledWith("u1", "salmon", expect.any(Number));
-    expect(isReask(assistantRow(writes).content)).toBe(true);
-  });
-
-  it("drops food cards from a re-asked reply", async () => {
-    const generate = vi.fn()
+    const sf2 = vi.fn(async () => [salmon]);
+    expect(isReask((await turn({ generate: finalGen({ text: "Try grilled salmon." }),
+      extra: { replyCheck: { searchFoods: sf2 } } })).content)).toBe(true);
+    expect(sf2).toHaveBeenCalledWith("u1", "salmon", expect.any(Number));
+    const r3 = await turn({ ports: { searchFoods: async () => [salmon] }, generate: vi.fn()
       .mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "salmon" } }] })
-      .mockResolvedValueOnce({ kind: "final", text: "Try grilled salmon.",
-        suggestions: [{ name: salmon.name, grams: 120 }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports: { ...ports, searchFoods: async () => [salmon] },
-      now: () => 0, newId: () => "id-1",
-    });
-    const row = assistantRow(writes);
-    expect(isReask(row.content)).toBe(true);
-    expect(row.tool_calls.blocks.filter((b) => b.kind !== "dietary_profile_proposal")).toEqual([]);
-    expect(row.tool_calls.composed).toEqual([]);
+      .mockResolvedValueOnce({ kind: "final", text: "Try grilled salmon.", suggestions: [{ name: salmon.name, grams: 120 }] }) });
+    expect([isReask(r3.content), r3.tool_calls.blocks.filter((b) => b.kind !== "dietary_profile_proposal"), r3.tool_calls.composed])
+      .toEqual([true, [], []]);
   });
 
   it.each([
     ["show me salmon in the catalog so I can decide whether to avoid it", true],
     ["show me salmon so I can decide whether to avoid it", true],
-    ["suggest salmon for dinner", false],
-    ["show me dinner ideas from my eats list", false],
-  ])("keeps only catalog review results alongside a policy warning: %s", async (text, keepSearch) => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods",
-        args: { query: "salmon", intent: "avoid" } }] })
-      .mockResolvedValueOnce({ kind: "final", text: "Have some salmon with dinner." });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", { ...REQ, text }, {
-      generate: generate as never,
-      ports: { ...ports, searchFoods: async () => [{ ...salmon, catalogFoodRevisionId: 71 }] },
-      now: () => 0, newId: () => "3f1b1a2c-0000-4000-8000-000000000081",
-    });
-    const row = assistantRow(writes);
-    expect(isReask(row.content)).toBe(true);
-    expect(row.content).toContain("fish");
-    expect(row.content).not.toContain("Have some");
-    expect(row.tool_calls).toMatchObject({ actions: [], suggestions: [] });
-    expect(row.tool_calls.composed).toEqual([]);
-    expect(row.tool_calls.blocks).toEqual(keepSearch ? [expect.objectContaining({
-      kind: "food_search", intent: "avoid", results: [expect.objectContaining({
-        foodRefId: salmon.foodRefId, name: salmon.name, blocked: true,
-      })],
-    })] : []);
+    ["suggest salmon for dinner", false], ["show me dinner ideas from my eats list", false],
+  ])("keeps only catalog review results alongside a policy warning: %s", async (text, keep) => {
+    const row = await turn({ text, newId: () => "3f1b1a2c-0000-4000-8000-000000000081",
+      ports: { searchFoods: async () => [{ ...salmon, catalogFoodRevisionId: 71 }] },
+      generate: vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods",
+        args: { query: "salmon", intent: "avoid" } }] }).mockResolvedValueOnce({ kind: "final", text: "Have some salmon with dinner." }) });
+    expect([isReask(row.content), row.content.includes("fish"), row.content.includes("Have some")]).toEqual([true, true, false]);
+    expect(row.tool_calls).toMatchObject({ actions: [], suggestions: [], composed: [] });
+    expect(row.tool_calls.blocks).toEqual(keep ? [expect.objectContaining({ kind: "food_search", intent: "avoid",
+      results: [expect.objectContaining({ foodRefId: salmon.foodRefId, name: salmon.name, blocked: true })] })] : []);
   });
 
-  it("offers to add a food nothing checked yet to Eats, with quick replies", async () => {
-    // A card whose id came only from the model: no search checked it (unchecked_id).
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Here is an idea.",
-      suggestions: [{ name: "watermelon", foodRefId: "3f1b1a2c-0000-4000-8000-00000000002c", grams: 150 }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-    });
-    const row = assistantRow(writes);
-    expect(isReask(row.content)).toBe(true);
-    expect(row.content).toContain("so I left it out. Add it to your Eats and it gets checked");
-    expect(row.tool_calls.blocks).toEqual([expect.objectContaining({ kind: "quick_replies",
+  it("handles Eats quick replies, logged-food exemptions, ungrounded claims, and shopping beside clarification", async () => {
+    const offer = await turn({ generate: finalGen({ text: "Here is an idea.",
+      suggestions: [{ name: "watermelon", foodRefId: "3f1b1a2c-0000-4000-8000-00000000002c", grams: 150 }] }) });
+    expect([isReask(offer.content), offer.content.includes("so I left it out. Add it to your Eats and it gets checked"),
+      offer.tool_calls.composed]).toEqual([true, true, []]);
+    expect(offer.tool_calls.blocks).toEqual([expect.objectContaining({ kind: "quick_replies",
       options: ["Add watermelon to Eats", "Suggest something else"] })]);
-    expect(row.tool_calls.composed).toEqual([]);
-  });
-
-  it("offers no Eats step for a model-only card a rule names", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Here is an idea.",
-      suggestions: [{ name: "salmon", foodRefId: "3f1b1a2c-0000-4000-8000-00000000002d", grams: 150 }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports, now: () => 0, newId: () => "id-1",
-    });
-    const row = assistantRow(writes);
-    // Policy blocks the card by its name, so it shows as blocked and nothing offers it for Eats.
-    expect(row.content).not.toContain("Eats");
-    expect(row.tool_calls.blocks.filter((b) => b.kind === "quick_replies")).toEqual([]);
-  });
-
-  it("offers no Eats step for a food a rule blocks", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Try grilled salmon." });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1", REQ, {
-      generate: generate as never, ports: { ...ports, searchFoods: async () => [salmon] },
-      now: () => 0, newId: () => "id-1",
-    });
-    const row = assistantRow(writes);
-    expect(isReask(row.content)).toBe(true);
-    expect(row.content).not.toContain("Eats");
-    expect(row.tool_calls.blocks).toEqual([]);
-  });
-
-  // Live smoke, 2026-10-02: "I had a banana as a snack" was logged by the model, then the reply
-  // check re-asked and dropped the log. The scan started before grounding, so the exemption for the
-  // turn's own logged foods (finding #6) always saw an empty action list; and the slot word
-  // "snack" in the prose was swept up as a food to resolve.
-  it("keeps the reply and the log when the prose names the food being logged", async () => {
-    const granola: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001c",
-      name: "Granola bar", brand: null, kcalPer100g: 450, prefStatus: null, category: null };
-    const snacks: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001d",
-      name: "Snack mix", brand: null, kcalPer100g: 500, prefStatus: null, category: null };
-    const search = async (_u: string, query: string) => /snack/i.test(query) ? [snacks] : [granola];
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final",
-      text: "Logged 1 granola bar, 40 g, as a snack.",
-      suggestions: [{ name: "Granola bar", grams: 40 }],
-      actions: [{ kind: "log_meal", date: "2026-09-11", slot: "snack", title: "Granola bar",
-        items: [{ name: "Granola bar", grams: 40 }], at: "15:00" }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: FISH }, writes), db({}, writes), "u1",
-      { ...REQ, text: "I had a granola bar as a snack" }, {
-        generate: generate as never, ports: { ...ports, searchFoods: search }, now: () => 0,
-        newId: () => "id-1", replyCheck: { searchFoods: search, profileRules: async () => null },
-      });
-    const row = assistantRow(writes) as unknown as { content: string; tool_calls: { actions: unknown[] } };
-    expect(isReask(row.content)).toBe(false);
-    expect(row.tool_calls.actions).toHaveLength(1);
-  });
-
-  // 2026-10-02 DeepSeek audit (finding #3): the exemption used to be keyed on the model's RAW,
-  // pre-grounding log_meal names — read before groundAll() ever ran — so an advised food the model
-  // claimed to log but that never actually grounded (no catalog row; log-meal.ts turns it into a
-  // clarification) rode the exemption with no real log behind it. The grounding port below finds
-  // nothing for "sourdough bread" (ungroundable); the reply-check's own port still finds a real,
-  // gluten-tagged catalog row for it, so the prose scan must still catch and re-ask on it.
-  const GLUTEN = [{ avoid_allergens: ["gluten"], avoid_food_ref_ids: [],
-    banned_categories: [], custom_rules: [] }];
-
-  it("re-asks on an advised food a log_meal claims but never actually grounds", async () => {
-    const sourdough: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001e",
-      name: "Sourdough bread", brand: null, kcalPer100g: 270, prefStatus: null,
-      allergenTags: ["gluten"], category: null };
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final",
-      text: "Try sourdough bread with lunch?",
-      actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-2", title: "Sourdough bread",
-        items: [{ name: "sourdough bread", grams: 60 }], at: "12:00" }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: GLUTEN }, writes), db({}, writes), "u1",
-      { ...REQ, text: "what should I have for lunch" }, {
-        generate: generate as never,
-        // Grounding (the turn's own search) finds nothing at all for it.
-        ports: { ...ports, searchFoods: async () => [] },
-        now: () => 0, newId: () => "id-1",
-        // The reply-check's own search still resolves it, so the prose scan can judge it.
-        replyCheck: { searchFoods: async () => [sourdough], profileRules: async () => null },
-      });
-    const row = assistantRow(writes) as unknown as { content: string; tool_calls: { actions: unknown[] } };
-    expect(isReask(row.content)).toBe(true);
-    expect(row.tool_calls.actions).toEqual([]);
-  });
-
-  it("still rejects advice about a forbidden food even when the same food actually grounds and logs", async () => {
-    const sourdough: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001e",
-      name: "Sourdough bread", brand: null, kcalPer100g: 270, prefStatus: null,
-      allergenTags: ["gluten"], category: null };
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final",
-      text: "Try sourdough bread with lunch?",
-      actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-2", title: "Sourdough bread",
-        items: [{ name: "sourdough bread", grams: 60 }], at: "12:00" }] });
-    const writes: Writes = { rows: [] };
-    await runTurn(db({ constraint_profiles: GLUTEN }, writes), db({}, writes), "u1",
-      { ...REQ, text: "what should I have for lunch" }, {
-        generate: generate as never,
-        ports: { ...ports, searchFoods: async () => [sourdough] },
-        now: () => 0, newId: () => "id-1",
-        replyCheck: { searchFoods: async () => [sourdough], profileRules: async () => null },
-      });
-    const row = assistantRow(writes) as unknown as { content: string; tool_calls: { actions: unknown[] } };
-    expect(isReask(row.content)).toBe(true);
-    expect(row.tool_calls.actions).toEqual([]);
-  });
-
-  // DeepSeek audit round 10: a clarification REPLACES the reply, so no prose is scanned, yet the
-  // turn's shopping add must still meet the account's hard rules.
-  describe("a shopping add beside a log that needs a clarification", () => {
-    const sourdough: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001e",
-      name: "Sourdough bread", brand: null, kcalPer100g: 270, prefStatus: null,
-      allergenTags: ["gluten"], category: null };
-    const banana: FoodHit = { foodRefId: "3f1b1a2c-0000-4000-8000-00000000001f",
-      name: "Banana, raw", brand: null, kcalPer100g: 89, prefStatus: null, category: null };
-    const turnWith = async (item: string | string[], hit: FoodHit | ((q: string) => FoodHit[])) => {
-      const names = Array.isArray(item) ? item : [item];
-      const generate = vi.fn().mockResolvedValueOnce({ kind: "final",
-        text: `Logged your lasagna. Added ${names.join(" and ")} to your list.`,
-        actions: [
-          { kind: "log_meal", date: "2026-09-11", slot: "meal-2", title: "Lasagna",
-            items: [{ name: "mom's lasagna", grams: 300 }], at: "12:00" },
-          { kind: "add_to_shopping_list", names },
-        ] });
-      const search = typeof hit === "function" ? hit : () => [hit];
-      const writes: Writes = { rows: [] };
-      await runTurn(db({ constraint_profiles: GLUTEN }, writes), db({}, writes), "u1",
-        { ...REQ, text: `I had mom's lasagna and add ${item} to my list` }, {
-          generate: generate as never,
-          // Grounding finds nothing for the lasagna, so the log turns into a clarification.
-          ports: { ...ports, searchFoods: async () => [] },
-          now: () => 0, newId: () => "id-1",
-          replyCheck: { searchFoods: async (_u: string, q: string) => search(q),
-            profileRules: async () => null },
-        });
-      return assistantRow(writes) as unknown as { content: string;
-        tool_calls: { actions: { kind: string; names?: string[] }[] } };
+    const named = await turn({ generate: finalGen({ text: "Here is an idea.",
+      suggestions: [{ name: "salmon", foodRefId: "3f1b1a2c-0000-4000-8000-00000000002d", grams: 150 }] }) });
+    expect([named.content.includes("Eats"), named.tool_calls.blocks.filter((b) => b.kind === "quick_replies")]).toEqual([false, []]);
+    const blocked = await turn({ generate: finalGen({ text: "Try grilled salmon." }), ports: { searchFoods: async () => [salmon] } });
+    expect([isReask(blocked.content), blocked.content.includes("Eats"), blocked.tool_calls.blocks]).toEqual([true, false, []]);
+    const granola = foodHit({ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001c", name: "Granola bar", kcalPer100g: 450 });
+    const snacks = foodHit({ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001d", name: "Snack mix", kcalPer100g: 500 });
+    const gs = async (_u: string, q: string) => /snack/i.test(q) ? [snacks] : [granola];
+    const okLog = await turn({ text: "I had a granola bar as a snack", ports: { searchFoods: gs as never },
+      extra: { replyCheck: { searchFoods: gs, profileRules: noRules } },
+      generate: finalGen({ text: "Logged 1 granola bar, 40 g, as a snack.", suggestions: [{ name: "Granola bar", grams: 40 }],
+        actions: [logAct("snack", "Granola bar", "Granola bar", 40, "15:00")] }) });
+    expect([isReask(okLog.content), okLog.tool_calls.actions.length]).toEqual([false, 1]);
+    for (const gh of [[], [sourdough]]) {
+      const r = await turn({ profiles: GLUTEN, text: "what should I have for lunch", ports: { searchFoods: async () => gh },
+        extra: { replyCheck: { searchFoods: async () => [sourdough], profileRules: noRules } },
+        generate: finalGen({ text: "Try sourdough bread with lunch?",
+          actions: [logAct("meal-2", "Sourdough bread", "sourdough bread", 60, "12:00")] }) });
+      expect([isReask(r.content), r.tool_calls.actions]).toEqual([true, []]);
+    }
+    const withShop = (item: string | string[], hit: FoodHit | ((q: string) => FoodHit[])) => {
+      const names = Array.isArray(item) ? item : [item], search = typeof hit === "function" ? hit : () => [hit];
+      return turn({ profiles: GLUTEN, text: `I had mom's lasagna and add ${item} to my list`, ports: { searchFoods: async () => [] },
+        extra: { replyCheck: { searchFoods: async (_u: string, q: string) => search(q), profileRules: noRules } },
+        generate: finalGen({ text: `Logged your lasagna. Added ${names.join(" and ")} to your list.`,
+          actions: [logAct("meal-2", "Lasagna", "mom's lasagna", 300, "12:00"), { kind: "add_to_shopping_list", names }] }) });
     };
-
-    it("does not add an item that breaks a hard rule, and says so", async () => {
-      const row = await turnWith("sourdough bread", sourdough);
-      expect(row.tool_calls.actions.map((a) => a.kind)).not.toContain("add_to_shopping_list");
-      expect(row.content).toContain("I did not add sourdough bread to your shopping list");
-    });
-
-    it("adds the items that meet the rules and names only the one it left off (round 11)", async () => {
-      const row = await turnWith(["banana", "sourdough bread"],
-        (q) => (q === "banana" ? [banana] : [sourdough]));
-      const add = row.tool_calls.actions.find((a) => a.kind === "add_to_shopping_list");
-      expect(add?.names).toEqual(["banana"]);
-      expect(row.content).toContain("I did not add sourdough bread to your shopping list");
-      expect(row.content).not.toContain("banana, sourdough");
-    });
-
-    it("never calls a dropped add 'ready' (round 11)", async () => {
-      const row = await turnWith("sourdough bread", sourdough);
-      expect(row.content).not.toMatch(/ready/);
-    });
-
-    it("adds nothing when the check cannot finish", async () => {
-      const row = await turnWith(["banana", "sourdough bread"], () => {
-        throw new Error("catalog down");
-      });
-      expect(row.tool_calls.actions.map((a) => a.kind)).not.toContain("add_to_shopping_list");
-      expect(row.content).toContain("I did not add banana, sourdough bread");
-    });
-
-    // Grok audit round 11: with the reply replaced, the cards beside it were never scanned.
-    it("shows no card it could not check", async () => {
-      const generate = vi.fn().mockResolvedValueOnce({ kind: "final",
-        text: "Logged your lasagna. Try a mystery bar or a banana later.",
-        suggestions: [{ name: "Mystery bar", foodRefId: "3f1b1a2c-0000-4000-8000-0000000000aa" },
-          { name: banana.name }],
-        actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-2", title: "Lasagna",
-          items: [{ name: "mom's lasagna", grams: 300 }], at: "12:00" }] });
-      const writes: Writes = { rows: [] };
-      await runTurn(db({ constraint_profiles: GLUTEN }, writes), db({}, writes), "u1",
-        { ...REQ, text: "I had mom's lasagna" }, {
-          generate: generate as never,
-          ports: { ...ports, searchFoods: async (_u: string, q: string) =>
-            /banana/i.test(q) ? [banana] : [] },
-          now: () => 0, newId: () => "id-1",
-          replyCheck: { searchFoods: async () => [banana], profileRules: async () => null },
-        });
-      const row = assistantRow(writes) as unknown as { tool_calls: { suggestions: { name: string }[] } };
-      expect(row.tool_calls.suggestions.map((c) => c.name)).not.toContain("Mystery bar");
-    });
-
-    it("keeps an item that meets the rules", async () => {
-      const row = await turnWith("banana", banana);
-      expect(row.tool_calls.actions.map((a) => a.kind)).toContain("add_to_shopping_list");
-      expect(row.content).not.toContain("I did not add");
-    });
+    const bad = await withShop("sourdough bread", sourdough);
+    expect([bad.tool_calls.actions.map((a) => a.kind).includes("add_to_shopping_list"),
+      bad.content.includes("I did not add sourdough bread to your shopping list"), /ready/.test(bad.content)])
+      .toEqual([false, true, false]);
+    const part = await withShop(["banana", "sourdough bread"], (q) => q === "banana" ? [banana] : [sourdough]);
+    expect([part.tool_calls.actions.find((a) => a.kind === "add_to_shopping_list")?.names,
+      part.content.includes("I did not add sourdough bread to your shopping list"), part.content.includes("banana, sourdough")])
+      .toEqual([["banana"], true, false]);
+    const down = await withShop(["banana", "sourdough bread"], () => { throw new Error("catalog down"); });
+    expect([down.tool_calls.actions.map((a) => a.kind).includes("add_to_shopping_list"),
+      down.content.includes("I did not add banana, sourdough bread")]).toEqual([false, true]);
+    const okShop = await withShop("banana", banana);
+    expect([okShop.tool_calls.actions.map((a) => a.kind).includes("add_to_shopping_list"), okShop.content.includes("I did not add")])
+      .toEqual([true, false]);
+    const cardRow = await turn({ profiles: GLUTEN, text: "I had mom's lasagna",
+      ports: { searchFoods: (async (_u: string, q: string) => /banana/i.test(q) ? [banana] : []) as never },
+      extra: { replyCheck: { searchFoods: async () => [banana], profileRules: noRules } },
+      generate: finalGen({ text: "Logged your lasagna. Try a mystery bar or a banana later.",
+        suggestions: [{ name: "Mystery bar", foodRefId: "3f1b1a2c-0000-4000-8000-0000000000aa" }, { name: banana.name }],
+        actions: [logAct("meal-2", "Lasagna", "mom's lasagna", 300, "12:00")] }) });
+    expect(cardRow.tool_calls.suggestions.map((c) => c.name)).not.toContain("Mystery bar");
   });
 });

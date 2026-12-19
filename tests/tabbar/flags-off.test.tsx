@@ -2,45 +2,30 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import TabBar from "@/components/TabBar";
 
-vi.mock("next/navigation", () => ({
-  usePathname: vi.fn(() => "/"),
-  useRouter: () => ({ push: vi.fn() }),
-}));
+vi.mock("next/navigation", () => ({ usePathname: vi.fn(() => "/"), useRouter: () => ({ push: vi.fn() }) }));
 
-function tabCount(markup: string): number {
-  return (markup.match(/<a /g) ?? []).length;
-}
+const tabs = (m: string) => (m.match(/<a /g) ?? []).length;
 
-describe("TabBar with NEXT_PUBLIC_COACH_ENABLED unset", () => {
-  const markup = renderToStaticMarkup(<TabBar />);
-
-  it("keeps four stable capsule destinations and the JADOS bubble beside them", () => {
-    expect(tabCount(markup)).toBe(4);
-    for (const href of ['href="/"', 'href="/shop"', 'href="/train"', 'href="/community"']) {
-      expect(markup).toContain(href);
+describe("TabBar NEXT_PUBLIC_COACH_ENABLED", () => {
+  it("keeps four labelled destinations and the JADOS bubble when unset", () => {
+    const m = renderToStaticMarkup(<TabBar />);
+    expect(tabs(m)).toBe(4);
+    for (const s of ['href="/"', 'href="/shop"', 'href="/train"', 'href="/community"',
+      'data-dock-assistant="true"', ">Today</span>", ">Shop</span>", ">Train</span>", ">Community</span>"]) {
+      expect(m).toContain(s);
     }
-    expect(markup).not.toContain('href="/coach"');
-    expect(markup).toContain('data-dock-assistant="true"');
-    expect(markup.indexOf('href="/community"')).toBeLessThan(markup.indexOf('data-dock-assistant="true"'));
+    expect(m).not.toContain('href="/coach"');
+    expect(m.indexOf('href="/community"')).toBeLessThan(m.indexOf('data-dock-assistant="true"'));
+    expect((m.match(/aria-current="page"/g) ?? []).length).toBe(1);
   });
 
-  it("labels every destination and marks only the current one", () => {
-    for (const label of ["Today", "Shop", "Train", "Community"]) {
-      expect(markup).toContain(`>${label}</span>`);
-    }
-    expect((markup.match(/aria-current="page"/g) ?? []).length).toBe(1);
-  });
-});
-
-describe("TabBar with NEXT_PUBLIC_COACH_ENABLED set", () => {
-  it("does not change the dock geometry", async () => {
+  it("does not change the dock geometry when set", async () => {
     vi.stubEnv("NEXT_PUBLIC_COACH_ENABLED", "1");
     vi.resetModules();
     const { default: EnabledTabBar } = await import("@/components/TabBar");
-    const markup = renderToStaticMarkup(<EnabledTabBar />);
+    const m = renderToStaticMarkup(<EnabledTabBar />);
     vi.unstubAllEnvs();
-
-    expect(tabCount(markup)).toBe(4);
-    expect(markup).toContain('data-dock-assistant="true"');
+    expect(tabs(m)).toBe(4);
+    expect(m).toContain('data-dock-assistant="true"');
   });
 });
