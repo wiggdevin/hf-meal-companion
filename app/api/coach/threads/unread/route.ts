@@ -1,22 +1,15 @@
-/**
- * GET → `{ unread: number }`: how many of this account's live threads hold an unopened weekly
- * review (#374: delivery sets `coach_threads.unread_at`; opening the thread clears it). The same
- * rule as `unread` on `GET /api/coach/threads`, read as one head/count query so a badge can poll it
- * without listing every thread. Owner RLS client plus an explicit `user_id` filter; rate limited at
- * the thread list's numbers under its own key, so a polling badge never starves the listing.
- */
+/** GET /api/coach/threads/unread — count of live threads with an unopened weekly review. */
 import { HttpError, requireUser } from "@/lib/server/auth";
-import { jsonError } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
-import { coachEnabled } from "@/lib/capabilities";
+import { assertCoachEnabled, noStoreJson, runRoute } from "@/app/api/_api-route-a";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request): Promise<Response> {
-  try {
-    if (!coachEnabled()) throw new HttpError(404, "not_found", "No such route.");
+  return runRoute(async () => {
+    assertCoachEnabled();
     await enforceRateLimit(`coach:threads:unread:pre:ip:${requestIp(req)}`, 120, 60);
     const { userId, client } = await requireUser(req);
     await enforceRateLimit(`coach:threads:unread:${userId}`, 60, 60);
@@ -26,8 +19,6 @@ export async function GET(req: Request): Promise<Response> {
     if (error || typeof count !== "number") {
       throw new HttpError(500, "internal", "Could not read your unread threads.");
     }
-    return Response.json({ unread: count }, { headers: { "Cache-Control": "no-store" } });
-  } catch (e) {
-    return jsonError(e);
-  }
+    return noStoreJson({ unread: count });
+  });
 }

@@ -1,22 +1,20 @@
-import { requireUser } from "@/lib/server/auth";
 import { connectorSchema, createConnector, listConnectors } from "@/lib/server/agent-connectors";
-import { jsonError, readJson } from "@/lib/server/http";
+import { requireUser } from "@/lib/server/auth";
+import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
-
-const headers = { "Cache-Control": "private, no-store" };
+import { privateNoStoreJson, runRoute } from "@/app/api/_api-route-a";
 
 export async function GET(req: Request) {
-  try {
+  return runRoute(async () => {
     const { userId } = await requireUser(req);
-    return Response.json({ connectors: await listConnectors(userId) }, { headers });
-  } catch (error) { return jsonError(error); }
+    return privateNoStoreJson({ connectors: await listConnectors(userId) });
+  });
 }
 
 export async function POST(req: Request) {
-  try {
+  return runRoute(async () => {
     const { userId } = await requireUser(req);
     await enforceRateLimit(`agent-create:${userId}`, 10, 60);
-    const body = await readJson(req, connectorSchema, 4096);
-    return Response.json({ connector: await createConnector(userId, body) }, { status: 201, headers });
-  } catch (error) { return jsonError(error); }
+    return privateNoStoreJson({ connector: await createConnector(userId, await readJson(req, connectorSchema, 4096)) }, 201);
+  });
 }

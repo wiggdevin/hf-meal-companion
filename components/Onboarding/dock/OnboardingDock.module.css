@@ -1,41 +1,4 @@
-/* VISUAL-SPEC.md §4's chip-surface fix, moved out of a JSX `style` object: `tests/design/
-   inline-style.test.ts` (Sol review round 3, BLOCK) rejects a `border*Color` set inline anywhere in
-   app/ or components/ — presentation belongs in CSS, not a style object, even a token-only one.
-   `--ink-rgb` is the `.matte` scope's own triplet (app/globals.css), never a literal. */
-.chipSurface {
-  border-color: rgb(var(--ink-rgb) / 0.18);
-  background: rgb(var(--ink-rgb) / 0.08);
-}
-
-/* Orchestrator review, 2026-10-07: a screenshot caught the dock clipped to its two-row chip
-   content — `height` starts at `MIN_HEIGHT` (64px) every mount and only grows once
-   `ResizeObserver` reports the real measurement one tick later; a frame rendered in that window
-   (or any device slow enough to make that window visible) showed only the first row. `min-height`
-   beats an explicit `height` in CSS's own cascade, so this floor holds the frame open wide enough
-   for two 44px chip rows from the very first paint, before any measurement runs at all — the
-   animate-to-measured-height behavior for every other mode, and for a chip row that genuinely
-   needs only one row, is unchanged. */
-/* Live QA 2026-10-07: never hold an EMPTY chip row open — that drew a 124px empty glass box. */
-.dockFrame[data-mode="chips"]:not([data-empty]) {
-  /* Two 44px chip rows (`min-h-11`) + the 8px row gap + the content div's own 12px top/bottom
-     padding (`p-3`) = 120px; a few px of headroom against rounding. */
-  min-height: 124px;
-}
-
-/* Final Sol review WARN: the frame's and the glass's 32px corners, moved out of style objects.
-   The glass rule outranks TabBar.module.css's pill radius on `.glass` by specificity. */
-.dockFrame {
-  border-radius: 32px;
-}
-.dockFrame > .dockGlass {
-  border-radius: 32px;
-}
-
-/* Voice lane (2026-10-08): the mic while it is open — the coach composer's recording red
-   (`--color-alert`, DESIGN.md §Colors) with its `.coach-recording-button` ring. Cream on the red
-   (the `.matte` scope's own text role) clears 4.5:1. Here, not a JSX `style` object
-   (tests/design/inline-style.test.ts). */
-.micLive {
-  background: var(--color-alert);
-  color: var(--color-on-primary);
-}
+.chipSurface { border-color: rgb(var(--ink-rgb) / 0.18); background: rgb(var(--ink-rgb) / 0.08); }
+.dockFrame[data-mode="chips"]:not([data-empty]) { min-height: 124px; }
+.dockFrame, .dockFrame > .dockGlass { border-radius: 32px; }
+.micLive { background: var(--color-alert); color: var(--color-on-primary); }

@@ -7,12 +7,11 @@ import { AppearanceContext, useStoredAppearance } from "./use-appearance";
 
 export default function DashTheme({ children }: { children: ReactNode }) {
   const appearance = useStoredAppearance();
-  const { look } = appearance;
   useEffect(() => onAccountGone(clearCoachDockText), []);
   useEffect(() => {
-    document.documentElement.dataset.look = look;
-    window.jadasNative?.setLook?.(look);
+    document.documentElement.dataset.look = appearance.look;
+    window.jadasNative?.setLook?.(appearance.look);
     return () => { document.documentElement.dataset.look = "c"; };
-  }, [look]);
+  }, [appearance.look]);
   return <AppearanceContext value={appearance}>{children}</AppearanceContext>;
 }

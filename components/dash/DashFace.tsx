@@ -12,16 +12,11 @@ const icons = {
 
 export function StateName({ state }: { state: Expression }) {
   const Icon = icons[state];
-  return <span className="dash-state" data-expression={state}>
-    <Icon size={16} aria-hidden="true" />{expressions[state][0]}
-  </span>;
+  return <span className="dash-state" data-expression={state}><Icon size={16} aria-hidden="true" />{expressions[state][0]}</span>;
 }
 
-export function DashFace({ skin, state = "idle", size = 42 }: {
-  skin: Companion; state?: Expression; size?: number;
-}) {
-  const id = useId();
-  const { x, y } = companions[skin];
+export function DashFace({ skin, state = "idle", size = 42 }: { skin: Companion; state?: Expression; size?: number }) {
+  const id = useId(), { x, y } = companions[skin];
   return <span aria-hidden="true" className="dash-face" data-skin={skin} data-expression={state}>
     <svg viewBox="0 0 104 104" width={size} height={size} fill="none">
       <defs>
@@ -30,8 +25,7 @@ export function DashFace({ skin, state = "idle", size = 42 }: {
           <stop offset=".8" stopColor="var(--tint)" /><stop offset="1" stopColor="var(--dash-edge)" />
         </radialGradient>
         <linearGradient id={id + "rim"} x2=".75" y2="1">
-          <stop stopColor="white" /><stop offset=".53" stopColor="var(--tint)" />
-          <stop offset="1" stopColor="var(--dash-edge)" />
+          <stop stopColor="white" /><stop offset=".53" stopColor="var(--tint)" /><stop offset="1" stopColor="var(--dash-edge)" />
         </linearGradient>
       </defs>
       <g className="satellite">

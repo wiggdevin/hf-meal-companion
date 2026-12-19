@@ -1,61 +1,39 @@
 import { createMcpHandler } from "mcp-handler";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseMessages, readCappedText, rejectDeclaredOversize, scopesForMessages } from "@/lib/mcp/body";
 import { registerTools, TOOL_SCOPES } from "@/lib/mcp/registry";
-import {
-  parseMessages, readCappedText, rejectDeclaredOversize, scopesForMessages,
-} from "@/lib/mcp/body";
 import { jsonError } from "@/lib/server/http";
 import { withTokenUser, type TokenUser } from "@/lib/server/privileged";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { hashToken } from "@/lib/server/tokens";
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const SERVER_INSTRUCTIONS = "Use the registered user-scoped tools only.";
-
+const PRE_IDENTITY_LIMIT = 30;
 const buildMcpHandler = (ctx: TokenUser, admin: SupabaseClient) => createMcpHandler(
   (server) => registerTools(server, { userId: ctx.userId, admin }),
-  {
-    serverInfo: { name: "meal-companion", version: "2.0.0" },
-    instructions: SERVER_INSTRUCTIONS,
-  },
+  { serverInfo: { name: "meal-companion", version: "2.0.0" }, instructions: "Use the registered user-scoped tools only." },
 );
-
-const PRE_IDENTITY_LIMIT = 30;
-
 function preIdentityKey(req: Request): string {
   const header = req.headers.get("authorization") ?? "";
-  // Scale S2: a caller with no token is keyed by its IP, not one bucket every such caller shares.
-  const none = `mcp:pre:none:ip:${req.headers.get("x-real-ip") ?? "unknown"}`;
-  if (!header.startsWith("Bearer ")) return none;
-  const token = header.slice(7).trim();
-  if (token.length === 0) return none;
-  return `mcp:pre:${hashToken(token).toString("hex")}`;
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return token
+    ? `mcp:pre:${hashToken(token).toString("hex")}`
+    : `mcp:pre:none:ip:${req.headers.get("x-real-ip") ?? "unknown"}`;
 }
-
-function preIdentityIpKey(req: Request): string {
-  return `mcp:pre:ip:${req.headers.get("x-real-ip") ?? "unknown"}`;
-}
-
 async function guarded(req: Request): Promise<Response> {
   try {
-    // The IP key first (audit A150): a refused IP stops in memory before a fresh token-hash key can
-    // reach the database.
-    await enforceRateLimit(preIdentityIpKey(req), PRE_IDENTITY_LIMIT, 60);
+    // IP check runs first so refused callers stop in memory before a token-hash DB hit.
+    await enforceRateLimit(`mcp:pre:ip:${req.headers.get("x-real-ip") ?? "unknown"}`, PRE_IDENTITY_LIMIT, 60);
     await enforceRateLimit(preIdentityKey(req), PRE_IDENTITY_LIMIT, 60);
-    // A declared oversize is refused from the header alone; no body byte is read before auth (A131).
     rejectDeclaredOversize(req);
     const bodyConsumed = req.method !== "GET" && req.method !== "DELETE";
     let raw = "";
-
     const requiredScopes = async (ctx: TokenUser) => {
       await enforceRateLimit(`mcp:${ctx.tokenId}`, 60, 60);
       if (!bodyConsumed) return ["read" as const];
       raw = await readCappedText(req);
       return scopesForMessages(parseMessages(raw), TOOL_SCOPES);
     };
-
     return await withTokenUser(req, requiredScopes, async (ctx, admin) => {
       const replayed = bodyConsumed
         ? new Request(req.url, { method: req.method, headers: req.headers, body: raw })
@@ -68,5 +46,4 @@ async function guarded(req: Request): Promise<Response> {
     return response;
   }
 }
-
 export { guarded as GET, guarded as POST, guarded as DELETE };

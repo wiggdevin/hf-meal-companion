@@ -78,12 +78,17 @@ export function readTargetProfileRows<R>(
 export async function readPrefRefIds(
   client: SupabaseClient, userId: string, status: "eats" | "avoid",
 ): Promise<string[]> {
-  const rows = await fetchUpTo<{ food_ref_id: string }>(Infinity, (after, size) => {
-    const marks = client.from("user_food_prefs").select("food_ref_id")
-      .eq("user_id", userId).eq("status", status);
-    return (after ? marks.gt("food_ref_id", after.food_ref_id) : marks)
-      .order("food_ref_id").range(0, size - 1);
-  });
+  const rows = status === "avoid"
+    ? await fetchUpTo<{ food_ref_id: string }>(Infinity, (after, size) => {
+      const marks = client.from("user_food_prefs").select("food_ref_id")
+        .eq("user_id", userId).eq("status", status);
+      return (after ? marks.gt("food_ref_id", after.food_ref_id) : marks)
+        .order("food_ref_id").range(0, size - 1);
+    })
+    : await fetchAllRows<{ food_ref_id: string }>((from, to) =>
+      client.from("user_food_prefs").select("food_ref_id")
+        .eq("user_id", userId).eq("status", status)
+        .order("food_ref_id").range(from, to));
   return [...new Set(rows.map((r) => String(r.food_ref_id)))];
 }
 

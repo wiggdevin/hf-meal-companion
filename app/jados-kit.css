@@ -1,599 +1,522 @@
-/* JADOS Round 3 · base.css, kit.css, motion.css, studio.css. Selectors and animations scoped to the kit. */
-.jados .row{display:flex;justify-content:space-between;align-items:center}
-.jados .kit{--base:"Schibsted Grotesk",Arial,sans-serif;--mono:"IBM Plex Mono",monospace}
+/* JADOS Round 3 kit styles and animations (live product selectors only). */
+.jados .row { display: flex; justify-content: space-between; align-items: center }
+.jados .kit {
+  --base: "Schibsted Grotesk", Arial, sans-serif; --mono: "IBM Plex Mono", monospace; font: 500 15px/1.28 var(--body);
+  letter-spacing: -.02em; --stroke: 1.85; color: #fff
+}
 .jados a,.jados button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;padding:0;border:none;background:none;color:inherit;text-decoration:none;font:inherit;cursor:pointer;touch-action:manipulation}
-.jados button:active{transform:scale(.96)}
-.jados .skipLink:focus{left:12px}
-.jados button svg,.jados .ico{flex:none}
-.jados button b{font-weight:750}
-.jados input{font:inherit}
-.jados svg,.jados img{display:block}
-.jados .a{--hot:#f2ff16;--warm:#ff7641;--soft:#a1eeff;--body:'Space Grotesk',Arial,sans-serif;--head:Unbounded,Arial,sans-serif;--paper:#0e0f0c;--speed:.32s;--ease:cubic-bezier(.16,.85,.17,1);--cat:#f2ff16}
-.jados .b{--hot:#86edff;--warm:#ffabd5;--soft:#c3caff;--body:var(--base);--head:'Archivo Black',Arial,sans-serif;--paper:#101216;--speed:.48s;--ease:cubic-bezier(.34,.06,.12,1);--cat:#86edff}
-.jados .c{--hot:#ff6244;--warm:#fac65d;--soft:#ffa9d9;--body:var(--base);--head:'Bricolage Grotesque',Arial,sans-serif;--paper:#110e0d;--speed:.4s;--ease:cubic-bezier(.15,.95,.38,1.15);--cat:#ff6244}
-.jados .logo{display:inline-block;font:900 30px/.99 var(--head);color:var(--hot);letter-spacing:-.078em;white-space:nowrap}
-.jados .a .logo{transform:scaleX(1.06);letter-spacing:-.085em}
-.jados .b .logo{font-weight:400;letter-spacing:-.09em}
-.jados .c .logo{font-weight:800;transform:skewX(-13deg) scaleX(1.13);font-size:36px;letter-spacing:-.085em}
-.jados .kit{font:500 15px/1.28 var(--body);letter-spacing:-.02em;--stroke:1.85;color:#fff}
-.jados .kit small{font:500 12px/1.3 var(--body);letter-spacing:0}
-.jados .kit button{letter-spacing:inherit}
-.jados .kit b{font-weight:700}
-.jados .kit button,.jados .kit a{flex:none}
-.jados .phone{position:relative;width:390px;height:844px;background:var(--paper);isolation:isolate;overflow:hidden;border-radius:45px;box-shadow:0 0 0 2px #030303,0 0 0 3.5px #737679,0 0 0 6px #080808}
-.jados .screen{height:100%;position:relative;overflow:hidden;background:var(--paper)}
-.jados .scroll{height:100%;overflow-y:auto;scrollbar-width:none}
-.jados .status{height:47px;position:absolute;top:0;z-index:5;left:0;width:100%;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 35px;font:600 15px Arial,sans-serif;pointer-events:none}
-.jados .status>svg{width:69px}
-.jados .island{position:absolute;left:50%;top:9px;transform:translateX(-50%);height:31px;min-width:105px;border-radius:28px;background:#000;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;box-shadow:inset 0 0 0 1px #ffffff0b}
-.jados .homeBar{position:absolute;bottom:8px;left:calc(50% - 61px);height:5px;border-radius:5px;background:white;width:122px;mix-blend-mode:difference;z-index:6;pointer-events:none}
-.jados .community .scroll{padding:43px 0 92px}
-.jados .community .status{background:linear-gradient(var(--paper) 0%,transparent)}
-.jados .head{display:flex;align-items:center;justify-content:space-between}
-.jados .head .logo{margin-top:-3px}
-.jados .bell{position:relative}
-.jados .bell:after{content:'';position:absolute;width:7px;height:7px;border-radius:100%;top:9px;right:10px;background:var(--hot);border:1px solid black}
-.jados .socialTop{padding:0 16px}
-.jados .socialTop>.row{margin-top:4px}
-.jados .socialTop>.row b{font-size:16px;font-weight:600}
-.jados .socialTop>.row button,.jados .discover button{font-size:14px;color:#c8c8c8}
-.jados .following{display:flex;gap:11px;overflow-x:auto;scrollbar-width:none;margin-right:-16px}
-.jados .avatar,.jados .following button,.jados .following .avatar{display:block;border-radius:50%;overflow:hidden}
-.jados .avatar{width:37px;height:37px;flex:none}
-.jados .portrait{width:100%;height:100%;object-fit:cover}
-.jados .following button,.jados .following .avatar{height:50px;width:50px}
-.jados .following button:first-child{display:grid;place-items:center;background:#29292a;color:#ddd}
-.jados .following button:nth-child(3n){filter:grayscale(1)}
-.jados .invite{position:relative;background:linear-gradient(112deg,#262729,#19191b);margin:19px 0 14px;min-height:72px;border-radius:18px;display:flex;align-items:center;justify-content:center}
-.jados .invite button:first-of-type{font-size:15px;line-height:1.22;display:block;min-height:66px;z-index:1}
-.jados .invite button:last-of-type{position:absolute;z-index:2;right:-2px;top:-2px;color:#fff}
-.jados .invite button:last-of-type .ico{width:22px;background:#111b;border-radius:20px;padding:3px}
-.jados .invite .sparkle{width:76px;position:absolute;left:-3px;top:-8px;transform:rotate(7deg)}
-.jados .invite .friend{width:62px;position:absolute;right:0;bottom:0;color:var(--hot);filter:drop-shadow(0 2px 7px #000)}
-.jados .empty{text-align:center;display:grid;justify-items:center;padding:39px 0 48px;gap:10px}
-.jados .empty>div{display:flex;align-items:center;margin-bottom:5px}
-.jados .empty i,.jados .empty button{width:44px;height:44px;background:#252526;border:1px solid #080808;border-radius:100%;margin-left:-13px}
-.jados .empty p{max-width:235px;color:#b9babd}
-.jados .story,.jados .scene,.jados .recipeArt,.jados .scanView{position:relative;overflow:hidden;isolation:isolate}
-.jados .story{height:352px;margin-inline:14px;border-radius:19px;background:#465867}
-.jados .scene{height:100%;width:100%}
-.jados .scene>svg,.jados .scanMedia{position:absolute;inset:0;width:100%;height:100%}
-.jados .scene .jumper{transform-origin:50% 55%;transform:translate(var(--tx,1%),var(--ty,-2%)) rotate(var(--rot,-5deg)) scale(var(--scale,1.03))}
-.jados .b .jumper{filter:saturate(.35) contrast(1.12)}
-.jados .c .jumper{filter:sepia(.26) saturate(1.4) contrast(1.11)}
-.jados .story:after,.jados .recipeArt:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#000c,transparent 28%,transparent 51%,#000c 80%,#000e)}
-.jados .byline,.jados .caption,.jados .transport{position:absolute;z-index:1;left:12px;right:12px;display:flex;align-items:center;justify-content:space-between}
-.jados .byline{top:8px}
-.jados .byline button{text-align:left}
-.jados .byline small,.jados .caption span,.jados .mealList small,.jados .pill small{display:block}
-.jados .byline .avatar{border:1px solid #fff}
-.jados .caption{bottom:49px;display:block;left:15px}
-.jados .caption b{font-size:19px;line-height:1.16;letter-spacing:-.04em}
-.jados .caption span{font-size:13px;margin-top:3px}
-.jados .transport{bottom:1px;left:2px;right:1px;gap:5px}
-.jados .transport time{font:500 12px var(--mono)}
-.jados input[type=range]{appearance:none;flex:1;min-width:44px;height:44px;margin:0 6px;cursor:pointer;background:transparent}
-.jados input[type=range]::-webkit-slider-runnable-track{background:#fff6;height:4px;border-radius:4px}
-.jados input[type=range]::-webkit-slider-thumb{appearance:none;background:white;border-radius:100%;width:12px;height:12px;margin-top:-4px}
-.jados .postActions{display:flex;margin:3px 14px;gap:14px}
-.jados .postActions button:last-child{margin-left:auto}
-.jados .chosen{color:var(--hot)}
-.jados .chosen svg{fill:currentColor}
-.jados .discover{margin:0 17px}
-.jados .discover b{font-size:19px}
-.jados .masonry{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px}
-.jados .masonry>div{display:flex;flex-direction:column;gap:8px}
-.jados .masonry button{position:relative;height:178px;overflow:hidden;border-radius:4px;width:100%}
-.jados .masonry>div:last-child button:first-child,.jados .masonry>div:first-child button:nth-child(2){height:256px}
-.jados .masonry .foodArt,.jados .masonry .portrait,.jados .masonry .scene,.jados .masonry .tribe{width:100%;height:100%;object-fit:cover}
-.jados .masonry>div:last-child button:first-child .scene{--scale:1.3}
-.jados .dock{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);height:58px;width:314px;background:linear-gradient(114deg,#20242eeb,#161719f5);border:1px solid #ffffff17;box-shadow:0 8px 30px #0005;display:flex;align-items:center;justify-content:space-between;border-radius:45px;padding:6px 10px;z-index:4;backdrop-filter:blur(10px)}
-.jados .dock button{border-radius:100%;color:#c9cacc}
-.jados .dock .selected{background:#ffffff29;color:white}
-.jados .dock .avatar{width:27px;height:27px}
-.jados .dock button:nth-child(4){position:relative}
-.jados .dock button:nth-child(4):after{content:'';position:absolute;top:7px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--hot)}
-.jados .gridCrop{position:relative;height:360px;overflow:hidden}
-.jados .gridCrop .dock{bottom:12px}
-.jados .r3 .story{margin:0;height:420px;border-radius:0}
-.jados .r12 .head{margin-top:14px}
-.jados .score{width:100%;display:grid;grid-template-columns:41% 59%;color:#fff;padding:14px 19px;background:#141414;box-shadow:0 10px 19px #0002;border-radius:27px;min-height:194px}
-.jados .scoreSide{display:flex;flex-direction:column;align-items:flex-start;padding:6px 0 5px}
-.jados .scoreSide small,.jados .stats small,.jados .pass small{font:500 12px/1.1 var(--mono);text-transform:uppercase;letter-spacing:.046em}
-.jados .scoreSide small{color:#bfc0c2}
-.jados .score .scoreNo{font:400 58px/1.1 var(--body);letter-spacing:-.085em;margin:2px 0 6px}
-.jados .gridDots{display:grid;grid-template-columns:repeat(11,5px);gap:3.5px;margin-top:auto}
-.jados .gridDots i{display:block;width:5px;height:5px;border-radius:50%;background:#303032}
-.jados .gridDots .lit{background:var(--hot);box-shadow:0 0 6px var(--hot)}
-.jados .stats{display:grid;grid-template-rows:repeat(4,1fr)}
-.jados .stats>div{display:flex;gap:9px;align-items:center;border-bottom:1px solid #323235}
-.jados .stats>div:last-child{border:0}
-.jados .stats span{width:24px;height:24px;display:grid;place-items:center;background:var(--tone);border-radius:50%;color:black;--stroke:2.65}
-.jados .stats b{font:500 16px var(--body);margin-left:auto;letter-spacing:-.04em}
-.jados .stats small{font-size:12px;letter-spacing:.015em}
-.jados .today .screen,.jados .r11{background:#070708}
-.jados .todayScroll{padding:0 15px 40px}
-.jados .today .score{min-height:174px;padding-block:10px;border:1px solid #ffffff10}
-.jados .today .gridDots{gap:2.5px}
-.jados .passArea{position:relative;height:191px;isolation:isolate;display:flex;justify-content:space-between;align-items:flex-start}
-.jados .passArea .leftAvatar,.jados .passArea .bell{margin-top:46px}
-.jados .passArea .bell{background:#292a2d;border-radius:40px}
-.jados .aura{position:absolute;inset:0 -15px;z-index:-1;background:radial-gradient(ellipse at 50% 0,#fafaff94 0%,#77777e46 37%,transparent 76%)}
-.jados .passButton{position:absolute;top:-5px;left:50%;transform:translateX(-50%);width:181px;height:134px;align-items:stretch;z-index:2}
-.jados .passButton:active{transform:translateX(-50%) scale(.96)}
-.jados .foil,.jados .metal{background:radial-gradient(ellipse at 4% 80%,#c5c7cd,transparent 39%),linear-gradient(126deg,#999ca1,#f8fcf4 26%,#acbfcf 44%,#fcf7e5 71%,#a8acb6 88%,#e9ebe5);color:#0b0b0c;position:relative;isolation:isolate;overflow:hidden}
-.jados .foil:after,.jados .metal:after{position:absolute;content:'';inset:0;background:repeating-linear-gradient(0deg,#fff2 0 1px,#0001 1px 2px);opacity:.48;pointer-events:none;z-index:-1}
-.jados .pass{width:100%;border-radius:0 0 11px 11px;mask:radial-gradient(circle at bottom,transparent 13px,black 14px)}
-.jados .a .pass{background:linear-gradient(124deg,#515835,#f1ff94 29%,#f2ff16 77%,#f8ffb0)}
-.jados .c .pass{background:linear-gradient(136deg,#ff9e85,#ff8266 36%,#ff6244 78%,#ffb59e)}
-.jados .pass .logo{color:black;position:absolute;right:-20px;bottom:38px;transform:rotate(90deg);font-size:21px}
-.jados .pass .stamp{position:absolute;width:39px;bottom:12px;left:10px}
-.jados .pass small{position:absolute;top:51px;left:11px}
-.jados .balance{position:absolute;bottom:0;left:50%;transform:translateX(-50%);text-align:center}
-.jados .balance small{color:#c4c5c6;display:block}
-.jados .balance div{font-size:37px;line-height:1.1;font-weight:500;letter-spacing:-.045em}
-.jados .balance span{color:#89898c}
-.jados .roundActions{display:flex;align-items:center;justify-content:space-evenly;padding:10px 0 14px;gap:8px}
-.jados .roundActions button{flex-direction:column;font-size:13px;gap:5px;width:61px}
-.jados .roundActions span{border-radius:50%;height:46px;width:46px;display:grid;place-items:center;background:linear-gradient(#27282a,#18191a);border:1px solid #ffffff0e}
-.jados .r11 .miniPhone{padding:0 16px 16px}
-.jados .nextMeal{width:100%;justify-content:space-between;gap:6px;padding:0 5px;min-height:47px;font-size:14px}
-.jados .nextMeal span{color:#c1c1c1}
-.jados .nextMeal b{margin-left:auto}
-.jados .light{background:#fbfbfc;color:#0b0b0c;border-radius:24px}
-.jados .nutrition{padding:10px 13px 3px}
-.jados .macros{display:grid;grid-template-columns:50% 50%;align-items:center}
-.jados .macroRing{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;height:163px}
-.jados .macroRing svg{position:absolute;width:100%;height:100%}
-.jados .macroRing b{font-size:23px;letter-spacing:-.05em}
-.jados .macroRing small{color:#454649}
-.jados .tiles{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-.jados .tiles>div{padding:10px 6px;border-radius:13px;background:#f0f0f3}
-.jados .tiles b,.jados .tiles small{display:block}
-.jados .tiles small:before{content:'';display:inline-block;width:7px;height:7px;background:#3977ff;border-radius:10px;margin-right:3px}
-.jados .tiles div:nth-child(2) small:before{background:#ffae0e}
-.jados .tiles div:nth-child(3) small:before{background:#7449e9}
-.jados .tiles div:nth-child(4) small:before{background:#1ebe8f}
-.jados .tiles b{font-size:17px;letter-spacing:-.035em;margin-top:4px}
-.jados .range{display:flex;align-items:center;justify-content:center;gap:10px}
-.jados .range button{font-weight:600;color:#505157;padding:0 8px;font-size:13px}
-.jados .range button.selected{color:black;font-weight:800;text-decoration:underline;text-underline-offset:4px}
-.jados .mealList{margin-top:9px;padding:16px}
-.jados .mealList strong{display:block;font-size:18px}
-.jados .mealList small{color:#55555b;display:block;margin-top:5px}
-.jados .mealList button{width:100%;padding:9px 0;justify-content:flex-start;border-bottom:1px solid #ddd;text-align:left;gap:10px;font-size:14px}
-.jados .mealList button b:last-child{margin-left:auto}
-.jados .foodIcon{background:#cde2ff;width:38px;height:38px;display:grid;place-items:center;border-radius:50%}
-.jados .mealList button:nth-child(3) .foodIcon{background:#ffdac9}
-.jados .mealList button:nth-child(4) .foodIcon{background:#dfd2ff}
-.jados .r15{padding:14px;background:#ececef}
+.jados button:active { transform: scale(.96) }
+.jados button svg, .jados .ico, .jados .kit button, .jados .kit a { flex: none }
+.jados button b { font-weight: 750 }
+.jados input { font: inherit }
+.jados svg, .jados img { display: block }
+.jados .a {
+  --hot: #f2ff16; --warm: #ff7641; --soft: #a1eeff; --body: 'Space Grotesk', Arial, sans-serif;
+  --head: Unbounded, Arial, sans-serif; --paper: #0e0f0c; --speed: .32s; --ease: cubic-bezier(.16,.85,.17,1); --cat: #f2ff16
+}
+.jados .b {
+  --hot: #86edff; --warm: #ffabd5; --soft: #c3caff; --body: var(--base); --head: 'Archivo Black', Arial, sans-serif;
+  --paper: #101216; --speed: .48s; --ease: cubic-bezier(.34,.06,.12,1); --cat: #86edff
+}
+.jados .c {
+  --hot: #ff6244; --warm: #fac65d; --soft: #ffa9d9; --body: var(--base); --head: 'Bricolage Grotesque', Arial, sans-serif;
+  --paper: #110e0d; --speed: .4s; --ease: cubic-bezier(.15,.95,.38,1.15); --cat: #ff6244
+}
+.jados .logo { display: inline-block; font: 900 30px/.99 var(--head); color: var(--hot); letter-spacing: -.078em; white-space: nowrap }
+.jados .a .logo { transform: scaleX(1.06); letter-spacing: -.085em }
+.jados .b .logo { font-weight: 400; letter-spacing: -.09em }
+.jados .c .logo { font-weight: 800; transform: skewX(-13deg) scaleX(1.13); font-size: 36px; letter-spacing: -.085em }
+.jados .kit small { font: 500 12px/1.3 var(--body); letter-spacing: 0 }
+.jados .kit button { letter-spacing: inherit }
+.jados .kit b { font-weight: 700 }
+.jados .screen { height: 100%; position: relative; overflow: hidden; background: var(--paper) }
+.jados .head { display: flex; align-items: center; justify-content: space-between }
+.jados .head .logo { margin-top: -3px }
+.jados .b .head .logo {
+  background: linear-gradient(165deg,#b8c7ce,#fff 34%,var(--hot) 52%,#bcbdc3 61%,white 79%); color: transparent;
+  background-clip: text
+}
+.jados .c .head .logo { transform: skewX(-15deg) scaleX(1.22) rotate(-5deg) }
+.jados .bell { position: relative }
+.jados .bell:after {
+  content: ''; position: absolute; width: 7px; height: 7px; border-radius: 100%; top: 9px; right: 10px; background: var(--hot);
+  border: 1px solid black
+}
 
-.jados .coach .screen,.jados .orbSet{background:#000}
-.jados .coachContent{padding:47px 16px 28px;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:6px}
-.jados .coachTitle{text-align:center;font-size:15px}
-.jados .face{display:flex;align-items:center;justify-content:center;gap:12%;width:47px;height:47px;flex:none;border-radius:50%;background:radial-gradient(circle at 35% 22%,#fff,var(--face,#99e8ff) 75%);box-shadow:0 0 16px color-mix(in srgb,var(--face,#99e8ff) 42%,transparent);transform:rotate(-9deg)}
-.jados .face i{height:25%;width:11%;border-radius:10px;background:#121315}
-.jados .island .face{width:23px;height:23px}
-.jados .wave{display:flex;gap:2px;align-items:center;height:24px;color:var(--face,#99e8ff)}
-.jados .wave i{width:3px;background:currentColor;border-radius:6px}
-.jados .island .wave{height:19px}
-.jados .orbSet{text-align:center;display:grid;justify-items:center;background:black}
-.jados .coachOrbWrap{position:relative;width:154px;height:154px;display:grid;place-items:center}
-.jados .coachOrbWrap .orb{position:absolute;width:154px}
-.jados .coachOrbWrap .dashFace{width:64px;z-index:1}
-.jados .coachSource{align-self:flex-start;min-height:44px;padding:0 12px;border-radius:22px;background:#191a1e;border:1px solid #ffffff28;font-size:12px;color:#e6e8ec;margin:-2px 0 2px}
-.jados .coachSource .ico{color:var(--hot)}
-.jados .postNotice{margin:0 14px 10px;padding:22px 18px;border-radius:19px;background:#18191c;border:1px solid #ffffff24;text-align:center;display:grid;justify-items:center;gap:8px}
-.jados .postNotice p{font-size:14px;color:#c9ccd0;margin:0}
-.jados .sheet .dangerRow{color:#ff9c8a}
-.jados .sheet .primary.dangerBtn{background:#ff6244;color:#080808}
-.jados .orb{width:185px;aspect-ratio:1;filter:drop-shadow(0 0 13px #f4511961)}
-.jados .orb svg{width:100%;height:100%;overflow:visible}
-.jados .r9 .orb{width:240px;margin:20px 0}
-.jados .stateRow,.jados .stateChips{display:flex;gap:8px;align-items:center;justify-content:center}
-.jados .stateRow button{border-radius:100%;color:#b8b9bb}
-.jados .stateRow .selected{color:#ff974e;background:#2d190d;box-shadow:inset 0 0 0 1px #ffb87755}
-.jados .request{align-self:flex-end;background:#242427;border-radius:23px 23px 3px 23px;padding:12px 15px}
-.jados .tasks{display:flex;align-items:center;gap:14px;padding:13px 14px;background:linear-gradient(110deg,#262729,#121315);border-radius:21px;box-shadow:inset 0 0 0 1px #ffffff11;font-size:13px}
-.jados .tasks>div span,.jados .tasks>div b{display:block}
-.jados .tasks>div span{color:#b4b7bc}
-.jados .tasks>div b{margin:5px 0}
-.jados .chips{display:flex;gap:6px;flex-direction:column;margin-left:auto}
-.jados .chips i{font:600 12px var(--body);color:#92f5be;background:#103c2c;border-radius:15px;padding:4px 9px;text-align:center}
-.jados .chips i+i{color:#ffcf86;background:#493114}
-.jados .islandStudy{padding-top:59px}
-.jados .stateChips{margin-top:13px}
-.jados .stateChips button{font-size:13px;padding:0 10px;border-radius:12px;background:#28292a}
-.jados [data-state="0"]{--face:#eee}
-.jados [data-state="1"]{--face:#9aa9ff}
-.jados [data-state="2"]{--face:#83caff}
-.jados [data-state="3"]{--face:#81ffb4}
-.jados [data-state="4"]{--face:#ff7e67}
-.jados [data-state="4"] .face i{height:9%;width:18%;transform:rotate(22deg)}
-.jados [data-state="4"] .face i+i{transform:rotate(-22deg)}
-.jados [data-state="3"] .face i{height:15%;width:14%}
-.jados .reply{font-size:16px;line-height:1.38;margin:3px 0}
-.jados .chart{padding:14px 15px 10px;border-radius:22px;background:#151516}
-.jados .chart small{color:#d0d0d2}
-.jados .bars{display:flex;align-items:end;justify-content:space-between;gap:6px;margin-top:10px}
-.jados .bars>div{display:grid;justify-items:center;gap:4px;flex:1;font-size:12px}
-.jados .bars i{display:block;width:21px;background:#69696e;border-radius:6px 6px 2px 2px}
-.jados .bars div:nth-child(5) i{background:var(--hot)}
-.jados .suggest,.jados .ask{display:flex;align-items:center;gap:8px}
-.jados .suggest button{flex:1;font-weight:600;border:1px solid #555;border-radius:25px;font-size:14px}
-.jados .ask{background:#242427;border-radius:34px;padding:5px}
-.jados .ask button:nth-child(2){color:#bfbfc2;flex:1;justify-content:flex-start}
-.jados .ask button:last-child,.jados .recipeActions button:last-child{background:var(--hot);color:#080808;border-radius:40px}
-.jados .recipeArt{height:463px;background:black}
-.jados .recipeArt .foodArt{width:100%;height:100%;filter:grayscale(1) contrast(1.25) brightness(.5);transform:scale(1.14)}
-.jados .c .recipeArt .foodArt{filter:sepia(.68) brightness(.55) saturate(1.9)}
-.jados .a .recipeArt .foodArt{filter:saturate(.57) brightness(.47)}
-.jados .recipeArt .bigType{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-90deg);font:400 204px/.95 Anton,Impact,sans-serif;letter-spacing:-.036em;text-align:center;white-space:nowrap;color:#fff;mix-blend-mode:screen;display:grid;justify-items:center}
-.jados .recipeArt .bigType span{display:block;transform:scaleX(1.12)}
-.jados .recipeArt:after{background:linear-gradient(#0009,transparent 22%,transparent 90%,#0004)}
-.jados .recipeArt small{position:absolute;left:54%;top:51%;font:500 12px/1 var(--mono);background:#101010;color:white;padding:4px}
-.jados .recipeArt button{position:absolute;top:48px;left:15px;z-index:2;border-radius:100%;background:#000a}
-.jados .split{display:flex;gap:4px;align-items:center;justify-content:space-between;padding:12px 16px;background:#090909}
-.jados .stack{display:flex;padding-left:11px}
-.jados .stack .avatar{width:30px;height:30px;border:2px solid #111;margin-left:-11px}
-.jados .split>span+span{font-size:12px}
-.jados .split div{margin:auto;display:flex;background:#fff;color:#090909;border-radius:30px}
-.jados .split div button:first-child{padding-inline:21px;min-width:82px;border-right:1px solid #bbb}
-.jados .recipeBody{padding:10px 16px 35px}
-.jados .recipeBody>.row:first-child{font-size:21px;letter-spacing:-.05em}
-.jados .recipeBody>.row:nth-child(2){font-size:14px;color:#bbb;margin:4px 0 13px}
-.jados .label{width:100%;height:143px;padding:13px;background:linear-gradient(168deg,#1c2126 8%,#626b71 26%,#393c41 32%,#8b8d92 40%,#4d555b 50%,#262729 75%,#838989 97%);box-shadow:inset 0 1px 3px #eee8,inset 0 -4px 7px #0009;border-radius:10px 10px 2px 2px;color:#fff;transform:perspective(520px) rotateY(-3deg)}
-.jados .label:before{position:absolute;content:'';inset:0;background:linear-gradient(80deg,#fff6,transparent 13%,transparent 85%,#0003 90%,#fff5);z-index:-1}
-.jados .labelSticker,.jados .specText{font:500 12px/1.13 var(--mono);position:absolute;top:9px;padding:5px;transform:rotate(1deg)}
-.jados .labelSticker{left:16px;color:#171218;background:#f3aad0}
-.jados .labelSticker span{display:block}
-.jados .specText{right:14px;background:#161b1fbd}
-.jados .label .logo{font:400 66px/.94 'Archivo Black',Arial;letter-spacing:-.095em;color:white;position:absolute;bottom:9px;left:11px;text-shadow:0 2px 10px #000a}
-.jados .codeGrid{display:grid;grid-template-columns:repeat(10,4px);position:absolute;right:16px;bottom:14px}
-.jados .codeGrid i{height:4px}
-.jados .recipeActions{margin-top:16px}
-.jados .recipeActions button{font-size:14px;padding:0 16px}
-.jados .r18 .label,.jados .brandArt .label{height:190px}
-.jados .widgetTitle{display:flex;align-items:center;justify-content:space-between;padding:48px 18px 10px}
-.jados .widgetTitle button{font-size:13px;background:#101115;border-radius:25px;padding:0 14px}
-.jados .widgetTitle .logo{color:#0a0b0c}
-.jados .widgets .screen,.jados .widgetSet{background:linear-gradient(135deg,#dfe0e1,#a8a9ab)}
-.jados .widgets .status{color:#101114}
-.jados .widgetSet{padding:15px 18px 25px;display:grid;gap:17px;background:none}
-.jados .pill{width:100%;background:black;color:white;box-shadow:0 11px 17px #0003;border-radius:38px;padding:13px 22px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:15px}
-.jados .pill b{font-size:23px;letter-spacing:-.035em;font-weight:500}
-.jados .pill small{font-size:13px}
-.jados .pill.timer{color:#62deff;padding:10px 15px}
-.jados .timer svg:first-child{width:40px}
-.jados .timer .clock{font-size:30px}
-.jados .timer small{color:#bcbdc3}
-.jados .pill.timer button,.jados .friend button{background:#28292c;border-radius:25px}
-.jados .pill.run{color:#ff617c;border-radius:32px}
-.jados .run svg{height:65px}
-.jados .run>div:last-child{text-align:right;min-width:110px}
-.jados .run>div:last-child small{padding:3px 0;border-bottom:1px solid #632532}
-.jados .pill.heart{color:#ff4185;justify-content:flex-start;gap:5px}
-.jados .heart svg:last-child{width:130px;margin-left:auto}
-.jados .heart svg:first-child{fill:currentColor}
-.jados .pill.heart b{font-size:32px}
-.jados .pill.water,.jados .pill.sunset,.jados .pill.friend{display:block;border-radius:31px;padding:14px 22px}
-.jados .water{--tone:#50baff;color:#74c9ff}
-.jados .friend{--tone:#cc7cf0}
-.jados .pill.friend .row:first-child{color:#d997ff}
-.jados .pill.friend button:first-of-type{margin-left:auto}
-.jados .pill.friend .row{gap:8px}
-.jados .track{height:8px;border-radius:9px;background:color-mix(in srgb,var(--tone) 35%,#101113);margin:13px 0 7px}
-.jados .track i{display:block;background:var(--tone);width:62.5%;border-radius:9px;height:100%;position:relative}
-.jados .track i:after{content:'';width:13px;height:13px;border:3px solid white;border-radius:22px;position:absolute;right:-8px;top:-5px;background:#36374e}
-.jados .friend .track{margin-bottom:15px}
-.jados .daylight{display:grid;grid-template-columns:2fr 1fr 1.6fr;gap:5px;margin:9px 0}
-.jados .daylight i{height:32px;border-radius:40px;background:linear-gradient(90deg,#53bbfc,#8dbaff,#ffe29a)}
-.jados .daylight i:nth-child(2){background:linear-gradient(90deg,#ffe09a,#ff715d)}
-.jados .daylight i:nth-child(3){background:linear-gradient(90deg,#f9604f,#5c82bc,#193873)}
-.jados .audio .wave{height:34px;color:#ff62ab;gap:3px}
-.jados .audio b{font-size:15px}
-.jados .metal{background:conic-gradient(from 102deg at 91% 47%,#90999d,#dededa 4%,#7c838b 9%,#d8dce0 14%,#77808b 18%,#414a56 25%,#c3c8c9 42%,#707a86 63%,#dee0d4 80%,#787f82 98%)}
-.jados .sampleMetal{height:373px}
-.jados .lockwall{height:100%;padding-top:70px}
-.jados .lockclock{text-align:center;color:#0a0c10}
-.jados .lockclock small{font-size:17px}
-.jados .lockclock b{display:block;font:600 89px/1 var(--body);letter-spacing:-.08em}
-.jados .edge{display:flex;align-items:center;gap:14px;position:absolute;left:0;top:50%;transform:translateY(-50%)}
-.jados .edge>div{border-radius:0 27px 27px 0;padding:13px 7px 13px 0;background:#000;position:relative}
-.jados .edge>div:before,.jados .edge>div:after{content:'';position:absolute;width:29px;height:30px;left:0;background:radial-gradient(circle at 100% 0,transparent 28px,#000 29px);bottom:100%}
-.jados .edge>div:after{top:100%;transform:scaleY(-1)}
-.jados .edge button{display:flex;width:44px;height:48px;color:#b1b4ba}
-.jados .edge button.selected{color:#d296ff}
-.jados .edge button.selected svg{fill:currentColor}
-.jados .edge strong{color:white;font-weight:800;background:#27292bbf;padding:4px 6px;border-radius:5px}
-.jados .lockwall .edge{top:342px}
-.jados .lockset{position:absolute;bottom:34px;left:16px;right:16px;display:grid;gap:12px}
-.jados .lockset .score{min-height:178px}
-.jados .scanView{height:570px;background:#f9f9f9;color:#111}
-.jados .scanMedia>svg,.jados .scanMedia .scene{width:100%;height:100%;object-fit:cover}
-.jados .scanMedia>.foodArt{background:#16320e}
-.jados .specRead{position:absolute;top:23px;left:17px;font:600 12px/1.1 var(--mono);background:#ffffffe6;color:#050506;padding:8px}
-.jados .reel{position:absolute;right:16px;top:96px;display:grid;gap:9px}
-.jados .reel button{width:66px;height:66px;background:#111;border:2px solid white;border-radius:100%;overflow:hidden}
-.jados .reel button>*{width:100%;height:100%}
-.jados .scrubber{display:flex;align-items:center;justify-content:space-between;position:absolute;left:15px;right:15px;bottom:18px;padding:0 14px;border-radius:12px;background:white;font:600 12px var(--mono)}
-.jados .scrubber input[type=range]::-webkit-slider-runnable-track{background:#ddd}
-.jados .scrubber input[type=range]::-webkit-slider-thumb{background:#111;border-radius:1px;width:5px;height:20px;margin-top:-8px}
-.jados .warp,.jados .tribe{height:100%;width:100%;background:var(--cat);color:#050505;overflow:hidden;position:relative}
-.jados .tribe .cat{width:65%;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
-.jados .tribe .curve{width:100%;position:absolute;inset:0;height:100%;opacity:.79}
-.jados .warp{display:flex;flex-direction:column;background:#020203;color:var(--hot);font:600 14px var(--mono);text-transform:uppercase}
-.jados .globe{width:187px;position:relative;overflow:hidden;border-radius:100%}
-.jados .cut0,.jados .cut1,.jados .cut2{position:absolute;left:0;right:0;height:5%;background:#020203;top:23%;transform:rotate(-11deg)}
-.jados .cut1{top:52%;transform:rotate(6deg)}
-.jados .cut2{top:73%;transform:rotate(-5deg)}
-.jados .r4 .warp,.jados .r6 .tribe{height:300px}
-@media(max-width:429px){.jados .phone{box-shadow:inset 0 0 0 1px #555}}
+.jados .socialTop { padding: 0 16px }
+.jados .socialTop>.row { margin-top: 4px }
+.jados .socialTop>.row b { font-size: 16px; font-weight: 600 }
+.jados .socialTop>.row button, .jados .discover button { font-size: 14px; color: #c8c8c8 }
+.jados .following { display: flex; gap: 11px; overflow-x: auto; scrollbar-width: none; margin-right: -16px }
+.jados .avatar, .jados .following button, .jados .following .avatar { display: block; border-radius: 50%; overflow: hidden }
+.jados .avatar { width: 37px; height: 37px; flex: none }
+.jados .portrait { width: 100%; height: 100%; object-fit: cover }
+.jados .following button, .jados .following .avatar { height: 50px; width: 50px }
+.jados .following button:first-child { display: grid; place-items: center; background: #29292a; color: #ddd }
+.jados .following button:nth-child(3n) { filter: grayscale(1) }
+.jados .invite {
+  position: relative; background: linear-gradient(112deg,#262729,#19191b); margin: 19px 0 14px; min-height: 72px;
+  border-radius: 18px; display: flex; align-items: center; justify-content: center
+}
+.jados .b .invite { background: linear-gradient(123deg,#505156,#252729 19%,#111416 72%,#42464a) }
+.jados .invite button:first-of-type { font-size: 15px; line-height: 1.22; display: block; min-height: 66px; z-index: 1 }
+.jados .invite button:last-of-type { position: absolute; z-index: 2; right: -2px; top: -2px; color: #fff }
+.jados .invite button:last-of-type .ico { width: 22px; background: #111b; border-radius: 20px; padding: 3px }
+.jados .invite .sparkle { width: 76px; position: absolute; left: -3px; top: -8px; transform: rotate(7deg) }
+.jados .c .invite .sparkle { transform: rotate(-23deg); filter: sepia(1) saturate(2) }
+.jados .invite .friend { width: 62px; position: absolute; right: 0; bottom: 0; color: var(--hot); filter: drop-shadow(0 2px 7px #000) }
 
-.jados .tribe .curve{mask-image:radial-gradient(ellipse 44% 26% at 50% 50%,transparent 63%,black 69%);opacity:1}
-.jados .tribe .cat{width:61%}
-.jados .c .tribe{background:#ec492c}
-.jados .r6 .tribe{height:390px}
-.jados .r6 .curve{width:125%;left:-12%;height:100%}
-.jados .scanView .reel{transition:transform .44s ease}
-.jados .scanView.overview{background:#fff}
-.jados .overview .scanMedia{visibility:hidden}
-.jados .overview .reel{transform:translateX(-133px);top:43px;gap:11px}
-.jados .overview .reel button{width:91px;height:91px}
-.jados .overview .reel button:nth-child(3){border-radius:25px;transform:scale(1.28);margin:11px 0}
-.jados .overview .specRead{padding:0;left:9px;top:162px;width:108px;font-size:12px}
-.jados .reel .scene{position:relative}
-.jados .overview .scrubber{border:1px solid #ccc}
-.jados .scanView:not(.overview) .reel{right:9px}
-.jados .scanView:not(.overview) .reel button{width:50px;height:50px}
-.jados .scanMedia{overflow:hidden}
-.jados .scanMedia>svg{transform:scale(var(--zoom,1.14))}
-.jados .metal{background:radial-gradient(ellipse 106% 73% at 101% 119%,#222b36 15%,#d1d3ce 35%,#718090 43%,#2e3a46 49%,transparent 55%),radial-gradient(ellipse 100% 135% at 96% -64%,#f5f3e5 52%,#9ca2a9 77%,#4e5e6e 92%,transparent 97%),linear-gradient(119deg,#566d80,#c2c7c8 35%,#6e7d8c 70%,#2c415a)}
-.jados .edge strong{background:#13171ab0;letter-spacing:.02em}
-.jados .edge button.selected{color:#da85ff}
-.jados .sampleMetal{border-left:7px solid #101113;box-shadow:inset 4px 0 4px #12151580}
-.jados .lockclock,.jados .locked .status{color:#050607}
-.jados .lockclock{text-shadow:0 0 16px #fff7}
-.jados .crimp{position:absolute;left:0;right:0;bottom:0;top:0;z-index:-1;background:radial-gradient(ellipse 15% 118% at 0 65%,#eeeeef 5%,#484749 24%,#a5acae 36%,transparent 47%),radial-gradient(ellipse 17% 87% at 100% 68%,#202223 10%,#a5a7b4 29%,transparent 49%),linear-gradient(2deg,#171920 1%,#c2c7cc 4%,transparent 7%,transparent 78%,#303434 80%,#b7bcbf 81%,#171d22 84%,#3e464d 97%)}
-.jados .label{border:1px solid #e5e6e655;border-bottom:5px double #919497}
-.jados .label .logo{bottom:12px}
-.jados .r18 .label,.jados .brandArt .label{transform:perspective(450px) rotateX(10deg) rotateZ(3deg);box-shadow:0 27px 16px -16px #15151782,inset 0 0 14px #fff6}
-.jados .r18{background:linear-gradient(#1b252a,#a0a6ac 72%,#eee);padding:66px 22px}
-.jados .r18 .logo,.jados .brandArt .label .logo{font-size:70px;left:16px}
-.jados .r18 .codeGrid,.jados .brandArt .codeGrid{bottom:73px}
-.jados .b .label .logo{color:#fff}
-.jados .orb .petal{mix-blend-mode:screen;transform-origin:105px 105px;filter:blur(1.2px)}
-.jados .orb .petals{filter:drop-shadow(0 0 8px #ff641b);transform-origin:center}
-.jados .orb .halo{transform-origin:center}
-.jados .kit .orb{transition:transform .32s}
-.jados [data-state="1"] .orb{transform:scale(.83);filter:hue-rotate(174deg) drop-shadow(0 0 11px #67caff)}
-.jados [data-state="2"] .orb{filter:hue-rotate(18deg) drop-shadow(0 0 17px #ff7a0c)}
-.jados [data-state="4"] .orb{filter:hue-rotate(-23deg)}
-.jados [data-state="0"] .orb{filter:saturate(.17);transform:scale(.75)}
-.jados .widgetSet{gap:13px;padding-top:11px}
-.jados .widgets .widgetSet{padding-bottom:28px}
-.jados .widgets .pill.run{padding-block:10px}
-.jados .widgets .pill.sunset{padding-block:10px}
-.jados .widgets .pill.friend{padding-block:10px}
-.jados .widgets .pill.audio{padding-block:10px}
-.jados .tagArt{position:absolute;right:14px;bottom:61px;z-index:2;pointer-events:none;color:var(--hot);width:43px;font:500 12px var(--mono)}
-.jados .tagArt .stamp{width:32px}
-.jados .b .tagArt{width:auto;color:black;background:linear-gradient(140deg,#a7adb7,#fff,#bbc3c9);padding:5px 9px;transform:rotate(6deg)}
-.jados .c .tagArt{width:83px;transform:rotate(-8deg)}
-.jados .c .tagArt g{fill:var(--hot)}
-.jados .c .tagArt .tail{stroke:var(--hot)}
-.jados .c .tagArt g:last-child{fill:#151515}
-.jados .c .invite .sparkle{transform:rotate(-23deg);filter:sepia(1) saturate(2)}
-.jados .b .invite{background:linear-gradient(123deg,#505156,#252729 19%,#111416 72%,#42464a)}
-.jados .b .head .logo{background:linear-gradient(165deg,#b8c7ce,#fff 34%,var(--hot) 52%,#bcbdc3 61%,white 79%);color:transparent;background-clip:text}
-.jados .c .head .logo{transform:skewX(-15deg) scaleX(1.22) rotate(-5deg)}
-.jados .c .story .scene{transform:scaleX(-1)}
-.jados .b .story .scene{transform:scale(1.09) translateY(3%)}
-.jados .b .story .jumper{filter:saturate(.12) contrast(1.1)}
-.jados .story .scene{--scale:.94;--ty:1%}
-.jados .story:after{background:linear-gradient(#000d,transparent 33%,transparent 53%,#000d 81%,#000e)}
-.jados .byline{text-shadow:0 1px 4px #000}
-.jados .byline button{text-shadow:0 1px 3px #000}
-.jados .masonry button .portrait{height:100%}
-.jados .masonry button .scene{flex:none}
-.jados .masonry button>.portrait,.jados .masonry button>.foodArt{position:absolute;inset:0}
-.jados .sample.r10 .tasks{min-height:102px}
-.jados .kit .chips i{font-style:normal}
-.jados .widgetSet .pill{flex:none}
+.jados .story, .jados .scene, .jados .recipeArt { position: relative; overflow: hidden; isolation: isolate }
+.jados .story { height: 352px; margin-inline: 14px; border-radius: 19px; background: #465867 }
+.jados .scene { height: 100%; width: 100% }
+.jados .scene>svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.jados .scene .jumper {
+  transform-origin: 50% 55%; transform: translate(var(--tx,1%),var(--ty,-2%)) rotate(var(--rot,-5deg)) scale(var(--scale,1.03))
+}
+.jados .b .jumper { filter: saturate(.35) contrast(1.12) }
+.jados .c .jumper { filter: sepia(.26) saturate(1.4) contrast(1.11) }
+.jados .c .story .scene { transform: scaleX(-1) }
+.jados .b .story .scene { transform: scale(1.09) translateY(3%) }
+.jados .b .story .jumper { filter: saturate(.12) contrast(1.1) }
+.jados .story .scene { --scale: .94; --ty: 1% }
+.jados .story:after, .jados .recipeArt:after { content: ''; position: absolute; inset: 0; pointer-events: none }
+.jados .story:after { background: linear-gradient(#000d,transparent 33%,transparent 53%,#000d 81%,#000e) }
+.jados .caption, .jados .transport {
+  position: absolute; z-index: 1; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between
+}
+.jados .caption span, .jados .mealList small, .jados .pill small { display: block }
+.jados .caption { bottom: 49px; display: block; left: 15px }
+.jados .caption b { font-size: 19px; line-height: 1.16; letter-spacing: -.04em }
+.jados .caption span { font-size: 13px; margin-top: 3px }
+.jados .story .caption, .jados .story .transport { text-shadow: 0 1px 4px #000 }
+.jados .transport { bottom: 1px; left: 2px; right: 1px; gap: 5px }
+.jados .transport time { font: 500 12px var(--mono) }
+.jados input[type=range] { appearance: none; flex: 1; min-width: 44px; height: 44px; margin: 0 6px; cursor: pointer; background: transparent }
+.jados input[type=range]::-webkit-slider-runnable-track { background: #fff6; height: 4px; border-radius: 4px }
+.jados input[type=range]::-webkit-slider-thumb {
+  appearance: none; background: white; border-radius: 100%; width: 12px; height: 12px; margin-top: -4px
+}
+.jados .chosen { color: var(--hot) }
+.jados .chosen svg { fill: currentColor }
+.jados .discover { margin: 0 17px }
+.jados .discover b { font-size: 19px }
+.jados .masonry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 12px }
+.jados .masonry>div { display: flex; flex-direction: column; gap: 8px }
+.jados .masonry button { position: relative; height: 178px; overflow: hidden; border-radius: 4px; width: 100% }
+.jados .masonry>div:last-child button:first-child, .jados .masonry>div:first-child button:nth-child(2) { height: 256px }
+.jados .masonry .foodArt, .jados .masonry .portrait, .jados .masonry .scene { width: 100%; height: 100%; object-fit: cover }
+.jados .masonry button>.portrait, .jados .masonry button>.foodArt { position: absolute; inset: 0 }
+.jados .masonry button .portrait { height: 100% }
+.jados .masonry button .scene { flex: none }
+.jados .masonry>div:last-child button:first-child .scene { --scale: 1.3 }
 
-.jados .c .brandPanel .logo{font-size:72px}
-.jados .kit .label .logo,.jados .brandArt .label .logo{transform:none;left:16px}
-.jados .pass .logo{right:10px;bottom:12px;transform:rotate(90deg) translateX(100%);transform-origin:right bottom}
-.jados .pass .logo{writing-mode:vertical-rl;transform:none}
-.jados .daylight i:first-child:after{content:'';display:block;width:16px;height:16px;margin:8px 0 0 14px;border-radius:50%;background:#fff}
-.jados .track:after{content:'';display:block;width:6px;height:6px;border-radius:100%;background:#fff;position:relative;top:-7px;left:95%;box-shadow:-76px 0 #fff7,-192px 0 #fff8}
-.jados .chips i{white-space:nowrap}
-.jados .kit[data-state="4"] .chips i:first-child{background:#582425;color:#ffd8cb}
-.jados .tasks .face{height:44px;width:44px}
-.jados .today .scroll{scroll-padding-top:47px}
-.jados .widgetTitle{padding-top:49px}
-.jados .community .scroll{scroll-padding-top:49px}
-.jados .community .status{background:linear-gradient(var(--paper) 8%,transparent)}
-.jados .b .brandPanel .logo{letter-spacing:-.075em}
-.jados .tagArt .cat .hind,.jados .tagArt .cat .fore{fill:var(--hot)}
-.jados .a .story .tagArt{bottom:66px}
-.jados .r5 .scanView .reel button{position:relative}
-.jados .r5 .scanView .reel button .scene{width:100%;flex:none}
-.jados .r10 .islandStudy{padding-top:63px}
-.jados .r14 .widgetSet{padding-block:28px}
-.jados .locked .status{background:linear-gradient(#d6e0e878,transparent)}
-.jados .community .status{background:var(--paper)}
-.jados .discoverType{width:100%;height:100%;color:#121210;background:var(--hot);font:400 78px/.93 Anton,sans-serif;letter-spacing:-.04em;display:grid;place-items:center;transform:rotate(-7deg) scale(1.15)}
-.jados .kit .label .logo{font-size:61px;letter-spacing:-.08em}
-.jados .story .byline button:first-child{background:#0006;border-radius:26px;padding:1px 10px 1px 3px}
-.jados .story .caption,.jados .story .transport{text-shadow:0 1px 4px #000}
-.jados .sheet .listChoice{font-size:14px}
-.jados .c .pass .logo{font-size:22px}
-.jados .c .brandPanel .logo{font-size:66px}
-.jados .a .brandPanel .logo{font-size:61px}
-/* Opus: tabular figures only where digits change in place. Schibsted Grotesk (Wildtype, Alloy) also widens . and , under tnum, which put gaps in "@ari.moves" and before full stops. */
-.jados .kit .clock,.jados .kit .lockclock b,.jados .kit .scoreNo,.jados .kit .stepNumber b,.jados .kit .resultNumber b,.jados .kit .programTitle>span,.jados .stepNumber b,.jados .resultNumber b,.jados .meter{font-variant-numeric:tabular-nums}
+.jados .score {
+  width: 100%; display: grid; grid-template-columns: 41% 59%; color: #fff; padding: 14px 19px; background: #141414;
+  box-shadow: 0 10px 19px #0002; border-radius: 27px; min-height: 194px
+}
+.jados .scoreSide { display: flex; flex-direction: column; align-items: flex-start; padding: 6px 0 5px }
+.jados .scoreSide small, .jados .stats small, .jados .pass small {
+  font: 500 12px/1.1 var(--mono); text-transform: uppercase; letter-spacing: .046em
+}
+.jados .scoreSide small { color: #bfc0c2 }
+.jados .score .scoreNo { font: 400 58px/1.1 var(--body); letter-spacing: -.085em; margin: 2px 0 6px }
+.jados .gridDots { display: grid; grid-template-columns: repeat(11, 5px); gap: 3.5px; margin-top: auto }
+.jados .gridDots i { display: block; width: 5px; height: 5px; border-radius: 50%; background: #303032 }
+.jados .gridDots .lit { background: var(--hot); box-shadow: 0 0 6px var(--hot) }
+.jados .stats { display: grid; grid-template-rows: repeat(4, 1fr) }
+.jados .stats>div { display: flex; gap: 9px; align-items: center; border-bottom: 1px solid #323235 }
+.jados .stats>div:last-child { border: 0 }
+.jados .stats span {
+  width: 24px; height: 24px; display: grid; place-items: center; background: var(--tone); border-radius: 50%; color: black;
+  --stroke: 2.65
+}
+.jados .stats b { font: 500 16px var(--body); margin-left: auto; letter-spacing: -.04em }
+.jados .stats small { font-size: 12px; letter-spacing: .015em }
+.jados .today .screen { background: #070708 }
+.jados .todayScroll { padding: 0 15px 40px }
+.jados .today .score { min-height: 174px; padding-block: 10px; border: 1px solid #ffffff10 }
+.jados .today .gridDots { gap: 2.5px }
+.jados .passArea {
+  position: relative; height: 191px; isolation: isolate; display: flex; justify-content: space-between; align-items: flex-start
+}
+.jados .passArea :is(.leftAvatar, .bell) { margin-top: 46px }
+.jados .passArea .bell { background: #292a2d; border-radius: 40px }
+.jados .aura {
+  position: absolute; inset: 0 -15px; z-index: -1;
+  background: radial-gradient(ellipse at 50% 0,#fafaff94 0%,#77777e46 37%,transparent 76%)
+}
+.jados .passButton {
+  position: absolute; top: -5px; left: 50%; transform: translateX(-50%); width: 181px; height: 134px; align-items: stretch;
+  z-index: 2; transition: transform var(--speed) var(--ease)
+}
+.jados .passButton:active { transform: translateX(-50%) scale(.96) }
+.jados .foil, .jados .metal { color: #0b0b0c; position: relative; isolation: isolate; overflow: hidden }
+.jados .foil { background: radial-gradient(ellipse at 4% 80%,#c5c7cd,transparent 39%), linear-gradient(126deg,#999ca1,#f8fcf4 26%,#acbfcf 44%,#fcf7e5 71%,#a8acb6 88%,#e9ebe5) }
+.jados .foil:after, .jados .metal:after {
+  position: absolute; content: ''; inset: 0; background: repeating-linear-gradient(0deg,#fff2 0 1px,#0001 1px 2px); opacity: .48;
+  pointer-events: none; z-index: -1
+}
+.jados .metal {
+  background: radial-gradient(ellipse 106% 73% at 101% 119%,#222b36 15%,#d1d3ce 35%,#718090 43%,#2e3a46 49%,transparent 55%),
+    radial-gradient(ellipse 100% 135% at 96% -64%,#f5f3e5 52%,#9ca2a9 77%,#4e5e6e 92%,transparent 97%),
+    linear-gradient(119deg,#566d80,#c2c7c8 35%,#6e7d8c 70%,#2c415a);
+}
+.jados .pass { width: 100%; border-radius: 0 0 11px 11px; mask: radial-gradient(circle at bottom,transparent 13px,black 14px) }
+.jados .a .pass { background: linear-gradient(124deg,#515835,#f1ff94 29%,#f2ff16 77%,#f8ffb0) }
+.jados .c .pass { background: linear-gradient(136deg,#ff9e85,#ff8266 36%,#ff6244 78%,#ffb59e) }
+.jados .pass .logo {
+  color: black; position: absolute; right: 10px; bottom: 12px; writing-mode: vertical-rl; transform: none;
+  transform-origin: right bottom; font-size: 21px
+}
+.jados .c .pass .logo { font-size: 22px }
+.jados .pass .stamp { position: absolute; width: 39px; bottom: 12px; left: 10px }
+.jados .pass small { position: absolute; top: 51px; left: 11px }
+.jados .balance { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); text-align: center }
+.jados .balance small { color: #c4c5c6; display: block }
+.jados .balance div { font-size: 37px; line-height: 1.1; font-weight: 500; letter-spacing: -.045em }
+.jados .balance span { color: #89898c }
+.jados .roundActions { display: flex; align-items: center; justify-content: space-evenly; padding: 10px 0 14px; gap: 8px }
+.jados .roundActions button { flex-direction: column; font-size: 13px; gap: 5px; width: 61px }
+.jados .roundActions span {
+  border-radius: 50%; height: 46px; width: 46px; display: grid; place-items: center; background: linear-gradient(#27282a,#18191a);
+  border: 1px solid #ffffff0e
+}
+.jados .nextMeal { width: 100%; justify-content: space-between; gap: 6px; padding: 0 5px; min-height: 47px; font-size: 14px }
+.jados .nextMeal span { color: #c1c1c1 }
+.jados .nextMeal b, .jados .mealList button b:last-child { margin-left: auto }
+.jados .light { background: #fbfbfc; color: #0b0b0c; border-radius: 24px }
+.jados .nutrition { padding: 10px 13px 3px }
+.jados .macros { display: grid; grid-template-columns: 50% 50%; align-items: center }
+.jados .macroRing { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; height: 163px }
+.jados .macroRing svg { position: absolute; width: 100%; height: 100% }
+.jados .macroRing b { font-size: 23px; letter-spacing: -.05em }
+.jados .macroRing small { color: #454649 }
+.jados .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 5px }
+.jados .tiles>div { padding: 10px 6px; border-radius: 13px; background: #f0f0f3 }
+.jados .tiles b, .jados .tiles small { display: block }
+.jados .tiles small:before {
+  content: ''; display: inline-block; width: 7px; height: 7px; background: #3977ff; border-radius: 10px; margin-right: 3px
+}
+.jados .tiles div:nth-child(2) small:before { background: #ffae0e }
+.jados .tiles div:nth-child(3) small:before { background: #7449e9 }
+.jados .tiles div:nth-child(4) small:before { background: #1ebe8f }
+.jados .tiles b { font-size: 17px; letter-spacing: -.035em; margin-top: 4px }
+.jados .range { display: flex; align-items: center; justify-content: center; gap: 10px }
+.jados .range button { font-weight: 600; color: #505157; padding: 0 8px; font-size: 13px }
+.jados .range button.selected { color: black; font-weight: 800; text-decoration: underline; text-underline-offset: 4px }
+.jados .mealList { margin-top: 9px; padding: 16px }
+.jados .mealList strong { display: block; font-size: 18px }
+.jados .mealList small { color: #55555b; display: block; margin-top: 5px }
+.jados .mealList button {
+  width: 100%; padding: 9px 0; justify-content: flex-start; border-bottom: 1px solid #ddd; text-align: left; gap: 10px;
+  font-size: 14px
+}
+.jados .foodIcon { background: #cde2ff; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50% }
+.jados .mealList button:nth-child(3) .foodIcon { background: #ffdac9 }
+.jados .mealList button:nth-child(4) .foodIcon { background: #dfd2ff }
 
-.jados .shade{position:absolute;inset:0;z-index:10;background:#0007;backdrop-filter:blur(10px);display:flex;align-items:flex-end}
-.jados .sheet{border-radius:26px 26px 0 0;background:#191a1c;width:100%;max-height:92%;overflow:auto;scrollbar-width:none;padding:9px 18px 32px;box-shadow:0 -1px 0 #ffffff28}
-.jados .sheet:before{content:'';display:block;width:45px;height:4px;border-radius:4px;background:#5a5b5d;margin:0 auto 8px}
-.jados .sheetTitle{display:flex;justify-content:space-between;align-items:center;font-size:22px;font-weight:700;letter-spacing:-.045em;margin-bottom:10px}
-.jados .sheetTitle button{background:#303135;border-radius:24px}
-.jados .sheet .row,.jados .sheet .listChoice{min-height:49px;width:100%;display:flex;justify-content:space-between;border-bottom:1px solid #fff2;text-align:left}
-.jados .sheet p{margin:14px 0;line-height:1.42}
-.jados .sheet .primary{width:100%;margin-top:17px;background:var(--hot);border-radius:30px;color:#080808;font-weight:700;min-height:50px}
-.jados .sheet input:not([type=range]){display:block;margin-top:7px;width:100%;font-size:16px;background:#333538;border:none;border-radius:13px;padding:14px;color:white}
-.jados .sheet input::placeholder{color:#c9c9c9}
-.jados .sheet .warp,.jados .sheet .tribe{height:225px}
-.jados .r13 .sheet .warp{height:110px}
-.jados .r13 .globe{width:76px}
-.jados .sheet .choice{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-.jados .sheet .choice button{font-size:14px;padding:0 10px;border-radius:30px;border:1px solid #666}
-.jados .sheet .choice .selected{color:var(--hot);border-color:var(--hot)}
-.jados .sheet .scanFood{height:212px;overflow:hidden}
-.jados .sheet .scanFood svg{margin-top:-65px}
-.jados .sheet .scanView{height:540px}
-.jados .sheet .pill.timer{padding-inline:10px}
-.jados .sheet .pill.timer b{font-size:25px}
-.jados .split .chosen{color:black;background:#dedede;border-radius:30px 0 0 30px}
-.jados .passButton{transition:transform var(--speed) var(--ease)}
-.jados .lower .passButton{transform:translate(-50%,52px)}
-.jados .lower .balance{opacity:0}
-@keyframes jados-undock{from{transform:translate(-50%,55px)}to{transform:translate(-50%,0)}}
-@keyframes jados-liftSheet{from{transform:translateY(100%)}}
-@keyframes jados-veil{from{opacity:0}to{opacity:1}}
-@keyframes jados-breathe{from{transform:scale(.98,.97) rotate(-4deg)}to{transform:scale(1.02,1.02) rotate(8deg)}}
-@keyframes jados-rotateHalo{to{transform:rotate(360deg)}}
-@keyframes jados-openPetal{0%,100%{transform:scale(.7,.78) skewX(-16deg);opacity:.54}50%{transform:scale(1.13,1.14) skewX(8deg);opacity:1}}
-@keyframes jados-twitch{40%{transform:scaleY(.98)}42%{transform:scaleY(.06)}45%{transform:scaleY(1)}}
-@keyframes jados-talk{to{transform:scaleY(.32)}}
-@keyframes jados-flip{0%,100%{transform:perspective(250px) rotateY(0deg)}30%{transform:perspective(240px) rotateY(-68deg) scale(1.08,1.14)}49%{transform:perspective(240px) rotateY(51deg) scale(.91,1.03)}68%{transform:perspective(240px) rotateY(-11deg) scale(1.18,.85)}}
-@keyframes jados-invert{0%,27%,58%,100%{opacity:0}28%,57%{opacity:1}}
-@keyframes jados-slash{50%{transform:rotate(25deg) translateY(22px) scaleY(2)}}
-@keyframes jados-lope{from{transform:translate(-50%,-47%) scaleX(.92)}to{transform:translate(-50%,-55%) scaleX(1.04)}}
-@keyframes jados-paw{0%,100%{transform:rotate(-27deg)}50%{transform:rotate(38deg)}}
-@keyframes jados-tail{to{transform:rotate(15deg)}}
-@keyframes jados-spread{from{transform:scale(.26);opacity:.5}to{transform:scale(1);opacity:1}}
-@keyframes jados-shine{from{transform:translateX(-95%)}to{transform:translateX(95%)}}
-@keyframes jados-arcs{from{transform:scale(.88);opacity:0}}
-@keyframes jados-rise{from{transform:scaleY(0)}}
-@media(prefers-reduced-motion:no-preference){
- .jados .passArea .passButton{animation:jados-undock .46s var(--ease)}
- .jados .open .sheet{animation:jados-liftSheet var(--speed) var(--ease) both}
- .jados .open .shade{animation:jados-veil .34s ease both}
- .jados .lower.open .sheet{animation-delay:.21s}
- .jados .lower.open .shade{animation-delay:.15s}
- .jados .open .sheet .warp{animation-delay:.33s}
- .jados .orb{animation:jados-breathe 4.2s ease-in-out infinite alternate}
- .jados .orb .petal{animation:jados-openPetal 3.1s ease-in-out infinite;animation-delay:var(--delay)}
- .jados .orb .halo{animation:jados-rotateHalo 13s linear infinite}
- .jados .orb .back{animation-direction:reverse;animation-duration:9s}
- .jados [data-state="2"] .orb .petals{animation:jados-rotateHalo 1.8s linear infinite}
- .jados [data-state="1"] .orb .petal{animation-duration:.85s}
- .jados [data-state="0"] .orb .petal{animation-duration:6s}
- .jados .face i{animation:jados-twitch 3.7s ease-in-out infinite}
- .jados .face,.jados .face i,.jados .chips i{transition:transform var(--speed) var(--ease),opacity .3s}
- .jados .wave i{animation:jados-talk .65s ease-in-out infinite alternate;animation-delay:var(--delay)}
- .jados .tribe .cat{animation:jados-lope .30s ease-in-out infinite alternate}
- .jados .hind,.jados .fore{animation:jados-paw .60s ease-in-out infinite;transform-origin:107px 52px}
- .jados .fore{transform-origin:205px 48px;animation-direction:reverse;animation-delay:-.30s}
- .jados .tail{animation:jados-tail .38s ease infinite alternate;transform-origin:90px 58px}
- .jados .warp.replaying:after{content:"";position:absolute;inset:0;background:white;mix-blend-mode:difference;animation:jados-invert 1.44s steps(1) both}
- .jados .warp.replaying .globe{animation:jados-flip .72s cubic-bezier(.1,.66,.25,1) 2}
- .jados .warp.replaying i{animation:jados-slash .72s 2}
- .jados .warp.replaying i.cut1{animation-direction:reverse}
- .jados .warp.replaying i.cut2{animation-delay:.09s}
- .jados .scanMedia.replaying{animation:jados-spread .7s var(--ease)}
- .jados .macroRing{animation:jados-arcs .6s var(--ease)}
- .jados .bars i{transform-origin:center bottom;animation:jados-rise .54s var(--ease)}
- .jados .b .pass:before{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 34%,#fff8 44%,transparent 54%) 0 0 / 100% 100%;animation:jados-shine 3.8s ease-in-out infinite}
+.jados .coach .screen, .jados .orbSet { background: #000 }
+.jados .coachContent { padding: 47px 16px 28px; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 6px }
+.jados .face {
+  display: flex; align-items: center; justify-content: center; gap: 12%; width: 47px; height: 47px; flex: none;
+  border-radius: 50%; background: radial-gradient(circle at 35% 22%,#fff,var(--face,#99e8ff) 75%);
+  box-shadow: 0 0 16px color-mix(in srgb,var(--face,#99e8ff) 42%,transparent); transform: rotate(-9deg); }
+.jados .face i { height: 25%; width: 11%; border-radius: 10px; background: #121315 }
+.jados .wave { display: flex; gap: 2px; align-items: center; height: 24px; color: var(--face,#99e8ff) }
+.jados .wave i { width: 3px; background: currentColor; border-radius: 6px }
+.jados .orbSet { text-align: center; display: grid; justify-items: center; background: black }
+.jados .coachOrbWrap { position: relative; width: 154px; height: 154px; display: grid; place-items: center }
+.jados .coachOrbWrap .orb { position: absolute; width: 154px }
+.jados .postNotice {
+  margin: 0 14px 10px; padding: 22px 18px; border-radius: 19px; background: #18191c; border: 1px solid #ffffff24;
+  text-align: center; display: grid; justify-items: center; gap: 8px
+}
+.jados .postNotice p { font-size: 14px; color: #c9ccd0; margin: 0 }
+.jados .orb { width: 185px; aspect-ratio: 1; filter: drop-shadow(0 0 13px #f4511961) }
+.jados .kit .orb { transition: transform .32s }
+.jados .orb svg { width: 100%; height: 100%; overflow: visible }
+.jados .orb .halo { transform-origin: center }
+.jados .tasks {
+  display: flex; align-items: center; gap: 14px; padding: 13px 14px; background: linear-gradient(110deg,#262729,#121315);
+  border-radius: 21px; box-shadow: inset 0 0 0 1px #ffffff11; font-size: 13px
+}
+.jados .tasks .face { height: 44px; width: 44px }
+.jados .tasks>div :is(span, b) { display: block }
+.jados .tasks>div span { color: #b4b7bc }
+.jados .tasks>div b { margin: 5px 0 }
+.jados .chips { display: flex; gap: 6px; flex-direction: column; margin-left: auto }
+.jados .chips i {
+  font: 600 12px var(--body); font-style: normal; white-space: nowrap; color: #92f5be; background: #103c2c; border-radius: 15px;
+  padding: 4px 9px; text-align: center
+}
+.jados .chips i+i { color: #ffcf86; background: #493114 }
+.jados [data-state="0"] { --face: #eee }
+.jados [data-state="1"] { --face: #9aa9ff }
+.jados [data-state="2"] { --face: #83caff }
+.jados [data-state="3"] { --face: #81ffb4 }
+.jados [data-state="4"] { --face: #ff7e67 }
+.jados [data-state="4"] .face i { height: 9%; width: 18%; transform: rotate(22deg) }
+.jados [data-state="4"] .face i+i { transform: rotate(-22deg) }
+.jados [data-state="3"] .face i { height: 15%; width: 14% }
+.jados [data-state="1"] .orb { transform: scale(.83); filter: hue-rotate(174deg) drop-shadow(0 0 11px #67caff) }
+.jados [data-state="2"] .orb { filter: hue-rotate(18deg) drop-shadow(0 0 17px #ff7a0c) }
+.jados [data-state="4"] .orb { filter: hue-rotate(-23deg) }
+.jados [data-state="0"] .orb { filter: saturate(.17); transform: scale(.75) }
+.jados .kit[data-state="4"] .chips i:first-child { background: #582425; color: #ffd8cb }
+.jados .reply { font-size: 16px; line-height: 1.38; margin: 3px 0 }
+.jados .chart { padding: 14px 15px 10px; border-radius: 22px; background: #151516 }
+.jados .chart small { color: #d0d0d2 }
+.jados .bars { display: flex; align-items: end; justify-content: space-between; gap: 6px; margin-top: 10px }
+.jados .bars>div { display: grid; justify-items: center; gap: 4px; flex: 1; font-size: 12px }
+.jados .bars i { display: block; width: 21px; background: #69696e; border-radius: 6px 6px 2px 2px }
+.jados .bars div:nth-child(5) i { background: var(--hot) }
+.jados .ask { display: flex; align-items: center; gap: 8px; background: #242427; border-radius: 34px; padding: 5px }
+.jados .ask button:nth-child(2) { color: #bfbfc2; flex: 1; justify-content: flex-start }
+.jados .ask button:last-child, .jados .recipeActions button:last-child { background: var(--hot); color: #080808; border-radius: 40px }
+
+.jados .recipeArt { height: 463px; background: black }
+.jados .recipeArt .foodArt { width: 100%; height: 100%; filter: grayscale(1) contrast(1.25) brightness(.5); transform: scale(1.14) }
+.jados .c .recipeArt .foodArt { filter: sepia(.68) brightness(.55) saturate(1.9) }
+.jados .a .recipeArt .foodArt { filter: saturate(.57) brightness(.47) }
+.jados .recipeArt .bigType {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%) rotate(-90deg);
+  font: 400 204px/.95 Anton,Impact,sans-serif; letter-spacing: -.036em; text-align: center; white-space: nowrap; color: #fff;
+  mix-blend-mode: screen; display: grid; justify-items: center
+}
+.jados .recipeArt .bigType span { display: block; transform: scaleX(1.12) }
+.jados .recipeArt:after { background: linear-gradient(#0009,transparent 22%,transparent 90%,#0004) }
+.jados .recipeArt small {
+  position: absolute; left: 54%; top: 51%; font: 500 12px/1 var(--mono); background: #101010; color: white; padding: 4px
+}
+.jados .recipeArt button { position: absolute; top: 48px; left: 15px; z-index: 2; border-radius: 100%; background: #000a }
+.jados .split { display: flex; gap: 4px; align-items: center; justify-content: space-between; padding: 12px 16px; background: #090909 }
+.jados .stack { display: flex; padding-left: 11px }
+.jados .stack .avatar { width: 30px; height: 30px; border: 2px solid #111; margin-left: -11px }
+.jados .split>span+span { font-size: 12px }
+.jados .split div { margin: auto; display: flex; background: #fff; color: #090909; border-radius: 30px }
+.jados .split div button:first-child { padding-inline: 21px; min-width: 82px; border-right: 1px solid #bbb }
+.jados .split .chosen { color: black; background: #dedede; border-radius: 30px 0 0 30px }
+.jados .label {
+  width: 100%; height: 143px; padding: 13px; border: 1px solid #e5e6e655; border-bottom: 5px double #919497;
+  background: linear-gradient(168deg,#1c2126 8%,#626b71 26%,#393c41 32%,#8b8d92 40%,#4d555b 50%,#262729 75%,#838989 97%);
+  box-shadow: inset 0 1px 3px #eee8, inset 0 -4px 7px #0009; border-radius: 10px 10px 2px 2px;
+  color: #fff; transform: perspective(520px) rotateY(-3deg); }
+.jados .label:before {
+  position: absolute; content: ''; inset: 0;
+  background: linear-gradient(80deg,#fff6,transparent 13%,transparent 85%,#0003 90%,#fff5); z-index: -1
+}
+.jados .labelSticker, .jados .specText { font: 500 12px/1.13 var(--mono); position: absolute; top: 9px; padding: 5px; transform: rotate(1deg) }
+.jados .labelSticker { left: 16px; color: #171218; background: #f3aad0 }
+.jados .labelSticker span { display: block }
+.jados .specText { right: 14px; background: #161b1fbd }
+.jados .label .logo {
+  font: 400 66px/.94 'Archivo Black', Arial; letter-spacing: -.095em; color: white; position: absolute; bottom: 12px; left: 11px;
+  text-shadow: 0 2px 10px #000a
+}
+.jados .kit .label .logo { transform: none; left: 16px; font-size: 61px; letter-spacing: -.08em }
+.jados .b .label .logo { color: #fff }
+.jados .codeGrid { display: grid; grid-template-columns: repeat(10, 4px); position: absolute; right: 16px; bottom: 14px }
+.jados .codeGrid i { height: 4px }
+.jados .recipeActions { margin-top: 16px }
+.jados .recipeActions button { font-size: 14px; padding: 0 16px }
+.jados .crimp {
+  position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(ellipse 15% 118% at 0 65%,#eeeeef 5%,#484749 24%,#a5acae 36%,transparent 47%),
+    radial-gradient(ellipse 17% 87% at 100% 68%,#202223 10%,#a5a7b4 29%,transparent 49%),
+    linear-gradient(2deg,#171920 1%,#c2c7cc 4%,transparent 7%,transparent 78%,#303434 80%,#b7bcbf 81%,#171d22 84%,#3e464d 97%);
+}
+
+.jados .widgetTitle { display: flex; align-items: center; justify-content: space-between; padding: 49px 18px 10px }
+.jados .widgetTitle button { font-size: 13px; background: #101115; border-radius: 25px; padding: 0 14px }
+.jados .widgetTitle .logo { color: #0a0b0c }
+.jados .widgets .screen { background: linear-gradient(135deg,#dfe0e1,#a8a9ab) }
+.jados .widgetSet { padding: 11px 18px 25px; display: grid; gap: 13px; background: none }
+.jados .widgets .widgetSet { padding-bottom: 28px }
+.jados .widgetSet .pill { flex: none }
+.jados .pill {
+  width: 100%; background: black; color: white; box-shadow: 0 11px 17px #0003; border-radius: 38px; padding: 13px 22px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 15px
+}
+.jados .pill b { font-size: 23px; letter-spacing: -.035em; font-weight: 500 }
+.jados .pill small { font-size: 13px }
+.jados .pill.timer { color: #62deff; padding: 10px 15px }
+.jados .timer svg:first-child { width: 40px }
+.jados .timer .clock { font-size: 30px }
+.jados .timer small { color: #bcbdc3 }
+.jados .pill.timer button, .jados .friend button { background: #28292c; border-radius: 25px }
+.jados .pill.run { color: #ff617c; border-radius: 32px }
+.jados .widgets .pill:is(.run, .sunset, .friend, .audio) { padding-block: 10px }
+.jados .run svg { height: 65px }
+.jados .run>div:last-child { text-align: right; min-width: 110px }
+.jados .run>div:last-child small { padding: 3px 0; border-bottom: 1px solid #632532 }
+.jados .pill.heart { color: #ff4185; justify-content: flex-start; gap: 5px }
+.jados .heart svg:last-child { width: 130px; margin-left: auto }
+.jados .heart svg:first-child { fill: currentColor }
+.jados .pill.heart b { font-size: 32px }
+.jados .pill:is(.water, .sunset, .friend) { display: block; border-radius: 31px; padding: 14px 22px }
+.jados .water { --tone: #50baff; color: #74c9ff }
+.jados .friend { --tone: #cc7cf0 }
+.jados .pill.friend .row { gap: 8px }
+.jados .pill.friend .row:first-child { color: #d997ff }
+.jados .pill.friend button:first-of-type { margin-left: auto }
+.jados .track { height: 8px; border-radius: 9px; background: color-mix(in srgb,var(--tone) 35%,#101113); margin: 13px 0 7px }
+.jados .track i { display: block; background: var(--tone); width: 62.5%; border-radius: 9px; height: 100%; position: relative }
+.jados .track i:after {
+  content: ''; width: 13px; height: 13px; border: 3px solid white; border-radius: 22px; position: absolute; right: -8px; top: -5px;
+  background: #36374e
+}
+.jados .track:after {
+  content: ''; display: block; width: 6px; height: 6px; border-radius: 100%; background: #fff; position: relative; top: -7px;
+  left: 95%; box-shadow: -76px 0 #fff7, -192px 0 #fff8
+}
+.jados .friend .track { margin-bottom: 15px }
+.jados .daylight { display: grid; grid-template-columns: 2fr 1fr 1.6fr; gap: 5px; margin: 9px 0 }
+.jados .daylight i { height: 32px; border-radius: 40px; background: linear-gradient(90deg,#53bbfc,#8dbaff,#ffe29a) }
+.jados .daylight i:first-child:after {
+  content: ''; display: block; width: 16px; height: 16px; margin: 8px 0 0 14px; border-radius: 50%; background: #fff
+}
+.jados .daylight i:nth-child(2) { background: linear-gradient(90deg,#ffe09a,#ff715d) }
+.jados .daylight i:nth-child(3) { background: linear-gradient(90deg,#f9604f,#5c82bc,#193873) }
+.jados .audio .wave { height: 34px; color: #ff62ab; gap: 3px }
+.jados .audio b { font-size: 15px }
+.jados .lockwall { height: 100%; padding-top: 70px }
+.jados .lockclock { text-align: center; color: #050607; text-shadow: 0 0 16px #fff7 }
+.jados .lockclock small { font-size: 17px }
+.jados .lockclock b { display: block; font: 600 89px/1 var(--body); letter-spacing: -.08em }
+.jados .edge { display: flex; align-items: center; gap: 14px; position: absolute; left: 0; top: 50%; transform: translateY(-50%) }
+.jados .lockwall .edge { top: 342px }
+.jados .edge>div { border-radius: 0 27px 27px 0; padding: 13px 7px 13px 0; background: #000; position: relative }
+.jados .edge>div:before, .jados .edge>div:after {
+  content: ''; position: absolute; width: 29px; height: 30px; left: 0;
+  background: radial-gradient(circle at 100% 0,transparent 28px,#000 29px); bottom: 100%
+}
+.jados .edge>div:after { top: 100%; transform: scaleY(-1) }
+.jados .edge button { display: flex; width: 44px; height: 48px; color: #b1b4ba }
+.jados .edge button.selected { color: #da85ff }
+.jados .edge button.selected svg { fill: currentColor }
+.jados .edge strong { color: white; font-weight: 800; background: #13171ab0; letter-spacing: .02em; padding: 4px 6px; border-radius: 5px }
+.jados .lockset { position: absolute; bottom: 34px; left: 16px; right: 16px; display: grid; gap: 12px }
+.jados .lockset .score { min-height: 178px }
+
+/* Tabular numerals only on counters that tick in place. */
+.jados :is(.kit .clock, .kit .lockclock b, .kit .scoreNo, .kit .stepNumber b, .stepNumber b, .meter) { font-variant-numeric: tabular-nums }
+
+.jados .shade { position: absolute; inset: 0; z-index: 10; background: #0007; backdrop-filter: blur(10px); display: flex; align-items: flex-end }
+.jados .sheet {
+  border-radius: 26px 26px 0 0; background: #191a1c; width: 100%; max-height: 92%; overflow: auto; scrollbar-width: none;
+  padding: 9px 18px 32px; box-shadow: 0 -1px 0 #ffffff28
+}
+.jados .sheet:before { content: ''; display: block; width: 45px; height: 4px; border-radius: 4px; background: #5a5b5d; margin: 0 auto 8px }
+.jados .sheetTitle {
+  display: flex; justify-content: space-between; align-items: center; font-size: 22px; font-weight: 700; letter-spacing: -.045em;
+  margin-bottom: 10px
+}
+.jados .sheetTitle button { background: #303135; border-radius: 24px }
+.jados .sheet .row {
+  min-height: 49px; width: 100%; display: flex; justify-content: space-between; border-bottom: 1px solid #fff2; text-align: left
+}
+.jados .sheet p { margin: 14px 0; line-height: 1.42 }
+.jados .sheet .primary {
+  width: 100%; margin-top: 17px; background: var(--hot); border-radius: 30px; color: #080808; font-weight: 700; min-height: 50px
+}
+.jados .sheet input:not([type=range]) {
+  display: block; margin-top: 7px; width: 100%; font-size: 16px; background: #333538; border: none; border-radius: 13px;
+  padding: 14px; color: white
+}
+.jados .sheet input::placeholder { color: #c9c9c9 }
+.jados .sheet .choice { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 }
+.jados .sheet .choice button { font-size: 14px; padding: 0 10px; border-radius: 30px; border: 1px solid #666 }
+.jados .sheet .choice .selected { color: var(--hot); border-color: var(--hot) }
+.jados .sheet .pill.timer { padding-inline: 10px }
+.jados .sheet .pill.timer b { font-size: 25px }
+.jados .lower .passButton { transform: translate(-50%, 52px) }
+.jados .lower .balance { opacity: 0 }
+
+.jados .setupStep { display: flex; flex-direction: column; height: 100%; padding: 47px 0 28px }
+.jados .setupStep.s0 { padding-top: 0 }
+.jados .setupTop { display: flex; align-items: center; justify-content: space-between; padding: 0 22px 0 10px }
+.jados .setupTop small { font: 500 12px var(--mono) }
+.jados .goalGraph { display: flex; gap: 4px }
+.jados .goalGraph i, .jados .weekStrip div { font-style: normal; display: grid; place-items: center; height: 55px; font-weight: 700 }
+.jados .goalGraph i { flex: 1; height: 4px; background: #36383b; border-radius: 8px }
+.jados .goalGraph i.lit { background: var(--hot); color: black }
+.jados .setupScroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none }
+.jados .stepContent { padding: 40px 22px 15px }
+.jados .stepContent>p { margin: 15px 0 26px }
+.jados .setupBottom { padding: 13px 20px 0; text-align: center }
+.jados .setupBottom small { display: block; margin-top: 12px }
+.jados .mainAction {
+  width: 100%; min-height: 56px; border-radius: 32px; background: var(--hot); color: #080808; font-size: 16px; font-weight: 700
+}
+.jados .s0 .stepContent { padding: 0 }
+.jados .splash { position: relative; isolation: isolate; height: 507px; overflow: hidden; background: #12171a; --stripe: #110e0d }
+.jados .splash:after {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(#030406d9,#07090caa 20%,transparent 38%);
+  pointer-events: none
+}
+.jados .splash .scene { position: absolute; inset: 0 }
+.jados .splash .jumper { transform: translateY(11%) scale(.88) rotate(-6deg) }
+.jados .splash .wordArt { width: 69%; position: absolute; top: 62px; left: 15.5%; color: var(--hot); z-index: 1 }
+.jados .splashFoot { position: absolute; bottom: 0; width: 100%; padding: 90px 24px 20px; background: linear-gradient(transparent,#090a0b 88%) }
+.jados .splashFoot small { font: 500 12px var(--mono); color: #fff; letter-spacing: .04em }
+.jados .splashFoot h2 { font-size: 43px; margin-top: 7px }
+.jados .benefits { padding: 6px 24px }
+.jados .benefits div { display: flex; gap: 15px; align-items: center; min-height: 48px; font-weight: 550 }
+.jados .benefits svg, .jados .checkItem i, .jados .stepNumber button { color: var(--hot) }
+.jados .welcomeDash { padding: 6px 0 34px; display: grid; place-items: center }
+.jados .checkItem { display: flex; align-items: center; gap: 15px; margin: 22px 0 }
+.jados .checkItem i {
+  border: 2px solid var(--hot); border-radius: 50%; width: 38px; height: 38px; flex: none; display: grid; place-items: center;
+  font: 600 14px var(--mono)
+}
+.jados .checkItem span { display: block; font-size: 14px; color: #c2c4c8; margin-top: 5px; font-weight: 500 }
+.jados .options { display: flex; flex-wrap: wrap; border-radius: 24px; background: #252629; padding: 4px; gap: 8px }
+.jados .options button { min-width: 44px; padding: 0 12px; flex: 1; border-radius: 24px; font-size: 14px; font-weight: 650; white-space: nowrap }
+.jados .options button[aria-pressed=true] { color: #101112; background: white }
+.jados .stepNumber { display: flex; justify-content: space-around; align-items: center; text-align: center; margin: 70px 0 48px }
+.jados .stepNumber button { font-size: 34px; background: #28292a; width: 52px; height: 52px; border-radius: 50% }
+.jados .stepNumber b { display: block; font-size: 124px; letter-spacing: -.09em; line-height: 1.15 }
+.jados .stepNumber small { font: 500 13px var(--mono) }
+.jados .stepContent summary {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--hot); cursor: pointer; font-size: 15px;
+  font-weight: 600
+}
+
+@keyframes jados-undock { from { transform: translate(-50%, 55px) } to { transform: translate(-50%, 0) } }
+@keyframes jados-liftSheet { from { transform: translateY(100%) } }
+@keyframes jados-veil { from { opacity: 0 } to { opacity: 1 } }
+@keyframes jados-breathe { from { transform: scale(.98,.97) rotate(-4deg) } to { transform: scale(1.02,1.02) rotate(8deg) } }
+@keyframes jados-rotateHalo { to { transform: rotate(360deg) } }
+@keyframes jados-twitch { 40% { transform: scaleY(.98) } 42% { transform: scaleY(.06) } 45% { transform: scaleY(1) } }
+@keyframes jados-talk { to { transform: scaleY(.32) } }
+@keyframes jados-shine { from { transform: translateX(-95%) } to { transform: translateX(95%) } }
+@keyframes jados-arcs { from { transform: scale(.88); opacity: 0 } }
+@keyframes jados-rise { from { transform: scaleY(0) } }
+@keyframes jados-retreat { to { opacity: 0 } }
+@keyframes jados-disappear { to { transform: translateY(100%) } }
+@media (prefers-reduced-motion: no-preference) {
+  .jados .passArea .passButton { animation: jados-undock .46s var(--ease) }
+  .jados .open .sheet { animation: jados-liftSheet var(--speed) var(--ease) both }
+  .jados .open .shade { animation: jados-veil .34s ease both }
+  .jados .lower.open .sheet { animation-delay: .21s }
+  .jados .lower.open .shade { animation-delay: .15s }
+  .jados .open .shade.closing { animation: jados-retreat .28s ease both; pointer-events: none }
+  .jados .open .shade.closing .sheet { animation: jados-disappear .25s ease-in both }
+  .jados .orb { animation: jados-breathe 4.2s ease-in-out infinite alternate }
+  .jados .orb .halo { animation: jados-rotateHalo 13s linear infinite }
+  .jados .orb .back { animation-direction: reverse; animation-duration: 9s }
+  .jados .face i { animation: jados-twitch 3.7s ease-in-out infinite }
+  .jados .face, .jados .face i, .jados .chips i { transition: transform var(--speed) var(--ease), opacity .3s }
+  .jados .wave i { animation: jados-talk .65s ease-in-out infinite alternate; animation-delay: var(--delay) }
+  .jados .macroRing { animation: jados-arcs .6s var(--ease) }
+  .jados .bars i { transform-origin: center bottom; animation: jados-rise .54s var(--ease) }
+  .jados .b .pass:before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(115deg,transparent 34%,#fff8 44%,transparent 54%) 0 0 / 100% 100%;
+    animation: jados-shine 3.8s ease-in-out infinite
+  }
 }
 @media(prefers-reduced-motion:reduce){
- .jados *,.jados *::before,.jados *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
- .jados button:active{transform:none}
+  .jados *,.jados *::before,.jados *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .jados button:active{transform:none}
 }
-
-.jados .jumper .reach{transform-origin:223px 118px;transform:rotate(var(--angle,0deg))}
-.jados .jumper .swing{transform-origin:166px 126px;transform:rotate(calc(-1 * var(--angle,0deg)))}
-.jados .jumper .knee{transform-origin:212px 251px;transform:rotate(var(--stride,0deg))}
-.jados .previousDigit{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;font:900 181px/1 'Unbounded',sans-serif;opacity:0;transform:scaleX(1.08) skew(-10deg);letter-spacing:-.1em;text-indent:-.1em}
-@keyframes jados-retreat{to{opacity:0}}
-@keyframes jados-disappear{to{transform:translateY(100%)}}
-@keyframes jados-previous{0%,24%{opacity:1}25%,100%{opacity:0}}
-@keyframes jados-current{0%,24%{opacity:0}25%,100%{opacity:1}}
-@media(prefers-reduced-motion:no-preference){
- .jados .open .shade.closing{animation:jados-retreat .28s ease both;pointer-events:none}
- .jados .open .shade.closing .sheet{animation:jados-disappear .25s ease-in both}
- .jados .warp.replaying .previousDigit{animation:jados-previous 1.44s steps(1)}
- .jados .warp.replaying .digit{animation:jados-current 1.44s steps(1)}
-}
-
-.jados .setupStep,.jados .moment{display:flex;flex-direction:column;height:100%;padding:47px 0 28px}
-.jados .setupStep.s0,.jados .moment0{padding-top:0}
-.jados .setupTop{display:flex;align-items:center;justify-content:space-between;padding:0 22px 0 10px}
-.jados .setupTop small{font:500 12px var(--mono)}
-.jados .lineProgress,.jados .goalGraph{display:flex;gap:4px}
-.jados .lineProgress{margin:8px 22px 0}
-.jados .lineProgress i,.jados .goalGraph i{flex:1;height:4px;background:#36383b;border-radius:8px}
-.jados .lineProgress i.lit,.jados .goalGraph i.lit{background:var(--hot);color:black}
-.jados .setupScroll,.jados .demoScroll{flex:1;min-height:0;overflow:auto;scrollbar-width:none;}
-.jados .stepContent{padding:40px 22px 15px}
-.jados .stepContent>p{margin:15px 0 26px}
-.jados .setupBottom,.jados .demoControls{padding:13px 20px 0;text-align:center}
-.jados .setupBottom small{display:block;margin-top:12px}
-.jados .mainAction{width:100%;min-height:56px;border-radius:32px;background:var(--hot);color:#080808;font-size:16px;font-weight:700}
-.jados .s0 .stepContent{padding:0}
-.jados .splash{position:relative;isolation:isolate;height:507px;overflow:hidden;background:#12171a;--stripe:#110e0d}
-.jados .splash .scene{position:absolute;inset:0}
-.jados .splash .wordArt{width:69%;position:absolute;top:74px;left:15.5%;color:var(--hot)}
-.jados .splashFoot{position:absolute;bottom:0;width:100%;padding:90px 24px 20px;background:linear-gradient(transparent,#090a0b 88%)}
-.jados .splashFoot small,.jados .sourceFooter small{font:500 12px var(--mono);color:#fff;letter-spacing:.04em}
-.jados .splashFoot h2{font-size:43px;margin-top:7px}
-.jados .benefits{padding:6px 24px}
-.jados .benefits div,.jados .guideLine{display:flex;gap:15px;align-items:center;min-height:48px;font-weight:550}
-.jados .benefits svg,.jados .checkItem i,.jados .stepNumber button,.jados .guideLine b{color:var(--hot)}
-.jados .welcomeDash{padding:6px 0 34px;display:grid;place-items:center}
-.jados .welcomeDash .dashFace{width:138px}
-.jados .checkItem{display:flex;align-items:center;gap:15px;margin:22px 0}
-.jados .checkItem i{border:2px solid var(--hot);border-radius:50%;width:38px;height:38px;flex:none;display:grid;place-items:center;font:600 14px var(--mono)}
-.jados .checkItem span,.jados .pickSetup small{display:block;font-size:14px;color:#c2c4c8;margin-top:5px;font-weight:500}
-.jados .setupReceipt{margin-top:26px;border-top:1px solid #ffffff30;padding-top:14px}
-.jados .setupReceipt .row,.jados .planItems .row{font-size:14px;min-height:34px}
-.jados .setupReceipt .row span:first-child,.jados .planItems .row span:first-child{color:#c0c3c5}
-.jados .options{display:flex;flex-wrap:wrap;border-radius:24px;background:#252629;padding:4px;gap:8px}
-.jados .options button{min-width:44px;padding:0 12px;flex:1;border-radius:24px;font-size:14px;font-weight:650;white-space:nowrap}
-.jados .options button[aria-pressed=true],.jados .foodGroup button[aria-pressed=true]{color:#101112;background:white}
-.jados .stepNumber{display:flex;justify-content:space-around;align-items:center;text-align:center;margin:70px 0 48px}
-.jados .stepNumber button{font-size:34px;background:#28292a;width:52px;height:52px;border-radius:50%}
-.jados .stepNumber b{display:block;font-size:124px;letter-spacing:-.09em;line-height:1.15}
-.jados .stepNumber small{font:500 13px var(--mono)}
-.jados .goalGraph i,.jados .weekStrip div{font-style:normal;display:grid;place-items:center;height:55px;font-weight:700}
-.jados .pickSetup{display:flex;justify-content:space-between;text-align:left;width:100%;min-height:64px;padding:10px 17px;background:#1b1d1f;border-radius:16px;margin-bottom:8px;font-weight:650}
-.jados .pickSetup i,.jados .grocery span{width:23px;height:23px;border-radius:50%;border:1px solid #86878a;display:grid;place-items:center;flex:none}
-.jados .pickSetup[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--hot)}
-.jados .pickSetup[aria-pressed=true] i,.jados .grocery [aria-pressed=true] span,.jados .grocery>div span{color:#080809;background:var(--hot);border-color:var(--hot)}
-.jados .foodGroup{margin-bottom:17px}
-.jados .foodGroup>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.jados .foodGroup button{padding:0 16px;border-radius:32px;background:#232426;font-size:14px}
-.jados .healthHero,.jados .socialDemo{display:flex;align-items:center;justify-content:center;gap:25px;margin:40px 0}
-.jados .healthHero .wave{width:164px;height:60px;color:var(--hot)}
-.jados .healthHero .dashFace{width:80px}
-.jados .socialDemo{gap:0;margin:80px 0}
-.jados .socialDemo .avatar{width:72px;height:72px;margin:0 -5px;border:3px solid #090a0b}
-.jados .tribeDemo{height:185px;border-radius:16px;overflow:hidden;margin:26px 0 20px}
-.jados .guideLine{margin-bottom:20px}
-.jados .resultNumber{padding:22px 0 15px}
-.jados .resultNumber b{font-size:74px;line-height:1;letter-spacing:-.09em}
-.jados .stepContent summary{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--hot);cursor:pointer;font-size:15px;font-weight:600}
-.jados .stepNotice{background:#2a1914;border:1px solid var(--hot);color:#fff;border-radius:14px;padding:10px 14px;margin:0 0 14px;font-size:13px;line-height:1.4}
-.jados .rulePill,.jados .ruleAlert{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#221b18;border:1px solid color-mix(in srgb,var(--hot) 55%,transparent);color:#f3f4f6;border-radius:14px;padding:9px 12px;margin:0 0 12px;font-size:13px;line-height:1.35}
-.jados .rulePill .ico,.jados .ruleAlert .ico{color:var(--hot)}
-.jados .ruleAlert span{flex:1;min-width:140px}
-.jados .honestNote{background:#232528;border-left:3px solid var(--hot);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.42;color:#eceef1}
-.jados .ruleRow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-.jados .ruleRow button{flex:1;min-height:44px;padding:0 12px;border-radius:24px;border:1px solid #ffffff30;font-size:13px;font-weight:600;color:#e5e7eb}
-.jados .ruleRow button[aria-pressed=true]{background:var(--hot);color:#080808;border-color:var(--hot)}
-.jados .inlineBtn{border-radius:24px;border:1px solid var(--hot);color:var(--hot);padding:0 14px;font-size:13px;font-weight:650;min-height:44px}
-.jados .splash .jumper{transform:translateY(11%) scale(.88) rotate(-6deg)}
-.jados .splash:after{content:"";position:absolute;inset:0;background:linear-gradient(#030406d9,#07090caa 20%,transparent 38%);pointer-events:none}
-.jados .splash .wordArt{top:62px;z-index:1}

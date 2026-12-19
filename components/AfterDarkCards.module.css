@@ -1,190 +1,37 @@
-/* Only controls intercept the tap target beneath the meal. */
-.mealSurface.mealSurface {
-  position: relative;
-  z-index: 2;
-  /* The card-wide tap target (data-card-edit) sits under this surface, eaten or not; taps fall
-     through to it everywhere except the real controls re-enabled below. */
-  pointer-events: none;
-  border-radius: 28px;
-  overflow: clip; /* clip, not hidden: a hidden box can be scrolled by focus and shift the card */
-  background: var(--jados-panel);
-  border: 1px solid var(--hairline-card);
-  box-shadow: var(--shadow-card);
-}
-
-.protein {
-  display: inline-flex;
-  flex-wrap: wrap;
-  row-gap: 2px;
-  align-items: center;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-  color: inherit;
-  font-variant-numeric: tabular-nums;
-}
-/* The macro dots in their gauge hues (dots, never text: DESIGN.md §Colors). */
-.dotProtein,
-.dotCarbs,
-.dotFat {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-right: 5px;
-  border-radius: 9999px;
-}
+.mealSurface.mealSurface { position: relative; z-index: 2; pointer-events: none; border-radius: 28px; overflow: clip; background: var(--jados-panel); border: 1px solid var(--hairline-card); box-shadow: var(--shadow-card); }
+.protein { display: inline-flex; flex-wrap: wrap; row-gap: 2px; align-items: center; font-size: 14px; font-weight: 600; line-height: 1; color: inherit; font-variant-numeric: tabular-nums; }
+.dotProtein, .dotCarbs, .dotFat { display: inline-block; flex: none; width: 6px; height: 6px; margin-right: 5px; border-radius: 9999px; }
 .dotProtein { background: var(--color-gauge-protein-end); }
 .dotCarbs { background: var(--color-gauge-carbs-end); }
 .dotFat { background: var(--color-gauge-fat-end); }
-
-.macroItem {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-.macroItem + .macroItem {
-  margin-left: 6px;
-}
-
-.details {
-  pointer-events: auto;
-  position: relative;
-  z-index: 2;
-  border-radius: 0;
-  background: var(--grad-card);
-  overflow: clip;
-  transition: margin-top var(--dur-spring-smooth) var(--ease-spring-smooth),
-    border-radius var(--dur-spring-smooth) var(--ease-spring-smooth);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .details { transition: none; }
-}
-
-.detailFace {
-  padding: 0 18px 16px;
-}
-
-/* A flow inside the tray: a slim mode row on top, no card of its own, never an inner scroller. */
-.flowFace {
-  padding: 4px 16px 16px;
-}
-
-/* The opened ingredients sit 16 px clear of the tray's top and of the footer's rule below (U1,
-   2026-10-04, owner: "even space from the bottom border to the top border"). The folding region is a
-   flow root (SlotCardDetail MealDetail), so these margins stay inside it instead of collapsing up
-   through the tray, and a folded region is still truly 0 px tall. */
-.details [role="region"] > :global(.meal-detail-tray) {
-  margin-block: 16px;
-}
-
-/* The open card's footer pills size to their words and share one row; on a very narrow phone they
-   shrink and the label ellipsises rather than wrapping (components/ui/Button labels never wrap). */
-.footerButton {
-  min-width: 0;
-}
-.footerButton :global(.btn-stack) {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 100%;
-}
-.footerButton :global(.btn-label) {
-  min-width: 0;
-  max-width: 100%;
-}
-.footerButton :global(.btn-label) > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+.macroItem { display: inline-flex; align-items: center; white-space: nowrap; }
+.macroItem + .macroItem { margin-left: 6px; }
+.details { pointer-events: auto; position: relative; z-index: 2; border-radius: 0; background: var(--grad-card); overflow: clip; transition: margin-top var(--dur-spring-smooth) var(--ease-spring-smooth), border-radius var(--dur-spring-smooth) var(--ease-spring-smooth); }
+@media (prefers-reduced-motion: reduce) { .details { transition: none; } }
+.detailFace { padding: 0 18px 16px; }
+.flowFace { padding: 4px 16px 16px; }
+.details [role="region"] > :global(.meal-detail-tray) { margin-block: 16px; }
+.footerButton { min-width: 0; }
+.footerButton :global(.btn-stack) { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
+.footerButton :global(.btn-label) { min-width: 0; max-width: 100%; }
+.footerButton :global(.btn-label) > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .snackTicket :global(.logged-card-in) {
-  border-radius: 16px;
-  background: var(--grad-card);
-  border: 1px solid var(--hairline-card);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-  padding: 10px;
-  gap: 12px;
+  border-radius: 16px; background: var(--grad-card); border: 1px solid var(--hairline-card);
+  box-shadow: var(--shadow-card); overflow: hidden; padding: 10px; gap: 12px;
 }
-
-.snackArt {
-  position: relative;
-  width: 56px;
-  min-height: 70px;
-  flex: none;
-  align-self: stretch;
-  border-radius: 12px;
-  background: var(--jados-art);
-  overflow: hidden;
-}
-
-.snackArt img {
-  object-fit: cover;
-}
-
-.snackTicket :global([data-card-edit]) {
-  min-height: 70px;
-}
-
-.strip {
-  display: flex;
-  padding: 10px;
-  gap: 4px;
-  background: var(--jados-panel);
-  color: white;
-}
-.zone {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-}
+.snackArt { position: relative; width: 56px; min-height: 70px; flex: none; align-self: stretch; border-radius: 12px; background: var(--jados-art); overflow: hidden; }
+.snackArt img { object-fit: cover; }
+.snackTicket :global([data-card-edit]) { min-height: 70px; }
+.strip { display: flex; padding: 10px; gap: 4px; background: var(--jados-panel); color: white; }
+.zone { display: flex; flex: 1; min-width: 0; }
 .zone:first-child { flex: 1.2; }
-.zoneButton {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 46px;
-  border-radius: 100px;
-  color: inherit;
-  background: transparent;
-  font: 650 14px/1 var(--dash-text);
-  gap: 5px;
-  transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy);
-}
+.zoneButton { display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; min-height: 46px; border-radius: 100px; color: inherit; background: transparent; font: 650 14px/1 var(--dash-text); gap: 5px; transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy); }
 .zoneButton:active { opacity: .75; }
-.strip .zoneButton[aria-disabled="true"] { opacity: .62;cursor:progress; }
-.zoneButton:focus-visible, .heart:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
-}
-.heart {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  right: 6px;
-  top: 5px;
-  z-index: 2;
-  width: 44px;
-  height: 44px;
-  pointer-events: auto;
-  background: var(--jados-ink);
-  color: white;
-  border-radius: 50%;
-}
+.strip .zoneButton[aria-disabled="true"] { opacity: .62; cursor: progress; }
+.zoneButton:focus-visible, .heart:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.heart { display: grid; place-items: center; position: absolute; right: 6px; top: 5px; z-index: 2; width: 44px; height: 44px; pointer-events: auto; background: var(--jados-ink); color: white; border-radius: 50%; }
 .heart[data-meal-favorite="on"] { color: var(--dash-hot); }
 .heart[aria-disabled="true"] { opacity: .7; }
-
-/* A logged entry's row (components/LoggedExtras.tsx): the text column keeps a 10rem basis, and the
-   Nutrients / note pills wrap to their own line, right-aligned, when the card is too narrow for both. */
-.loggedRow {
-  flex-wrap: wrap;
-}
-.loggedText {
-  flex: 1 1 10rem;
-}
-.loggedPills {
-  margin-left: auto;
-}
+.loggedRow { flex-wrap: wrap; }
+.loggedText { flex: 1 1 10rem; }
+.loggedPills { margin-left: auto; }

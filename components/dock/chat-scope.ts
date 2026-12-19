@@ -1,41 +1,21 @@
-/**
- * Where an ask comes from (U22, 2026-10-04; owner: "every instance of AI input … should be
- * component-bound, page-bound or global-bound … if you're on a page and using the bottom navigation
- * and you want to ask AI, that's probably going to be because the user has specific questions …
- * about something on the page").
- *
- * The dock's ask bar is page-bound on a dock page and global on /coach. Every turn carries the
- * scope; the backend narrows the allowed actions and the viewed date to it (PR #355). Its shape is
- * the backend's `CoachScope` minus the meal-card kind; each object is strict there, so only these
- * keys are ever sent.
- */
 import type { CoachPage, CoachScope } from "@/lib/coach/types";
 import { parseUrlDate } from "@/lib/url-date";
 
 export type ChatPage = CoachPage;
 export type ChatScope = Extract<CoachScope, { kind: "page" } | { kind: "global" }>;
 
-/** Train asks as `body` and Shop as `foods`: the server knows those pages and no others. Community
- *  has no page of its own there, so it asks about the whole app. */
 const PAGE_FOR_PATH: Record<string, ChatPage> = {
   "/": "today", "/train": "body", "/body": "body", "/shop": "foods", "/foods": "foods", "/settings": "settings",
 };
+const PAGE_LABEL: Record<ChatPage, string> = { today: "Today", body: "Train", foods: "Foods", settings: "Profile" };
 
-const PAGE_LABEL: Record<ChatPage, string> = {
-  today: "Today", body: "Train", foods: "Foods", settings: "Profile",
-};
-
-/** The dock page a path belongs to (a sub-path counts as its tab), or null for /coach and others. */
+/** Dock page for `pathname`, or null on global routes like /coach and /community. */
 export function pageForPath(pathname: string): ChatPage | null {
   if (PAGE_FOR_PATH[pathname]) return PAGE_FOR_PATH[pathname];
-  const tab = Object.keys(PAGE_FOR_PATH).find((path) => path !== "/" && pathname.startsWith(`${path}/`));
+  const tab = Object.keys(PAGE_FOR_PATH).find((p) => p !== "/" && pathname.startsWith(`${p}/`));
   return tab ? PAGE_FOR_PATH[tab] : null;
 }
 
-/**
- * The scope of an ask made from `pathname`. Today names the date being viewed (its `?d=`, else
- * `today`, the phone's local date), so "move my lunch" means the day on screen.
- */
 export function scopeForLocation(pathname: string, search: string, today: string): ChatScope {
   const page = pageForPath(pathname);
   if (!page) return { kind: "global" };
@@ -43,13 +23,10 @@ export function scopeForLocation(pathname: string, search: string, today: string
   return { kind: "page", page, date: parseUrlDate(new URLSearchParams(search).get("d")) ?? today };
 }
 
-/** The header chip: where the next answer is about. */
-export function scopeLabel(scope: ChatScope): string {
-  return scope.kind === "global" ? "Whole app" : `On ${PAGE_LABEL[scope.page]}`;
-}
+export const scopeLabel = (scope: ChatScope): string =>
+  scope.kind === "global" ? "Whole app" : `On ${PAGE_LABEL[scope.page]}`;
 
-/** The phone's local calendar date (YYYY-MM-DD). */
 export function localIsoDate(at: Date = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
+  const pad = (v: number) => String(v).padStart(2, "0");
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }

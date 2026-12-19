@@ -1,235 +1,53 @@
-/* Shared JADOS Design Lead Blueprint primitives (Opus 5.5, 2026-12-16).
- * Look-aware across Voltage (a), Alloy (b), and Wildtype (c) via existing tokens. */
-
+/* Shared JADOS blueprint primitives across Voltage, Alloy, and Wildtype. */
 .media-card {
-  position: relative;
-  aspect-ratio: 4 / 5;
-  overflow: hidden;
-  border-radius: 26px;
-  background: var(--jados-panel, #17181b);
-  color: #ffffff;
-  isolation: isolate;
-}
+  position: relative; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 26px;
+  background: var(--jados-panel, #17181b); color: #fff; isolation: isolate; }
 .media-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  background: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 0.24) 0%,
-    transparent 26%,
-    transparent 45%,
-    rgb(0 0 0 / 0.78) 100%
-  );
-}
-.media-card > img,
-.media-card > video,
-.media-card > .media-card-bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-}
-.media-card-layer {
-  position: relative;
-  z-index: 2;
-}
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.24) 0%, transparent 26%, transparent 45%, rgb(0 0 0 / 0.78) 100%); }
+.media-card > :is(img, video, .media-card-bg) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0 }
+.media-card-layer { position: relative; z-index: 2 }
 
 .glass-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: rgb(20 20 22 / 0.68);
-  color: #ffffff;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  font-family: var(--dash-text, var(--font-text-face, sans-serif));
-}
-.glass-pill-compact {
-  min-height: 36px;
-  padding: 4px 12px;
-  font-size: 13px;
-}
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.14); background: rgb(20 20 22 / 0.68); color: #fff;
+  backdrop-filter: blur(16px); font-family: var(--dash-text, var(--font-text-face, sans-serif)); }
+.glass-pill-compact { min-height: 36px; padding: 4px 12px; font-size: 13px }
 
-.step-bar {
-  display: flex;
-  gap: 6px;
-  width: 100%;
-}
-.step-bar > span {
-  flex: 1 1 0;
-  height: 4px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.2);
-  overflow: hidden;
-}
-.step-bar > span[data-state="done"],
-.step-bar > span[data-state="active"] {
-  background: var(--dash-hot, #f2ff16);
-}
-html[data-ground="white"] .step-bar > span:not([data-state="done"]):not([data-state="active"]) {
-  background: rgb(11 12 14 / 0.14);
-}
+.step-bar { display: flex; gap: 6px; width: 100% }
+.step-bar > span { flex: 1 1 0; height: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.2); overflow: hidden }
+.step-bar > span:is([data-state="done"], [data-state="active"]) { background: var(--dash-hot) }
+html[data-ground="white"] .step-bar > span:not([data-state="done"], [data-state="active"]) { background: rgb(11 12 14 / 0.14) }
 
-.ring-timer {
-  --p: 0;
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 144px;
-  height: 144px;
-}
-.ring-timer svg {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-.ring-timer circle {
-  fill: none;
-  stroke-width: 7;
-  stroke-linecap: round;
-}
-.ring-timer .ring-track {
-  stroke: rgb(255 255 255 / 0.18);
-}
-html[data-ground="white"] .ring-timer .ring-track {
-  stroke: rgb(11 12 14 / 0.12);
-}
-.ring-timer .ring-progress {
-  stroke: var(--dash-hot, #f2ff16);
-  stroke-dasharray: 289.03;
-  stroke-dashoffset: calc(289.03 * (1 - var(--p, 0)));
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ring-timer .ring-progress {
-    transition: stroke-dashoffset 220ms linear;
-  }
-}
-.ring-timer-readout {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--dash-head, var(--font-display-face, sans-serif));
-  font-variant-numeric: tabular-nums;
-}
-
-.tile-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
 .tile-grid > button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 88px;
-  padding: 14px;
-  border-radius: 20px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: var(--jados-panel, #17181b);
-  color: #f4f4f6;
-  text-align: left;
-  cursor: pointer;
-}
-.tile-grid > button[aria-pressed="true"] {
-  background: var(--dash-hot, #f2ff16);
-  color: var(--jados-ink, #0b0c0e);
-  border-color: transparent;
-}
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px;
+  min-height: 88px; padding: 14px; border-radius: 20px; border: 1px solid rgb(255 255 255 / 0.14);
+  background: var(--jados-panel, #17181b); color: #f4f4f6; text-align: left; cursor: pointer; }
+.tile-grid > button[aria-pressed="true"],
+.level-chips > button[aria-pressed="true"] { background: var(--dash-hot); color: var(--jados-ink, #0b0c0e); border-color: transparent }
 html[data-ground="white"] .tile-grid > button:not([aria-pressed="true"]) {
-  background: var(--color-surface, #ffffff);
-  color: var(--jados-ink, #0b0c0e);
-  border-color: rgb(11 12 14 / 0.14);
-}
+  background: var(--color-surface, #fff); color: var(--jados-ink, #0b0c0e); border-color: rgb(11 12 14 / 0.14); }
 
-.level-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.level-chips { display: flex; flex-wrap: wrap; gap: 8px }
 .level-chips > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline-card, rgb(20 26 25 / 0.18));
-  background: transparent;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.level-chips > button[aria-pressed="true"] {
-  background: var(--dash-hot, #f2ff16);
-  color: var(--jados-ink, #0b0c0e);
-  border-color: transparent;
-}
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--hairline-card, rgb(20 26 25 / 0.18)); background: transparent; color: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; }
 .level-glyph {
-  --fill: 100%;
-  display: inline-flex;
-  align-items: flex-end;
-  width: 12px;
-  height: 16px;
-  border-radius: 3px;
-  border: 1.5px solid currentColor;
-  overflow: hidden;
-  flex: none;
-}
-.level-glyph::after {
-  content: "";
-  width: 100%;
-  height: var(--fill, 100%);
-  background: currentColor;
-}
+  --fill: 100%; display: inline-flex; align-items: flex-end; width: 12px; height: 16px;
+  border-radius: 3px; border: 1.5px solid currentColor; overflow: hidden; flex: none; }
+.level-glyph::after { content: ""; width: 100%; height: var(--fill, 100%); background: currentColor }
 
-.rail-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.rail-actions > button,
-.rail-actions > a {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 6px;
-  border-radius: 999px;
-  background: rgb(20 20 22 / 0.62);
-  border: 1px solid rgb(255 255 255 / 0.14);
-  color: #ffffff;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-}
+.rail-actions { display: flex; flex-direction: column; align-items: center; gap: 10px }
+.rail-actions > :is(button, a) {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 44px; min-height: 44px; padding: 6px; border-radius: 999px;
+  background: rgb(20 20 22 / 0.62); border: 1px solid rgb(255 255 255 / 0.14); color: #fff; backdrop-filter: blur(14px); }
 
 .art-mask {
-  display: inline-block;
-  background-color: currentColor;
-  -webkit-mask-image: var(--art);
-  mask-image: var(--art);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  mask-size: contain;
-}
+  display: inline-block; background-color: currentColor;
+  -webkit-mask-image: var(--art); mask-image: var(--art);
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain; }

@@ -13,81 +13,35 @@ import { useEntryPhoto } from "@/lib/media/thumbnail-client";
 import { eatenBound } from "@/lib/nutrition-display";
 import type { LoggedFood, LoggedItem } from "@/lib/types";
 
-function fmt(n: number): string {
-  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
-}
-
-const LABEL = "text-tiny font-normal text-graphite";
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 const ON_OLIVE = "text-caption font-normal text-charcoal";
-const ON_OLIVE_MUTED = "text-tiny font-normal text-muted";
 
-/** Correcting the grams of the entry's one food. */
 export type PortionCorrection = {
-  item: LoggedItem;
-  supported: () => Promise<boolean>;
-  correct: (grams: number) => Promise<CorrectionOutcome>;
-  /** The entry's note as stored now: a correction can bring back one written elsewhere. */
-  storedNote: () => string;
-  report: (message: CorrectionMessage) => void;
+  item: LoggedItem; supported: () => Promise<boolean>; correct: (grams: number) => Promise<CorrectionOutcome>;
+  storedNote: () => string; report: (message: CorrectionMessage) => void;
 };
 
-/**
- * A note on a meal — a plan slot or a logged entry — that the user can come back
- * to any time. For a logged entry it also shows what was in it and offers
- * Remove. Saves a changed note on blur and on close, through the shared ActionFeedback: a failure
- * keeps the sheet and the typed note, with the shared alert. A second close right after that failure
- * leaves anyway (the alert already said the note did not save), so a store that stays down never
- * traps the user in the sheet.
- */
 export default function NoteSheet({
-  title,
-  subtitle,
-  note,
-  entry,
-  onSave,
-  onSaved,
-  onRemove,
-  removeLabel = "Remove from this day",
-  onLogAgain,
-  correction,
-  onClose,
+  title, subtitle, note, entry, onSave, onSaved, onRemove, removeLabel = "Remove from this day",
+  onLogAgain, correction, onClose,
 }: {
-  title: string;
-  subtitle?: string;
-  note: string;
-  entry?: LoggedFood;
-  onSave: (note: string) => void | Promise<void>;
-  /** The sheet closed after changing the note: the note it opened with, and the one it saved. */
-  onSaved?: (before: string, after: string) => void;
-  onRemove?: () => void;
-  /** The Remove button's words, from the viewed date ("Remove from today", "Remove from this day"). */
-  removeLabel?: string;
-  /** Log this entry again as a new one now (W123). Absent when the entry cannot be rebuilt. */
-  onLogAgain?: () => void;
-  correction?: PortionCorrection;
-  onClose: () => void;
+  title: string; subtitle?: string; note: string; entry?: LoggedFood;
+  onSave: (note: string) => void | Promise<void>; onSaved?: (before: string, after: string) => void;
+  onRemove?: () => void; removeLabel?: string; onLogAgain?: () => void;
+  correction?: PortionCorrection; onClose: () => void;
 }) {
   const [text, setText] = useState(note);
-  /** What is typed right now, for work that outlives the render it started in. */
   const typed = useRef(note);
-  /** The note the store last took, in its stored form; an unchanged note is not written again. */
   const saved = useRef(canonicalNote(note));
-  /** The note this sheet opened with (stored form); the prop follows the store after each save. */
   const [opened, setOpened] = useState(() => canonicalNote(note));
   const feedback = useActionFeedback();
-  /** Remove asks once more before it deletes: a mis-tap on it used to delete a logged meal outright. */
   const [confirmingRemove, setConfirmingRemove] = useState(false);
-  // A plate photo's kept thumbnail (W125, T2); a slot note or a non-photo entry asks nothing.
   const thumb = useEntryPhoto(entry?.id ?? null);
-  /** A close tried to save this exact text and failed; the next close just leaves. */
   const closeFailed = useRef(false);
   const [correcting, setCorrecting] = useState(false);
-  const close = () => {
-    if (saved.current !== opened) onSaved?.(opened, saved.current);
-    onClose();
-  };
+
+  const close = () => { if (saved.current !== opened) onSaved?.(opened, saved.current); onClose(); };
   const save = async (closing = false) => {
-    // Compared and sent in the stored form; the box keeps exactly what was typed.
     const next = canonicalNote(typed.current);
     if (next === saved.current) { if (closing) close(); return true; }
     const outcome = await feedback.run(async () => { await onSave(next); saved.current = next; },
@@ -97,38 +51,22 @@ export default function NoteSheet({
   };
   const correctAmount = async (grams: number): Promise<CorrectionOutcome> => {
     if (!correction) return { status: "not_sent", reason: "unsupported" };
-    // The typed note goes first, so the correction is built on it. A save already running may hold
-    // an earlier draft; the second one sends what was typed since.
     if (!await save() || !await save()) return { status: "not_sent", reason: "note_waiting" };
     const outcome = await correction.correct(grams);
     const stored = canonicalNote(correction.storedNote());
-    // A draft typed meanwhile is the user's and stays; an untouched box follows the entry.
-    if (outcome.status !== "removed" && stored !== saved.current
-      && canonicalNote(typed.current) === saved.current) {
-      saved.current = stored; typed.current = stored;
-      setText(stored); setOpened(stored);
+    if (outcome.status !== "removed" && stored !== saved.current && canonicalNote(typed.current) === saved.current) {
+      saved.current = stored; typed.current = stored; setText(stored); setOpened(stored);
     }
     return outcome;
   };
-  const dismiss = async () => {
-    if (closeFailed.current) { close(); return; }
-    if (!await save(true)) closeFailed.current = true;
-  };
+  const dismiss = async () => { if (closeFailed.current) { close(); return; } if (!await save(true)) closeFailed.current = true; };
 
   return (
-    <Sheet
-      title={title}
-      subtitle={subtitle}
-      onClose={() => { void dismiss(); }}
+    <Sheet title={title} subtitle={subtitle} onClose={() => { void dismiss(); }}
       footer={
         <div className="flex flex-col gap-2.5">
           <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
-          {/* The sheet's primary (lg) confirms in itself ("Saved") when a blur saves the note and
-              the sheet stays open; Remove is the destructive neighbour. */}
-          <Button variant="primary" size="lg" block confirmLabel="Saved" {...feedback.controlProps}
-            onClick={() => { void save(true); }}>
-            Save note
-          </Button>
+          <Button variant="primary" size="lg" block confirmLabel="Saved" {...feedback.controlProps} onClick={() => { void save(true); }}>Save note</Button>
           {onLogAgain && <Button block disabled={correcting} onClick={onLogAgain}>Log again now</Button>}
           {onRemove && !confirmingRemove && <Button variant="danger" block disabled={correcting} onClick={() => setConfirmingRemove(true)}>{removeLabel}</Button>}
           {onRemove && confirmingRemove && <div role="group" aria-label="Confirm remove" className="flex flex-col gap-2">
@@ -139,54 +77,40 @@ export default function NoteSheet({
             </div>
           </div>}
         </div>
-      }
-    >
+      }>
       <div className="flex flex-col gap-4 px-0.5">
         {entry && (
           <section className="olive-panel flex flex-col gap-1.5 p-4">
-            {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed Storage URL */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed Storage URL */}
             {thumb && <img src={thumb} alt="Your photo of this meal" className="mb-1.5 aspect-[4/3] w-full rounded-[12px] object-cover" />}
             <p className="m-0 text-body font-medium text-on-charcoal tabular-nums">
               <MacroLine values={entry.macros} bound={eatenBound(entry.nutritionPartial === true)} />
             </p>
-            {entry.items?.length ? (
-              <>
-                <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                  {entry.items.map((i) => (
-                    <li key={i.id} className={`flex justify-between gap-2 ${ON_OLIVE}`}>
-                      <span className="min-w-0 truncate">{correction && i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
-                      <span className={`shrink-0 tabular-nums ${ON_OLIVE_MUTED}`}>
-                        <MacroFigure macro="kcal" value={i.macros.kcal} /></span>
-                    </li>
-                  ))}
-                </ul>
-                {entry.flags?.length ? (
-                  <p className="m-0 text-tiny font-normal text-caution">
-                    off-plan: {entry.flags.join(", ")}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <p className={`m-0 ${ON_OLIVE_MUTED}`}>
+            {entry.items?.length ? <>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {entry.items.map((i) => (
+                  <li key={i.id} className={`flex justify-between gap-2 ${ON_OLIVE}`}>
+                    <span className="min-w-0 truncate">{correction && i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
+                    <span className="shrink-0 tabular-nums text-tiny font-normal text-muted"><MacroFigure macro="kcal" value={i.macros.kcal} /></span>
+                  </li>
+                ))}
+              </ul>
+              {entry.flags?.length ? <p className="m-0 text-tiny font-normal text-caution">off-plan: {entry.flags.join(", ")}</p> : null}
+            </> : (
+              <p className="m-0 text-tiny font-normal text-muted">
                 {fmt(entry.qty)} × {entry.portionLabel}
                 {entry.flags?.length ? <span className="text-caution"> · off-plan: {entry.flags.join(", ")}</span> : null}
               </p>
             )}
           </section>
         )}
-        {correction && <CorrectPortion item={correction.item} supported={correction.supported}
-          onCorrect={correctAmount} onReport={correction.report} onBusy={setCorrecting} />}
+        {correction && <CorrectPortion item={correction.item} supported={correction.supported} onCorrect={correctAmount} onReport={correction.report} onBusy={setCorrecting} />}
         <label className="flex flex-col gap-2">
-          <span className={`pl-1.5 ${LABEL}`}>Note</span>
-          <textarea
-            value={text}
-            onChange={(e) => { closeFailed.current = false; typed.current = e.target.value; setText(e.target.value); }}
-            onBlur={() => { void save(); }}
-            rows={4}
-            autoFocus={!entry}
+          <span className="pl-1.5 text-tiny font-normal text-graphite">Note</span>
+          <textarea value={text} onChange={(e) => { closeFailed.current = false; typed.current = e.target.value; setText(e.target.value); }}
+            onBlur={() => { void save(); }} rows={4} autoFocus={!entry}
             placeholder="How it went, how you felt after, what you'd change…"
-            className="well w-full resize-none px-4 py-3 text-body font-medium text-charcoal"
-          />
+            className="well w-full resize-none px-4 py-3 text-body font-medium text-charcoal" />
         </label>
       </div>
     </Sheet>

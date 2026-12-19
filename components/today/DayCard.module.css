@@ -1,159 +1,36 @@
-/* The Day card (components/today/DayCard.tsx, 2026-10-01; two faces since 2026-10-19). One ivory card; the
-   card's corners are 32 px so they run concentric with the phone's own corners 16 px away, and
-   everything inside it steps down from there (the face switch and lens are pills, inner
-   tiles 16 px: 32 − the 16 px inset). Motion comes from lib/design/motion.ts; this file only
-   places things. */
-
-.card {
-  position: relative;
-  border-radius: 28px;
-}
-
-.surface {
-  border-radius: 28px;
-  overflow: hidden;
-}
-
-/* ---- Header: row 1 the day type and the cup, row 2 the face switch ---- */
-
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 12px 8px;
-}
-
-.headerRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-height: 44px;
-  padding-left: 8px;
-}
-
-/* The cup keeps the right edge whether or not a day type sits beside it. */
-.cup {
-  margin-left: auto;
-}
-
-/* The day's type. Training wears the persimmon wash and ink (DESIGN.md: orange marks training
-   days); rest stays a quiet neutral. */
+/* Day card shell and face switch (DayCard.tsx, FaceSwitch.tsx). */
+.card { position: relative; border-radius: 28px; }
+.surface { border-radius: 28px; overflow: hidden; }
+.header { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; }
+.headerRow { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 44px; padding-left: 8px; }
+.cup { margin-left: auto; }
 .dayType {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: 0.02em;
-  background: var(--color-fog);
-  color: var(--color-text-muted);
+  flex: none; padding: 2px 8px; border-radius: 9999px; font-size: 12px; font-weight: 600;
+  line-height: 16px; letter-spacing: 0.02em; background: var(--color-fog); color: var(--color-text-muted);
 }
+.dayType[data-day-type="training"] { background: var(--color-orange-wash); color: var(--color-orange-ink); }
+.faces { position: relative; overflow: clip; }
+.face { position: absolute; inset: 0 0 auto 0; transform-origin: 50% 0; }
+.face[data-active] { position: relative; }
+.profile { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 20px; border-top: 1px solid var(--color-hairline); }
 
-.dayType[data-day-type="training"] {
-  background: var(--color-orange-wash);
-  color: var(--color-orange-ink);
-}
-
-/* ---- Faces: the active one is in flow and sizes the card; the others wait on top of it ---- */
-
-.faces {
-  position: relative;
-  /* clip, not hidden: a hidden box can still be scrolled by focus moving inside it (the widget's
-     bubbles and toggle), which slid the week strip out of view (2026-10-05). */
-  overflow: clip;
-}
-
-.face {
-  position: absolute;
-  inset: 0 0 auto 0;
-  transform-origin: 50% 0;
-}
-
-.face[data-active] {
-  position: relative;
-}
-
-.profile {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px 20px;
-  border-top: 1px solid var(--color-hairline);
-}
-
-/* ---- Face switch (components/today/FaceSwitch.tsx) ---- */
-
-/* Two equal segments in a 44 px track; the lens sits 4 px inside while each button spans the full 44 px height. */
 .track {
-  position: relative;
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  width: 100%;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 4px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: var(--color-fog);
-  box-shadow:
-    inset 0 0 0 1px rgb(var(--ink-rgb) / 0.05),
-    inset 0 1px 2px rgb(var(--ink-rgb) / 0.08);
+  position: relative; display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; width: 100%;
+  min-height: 44px; height: 44px; padding: 0 4px; overflow: hidden; border-radius: 9999px;
+  background: var(--color-fog); box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.05), inset 0 1px 2px rgb(var(--ink-rgb) / 0.08);
 }
-
 .switchLens {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  height: 36px;
-  border-radius: 9999px;
-  background: var(--grad-ink);
-  box-shadow: var(--bevel), 0 4px 10px -6px rgb(var(--ink-rgb) / 0.6);
+  position: absolute; top: 4px; left: 4px; width: calc(50% - 4px); height: 36px; border-radius: 9999px;
+  background: var(--grad-ink); box-shadow: var(--bevel), 0 4px 10px -6px rgb(var(--ink-rgb) / 0.6);
 }
-
 .segment {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  white-space: nowrap;
-  cursor: pointer;
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
+  min-width: 0; min-height: 44px; height: 44px; padding: 0 8px; border: 0; border-radius: 9999px;
+  background: transparent; color: var(--color-text-muted); font-size: 14px; font-weight: 500;
+  line-height: 20px; white-space: nowrap; cursor: pointer;
   transition: color var(--dur-spring-snappy) var(--ease-spring-snappy);
 }
-
-.segment[data-active] {
-  color: var(--color-on-primary);
-}
-
-.segment:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .segment:not([data-active]):hover {
-    color: var(--color-text-primary);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .segment {
-    transition: none;
-  }
-}
+.segment[data-active] { color: var(--color-on-primary); }
+.segment:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .segment:not([data-active]):hover { color: var(--color-text-primary); } }
+@media (prefers-reduced-motion: reduce) { .segment { transition: none; } }

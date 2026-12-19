@@ -1,0 +1,159 @@
+"use client";
+import { useId, useState, type ReactNode } from "react";
+import Button from "@/components/ui/Button";
+import Chip from "@/components/ui/Chip";
+import { DisclosurePanel } from "@/components/ui/Disclosure";
+import Field from "@/components/ui/Field";
+import Tag from "@/components/ui/Tag";
+import type { WeightUnit } from "@/lib/health/units";
+import type { DistanceUnit, LoadKind, SetDraft, TrainingPrefs } from "@/lib/training/device-prefs";
+import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
+import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import type { Refusal, TrainingStore } from "./store";
+import { AlertLine, BtnRow } from "./ui";
+
+type Figures = Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">;
+export type DraftErrors = { load: string | null; reps: string | null; rpe: string | null };
+const str = (n: number | null) => (n === null ? "" : String(n));
+const LOAD_LABEL: Record<LoadKind, string> = {
+  weight: "Weight", bodyweight: "Added weight (optional)", assisted: "Weight of the help",
+};
+const KINDS: [LoadKind, string][] = [["weight", "Weight"], ["bodyweight", "Bodyweight"], ["assisted", "Assisted"]];
+const SIDES: [SetDraft["side"], string][] = [[null, "Both"], ["left", "Left"], ["right", "Right"]];
+export const parseEffort = (t: string): Typed => parseFigure(t, { min: 1, max: 10, step: 1 });
+export const parseEnergy = (t: string): Typed => parseFigure(t, { min: 0, max: MAX_SESSION_KCAL });
+export function parseDistance(t: string, unit: DistanceUnit): Typed {
+  const parsed = parseFigure(t, { min: 0, max: MAX_DISTANCE_M }); if (parsed.value === null) return parsed;
+  const m = toMetres(parsed.value, unit); return m <= MAX_DISTANCE_M ? { value: m, valid: true } : { value: null, valid: false };
+}
+export function checkDraft(d: SetDraft): { figures: Figures; errors: DraftErrors; valid: boolean } {
+  const [load, reps, rpe] = [parseFigure(d.load, { min: 0, max: MAX_LOAD }),
+    parseFigure(d.reps, { min: 0, max: 1000, step: 1 }), parseFigure(d.rpe, { min: 1, max: 10, step: 0.5 })];
+  return {
+    figures: { load: d.kind === "assisted" && load.value ? -load.value : load.value,
+      unit: load.value === null ? null : d.unit, reps: reps.value, rpe: rpe.value, side: d.side, bodyweight: d.kind !== "weight" },
+    errors: { load: load.valid ? null : `Enter a number from 0 to ${MAX_LOAD}, like 62.5.`,
+      reps: reps.valid ? null : "Enter a whole number.", rpe: rpe.valid ? null : "Enter 1 to 10, in halves." },
+    valid: load.valid && reps.valid && rpe.valid,
+  };
+}
+export const draftOf = (set: Figures & { exercise: string }, fallbackUnit: WeightUnit): SetDraft => ({
+  exercise: set.exercise, load: set.load === null ? "" : str(Math.abs(set.load)), unit: set.unit ?? fallbackUnit,
+  reps: str(set.reps), rpe: str(set.rpe), side: set.side,
+  kind: !set.bodyweight ? "weight" : set.load !== null && set.load < 0 ? "assisted" : "bodyweight", });
+export const nextDraft = (session: TrainingSession, exercise: string, unit: WeightUnit): SetDraft => {
+  const last = liveSets(session).filter((s) => exerciseKey(s.exercise) === exerciseKey(exercise)).at(-1);
+  return last ? { ...draftOf(last, unit), rpe: "" } : { exercise, load: "", unit, reps: "", rpe: "", side: null, kind: "weight" };
+};
+export const afterSet = (d: SetDraft): SetDraft =>
+  ({ ...d, rpe: "", side: d.side === null ? null : d.side === "left" ? "right" : "left" });
+export const draftUnit = (session: TrainingSession, prefs: TrainingPrefs, setting?: WeightUnit): WeightUnit =>
+  liveSets(session).findLast((s) => s.unit !== null)?.unit ?? prefs.loadUnit ?? setting ?? "lb";
+export const nextSetNumber = (session: TrainingSession, d: Pick<SetDraft, "exercise" | "side">) =>
+  liveSets(session).filter((s) => s.side === d.side && exerciseKey(s.exercise) === exerciseKey(d.exercise)).length + 1;
+export function priorFigures(prior: PriorPerformance, side: SetDraft["side"], number: number): Figures {
+  const peers = prior.sets.filter((s) => s.side === side); const of = peers.length > 0 ? peers : prior.sets;
+  return of[Math.min(number, of.length) - 1];
+}
+export function setsByExercise(session: TrainingSession): { name: string; sets: TrainingSet[] }[] {
+  const groups = new Map<string, { name: string; sets: TrainingSet[] }>();
+  for (const set of liveSets(session)) {
+    const key = exerciseKey(set.exercise); const cur = groups.get(key);
+    groups.set(key, { name: cur?.name ?? set.exercise, sets: [...(cur?.sets ?? []), set] });
+  }
+  return [...groups.values()];
+}
+export function ChipGroup({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return <div className="flex min-w-0 flex-col gap-1"><span id={id} className="text-caption text-muted">{label}</span>
+    <div className="pill-in flex gap-1 p-1" role="group" aria-labelledby={id}>{children}</div></div>;
+}
+export function SetFigures({ draft, errors, onChange }: { draft: SetDraft; errors: DraftErrors; onChange: (n: SetDraft) => void }) {
+  const id = useId();
+  return <div className="flex flex-col gap-3">
+    <div className="flex items-start gap-2">
+      <Field id={`${id}-load`} label={LOAD_LABEL[draft.kind]} className="flex-1" inputMode="decimal" autoComplete="off"
+        value={draft.load} error={errors.load} onChange={(e) => onChange({ ...draft, load: e.target.value })} />
+      <div className="w-32 shrink-0"><ChipGroup label="Unit">{(["kg", "lb"] as const).map((u) => (
+        <Chip key={u} selected={draft.unit === u} onClick={() => onChange({ ...draft, unit: u })}>{u}</Chip>))}</ChipGroup></div></div>
+    <div className="flex items-start gap-2">
+      <Field id={`${id}-reps`} label="Reps" className="flex-1" inputMode="numeric" autoComplete="off"
+        value={draft.reps} error={errors.reps} onChange={(e) => onChange({ ...draft, reps: e.target.value })} />
+      <Field id={`${id}-rpe`} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
+        value={draft.rpe} error={errors.rpe} onChange={(e) => onChange({ ...draft, rpe: e.target.value })} />
+    </div></div>;
+}
+export const SetKind = ({ draft, onChange }: { draft: SetDraft; onChange: (n: SetDraft) => void }) => <>
+  <ChipGroup label="Load">{KINDS.map(([k, l]) => <Chip key={k} selected={draft.kind === k}
+    onClick={() => onChange({ ...draft, kind: k })}>{l}</Chip>)}</ChipGroup>
+  <ChipGroup label="Side">{SIDES.map(([s, l]) => <Chip key={l} selected={draft.side === s}
+    onClick={() => onChange({ ...draft, side: s })}>{l}</Chip>)}</ChipGroup></>;
+export const DistanceField = ({ id, text, unit, valid, onText, onUnit }: {
+  id: string; text: string; unit: DistanceUnit; valid: boolean; onText: (t: string) => void; onUnit: (u: DistanceUnit) => void;
+}) => <div className="flex items-start gap-2">
+  <Field id={id} label="Distance (optional)" className="flex-1" inputMode="decimal" autoComplete="off" value={text}
+    error={valid ? null : "Enter a distance, like 5.2."} onChange={(e) => onText(e.target.value)} />
+  <div className="w-32 shrink-0"><ChipGroup label="Unit">{(["km", "mi"] as const).map((u) => (
+    <Chip key={u} selected={unit === u} onClick={() => onUnit(u)}>{u}</Chip>))}</ChipGroup></div></div>;
+export const EffortField = ({ id, text, onText }: { id: string; text: string; onText: (t: string) => void }) =>
+  <Field id={id} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="numeric" autoComplete="off" value={text}
+    error={parseEffort(text).valid ? null : "Enter a whole number, 1 to 10."} onChange={(e) => onText(e.target.value)} />;
+export const EffortAndEnergy = ({ id, effort, energy, onEffort, onEnergy }: {
+  id: string; effort: string; energy: string; onEffort: (t: string) => void; onEnergy: (t: string) => void;
+}) => <div className="flex items-start gap-2">
+  <EffortField id={`${id}-effort`} text={effort} onText={onEffort} />
+  <Field id={`${id}-energy`} label="Active energy, kcal (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
+    value={energy} error={parseEnergy(energy).valid ? null : "Enter a number of kcal."} onChange={(e) => onEnergy(e.target.value)} /></div>;
+export function SetRow({ store, session, set, onComplete, readOnly = false }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; readOnly?: boolean;
+}) {
+  const [open, setOpen] = useState(false); const panel = useId();
+  const name = [`Set ${setNumber(session, set.id)}`, sideText(set.side)].filter(Boolean).join(", ");
+  return <li className="flex flex-col py-2"><div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
+      <span className="flex items-center gap-2 text-caption font-semibold text-charcoal">
+        {name}{!set.done && <Tag tone="yellow">Not done</Tag>}</span>
+      <span className="break-words text-body text-graphite first-letter:uppercase">{setText(set)}</span>
+      {set.suggestion && <span className="break-words text-caption text-muted">
+        {`Suggested, not done: ${loadText({ ...set.suggestion, bodyweight: set.bodyweight })}, ${repsText(set.suggestion.reps)}`}</span>}
+    </div>
+    {!set.done && onComplete && <Button variant="secondary" aria-label={`Complete ${name} of ${set.exercise}`}
+      onClick={() => onComplete(set)}>Complete</Button>}
+    {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
+      aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
+  </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
+    <SetEditor store={store} session={session} set={set} name={name} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
+}
+function SetEditor({ store, session, set, name, onDone }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; onDone: () => void;
+}) {
+  const [seen] = useState(set);
+  const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, set.suggestion?.unit ?? "kg"));
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const { figures, errors, valid } = checkDraft(draft);
+  const exercise = draft.exercise.trim();
+  const relabelled = seen.load !== null && seen.unit !== draft.unit && figures.load !== null;
+  const write = async (op: "save" | "open" | "remove") => {
+    const failed = await store.change(session.id, (s) => {
+      refuseChanged(seen, s.sets.find((x) => x.id === seen.id), SET_FIGURES);
+      return [op === "remove" ? { type: "set_remove", setId: seen.id, baseRev: seen.rev }
+        : { type: "set_update", setId: seen.id, baseRev: seen.rev, patch: op === "open" ? { done: false } : { ...figures, exercise } }];
+    });
+    setRefusal(failed); if (!failed) onDone();
+  };
+  return <div className="flex flex-col gap-3 pb-2 pt-3">
+    <Field id={`exercise-${set.id}`} label="Exercise" value={draft.exercise} maxLength={120}
+      error={exercise === "" ? "Enter the exercise." : null} onChange={(e) => setDraft({ ...draft, exercise: e.target.value })} />
+    {seen.suggestion && <Button variant="tertiary"
+      onClick={() => setDraft({ ...draftOf({ ...seen, ...seen.suggestion }, draft.unit), rpe: draft.rpe })}>Use the suggestion</Button>}
+    <SetFigures draft={draft} errors={errors} onChange={setDraft} />
+    {relabelled && <p className="m-0 text-caption text-graphite">
+      {`Only the unit changes, not the number: ${seen.load} ${seen.unit} becomes ${figures.load} ${draft.unit}.`}</p>}
+    <SetKind draft={draft} onChange={setDraft} />{refusal && <AlertLine text={refusal.message} />}
+    <BtnRow>
+      <Button variant="secondary" disabled={!valid || exercise === ""} onClick={() => { void write("save"); }}>Save set</Button>
+      {set.done && <Button variant="tertiary" onClick={() => { void write("open"); }}>Mark as not done</Button>}
+      <Button variant="danger" aria-label={`Remove ${name} of ${set.exercise}`} onClick={() => { void write("remove"); }}>Remove set</Button>
+    </BtnRow></div>;
+}

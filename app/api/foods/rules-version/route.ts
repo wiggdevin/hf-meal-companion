@@ -1,37 +1,21 @@
+/** GET /api/foods/rules-version — freshness counters, effective food world, and next hard-rule boundary. */
 import { effectiveFoodWorld } from "@/lib/foods/world/access";
+import { nextRuleBoundary } from "@/lib/policy/profiles/rule-boundary";
 import { requireUser } from "@/lib/server/auth";
-import { jsonError } from "@/lib/server/http";
+import { readAccountProfileSets } from "@/lib/server/dietary-profiles";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
 import { readRulesToken } from "@/lib/server/rules-clock";
-import { readAccountProfileSets } from "@/lib/server/dietary-profiles";
-import { nextRuleBoundary } from "@/lib/policy/profiles/rule-boundary";
+import { noStoreJson, runRoute } from "@/app/api/_api-route-a";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Reads per minute for one person. Dash asks again before each date it writes, so a 31-day swap and
- *  its Undo are 65 reads (JG-017); this fits them twice, with room for the rest of the app. */
-const READS_PER_MINUTE = 150;
-
-/**
- * Phase 18 D11, W2b: `{ rulesVersion, evidenceVersion, world }`, the two freshness counters and the
- * account's effective food world, read on the caller's own RLS client. The phone asks before any
- * new suggestion; a moved counter means its admitted set is stale and must be refetched
- * (lib/foods/world/rules-version-client.ts). `world` (Sol r2 BLOCK) is `effectiveFoodWorld`: an
- * account taken off `OPEN_WORLD_USER_IDS` or put on hold answers `closed`, so a held open snapshot
- * is not reused. A failed world read answers `closed` (the phone then refetches; never `open`).
- *
- * `ruleBoundaryAt` (W047 d): the next instant a confirmed hard rule opens, closes or expires
- * (lib/policy/profiles/rule-boundary.ts), or null when none will. Such a change moves no counter,
- * so the phone's closed-world eligible cache is never used at or after it. Left out when the
- * profile rows cannot be read, which the phone reads as "no cache".
- */
 export async function GET(req: Request): Promise<Response> {
-  try {
+  return runRoute(async () => {
     await enforceRateLimit(`rules-version:pre:ip:${requestIp(req)}`, 300, 60);
     const { userId, client } = await requireUser(req);
-    await enforceRateLimit(`rules-version:${userId}`, READS_PER_MINUTE, 60);
+    await enforceRateLimit(`rules-version:${userId}`, 150, 60);
     const [token, settings, profiles] = await Promise.all([
       readRulesToken(client, userId),
       client.from("user_settings").select("food_world").eq("user_id", userId).maybeSingle(),
@@ -39,10 +23,10 @@ export async function GET(req: Request): Promise<Response> {
     ]);
     const stored = settings.error ? null : (settings.data as { food_world?: unknown } | null)?.food_world;
     const boundary = profiles === null ? undefined : nextRuleBoundary(profiles, new Date());
-    return Response.json({ ...token, world: effectiveFoodWorld(stored, userId),
-      ...(boundary === undefined ? {} : { ruleBoundaryAt: boundary === null ? null : boundary.toISOString() }) },
-      { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    return jsonError(error);
-  }
+    return noStoreJson({
+      ...token,
+      world: effectiveFoodWorld(stored, userId),
+      ...(boundary === undefined ? {} : { ruleBoundaryAt: boundary === null ? null : boundary.toISOString() }),
+    });
+  });
 }

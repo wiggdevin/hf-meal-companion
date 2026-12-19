@@ -12,176 +12,126 @@ import AutoHeight from "@/components/ui/AutoHeight";
 import { CloseIcon } from "@/components/ui/CloseButton";
 import Button from "@/components/ui/Button";
 
-/**
- * "attached" renders every Sheet under it as a panel joined to the bottom of the card that opened
- * it: no scrim, no scroll lock, no modal pop-up (the recipe hub's "Build my own" editor).
- *
- * "inset" renders it inside the card itself (2026-10-04, owner: "this should not be two separate
- * cards. It should be one card with what's currently selected at the top"): a meal card's flow takes
- * the place of the card's own detail, in the card's beige tray, with no chrome, margin or scroller of
- * its own. The card draws the container and its crossfade (components/SlotCard.tsx); the sheet draws
- * a slim mode row (glyph, the flow's name, close) instead of any header that would repeat the card.
- */
 export type SheetPresentationKind = "modal" | "attached" | "inset";
+export type SheetInset = { label: string; glyph?: ReactNode };
+type SheetProps = { title: string; subtitle?: string; header?: ReactNode; inset?: SheetInset; onClose: () => void; children: ReactNode; footer?: ReactNode };
+
 const SheetPresentation = createContext<SheetPresentationKind>("modal");
-
-export function AttachedSheetHost({ children }: { children: ReactNode }) {
-  return <SheetPresentation.Provider value="attached">{children}</SheetPresentation.Provider>;
-}
-
-export function InsetSheetHost({ children }: { children: ReactNode }) {
-  return <SheetPresentation.Provider value="inset">{children}</SheetPresentation.Provider>;
-}
-
-export function useSheetPresentation() {
-  return useContext(SheetPresentation);
-}
-
-/** Whether a sheet takes focus as it opens. It does, except one whose code came after the person had
- *  moved on (components/ui/lazy-sheet.tsx). */
+export const AttachedSheetHost = ({ children }: { children: ReactNode }) => <SheetPresentation.Provider value="attached">{children}</SheetPresentation.Provider>;
+export const InsetSheetHost = ({ children }: { children: ReactNode }) => <SheetPresentation.Provider value="inset">{children}</SheetPresentation.Provider>;
+export const useSheetPresentation = () => useContext(SheetPresentation);
 export const SheetTakesFocus = createContext<{ readonly current: boolean }>({ current: true });
 
-/** Read once, as the sheet mounts: an effect that runs again must not take the focus it left alone. */
 function useTakesFocus(): boolean {
   const now = useContext(SheetTakesFocus);
   const [takes] = useState(() => now.current);
   return takes;
 }
 
-/** The gap between a card and the panel joined under it (globals.css .attached-sheet); it opens and
- *  closes with the panel rather than appearing at once. */
-const ATTACHED_GAP = 8;
+function useSheetFocus(
+  ref: React.RefObject<HTMLElement | null>, onClose: () => void,
+  opts: { takesFocus: boolean; present?: boolean; trap?: boolean; scrimRef?: React.RefObject<HTMLElement | null>; triggerRef?: React.RefObject<Element | null> },
+) {
+  const returnToRef = useRef<HTMLElement | null>(null);
+  const hadFocusRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  const present = opts.present ?? true;
 
-function AttachedSheet({ title, subtitle, header, onClose, children, footer }: {
-  title: string; subtitle?: string; header?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
-}) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!present) {
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
+      const active = document.activeElement;
+      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !el.contains(active);
+      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+      hadFocusRef.current = false;
+      el.inert = true;
+      el.setAttribute("aria-hidden", "true");
+      return;
+    }
+    el.inert = false;
+    el.removeAttribute("aria-hidden");
+    if (!returnToRef.current) {
+      const active = document.activeElement;
+      returnToRef.current = active instanceof HTMLElement && active !== document.body && !el.contains(active)
+        ? active : (opts.triggerRef?.current instanceof HTMLElement ? opts.triggerRef.current : null);
+    }
+    const focusableNow = () => excludeElement(
+      Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((node) => !node.hasAttribute("disabled")),
+      opts.scrimRef?.current ?? null,
+    );
+    if (opts.takesFocus) {
+      (opts.trap ? (el.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0]) : el)?.focus({ preventScroll: true });
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isSheetCloseKey(e.key)) { onCloseRef.current(); return; }
+      if (opts.trap && e.key === "Tab") {
+        const next = nextTrapFocus(focusableNow(), document.activeElement as HTMLElement | null, e.shiftKey);
+        if (next) { e.preventDefault(); next.focus(); }
+      }
+    };
+    const keyTarget: EventTarget = opts.trap ? document : el;
+    keyTarget.addEventListener("keydown", onKeyDown as EventListener);
+    return () => {
+      keyTarget.removeEventListener("keydown", onKeyDown as EventListener);
+      const inside = el.contains(document.activeElement);
+      hadFocusRef.current = inside;
+      if (inside && returnToRef.current?.isConnected) returnToRef.current.focus({ preventScroll: true });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts.takesFocus, present]);
+}
+
+function AttachedSheet({ title, subtitle, header, onClose, children, footer }: Omit<SheetProps, "inset">) {
   const reduceMotion = useReducedMotion();
   const present = useIsPresent();
   const titleId = useId();
   const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
-  const returnToRef = useRef<HTMLElement | null>(null);
-  const hadFocusRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-
+  useSheetFocus(panelRef, onClose, { takesFocus, present });
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel) return;
-    if (!present) {
-      const returnTo = returnToRef.current;
-      returnToRef.current = null;
-      const active = document.activeElement;
-      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !panel.contains(active);
-      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
-        returnTo.focus({ preventScroll: true });
-      }
-      hadFocusRef.current = false;
-      panel.inert = true;
-      panel.setAttribute("aria-hidden", "true");
-      return;
-    }
-    panel.inert = false;
-    panel.removeAttribute("aria-hidden");
-    if (!returnToRef.current) {
-      const active = document.activeElement;
-      returnToRef.current = active instanceof HTMLElement && active !== document.body && !panel.contains(active)
-        ? active : null;
-    }
-    if (takesFocus) panel.focus({ preventScroll: true });
-    // Bring the panel into view on the same spring it grows on. A meal card scrolls itself, since
-    // only it knows how far it will fold (components/useCardAttachScroll.ts).
-    const stopScroll = panel.closest("[data-card-group]") ? () => {} : springScrollIntoView(panel, !!reduceMotion);
-    function onKeyDown(e: KeyboardEvent) {
-      if (isSheetCloseKey(e.key)) onCloseRef.current();
-    }
-    panel.addEventListener("keydown", onKeyDown);
-    return () => {
-      stopScroll();
-      panel.removeEventListener("keydown", onKeyDown);
-      const inside = panel.contains(document.activeElement);
-      hadFocusRef.current = inside;
-      const returnTo = returnToRef.current;
-      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
-    };
-    // Runs on open and exit start so focus restores after commit before `inert` blurs activeElement.
+    if (!present || !panel || panel.closest("[data-card-group]")) return;
+    return springScrollIntoView(panel, !!reduceMotion);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [present]);
 
-  // The panel grows out of the card's lower edge and folds back into it on the card's own spring,
-  // both ways (MORPH, after the Day card's board): the panel itself never fades, its content fades in
-  // once it has room and out as it starts to fold.
-  return <motion.section ref={panelRef} tabIndex={-1} aria-labelledby={header ? undefined : titleId}
-    aria-label={header ? title : undefined} data-attached-sheet="true"
-    className="attached-sheet min-w-0 w-full max-w-full overflow-clip outline-none"
-    initial={reduceMotion ? false : { height: 0, marginTop: 0 }}
-    animate={{ height: "auto", marginTop: ATTACHED_GAP }}
+  return <motion.section ref={panelRef} tabIndex={-1} aria-labelledby={header ? undefined : titleId} aria-label={header ? title : undefined}
+    data-attached-sheet="true" className="attached-sheet min-w-0 w-full max-w-full overflow-clip outline-none"
+    initial={reduceMotion ? false : { height: 0, marginTop: 0 }} animate={{ height: "auto", marginTop: 8 }}
     exit={{ height: 0, marginTop: 0, transition: reduceMotion ? { duration: 0 } : MORPH.frame }}
     transition={reduceMotion ? { duration: 0 } : MORPH.frame}>
-    {/* Content that arrives after the panel has opened (suggestions, a reply, an error) grows the
-        panel on the same spring instead of jumping it (owner, 2026-10-04). */}
     <AutoHeight spring="gentle">
-    <motion.div className="flex min-w-0 w-full max-w-full flex-col gap-3 px-4 pb-4 pt-3"
-      initial={reduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1, transition: reduceMotion ? { duration: 0 } : MORPH.contentIn }}
-      exit={{ opacity: 0, transition: reduceMotion ? { duration: 0 } : MORPH.contentOut }}>
-    <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
-      {header ?? <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 id={titleId} className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal">
-          <span className="truncate">{title}</span>
-        </h2>
-        {subtitle && <p className="m-0 text-tiny text-muted">{subtitle}</p>}
-      </div>}
-      <button type="button" onClick={onClose} aria-label="Close"
-        className="tap -mr-2 -mt-1 flex size-11 shrink-0 items-center justify-center text-muted">
-        <CloseIcon />
-      </button>
-    </div>
-    {/* Grows, never scrolls inside (DESIGN.md §Layout, scroll ownership): the page is the scroller. */}
-    <div className="attached-sheet-body min-w-0">{children}</div>
-    {footer && <div className="min-w-0 shrink-0">{footer}</div>}
-    </motion.div>
+      <motion.div className="flex min-w-0 w-full max-w-full flex-col gap-3 px-4 pb-4 pt-3"
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1, transition: reduceMotion ? { duration: 0 } : MORPH.contentIn }}
+        exit={{ opacity: 0, transition: reduceMotion ? { duration: 0 } : MORPH.contentOut }}>
+        <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
+          {header ?? <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 id={titleId} className="m-0 flex items-center gap-2 text-body-md font-medium text-charcoal"><span className="truncate">{title}</span></h2>
+            {subtitle && <p className="m-0 text-tiny text-muted">{subtitle}</p>}
+          </div>}
+          <button type="button" onClick={onClose} aria-label="Close" className="tap -mr-2 -mt-1 flex size-11 shrink-0 items-center justify-center text-muted"><CloseIcon /></button>
+        </div>
+        <div className="attached-sheet-body min-w-0">{children}</div>
+        {footer && <div className="min-w-0 shrink-0">{footer}</div>}
+      </motion.div>
     </AutoHeight>
   </motion.section>;
 }
 
-/** What an inset flow's mode row says: a short name for the flow ("Plan with …", "Swap") and its
- *  glyph. Without it the row reads the sheet's `title`. */
-export type SheetInset = { label: string; glyph?: ReactNode };
-
-/**
- * A flow inside its meal card (presentation "inset"). Focus moves into it on open, Escape closes it,
- * and it never scrolls inside: the card grows and the page scrolls. The card owns the motion.
- */
-function InsetSheet({ title, subtitle, inset, onClose, children, footer }: {
-  title: string; subtitle?: string; inset?: SheetInset; onClose: () => void; children: ReactNode; footer?: ReactNode;
-}) {
+function InsetSheet({ title, subtitle, inset, onClose, children, footer }: Omit<SheetProps, "header">) {
   const takesFocus = useTakesFocus();
   const panelRef = useRef<HTMLElement>(null);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) return;
-    const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-      ? document.activeElement : null;
-    if (takesFocus) panel.focus({ preventScroll: true });
-    function onKeyDown(e: KeyboardEvent) {
-      if (isSheetCloseKey(e.key)) onCloseRef.current();
-    }
-    panel.addEventListener("keydown", onKeyDown);
-    return () => {
-      panel.removeEventListener("keydown", onKeyDown);
-      if (panel.contains(document.activeElement) && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
-    };
-  }, [takesFocus]);
-  return <section ref={panelRef} tabIndex={-1} aria-label={title} data-inset-sheet="true"
-    className="flex min-w-0 w-full max-w-full flex-col gap-3 outline-none">
+  useSheetFocus(panelRef, onClose, { takesFocus });
+  return <section ref={panelRef} tabIndex={-1} aria-label={title} data-inset-sheet="true" className="flex min-w-0 w-full max-w-full flex-col gap-3 outline-none">
     <div data-sheet-mode-row="" className="flex min-h-11 min-w-0 items-center gap-2">
       {inset?.glyph && <span aria-hidden="true" className="flex shrink-0 text-primary">{inset.glyph}</span>}
       <h2 className="m-0 min-w-0 flex-1 truncate text-caption font-semibold text-charcoal">{inset?.label ?? title}</h2>
-      <Button variant="ghost" shape="circle" size="sm" aria-label="Close" onClick={onClose}
-        className="-mr-1 shrink-0 text-muted"><CloseIcon /></Button>
+      <Button variant="ghost" shape="circle" size="sm" aria-label="Close" onClick={onClose} className="-mr-1 shrink-0 text-muted"><CloseIcon /></Button>
     </div>
     {subtitle && <p data-sheet-note="" className="-mt-2 m-0 text-tiny text-muted">{subtitle}</p>}
     <div className="min-w-0">{children}</div>
@@ -189,172 +139,44 @@ function InsetSheet({ title, subtitle, inset, onClose, children, footer }: {
   </section>;
 }
 
-/* The modal pop-up is the card's liquid glass one step stronger (globals.css .sheet-surface,
-   KIT.md §8): 28 px corners all round, a hairline, a soft shadow on every side. It sits above the
-   floating chrome. */
-
-/**
- * The one chrome surface for every "pick something" moment in the app. Under AttachedSheetHost it
- * grows out of the card that opened it; everywhere else it pops up as a card next to the button
- * that opened it (2026-10-03: nothing slides up from the bottom any more).
- */
-export default function Sheet({ inset, ...props }: {
-  /** Names the dialog or panel for assistive tech, and is the visible title unless `header` is set. */
-  title: string;
-  subtitle?: string;
-  /** Replaces the visible title block (the close button stays): a flow with its own header. Never
-   *  drawn inside a card (inset), where the card above already names the meal. */
-  header?: ReactNode;
-  /** The mode row's name and glyph inside a card (inset). */
-  inset?: SheetInset;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  const presentation = useSheetPresentation();
-  if (presentation === "inset") return <InsetSheet inset={inset} {...props} />;
-  return presentation === "attached" ? <AttachedSheet {...props} /> : <ModalSheet {...props} />;
-}
-
-const POP_FROM = 0.86;
-
-function ModalSheet({
-  title,
-  subtitle,
-  header,
-  onClose,
-  children,
-  footer,
-}: {
-  title: string;
-  subtitle?: string;
-  header?: ReactNode;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  // Reduced motion: a plain fade, no scale.
+function ModalSheet({ title, subtitle, header, onClose, children, footer }: Omit<SheetProps, "inset">) {
   const reduceMotion = useReducedMotion();
   const present = useIsPresent();
   const titleId = useId();
-  const scrimDuration = reduceMotion ? 0.12 : 0.2;
-
   const takesFocus = useTakesFocus();
   const dialogRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  // The card sits next to the button that opened it, below when there is room, else above, and
-  // scales out of that button and back into it (lib/dom/popover-place.ts).
   const { placement, trigger } = usePopoverPlacement(dialogRef, cardRef, bodyRef);
   const triggerRef = useRef(trigger);
-  const returnToRef = useRef<HTMLElement | null>(null);
-  const hadFocusRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => { if (present) return lockBodyScroll(document.body); }, [present]);
+  useSheetFocus(dialogRef, onClose, { takesFocus, present, trap: true, scrimRef, triggerRef });
 
-  // Background scroll lock (Finding #88) — release immediately once exit starts.
-  useEffect(() => {
-    if (!present) return;
-    return lockBodyScroll(document.body);
-  }, [present]);
-
-  // Focus trap + Escape-to-close (Finding #61): runs on [takesFocus, present] so exiting inside
-  // AnimatePresence detaches keydown and restores focus after commit BEFORE `dialog.inert = true` blurs it.
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (!present) {
-      const returnTo = returnToRef.current;
-      returnToRef.current = null;
-      const active = document.activeElement;
-      const movedElsewhere = active instanceof HTMLElement && active !== document.body && !dialog.contains(active);
-      if (hadFocusRef.current && !movedElsewhere && returnTo?.isConnected) {
-        returnTo.focus({ preventScroll: true });
-      }
-      hadFocusRef.current = false;
-      dialog.inert = true;
-      dialog.setAttribute("aria-hidden", "true");
-      return;
-    }
-    dialog.inert = false;
-    dialog.removeAttribute("aria-hidden");
-    if (!returnToRef.current) {
-      const active = document.activeElement as HTMLElement | null;
-      returnToRef.current = active && active !== document.body && !dialog.contains(active)
-        ? active : (triggerRef.current instanceof HTMLElement ? triggerRef.current : null);
-    }
-    const focusableNow = () => excludeElement(
-      Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-        .filter((element) => !element.hasAttribute("disabled")),
-      scrimRef.current
-    );
-    if (takesFocus) {
-      (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0])?.focus({ preventScroll: true });
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (isSheetCloseKey(e.key)) { onCloseRef.current(); return; }
-      if (e.key === "Tab") {
-        const next = nextTrapFocus(focusableNow(), document.activeElement as HTMLElement | null, e.shiftKey);
-        if (next) { e.preventDefault(); next.focus(); }
-      }
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      const inside = dialog.contains(document.activeElement);
-      hadFocusRef.current = inside;
-      const returnTo = returnToRef.current;
-      if (inside && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
-    };
-  }, [takesFocus, present]);
-
-  const origin = placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%";
   return (
     <div ref={dialogRef} className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
-      role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId}
-      aria-label={header ? title : undefined}>
-      <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        transition={{ duration: scrimDuration }}>
-        <button ref={scrimRef} type="button" aria-label="Close"
-          className="sheet-popover-scrim absolute inset-0" onClick={onClose} />
+      role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId} aria-label={header ? title : undefined}>
+      <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0.12 : 0.2 }}>
+        <button ref={scrimRef} type="button" aria-label="Close" className="sheet-popover-scrim absolute inset-0" onClick={onClose} />
       </motion.div>
-      {/* The card scales out of the button that opened it on the snappy spring and folds back
-          into it on close. */}
-      <motion.div
-        ref={cardRef}
-        data-popover-side={placement?.side ?? "center"}
+      <motion.div ref={cardRef} data-popover-side={placement?.side ?? "center"}
         className="sheet-surface absolute flex min-w-0 max-w-full flex-col gap-4 px-4 pb-5 pt-4"
         style={{
-          // Above its trigger, the card hangs from its bottom edge, so content that grows after
-          // opening (search results) extends it upward instead of shifting it for a frame.
-          top: placement?.bottom !== undefined ? "auto" : placement?.top ?? POPOVER_GUTTER,
-          bottom: placement?.bottom,
-          left: placement?.left ?? POPOVER_GUTTER,
-          width: placement?.width ?? `calc(100% - ${POPOVER_GUTTER * 2}px)`,
-          maxHeight: placement?.maxHeight,
-          transformOrigin: origin,
+          top: placement?.bottom !== undefined ? "auto" : placement?.top ?? POPOVER_GUTTER, bottom: placement?.bottom,
+          left: placement?.left ?? POPOVER_GUTTER, width: placement?.width ?? `calc(100% - ${POPOVER_GUTTER * 2}px)`,
+          maxHeight: placement?.maxHeight, transformOrigin: placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%",
         }}
-        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: POP_FROM }}
+        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.86 }}
         animate={reduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1 }}
-        exit={reduceMotion ? { opacity: 0, transition: { duration: 0.12 } }
-          : { opacity: 0, scale: POP_FROM, transition: { ...SPRINGS.smooth, visualDuration: 0.24, opacity: { duration: 0.16 } } }}
-        transition={reduceMotion ? { duration: 0.16 } : { ...SPRINGS.snappy, opacity: { duration: 0.18 } }}
-      >
-        {/* The grab handle: a quiet ink pill that says "this is a sheet". Decorative; the close
-            button and Escape stay the ways out. */}
-        <span aria-hidden="true" data-sheet-handle=""
-          className="-mb-2 -mt-1 mx-auto h-1 w-10 shrink-0 rounded-full bg-[rgb(var(--ink-rgb)/0.16)]" />
+        exit={reduceMotion ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, scale: 0.86, transition: { ...SPRINGS.smooth, visualDuration: 0.24, opacity: { duration: 0.16 } } }}
+        transition={reduceMotion ? { duration: 0.16 } : { ...SPRINGS.snappy, opacity: { duration: 0.18 } }}>
+        <span aria-hidden="true" data-sheet-handle="" className="-mb-2 -mt-1 mx-auto h-1 w-10 shrink-0 rounded-full bg-[rgb(var(--ink-rgb)/0.16)]" />
         <div className="flex min-w-0 shrink-0 items-start justify-between gap-3">
           {header ?? <div className="flex min-w-0 flex-col gap-1 pt-1">
-            {/* Screen and sheet titles speak in the display face (DESIGN.md §Typography; Kimi K1). */}
-            <h2 id={titleId} className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]">
-              {title}
-            </h2>
+            <h2 id={titleId} className="m-0 break-words font-display text-heading tracking-display-md leading-[1.05] [text-wrap:balance]">{title}</h2>
             {subtitle && <p className="m-0 text-tiny font-normal leading-body-sm text-muted">{subtitle}</p>}
           </div>}
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="sheet-close tap flex shrink-0 items-center justify-center"><CloseIcon /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="sheet-close tap flex shrink-0 items-center justify-center"><CloseIcon /></button>
         </div>
         <div ref={bodyRef} className="sheet-body min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</div>
         {footer && <div className="min-w-0 shrink-0">{footer}</div>}
@@ -363,23 +185,17 @@ function ModalSheet({
   );
 }
 
-/**
- * Standalone selection pill — `.pill` shell around a `.pill-in` interior
- * (globals.css). Active uses the ink gradient segment from Foods.dc.html.
- */
-export function Pill({ active, muted, disabled, onClick, children }: {
-  active?: boolean;
-  muted?: boolean;
-  /** For a toggle whose store is unreachable — the state still shows, the tap does nothing. */
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
+export default function Sheet({ inset, ...props }: SheetProps) {
+  const presentation = useSheetPresentation();
+  if (presentation === "inset") return <InsetSheet inset={inset} {...props} />;
+  return presentation === "attached" ? <AttachedSheet {...props} /> : <ModalSheet {...props} />;
+}
+
+export function Pill({ active, muted, disabled, onClick, children }: { active?: boolean; muted?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <div className="pill inline-flex">
       <button type="button" onClick={onClick} aria-pressed={active} disabled={disabled}
-        className={`pill-in tap flex items-center justify-center px-4 disabled:opacity-40 text-tiny font-normal ${
-          active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"}`}
+        className={`pill-in tap flex items-center justify-center px-4 disabled:opacity-40 text-tiny font-normal ${active ? "text-on-primary" : muted ? "text-muted line-through" : "text-graphite"}`}
         style={active ? { background: "var(--grad-ink)" } : undefined}>{children}</button>
     </div>
   );

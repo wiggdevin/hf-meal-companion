@@ -9,24 +9,10 @@ import { currentAccountOrNull } from "@/lib/device/account";
 import { acceptReading, isPersistentScanFailure, pruneHistory, type Reading } from "@/lib/barcode/quorum";
 import { beginRun, mark, type TimingRun } from "@/lib/timing";
 
-/** One frame to the worker every 150 ms. Faster burns battery; slower feels like a stall. */
-const FRAME_INTERVAL_MS = 150;
-const FRAME_WIDTH = 640;
-/** A frame the decoder has not answered in this long is given up on, so a lost reply never stalls
- *  the scanner. Long enough for a slow phone's decode, short enough that a stall is not seen. */
-const REPLY_TIMEOUT_MS = 1500;
-
-type Phase = "starting" | "scanning" | "resolving" | "refused" | "denied" | "unreadable" | "offline"
-  | "scannerError";
-
-/** After a refused match the camera waits this long before it reads again, so the same pack in
- *  view is not sent straight back into the refusal. */
-const REFUSED_PAUSE_MS = 2000;
-
+const FRAME_INTERVAL_MS = 150, FRAME_WIDTH = 640, REPLY_TIMEOUT_MS = 1500, REFUSED_PAUSE_MS = 2000;
+type Phase = "starting" | "scanning" | "resolving" | "refused" | "denied" | "unreadable" | "offline" | "scannerError";
 const MESSAGES: Record<Phase, string> = {
-  starting: "Starting the camera…",
-  scanning: "Point the camera at the barcode.",
-  resolving: "Looking it up…",
+  starting: "Starting the camera…", scanning: "Point the camera at the barcode.", resolving: "Looking it up…",
   refused: "That did not go through. Scan again in a moment.",
   denied: "The camera is blocked. Allow it in Settings, or search for the food instead.",
   unreadable: "That is not a barcode we can read. Try the other side of the pack.",
@@ -34,252 +20,105 @@ const MESSAGES: Record<Phase, string> = {
   scannerError: "The scanner isn't reading right now. Search for the food instead.",
 };
 
-export default function BarcodeScanSheet({
-  onResolved, onClose, hint, refusedCopy,
-}: {
-  /** The run the scan was measured under travels with the answer, so the commit closes THAT one.
-   *  Answering false (now or later) means the page could not take the match: the sheet says so
-   *  and scans again instead of holding "Looking it up…" (UI audit 2026-10-18 §6). */
+export default function BarcodeScanSheet({ onResolved, onClose, hint, refusedCopy }: {
   onResolved: (response: BarcodeResponse, run?: TimingRun) => void | boolean | Promise<boolean>;
-  onClose: () => void;
-  hint?: { brand?: string; name?: string };
-  /** The line shown when `onResolved` answers false. */
-  refusedCopy?: string;
+  onClose: () => void; hint?: { brand?: string; name?: string }; refusedCopy?: string;
 }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const historyRef = useRef<Reading[]>([]);
-  const busyRef = useRef(false);
-  /** Frames before this time are ignored (after a refused match). */
-  const pausedUntilRef = useRef(0);
-  const scanErrorsRef = useRef(0);
-  /** This scan's own timing run: two scans in a session are two taps, never one row set. */
-  const runRef = useRef<TimingRun | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null), streamRef = useRef<MediaStream | null>(null);
+  const historyRef = useRef<Reading[]>([]), busyRef = useRef(false), pausedUntilRef = useRef(0), scanErrorsRef = useRef(0);
+  const runRef = useRef<TimingRun | null>(null), here = useRef(true), resumeRef = useRef<() => void>(() => {});
   const [phase, setPhase] = useState<Phase>("starting");
-  // A lookup that settles after the sheet has left (closed, unmounted, or exiting while another
-  // scan opens) belongs to nothing on screen: its answer is dropped, never handed to the page.
+  const [torch, setTorch] = useState({ on: false, available: false });
   const present = useIsPresent();
-  const here = useRef(true);
   useEffect(() => { here.current = present; }, [present]);
   useEffect(() => () => { here.current = false; }, []);
-  const [torchOn, setTorchOn] = useState(false);
-  const [torchAvailable, setTorchAvailable] = useState(false);
-  /** Takes the camera back if a hidden page let it go while a lookup ran (set by the camera effect). */
-  const resumeRef = useRef<() => void>(() => {});
 
-  const resolve = useCallback(
-    async (gtin: string) => {
-      busyRef.current = true;
-      setPhase("resolving");
-      // The account that scanned (Phase 9 §0.2): the lookup, the cache and the retry queue are its.
-      const h = currentAccountOrNull();
-      if (h === null) { busyRef.current = false; setPhase("scannerError"); return; }
-      const run = runRef.current ?? undefined;
-      try {
-        const outcome = await resolveScan(h, gtin, hint, run);
-        if (!here.current) return;
-        if (outcome.kind === "resolved") {
-          const taken = await onResolved(outcome.response, run);
-          if (taken !== false || !here.current) return;
-          busyRef.current = false;
-          historyRef.current = [];
-          pausedUntilRef.current = Date.now() + REFUSED_PAUSE_MS;
-          setPhase("refused");
-          resumeRef.current();
-          // Back to the scanning line once the pause is over, unless a new lookup took the sheet.
-          setTimeout(() => {
-            if (here.current && !busyRef.current) setPhase((p) => p === "refused" ? "scanning" : p);
-          }, REFUSED_PAUSE_MS);
-          return;
-        }
-        busyRef.current = false;
-        if (outcome.kind === "unreadable") setPhase("unreadable");
-        else if (outcome.kind === "offline") setPhase("offline");
-      } catch {
-        // A lookup that failed in a way it has no answer for never holds "Looking it up…": the
-        // sheet points at search and keeps reading (audit 2026-12-08 L3-6).
-        if (!here.current) return;
-        busyRef.current = false;
-        setPhase("scannerError");
-      }
-      // Scanning goes on after an answer that is not a match, as before, even if the page was hidden
-      // (and the camera let go) while the lookup ran.
-      resumeRef.current();
-    },
-    [hint, onResolved]
-  );
-
-  /* One reading is never enough: a curved pouch reads a wrong digit often enough that a single
-     frame cannot be trusted. acceptReading holds the line (spec "Engines and logic"). */
-  const onReply = useCallback(
-    (reply: ScanReply) => {
-      if (busyRef.current || Date.now() < pausedUntilRef.current) return;
-      if (reply.error) {
-        scanErrorsRef.current += 1;
-        if (isPersistentScanFailure(scanErrorsRef.current)) setPhase("scannerError");
+  const resolve = useCallback(async (gtin: string) => {
+    busyRef.current = true; setPhase("resolving");
+    const h = currentAccountOrNull();
+    if (h === null) { busyRef.current = false; setPhase("scannerError"); return; }
+    const run = runRef.current ?? undefined;
+    try {
+      const outcome = await resolveScan(h, gtin, hint, run);
+      if (!here.current) return;
+      if (outcome.kind === "resolved") {
+        if ((await onResolved(outcome.response, run)) !== false || !here.current) return;
+        busyRef.current = false; historyRef.current = []; pausedUntilRef.current = Date.now() + REFUSED_PAUSE_MS;
+        setPhase("refused"); resumeRef.current();
+        setTimeout(() => { if (here.current && !busyRef.current) setPhase((p) => (p === "refused" ? "scanning" : p)); }, REFUSED_PAUSE_MS);
         return;
       }
-      scanErrorsRef.current = 0;
-      const at = Date.now();
-      for (const result of reply.results) {
-        const next: Reading = { text: result.text, format: result.format, at };
-        const accepted = acceptReading(historyRef.current, next);
-        historyRef.current = pruneHistory([...historyRef.current, next], at);
-        if (accepted) {
-          void resolve(accepted);
-          return;
-        }
-      }
-    },
-    [resolve]
-  );
+      busyRef.current = false; setPhase(outcome.kind === "unreadable" ? "unreadable" : "offline");
+    } catch { if (!here.current) return; busyRef.current = false; setPhase("scannerError"); }
+    resumeRef.current();
+  }, [hint, onResolved]);
 
-  /* The camera lifecycle must mount once. onReply changes identity whenever the caller's
-     hint/onResolved props do (the app/page.tsx hand-off passes both inline), and depending on
-     it here would tear down and re-request the camera on every parent re-render. */
+  const onReply = useCallback((reply: ScanReply) => {
+    if (busyRef.current || Date.now() < pausedUntilRef.current) return;
+    if (reply.error) { scanErrorsRef.current += 1; if (isPersistentScanFailure(scanErrorsRef.current)) setPhase("scannerError"); return; }
+    scanErrorsRef.current = 0; const at = Date.now();
+    for (const r of reply.results) {
+      const next: Reading = { text: r.text, format: r.format, at };
+      const accepted = acceptReading(historyRef.current, next);
+      historyRef.current = pruneHistory([...historyRef.current, next], at);
+      if (accepted) { void resolve(accepted); return; }
+    }
+  }, [resolve]);
   const onReplyRef = useRef(onReply);
-  useEffect(() => {
-    onReplyRef.current = onReply;
-  }, [onReply]);
+  useEffect(() => { onReplyRef.current = onReply; }, [onReply]);
 
   useEffect(() => {
-    let raf = 0;
-    let lastFrame = 0;
-    let frameId = 0;
-    let cancelled = false;
+    let raf = 0, lastFrame = 0, frameId = 0, postedAt = 0, cancelled = false, requesting = false, decoderFailed = false;
     const canvas = document.createElement("canvas");
     const worker = new Worker(new URL("../lib/barcode/worker.ts", import.meta.url), { type: "module" });
-    /** One frame at a time: the next is posted once the worker has answered the last, or once
-     *  REPLY_TIMEOUT_MS has passed since it was posted (frame time; 0 means none in flight). */
-    let postedAt = 0;
-    worker.addEventListener("message", (e: MessageEvent<ScanReply>) => {
-      postedAt = 0;
-      onReplyRef.current(e.data);
-    });
-    // The decoder failed to load (an offline first load, a missing chunk): point at search instead
-    // of a scanning line that never reads, and keep saying so through camera starts (audit
-    // 2026-12-08 L3-7).
-    let decoderFailed = false;
-    worker.addEventListener("error", () => {
-      decoderFailed = true;
-      if (!cancelled) setPhase("scannerError");
-    });
-
-    /* Camera permission is asked at the scan tap, never at app load, and is never required to
-       log (spec "Security"). A hidden page lets the camera go and takes it back when shown. */
-    // One camera request at a time, so a quick hide and show can never leave two streams live.
-    let requesting = false;
-    /** `announce` false keeps the sheet's current line (an unreadable or offline answer) on resume. */
-    const start = (announce = true): void => {
-      if (requesting || streamRef.current) return;
-      requesting = true;
-      void navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } })
-      .then((stream) => {
+    worker.addEventListener("message", (e: MessageEvent<ScanReply>) => { postedAt = 0; onReplyRef.current(e.data); });
+    worker.addEventListener("error", () => { decoderFailed = true; if (!cancelled) setPhase("scannerError"); });
+    const start = (announce = true) => {
+      if (requesting || streamRef.current) return; requesting = true;
+      void navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } }).then((stream) => {
         requesting = false;
-        // Closed, or hidden while the camera was being asked for: let it go (a show starts it again).
         if (cancelled || document.visibilityState === "hidden") { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;
-        const track = stream.getVideoTracks()[0];
-        const capabilities = track.getCapabilities?.() as { torch?: boolean } | undefined;
-        setTorchAvailable(Boolean(capabilities?.torch));
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => setPhase("denied"));
-        }
+        const cap = stream.getVideoTracks()[0].getCapabilities?.() as { torch?: boolean } | undefined;
+        setTorch((t) => ({ ...t, available: Boolean(cap?.torch) }));
+        if (videoRef.current) { videoRef.current.srcObject = stream; void videoRef.current.play().catch(() => setPhase("denied")); }
         if (announce && !decoderFailed) setPhase("scanning");
-        postedAt = 0; // a new stream owes nothing to a frame the last one posted
-        // The camera is live: `decode` is running from here until a reading is accepted (T0 §1).
-        // Its own run, so a second scan started before this one has settled is its own tap.
-        runRef.current = beginRun("barcode");
-        mark("barcode", "decode", runRef.current);
-        const tick = (t: number): void => {
-          raf = requestAnimationFrame(tick);
-          const video = videoRef.current;
-          if (postedAt > 0 && t - postedAt < REPLY_TIMEOUT_MS) return;
-          if (!video || video.readyState < 2 || t - lastFrame < FRAME_INTERVAL_MS) return;
-          lastFrame = t;
-          const scale = FRAME_WIDTH / video.videoWidth;
-          canvas.width = FRAME_WIDTH;
-          canvas.height = Math.round(video.videoHeight * scale);
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          if (!ctx) return;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          frameId += 1;
-          postedAt = t;
-          worker.postMessage({ id: frameId, data: ctx.getImageData(0, 0, canvas.width, canvas.height) });
+        postedAt = 0; runRef.current = beginRun("barcode"); mark("barcode", "decode", runRef.current);
+        const tick = (t: number) => {
+          raf = requestAnimationFrame(tick); const v = videoRef.current;
+          if ((postedAt > 0 && t - postedAt < REPLY_TIMEOUT_MS) || !v || v.readyState < 2 || t - lastFrame < FRAME_INTERVAL_MS) return;
+          lastFrame = t; canvas.width = FRAME_WIDTH; canvas.height = Math.round(v.videoHeight * (FRAME_WIDTH / v.videoWidth));
+          const ctx = canvas.getContext("2d", { willReadFrequently: true }); if (!ctx) return;
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height); postedAt = t;
+          worker.postMessage({ id: ++frameId, data: ctx.getImageData(0, 0, canvas.width, canvas.height) });
         };
         raf = requestAnimationFrame(tick);
-      })
-      .catch(() => { requesting = false; if (!cancelled) setPhase("denied"); }); };
-    const stop = (): void => {
-      cancelAnimationFrame(raf);
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      setTorchOn(false);
+      }).catch(() => { requesting = false; if (!cancelled) setPhase("denied"); });
     };
-    const onVisibility = (): void => {
-      if (document.visibilityState === "hidden") stop();
-      else if (!streamRef.current && !requesting && !busyRef.current) {
-        if (!decoderFailed) setPhase("starting");
-        start();
-      }
-    };
+    const stop = () => { cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setTorch((t) => ({ ...t, on: false })); };
+    const onVis = () => document.visibilityState === "hidden" ? stop() : (!streamRef.current && !requesting && !busyRef.current && (decoderFailed || setPhase("starting"), start()));
     resumeRef.current = () => { if (!cancelled && document.visibilityState !== "hidden") start(false); };
-    start();
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      stop();
-      worker.terminate();
-    };
+    start(); document.addEventListener("visibilitychange", onVis);
+    return () => { cancelled = true; document.removeEventListener("visibilitychange", onVis); stop(); worker.terminate(); };
   }, []);
 
-  function toggleTorch(): void {
-    const track = streamRef.current?.getVideoTracks()[0];
-    if (!track) return;
-    const next = !torchOn;
-    void track
-      .applyConstraints({ advanced: [{ torch: next }] } as unknown as MediaTrackConstraints)
-      .then(() => setTorchOn(next))
-      .catch(() => setTorchAvailable(false));
-  }
+  const toggleTorch = () => {
+    const track = streamRef.current?.getVideoTracks()[0]; if (!track) return;
+    const next = !torch.on;
+    void track.applyConstraints({ advanced: [{ torch: next }] } as unknown as MediaTrackConstraints)
+      .then(() => setTorch((t) => ({ ...t, on: next }))).catch(() => setTorch((t) => ({ ...t, available: false })));
+  };
 
   return (
-    <Sheet title="Scan" subtitle={phase === "refused" && refusedCopy ? refusedCopy : MESSAGES[phase]}
-      onClose={onClose}>
+    <Sheet title="Scan" subtitle={phase === "refused" && refusedCopy ? refusedCopy : MESSAGES[phase]} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        <div
-          className="relative w-full overflow-hidden rounded-3xl"
-          style={{ aspectRatio: "4 / 3", background: "var(--color-well-dark)" }}
-        >
-          <video
-            ref={videoRef}
-            muted
-            playsInline
-            className="h-full w-full object-cover"
-            aria-label="Camera preview"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 rounded-2xl border-2 border-white/70"
-            style={{
-              width: "72%", height: 96, transform: "translate(-50%, -50%)",
-            }}
-          />
+        <div className="relative w-full overflow-hidden rounded-3xl" style={{ aspectRatio: "4 / 3", background: "var(--color-well-dark)" }}>
+          <video ref={videoRef} muted playsInline className="h-full w-full object-cover" aria-label="Camera preview" />
+          <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 rounded-2xl border-2 border-white/70" style={{ width: "72%", height: 96, transform: "translate(-50%, -50%)" }} />
         </div>
-        {torchAvailable && (
-          <button
-            type="button"
-            onClick={toggleTorch}
-            aria-pressed={torchOn}
-            className="pill tap self-start"
-          >
-            <span className="pill-in flex h-11 items-center px-4 text-tiny font-normal text-graphite">
-              {torchOn ? "Light off" : "Light on"}
-            </span>
+        {torch.available && (
+          <button type="button" onClick={toggleTorch} aria-pressed={torch.on} className="pill tap self-start">
+            <span className="pill-in flex h-11 items-center px-4 text-tiny font-normal text-graphite">{torch.on ? "Light off" : "Light on"}</span>
           </button>
         )}
       </div>

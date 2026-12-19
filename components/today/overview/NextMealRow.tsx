@@ -15,86 +15,40 @@ import type { OverviewControl, OverviewWhen } from "@/components/today/overview/
 import type { SlotId } from "@/lib/types";
 import styles from "@/components/today/overview/OverviewFace.module.css";
 
-/** A tap this soon after the next meal changed was meant for the check that just left. */
 export const SETTLE_MS = 400;
-
-/** Whether the meal on screen has stood for SETTLE_MS. A swap in the same slot counts as another meal. */
+export const clock = (time: string): string => formatTime(time).toUpperCase();
 export function useSettledMeal(next: NextMeal | null): () => boolean {
-  const key = nextMealKey(next);
-  const shown = useRef(key);
-  const changedAt = useRef<number | null>(null);
-  useEffect(() => {
-    if (key !== shown.current) { shown.current = key; changedAt.current = performance.now(); }
-  }, [key]);
+  const key = nextMealKey(next), shown = useRef(key), changedAt = useRef<number | null>(null);
+  useEffect(() => { if (key !== shown.current) { shown.current = key; changedAt.current = performance.now(); } }, [key]);
   return () => changedAt.current === null || performance.now() - changedAt.current >= SETTLE_MS;
 }
 
-/** "13:30" → "1:30 PM", as the meal card writes it. */
-export const clock = (time: string): string => formatTime(time).toUpperCase();
-
-/** "2 of 4 meals"; nothing when the eaten count is not known. */
-export function mealProgress(eaten: number | undefined, planned: number): string | null {
-  if (eaten === undefined || planned <= 0) return null;
-  return `${Math.min(eaten, planned)} of ${planned} ${planned === 1 ? "meal" : "meals"}`;
-}
-
-function CheckIcon() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
-}
-
-/** While the leaving meal animates away it is already gone for assistive tech, the keyboard and taps. */
-function Leaving({ children, className, ...motionProps }: React.ComponentProps<typeof motion.div>) {
+const CheckIcon = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
+function Leaving({ children, className, ...props }: React.ComponentProps<typeof motion.div>) {
   const present = useIsPresent();
-  return <motion.div className={className} inert={!present} aria-hidden={present ? undefined : true} {...motionProps}>
-    {children}
-  </motion.div>;
+  return <motion.div className={className} inert={!present} aria-hidden={!present || undefined} {...props}>{children}</motion.div>;
 }
 
-/** The progress segments: one per planned meal, the eaten ones filled. */
-function Segments({ eaten, planned }: { eaten: number; planned: number }) {
-  const count = Math.min(planned, 8);
-  return <span className={styles.segments} aria-hidden="true">
-    {Array.from({ length: count }, (_, index) => <span key={index} className={styles.segment}
-      data-done={index < eaten || undefined} />)}
-  </span>;
-}
-
-/**
- * The cockpit's meals block (UI makeover §4 item 2, §11): how many of the day's planned meals are
- * eaten ("2 of 4 meals"), and the next one with its time, name, calories and protein. A tap opens
- * that meal's card on Today; the 44 px check marks it eaten, ignoring a second tap that lands within
- * SETTLE_MS of the next meal sliding in. A meal the food rules mark says so, and its check opens the
- * card instead, where the mark's reason stands beside the eaten button. With nothing next it says the day's meals are all eaten, or
- * that none are planned, never a scolding.
- */
+/** Overview meals block: eaten progress segments and next meal card with quick mark-eaten check. */
 export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, markEatenControl, onOpenSlot }: {
-  next: NextMeal | null;
-  planned: number;
-  /** Planned meals already eaten; undefined when not known (no count is shown then). */
-  eaten?: number;
-  when: OverviewWhen;
-  onMarkEaten?: (slot: NextMeal["slot"]) => void;
-  markEatenControl?: (slot: NextMeal["slot"]) => OverviewControl;
+  next: NextMeal | null; planned: number; eaten?: number; when: OverviewWhen;
+  onMarkEaten?: (slot: NextMeal["slot"]) => void; markEatenControl?: (slot: NextMeal["slot"]) => OverviewControl;
   onOpenSlot?: (slot: SlotId) => void;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const settled = useSettledMeal(next);
-  const markEaten = (slot: NextMeal["slot"]) => {
-    if (settled()) onMarkEaten?.(slot);
-  };
-  const open = (slot: SlotId) => {
-    if (onOpenSlot) { onOpenSlot(slot); return; }
-    document.querySelector<HTMLElement>(`[data-slot-card="${slot}"]`)
-      ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
-  };
-  const progress = mealProgress(eaten, planned);
+  const reduce = useReducedMotionConfig() ?? false, settled = useSettledMeal(next);
   const eyebrow = when === "today" ? "Next" : when === "past" ? "Still open" : "Coming up";
+  const progress = eaten === undefined || planned <= 0 ? null : `${Math.min(eaten, planned)} of ${planned} ${planned === 1 ? "meal" : "meals"}`;
+  const ctrl = next ? markEatenControl?.(next.slot) : undefined;
+  const open = (slot: SlotId) => onOpenSlot ? onOpenSlot(slot)
+    : document.querySelector<HTMLElement>(`[data-slot-card="${slot}"]`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
 
   return <CardFrame size="sm" as="section" aria-label="Meals">
     <div className={styles.mealsHead}>
       <span className={styles.overline}>{progress ?? "Meals"}</span>
-      {eaten !== undefined && planned > 0 && <Segments eaten={eaten} planned={planned} />}
+      {eaten !== undefined && planned > 0 && <span className={styles.segments} aria-hidden="true">
+        {Array.from({ length: Math.min(planned, 8) }, (_, i) => <span key={i} className={styles.segment} data-done={i < eaten || undefined} />)}
+      </span>}
     </div>
     <AnimatePresence mode="popLayout" initial={false}>
       {next ? <Leaving key={next.slot} className={styles.next}
@@ -104,7 +58,7 @@ export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, m
         <button type="button" className={`tap ${styles.nextOpen}`} onClick={() => open(next.slot)}
           aria-label={`${eyebrow}: ${next.name} at ${clock(next.time)}, ${formatMacro(next.kcal)} kcal. Open the meal`}>
           <span className={styles.thumb} aria-hidden="true">
-            {next.image ? <Image src={next.image} alt="" fill sizes="48px" className={styles.thumbPhoto} /> : null}
+            {next.image && <Image src={next.image} alt="" fill sizes="48px" className={styles.thumbPhoto} />}
           </span>
           <span className={styles.nextText} aria-hidden="true">
             <span className={styles.nextWhen}>{eyebrow} · {clock(next.time)}</span>
@@ -115,12 +69,9 @@ export default function NextMealRow({ next, planned, eaten, when, onMarkEaten, m
             {next.mark && <span><RuleMark variant="tag" mark={next.mark} /></span>}
           </span>
         </button>
-        {onMarkEaten && <Button variant="primary" shape="circle" {...markEatenControl?.(next.slot)}
-          className={markEatenControl?.(next.slot).className}
+        {onMarkEaten && <Button variant="primary" shape="circle" {...ctrl} className={ctrl?.className}
           aria-label={next.mark ? `Review ${next.name} before you mark it eaten. ${ruleMarkReason(next.mark)}` : `Mark ${next.name} eaten`}
-          onClick={() => markEaten(next.slot)}>
-          <CheckIcon />
-        </Button>}
+          onClick={() => { if (settled()) onMarkEaten(next.slot); }}><CheckIcon /></Button>}
       </Leaving> : <motion.div key="none" className={styles.next}
         initial={reduce ? false : { opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
         transition={reduce ? INSTANT : SPRINGS.smooth}>

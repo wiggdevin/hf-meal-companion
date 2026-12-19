@@ -5,21 +5,11 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
-import { heldShoppingFocus, refreshShoppingFocus, ShoppingFocusSuperseded, undoShoppingFocusWrite,
-  writeShoppingFocus } from "@/lib/shopping/focus-client";
+import { heldShoppingFocus, refreshShoppingFocus, ShoppingFocusSuperseded, undoShoppingFocusWrite, writeShoppingFocus } from "@/lib/shopping/focus-client";
 
-/** The end as the person reads it: "Fri, Oct 24". Local time, since the server already chose the day. */
-export function focusEndLabel(until: string): string {
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" })
-    .format(new Date(until));
-}
+export const focusEndLabel = (until: string) =>
+  new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(new Date(until));
 
-/**
- * "Use my list" (Phase 18 W11, D7): when on, meal ideas favor foods already on the shopping list
- * and in the pantry. The server decides the end date; Undo restores what the write replaced and
- * says so when a later choice already stands. Rendered only inside Shopping, so it is hidden for an
- * account without Shopping access; a failed read holds no focus and shows the toggle off.
- */
 export default function ShoppingFocusToggle() {
   const [until, setUntil] = useState<string | null>(() => heldShoppingFocus()?.until ?? null);
   const [busy, setBusy] = useState(false);
@@ -37,43 +27,28 @@ export default function ShoppingFocusToggle() {
   }, []);
 
   const on = until !== null;
-
-  async function toggle() {
+  async function run(kind: "toggle" | "undo") {
     const h = currentAccountOrNull();
-    if (!h || busy) return;
-    setBusy(true); setMessage(null); setUndoId(null);
-    try {
-      const answer = await writeShoppingFocus(h, !on);
-      if (!isCurrent(h)) return;
-      setUntil(answer.until);
-      setUndoId(answer.actionId);
-    } catch {
-      if (isCurrent(h)) setMessage("That did not save. Try again.");
-    } finally {
-      if (isCurrent(h)) setBusy(false);
-    }
-  }
-
-  async function undo() {
-    const h = currentAccountOrNull();
-    if (!h || !undoId || busy) return;
-    const id = undoId;
+    if (!h || busy || (kind === "undo" && !undoId)) return;
     setBusy(true); setMessage(null);
+    if (kind === "toggle") setUndoId(null);
     try {
-      await undoShoppingFocusWrite(h, id);
-      if (!isCurrent(h)) return;
-      setUndoId(null);
-      setUntil(heldShoppingFocus(h.userId)?.until ?? null);
+      if (kind === "toggle") {
+        const answer = await writeShoppingFocus(h, !on);
+        if (!isCurrent(h)) return;
+        setUntil(answer.until); setUndoId(answer.actionId);
+      } else {
+        await undoShoppingFocusWrite(h, undoId!);
+        if (!isCurrent(h)) return;
+        setUndoId(null); setUntil(heldShoppingFocus(h.userId)?.until ?? null);
+      }
     } catch (cause) {
       if (!isCurrent(h)) return;
-      setUndoId(null);
-      setUntil(heldShoppingFocus(h.userId)?.until ?? null);
-      setMessage(cause instanceof ShoppingFocusSuperseded
-        ? "A newer choice is already in place, so nothing was changed."
-        : "That did not undo. Try again.");
-    } finally {
-      if (isCurrent(h)) setBusy(false);
-    }
+      if (kind === "undo") { setUndoId(null); setUntil(heldShoppingFocus(h.userId)?.until ?? null); }
+      setMessage(kind === "undo"
+        ? (cause instanceof ShoppingFocusSuperseded ? "A newer choice is already in place, so nothing was changed." : "That did not undo. Try again.")
+        : "That did not save. Try again.");
+    } finally { if (isCurrent(h)) setBusy(false); }
   }
 
   return (
@@ -83,11 +58,10 @@ export default function ShoppingFocusToggle() {
           : "Turn on to have meal ideas favor what is on your list and in your pantry."}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" role="switch" aria-label="Use my list" aria-checked={on} disabled={busy}
-          onClick={() => { void toggle(); }}>
+        <Button variant="secondary" role="switch" aria-label="Use my list" aria-checked={on} disabled={busy} onClick={() => void run("toggle")}>
           {on ? "Stop using my list" : "Use my list"}
         </Button>
-        {undoId && <Button variant="ghost" disabled={busy} onClick={() => { void undo(); }}>Undo</Button>}
+        {undoId && <Button variant="ghost" disabled={busy} onClick={() => void run("undo")}>Undo</Button>}
       </div>
       {message && <Notice tone="attention" title={message} />}
     </section>

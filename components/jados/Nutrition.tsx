@@ -10,18 +10,18 @@ import type { TodayLive } from "@/lib/today/resolve-inputs";
 
 export function MacroRing({ shares, label, kcal }: { shares: number[]; label: string; kcal: string }) {
   return <div className="macroRing">
-    <svg role="img" viewBox="-14 -14 238 238" fill="none" aria-label={shares.length
-      ? `Protein ${shares[0]}%, carbs ${shares[1]}%, fat ${shares[2]}%` : "No macros logged"}>
+    <svg role="img" viewBox="-14 -14 238 238" fill="none"
+      aria-label={shares.length ? `Protein ${shares[0]}%, carbs ${shares[1]}%, fat ${shares[2]}%` : "No macros logged"}>
       {!shares.length && <circle className="empty-arc" cx="105" cy="105" r="82" strokeWidth="17" />}
       {shares.map((pct, i) => {
         const start = shares.slice(0, i).reduce((sum, n) => sum + n, 0);
         const angle = ((start + pct / 2) * 3.6 - 90) * Math.PI / 180;
-        const badgeWidth = pct >= 100 ? 50 : 44;
+        const w = pct >= 100 ? 50 : 44;
         return pct > 0 && <g key={i}>
           <circle cx="105" cy="105" r="82" strokeWidth="17" strokeLinecap="round" pathLength="100"
-            transform={`rotate(${-90 + start * 3.6 + 7.2} 105 105)`} strokeDasharray={`${Math.max(.01, pct - 4)} 100`} />
+            transform={`rotate(${-90 + start * 3.6 + 7.2} 105 105)`} strokeDasharray={`${Math.max(0.01, pct - 4)} 100`} />
           <g transform={`translate(${105 + 92 * Math.cos(angle)},${105 + 92 * Math.sin(angle)})`}>
-            <rect x={-badgeWidth / 2} y="-12" width={badgeWidth} height="24" rx="11" />
+            <rect x={-w / 2} y="-12" width={w} height="24" rx="11" />
             <text x="0" y="5" textAnchor="middle" fontSize="16" fontWeight="700">{pct}%</text>
           </g>
         </g>;
@@ -36,20 +36,22 @@ export default function Nutrition({ day, store, live, water }: {
 }) {
   const [range, setRange] = useState<Range>("Day");
   const { count, partial, macros } = loggedRange(range, day, store, live);
-  const amount = (n: number) => count ? (partial ? "≥" : "") + Math.round(n).toLocaleString("en-US") : "—";
+  const amount = (n: number) => (count ? (partial ? "≥" : "") + Math.round(n).toLocaleString("en-US") : "—");
   return <div className="nutrition light">
     <div className="macros" aria-live="polite">
-      <MacroRing key={inPhone() ? "live" : range} shares={macroShares(macros)} label={range === "Day" ? "Kcal logged" : "Avg kcal"} kcal={amount(macros.kcal)} />
+      <MacroRing key={inPhone() ? "live" : range} shares={macroShares(macros)}
+        label={range === "Day" ? "Kcal logged" : "Avg kcal"} kcal={amount(macros.kcal)} />
       <div className="tiles">
-        {(["protein", "carbs", "fat"] as const).map((key, i) => <div key={key}>
-          <small>{["Protein", "Carbs", "Fat"][i]}</small><b>{amount(macros[key])}{count ? " g" : ""}</b>
-        </div>)}
-        <div><small>{range === "Day" ? "Water" : "Day water"}</small><b>{water ? formatWater(water.cups, water.unit) : "—"}</b></div>
+        {(["protein", "carbs", "fat"] as const).map((k, i) => <div key={k}>
+          <small>{["Protein", "Carbs", "Fat"][i]}</small><b>{amount(macros[k])}{count ? " g" : ""}</b></div>)}
+        <div><small>{range === "Day" ? "Water" : "Day water"}</small>
+          <b>{water ? formatWater(water.cups, water.unit) : "—"}</b></div>
       </div>
     </div>
-    <div className="range" role="group" aria-label="Nutrition range">{(["Day", "Week", "Month"] as const).map((value) =>
-      <button key={value} type="button" aria-pressed={value === range} className={value === range ? "selected" : ""}
-        onClick={() => { if (range !== value) tapFeedback("select"); setRange(value); }}>{value}</button>)}</div>
-    {range !== "Day" && <p className="period-note">Average of {count} logged {count === 1 ? "day" : "days"} in the last {range === "Week" ? 7 : 30} days.</p>}
+    <div className="range" role="group" aria-label="Nutrition range">{(["Day", "Week", "Month"] as const).map((v) =>
+      <button key={v} type="button" aria-pressed={v === range} className={v === range ? "selected" : ""}
+        onClick={() => { if (range !== v) tapFeedback("select"); setRange(v); }}>{v}</button>)}</div>
+    {range !== "Day" && <p className="period-note">
+      Average of {count} logged {count === 1 ? "day" : "days"} in the last {range === "Week" ? 7 : 30} days.</p>}
   </div>;
 }

@@ -15,7 +15,7 @@ export function useTraining(date: string, enabled: boolean) {
     let live = true;
     void fetchWorkouts(owner, date, date).then(({ value }) => {
       if (live && isCurrent(owner) && value) setResult({ date, minutes: summarizeWorkouts(value).minutes });
-    }).catch(() => { /* Keep an unavailable reading blank. */ });
+    }).catch(() => {});
     return () => { live = false; };
   }, [date, enabled]);
   return enabled && result?.date === date ? result.minutes : undefined;
@@ -36,14 +36,12 @@ export default function Score({ row, minutes, protein, partial, onOpen }: {
     <div className="scoreSide">
       <small>Daily score</small>
       {onOpen ? <button type="button" className="scoreNo" onClick={onOpen} aria-label="Open daily readiness and activity">
-        {row?.readiness_score ?? "—"}
-      </button> : <span className="scoreNo">{row?.readiness_score ?? "—"}</span>}
+        {row?.readiness_score ?? "—"}</button> : <span className="scoreNo">{row?.readiness_score ?? "—"}</span>}
       <div className="gridDots" aria-hidden="true">
         {Array.from({ length: 88 }, (_, i) => <i key={i} className={i >= 77 && i < 77 + measured ? "lit" : ""} />)}
       </div>
     </div>
     <div className="stats">{stats.map(([ic, label, amount]) => <div key={ic}>
-      <span><Icon name={ic} size={16} /></span><small>{label}</small><b>{amount}</b>
-    </div>)}</div>
+      <span><Icon name={ic} size={16} /></span><small>{label}</small><b>{amount}</b></div>)}</div>
   </div>;
 }

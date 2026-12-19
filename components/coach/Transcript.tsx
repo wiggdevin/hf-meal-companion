@@ -1,102 +1,77 @@
 "use client";
-
-import {
-  Fragment, forwardRef, useImperativeHandle, type ReactNode,
-} from "react";
+import { Fragment, forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import CoachActionCard from "@/components/CoachActionCard";
 import CoachMessage from "@/components/CoachMessage";
 import NewMessagePill from "@/components/coach/NewMessagePill";
+import Notice from "@/components/ui/Notice";
+import { ASSISTANT_NAME } from "@/lib/brand";
 import { isCoachActionApplying } from "@/lib/coach/apply-client";
 import type { ChatAction, ChatMessage } from "@/lib/coach/chat-state";
 import { useBottomFollow } from "@/lib/coach/use-bottom-follow";
-import Notice from "@/components/ui/Notice";
-import { useReplyAnnouncement } from "@/components/coach/use-reply-announcement";
 import styles from "./Transcript.module.css";
-
 export type TranscriptHandle = {
-  cancelPrependAnchor: () => void;
-  captureBeforeUpdate: (force?: boolean) => void;
-  capturePrependAnchor: () => void;
-  getScroller: () => HTMLDivElement | null;
-  restorePrependAnchor: () => void;
+  cancelPrependAnchor: () => void; captureBeforeUpdate: (force?: boolean) => void;
+  capturePrependAnchor: () => void; getScroller: () => HTMLDivElement | null; restorePrependAnchor: () => void;
 };
 type Props = {
-  messages: readonly ChatMessage[];
-  actions?: readonly ChatAction[];
-  contentVersion: unknown;
-  children?: ReactNode;
-  hasOlder?: boolean;
-  loadingOlder?: boolean;
-  onLoadOlder?: () => void;
-  onUndo?: (entry: ChatAction) => void;
-  onRetryAction?: (actionId: string) => void;
-  /** Confirm (true) or Dismiss (false) on a proposed action's card. */
+  messages: readonly ChatMessage[]; actions?: readonly ChatAction[]; contentVersion: unknown;
+  children?: ReactNode; hasOlder?: boolean; loadingOlder?: boolean; onLoadOlder?: () => void;
+  onUndo?: (entry: ChatAction) => void; onRetryAction?: (actionId: string) => void;
   onAnswerAction?: (actionId: string, confirm: boolean) => void;
-  historyError?: string | null;
-  onRetryHistory?: () => void;
-  renderExtras?: (message: ChatMessage) => ReactNode;
+  historyError?: string | null; onRetryHistory?: () => void; renderExtras?: (message: ChatMessage) => ReactNode;
 };
+function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
+  const latest = messages.at(-1), latestId = latest?.id ?? null;
+  const prevId = useRef<string | null>(latestId);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const prev = prevId.current; prevId.current = latestId;
+    if (prev !== null && prev !== latestId && latest?.role === "assistant" && !latest.pending) {
+      setText(`${ASSISTANT_NAME}: ${latest.content}`);
+    }
+  }, [latest, latestId]);
+  return text;
+}
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
   onLoadOlder, onUndo, onRetryAction, onAnswerAction, historyError, onRetryHistory, renderExtras,
 }, ref) {
-  const follow = useBottomFollow(contentVersion); const announcement = useReplyAnnouncement(messages);
-  const card = (entry: ChatAction) => (
-    <CoachActionCard key={entry.action.actionId} action={entry.action} server={entry.server} status={entry.status}
-      reason={entry.reason} nutritionUnchecked={entry.nutritionUnchecked} already={entry.already} notices={entry.notices}
-      canUndo={entry.token !== undefined || entry.serverUndoable === true}
-      busy={isCoachActionApplying(entry.action.actionId) || entry.status === "undoing"}
-      onUndo={() => onUndo?.(entry)}
-      onRetry={() => onRetryAction?.(entry.action.actionId)}
-      onConfirm={() => onAnswerAction?.(entry.action.actionId, true)} onDismiss={() => onAnswerAction?.(entry.action.actionId, false)}
-    />
+  const {
+    scroller, content, hasNewMessage, scrollToBottom, onScroll,
+    cancelPrependAnchor, captureBeforeUpdate, capturePrependAnchor, restorePrependAnchor,
+  } = useBottomFollow(contentVersion);
+  const announcement = useReplyAnnouncement(messages);
+  const card = (e: ChatAction) => (
+    <CoachActionCard key={e.action.actionId} action={e.action} server={e.server} status={e.status}
+      reason={e.reason} nutritionUnchecked={e.nutritionUnchecked} already={e.already} notices={e.notices}
+      canUndo={e.token !== undefined || e.serverUndoable === true}
+      busy={isCoachActionApplying(e.action.actionId) || e.status === "undoing"}
+      onUndo={() => onUndo?.(e)} onRetry={() => onRetryAction?.(e.action.actionId)}
+      onConfirm={() => onAnswerAction?.(e.action.actionId, true)}
+      onDismiss={() => onAnswerAction?.(e.action.actionId, false)} />
   );
-
   useImperativeHandle(ref, () => ({
-    cancelPrependAnchor: follow.cancelPrependAnchor,
-    captureBeforeUpdate: follow.captureBeforeUpdate,
-    capturePrependAnchor: follow.capturePrependAnchor,
-    getScroller: () => follow.scroller.current,
-    restorePrependAnchor: follow.restorePrependAnchor,
-  }), [
-    follow.cancelPrependAnchor, follow.captureBeforeUpdate, follow.capturePrependAnchor,
-    follow.restorePrependAnchor, follow.scroller,
-  ]);
-
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={follow.scroller} role="region" aria-label="Conversation"
-        className={`${styles.scroller} min-h-0 flex-1 overflow-y-auto`}
-        style={{ overscrollBehavior: "contain" }}
-        onScroll={() => {
-          follow.onScroll();
-          if (hasOlder && !loadingOlder && follow.scroller.current
-            && follow.scroller.current.scrollTop <= 200) {
-            onLoadOlder?.();
-          }
-        }}
-      >
-        {/* 16 px gutters (DESIGN.md §Layout): bubbles and cards never run to the screen edge. */}
-        <div ref={follow.content} className="jados-transcript flex flex-col gap-3 px-4 py-3">
-          {historyError && <Notice tone="error" title={historyError}
-            action={{ label: "Retry", onClick: () => onRetryHistory?.() }} />}
-          {messages.map((message) => (
-            <Fragment key={message.id}>
-              <CoachMessage role={message.role} content={message.content} pending={message.pending} provenance={message.provenance} />
-              {renderExtras?.(message)}
-              {actions.filter((entry) => entry.messageId === message.id).map(card)}
-            </Fragment>
-          ))}
-          {/* A server-held card with no message to sit under: a receipt whose source did not match. */}
-          {actions.filter((entry) => entry.server && entry.messageId === null).map(card)}
-          {children}
-        </div>
+    cancelPrependAnchor, captureBeforeUpdate, capturePrependAnchor,
+    getScroller: () => scroller.current, restorePrependAnchor,
+  }), [cancelPrependAnchor, captureBeforeUpdate, capturePrependAnchor, restorePrependAnchor, scroller]);
+  return <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={scroller} role="region" aria-label="Conversation"
+      className={`${styles.scroller} min-h-0 flex-1 overflow-y-auto`} style={{ overscrollBehavior: "contain" }}
+      onScroll={() => {
+        onScroll();
+        if (hasOlder && !loadingOlder && scroller.current && scroller.current.scrollTop <= 200) onLoadOlder?.();
+      }}>
+      <div ref={content} className="jados-transcript flex flex-col gap-3 px-4 py-3">
+        {historyError && <Notice tone="error" title={historyError} action={{ label: "Retry", onClick: () => onRetryHistory?.() }} />}
+        {messages.map((m) => <Fragment key={m.id}>
+          <CoachMessage role={m.role} content={m.content} pending={m.pending} provenance={m.provenance} />
+          {renderExtras?.(m)}{actions.filter((e) => e.messageId === m.id).map(card)}
+        </Fragment>)}
+        {actions.filter((e) => e.server && e.messageId === null).map(card)}{children}
       </div>
-      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
-      {follow.hasNewMessage && <NewMessagePill onClick={follow.scrollToBottom} />}
     </div>
-  );
+    <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
+    {hasNewMessage && <NewMessagePill onClick={scrollToBottom} />}
+  </div>;
 });
-
 export default Transcript;

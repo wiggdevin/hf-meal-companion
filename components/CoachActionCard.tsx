@@ -6,143 +6,76 @@ import RoleConfirm from "@/components/coach/RoleConfirm";
 import { MacroLine } from "@/components/nutrition/MacroText";
 import { MACROS, formatMacro, type MacroValues } from "@/components/nutrition/spec";
 import Thinking from "@/components/ui/Thinking";
-import { actionSpecFor, type CoachAction, type GroundedActionItem } from "@/lib/coach/actions";
+import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, appliedLabel, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
 import { proposalLines } from "@/lib/coach/actions/confirm";
 
 export { ALREADY_UNDONE_COPY, type CoachActionStatus };
+const cardOf = (a: CoachAction) => actionSpecFor(a.kind)?.card;
+export const actionTitle = (a: CoachAction): string => cardOf(a)?.title(a) ?? "Updated your plan";
+export const actionFlaggedCopy = (flagged: string[]): string | null => flagged.length ? `Marked off-plan: ${flagged.join(", ")}` : null;
+export const actionUndoLabel = (): "Undo" => "Undo";
+const pendingTitle = (a: CoachAction): string => cardOf(a)?.pending?.(a) ?? actionTitle(a);
 
-const cardOf = (action: CoachAction) => actionSpecFor(action.kind)?.card;
-
-/* Each kind's copy is its spec's `card` (lib/coach/actions/<kind>.ts).
-   Design §8.5: a phone running an older build can be handed an action kind a newer server has
-   added. It has no spec for it, and an unknown kind once drew a card with a blank title. The one
-   thing every coach action has in common is the honest fallback. */
-export function actionTitle(action: CoachAction): string {
-  return cardOf(action)?.title(action) ?? "Updated your plan";
-}
-
-function actionPendingTitle(action: CoachAction): string {
-  return cardOf(action)?.pending?.(action) ?? actionTitle(action);
-}
-
-function actionItems(action: CoachAction): GroundedActionItem[] {
-  return cardOf(action)?.macroItems?.(action) ?? [];
-}
-
-export function actionMacroTotals(action: CoachAction): MacroValues | null {
-  const items = actionItems(action);
-  if (items.length === 0) return null;
+function actionMacroTotals(action: CoachAction): MacroValues | null {
+  const items = cardOf(action)?.macroItems?.(action) ?? [];
+  if (!items.length) return null;
   const total = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
-  for (const item of items) {
-    const { macros } = componentFromCatalog(item.name, { energy_kcal: item.kcalPer100g, protein: item.proteinPer100g,
-      carbohydrate: item.carbsPer100g, fat_total: item.fatPer100g }, item.grams);
-    for (const key of MACROS) total[key] += macros[key];
+  for (const i of items) {
+    const { macros } = componentFromCatalog(i.name, { energy_kcal: i.kcalPer100g, protein: i.proteinPer100g, carbohydrate: i.carbsPer100g, fat_total: i.fatPer100g }, i.grams);
+    for (const k of MACROS) total[k] += macros[k];
   }
   return total;
 }
-
-/** The standard nutrition text: "248 kcal · 46g PRO · 0g CAR · 5g FAT" (docs/design/KIT.md §13). */
 export function actionMacroStrip(action: CoachAction): string | null {
   const t = actionMacroTotals(action);
   return t && `${formatMacro(t.kcal!)} kcal · ${formatMacro(t.protein!)}g PRO · ${formatMacro(t.carbs!)}g CAR · ${formatMacro(t.fat!)}g FAT`;
-}
-
-export function actionFlaggedCopy(flagged: string[]): string | null {
-  return flagged.length ? `Marked off-plan: ${flagged.join(", ")}` : null;
-}
-
-export function actionUndoLabel(): "Undo" { return "Undo"; }
-
-function lineItems(action: CoachAction): { name: string; grams: number | null }[] {
-  return cardOf(action)?.lines?.(action) ?? [];
-}
-
-function ItemLines({ action, server }: { action: CoachAction; server?: ServerCard }) {
-  const items = server ? serverLines(server) : lineItems(action);
-  if (items.length === 0) return null;
-  return <ul className="m-0 list-none p-0 text-tiny font-normal text-on-charcoal-muted">
-    {items.map((item, index) => (
-      <li key={`${item.name}-${index}`}>{item.name}{item.grams === null ? "" : ` · ${item.grams} g`}</li>
-    ))}
-  </ul>;
 }
 
 export default function CoachActionCard({
   action, server, status, reason, canUndo, busy = false, nutritionUnchecked = false, already = false, notices = [],
   onRetry, onUndo, onConfirm, onDismiss,
 }: {
-  action: CoachAction;
-  server?: ServerCard; // a server-held record, drawn from its card only (components/coach/server-card.ts)
-  status: CoachActionStatus;
-  reason?: string;
-  canUndo: boolean;
-  busy?: boolean;
-  /** `ApplyResult.nutritionUnchecked` (t23 #7): the save landed, but could not be checked. */
-  nutritionUnchecked?: boolean;
-  /** `already`: this Undo found it already undone (t23 #8). `notices`: what the save left out, a line each. */
-  already?: boolean; notices?: readonly string[];
-  onRetry: () => void;
-  onUndo: () => void;
-  /** A `proposed` (gated) action: the user's Confirm applies it, Dismiss drops it. */
-  onConfirm?: () => void; onDismiss?: () => void;
+  action: CoachAction; server?: ServerCard; status: CoachActionStatus; reason?: string; canUndo: boolean;
+  busy?: boolean; nutritionUnchecked?: boolean; already?: boolean; notices?: readonly string[];
+  onRetry: () => void; onUndo: () => void; onConfirm?: () => void; onDismiss?: () => void;
 }) {
-  const totals = server ? null : actionMacroTotals(action);
-  const flagged = server ? null : actionFlaggedCopy(action.flagged);
-  // A proposal has not happened: its heading asks; under it, what it would do and what it takes away.
-  const asked = !server && (status === "proposed" || status === "dismissed");
+  const totals = server ? null : actionMacroTotals(action), flagged = server ? null : actionFlaggedCopy(action.flagged);
   const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
-    : status === "dismissed" ? "Change dismissed"
-    : status === "pending" ? actionPendingTitle(action) : actionTitle(action);
+    : status === "dismissed" ? "Change dismissed" : status === "pending" ? pendingTitle(action) : actionTitle(action);
+  const items = server ? serverLines(server) : cardOf(action)?.lines?.(action) ?? [];
   const notes = actionCardNotes({ status, already, reason, notices, nutritionUnchecked });
   return (
-    <div className="meal-card ml-4" data-action-id={action.actionId}>
-      <div className="meal-card-in flex-col gap-3 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
-            {asked && [actionPendingTitle(action), ...proposalLines(action)].map((line) =>
-              <p key={line} className="m-0 text-tiny font-normal text-on-charcoal">{line}</p>)}
-            <ItemLines action={action} server={server} />
-          </div>
-          <span role="status" className="flex shrink-0 items-center gap-1.5 text-tiny font-normal text-on-charcoal-muted">
-            {status === "proposed" ? "Waiting for you" : status === "dismissed" ? "Dismissed"
-              : status === "pending" ? <Thinking size="compact" label="Applying…" hint="Still working…" announce={false} />
-              : status === "applied" ? appliedLabel(notices) : status === "undoing" ? (reason ?? "Undoing…")
-              : status === "undone" ? "Undone"
-              : <>Failed<span className="sr-only">. {reason ?? "That did not save."}</span></>}
-          </span>
+    <div className="meal-card ml-4" data-action-id={action.actionId}><div className="meal-card-in flex-col gap-3 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
+          {!server && (status === "proposed" || status === "dismissed") && [pendingTitle(action), ...proposalLines(action)].map((l) => <p key={l} className="m-0 text-tiny font-normal text-on-charcoal">{l}</p>)}
+          {items.length > 0 && <ul className="m-0 list-none p-0 text-tiny font-normal text-on-charcoal-muted">
+            {items.map((i, idx) => <li key={`${i.name}-${idx}`}>{i.name}{i.grams === null ? "" : ` · ${i.grams} g`}</li>)}
+          </ul>}
         </div>
-
-        {totals && <div className="olive-panel px-3 py-2 text-tiny font-normal tabular-nums text-charcoal">
-          <MacroLine values={totals} />
-        </div>}
-        {flagged && <p className="m-0 text-tiny font-normal text-amber">{flagged}</p>}
-        {notes.map((note, index) => <p key={`${index}-${note}`} className="m-0 text-tiny font-normal text-on-charcoal-muted">{note}</p>)}
-        {!server && <><LogMealWarnings action={action} /><RoleConfirm action={action} active={status === "applied"} /></>}
-
-        {status === "proposed" && <div className="flex items-center gap-2">
-          <Button variant="primary" size="sm" onClick={onConfirm}>Confirm</Button>
-          <Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button>
-        </div>}
-        {status === "failed" && <div className="flex items-center justify-between gap-3">
-          {/* The status chip above announces the failure with its reason, once. */}
-          <p className="m-0 text-tiny font-normal text-on-charcoal-muted">
-            {reason ?? "That did not save."}
-          </p>
-          <Button variant="ghost" size="sm" onClick={canUndo ? onUndo : onRetry} disabled={busy}>
-            {canUndo ? "Undo again" : "Retry"}
-          </Button>
-        </div>}
-
-        {((status === "applied" && canUndo) || status === "undoing") && <div className="self-start">
-          <Button variant="tertiary" size="sm" onClick={onUndo} disabled={status === "undoing"}>
-            {status === "undoing" ? "Undoing…" : actionUndoLabel()}
-          </Button>
-        </div>}
+        <span role="status" className="flex shrink-0 items-center gap-1.5 text-tiny font-normal text-on-charcoal-muted">
+          {status === "proposed" ? "Waiting for you" : status === "dismissed" ? "Dismissed"
+            : status === "pending" ? <Thinking size="compact" label="Applying…" hint="Still working…" announce={false} />
+              : status === "applied" ? appliedLabel(notices) : status === "undoing" ? (reason ?? "Undoing…")
+                : status === "undone" ? "Undone" : <>Failed<span className="sr-only">. {reason ?? "That did not save."}</span></>}
+        </span>
       </div>
-    </div>
+      {totals && <div className="olive-panel px-3 py-2 text-tiny font-normal tabular-nums text-charcoal"><MacroLine values={totals} /></div>}
+      {flagged && <p className="m-0 text-tiny font-normal text-amber">{flagged}</p>}
+      {notes.map((n, i) => <p key={`${i}-${n}`} className="m-0 text-tiny font-normal text-on-charcoal-muted">{n}</p>)}
+      {!server && <><LogMealWarnings action={action} /><RoleConfirm action={action} active={status === "applied"} /></>}
+      {status === "proposed" && <div className="flex items-center gap-2"><Button variant="primary" size="sm" onClick={onConfirm}>Confirm</Button><Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button></div>}
+      {status === "failed" && <div className="flex items-center justify-between gap-3">
+        <p className="m-0 text-tiny font-normal text-on-charcoal-muted">{reason ?? "That did not save."}</p>
+        <Button variant="ghost" size="sm" onClick={canUndo ? onUndo : onRetry} disabled={busy}>{canUndo ? "Undo again" : "Retry"}</Button>
+      </div>}
+      {((status === "applied" && canUndo) || status === "undoing") && <div className="self-start">
+        <Button variant="tertiary" size="sm" onClick={onUndo} disabled={status === "undoing"}>{status === "undoing" ? "Undoing…" : actionUndoLabel()}</Button>
+      </div>}
+    </div></div>
   );
 }

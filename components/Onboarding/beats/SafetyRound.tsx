@@ -1,23 +1,6 @@
 "use client";
 
-/**
- * Onboarding v2 question set §1c/§4: the safety round. Always asked, tap-only, before the pace
- * screen and before any food UI. Its answers never reach a model. "No, none of these" is the
- * largest control and finishes the round in one tap. Each other chip opens its follow-up below it:
- *
- * - Food allergy → the existing rule editor (`DietaryProfilePicker`), with the cross-contact line.
- * - Pregnant or breastfeeding (shown to every adult) → Pregnant · Breastfeeding · Trying to get
- *   pregnant. Pregnant and breastfeeding hold the pace (`safetyConditionEntries` writes them to
- *   `conditions` before the target; "Pregnant" arms the tuna check).
- * - Medicine that affects food → the kind, in plain names; its food rules through the same editor.
- *   The app does not change doses or timing.
- * - A health condition → optional free text, saved to `conditions`, never sent to a model.
- * - A diet a clinician set for me → the editor or Later; holds the pace.
- *
- * When the editor was opened, Continue hands back `rulesEdited: true` so the shell re-reads the
- * account's rules before any food UI (ONB2-RULE-REREAD).
- */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import Reveal from "@/components/Onboarding/beats/Reveal";
 import ChoiceChips from "@/components/Onboarding/beats/ChoiceChips";
@@ -26,169 +9,90 @@ import DietaryProfilePicker from "@/components/Onboarding/DietaryProfilePicker";
 import { FIELD_CLASS } from "@/components/Onboarding/facts/FactQuestion";
 import { APP_NAME } from "@/lib/brand";
 import { CLINICIAN_ADVICE_FIRST_NOTE } from "@/lib/policy/profiles/condition-packs";
-import {
-  type MedicineKind, type PregnancyAnswer, type SafetyPick, type SafetyRound as SafetyRoundAnswer,
-} from "@/components/Onboarding/v2/plan-answers";
+import type { MedicineKind, PregnancyAnswer, SafetyPick, SafetyRound as SafetyRoundAnswer } from "@/components/Onboarding/v2/plan-answers";
 
 const PICKS: { value: SafetyPick; label: string }[] = [
-  { value: "allergy", label: "Food allergy" },
-  { value: "pregnancy", label: "Pregnant or breastfeeding" },
-  { value: "medicine", label: "Medicine that affects food" },
-  { value: "condition", label: "A health condition" },
+  { value: "allergy", label: "Food allergy" }, { value: "pregnancy", label: "Pregnant or breastfeeding" },
+  { value: "medicine", label: "Medicine that affects food" }, { value: "condition", label: "A health condition" },
   { value: "clinician_diet", label: "A diet a clinician set for me" },
 ];
 const PREGNANCY: { value: PregnancyAnswer; label: string }[] = [
-  { value: "pregnant", label: "Pregnant" },
-  { value: "breastfeeding", label: "Breastfeeding" },
-  { value: "trying_to_conceive", label: "Trying to get pregnant" },
+  { value: "pregnant", label: "Pregnant" }, { value: "breastfeeding", label: "Breastfeeding" }, { value: "trying_to_conceive", label: "Trying to get pregnant" },
 ];
 const MEDICINES: { value: MedicineKind; label: string }[] = [
-  { value: "glp1", label: "GLP-1 (like Ozempic, Wegovy, Mounjaro, Zepbound)" },
-  { value: "warfarin", label: "Warfarin" },
-  { value: "maoi", label: "An MAOI" },
-  { value: "thyroid", label: "Thyroid medicine (levothyroxine)" },
-  { value: "insulin", label: "Insulin or a sulfonylurea" },
-  { value: "other", label: "Something else" },
+  { value: "glp1", label: "GLP-1 (like Ozempic, Wegovy, Mounjaro, Zepbound)" }, { value: "warfarin", label: "Warfarin" },
+  { value: "maoi", label: "An MAOI" }, { value: "thyroid", label: "Thyroid medicine (levothyroxine)" },
+  { value: "insulin", label: "Insulin or a sulfonylurea" }, { value: "other", label: "Something else" },
 ];
 const CONDITION_MAX = 64;
-
 export type SafetyRoundResult = SafetyRoundAnswer & { rulesEdited: boolean };
-
-function RuleEditorToggle({ open, onToggle, label, disabled = false }: {
-  open: boolean; onToggle: () => void; label: string; disabled?: boolean;
-}) {
-  return <Button variant="secondary" size="md" className="self-start" aria-expanded={open}
-    disabled={disabled} onClick={onToggle}>
-    {label}
-  </Button>;
-}
+const FollowUp = ({ id, open, children }: { id: string; open: boolean; children: ReactNode }) => (
+  <Reveal id={id} open={open}><div className="-mx-1 flex flex-col gap-2 px-1 py-1">{children}</div></Reveal>
+);
 
 export default function SafetyRound({ initial, note, onDone, busy = false, onEditorUsed, onWritingChange }: {
-  initial: SafetyRoundAnswer | null;
-  /** A line above the question, e.g. when a typed health detail opened this card early. */
-  note?: string | null;
-  onDone: (result: SafetyRoundResult) => void;
-  /** True while the shell re-reads the account's rules after Continue. */
-  busy?: boolean;
-  /** The rule editor was opened: the shell remembers it past this card (a Back and a return
-   *  remount the round, and the re-read must still run on its next answer). */
-  onEditorUsed?: () => void;
-  /** A rule write in the editor started or ended, so the shell can hold its Back meanwhile. */
-  onWritingChange?: (writing: boolean) => void;
+  initial: SafetyRoundAnswer | null; note?: string | null; onDone: (result: SafetyRoundResult) => void;
+  busy?: boolean; onEditorUsed?: () => void; onWritingChange?: (writing: boolean) => void;
 }) {
-  const [picks, setPicks] = useState<SafetyPick[]>(initial?.picks ?? []);
-  const [pregnancy, setPregnancy] = useState<PregnancyAnswer | null>(initial?.pregnancy ?? null);
-  const [medicines, setMedicines] = useState<MedicineKind[]>(initial?.medicines ?? []);
-  const [conditionText, setConditionText] = useState(initial?.conditionText ?? "");
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [edited, setEdited] = useState(false);
-  // A rule write in flight (or failed) in the editor: Continue and "None" wait, and the failure
-  // stays on screen even after the editor is closed.
+  const [picks, setPicks] = useState<SafetyPick[]>(initial?.picks ?? []); const [pregnancy, setPregnancy] = useState<PregnancyAnswer | null>(initial?.pregnancy ?? null);
+  const [medicines, setMedicines] = useState<MedicineKind[]>(initial?.medicines ?? []); const [conditionText, setConditionText] = useState(initial?.conditionText ?? "");
+  const [editorOpen, setEditorOpen] = useState(false); const [edited, setEdited] = useState(false);
   const [rules, setRules] = useState<{ pending: boolean; error: string | null }>({ pending: false, error: null });
   const onWriteState = useCallback((state: { pending: boolean; error: string | null }) => setRules(state), []);
-  const writing = rules.pending;
-  useEffect(() => {
-    onWritingChange?.(writing);
-    return () => onWritingChange?.(false);
-  }, [writing, onWritingChange]);
+  useEffect(() => { onWritingChange?.(rules.pending); return () => onWritingChange?.(false); }, [rules.pending, onWritingChange]);
   const conditionId = useId();
-
   const has = (pick: SafetyPick) => picks.includes(pick);
-  function togglePick(pick: SafetyPick) {
-    setPicks((current) => current.includes(pick) ? current.filter((p) => p !== pick) : [...current, pick]);
-  }
-  function toggleMedicine(kind: MedicineKind) {
-    setMedicines((current) => current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]);
-  }
-  function toggleEditor() {
-    setEditorOpen((open) => !open);
-    setEdited(true);
-    onEditorUsed?.();
-  }
-  const ready = picks.length > 0
-    && (!has("pregnancy") || pregnancy !== null)
-    && (!has("medicine") || medicines.length > 0);
-
-  function finish() {
+  const toggle = <T,>(set: (fn: (cur: T[]) => T[]) => void) => (v: T) => set((c) => (c.includes(v) ? c.filter((x) => x !== v) : [...c, v]));
+  const writing = rules.pending;
+  const ready = picks.length > 0 && (!has("pregnancy") || pregnancy !== null) && (!has("medicine") || medicines.length > 0);
+  const finish = () => {
     if (!ready || busy || writing) return;
-    onDone({
-      picks, pregnancy: has("pregnancy") ? pregnancy : null,
-      medicines: has("medicine") ? medicines : [],
-      conditionText: has("condition") ? conditionText.trim().slice(0, CONDITION_MAX) : "",
-      rulesEdited: edited,
-    });
-  }
-  const showsEditor = has("allergy") || has("medicine") || has("clinician_diet");
+    onDone({ picks, pregnancy: has("pregnancy") ? pregnancy : null, medicines: has("medicine") ? medicines : [],
+      conditionText: has("condition") ? conditionText.trim().slice(0, CONDITION_MAX) : "", rulesEdited: edited });
+  };
 
   return <div className="flex w-full flex-col gap-4" data-testid="safety-round">
     {note && <BeatNote live>{note}</BeatNote>}
     <BeatQuestion>Before we pick foods: does anything here apply to you?</BeatQuestion>
-    {/* One primary at a time: once a chip is picked, Continue is the primary and this steps back. */}
     <Button size="lg" block variant={picks.length > 0 ? "secondary" : "primary"} disabled={busy || writing}
-      onClick={() => {
-        // Rules added in the editor before the person changed their mind still count: the shell
-        // reads the account's rules again whenever the editor was used (W062 verify round).
-        if (writing) return;
-        onDone({ picks: [], pregnancy: null, medicines: [], conditionText: "", rulesEdited: edited });
-      }}>
+      onClick={() => { if (!writing) onDone({ picks: [], pregnancy: null, medicines: [], conditionText: "", rulesEdited: edited }); }}>
       No, none of these
     </Button>
     <p className="m-0 pt-2 text-caption text-graphite">Or tap any that apply</p>
-    <ChoiceChips label="Applies to me" multiple block options={PICKS} value={picks} onChange={togglePick}
-      disabled={writing} />
-
-    <Reveal id="safety-allergy" open={has("allergy")}>
-      <div className="-mx-1 flex flex-col gap-2 px-1 py-1">
-        <BeatQuestion>Which allergies? We&rsquo;ll keep these out of every plan.</BeatQuestion>
-        <BeatNote>Always check labels yourself. {APP_NAME} can&rsquo;t see cross-contact.</BeatNote>
-      </div>
-    </Reveal>
-    <Reveal id="safety-pregnancy" open={has("pregnancy")}>
-      <div className="-mx-1 flex flex-col gap-2 px-1 py-1">
-        <BeatQuestion>Which one?</BeatQuestion>
-        <ChoiceChips label="Pregnancy" options={PREGNANCY} value={pregnancy} onChange={setPregnancy} />
-        <BeatNote>{CLINICIAN_ADVICE_FIRST_NOTE}</BeatNote>
-      </div>
-    </Reveal>
-    <Reveal id="safety-medicine" open={has("medicine")}>
-      <div className="-mx-1 flex flex-col gap-2 px-1 py-1">
-        <BeatQuestion>Which kind of medicine?</BeatQuestion>
-        <ChoiceChips label="Medicine" multiple block options={MEDICINES} value={medicines} onChange={toggleMedicine} />
-        <BeatNote>{APP_NAME} does not change doses or timing. {CLINICIAN_ADVICE_FIRST_NOTE}</BeatNote>
-      </div>
-    </Reveal>
-    <Reveal id="safety-condition" open={has("condition")}>
-      <div className="-mx-1 flex flex-col gap-2 px-1 py-1">
-        <label htmlFor={conditionId} className="font-display text-[28px] leading-[1.1] tracking-display-md text-charcoal">
-          Thanks. Want to name it? This is optional.
-        </label>
-        <input id={conditionId} type="text" maxLength={CONDITION_MAX} value={conditionText}
-          onChange={(event) => setConditionText(event.target.value)} className={FIELD_CLASS}
-          autoComplete="off" />
-        <BeatNote>
-          {APP_NAME} doesn&rsquo;t change your plan for health conditions yet. {CLINICIAN_ADVICE_FIRST_NOTE} You
-          can add food rules any time in Foods › Avoids.
-        </BeatNote>
-      </div>
-    </Reveal>
-    <Reveal id="safety-clinician" open={has("clinician_diet")}>
-      <div className="-mx-1 flex flex-col gap-2 px-1 py-1">
-        <BeatQuestion>Got it. Want to add the foods it rules out?</BeatQuestion>
-        <BeatNote>Your clinician guides calorie changes. {APP_NAME} will plan meals that fit your rules.</BeatNote>
-      </div>
-    </Reveal>
-
-    {showsEditor && <div className="flex flex-col gap-2">
-      <RuleEditorToggle open={editorOpen} onToggle={toggleEditor} disabled={writing}
-        label={editorOpen ? "Close the rule editor" : "Add food rules"} />
-      {/* The picker is a light-surface form; inside `.matte` it needs `.matte-reset`. */}
-      <Reveal id="safety-editor" open={editorOpen}>
-        <div className="matte-reset surface flex-col p-4"><DietaryProfilePicker onWriteState={onWriteState} /></div>
-      </Reveal>
+    <ChoiceChips label="Applies to me" multiple block options={PICKS} value={picks} onChange={toggle(setPicks)} disabled={writing} />
+    <FollowUp id="safety-allergy" open={has("allergy")}>
+      <BeatQuestion>Which allergies? We&rsquo;ll keep these out of every plan.</BeatQuestion>
+      <BeatNote>Always check labels yourself. {APP_NAME} can&rsquo;t see cross-contact.</BeatNote>
+    </FollowUp>
+    <FollowUp id="safety-pregnancy" open={has("pregnancy")}>
+      <BeatQuestion>Which one?</BeatQuestion>
+      <ChoiceChips label="Pregnancy" options={PREGNANCY} value={pregnancy} onChange={setPregnancy} />
+      <BeatNote>{CLINICIAN_ADVICE_FIRST_NOTE}</BeatNote>
+    </FollowUp>
+    <FollowUp id="safety-medicine" open={has("medicine")}>
+      <BeatQuestion>Which kind of medicine?</BeatQuestion>
+      <ChoiceChips label="Medicine" multiple block options={MEDICINES} value={medicines} onChange={toggle(setMedicines)} />
+      <BeatNote>{APP_NAME} does not change doses or timing. {CLINICIAN_ADVICE_FIRST_NOTE}</BeatNote>
+    </FollowUp>
+    <FollowUp id="safety-condition" open={has("condition")}>
+      <label htmlFor={conditionId} className="font-display text-[28px] leading-[1.1] tracking-display-md text-charcoal">Thanks. Want to name it? This is optional.</label>
+      <input id={conditionId} type="text" maxLength={CONDITION_MAX} value={conditionText} onChange={(e) => setConditionText(e.target.value)} className={FIELD_CLASS} autoComplete="off" />
+      <BeatNote>{APP_NAME} doesn&rsquo;t change your plan for health conditions yet. {CLINICIAN_ADVICE_FIRST_NOTE} You can add food rules any time in Foods › Avoids.</BeatNote>
+    </FollowUp>
+    <FollowUp id="safety-clinician" open={has("clinician_diet")}>
+      <BeatQuestion>Got it. Want to add the foods it rules out?</BeatQuestion>
+      <BeatNote>Your clinician guides calorie changes. {APP_NAME} will plan meals that fit your rules.</BeatNote>
+    </FollowUp>
+    {(has("allergy") || has("medicine") || has("clinician_diet")) && <div className="flex flex-col gap-2">
+      <Button variant="secondary" size="md" className="self-start" aria-expanded={editorOpen} disabled={writing}
+        onClick={() => { setEditorOpen((o) => !o); setEdited(true); onEditorUsed?.(); }}>
+        {editorOpen ? "Close the rule editor" : "Add food rules"}
+      </Button>
+      <Reveal id="safety-editor" open={editorOpen}><div className="matte-reset surface flex-col p-4"><DietaryProfilePicker onWriteState={onWriteState} /></div></Reveal>
     </div>}
-
     {rules.error && <BeatNote live>{rules.error}</BeatNote>}
-    {picks.length > 0 && <Button variant="primary" size="lg" block disabled={!ready || busy || writing}
-      onClick={finish}>{busy ? "Checking your rules…" : writing ? "Saving your rule…" : "Continue"}</Button>}
+    {picks.length > 0 && <Button variant="primary" size="lg" block disabled={!ready || busy || writing} onClick={finish}>
+      {busy ? "Checking your rules…" : writing ? "Saving your rule…" : "Continue"}
+    </Button>}
   </div>;
 }

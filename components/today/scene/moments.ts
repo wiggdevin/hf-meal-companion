@@ -1,28 +1,8 @@
-/**
- * Sprout's moments at the pond (owner, 2026-10-07: "throwing rocks, taking swims, dancing; sometimes he
- * works out with a little white headband and a couple of dumbbells; sometimes he's a little fat or
- * trying to suck his stomach in", and earlier "sitting with a little stick, spinning"). Little scenes
- * Sprout plays on its own now and then while it fishes and the day is fine. Pure data: each is a
- * sequence of poses with how long each holds, and a line that observes. None is ever tied to what the
- * person ate, weighs or did. The tummy is never in the automatic rotation (which only runs while the
- * day is fine, so it would track intake): it plays only when the person asks for it, by double-tapping
- * Sprout.
- */
-
+/** Idle pond moments; `tummy` only plays on double tap, never automatically. */
 export type MomentPose = "rockthrow-windup" | "rockthrow-release" | "dance-1" | "dance-2" | "workout-lift" | "workout-flex"
   | "tummy-round" | "tummy-suck" | "stick-1" | "stick-2";
 export type MomentKey = "pebble" | "dance" | "workout" | "tummy" | "swim" | "doodle" | "spin";
-
-export type Moment = {
-  key: MomentKey;
-  /** The poses in order and how long each holds, ms. A swim has none: Sprout is in the water. */
-  frames: { pose: MomentPose; ms: number }[];
-  /** Swim: how long Sprout is in the lake, ms. */
-  swimMs?: number;
-  /** Spin: Sprout turns round twice on the spot with a little hop (the pose turns, the rock stays). */
-  spin?: boolean;
-  line: string;
-};
+type Moment = { key: MomentKey; frames: { pose: MomentPose; ms: number }[]; swimMs?: number; spin?: boolean; line: string };
 
 const repeat = <T,>(items: T[], times: number): T[] => Array.from({ length: times }, () => items).flat();
 
@@ -42,28 +22,16 @@ export const MOMENTS: Record<MomentKey, Moment> = {
 };
 
 export const MOMENT_KEYS = Object.keys(MOMENTS) as MomentKey[];
-/** The moments Sprout plays on its own. */
 export const AUTO_MOMENTS: MomentKey[] = MOMENT_KEYS.filter((key) => key !== "tummy");
-
-/** Time until the next moment: 40–70 s of fishing between them. */
 export const nextMomentIn = (random = Math.random) => 40_000 + random() * 30_000;
-
-/** A moment other than the last one, so the same scene never plays twice in a row. */
 export function pickMoment(last: MomentKey | null, random = Math.random): MomentKey {
   const pool = AUTO_MOMENTS.filter((key) => key !== last);
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
 }
-
-/** How long a moment runs in total, ms. */
 export const momentLength = (moment: Moment): number =>
   moment.swimMs ?? moment.frames.reduce((sum, frame) => sum + frame.ms, 0);
-
-/** The pose at `elapsed` ms into a moment, or null once it is over (or while swimming). */
 export function momentPose(moment: Moment, elapsed: number): MomentPose | null {
   let at = 0;
-  for (const frame of moment.frames) {
-    at += frame.ms;
-    if (elapsed < at) return frame.pose;
-  }
+  for (const frame of moment.frames) { at += frame.ms; if (elapsed < at) return frame.pose; }
   return null;
 }

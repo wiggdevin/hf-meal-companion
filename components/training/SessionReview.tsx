@@ -1,34 +1,69 @@
 "use client";
-
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
-import { DisclosurePanel } from "@/components/ui/Disclosure";
-import { dayText, distanceText, kindText, lengthText, timeText, titleText, UNKNOWN } from "@/lib/training/figures";
+import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
+import Field from "@/components/ui/Field";
+import Notice from "@/components/ui/Notice";
+import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
+import {
+  dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText,
+  timeInput, timeText, titleText, UNKNOWN,
+} from "@/lib/training/figures";
+import {
+  ImportLinkError, importModalityLabel, linkWatchImport, readSessionImportLink, unlinkWatchImport,
+  type SessionImportLinkState, type WatchImportItem,
+} from "@/lib/training/import-link-client";
 import type { TrainingConflict } from "@/lib/training/local-entries";
+import { EASY_EFFORT, readNextTime, type Advice, type Ineligible, type NextTimeAnswer } from "@/lib/training/next-time";
+import { pastInstantAt } from "@/lib/training/past-instant";
 import type { TrainingSession } from "@/lib/training/schema";
-import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
+import { activeMs, DETAILS, exerciseKey, liveSets, refuseChanged } from "@/lib/training/shared";
 import { useOnline } from "@/lib/use-online";
-import DetailsForm from "./DetailsForm";
-import ImportLinkRow from "./ImportLinkRow";
-import NextTime from "./NextTime";
-import { setsByExercise } from "./set-draft";
-import SetRow from "./SetRow";
-import { distanceConflictOf, type Refusal, type TrainingStore } from "./store";
-import { preferredDistance } from "./units";
+import { dateInZone } from "@/lib/zoned-time";
+import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy, SetRow, setsByExercise } from "./sets";
+import { distanceConflictOf, type Refusal, type TimedOp, type TrainingStore } from "./store";
+import { AccountGate, AlertLine, Aside, BtnRow, Figure, LIST_CLS, preferredDistance, Stack } from "./ui";
 
-function Figure({ label, value }: { label: string; value: string }) {
-  return <div className="flex min-w-0 items-baseline justify-between gap-3 py-2">
-    <dt className="text-caption text-muted">{label}</dt>
-    <dd className="m-0 break-words text-right text-body text-charcoal">{value}</dd>
-  </div>;
-}
-
-/** What was recorded, as it was recorded. A figure nobody gave reads "Unknown"; nothing is worked out for it. */
+type Patch = Extract<TimedOp, { type: "details" }>["patch"];
+type NtAnswer = NextTimeAnswer | { state: "offline" | "unsent" };
+const OFF_LINK = "Linking a watch workout needs a connection.";
+const OFF_UNLINK = "Unlinking a watch workout needs a connection.";
+const IMPORT_ERR: Record<string, string> = {
+  import_already_linked: "That watch workout is already linked to another session.",
+  session_already_linked: "This session is already linked to another watch workout.",
+  session_not_finished: "Only a finished session can link to a watch workout.",
+  workout_not_found: "That watch workout is no longer available.",
+  not_an_import: "Only an imported watch workout can be linked.",
+  unavailable: "Watch workout linking is not available right now.",
+};
+const WHY_NOT: Record<Ineligible, string> = {
+  no_completed_set: "No set of this exercise was completed.",
+  one_sided: "This example covers sets done with both sides together, not one side at a time.",
+  bodyweight: "This example covers weights only, not bodyweight sets.",
+  no_load: "The last completed set has no weight above zero.",
+  no_reps: "The last completed set has no reps recorded.",
+  reps_range: "This example covers sets of 1 to 99 reps.",
+  no_effort: "The last completed set has no effort recorded.",
+};
+const PENDING: Record<Exclude<NtAnswer["state"], "advice">, readonly [string, string]> = {
+  offline: ["Next time needs a connection", "Your lift is safe. Try again when you are back online."],
+  unsent: ["This lift isn't fully saved to your account yet",
+    "Next time reads the saved copy. Try again once everything here is saved."],
+  changed: ["Your account holds a different copy of this lift", "Try again to get that copy, and check the sets shown here."],
+  missing: ["This lift can't be read in your account's saved day", "What is recorded here stays as it is. Try again to check for it."],
+  failed: ["Your saved day couldn't be read", "Your lift is unchanged. Try again in a moment."],
+};
+const sameDayTime = (at: string, ref: string, tz: string, refTz = tz) =>
+  dayText(at, tz) === dayText(ref, refTz) ? timeText(at, tz) : `${dayText(at, tz)}, ${timeText(at, tz)}`;
+const linkErr = (e: unknown, a: "load" | "link" | "unlink") => e instanceof ImportLinkError ? (IMPORT_ERR[e.code ?? ""] ?? e.message)
+  : a === "link" ? OFF_LINK : a === "unlink" ? OFF_UNLINK : "Couldn't check watch workouts. Needs a connection.";
+/** Finished session review with inline correction, distance conflict resolution, Next time, and watch import linking. */
 export default function SessionReview({ store, session, conflicts = [], readOnly, synced = true, onClose }: {
-  store: TrainingStore; session: TrainingSession; conflicts?: TrainingConflict[]; readOnly: boolean; synced?: boolean;
-  /** Absent for a session that stays on the screen until it is removed. */
-  onClose?: () => void;
+  store: TrainingStore; session: TrainingSession; conflicts?: TrainingConflict[];
+  readOnly: boolean; synced?: boolean; onClose?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -36,101 +71,238 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
   const [reconnectTick, setReconnectTick] = useState(0);
   const online = useOnline();
   const prevOnline = useRef(online);
+  const onlineRef = useRef(online);
   const panel = useId();
   const { details, tz } = session;
-  const sets = liveSets(session);
-  const groups = setsByExercise(session);
   const end = session.endedAt;
   const active = end === null ? null : activeMs(session, new Date(end));
   const paused = end === null || active === null ? 0 : Date.parse(end) - Date.parse(session.startedAt) - active;
-  const ends = end === null ? "" : dayText(end, tz) === dayText(session.startedAt, tz) ? timeText(end, tz) : `${dayText(end, tz)}, ${timeText(end, tz)}`;
   const unit = preferredDistance(store.h);
-  const distConflict = readOnly ? null : distanceConflictOf(session, conflicts);
-
-  // When a finished review stays open across an offline->online transition, trigger a single fresh
-  // session read. `ImportLinkRow` already reloads on `useOnline()` false->true, so `reconnectTick`
-  // only increments when an `"online"` event arrives without `navigator.onLine` changing.
-  const onlineRef = useRef(online);
+  const dc = readOnly ? null : distanceConflictOf(session, conflicts);
   useEffect(() => {
-    if (readOnly || session.status !== "finished") {
-      onlineRef.current = online;
-      prevOnline.current = online;
-      return;
-    }
-    const wasOffline = !prevOnline.current;
-    onlineRef.current = online;
-    prevOnline.current = online;
-    if (wasOffline && online) {
-      void store.refreshSession(session.id);
-    }
+    const wasOff = !prevOnline.current; onlineRef.current = online; prevOnline.current = online;
+    if (!readOnly && session.status === "finished" && wasOff && online) void store.refreshSession(session.id);
   }, [online, readOnly, session.id, session.status, store]);
-
   useEffect(() => {
     if (readOnly || session.status !== "finished") return;
-    const onOnline = () => {
-      // If `navigator.onLine` just transitioned false->true, the `online` effect above already
-      // triggers `store.refreshSession` and `ImportLinkRow`'s own `useOnline()` reloads once.
-      if (!onlineRef.current) return;
-      setReconnectTick((n) => n + 1);
-      void store.refreshSession(session.id);
-    };
-    window.addEventListener("online", onOnline);
-    return () => { window.removeEventListener("online", onOnline); };
+    const onOnline = () => { if (onlineRef.current) { setReconnectTick((n) => n + 1); void store.refreshSession(session.id); } };
+    window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline);
   }, [readOnly, session.id, session.status, store]);
-
-  const chooseDistance = async (choice: "keep_theirs" | "use_mine") => {
-    if (!distConflict) return;
-    setResolving(true);
-    setResolveError(null);
-    const failed = await store.resolveDistanceConflict(session.id, distConflict.opId, choice, distConflict.mineM);
-    setResolving(false);
-    setResolveError(failed);
+  const chooseDist = async (choice: "keep_theirs" | "use_mine") => {
+    if (!dc) return; setResolving(true); setResolveError(null);
+    setResolveError(await store.resolveDistanceConflict(session.id, dc.opId, choice, dc.mineM)); setResolving(false);
   };
-
   return <>
-    {distConflict && <CardFrame as="section" size="sm" title={`Two distances were entered for this ${kindText(session.kind).toLowerCase()}`}>
-      <p className="m-0 text-caption text-graphite">
-        Your account holds {distanceText(distConflict.theirsM, unit)}, while this device entered{" "}
-        {distanceText(distConflict.mineM, unit)}. Choose which distance to keep.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={resolving} onClick={() => { void chooseDistance("keep_theirs"); }}>
-          {`Keep ${distanceText(distConflict.theirsM, unit)}`}
-        </Button>
-        <Button variant="primary" disabled={resolving} onClick={() => { void chooseDistance("use_mine"); }}>
-          {`Use ${distanceText(distConflict.mineM, unit)}`}
-        </Button>
-      </div>
-      {resolveError && <p role="alert" className="m-0 text-caption text-alert">{resolveError.message}</p>}
+    {dc && <CardFrame as="section" size="sm" title={`Two distances were entered for this ${kindText(session.kind).toLowerCase()}`}>
+      <p className="m-0 text-caption text-graphite">Your account holds {distanceText(dc.theirsM, unit)}, while this device entered{" "}
+        {distanceText(dc.mineM, unit)}. Choose which distance to keep.</p>
+      <BtnRow>
+        <Button variant="secondary" disabled={resolving}
+          onClick={() => { void chooseDist("keep_theirs"); }}>{`Keep ${distanceText(dc.theirsM, unit)}`}</Button>
+        <Button variant="primary" disabled={resolving}
+          onClick={() => { void chooseDist("use_mine"); }}>{`Use ${distanceText(dc.mineM, unit)}`}</Button></BtnRow>
+      {resolveError && <AlertLine text={resolveError.message} />}
     </CardFrame>}
     <CardFrame as="section" title={titleText({ kind: session.kind, title: details.title })}
       meta={`${kindText(session.kind)}, ${dayText(session.startedAt, tz)}`}
       aside={onClose && <Button variant="ghost" onClick={onClose}>Close</Button>}>
       <dl className="m-0 flex flex-col divide-y divide-hairline">
-        <Figure label="Time" value={end === null ? `${timeText(session.startedAt, tz)} to unknown` : `${timeText(session.startedAt, tz)} to ${ends}`} />
+        <Figure label="Time" value={end === null ? `${timeText(session.startedAt, tz)} to unknown`
+          : `${timeText(session.startedAt, tz)} to ${sameDayTime(end, session.startedAt, tz)}`} />
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
         {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, unit)} />
-          : <Figure label="Sets done" value={String(sets.filter((s) => s.done).length)} />}
+          : <Figure label="Sets done" value={String(liveSets(session).filter((s) => s.done).length)} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
-        {details.notes && <Figure label="Notes" value={details.notes} />}
-      </dl>
+        {details.notes && <Figure label="Notes" value={details.notes} />}</dl>
       {!readOnly && <div>
-        <Button variant="secondary" aria-expanded={editing} aria-controls={panel} onClick={() => setEditing(!editing)}>
-          {editing ? "Close details" : "Correct details"}</Button>
+        <Button variant="secondary" aria-expanded={editing} aria-controls={panel}
+          onClick={() => setEditing(!editing)}>{editing ? "Close details" : "Correct details"}</Button>
         <DisclosurePanel id={panel} open={editing} keepMounted={false}>
-          <DetailsForm store={store} session={session} onDone={() => setEditing(false)} />
-        </DisclosurePanel>
+          <DetailsForm store={store} session={session} onDone={() => setEditing(false)} /></DisclosurePanel>
       </div>}
-      {!readOnly && session.kind === "lift" && session.status === "finished"
-        && <NextTime store={store} session={session} synced={synced} />}
-      {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h} session={session} synced={synced} refreshKey={reconnectTick} />}
-    </CardFrame>
-    {groups.map(({ name, sets: rows }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
-      <ol className="m-0 flex list-none flex-col divide-y divide-hairline p-0">
-        {rows.map((set) => <SetRow key={set.id} store={store} session={session} set={set} readOnly={readOnly} />)}
-      </ol>
+      {!readOnly && session.kind === "lift" && session.status === "finished" && (
+        <AccountGate h={store.h}><NextTime store={store} session={session} synced={synced} /></AccountGate>)}
+      {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h}
+        session={session} synced={synced} refreshKey={reconnectTick} />}</CardFrame>
+    {setsByExercise(session).map(({ name, sets }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
+      <ol className={LIST_CLS}>{sets.map((s) => <SetRow key={s.id} store={store} session={session} set={s} readOnly={readOnly} />)}</ol>
     </CardFrame>)}
   </>;
+}
+const initFields = (s: TrainingSession, unit: DistanceUnit) => {
+  const end = s.endedAt ?? s.startedAt;
+  return {
+    title: s.details.title ?? "", notes: s.details.notes ?? "",
+    effort: s.details.rpe === null ? "" : String(s.details.rpe),
+    energy: s.details.activeKcal === null ? "" : String(s.details.activeKcal),
+    distance: s.details.distanceM === null ? "" : fromMetres(s.details.distanceM, unit),
+    startDay: dateInZone(new Date(s.startedAt), s.tz) ?? "", startTime: timeInput(new Date(s.startedAt), s.tz),
+    endDay: dateInZone(new Date(end), s.tz) ?? "", endTime: timeInput(new Date(end), s.tz),
+  };
+};
+function DetailsForm({ store, session, onDone }: { store: TrainingStore; session: TrainingSession; onDone: () => void }) {
+  const [seen] = useState(session);
+  const [openedUnit] = useState<DistanceUnit>(() => preferredDistance(store.h));
+  const [unit, setUnit] = useState(openedUnit);
+  const [first] = useState(() => initFields(session, openedUnit));
+  const [now, setNow] = useState(first);
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [metres, effort, energy] = [parseDistance(now.distance, unit), parseEffort(now.effort), parseEnergy(now.energy)];
+  const edit = (k: keyof typeof first) => (v: string) => setNow({ ...now, [k]: v });
+  const changed = (...keys: (keyof typeof first)[]) => keys.some((k) => now[k] !== first[k]);
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setRefusal(null);
+    const d = new Date();
+    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, d) : null;
+    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, d) : null;
+    if (!start || !end) { setProblem("Enter a day and a time for the start and the end."); return; }
+    setProblem(null);
+    const patch: Patch = {
+      ...(changed("title") && { title: now.title.trim() || null }),
+      ...(changed("notes") && { notes: now.notes.trim() || null }),
+      ...(changed("effort") && { rpe: effort.value }), ...(changed("energy") && { activeKcal: energy.value }),
+      ...((changed("distance") || (unit !== openedUnit && now.distance !== "")) && { distanceM: metres.value }),
+      ...(changed("startDay", "startTime") && { startedAt: start.toISOString() }),
+      ...(changed("endDay", "endTime") && { endedAt: end.toISOString() }),
+    };
+    if (!Object.keys(patch).length) { onDone(); return; }
+    const failed = await store.change(session.id, (s) => {
+      refuseChanged(seen.details, s.details, DETAILS); return [{ type: "details", baseRev: seen.detailsRev, patch }]; });
+    if (!failed) onDone();
+    else setRefusal(failed.code === "invalid"
+      ? { ...failed, message: "The end has to be after the start, and neither can be in the future." } : failed);
+  };
+  const dateRow = (p: "start" | "end", label: string) => <div className="flex items-start gap-2">
+    <Field id={`details-${p}-day`} label={`${label} on`} type="date" className="flex-1"
+      value={now[`${p}Day`]} onChange={(e) => edit(`${p}Day`)(e.target.value)} />
+    <Field id={`details-${p}-time`} label={`${label} at`} type="time"
+      value={now[`${p}Time`]} onChange={(e) => edit(`${p}Time`)(e.target.value)} />
+  </div>;
+  return (
+    <form className="flex flex-col gap-3 pt-3" onSubmit={(e) => { void save(e); }}>
+      <Field id="details-title" label="Name (optional)" value={now.title} maxLength={120} onChange={(e) => edit("title")(e.target.value)} />
+      {session.kind !== "lift" && <DistanceField id="details-distance" text={now.distance} unit={unit} valid={metres.valid}
+        onText={edit("distance")} onUnit={(n) => { setUnit(n); rememberTrainingPrefs(store.h, { distanceUnit: n }); }} />}
+      <EffortAndEnergy id="details" effort={now.effort} energy={now.energy} onEffort={edit("effort")} onEnergy={edit("energy")} />
+      {dateRow("start", "Started")}{dateRow("end", "Ended")}
+      <Field id="details-notes" label="Notes (optional)" value={now.notes} maxLength={500} onChange={(e) => edit("notes")(e.target.value)} />
+      {(problem ?? refusal?.message) && <AlertLine text={(problem ?? refusal?.message)!} />}
+      <BtnRow>
+        <Button variant="secondary" type="submit" disabled={!metres.valid || !effort.valid || !energy.valid}>Save details</Button>
+        <Button variant="tertiary" onClick={onDone}>Cancel</Button></BtnRow></form>);
+}
+function NextTime({ store, session, synced }: { store: TrainingStore; session: TrainingSession; synced: boolean }) {
+  const { h } = store;
+  const [ask, setAsk] = useState<{ about: string; answer: NtAnswer | null } | null>(null);
+  const about = [h.userId, h.epoch, session.id, session.rev, synced].join(":");
+  const shown = ask?.about === about ? ask : null;
+  const answer = shown?.answer ?? null;
+  const read = async () => {
+    if (!synced || navigator.onLine === false) {
+      setAsk({ about, answer: { state: navigator.onLine === false ? "offline" : "unsent" } }); return;
+    }
+    const mine = { about, answer: null }; setAsk(mine);
+    try { const next = await readNextTime(h, session); setAsk((cur) => (cur === mine ? { about, answer: next } : cur)); }
+    catch { setAsk((cur) => (cur === mine ? null : cur)); }
+  };
+  const retry = () => {
+    if (answer?.state === "changed" || answer?.state === "missing") void store.open(session.id);
+    if (answer?.state === "unsent") void store.sync(); void read();
+  };
+  const busy = shown !== null && answer === null;
+  return (
+    <section aria-label="Next time" className="border-t border-hairline pt-3"><AutoHeight><Stack>
+      <div><Button variant="secondary" aria-busy={busy || undefined} disabled={busy}
+        onClick={() => { void read(); }}>Next time</Button></div>
+      <div aria-live="polite">
+        {busy && <Aside>Reading your saved lift…</Aside>}
+        {answer?.state === "advice" && <AdviceList advice={answer.advice} />}</div>
+      {answer && answer.state !== "advice" && <Notice tone={answer.state === "failed" ? "error" : "attention"}
+        title={PENDING[answer.state][0]} action={{ label: "Try again", onClick: retry }}>{PENDING[answer.state][1]}</Notice>}
+    </Stack></AutoHeight></section>);
+}
+const AdviceList = ({ advice }: { advice: Advice[] }) => advice.length === 0
+  ? <Notice tone="neutral" title="No sets were recorded in this lift" />
+  : <Stack gap={2}>
+    <ul className={LIST_CLS}>{advice.map((a) => <li key={exerciseKey(a.exercise)} className="flex flex-col gap-0.5 py-2">
+      <span className="break-words text-caption font-semibold text-charcoal">{a.exercise}</span>
+      <span className={a.eligible ? "text-body text-charcoal" : "text-body text-graphite"}>
+        {a.eligible ? `Try ${loadText({ ...a.next, bodyweight: false })}, ${repsText(a.next.reps)}` : "No example for this one"}</span>
+      {a.last && <span className="break-words text-caption text-graphite">
+        {`Last completed set: ${[sideText(a.last.side), setText(a.last)].filter(Boolean).join(", ")}`}</span>}
+      <span className="text-caption text-muted">{a.eligible ? (a.why === "one_more_rep"
+        ? `Effort was ${EASY_EFFORT} or lower, so the example adds one rep at the same weight.`
+        : `Effort was above ${EASY_EFFORT}, so the example repeats the same weight and reps.`) : WHY_NOT[a.why]}</span>
+    </li>)}</ul>
+    <Aside>A simple example rule, not a training plan. Nothing here is saved or changes what you recorded.</Aside>
+  </Stack>;
+function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
+  h: AccountHandle; session: TrainingSession; synced: boolean; refreshKey?: number;
+}) {
+  const online = useOnline();
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<SessionImportLinkState | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const pendingReq = useRef<{ key: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!online || !synced) return;
+    let active = true;
+    readSessionImportLink(h, session.id).then(
+      (next) => { if (active && isCurrent(h)) { setLoadError(null); setState(next); } },
+      (e: unknown) => { if (active && !(e instanceof AccountChanged) && isCurrent(h)) setLoadError(linkErr(e, "load")); });
+    return () => { active = false; };
+  }, [h, session.id, online, synced, reloadCount, refreshKey]);
+  const act = async (action: "link" | "unlink", item: WatchImportItem) => {
+    setActionError(null);
+    if (!online) { setActionError(action === "link" ? OFF_LINK : OFF_UNLINK); return; }
+    if (!synced) { setActionError("Wait for this session to finish saving to your account."); return; }
+    const key = `${action}:${item.id}`;
+    const reqId = pendingReq.current?.key === key ? pendingReq.current.id : (pendingReq.current = { key, id: crypto.randomUUID() }).id;
+    setBusy(item.id);
+    try {
+      const next = action === "link"
+        ? await linkWatchImport(h, session.id, item.id, reqId) : await unlinkWatchImport(h, session.id, item.id, reqId);
+      if (!isCurrent(h)) return;
+      pendingReq.current = null; setLoadError(null); setState({ linked: next.linked, candidates: next.candidates });
+      if (action === "link") setOpen(false);
+    } catch (e) {
+      if (e instanceof AccountChanged || !isCurrent(h)) return;
+      if (e instanceof ImportLinkError && [404, 409, 422].includes(e.status)) pendingReq.current = null;
+      setActionError(linkErr(e, action));
+    } finally { if (isCurrent(h)) setBusy(null); }
+  };
+  const itemRow = (item: WatchImportItem, action: "link" | "unlink") => {
+    const label = `${importModalityLabel(item.modality)} · ${item.minutes} min`;
+    const when = sameDayTime(item.start, session.startedAt, item.tz, session.tz);
+    return <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        {action === "unlink" && <Aside>Linked watch workout</Aside>}
+        <p className="m-0 break-words text-body text-charcoal">{label}</p><Aside>{when}</Aside></div>
+      <Button variant="secondary" disabled={busy !== null} onClick={() => { void act(action, item); }}
+        aria-label={action === "link" ? `Link ${importModalityLabel(item.modality)}, ${item.minutes} min, ${when}` : undefined}>
+        {action === "link" ? "Link" : "Unlink"}</Button>
+    </div>;
+  };
+  if (state?.linked) return <AutoHeight className="border-t border-hairline pt-3"><Stack gap={2}>
+    {itemRow(state.linked, "unlink")}{!online && !actionError && <Aside>{OFF_UNLINK}</Aside>}
+    {actionError && <AlertLine text={actionError} />}
+  </Stack></AutoHeight>;
+  const cands = state?.candidates ?? [];
+  return (
+    <Disclosure variant="row" size="sm" divider title="Link a watch workout" open={open} keepMounted={false}
+      onOpenChange={(n) => { setOpen(n); setActionError(null); if (n && online && synced) setReloadCount((c) => c + 1); }}>
+      <AutoHeight className="flex flex-col gap-2 pt-1">
+        {!online ? <Aside>{OFF_LINK}</Aside> : !synced ? <Aside>Waiting for this session to finish saving to your account.</Aside>
+          : loadError ? <Notice tone="error" title={loadError}
+            action={{ label: "Try again", onClick: () => { setLoadError(null); setReloadCount((c) => c + 1); } }} />
+          : !state ? <Aside>Checking watch workouts…</Aside>
+          : !cands.length ? <Aside>No unlinked watch workouts within a day of this session.</Aside>
+          : <ul className={LIST_CLS}>{cands.map((item) => <li key={item.id} className="py-2">{itemRow(item, "link")}</li>)}</ul>}
+        {actionError && <AlertLine text={actionError} />}</AutoHeight></Disclosure>);
 }

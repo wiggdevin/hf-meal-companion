@@ -1,169 +1,78 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+import { TribeChips } from "@/components/social/CommunityOptInCard";
+import DmPreferencesCard from "@/components/social/DmPreferencesCard";
+import {
+  leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle, type SocialMeResponse,
+} from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
-import Chip from "@/components/ui/Chip";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
-import DmPreferencesCard from "@/components/social/DmPreferencesCard";
-import {
-  isQualityGateError,
-  leaveSocialCommunity,
-  saveSocialProfile,
-  toggleCircle,
-  type SocialMeResponse,
-} from "@/components/social/social-client";
-import {
-  JADAS_QUALITY_GATE_MESSAGE,
-  type FlexMetric,
-  type SocialCircle,
-  type Tribe,
-} from "@/lib/social/types";
+import type { FlexMetric, SocialCircle, Tribe } from "@/lib/social/types";
 
-const FLEX_METRIC_META: {
-  metric: FlexMetric;
-  title: string;
-  description: string;
-}[] = [
-  {
-    metric: "weight_milestone",
-    title: "Weight milestone",
-    description: "Optional opt-in badge computed from your verified JADOS weigh-ins.",
-  },
-  {
-    metric: "avg_meal_cost",
-    title: "Est. avg meal cost",
-    description: "Optional opt-in badge computed from your saved shopping & meal prices.",
-  },
-  {
-    metric: "active_streak",
-    title: "Active streak",
-    description: "Optional opt-in badge computed from your recent logged days.",
-  },
+const FLEX_META: { metric: FlexMetric; title: string; desc: string }[] = [
+  { metric: "weight_milestone", title: "Weight milestone", desc: "Optional opt-in badge computed from your verified JADOS weigh-ins." },
+  { metric: "avg_meal_cost", title: "Est. avg meal cost", desc: "Optional opt-in badge computed from your saved shopping & meal prices." },
+  { metric: "active_streak", title: "Active streak", desc: "Optional opt-in badge computed from your recent logged days." },
 ];
 
 export function LeaveCommunityControl({
-  onLeft,
-  disabled = false,
-  onLeavingChange,
-}: {
-  onLeft?: () => void;
-  disabled?: boolean;
-  onLeavingChange?: (leaving: boolean) => void;
-}) {
+  onLeft, disabled = false, onLeavingChange,
+}: { onLeft?: () => void; disabled?: boolean; onLeavingChange?: (leaving: boolean) => void }) {
   const panelId = useId().replace(/:/g, "");
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  async function handleConfirmLeave() {
+  async function confirm() {
     if (leaving || disabled) return;
-    setLeaving(true);
-    onLeavingChange?.(true);
-    setLeaveError(null);
-    try {
-      await leaveSocialCommunity();
-      setConfirmOpen(false);
-      onLeft?.();
-    } catch (cause) {
-      setLeaveError(
-        cause instanceof Error && cause.message
-          ? cause.message
-          : "Please try again.",
-      );
-    } finally {
-      setLeaving(false);
-      onLeavingChange?.(false);
-    }
+    setLeaving(true); onLeavingChange?.(true); setError(null);
+    try { await leaveSocialCommunity(); setOpen(false); onLeft?.(); }
+    catch (c) { setError(socialErrMsg(c, "Please try again.")); }
+    finally { setLeaving(false); onLeavingChange?.(false); }
   }
 
   return (
     <div className="flex flex-col gap-3" data-testid="leave-community-section">
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="md"
-          aria-expanded={confirmOpen}
-          aria-controls={`${panelId}-leave-confirm`}
-          disabled={leaving || disabled}
-          onClick={() => {
-            setLeaveError(null);
-            setConfirmOpen((prev) => !prev);
-          }}
-        >
-          Leave the community
-        </Button>
-      </div>
-
-      <DisclosurePanel
-        id={`${panelId}-leave-confirm`}
-        open={confirmOpen}
-        keepMounted={false}
+      <Button
+        type="button" variant="ghost" size="md" className="self-start" aria-expanded={open}
+        aria-controls={`${panelId}-leave-confirm`} disabled={leaving || disabled}
+        onClick={() => { setError(null); setOpen((p) => !p); }}
       >
-        <div className="flex flex-col gap-3 rounded-[16px] bg-fog p-3">
-          <p className="m-0 text-caption text-graphite">
-            Other members stop seeing your profile and posts now. Nothing is deleted, and you can
-            come back any time.
-          </p>
-          {leaveError && (
-            <Notice tone="error" title="We could not confirm that you left. Check again.">
-              {leaveError}
-            </Notice>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="tertiary"
-              size="md"
-              disabled={leaving || disabled}
-              onClick={() => {
-                setConfirmOpen(false);
-                setLeaveError(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="md"
-              data-armed="true"
-              disabled={leaving || disabled}
-              status={leaving ? "pending" : "idle"}
-              onClick={() => { void handleConfirmLeave(); }}
-            >
-              Leave now
-            </Button>
-          </div>
+        Leave the community
+      </Button>
+      <DisclosurePanel id={`${panelId}-leave-confirm`} open={open} keepMounted={false}>
+      <div className="flex flex-col gap-3 rounded-[16px] bg-fog p-3">
+        <p className="m-0 text-caption text-graphite">
+          Other members stop seeing your profile and posts now. Nothing is deleted, and you can come back any time.
+        </p>
+        {error && <Notice tone="error" title="We could not confirm that you left. Check again.">{error}</Notice>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="tertiary" size="md" disabled={leaving || disabled}
+            onClick={() => { setOpen(false); setError(null); }}>Cancel</Button>
+          <Button type="button" variant="danger" size="md" data-armed="true" disabled={leaving || disabled}
+            status={leaving ? "pending" : "idle"} onClick={() => { void confirm(); }}>Leave now</Button>
         </div>
+      </div>
       </DisclosurePanel>
     </div>
   );
 }
 
 export default function ProfilePanel({
-  me,
-  circles,
-  onSaved,
-  onCircleToggled,
-  onLeft,
-  onClose,
+  me, circles, onSaved, onCircleToggled, onLeft, onClose,
 }: {
-  me: SocialMeResponse;
-  circles: SocialCircle[];
-  onSaved: (next: SocialMeResponse) => void;
-  onCircleToggled: (circleId: string, joined: boolean) => void;
-  onLeft?: () => void;
-  onClose?: () => void;
+  me: SocialMeResponse; circles: SocialCircle[]; onSaved: (next: SocialMeResponse) => void;
+  onCircleToggled: (circleId: string, joined: boolean) => void; onLeft?: () => void; onClose?: () => void;
 }) {
-  const [displayName, setDisplayName] = useState(me.profile?.displayName ?? "");
-  const [bio, setBio] = useState(me.profile?.bio ?? "");
-  const [tribe, setTribe] = useState<Tribe>(me.profile?.tribe ?? "sweet");
-  const [city, setCity] = useState(me.profile?.city ?? "");
+  const [draft, setDraft] = useState({
+    displayName: me.profile?.displayName ?? "", bio: me.profile?.bio ?? "",
+    tribe: (me.profile?.tribe ?? "sweet") as Tribe, city: me.profile?.city ?? "",
+  });
   const [consents, setConsents] = useState<Record<FlexMetric, boolean>>({
     weight_milestone: Boolean(me.consents?.weight_milestone),
     avg_meal_cost: Boolean(me.consents?.avg_meal_cost),
@@ -174,215 +83,98 @@ export default function ProfilePanel({
   const [busyCircleId, setBusyCircleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const badges = new Map([...(me.badges ?? []), ...(me.profile?.badges ?? [])].map((b) => [b.metric, b]));
 
-  const badgeByMetric = new Map(
-    [...(me.badges ?? []), ...(me.profile?.badges ?? [])].map((b) => [b.metric, b]),
-  );
-
-  async function handleSave(event: FormEvent) {
-    event.preventDefault();
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
     if (saving || leaving || !me.profile) return;
-    setSaving(true);
-    setError(null);
-    setSavedNote(null);
+    setSaving(true); setError(null); setSavedNote(null);
     try {
       const updated = await saveSocialProfile({
-        handle: me.profile.handle,
-        displayName: displayName.trim() || me.profile.displayName,
-        bio: bio.trim(),
-        tribe,
-        city: city.trim() || null,
-        consents,
+        handle: me.profile.handle, displayName: draft.displayName.trim() || me.profile.displayName,
+        bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents,
       });
-      onSaved(updated);
-      setSavedNote("Profile and Flex Chip settings saved.");
-    } catch (cause) {
-      if (isQualityGateError(cause)) {
-        setError(cause.message || JADAS_QUALITY_GATE_MESSAGE);
-      } else {
-        setError(cause instanceof Error ? cause.message : "Could not save profile.");
-      }
-    } finally {
-      setSaving(false);
-    }
+      onSaved(updated); setSavedNote("Profile and Flex Chip settings saved.");
+    } catch (c) { setError(qualityOrErrMsg(c, "Could not save profile.")); } finally { setSaving(false); }
   }
 
-  async function handleToggleCircle(circle: SocialCircle) {
+  async function handleToggleCircle(c: SocialCircle) {
     if (busyCircleId) return;
-    setBusyCircleId(circle.id);
-    setError(null);
-    try {
-      const nextJoined = !circle.joined;
-      await toggleCircle(circle.id, nextJoined);
-      onCircleToggled(circle.id, nextJoined);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update circle.");
-    } finally {
-      setBusyCircleId(null);
-    }
+    setBusyCircleId(c.id); setError(null);
+    try { await toggleCircle(c.id, !c.joined); onCircleToggled(c.id, !c.joined); }
+    catch (err) { setError(socialErrMsg(err, "Could not update circle.")); }
+    finally { setBusyCircleId(null); }
   }
 
   return (
     <CardFrame
-      as="section"
-      size="md"
-      title={me.profile ? `@${me.profile.handle}` : "Your JADOS Profile"}
+      as="section" size="md" title={me.profile ? `@${me.profile.handle}` : "Your JADOS Profile"}
       meta="Profile, Tribe, Circles & opt-in Flex Chips"
-      aside={
-        onClose ? (
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        ) : undefined
-      }
+      aside={onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Done</Button> : undefined}
     >
       {me.profile && (
         <form onSubmit={(e) => { void handleSave(e); }} className="mt-3 flex flex-col gap-4">
           {error && <Notice tone="error" title={error} />}
           {savedNote && <Notice tone="success" title={savedNote} />}
-
           <div className="grid grid-cols-2 gap-3">
-            <Field
-              id="profile-display-name"
-              label="Display name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Your name"
-            />
-            <Field
-              id="profile-city"
-              label="City (optional)"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="Los Angeles"
-            />
+            <Field id="profile-display-name" label="Display name" value={draft.displayName}
+              onChange={(e) => setDraft((d) => ({ ...d, displayName: e.target.value }))} placeholder="Your name" />
+            <Field id="profile-city" label="City (optional)" value={draft.city}
+              onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))} placeholder="Los Angeles" />
           </div>
-
-          <div className="flex flex-col gap-1">
-            <span className="text-caption text-muted">JADOS Tribe</span>
-            <div role="group" aria-label="Profile tribe" className="pill-in flex gap-1.5 rounded-full p-1">
-              <Chip selected={tribe === "sweet"} onClick={() => setTribe("sweet")}>
-                Just A Dash Of Sugar
-              </Chip>
-              <Chip selected={tribe === "salty"} onClick={() => setTribe("salty")}>
-                Just A Dash Of Salt
-              </Chip>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor="profile-bio" className="text-caption text-muted">
-              Bio
-            </label>
-            <textarea
-              id="profile-bio"
-              rows={2}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="What you cook, train for, or love in your tribe…"
-              className="well min-h-11 w-full bg-transparent p-3 text-body-md text-charcoal outline-none placeholder:text-muted"
-            />
-          </div>
-
+          <TribeChips value={draft.tribe} onChange={(tribe) => setDraft((d) => ({ ...d, tribe }))}
+            label="JADOS Tribe" ariaLabel="Profile tribe" />
+          <label htmlFor="profile-bio" className="text-caption text-muted">Bio</label>
+          <textarea id="profile-bio" rows={2} value={draft.bio}
+            onChange={(e) => setDraft((d) => ({ ...d, bio: e.target.value }))}
+            placeholder="What you cook, train for, or love in your tribe…"
+            className="well min-h-11 w-full bg-transparent p-3 text-body-md text-charcoal outline-none placeholder:text-muted" />
           <div className="flex flex-col gap-2" data-testid="flex-chips-settings">
-            <div className="flex flex-col gap-0.5">
-              <h3 className="m-0 text-caption font-semibold text-charcoal">
-                Opt-in Flex Chips (all default OFF)
-              </h3>
-              <p className="m-0 text-tiny text-muted">
-                Only share what you explicitly switch on. Badges show verified server numbers.
-              </p>
-            </div>
-            {FLEX_METRIC_META.map((item) => {
-              const enabled = consents[item.metric];
-              const badge = badgeByMetric.get(item.metric);
+            <h3 className="m-0 text-caption font-semibold text-charcoal">Opt-in Flex Chips (all default OFF)</h3>
+            <p className="m-0 text-tiny text-muted">Only share what you explicitly switch on. Badges show verified server numbers.</p>
+            {FLEX_META.map((item) => {
+              const on = consents[item.metric];
+              const badge = badges.get(item.metric);
               return (
-                <div
-                  key={item.metric}
-                  className="flex items-start justify-between gap-3 rounded-[16px] bg-fog p-3"
-                >
+                <div key={item.metric} className="flex items-start justify-between gap-3 rounded-[16px] bg-fog p-3">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-caption font-medium text-charcoal">{item.title}</span>
-                    <span className="text-tiny text-muted">{item.description}</span>
-                    {enabled && (
-                      <div className="pt-1">
-                        <Tag tone="sage" size="md">
-                          {badge ? badge.displayValue : "Verified preview pending logs"}
-                        </Tag>
-                      </div>
-                    )}
+                    <span className="text-tiny text-muted">{item.desc}</span>
+                    {on && <Tag tone="sage" size="md">{badge ? badge.displayValue : "Verified preview pending logs"}</Tag>}
                   </div>
-                  <Button
-                    variant={enabled ? "secondary" : "tertiary"}
-                    size="sm"
-                    role="switch"
-                    aria-checked={enabled}
+                  <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
                     aria-label={`Share ${item.title}`}
-                    onClick={() =>
-                      setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }))
-                    }
-                  >
-                    {enabled ? "On" : "Off"}
+                    onClick={() => setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }))}>
+                    {on ? "On" : "Off"}
                   </Button>
                 </div>
               );
             })}
           </div>
-
           {circles.length > 0 && (
             <div className="flex flex-col gap-2">
               <h3 className="m-0 text-caption font-semibold text-charcoal">Circles</h3>
-              <div className="flex flex-col gap-2">
-                {circles.map((circle) => (
-                  <div
-                    key={circle.id}
-                    className="flex items-center justify-between gap-3 rounded-[16px] bg-fog p-3"
-                  >
-                    <div className="flex min-w-0 flex-col">
-                      <span className="truncate text-caption font-medium text-charcoal">
-                        {circle.name}
-                      </span>
-                      <span className="truncate text-tiny text-muted">{circle.description}</span>
-                    </div>
-                    <Button
-                      variant={circle.joined ? "secondary" : "tertiary"}
-                      size="sm"
-                      disabled={busyCircleId === circle.id}
-                      onClick={() => { void handleToggleCircle(circle); }}
-                    >
-                      {circle.joined ? "Joined" : "Join"}
-                    </Button>
+              {circles.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-3 rounded-[16px] bg-fog p-3">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate text-caption font-medium text-charcoal">{c.name}</span>
+                    <span className="truncate text-tiny text-muted">{c.description}</span>
                   </div>
-                ))}
-              </div>
+                  <Button variant={c.joined ? "secondary" : "tertiary"} size="sm" disabled={busyCircleId === c.id}
+                    onClick={() => { void handleToggleCircle(c); }}>{c.joined ? "Joined" : "Join"}</Button>
+                </div>
+              ))}
             </div>
           )}
-
-          <Button
-            type="submit"
-            variant="primary"
-            block
-            disabled={saving || leaving}
-            status={saving ? "pending" : "idle"}
-          >
+          <Button type="submit" variant="primary" block disabled={saving || leaving} status={saving ? "pending" : "idle"}>
             Save profile
           </Button>
         </form>
       )}
-
-      {me.profile && (
-        <div className="mt-4 border-t border-hairline pt-4">
-          <DmPreferencesCard />
-        </div>
-      )}
-
+      {me.profile && <div className="mt-4 border-t border-hairline pt-4"><DmPreferencesCard /></div>}
       {me.socialOptedIn && (
         <div className={me.profile ? "mt-4 border-t border-hairline pt-4" : "mt-3"}>
-          <LeaveCommunityControl
-            onLeft={onLeft}
-            disabled={saving}
-            onLeavingChange={setLeaving}
-          />
+          <LeaveCommunityControl onLeft={onLeft} disabled={saving} onLeavingChange={setLeaving} />
         </div>
       )}
     </CardFrame>

@@ -1,22 +1,20 @@
-import { requireUser } from "@/lib/server/auth";
 import { issueToken, listTokens, mintSchema } from "@/lib/server/connector-tokens";
-import { jsonError, readJson } from "@/lib/server/http";
+import { requireUser } from "@/lib/server/auth";
+import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
-
-const headers = { "Cache-Control": "private, no-store" };
+import { privateNoStoreJson, runRoute } from "@/app/api/_api-route-a";
 
 export async function GET(req: Request) {
-  try {
+  return runRoute(async () => {
     const { userId } = await requireUser(req);
-    return Response.json({ tokens: await listTokens(userId) }, { headers });
-  } catch (error) { return jsonError(error); }
+    return privateNoStoreJson({ tokens: await listTokens(userId) });
+  });
 }
 
 export async function POST(req: Request) {
-  try {
+  return runRoute(async () => {
     const { userId } = await requireUser(req);
     await enforceRateLimit(`mint-token:${userId}`, 10, 60);
-    const body = await readJson(req, mintSchema, 2048);
-    return Response.json(await issueToken(userId, body), { status: 201, headers });
-  } catch (error) { return jsonError(error); }
+    return privateNoStoreJson(await issueToken(userId, await readJson(req, mintSchema, 2048)), 201);
+  });
 }

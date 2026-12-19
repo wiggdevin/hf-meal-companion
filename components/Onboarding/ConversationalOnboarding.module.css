@@ -1,179 +1,46 @@
-/* Onboarding v2 shell (lane L2, 2026-10-07; VISUAL-SPEC.md §1). JADOS (2026-11-18): full-bleed
-   on the white or black ground, ink or bone text, with the Patchwork H and a thin progress line on
-   top, no companion (lib/today/companion-ui.ts). DESIGN.md
-   licenses an internally-scrolling surface for a redesigned onboarding that is its own overlay
-   (§Layout, "one scroller per screen"); this is that one scroller. All colour comes from tokens
-   already declared in app/globals.css / app/design-tokens.css. */
-
 .shell {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  /* The porcelain ground (`--color-paper`, the same fill as `body`). The grain pseudo-element
-     below keeps the `--grain` token but draws nothing: Porcelain has no grain. */
-  background: var(--color-paper);
+  position: fixed; inset: 0; z-index: 40; isolation: isolate;
+  display: flex; flex-direction: column; background: var(--color-paper);
 }
 .shell::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: var(--grain);
-  opacity: 0;
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background-image: var(--grain); opacity: 0;
 }
-
-/* VISUAL-SPEC.md §3: a soft backdrop so the stage is never an empty field. This PR's own version is
-   deliberately simple — a few low-opacity olive-tinted blobs, no new illustration assets (the food
-   art manifest is a separate PR, §9/§10) — structurally the same "illustrated field behind the hero
-   figure" idea, filled in with real art once §9 lands. It quiets to one soft persimmon glow for the
-   reward beat, the one deliberate "focus narrows" exception the spec calls for. */
-.backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  /* Porcelain (2026-11-18): the olive-on-charcoal blobs read as grey smudges on the light ground,
-     so the field stays plain porcelain; only the reward beat's soft tomato glow remains. */
-  background: none;
-  transition: opacity 320ms ease;
-}
+.backdrop { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: none; transition: opacity 320ms ease; }
 .backdrop[data-reward] {
   opacity: 1;
-  background: radial-gradient(45% 35% at 50% 38%,
-    color-mix(in srgb, var(--color-gauge-calories) 8%, transparent) 0%, transparent 70%);
+  background: radial-gradient(45% 35% at 50% 38%, color-mix(in srgb, var(--color-gauge-calories) 8%, transparent) 0%, transparent 70%);
 }
-
-/* JADOS: the shell's one header row, the Patchwork H and a thin ink progress line on the
-   white or black ground. It sits above the scroller, never over it. */
 .top {
-  position: relative;
-  z-index: 2;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  max-width: 390px;
-  margin: 0 auto;
-  padding: calc(14px + var(--safe-top)) 16px 4px;
+  position: relative; z-index: 2; flex: 0 0 auto; display: flex; align-items: center; gap: 16px;
+  width: 100%; max-width: 390px; margin: 0 auto; padding: calc(14px + var(--safe-top)) 16px 4px;
 }
-.track {
-  position: relative;
-  flex: 1 1 auto;
-  height: 4px;
-  border-radius: 9999px;
-  overflow: hidden;
-  background: rgb(var(--ink-rgb) / 0.1);
-}
+.track { position: relative; flex: 1 1 auto; height: 4px; border-radius: 9999px; overflow: hidden; background: rgb(var(--ink-rgb) / 0.1); }
 .fill {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: rgb(var(--ink-rgb));
-  transform-origin: left center;
-  transition: transform 420ms var(--ease-spring-smooth, ease);
+  position: absolute; inset: 0; border-radius: 9999px; background: rgb(var(--ink-rgb));
+  transform-origin: left center; transition: transform 420ms var(--ease-spring-smooth, ease);
 }
-@media (prefers-reduced-motion: reduce) {
-  .fill { transition: none; }
-}
-
+@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
 .scroller {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-  /* ui-ux-buddy (2026-10-07): a tall beat (the food grid, the reward card) met the Skip row at a
-     hard edge and looked cut off. A short fade at the bottom says "more below". */
+  position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -ms-overflow-style: none; scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%);
   mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%);
 }
 .scroller::-webkit-scrollbar { display: none; }
-
 .stream {
-  display: flex;
-  min-height: 100%;
-  width: 100%;
-  max-width: 390px;
-  margin: 0 auto;
-  flex-direction: column;
-  align-items: center;
-  /* Polish pass (2026-10-07, owner-reported "big empty middle" on the opener, §0 of
-     VISUAL-SPEC.md): `.stream` is a column in a `min-height: 100%` box, so with the default
-     `flex-start` main-axis alignment, a short beat (the opener's Sprout + one row of goal pills)
-     packed to the top and left the rest of the screen's height bare below it — the backdrop blobs
-     alone weren't enough to read as "filled." Centering the stream in the space above the dock
-     means Sprout and the beat's card sit together in the middle of the stage, exactly the "no
-     empty middle, ever" rule VISUAL-SPEC.md §1 states. A beat whose content is taller than the
-     viewport still scrolls normally — `justify-content: center` only matters while content is
-     shorter than its box, which is the exact case that was reading as empty. */
-  justify-content: center;
-  gap: 16px;
-  /* Sol round 3: without --safe-top, Sprout could start under an iPhone's status area
-     (viewport-fit: cover). */
-  padding: 16px 16px 44px;
+  display: flex; min-height: 100%; width: 100%; max-width: 390px; margin: 0 auto;
+  flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 16px 16px 44px;
 }
-
-.guide {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
+.guide { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dockRow {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  width: 100%;
-  max-width: 390px;
-  margin: 0 auto;
+  position: relative; z-index: 1; flex: 0 0 auto; width: 100%; max-width: 390px; margin: 0 auto;
   padding: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
 }
-
-.skipLink {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 8px;
-}
-
-/* No dock below it (BEAT_DOCK null): the link is the shell's last row, so it clears the iPhone
-   home indicator itself. */
-.skipLink[data-last] {
-  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-}
-
-/* The full-screen saving state (SavingStage.tsx): over the stream, the skip link and the dock. */
+.skipLink { position: relative; z-index: 1; flex: 0 0 auto; display: flex; justify-content: center; padding: 4px 0 8px; }
+.skipLink[data-last] { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .saving {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
-  background: var(--color-paper);
+  position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px)); background: var(--color-paper);
 }
-
-/* Short-lived note under the composer (a typed answer Sprout could not read, or a health detail
-   it will not read here). */
-.composerNote {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 390px;
-  margin: 0 auto;
-  padding: 0 24px 6px;
-}
+.composerNote { position: relative; z-index: 1; width: 100%; max-width: 390px; margin: 0 auto; padding: 0 24px 6px; }

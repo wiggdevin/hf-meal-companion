@@ -1,1460 +1,615 @@
 "use client";
 
 import CompanionPicker from "@/components/dash/DashPicker";
-
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
-import { backTarget } from "@/components/Onboarding/v2/beat-history";
-import SproutGuide, { type OnboardingPose } from "@/components/Onboarding/SproutGuide";
-import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
-import { APP_NAME } from "@/lib/brand";
 import HfLogo from "@/components/brand/HfLogo";
-import {
-  OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut,
-} from "@/components/Onboarding/OnboardingSignOut";
-import OnboardingDock, { type OnboardingDockMode } from "@/components/Onboarding/dock/OnboardingDock";
-import { useDockDictation } from "@/components/Onboarding/dock/useDockDictation";
-import WeekBeat from "@/components/Onboarding/beats/WeekBeat";
-import SafetyRound, { type SafetyRoundResult } from "@/components/Onboarding/beats/SafetyRound";
-import PaceBeat from "@/components/Onboarding/beats/PaceBeat";
-import YourDayBeat from "@/components/Onboarding/beats/YourDayBeat";
-import MinorStop from "@/components/Onboarding/beats/MinorStop";
-import PrefsBeat from "@/components/Onboarding/beats/PrefsBeat";
+import { APP_NAME } from "@/lib/brand";
+import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
+import { INSTANT, SPRINGS } from "@/lib/design/motion";
+import { dbFood } from "@/lib/food-db";
+import { mealCountFor, resolveSlotTimes } from "@/lib/plan";
+import { todayIso } from "@/lib/settings/date";
+import { onAccountGone, onAccountReady } from "@/lib/device/account";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
+import { buildCompletedSettings, missingProfileFields, normalizePreferenceFlags, ONBOARDING_COUNTRY_CHIP }
+  from "@/lib/profile/onboarding-state";
 import {
   CUISINE_TILE_LABELS, DISLIKE_FAMILIES, dislikeLabel, parseAllCuisinesText, parseDislikes, parsePractices,
   PRACTICE_IDS, PRACTICE_LABELS, settingsWithPrefsAnswers, type PracticeId,
 } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES, CUISINES_MAX, type CuisineKey } from "@/lib/profile/cuisines";
 import type { TasteDislike } from "@/lib/profile/taste";
-import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
-import {
-  activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
-  safetyAnswersFrom, takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote,
-} from "@/components/Onboarding/v2/plan-answers";
-import type { PlanStateAnswers } from "@/components/Onboarding/v2/facts-bridge";
-import FallingFoodPile from "@/components/Onboarding/FallingFoodPile";
-import FoodsTopPickChips from "@/components/Onboarding/FoodsTopPickChips";
-import {
-  effectiveBand, emptyFacts, FactQuestion, firstUnconfirmedField, GoalPillRow, PlaybackSentence,
-  type FactAnswer, type Goal, type OnboardingFactKey,
-} from "@/components/Onboarding/facts";
-import SavingStage from "@/components/Onboarding/SavingStage";
-import TribeSelector from "@/components/Onboarding/TribeSelector";
-import {
-  persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice,
-} from "@/components/social/tribe-preference";
-import { readTypedAnswer } from "@/components/Onboarding/typed-answer";
-import type { Starter, StarterMark } from "@/lib/foods/starter";
-import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
-import RewardPlateCard, { type RewardAnswerEdit, type RewardPlateFood, type RewardPlateTargets }
-  from "@/components/Onboarding/reward/RewardPlateCard";
-import { useOnboardingFoodAccess } from "@/components/Onboarding/useOnboardingFoodAccess";
-import { useStarterStep } from "@/components/Onboarding/useStarterStep";
-import {
-  mergeEligibility, serverHeldEligibility, useStoredEligibility,
-} from "@/components/Onboarding/v2/stored-eligibility";
-import { usePreviewAccount } from "@/components/Onboarding/v2/preview-account";
-import { useOnboardingTelemetry } from "@/components/Onboarding/v2/onboarding-telemetry";
-import {
-  applyFactsToSettings, buildOnboardingStateFromFacts, factsToPartialSettings, type FactsLike,
-} from "@/components/Onboarding/v2/facts-bridge";
-import {
-  clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, onboardingTargetRequestKey,
-  saveOnboardingDraft,
-} from "@/components/Onboarding/v2/draft-store";
-import { dbFood } from "@/lib/food-db";
-import { foodShortName } from "@/components/Onboarding/food-display-names";
-import { starterReadiness } from "@/lib/foods/starter-availability";
-import { starterFillShortRoles, starterFood } from "@/lib/foods/starter";
-import { starterFillOrder } from "@/lib/foods/starter-variety";
-import { onboardingPlanPreview, type PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
-import { RATE_NOT_ELIGIBLE_ERROR, saveOnboardingPlan } from "@/lib/onboarding/save-plan";
 import { energyProfileFrom, isProfileComplete } from "@/lib/profile/energy";
 import { paceChoices, LB_PER_KG, type PaceChoices } from "@/lib/profile/pace";
 import { validateRate } from "@/lib/profile/rate-goal";
 import { safetyConditionEntries, type TargetEligibility } from "@/lib/profile/rate-eligibility";
-import { ONBOARDING_COUNTRY_CHIP } from "@/lib/profile/onboarding-state";
-import { todayIso } from "@/lib/settings/date";
-import { mealCountFor, resolveSlotTimes } from "@/lib/plan";
-import { accountHandle, onAccountGone, onAccountReady } from "@/lib/device/account";
-import {
-  loadOnboardingSettings, mirroredOnboardedAt, ONBOARDING_SYNC_WARNING,
-  persistCompletedOnboarding, persistSkippedOnboarding, retryOnboardingConstraints,
-} from "@/lib/profile/onboarding-client";
-import { buildCompletedSettings, missingProfileFields } from "@/lib/profile/onboarding-state";
-import { flushOutboxNow } from "@/lib/sync/client";
-import { INSTANT, SPRINGS } from "@/lib/design/motion";
+import { starterFillShortRoles, starterFood, type StarterMark } from "@/lib/foods/starter";
+import { starterReadiness } from "@/lib/foods/starter-availability";
+import { starterFillOrder } from "@/lib/foods/starter-variety";
+import { onboardingPlanPreview, type PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
+import { RATE_NOT_ELIGIBLE_ERROR, saveOnboardingPlan } from "@/lib/onboarding/save-plan";
+import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
 import type { Settings } from "@/lib/types";
+import { persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice }
+  from "@/components/social/tribe-preference";
+import { backTarget } from "./v2/beat-history";
+import {
+  activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
+  safetyAnswersFrom, takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote,
+} from "./v2/plan-answers";
+import { applyFactsToSettings, buildOnboardingStateFromFacts, factsToPartialSettings, type FactsLike, type PlanStateAnswers }
+  from "./v2/facts-bridge";
+import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, onboardingTargetRequestKey, saveOnboardingDraft }
+  from "./v2/draft-store";
+import { mergeEligibility, serverHeldEligibility, useStoredEligibility } from "./v2/stored-eligibility";
+import { usePreviewAccount } from "./v2/preview-account";
+import { useOnboardingTelemetry } from "./v2/onboarding-telemetry";
+import {
+  effectiveBand, emptyFacts, FactQuestion, firstUnconfirmedField, GoalPillRow, PlaybackSentence,
+  type FactAnswer, type Goal, type OnboardingFactKey,
+} from "./facts";
+import OnboardingDock, { CONTAINER_ENTER, CONTAINER_EXIT, type OnboardingDockMode } from "./dock/OnboardingDock";
+import { useDockDictation } from "./dock/useDockDictation";
+import WeekBeat from "./beats/WeekBeat";
+import SafetyRound, { type SafetyRoundResult } from "./beats/SafetyRound";
+import PaceBeat from "./beats/PaceBeat";
+import YourDayBeat from "./beats/YourDayBeat";
+import MinorStop from "./beats/MinorStop";
+import PrefsBeat from "./beats/PrefsBeat";
+import RewardPlateCard, { type RewardAnswerEdit, type RewardPlateFood, type RewardPlateTargets } from "./reward/RewardPlateCard";
+import SproutGuide, { type OnboardingPose } from "./SproutGuide";
+import { OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut } from "./OnboardingSignOut";
+import FallingFoodPile from "./FallingFoodPile";
+import FoodsTopPickChips from "./FoodsTopPickChips";
+import SavingStage from "./SavingStage";
+import TribeSelector from "./TribeSelector";
+import { readTypedAnswer } from "./typed-answer";
+import { useOnboardingFoodAccess } from "./useOnboardingFoodAccess";
+import { useStarterStep } from "./useStarterStep";
+import { useOnboardingPersistence } from "./useOnboardingPersistence";
+import { foodShortName } from "./food-display-names";
 import styles from "./ConversationalOnboarding.module.css";
 
-/** VISUAL-SPEC.md §7 — see the identical constant and comment in `OnboardingDock.tsx`: one
- *  container-choreography vocabulary, shared verbatim by every generative container in this shell,
- *  dock modes and stream beats alike. */
-const CONTAINER_EASE = [0.23, 1, 0.32, 1] as const;
-const CONTAINER_ENTER = { duration: 0.24, ease: CONTAINER_EASE };
-const CONTAINER_EXIT = { duration: 0.16, ease: CONTAINER_EASE };
-
-/**
- * Onboarding v2's full-screen conversational shell (lane L2 shipped the shell/dock; lane L5 wires
- * the real safety/foods/reward content and the write path — BRIEF.md §4/§6). One scroller, Sprout
- * as the only progress indicator, one morphing dock — no page transitions between beats, ever.
- * Flag-gated by `app/onboarding/page.tsx` behind NEXT_PUBLIC_CHAT_ONBOARDING; the existing form
- * (`components/Onboarding/OnboardingFlow.tsx`) stays the fallback and stays reachable with the
- * flag off, and is also what `OnboardingErrorBoundary` falls back to if this shell throws.
- *
- * Reduced motion collapses every beat change to an instant swap (DESIGN.md fluid rule 11) — there
- * is deliberately no separate "reduced" branch of this component; every motion value here already
- * reads `reduce` and substitutes INSTANT.
- *
- * AI input scope: this whole flow is one declared scope, `{kind:"page", page:"onboarding"}`
- * (DESIGN.md §Motion, "AI input scope is declared per surface"). "onboarding" is not yet a
- * registered `CoachPage` (`lib/coach/types.ts`'s `COACH_PAGES`) — that is backend territory this
- * lane does not own — so `ONBOARDING_SCOPE` below is declarative documentation for whichever lane
- * wires the real coach-turn call, not a `ChatScope` value yet. See coord.md UI-NEEDS.
- */
 export const ONBOARDING_SCOPE = { kind: "page", page: "onboarding" } as const;
-
-/**
- * The five beats this shell knows about today. "opener" ships a working default (goal pills) so
- * the shell is a complete, usable flow on its own; "facts" renders a slot if lane 3 has landed,
- * else a clearly-labelled placeholder a reviewer can tell apart from real content. Safety, foods
- * and the reward beat default to real content (lane 4's cards, this lane's own reward card and
- * write path) unless a caller overrides the slot — see `ConversationalOnboardingSlots`.
- */
-/** Why the plan cannot be used yet, and the one step that fixes it. */
-type PlanNotice = { text: string; actionLabel: string; action: "foods" | "rules" | "facts" | "retry" };
-const RULES_UNCHECKED_NOTICE: PlanNotice = {
-  text: `${APP_NAME} couldn't check your food rules yet, so it can't pick foods for you.`,
-  actionLabel: "Check again", action: "retry",
-};
-const FOODS_SHORT_NOTICE: PlanNotice = {
-  text: `${APP_NAME} couldn't fill every group from the foods your rules allow. Tap a few more you'd eat, or adjust your food rules.`,
-  actionLabel: "Adjust food rules", action: "rules",
-};
-const PLAN_FOODS_SHORT_NOTICE: PlanNotice = {
-  text: "Pick the foods your rules allow in each group (two each, or every food a group has) before the plan can be saved.",
-  actionLabel: "Choose more foods", action: "foods",
-};
-const PROFILE_SHORT_NOTICE: PlanNotice = {
-  text: `A few answers are still missing, so ${APP_NAME} can't build your plan yet.`,
-  actionLabel: "Finish your answers", action: "facts",
-};
-
 export type OnboardingBeat =
   | "opener" | "facts" | "minor" | "week" | "safety" | "pace" | "day"
   | "practices" | "dislikes" | "cuisines" | "foods" | "reward";
-
-/** VISUAL-SPEC.md §2's hero-Sprout table, mapped onto this shell's five beats. "facts" is the one
- *  row the table itself splits in two — "Facts sentence playback" (`thinking`) vs. "Gap-fill
- *  prompt, one missing fact" (`pointing`) — both of which this shell renders as the same "facts"
- *  beat; `guidePose` below (not this static table) picks between them per the current render, via
- *  `PlaybackSentence`'s own `firstMissingField`. §2 also calls for mirroring `pointing` with
- *  `scaleX(-1)` when its target sits to Sprout's LEFT: this shell's layout (VISUAL-SPEC.md §1, the
- *  `.guide` stage always top-center with the beat's card centered below it, never beside Sprout)
- *  never puts a target to either side — polish pass (2026-10-07), checked and intentionally not
- *  applied here; it only matters for a side-by-side layout this shell doesn't have. */
-const BEAT_POSE: Record<OnboardingBeat, OnboardingPose> = {
-  opener: "wave", facts: "thinking", minor: "content", week: "pointing", safety: "content",
-  pace: "pointing", day: "pointing", practices: "pointing", dislikes: "pointing", cuisines: "pointing",
-  foods: "content", reward: "joyful",
-};
-/** VISUAL-SPEC.md §2's three large-Sprout sizes (96/120/140/168) — "Opener/greeting" and "Reward
- *  plate reveal" are the two rows that get a size other than the 96px baseline. */
-const BEAT_SIZE: Record<OnboardingBeat, number> = {
-  opener: 168, facts: 96, minor: 120, week: 96, safety: 96, pace: 96, day: 96,
-  practices: 96, dislikes: 96, cuisines: 96, foods: 96, reward: 140,
-};
-const BEAT_LINE: Record<OnboardingBeat, string> = {
-  opener: "Sprout is listening for your goal.",
-  facts: "Sprout is checking what it heard.",
-  minor: "Sprout is saying hello. Plans start at 18.",
-  week: "Sprout is learning how your week moves.",
-  safety: "Sprout is checking what your plan must respect.",
-  pace: "Sprout is setting a pace your plan can keep.",
-  day: "Sprout is lining up your meal times.",
-  practices: "Sprout is noting the food rules you keep.",
-  dislikes: "Sprout is noting what to show you less.",
-  cuisines: "Sprout is noting the flavors you like.",
-  foods: "Sprout is watching for what you love.",
-  reward: "Sprout is showing the foods your plan is built from.",
-};
-/** What the dock shows on each beat. Live QA 2026-10-07 (defect 2): it used to be an empty
- *  "chips" row on opener/facts/safety — a 124 px empty glass box. Now opener and facts get the
- *  text composer (typing always works, read on the phone by `typed-answer.ts`), the safety beat
- *  hides the dock (its own card owns every answer, and a typed allergy is never read here), foods
- *  gets its escape or its Done, and reward its confirm. `null` hides the dock. A new beat (the
- *  planned goal follow-up) is one more row here. */
-const BEAT_DOCK: Record<OnboardingBeat, OnboardingDockMode | null> = {
-  opener: "mic", facts: "mic", minor: null, week: null, safety: null, pace: null, day: null,
-  // The three preference questions type into their own box (PrefsBeat), so the dock steps aside.
-  practices: null, dislikes: null, cuisines: null,
-  foods: "game", reward: "confirm",
+export type ConversationalOnboardingSlots = {
+  factsSentence?: ReactNode; allergyCard?: ReactNode; foodGame?: ReactNode; plateReward?: ReactNode;
 };
 
-/** The beats after the body facts, in order (QUESTION-SET-v2.md §6). The three preference
- *  questions (owner, 2026-10-08: always on) sit right before the food pick, so its deck and the
- *  plan preview are built under them. */
+type PlanNotice = { text: string; actionLabel: string; action: "foods" | "rules" | "facts" | "retry" };
+type PlanBeat = (typeof PLAN_ORDER)[number];
 const PLAN_ORDER = ["week", "safety", "pace", "day", "practices", "dislikes", "cuisines", "foods", "reward"] as const;
-
-const PRACTICE_TILES = PRACTICE_IDS.map((id) => ({ id, label: PRACTICE_LABELS[id], ariaLabel: PRACTICE_LABELS[id] }));
-const DISLIKE_TILES = DISLIKE_FAMILIES.map((family) => {
-  const label = dislikeLabel(`f:${family}`);
-  return { id: `f:${family}`, label, ariaLabel: `Less ${label}` };
-});
-const CUISINE_TILES = CUISINES.map((key) => ({ id: key, label: CUISINE_TILE_LABELS[key], ariaLabel: CUISINE_TILE_LABELS[key] }));
+const PROGRESS_ORDER: readonly OnboardingBeat[] = ["opener", "facts", ...PLAN_ORDER];
+const REQUIRED_FACT_KEYS = ["goal", "sex", "birthYear", "heightCm", "weightKg"] as const;
+const NOTICES: Record<string, PlanNotice> = {
+  rulesUnchecked: { text: `${APP_NAME} couldn't check your food rules yet, so it can't pick foods for you.`, actionLabel: "Check again", action: "retry" },
+  foodsShort: { text: `${APP_NAME} couldn't fill every group from the foods your rules allow. Tap a few more you'd eat, or adjust your food rules.`, actionLabel: "Adjust food rules", action: "rules" },
+  planFoodsShort: { text: "Pick the foods your rules allow in each group (two each, or every food a group has) before the plan can be saved.", actionLabel: "Choose more foods", action: "foods" },
+  profileShort: { text: `A few answers are still missing, so ${APP_NAME} can't build your plan yet.`, actionLabel: "Finish your answers", action: "facts" },
+};
+const BEAT_META: Record<OnboardingBeat, { pose?: OnboardingPose; size?: number; line: string; dock?: OnboardingDockMode }> = {
+  opener: { pose: "wave", size: 168, line: "Sprout is listening for your goal.", dock: "mic" }, facts: { pose: "thinking", line: "Sprout is checking what it heard.", dock: "mic" },
+  minor: { pose: "content", size: 120, line: "Sprout is saying hello. Plans start at 18." }, week: { line: "Sprout is learning how your week moves." },
+  safety: { pose: "content", line: "Sprout is checking what your plan must respect." }, pace: { line: "Sprout is setting a pace your plan can keep." },
+  day: { line: "Sprout is lining up your meal times." }, practices: { line: "Sprout is noting the food rules you keep." },
+  dislikes: { line: "Sprout is noting what to show you less." }, cuisines: { line: "Sprout is noting the flavors you like." },
+  foods: { pose: "content", line: "Sprout is watching for what you love.", dock: "game" }, reward: { pose: "joyful", size: 140, line: "Sprout is showing the foods your plan is built from.", dock: "confirm" },
+};
 const practiceLabel = (id: string) => PRACTICE_LABELS[id as PracticeId] ?? id;
 const dislikeTileLabel = (id: string) => dislikeLabel(id as TasteDislike);
 const cuisineLabel = (id: string) => CUISINE_TILE_LABELS[id as CuisineKey] ?? id;
-const readPractices = (text: string) => { const r = parsePractices(text); return { ids: r.practices, none: r.none }; };
-const readDislikes = (text: string) => { const r = parseDislikes(text); return { ids: r.dislikes, none: r.none }; };
-const readCuisines = (text: string) => { const r = parseAllCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
-
-/** The account's flags with the practice question's answer in place of any practice flag it held;
- *  every other flag (an allergen flag, low FODMAP) is kept. */
-function flagsWithPractices(current: readonly string[], practices: readonly PracticeId[]): string[] {
-  const kept = current.filter((flag) => !(PRACTICE_IDS as readonly string[]).includes(flag));
+const PREFS_CFG = {
+  practices: {
+    question: "Any food rules you keep?", inputLabel: "Food rules", placeholder: "e.g. halal, no beef",
+    helper: "Like halal, kosher, vegetarian, vegan, pescatarian, no pork or no beef. Your plan always follows them.",
+    tiles: PRACTICE_IDS.map((id) => ({ id, label: PRACTICE_LABELS[id], ariaLabel: PRACTICE_LABELS[id] })), labelFor: practiceLabel,
+    parse: (t: string) => { const r = parsePractices(t); return { ids: r.practices, none: r.none }; },
+    unreadNote: `${APP_NAME} didn’t catch that. Try words like vegetarian or no pork, or pick from the list.`,
+  },
+  dislikes: {
+    question: "Any foods you’d rather skip?", inputLabel: "Foods to skip", placeholder: "e.g. mushrooms, olives",
+    helper: `${APP_NAME} will show these less. They are not allergies, and they never rule a food out.`,
+    tiles: DISLIKE_FAMILIES.map((f) => { const l = dislikeLabel(`f:${f}`); return { id: `f:${f}`, label: l, ariaLabel: `Less ${l}` }; }), labelFor: dislikeTileLabel,
+    parse: (t: string) => { const r = parseDislikes(t); return { ids: r.dislikes, none: r.none }; },
+    unreadNote: `${APP_NAME} didn’t catch a food there. Try a food name, like mushrooms, or pick from the list.`,
+  },
+  cuisines: {
+    question: "Which cuisines do you love?", inputLabel: "Cuisines", placeholder: "e.g. Mexican, Thai, Italian",
+    helper: `Pick up to ${CUISINES_MAX}. Food ideas will lean toward them; they never rule a food out.`,
+    tiles: CUISINES.map((k) => ({ id: k, label: CUISINE_TILE_LABELS[k], ariaLabel: CUISINE_TILE_LABELS[k] })), labelFor: cuisineLabel,
+    parse: (t: string) => { const r = parseAllCuisinesText(t); return { ids: r.cuisines, none: r.none }; },
+    max: CUISINES_MAX, unreadNote: `${APP_NAME} didn’t catch a cuisine there. Try Mexican, Italian or Thai, or pick from the list.`,
+  },
+};
+const TYPE_HINT: Partial<Record<OnboardingFactKey, string>> = {
+  birthYear: "Or type your age", sex: "Or type it: female, male", heightCm: "Or type it: 5 10", weightKg: "Or type it: 170", goal: "Or type it: lose fat",
+};
+const RULES_UNVERIFIED = "Couldn’t verify your food rules. Try again.";
+const HEALTH_ANSWERS_UNCHECKED = "Couldn’t check your saved health answers. Check your connection, then try again.";
+const UNREAD_NOTE = `${APP_NAME} didn’t catch that. Try a number, like 34 or 5 10, or tap an answer.`;
+const beatProgress = (b: OnboardingBeat) => Math.max(0, PROGRESS_ORDER.indexOf(b === "minor" ? "facts" : b)) / (PROGRESS_ORDER.length - 1);
+const storedPace = (pace: PaceChoices | null, a: PlanAnswers) =>
+  !pace || pace.kind === "none" || pace.kind === "held" || a.paceBp === null ? null : validateRate(pace.goal, a.paceBp) ? a.paceBp : null;
+const allRequiredFactsConfirmed = (facts: FactsLike) => REQUIRED_FACT_KEYS.every((k) => effectiveBand(facts, k) === "high");
+const confirmedFactsOnly = (facts: FactsLike) =>
+  ({ ...Object.fromEntries((Object.keys(facts) as string[]).filter((k) => k !== "confidence" && effectiveBand(facts, k as OnboardingFactKey) === "high").map((k) => [k, facts[k as OnboardingFactKey]])), confidence: {} }) as FactsLike;
+const flagsWithPractices = (cur: readonly string[], practices: readonly PracticeId[]) => {
+  const kept = cur.filter((f) => !(PRACTICE_IDS as readonly string[]).includes(f));
   return [...kept, ...practices.filter((id) => !kept.includes(id))];
-}
-
-type PlanBeat = (typeof PLAN_ORDER)[number];
-
-/** Where each beat sits on the shell's thin progress line (the under-18 stop shares the facts' place). */
-const PROGRESS_ORDER: readonly OnboardingBeat[] = ["opener", "facts", ...PLAN_ORDER];
-function beatProgress(beat: OnboardingBeat): number {
-  const index = PROGRESS_ORDER.indexOf(beat === "minor" ? "facts" : beat);
-  return Math.max(0, index) / (PROGRESS_ORDER.length - 1);
-}
-
-/** Noon UTC on a local YYYY-MM-DD, the derivation's own date convention. */
-function noonUtc(day: string): Date {
-  return new Date(`${day}T12:00:00.000Z`);
-}
-
-/** The pace screen's numbers for these answers (lib/profile/pace.ts); null until the body facts
- *  and a goal are known. */
-function paceFor(settings: Settings | null, answers: PlanAnswers, eligibility: TargetEligibility,
-  today: string): PaceChoices | null {
+};
+function paceFor(settings: Settings | null, answers: PlanAnswers, eligibility: TargetEligibility, today: string): PaceChoices | null {
   if (!settings) return null;
   const withActivity: Settings = { ...settings, activityLevel: activityFor(answers.week) };
   if (!isProfileComplete(withActivity)) return null;
   try {
-    const { goalRateBpWeek: _rate, ...profile } = energyProfileFrom(withActivity);
-    void _rate;
-    return paceChoices({ profile, today: noonUtc(today),
-      trainingDays: trainingWeekdaysFor(answers.week).length, eligibility });
-  } catch {
-    return null;
+    const { goalRateBpWeek: _r, ...profile } = energyProfileFrom(withActivity); void _r;
+    return paceChoices({ profile, today: new Date(`${today}T12:00:00.000Z`), trainingDays: trainingWeekdaysFor(answers.week).length, eligibility });
+  } catch { return null; }
+}
+function mergeTypedFacts(cur: FactsLike, found: FastPathFacts): FactsLike {
+  const next: FactsLike = { ...cur, confidence: { ...cur.confidence } };
+  for (const key of Object.keys(found) as OnboardingFactKey[]) {
+    if ((key as string) === "confidence" || found[key] === undefined) continue;
+    const inc = found.confidence[key] ?? 0;
+    if (effectiveBand(cur, key) === "high" && inc < 0.85) continue;
+    (next as Record<string, unknown>)[key] = found[key]; next.confidence[key] = inc;
   }
+  return next;
 }
-
-/** The pace the plan stores for these answers: the tapped preset, the direction guard's
- *  gentlest preset, or none (recomp, maintain, a held account). */
-function storedPace(pace: PaceChoices | null, answers: PlanAnswers): number | null {
-  if (!pace || pace.kind === "none" || pace.kind === "held") return null;
-  if (answers.paceBp === null) return null;
-  return validateRate(pace.goal, answers.paceBp) ? answers.paceBp : null;
-}
-
-/** The composer's hint for whichever question is on screen. */
-const TYPE_HINT: Partial<Record<OnboardingFactKey, string>> = {
-  birthYear: "Or type your age", sex: "Or type it: female, male", heightCm: "Or type it: 5 10",
-  weightKg: "Or type it: 170", goal: "Or type it: lose fat",
-};
-/** Short enough to fit the one-line composer at 320 px; the full example sits under the dock. */
-const OPENER_HINT = "Or type your answer";
-const OPENER_EXAMPLE = "Like: lose fat, 34, 5 10, 170 lb";
-const SKIP_CONFIRM = "Skip setup? Your answers won’t be saved.";
-const BLOCKED_NOTE = "That sounds like a health or allergy detail. Tap what applies here, so every plan respects it.";
-const RULES_UNVERIFIED = "Couldn’t verify your food rules. Try again.";
-const HEALTH_ANSWERS_UNCHECKED = "Couldn’t check your saved health answers. Check your connection, then try again.";
-const UNREAD_NOTE = `${APP_NAME} didn’t catch that. Try a number, like 34 or 5 10, or tap an answer.`;
-
-/** Clear extension points for a caller that wants to render something other than this lane's own
- *  default (tests, mainly): each slot replaces this beat's default content, with no change to the
- *  beats around it. */
-export type ConversationalOnboardingSlots = {
-  /** L3: the playback-sentence card (goal/sex/birth-year/height/weight, one "That's me" tap). */
-  factsSentence?: ReactNode;
-  /** The safety round ("No, none of these" as the largest control). Defaults to `SafetyRound`
-   *  (question set v2 §1c), wired to this shell's routing and ONB2-RULE-REREAD. */
-  allergyCard?: ReactNode;
-  /** L4: the falling-food game (legacy accounts) or the pilot/open-world top-pick chips. Defaults
-   *  to the real card, branched on the account's own `foodAccess.status`. */
-  foodGame?: ReactNode;
-  /** The composed "tomorrow's breakfast" plate, numbers behind "See the numbers". Defaults to
-   *  `RewardPlateCard`, fed this lane's own preview-target computation. */
-  plateReward?: ReactNode;
-};
-
-function Placeholder({ label }: { label: string }) {
-  return <p role="status" className="text-center text-caption text-muted">{label}</p>;
-}
-
-/** One keyed beat's stream content: while it is the one LEAVING, it goes `inert` and gives up focus
- *  at once (Sol review — the same fix as the dock's own mode layers), so a departing card is never
- *  still reachable, and the overlap never shifts scroll under a control someone is about to tap. */
-function BeatLayer({ reduce, arrived, onArrive, children }: {
-  reduce: boolean;
-  /** True for a beat reached by moving on (not the first one shown): it takes focus as it arrives. */
-  arrived: boolean;
-  /** Runs once as an arrived beat mounts — after the last beat has left (`mode="wait"`), so the
-   *  stream's scroll-to-top never jumps the departing beat under the person's eyes. */
-  onArrive?: () => void;
-  children: ReactNode;
-}) {
+const Placeholder = ({ label }: { label: string }) => <p role="status" className="text-center text-caption text-muted">{label}</p>;
+function BeatLayer({ reduce, arrived, onArrive, children }: { reduce: boolean; arrived: boolean; onArrive?: () => void; children: ReactNode }) {
   const present = useIsPresent();
   const self = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (present) return;
-    if (self.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.blur();
-  }, [present]);
-  // The departing beat gave up focus, so a screen reader would land on <body>: the arriving beat's
-  // first heading (else the beat itself) takes it. Focus held elsewhere (the dock's composer) stays.
+  useEffect(() => { if (!present && self.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.blur(); }, [present]);
   useEffect(() => {
     const layer = self.current;
     if (!arrived || !layer) return;
     onArrive?.();
-    const active = document.activeElement;
-    // Focus held elsewhere (the dock's composer) stays, and so does a field this beat focused
-    // itself (the facts question's own box opens ready to type).
-    if (active && active !== document.body && active !== layer) return;
-    const heading = layer.querySelector<HTMLElement>("h1, h2, h3, legend");
-    const target = heading ?? layer;
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement !== layer) return;
+    const target = layer.querySelector<HTMLElement>("h1, h2, h3, legend") ?? layer;
     if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
     target.focus({ preventScroll: true });
-    // Once, as the beat arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <motion.div ref={self} inert={!present} aria-hidden={present ? undefined : true}
     className="flex w-full flex-col items-center gap-4 outline-none"
     initial={reduce ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
     exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.97, transition: CONTAINER_EXIT }}
-    transition={reduce ? INSTANT : CONTAINER_ENTER}>
-    {children}
-  </motion.div>;
-}
-
-
-/** The five required facts (birth year, sex, height, weight, goal). */
-const REQUIRED_FACT_KEYS = ["goal", "sex", "birthYear", "heightCm", "weightKg"] as const;
-
-/** Merges facts read from a typed answer at their own confidence bands. A guess never replaces an
- *  answer the person already confirmed; a confirmed reading replaces anything. */
-function mergeTypedFacts(current: FactsLike, found: FastPathFacts): FactsLike {
-  const next: FactsLike = { ...current, confidence: { ...current.confidence } };
-  for (const key of Object.keys(found) as OnboardingFactKey[]) {
-    if ((key as string) === "confidence" || found[key] === undefined) continue;
-    const incoming = found.confidence[key] ?? 0;
-    if (effectiveBand(current, key) === "high" && incoming < 0.85) continue;
-    (next as Record<string, unknown>)[key] = found[key];
-    next.confidence[key] = incoming;
-  }
-  return next;
-}
-
-type SavingState = { title: string; step: string };
-
-/** GPT-6 Sol round-2 BLOCK: `firstMissingField` only flags a field whose band is "empty" — a
- *  ghost-confidence birth year (the seeded guess `openFieldEditor` plants before it is nudged or
- *  explicitly confirmed) passes that check without ever being confirmed. "That's me" must require
- *  every required field at HIGH confidence, not merely "not blank". */
-function allRequiredFactsConfirmed(facts: FactsLike): boolean {
-  return REQUIRED_FACT_KEYS.every((key) => effectiveBand(facts, key) === "high");
-}
-
-/** GPT-6 Sol round-3 BLOCK: the draft used to snapshot every SET field regardless of confidence
- *  — a seeded-but-never-confirmed ghost birth year got saved the same as a real answer. On resume
- *  every restored field is stamped confidence `1` (deliberately — see that effect's own comment),
- *  so a ghost value saved this way came back as if it had been confirmed, letting `allRequiredFactsConfirmed`
- *  wave it through "That's me" with no actual confirmation ever having happened. Only a field
- *  already at HIGH confidence is worth remembering across a reload; a still-ghost one should be
- *  asked (or re-seeded) again next session, not silently promoted by surviving a reload. */
-function confirmedFactsOnly(facts: FactsLike): FactsLike {
-  const keys = Object.keys(facts)
-    .filter((key) => key !== "confidence") as OnboardingFactKey[];
-  const highConfidenceKeys = keys.filter((key) => effectiveBand(facts, key) === "high");
-  const kept = Object.fromEntries(highConfidenceKeys.map((key) => [key, facts[key]]));
-  return { ...kept, confidence: {} } as FactsLike;
+    transition={reduce ? INSTANT : CONTAINER_ENTER}>{children}</motion.div>;
 }
 
 export default function ConversationalOnboarding({ slots = {}, onSkip, onComplete, onAllergyAnswer }: {
-  slots?: ConversationalOnboardingSlots;
-  /** Overrides the shell's own exit. Defaults to the account's real skip path (below) so the route
-   *  always has a working way out, flag on or off. */
-  onSkip?: () => void;
-  /** Overrides the shell's own "Use this plan" write. Defaults to the real write path
-   *  (`persistCompletedOnboarding` + the starter-food write, the same functions
-   *  `OnboardingFlow.tsx` calls) once every required fact is confirmed; until then — or without a
-   *  real account to write for — a confirm here does the same honest thing Skip does rather than
-   *  looping on the same beat or fabricating a profile from nothing. */
-  onComplete?: () => void;
-  /** L4: told every safety-chip key tapped, including one that is not "none". */
-  onAllergyAnswer?: (key: string) => void;
+  slots?: ConversationalOnboardingSlots; onSkip?: () => void; onComplete?: () => void; onAllergyAnswer?: (key: string) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const router = useRouter();
-  const [beat, setBeat] = useState<OnboardingBeat>("opener");
-  const [facts, setFacts] = useState<FactsLike>(emptyFacts());
-  const [editingField, setEditingField] = useState<OnboardingFactKey | null>(null);
-  const [base, setBase] = useState<Settings | null>(null);
-  /** The question-set beats' answers after the body facts (week, safety, pace, your day). */
-  const [plan, setPlan] = useState<PlanAnswers>(emptyPlanAnswers());
-  /** Set while a beat was opened from the plan card's Change link: its Next returns there. */
-  const [returnToReward, setReturnToReward] = useState(false);
-  /** The server held the pace (`409 rate_not_eligible`): the plan card says so. */
-  const [serverHeld, setServerHeld] = useState(false);
-  const [checkingRules, setCheckingRules] = useState(false);
-  const [showNumbers, setShowNumbers] = useState(false);
-  const [leaveError, setLeaveError] = useState<string | null>(null);
-  /** "Use this plan" failed: its button reads "Try again" (a stale foods or skip error does not). */
-  const [saveFailed, setSaveFailed] = useState(false);
-  /** The beat "Skip for now" asked its confirm on: moving on drops the question. */
-  const [confirmSkipAt, setConfirmSkipAt] = useState<OnboardingBeat | null>(null);
-  const confirmSkip = confirmSkipAt !== null && confirmSkipAt === beat;
-  /** A skip already went out (its retry goes at once). */
-  const skipTried = useRef(false);
-  const scroller = useRef<HTMLDivElement | null>(null);
-  /** False until the person moves on from the first beat shown: later beats arrive with focus. */
-  const [beatMoved, setBeatMoved] = useState(false);
-  /** The beats shown before this one, for Back (B8). */
-  const [history, setHistory] = useState<OnboardingBeat[]>([]);
-  /** The beat on screen, for `advance` called from a callback memoised on an older render. */
-  const shownBeat = useRef<OnboardingBeat>(beat);
+  const { reset: resetPersistence, persistCompleted, retryConstraints, persistSkip, drainAndMirror,
+    tryLockLeave, unlockLeave, markSkipTried, hasTriedSkip } = useOnboardingPersistence();
+  const [beat, setBeat] = useState<OnboardingBeat>("opener"); const [facts, setFacts] = useState<FactsLike>(emptyFacts());
+  const [editingField, setEditingField] = useState<OnboardingFactKey | null>(null); const [base, setBase] = useState<Settings | null>(null);
+  const [plan, setPlan] = useState<PlanAnswers>(emptyPlanAnswers()); const [returnToReward, setReturnToReward] = useState(false);
+  const [serverHeld, setServerHeld] = useState(false); const [checkingRules, setCheckingRules] = useState(false);
+  const [showNumbers, setShowNumbers] = useState(false); const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false); const [confirmSkipAt, setConfirmSkipAt] = useState<OnboardingBeat | null>(null);
+  const [beatMoved, setBeatMoved] = useState(false); const [history, setHistory] = useState<OnboardingBeat[]>([]);
+  const [ruleWriting, setRuleWriting] = useState(false); const [planNotice, setPlanNotice] = useState<PlanNotice | null>(null);
+  const [saving, setSavingState] = useState<{ title: string; step: string } | null>(null);
+  const [typed, setTyped] = useState(""); const [composerNote, setComposerNote] = useState<string | null>(null);
+  const [shownFoodIds, setShownFoodIds] = useState<readonly string[]>([]); const [userPicks, setUserPicks] = useState<readonly string[]>([]);
+  const [tappedOff, setTappedOff] = useState<ReadonlySet<string>>(() => new Set()); const [extractCalls, setExtractCalls] = useState(0);
+  const [confirmingFoods, setConfirmingFoods] = useState(false); const [reading, setReading] = useState(false);
+  const [safetyNote, setSafetyNote] = useState<string | null>(null); const [tribe, setTribe] = useState<TribeChoice | null>(null);
+  const [draftChecked, setDraftChecked] = useState(false); const scroller = useRef<HTMLDivElement | null>(null);
+  const shownBeat = useRef<OnboardingBeat>(beat); const recheckFoods = useRef(false); const rulesTouched = useRef(false);
   useEffect(() => { shownBeat.current = beat; }, [beat]);
-  /** A Change from the plan card that can change the starter choices (food rules, health answers):
-   *  the foods beat is asked again, so its Done re-reads the rules before the plan trusts them. */
-  const recheckFoods = useRef(false);
-  /** The health round's rule editor was opened and its answer not yet taken: a Back and a return
-   *  remount the round (which then reports no edit), so the shell remembers it here. */
-  const rulesTouched = useRef(false);
-  const [ruleWriting, setRuleWriting] = useState(false);
-  /** GPT-6 Sol BLOCK (onb2-p0): why the plan cannot be used yet, with the one step that fixes it.
-   *  Shown instead of moving on; never a silent skip. Cleared on every beat change. */
-  const [planNotice, setPlanNotice] = useState<PlanNotice | null>(null);
-  const [saving, setSavingState] = useState<SavingState | null>(null);
   const signOut = useOnboardingSignOut(saving !== null);
-  const [typed, setTyped] = useState("");
-  const [composerNote, setComposerNote] = useState<string | null>(null);
-  /** Foods the falling game has already shown, held here so a remount of the game (a rules
-   *  re-check flips the foods beat to its placeholder and back) never replays them. */
-  const [shownFoodIds, setShownFoodIds] = useState<readonly string[]>([]);
-  /** The person's own taps, in order — the reward card lists these first. */
-  const [userPicks, setUserPicks] = useState<readonly string[]>([]);
-  /** Foods the person tapped off in this flow: "Pick for me" never picks them again. */
-  const [tappedOff, setTappedOff] = useState<ReadonlySet<string>>(() => new Set());
-  /** Model calls this session's typed answers made (the extract client's budget). */
-  const [extractCalls, setExtractCalls] = useState(0);
-  /** ONB2-RULE-REREAD: true while the Foods "Done" tap's fresh rules read is in flight, so a
-   *  second tap during that window cannot race it. */
-  const [confirmingFoods, setConfirmingFoods] = useState(false);
-  const [reading, setReading] = useState(false);
-  /** Shown on the safety card when a typed answer was a health or allergy detail. */
-  const [safetyNote, setSafetyNote] = useState<string | null>(null);
-  const [tribe, setTribe] = useState<TribeChoice | null>(null);
-  const leaving = useRef(false);
-  /** GPT-6 Sol round-1 BLOCK: without these, a retry after a failure in a LATER step (the starter
-   *  write, the drain) re-ran `persistCompletedOnboarding` too — it is not safe to call twice (it
-   *  mints a new target revision each time), the same reason `OnboardingFlow.tsx`'s own `savePlan`
-   *  tracks a `completed` flag before ever touching the drain. `profileWritten` covers the
-   *  settings/target-revision half specifically; `constraintsSaved` tracks the separate
-   *  `constraint_profiles` write `persistCompletedOnboarding` can fail independently (round-2
-   *  BLOCK: the original fix only flipped `profileWritten` AFTER checking `constraintsSaved`, so
-   *  a constraints-only failure still re-ran the whole function, including the already-succeeded
-   *  settings write, on retry — `OnboardingFlow.tsx`'s own `savePlan` retries constraints alone
-   *  via `retryOnboardingConstraints`, which this now does too). */
-  const profileWritten = useRef(false);
-  /** The request the profile write above saved: a changed answer after a failed later step is a
-   *  new request, written again (with its own target request id). */
-  const profileWrittenKey = useRef<string | null>(null);
-  const constraintsSaved = useRef(false);
-  /** W062: the profile write defers the `onboarded_at` stamp until the food writes succeed; a retry
-   *  that skips the (already written) profile write still has to run that same stamp last. */
-  const pendingStamp = useRef<(() => Promise<void>) | null>(null);
-  /** Gates the draft-save effect below until the resume-draft read (or its failure) has actually
-   *  settled — see that effect's own comment for why. */
-  const [draftChecked, setDraftChecked] = useState(false);
-  /** Voice on every beat that takes free text (the dock's composer, `BEAT_DOCK` "mic"): the words
-   *  fill the box for review, and only Send reads them — through `submitTyped`, the typed answer's
-   *  own local safety gate and extract budget. */
+  const meta = BEAT_META[beat];
   const dictation = useDockDictation({
-    readBox: () => typed,
-    writeBox: (text) => { setTyped(text); setComposerNote(null); },
-    active: BEAT_DOCK[beat] === "mic",
-    session: beat,
+    readBox: () => typed, writeBox: (t) => { setTyped(t); setComposerNote(null); }, active: meta.dock === "mic", session: beat,
   });
 
-  function advance(next: OnboardingBeat) {
-    setPlanNotice(null);
-    // An error belongs to the step that raised it: moving on clears it, so the next beat never
-    // opens on an old failure.
-    setLeaveError(null);
-    setSaveFailed(false);
-    setBeatMoved(true);
+  // Depend only on stable resetPersistence so completion state updates never re-subscribe onAccountReady.
+  const resetSession = useCallback((clearCalls: boolean) => {
+    setBase(null); setFacts(emptyFacts()); setBeat("opener"); setPlan(emptyPlanAnswers());
+    setReturnToReward(false); setServerHeld(false); setEditingField(null); setDraftChecked(false);
+    setShownFoodIds([]); setUserPicks([]); setTappedOff(new Set()); setTyped(""); setComposerNote(null);
+    if (clearCalls) setExtractCalls(0);
+    setTribe(null); resetPersistence();
+  }, [resetPersistence]);
+  const advance = useCallback((next: OnboardingBeat) => {
+    setPlanNotice(null); setLeaveError(null); setSaveFailed(false); setBeatMoved(true);
     const from = shownBeat.current;
     if (next !== from) setHistory((shown) => [...shown, from]);
-    // The plan card is the end of any Change: once it shows, Next walks forward again as usual,
-    // and the foods were just confirmed (Done's re-read or Pick for me) for these answers.
     if (next === "reward") { setReturnToReward(false); recheckFoods.current = false; }
     setBeat(next);
-  }
-
+  }, []);
   const markRulesTouched = useCallback(() => { rulesTouched.current = true; }, []);
-
-  /** A food-rule question can't settle an allergy or health rule: it offers the health round. */
-  function reviewSafety() {
-    setReturnToReward(false);
-    advance("safety");
-  }
-
-  /** The top bar's Back: the beat shown before this one, with its answer kept for editing. */
-  function goBack() {
+  const scrollToTop = useCallback(() => { scroller.current?.scrollTo?.({ top: 0 }); }, []);
+  const goBack = () => {
     const back = backTarget(history, beat, PROGRESS_ORDER, ["minor"]);
     if (!back) return;
-    setHistory(back.rest);
-    if (back.target === "reward") setReturnToReward(false);
-    setPlanNotice(null);
-    setLeaveError(null);
-    setSaveFailed(false);
-    setConfirmSkipAt(null);
-    setBeatMoved(true);
-    setBeat(back.target);
-  }
+    setHistory(back.rest); if (back.target === "reward") setReturnToReward(false);
+    setPlanNotice(null); setLeaveError(null); setSaveFailed(false); setConfirmSkipAt(null); setBeatMoved(true); setBeat(back.target);
+  };
 
-  /** Each beat opens at the top of the stream, never part-way down the last one (run by the
-   *  arriving beat itself, once the last one has gone). */
-  const scrollToTop = useCallback(() => { scroller.current?.scrollTo?.({ top: 0 }); }, []);
-
-  /** Loads the account's own settings (the base every write merges onto, same as
-   *  `OnboardingFlow`'s own `base`), then checks for a resumable draft — a reload mid-setup should
-   *  not send the account back to a blank opener (requirement: resume after reload). Best-effort:
-   *  a missing or unreadable draft just means "start from the opener," never an onboarding error.
-   *
-   *  Driven by `onAccountReady`, not a bare mount-only effect (GPT-6 Sol round-2 BLOCK): this
-   *  shell used to load once on mount and never again, so if the bound account changed while it
-   *  stayed mounted (a switch, not a reload), every piece of this shell's local state — facts,
-   *  beat, safety, the write guards — kept belonging to the PREVIOUS account. `onAccountReady`
-   *  fires at once for whichever account is already bound, and again on every later switch; the
-   *  `epoch` on each handle de-duplicates redundant re-fires for the same bind. Every reset below
-   *  happens BEFORE the new account's own load starts, so a slow load can never show the previous
-   *  account's state in the meantime. */
   useEffect(() => {
-    let live = true;
-    let handledEpoch = -1;
-    const unreadyFn = onAccountReady((h) => {
+    let live = true; let handledEpoch = -1;
+    const offReady = onAccountReady((h) => {
       if (h.epoch === handledEpoch) return;
-      handledEpoch = h.epoch;
-      setBase(null);
-      setFacts(emptyFacts());
-      setBeat("opener");
-      setPlan(emptyPlanAnswers());
-      setReturnToReward(false);
-      setServerHeld(false);
-      setEditingField(null);
-      setDraftChecked(false);
-      setShownFoodIds([]);
-      setUserPicks([]);
-      setTappedOff(new Set());
-      setTyped("");
-      setComposerNote(null);
-      setTribe(null);
-      profileWritten.current = false;
-      profileWrittenKey.current = null;
-      pendingStamp.current = null;
-      leaving.current = false;
+      handledEpoch = h.epoch; resetSession(false);
       void (async () => {
-        let settings: Settings;
-        try {
-          settings = await loadOnboardingSettings();
-        } catch {
-          // GPT-6 Sol round-3 WARN: an unhandled rejection here (loadOnboardingSettings itself
-          // already fails soft to a local cache, lib/profile/onboarding-client.ts unedited, but
-          // defend this call site too) must not escape this async IIFE as an unhandled rejection.
-          return;
-        }
+        let s: Settings;
+        try { s = await loadOnboardingSettings(); } catch { return; }
         if (!live || h.epoch !== handledEpoch) return;
-        setBase(settings);
-        setTribe(readStashedTribePreference());
+        setBase(s); setTribe(readStashedTribePreference());
         try {
           const draft = await loadOnboardingDraft();
           if (!live || h.epoch !== handledEpoch || !draft) return;
           const { goal, sex, birthYear, heightCm, weightKg, activityLevel } = draft.settings;
-          // GPT-6 Sol round-1 BLOCK: restoring a value with no matching `confidence` entry left
-          // `PlaybackSentence` rendering it as an empty gap chip (`effectiveBand` reads
-          // confidence, not bare presence) — a resumed session looked exactly like a blank one.
-          // A resumed value is exactly as confirmed as it was when it was saved; restore it at
-          // high confidence, the same as every other direct-answer path in this shell. Every
-          // field's confidence entry is merged into ONE object (not built independently per
-          // field — an earlier draft of this fix had each field spread `current.confidence` on
-          // its own, so only the last field in the object literal actually kept its bump).
-          const restoredFields: Partial<FactsLike> = {
-            ...(goal ? { goal } : {}),
-            ...(sex ? { sex } : {}),
-            ...(typeof birthYear === "number" ? { birthYear } : {}),
-            ...(typeof heightCm === "number" ? { heightCm } : {}),
-            ...(typeof weightKg === "number" ? { weightKg } : {}),
-            ...(activityLevel ? { activity: activityLevel } : {}),
+          const restored: Partial<FactsLike> = {
+            ...(goal ? { goal } : {}), ...(sex ? { sex } : {}),
+            ...(typeof birthYear === "number" ? { birthYear } : {}), ...(typeof heightCm === "number" ? { heightCm } : {}),
+            ...(typeof weightKg === "number" ? { weightKg } : {}), ...(activityLevel ? { activity: activityLevel } : {}),
           };
-          const restoredConfidence = Object.fromEntries(
-            Object.keys(restoredFields).map((key) => [key, 1]));
-          setFacts((current) => ({
-            ...current, ...restoredFields,
-            confidence: { ...current.confidence, ...restoredConfidence },
-          }));
-          // Never resume straight into or past the safety beat (BRIEF.md: allergy confirmation
-          // is asked every time, not cached) — only "facts" is restorable; anything past it
-          // collapses back to "facts" so the account re-answers the allergy/condition question.
+          const conf = Object.fromEntries(Object.keys(restored).map((k) => [k, 1]));
+          setFacts((cur) => ({ ...cur, ...restored, confidence: { ...cur.confidence, ...conf } }));
           if (draft.beat && draft.beat !== "opener") setBeat("facts");
-          // The model-call budget already spent this session carries over too, so a reload mid-
-          // setup cannot hand the account a second budget on top of the one it already used.
-          if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) {
-            setExtractCalls(draft.callsUsed);
-          }
-        } finally {
-          if (live && h.epoch === handledEpoch) setDraftChecked(true);
-        }
+          if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) setExtractCalls(draft.callsUsed);
+        } finally { if (live && h.epoch === handledEpoch) setDraftChecked(true); }
       })();
     });
-    // GPT-6 Sol round-3 BLOCK: this used to clear only `base` — a draft/settings read already in
-    // flight for the DEPARTING account could still resolve after `onAccountGone` fired (nothing
-    // stopped it) and repopulate `facts`/`beat` with that account's answers for whatever brief
-    // window existed before the next account's `onAccountReady` arrived. Resetting `handledEpoch`
-    // to a sentinel no real epoch can match makes every `h.epoch !== handledEpoch` guard above
-    // reject that in-flight read's own callback, on top of clearing every piece of local state
-    // here immediately — the same full reset `onAccountReady` does, not just `base`.
-    const ungoneFn = onAccountGone(() => {
-      if (!live) return;
-      handledEpoch = -1;
-      setBase(null);
-      setFacts(emptyFacts());
-      setBeat("opener");
-      setPlan(emptyPlanAnswers());
-      setReturnToReward(false);
-      setServerHeld(false);
-      setEditingField(null);
-      setDraftChecked(false);
-      setShownFoodIds([]);
-      setUserPicks([]);
-      setTappedOff(new Set());
-      setTyped("");
-      setComposerNote(null);
-      setExtractCalls(0);
-      setTribe(null);
-      profileWritten.current = false;
-      profileWrittenKey.current = null;
-      pendingStamp.current = null;
-      leaving.current = false;
-    });
-    return () => { live = false; unreadyFn(); ungoneFn(); };
-  }, []);
-
-  /** Best-effort draft save on every confirmed change — see `draft-store.ts`'s own fail-soft
-   *  contract; a failed save here never surfaces to the user. Gated on `draftChecked` so this
-   *  effect can never fire with the fresh-mount's still-empty `facts`/`beat` before the resume
-   *  read above has had a chance to apply a saved draft onto them — otherwise this save, racing
-   *  the resume read's own IndexedDB transaction, could win and overwrite a real draft with an
-   *  empty one, permanently losing the account's answers on reload. Only CONFIRMED fields are
-   *  snapshotted (`confirmedFactsOnly`, GPT-6 Sol round-3 BLOCK) — a still-ghost value (a seeded
-   *  birth year nobody has nudged or confirmed yet) must not survive a reload as if it had been. */
+    const offGone = onAccountGone(() => { if (live) { handledEpoch = -1; resetSession(true); } });
+    return () => { live = false; offReady(); offGone(); };
+  }, [resetSession]);
   useEffect(() => {
     if (!base || !draftChecked) return;
-    void saveOnboardingDraft({
-      beat, settings: factsToPartialSettings(confirmedFactsOnly(facts)),
-      ...(extractCalls > 0 ? { callsUsed: extractCalls } : {}),
-    });
+    void saveOnboardingDraft({ beat, settings: factsToPartialSettings(confirmedFactsOnly(facts)), ...(extractCalls > 0 ? { callsUsed: extractCalls } : {}) });
   }, [base, draftChecked, beat, facts, extractCalls]);
 
-  // Every account is in the US (owner, 2026-10-07): the editors show feet/inches and pounds, so the
-  // saved display units say so too. Storage stays cm/kg.
-  // The practice answer replaces the practice flags the facts flow would carry (an allergen flag
-  // or another rule flag stays): the food deck, the preview and the save all read these facts.
-  const ruleFacts = useMemo<FactsLike>(() => {
-    if (!plan.practices) return facts;
-    const current = facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags);
-    return { ...facts, dietFlags: flagsWithPractices(current, plan.practices) };
-  }, [facts, plan.practices, base]);
-  const settings = useMemo(() => (base
-    ? settingsWithPrefsAnswers({ ...applyFactsToSettings(base, ruleFacts), heightUnit: "ft_in" as const, weightUnit: "lb" as const },
-      { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null })
-    : null), [base, ruleFacts, plan]);
+  const ruleFacts = useMemo<FactsLike>(() => !plan.practices ? facts
+    : { ...facts, dietFlags: flagsWithPractices(facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags), plan.practices) },
+  [facts, plan.practices, base]);
+  const settings = useMemo(() => base ? settingsWithPrefsAnswers(
+    { ...applyFactsToSettings(base, ruleFacts), heightUnit: "ft_in" as const, weightUnit: "lb" as const },
+    { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null },
+  ) : null, [base, ruleFacts, plan]);
   const today = todayIso();
-  // The round's taps AND the account's stored answers (final Sol review BLOCK): the server reads
-  // both, so a stored hold the round did not repeat still holds the pace here.
-  // A `409 rate_not_eligible` answer re-reads them, and holds the plan whatever that read says:
-  // the pace screen, the preview and the save then all drop the pace, never only a note.
   const storedState = useStoredEligibility(!!base, serverHeld ? 1 : 0);
-  const storedEligibility = storedState.eligibility;
-  const notedEligibility = useMemo(() => mergeEligibility(eligibilityFor(plan), storedEligibility),
-    [plan, storedEligibility]);
-  const baseEligibility = useMemo(() => serverHeldEligibility(notedEligibility, serverHeld),
-    [notedEligibility, serverHeld]);
+  const notedEligibility = useMemo(() => mergeEligibility(eligibilityFor(plan), storedState.eligibility), [plan, storedState.eligibility]);
+  const baseEligibility = useMemo(() => serverHeldEligibility(notedEligibility, serverHeld), [notedEligibility, serverHeld]);
   const minor = isMinor(facts.birthYear, today) || baseEligibility.minor;
-  const pace = useMemo(() => paceFor(settings, plan, baseEligibility, today),
-    [settings, plan, baseEligibility, today]);
-  /** Everything the beats answered, as the write path's state (facts-bridge.ts). Activity is the
-   *  person's chip or the inferred one; the pace is the confirmed tap only (V1, V3). */
+  const pace = useMemo(() => paceFor(settings, plan, baseEligibility, today), [settings, plan, baseEligibility, today]);
   const planState = useMemo<PlanStateAnswers>(() => ({
-    goalRateBpWeek: storedPace(pace, plan),
-    activityLevel: activityFor(plan.week),
-    trainingWeekdays: trainingWeekdaysFor(plan.week),
-    mealsPerDay: plan.day?.mealsPerDay ?? null,
-    firstMealTime: plan.day?.firstMealTime ?? null,
+    goalRateBpWeek: storedPace(pace, plan), activityLevel: activityFor(plan.week), trainingWeekdays: trainingWeekdaysFor(plan.week),
+    mealsPerDay: plan.day?.mealsPerDay ?? null, firstMealTime: plan.day?.firstMealTime ?? null,
     ...(plan.day ? { countryCode: plan.day.inUs ? ONBOARDING_COUNTRY_CHIP : null } : {}),
   }), [pace, plan]);
-  const onboardingState = useMemo(
-    () => (settings ? buildOnboardingStateFromFacts(settings, ruleFacts, planState) : null),
-    [settings, ruleFacts, planState]);
+  const onboardingState = useMemo(() => (settings ? buildOnboardingStateFromFacts(settings, ruleFacts, planState) : null), [settings, ruleFacts, planState]);
   const safetyAnswers = useMemo(() => safetyAnswersFrom(plan.safety), [plan.safety]);
-
   const foodAccess = useOnboardingFoodAccess(onboardingState);
-  // GPT-6 Sol round-1 BLOCK: `useStarterStep` was only enabled for "legacy", so a pilot account's
-  // `FoodsTopPickChips` (which reads `starter.choices`) always saw `null` — an empty picker and a
-  // "Pick for me" that could never select anything. Pilot accounts need the same
-  // safety-filtered starter list this shell now shows them.
-  // The love round starts with nothing marked: only foods the person taps (or Sprout fills in on
-  // request) are saved (live QA 2026-10-07: 29 unseen defaults were saved as Eats).
-  // The safety round's condition entries are saved with the plan; the Foods step judges the
-  // account as if they were stored, exactly as the save does.
   const pendingConditions = useMemo(() => safetyConditionEntries(safetyAnswers), [safetyAnswers]);
-  const starter = useStarterStep(onboardingState,
-    foodAccess.status === "legacy" || foodAccess.status === "pilot",
-    { preselectDefaults: false, pendingConditions });
-
-  const selectedStarterIds = Object.entries(starter.marks)
-    .filter(([, mark]) => mark === "eats").map(([id]) => id);
+  const starter = useStarterStep(onboardingState, foodAccess.status === "legacy" || foodAccess.status === "pilot", { preselectDefaults: false, pendingConditions });
+  const selectedStarterIds = Object.entries(starter.marks).filter(([, m]) => m === "eats").map(([id]) => id);
   const incompleteForPlan = !onboardingState || missingProfileFields(onboardingState, baseEligibility).length > 0;
-  // GPT-6 Sol round-2 WARN: an unexpected `buildCompletedSettings` error used to fall back to
-  // `plannedCount = 0`, which makes `starterProteinAvailability(..., 0).ready` trivially true
-  // (`selected >= 0`) — an error state silently looked exactly like "nothing to plan for, so
-  // anything passes" instead of "not ready". `plannedCountFailed` keeps that distinction and
-  // `planReady` below treats a failed derivation as NOT ready, fail-closed.
-  const [plannedCountFailed, plannedCount] = (() => {
-    if (incompleteForPlan || !settings || !onboardingState) return [false, 0] as const;
-    try {
-      return [false, mealCountFor(buildCompletedSettings(settings, onboardingState, new Date(), baseEligibility))] as const;
-    } catch {
-      return [true, 0] as const;
-    }
-  })();
-  // The ONE readiness answer (lib/foods/starter-availability.ts): the hint, Done, Pick for me, the
-  // reward preview and the save all read it. A legacy account also needs one protein per planned
-  // meal, capped at the proteins its rules leave; a pilot account has no such need.
+  const derived = useMemo(() => {
+    if (incompleteForPlan || !settings || !onboardingState) return { completed: null as Settings | null, failed: false };
+    try { return { completed: buildCompletedSettings(settings, onboardingState, new Date(), baseEligibility), failed: false }; }
+    catch { return { completed: null as Settings | null, failed: true }; }
+  }, [incompleteForPlan, settings, onboardingState, baseEligibility]);
+  const plannedCount = derived.completed ? mealCountFor(derived.completed) : 0;
   const planned = foodAccess.status === "legacy" ? plannedCount : 0;
   const readiness = starter.choices ? starterReadiness(starter.marks, starter.choices, planned) : null;
   const starterFree = readiness?.starterFree === true;
-  // The account as it stands (its other Eats and saved days), so a returning account's preview
-  // is Today's plan too (final Sol review BLOCK). Until it is read the reward card stays in its
-  // preparing state and "Use this plan" waits: no starter-only preview is ever shown.
+  const foodsReady = readiness?.ready === true;
   const previewAccount = usePreviewAccount(beat === "reward");
-  const planReady = previewAccount !== null && settings !== null && onboardingState !== null
-    && missingProfileFields(onboardingState, baseEligibility).length === 0 && !plannedCountFailed
-    && (
-      // GPT-6 Sol round-2 BLOCK: pilot used to need no verified food state at all — reaching
-      // "Use this plan" with `starter.choices` still `null` (never loaded, or a failed reread)
-      // was possible. Pilot now needs the same "a safety-filtered list exists and the current
-      // marks are valid against it" floor legacy already had.
-      (foodAccess.status === "pilot" || foodAccess.status === "legacy") && readiness?.ready === true
-    );
+  const planReady = previewAccount !== null && !!derived.completed && !derived.failed && (foodAccess.status === "pilot" || foodAccess.status === "legacy") && foodsReady;
 
-  /** A pure preview of tomorrow's targets — never writes anything. `null` while a required fact
-   *  is still missing (every account starts here until the facts beat, lane 3, is answered); the
-   *  reward card renders its own "preparing" state for that, not a crash. */
   const targets = useMemo<RewardPlateTargets | null>(() => {
-    if (!settings || !onboardingState || (beat === "reward" && previewAccount === null)) return null;
-    if (missingProfileFields(onboardingState, baseEligibility).length > 0) return null;
-    try {
-      const completed = buildCompletedSettings(settings, onboardingState, new Date(), baseEligibility);
-      const profile = completed.activeTargetProfile;
-      return profile ? { training: profile.training, rest: profile.rest } : null;
-    } catch {
-      return null;
-    }
-  }, [settings, onboardingState, baseEligibility, beat, previewAccount]);
-
-  /** The foods the reward card names: the person's own taps first (in tap order), then the rest
-   *  of the loved foods (Sprout's picks) in deck order. Live QA 2026-10-07 (defect 5): this used
-   *  to take the first default per role, so after "pick for me" it always said chicken, rice, oil. */
+    if (!derived.completed || (beat === "reward" && previewAccount === null)) return null;
+    const p = derived.completed.activeTargetProfile;
+    return p ? { training: p.training, rest: p.rest } : null;
+  }, [derived.completed, beat, previewAccount]);
   const lovedFoods = useMemo<RewardPlateFood[]>(() => {
     if (!starter.choices) return [];
-    const loved = starter.choices.filter((item) => starter.marks[item.id] === "eats");
-    const byId = new Map(loved.map((item) => [item.id, item]));
-    const ordered = [
-      ...userPicks.map((id) => byId.get(id)).filter((item): item is NonNullable<typeof item> => !!item),
-      ...loved.filter((item) => !userPicks.includes(item.id)),
-    ];
-    // The same short names the food grid used ("Chicken", not "Chicken breast, roasted"), six at
-    // most, so the card stays one glance tall.
-    return ordered.slice(0, 6).map((item) => ({
-      id: item.id, name: foodShortName(item.id, dbFood(item.id)?.name ?? item.id),
-      role: item.role as RewardPlateFood["role"],
-    }));
+    const loved = starter.choices.filter((i) => starter.marks[i.id] === "eats");
+    const byId = new Map(loved.map((i) => [i.id, i]));
+    return [...userPicks.map((id) => byId.get(id)).filter((i): i is NonNullable<typeof i> => !!i), ...loved.filter((i) => !userPicks.includes(i.id))]
+      .slice(0, 6).map((i) => ({ id: i.id, name: foodShortName(i.id, dbFood(i.id)?.name ?? i.id), role: i.role as RewardPlateFood["role"] }));
   }, [starter.choices, starter.marks, userPicks]);
-
-  /** The meals Today will open on, built by Today's own `resolveDay` over the picked foods
-   *  (`lib/onboarding/plan-preview.ts`), so the preview and Today agree. Empty while anything is
-   *  missing. */
   const previewMeals = useMemo<PlanPreviewMeal[]>(() => {
-    if (beat !== "reward" || !previewAccount || !settings || !onboardingState || !starter.choices) return [];
-    if (missingProfileFields(onboardingState, baseEligibility).length > 0) return [];
-    try {
-      const completed = buildCompletedSettings(settings, onboardingState, new Date(), baseEligibility);
-      const picked = starter.choices.filter((item) => starter.marks[item.id] === "eats")
-        .map((item) => starterFood(item.id, "eats"));
-      return onboardingPlanPreview(completed, picked, todayIso(), previewAccount)
-        .meals.slice(0, 3);
-    } catch {
-      return [];
-    }
-  }, [beat, settings, onboardingState, baseEligibility, starter.choices, starter.marks, previewAccount]);
-
-  /** "Your day" defaults and the plan card's named defaults: the meal count "Pick for me" gives
-   *  for this plan's calories, and the first time the plan actually uses. */
+    if (beat !== "reward" || !previewAccount || !derived.completed || !starter.choices) return [];
+    try { return onboardingPlanPreview(derived.completed, starter.choices.filter((i) => starter.marks[i.id] === "eats").map((i) => starterFood(i.id, "eats")), todayIso(), previewAccount).meals.slice(0, 3); }
+    catch { return []; }
+  }, [beat, previewAccount, derived.completed, starter.choices, starter.marks]);
   const dayDefaults = useMemo(() => {
     const fallback = { derivedCount: 3, mealCount: 3, firstMealTime: "08:00" };
-    if (!settings || !onboardingState) return fallback;
-    if (missingProfileFields(onboardingState, baseEligibility).length > 0) return fallback;
+    if (!derived.completed || !settings || !onboardingState) return fallback;
     try {
-      const now = new Date();
-      const auto = buildCompletedSettings(settings,
-        { ...onboardingState, mealsPerDay: null, firstMealTime: null }, now, baseEligibility);
-      const chosen = buildCompletedSettings(settings, onboardingState, now, baseEligibility);
-      const first = resolveSlotTimes("rest", chosen)[0]?.time ?? "08:00";
-      return { derivedCount: mealCountFor(auto), mealCount: mealCountFor(chosen), firstMealTime: first };
-    } catch {
-      return fallback;
-    }
-  }, [settings, onboardingState, baseEligibility]);
-
+      const auto = buildCompletedSettings(settings, { ...onboardingState, mealsPerDay: null, firstMealTime: null }, new Date(), baseEligibility);
+      return { derivedCount: mealCountFor(auto), mealCount: mealCountFor(derived.completed), firstMealTime: resolveSlotTimes("rest", derived.completed)[0]?.time ?? "08:00" };
+    } catch { return fallback; }
+  }, [derived.completed, settings, onboardingState, baseEligibility]);
   const planNotes = useMemo<PlanNote[]>(() => {
-    const notes = planCardNotes({ goal: facts.goal, answers: plan, pace, eligibility: notedEligibility,
-      mealCount: dayDefaults.mealCount, firstMealTime: dayDefaults.firstMealTime });
-    // The server held the pace: its reason (the account's saved answers) replaces the generic one.
-    return serverHeld
-      ? [...notes.filter((note) => note.id !== "held"),
-        { id: "held", text: "Your saved health answers keep calories about where you burn." }]
-      : notes;
+    const notes = planCardNotes({ goal: facts.goal, answers: plan, pace, eligibility: notedEligibility, mealCount: dayDefaults.mealCount, firstMealTime: dayDefaults.firstMealTime });
+    return serverHeld ? [...notes.filter((n) => n.id !== "held"), { id: "held", text: "Your saved health answers keep calories about where you burn." }] : notes;
   }, [facts.goal, plan, pace, notedEligibility, dayDefaults, serverHeld]);
-
-  /** B8: the answers the plan card reads back, each with a Change back to its beat. Only beats the
-   *  person actually answered; the pace only when it offered a choice. */
   const answerEdits = useMemo<RewardAnswerEdit[]>(() => {
-    const edits: RewardAnswerEdit[] = [];
-    const list = (ids: readonly string[], label: (id: string) => string) =>
-      ids.length === 0 ? "None" : ids.map(label).join(", ");
-    if (plan.paceBp !== null && pace?.kind === "choices") {
-      const chosen = pace.choices.find((choice) => choice.bp === plan.paceBp);
-      if (chosen) edits.push({ beat: "pace", label: "Pace", value: chosen.label });
-    }
-    if (plan.day) {
-      const count = plan.day.mealsPerDay ?? dayDefaults.mealCount;
-      edits.push({ beat: "day", label: "Your day",
-        value: `${count} meals, first at ${clock12(plan.day.firstMealTime ?? dayDefaults.firstMealTime)}` });
-    }
-    if (plan.practices) edits.push({ beat: "practices", label: "Food rules", value: list(plan.practices, practiceLabel) });
-    if (plan.dislikes) edits.push({ beat: "dislikes", label: "Foods to skip", value: list(plan.dislikes, dislikeTileLabel) });
-    if (plan.cuisines) edits.push({ beat: "cuisines", label: "Cuisines", value: list(plan.cuisines, cuisineLabel) });
-    if (lovedFoods.length > 0) {
-      edits.push({ beat: "foods", label: "Foods you like", value: list(lovedFoods.map((food) => food.name), (name) => name) });
-    }
-    return edits;
+    const list = (ids: readonly string[], label: (id: string) => string) => (ids.length === 0 ? "None" : ids.map(label).join(", "));
+    const chosenPace = plan.paceBp !== null && pace?.kind === "choices" ? pace.choices.find((c) => c.bp === plan.paceBp) : null;
+    return [
+      ...(chosenPace ? [{ beat: "pace" as const, label: "Pace", value: chosenPace.label }] : []),
+      ...(plan.day ? [{ beat: "day" as const, label: "Your day", value: `${plan.day.mealsPerDay ?? dayDefaults.mealCount} meals, first at ${clock12(plan.day.firstMealTime ?? dayDefaults.firstMealTime)}` }] : []),
+      ...(plan.practices ? [{ beat: "practices" as const, label: "Food rules", value: list(plan.practices, practiceLabel) }] : []),
+      ...(plan.dislikes ? [{ beat: "dislikes" as const, label: "Foods to skip", value: list(plan.dislikes, dislikeTileLabel) }] : []),
+      ...(plan.cuisines ? [{ beat: "cuisines" as const, label: "Cuisines", value: list(plan.cuisines, cuisineLabel) }] : []),
+      ...(lovedFoods.length > 0 ? [{ beat: "foods" as const, label: "Foods you like", value: list(lovedFoods.map((f) => f.name), (n) => n) }] : []),
+    ];
   }, [plan, pace, dayDefaults, lovedFoods]);
 
-  /** A tap in the foods beat: the starter mark, plus the tap order the reward card reads. */
-  function markFood(id: string, mark: StarterMark) {
+  const markFood = (id: string, mark: StarterMark) => {
     starter.mark(id, mark);
-    setTappedOff((current) => {
-      const next = new Set(current);
-      if (mark === "eats") next.delete(id); else next.add(id);
-      return next;
-    });
-    setUserPicks((current) => mark === "eats"
-      ? (current.includes(id) ? current : [...current, id])
-      : current.filter((pick) => pick !== id));
-  }
-
-  /** Whether a later beat is already settled for these answers, so the walk forward skips it.
-   *  The pace counts as settled only when the route needs none or a valid preset is confirmed. */
-  function settled(next: PlanBeat, answers: PlanAnswers, stored: TargetEligibility | null): boolean {
-    if (next === "week") return answers.week !== null;
-    if (next === "safety") return answers.safety !== null;
+    setTappedOff((cur) => { const n = new Set(cur); if (mark === "eats") n.delete(id); else n.add(id); return n; });
+    setUserPicks((cur) => (mark === "eats" ? (cur.includes(id) ? cur : [...cur, id]) : cur.filter((p) => p !== id)));
+  };
+  const settled = (next: PlanBeat, answers: PlanAnswers, stored: TargetEligibility | null) => {
     if (next === "pace") {
-      // The same eligibility the plan is built under: these answers' taps, the account's stored
-      // holds and a server refusal (final Sol review BLOCK).
-      const eligibility = serverHeldEligibility(
-        mergeEligibility(eligibilityFor(answers), stored), serverHeld);
-      const nextPace = paceFor(settings, answers, eligibility, today);
+      const nextPace = paceFor(settings, answers, serverHeldEligibility(mergeEligibility(eligibilityFor(answers), stored), serverHeld), today);
       return !paceBeatNeeded(nextPace) || storedPace(nextPace, answers) !== null;
     }
-    if (next === "day") return answers.day !== null;
-    if (next === "practices") return (answers.practices ?? null) !== null;
-    if (next === "dislikes") return (answers.dislikes ?? null) !== null;
-    if (next === "cuisines") return (answers.cuisines ?? null) !== null;
     if (next === "foods") return returnToReward && foodsReady && !recheckFoods.current;
-    return false;
-  }
-
-  /** QUESTION-SET-v2.md §6: the next beat after `from` that still needs an answer. Under 18
-   *  stops at the friendly stop; the body facts come back first if any is still missing (the
-   *  safety card can open early from a typed health detail). */
-  function forward(from: "facts" | PlanBeat, answers: PlanAnswers, stored: TargetEligibility | null) {
+    return next === "reward" ? false : (answers[next] ?? null) !== null;
+  };
+  const forward = (from: "facts" | PlanBeat, answers: PlanAnswers, stored: TargetEligibility | null) => {
     setSafetyNote(null);
     if (!allRequiredFactsConfirmed(facts)) { advance("facts"); return; }
     if (minor || stored?.minor) { advance("minor"); return; }
-    const start = from === "facts" ? 0 : PLAN_ORDER.indexOf(from) + 1;
-    const next = PLAN_ORDER.slice(start).find((candidate) => !settled(candidate, answers, stored)) ?? "reward";
+    const next = PLAN_ORDER.slice(from === "facts" ? 0 : PLAN_ORDER.indexOf(from) + 1).find((c) => !settled(c, answers, stored)) ?? "reward";
     if (next === "reward") setReturnToReward(false);
     advance(next);
-  }
-
-  /**
-   * `forward`, once the account's stored holds are read (final Sol review BLOCK): a walk that
-   * could reach the pace waits for that read, and a failed read stays on this step with a retry
-   * line, so an unread account is never routed as one with no stored hold.
-   */
-  async function walk(from: "facts" | PlanBeat, answers: PlanAnswers = plan,
-    freshStored?: TargetEligibility) {
-    // A caller that has just re-read the stored holds (the safety round after a rule edit) routes
-    // on that read: this render's `storedState` still holds the older one.
+  };
+  async function walk(from: "facts" | PlanBeat, answers: PlanAnswers = plan, freshStored?: TargetEligibility) {
     if (freshStored) { forward(from, answers, freshStored); return; }
-    // The pace is reachable only once the week and the safety round are answered.
-    const paceReachable = answers.week !== null && answers.safety !== null;
-    if (storedState.status === "ready" || !paceReachable) {
-      forward(from, answers, storedState.eligibility);
-      return;
-    }
+    if (storedState.status === "ready" || !(answers.week !== null && answers.safety !== null)) { forward(from, answers, storedState.eligibility); return; }
     setCheckingRules(true);
     let stored: TargetEligibility | null;
-    try {
-      stored = await storedState.refresh();
-    } finally {
-      setCheckingRules(false);
-    }
+    try { stored = await storedState.refresh(); } finally { setCheckingRules(false); }
     if (!stored) { setLeaveError(HEALTH_ANSWERS_UNCHECKED); return; }
-    setLeaveError(null);
-    forward(from, answers, stored);
+    setLeaveError(null); forward(from, answers, stored);
   }
-
-  /** "That's me": only shown once every required field is confirmed. */
-  function confirmFacts() {
-    if (allRequiredFactsConfirmed(facts)) void walk("facts");
-  }
-
-  /** A beat's Next: store its answer, then walk on (or back to the plan card after a Change). */
-  function answerPlan(from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) {
-    const next = { ...plan, ...patch };
-    setPlan(next);
-    void walk(from, next, freshStored);
-  }
-
-  /** The plan card's Change link: reopen that beat; a week or safety change re-asks the pace,
-   *  whose numbers depend on both. */
-  function changeFromPlan(target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) {
+  const answerPlan = (from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) => {
+    const next = { ...plan, ...patch }; setPlan(next); void walk(from, next, freshStored);
+  };
+  const changeFromPlan = (target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) => {
     setReturnToReward(true);
     if (target === "practices" || target === "safety") recheckFoods.current = true;
-    if (target === "week" || target === "safety") setPlan((current) => ({ ...current, paceBp: null }));
+    if (target === "week" || target === "safety") setPlan((cur) => ({ ...cur, paceBp: null }));
     advance(target);
-  }
-
-  function pickGoal(key: Goal) {
-    // A direct tap is a confirmed, high-confidence answer — never a ghost guess (BRIEF.md §2:
-    // "no safe default exists for this field... a tap is the only way this resolves").
-    setFacts((current) => ({ ...current, goal: key, confidence: { ...current.confidence, goal: 1 } }));
-    advance("facts");
-  }
-
-  /** An answer from the open question — confirmed, high confidence, never a guess. */
-  function answerFact(answer: FactAnswer) {
-    setFacts((current) => ({
-      ...current, [answer.key]: answer.value, confidence: { ...current.confidence, [answer.key]: 1 },
-    }));
-    setEditingField(null);
-    setComposerNote(null);
-  }
-
-  /** The question the facts beat asks now: the one the person tapped to change, else the first
-   *  required field not yet confirmed. `null` once every one is confirmed. */
-  const askingField: OnboardingFactKey | null = beat === "facts"
-    ? (editingField ?? firstUnconfirmedField(facts)) : null;
-  // Followups #18: step and question timing only, never an answer (onboarding-telemetry.ts).
+  };
+  const askingField: OnboardingFactKey | null = beat === "facts" ? (editingField ?? firstUnconfirmedField(facts)) : null;
   const telemetry = useOnboardingTelemetry(beat, askingField);
 
-  /** The dock's text composer on opener and facts (`typed-answer.ts`): the asked question's own
-   *  unit first, then the extract client. A health or allergy detail opens the safety card. */
   async function submitTyped(text: string) {
-    // A spoken answer reaches here only through the same Send, once the mic has let go of the box.
     if (reading || dictation.locked) return;
-    const from = beat;
-    setReading(true);
+    const from = beat; setReading(true);
     try {
       const answer = await readTypedAnswer(text, from === "facts" ? askingField : null, { callsUsed: extractCalls });
       setExtractCalls(answer.callsUsed);
       if (answer.status === "blocked") {
-        setTyped("");
-        setComposerNote(null);
-        setSafetyNote(BLOCKED_NOTE);
-        advance("safety");
-        return;
+        setTyped(""); setComposerNote(null); setSafetyNote("That sounds like a health or allergy detail. Tap what applies here, so every plan respects it.");
+        advance("safety"); return;
       }
       if (answer.status === "unread") { setComposerNote(UNREAD_NOTE); return; }
-      setFacts((current) => mergeTypedFacts(current, answer.facts));
-      setTyped("");
-      setComposerNote(null);
-      setEditingField(null);
+      setFacts((cur) => mergeTypedFacts(cur, answer.facts)); setTyped(""); setComposerNote(null); setEditingField(null);
       if (from === "opener") advance("facts");
-    } catch {
-      setComposerNote(UNREAD_NOTE);
-    } finally {
-      setReading(false);
-    }
+    } catch { setComposerNote(UNREAD_NOTE); } finally { setReading(false); }
   }
-
-  /** The safety round's Continue (or "No, none of these"). When the rule editor was opened,
-   *  ONB2-RULE-REREAD: re-read the account's rules before any food UI, failing closed. A changed
-   *  safety answer re-asks the pace, since a hold removes it. */
   async function safetyDone(result: SafetyRoundResult) {
     if (checkingRules) return;
     const { rulesEdited: editedHere, ...round } = result;
-    const rulesEdited = editedHere || rulesTouched.current;
     for (const pick of round.picks.length > 0 ? round.picks : ["none"]) onAllergyAnswer?.(pick);
     let freshStored: TargetEligibility | undefined;
-    if (rulesEdited) {
+    if (editedHere || rulesTouched.current) {
       setCheckingRules(true);
       try {
-        // The reread must judge the account under the answers just given, not the render's older
-        // ones (a pregnancy tap withholds tuna), so it takes this round's conditions explicitly.
-        const freshChoices = await starter.reread(safetyConditionEntries(safetyAnswersFrom(round)));
-        if (!freshChoices) { setLeaveError(RULES_UNVERIFIED); return; }
-        // A profile saved in the round's editor (kidney disease, eating-disorder recovery,
-        // pregnancy, lactation, under 18) is a stored hold: read it now, so the pace and your-day
-        // beats that follow are routed under it, never under the hold-free read from before.
+        if (!await starter.reread(safetyConditionEntries(safetyAnswersFrom(round)))) { setLeaveError(RULES_UNVERIFIED); return; }
         const stored = await storedState.refresh();
         if (!stored) { setLeaveError(HEALTH_ANSWERS_UNCHECKED); return; }
         freshStored = stored;
-      } finally {
-        setCheckingRules(false);
-      }
+      } finally { setCheckingRules(false); }
     }
-    rulesTouched.current = false;
-    setLeaveError(null);
+    rulesTouched.current = false; setLeaveError(null);
     answerPlan("safety", { safety: round, paceBp: plan.safety === null ? plan.paceBp : null }, freshStored);
   }
-
-  /** Fills only the groups still short (a legacy plan needs one protein per planned meal), never
-   *  touching a tap, then moves on — but only when the filled selection is one the plan can use.
-   *  GPT-6 Sol BLOCK (onb2-p0): with too few foods the rules allow (or that the person left on),
-   *  it used to move on anyway, and "Use this plan" then took the skip path. Now it stays on Foods
-   *  and says what to do. */
   function pickForMe() {
-    if ((foodAccess.status !== "pilot" && foodAccess.status !== "legacy") || !starter.choices) {
-      setPlanNotice(RULES_UNCHECKED_NOTICE);
-      return;
-    }
-    const choices = starter.choices;
-    const need = foodAccess.status === "legacy" ? { protein: Math.max(2, plannedCount) } : {};
-    // Nothing eligible: there is nothing to fill, and finishing without foods is the right path.
-    const added = starterFillShortRoles(choices, starter.marks, need, tappedOff, starterFillOrder);
+    if ((foodAccess.status !== "pilot" && foodAccess.status !== "legacy") || !starter.choices) { setPlanNotice(NOTICES.rulesUnchecked); return; }
+    const added = starterFillShortRoles(starter.choices, starter.marks, foodAccess.status === "legacy" ? { protein: Math.max(2, plannedCount) } : {}, tappedOff, starterFillOrder);
     for (const id of added) starter.mark(id, "eats");
-    const filled: Record<string, StarterMark> = { ...starter.marks };
-    for (const id of added) filled[id] = "eats";
-    if (selectionUsable(filled, choices)) { advance("reward"); return; }
-    setPlanNotice(FOODS_SHORT_NOTICE);
+    const filled: Record<string, StarterMark> = { ...starter.marks }; for (const id of added) filled[id] = "eats";
+    if (starterReadiness(filled, starter.choices, planned).ready) advance("reward"); else setPlanNotice(NOTICES.foodsShort);
   }
-
-  /** The selection rule "Use this plan" saves under: two foods per group, and for a legacy plan
-   *  enough distinct proteins for its meals. */
-  function selectionUsable(marks: Readonly<Record<string, StarterMark>>, choices: readonly Starter[]): boolean {
-    return starterReadiness(marks, choices, planned).ready;
-  }
-
-  /** The account's real skip path (`lib/profile/onboarding-client.ts`, the same functions and the
-   *  same gate `OnboardingFlow.tsx`'s own `skip()`/`settingsAccepted()` use): queues the skip stamp,
-   *  then only leaves once BOTH halves of that gate hold — the drain (the queued write actually
-   *  reached the server) and the mirror (the device's own row really carries the stamp). A queued-
-   *  only write is what sends a "finished" account back to onboarding on its next load. */
   const leaveOnboarding = useCallback(async () => {
-    if (leaving.current) return;
-    leaving.current = true;
-    skipTried.current = true;
-    setConfirmSkipAt(null);
-    setLeaveError(null);
-    setSaveFailed(false);
-    setSavingState({ title: "Saving…", step: "Taking you to Today." });
+    if (!tryLockLeave()) return;
+    markSkipTried(); setConfirmSkipAt(null); setLeaveError(null); setSaveFailed(false); setSavingState({ title: "Saving…", step: "Taking you to Today." });
     try {
-      const accountSettings = base ?? await loadOnboardingSettings();
-      await persistSkippedOnboarding(accountSettings);
-      const drained = await flushOutboxNow(accountHandle());
-      const mirrored = drained ? await mirroredOnboardedAt() : null;
-      if (mirrored === null) throw new Error(ONBOARDING_SYNC_WARNING);
-      await clearOnboardingDraft();
-      await telemetry.finish();
-      router.replace("/");
-    } catch {
-      setLeaveError(ONBOARDING_SYNC_WARNING);
-      leaving.current = false;
-      setSavingState(null);
-    }
-  }, [router, base, telemetry]);
+      await persistSkip(base ?? await loadOnboardingSettings());
+      if (!await drainAndMirror()) throw new Error(ONBOARDING_SYNC_WARNING);
+      await clearOnboardingDraft(); await telemetry.finish(); router.replace("/");
+    } catch { setLeaveError(ONBOARDING_SYNC_WARNING); unlockLeave(); setSavingState(null); }
+  }, [router, base, telemetry, tryLockLeave, unlockLeave, markSkipTried, persistSkip, drainAndMirror]);
 
-  /** "Use this plan": one call to `saveOnboardingPlan` (lib/onboarding/save-plan.ts — profile,
-   *  target revision and constraints in parallel, one fresh rules read for the food write
-   *  (ONB2-RULE-REREAD), batched food writes, then the drain-and-mirror gate), behind the
-   *  full-screen saving state. The profile write is guarded here so a retry after a later failure
-   *  never mints a second target revision (GPT-6 Sol round-1/2 BLOCK); a constraints-only failure
-   *  retries the constraints alone. */
   const savePlanAndFinish = useCallback(async () => {
-    if (leaving.current) return;
+    if (!tryLockLeave()) return;
     setConfirmSkipAt(null);
-    if (!settings || !onboardingState) { setLeaveError(ONBOARDING_SYNC_WARNING); setSaveFailed(true); return; }
-    leaving.current = true;
-    // Never save on an unread account (final Sol review BLOCK): the stored holds decide the pace.
+    if (!settings || !onboardingState) { setLeaveError(ONBOARDING_SYNC_WARNING); setSaveFailed(true); unlockLeave(); return; }
     let stored = storedState.eligibility;
     if (storedState.status !== "ready") {
       stored = await storedState.refresh();
-      if (!stored) { leaving.current = false; setLeaveError(HEALTH_ANSWERS_UNCHECKED); setSaveFailed(true); return; }
+      if (!stored) { unlockLeave(); setLeaveError(HEALTH_ANSWERS_UNCHECKED); setSaveFailed(true); return; }
     }
-    const title = "Building your plan…";
-    setSavingState({ title, step: "Saving your profile, targets and foods." });
-    setLeaveError(null);
+    setSavingState({ title: "Building your plan…", step: "Saving your profile, targets and foods." }); setLeaveError(null);
     const writesFoods = foodAccess.status === "legacy" || foodAccess.status === "pilot";
-    // GPT-6 Sol BLOCK (onb2-p0): ONE target request id per save, kept in the resume draft, so a
-    // retry after a lost target answer (the revision committed, the answer never arrived) is the
-    // same request and the server writes one revision. A changed answer is a new request.
     const requestKey = onboardingTargetRequestKey(onboardingState, safetyAnswers);
-    const targetRequestId = await onboardingTargetRequestId(requestKey);
     const result = await saveOnboardingPlan({
-      settings, onboardingState, safety: safetyAnswers, targetRequestId,
+      settings, onboardingState, safety: safetyAnswers, targetRequestId: await onboardingTargetRequestId(requestKey),
       storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
       starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
     }, {
-      persistPlan: async (planSettings, state, now, deps, safety, requestId, held, options) => {
-        if (profileWritten.current && profileWrittenKey.current === requestKey) {
-          return { settings: planSettings, constraintsSaved: constraintsSaved.current,
-            ...(pendingStamp.current ? { stamp: pendingStamp.current } : {}) };
-        }
-        const written = await persistCompletedOnboarding(planSettings, state, now, deps, safety, requestId, held,
-          options);
-        // Final Sol review r3 BLOCK: a failed safety-condition write wrote nothing, so Try again
-        // must run the whole save again, not skip to a constraints retry it cannot satisfy.
-        if (written.profileWritten === false) return written;
-        profileWritten.current = true;
-        profileWrittenKey.current = requestKey;
-        pendingStamp.current = written.stamp ?? null;
-        constraintsSaved.current = written.constraintsSaved;
-        return written;
-      },
-      retryConstraints: async (flags) => {
-        const ok = await retryOnboardingConstraints(flags);
-        if (ok) constraintsSaved.current = true;
-        return ok;
-      },
+      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(requestKey, s, st, now, deps, safety, reqId, held, opts),
+      retryConstraints,
     });
     if (!result.ok) {
-      // `starter_rules` (W062): a fresh read of the food rules withholds a picked food or leaves a
-      // group short. The guard stays held through the re-read and the move back to Foods, so a
-      // second tap cannot start a save on the stale list; then the person sees which food and rule.
       if (result.code === "starter_rules") {
         setSaveFailed(false);
-        try {
-          await starter.reread();
-          advance("foods");
-          setLeaveError(result.error);
-        } finally {
-          leaving.current = false;
-          setSavingState(null);
-        }
+        try { await starter.reread(); advance("foods"); setLeaveError(result.error); } finally { unlockLeave(); setSavingState(null); }
         return;
       }
-      leaving.current = false;
-      setSavingState(null);
-      // `422 adult_only`: no plan is built; the friendly stop, not an error line.
+      unlockLeave(); setSavingState(null);
       if (result.code === "adult_only") { setLeaveError(null); advance("minor"); return; }
-      // `409 rate_not_eligible`: the account's stored answers hold the pace; the plan card says so
-      // and the next tap saves at maintenance (the server holds it whatever the phone sends).
       setSaveFailed(true);
-      if (result.code === "rate_not_eligible") { setServerHeld(true); setLeaveError(RATE_NOT_ELIGIBLE_ERROR); return; }
-      setLeaveError(result.error);
+      setLeaveError(result.code === "rate_not_eligible" ? (setServerHeld(true), RATE_NOT_ELIGIBLE_ERROR) : result.error);
       return;
     }
     if (tribe) void persistTribeBestEffort(tribe);
-    setSavingState({ title, step: "Opening Today." });
-    await clearOnboardingDraft();
-    await telemetry.finish();
-    router.replace("/");
+    setSavingState({ title: "Building your plan…", step: "Opening Today." });
+    await clearOnboardingDraft(); await telemetry.finish(); router.replace("/");
   }, [router, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount,
-    storedState, serverHeld, telemetry, starter, tribe]);
+    storedState, serverHeld, telemetry, starter, tribe, tryLockLeave, unlockLeave, persistCompleted, retryConstraints, advance]);
 
-  const skipNow = onSkip ?? (() => void leaveOnboarding());
-  /** "Skip for now": once anything is answered (past the opener), one more tap confirms it, so a
-   *  slipped thumb never throws the answers away. A skip already sent (its retry) goes at once. */
+  const confirmSkip = confirmSkipAt !== null && confirmSkipAt === beat;
   const handleSkip = () => {
-    if (beat !== "opener" && !skipTried.current && !confirmSkip) { setConfirmSkipAt(beat); return; }
-    setConfirmSkipAt(null);
-    skipNow();
+    if (beat !== "opener" && !hasTriedSkip() && !confirmSkip) { setConfirmSkipAt(beat); return; }
+    setConfirmSkipAt(null); (onSkip ?? (() => void leaveOnboarding()))();
   };
-  /** "Use this plan". GPT-6 Sol BLOCK (onb2-p0): it never takes the skip path. A plan that is not
-   *  ready yet says why and stays; only "Skip for now" skips. */
   const handleComplete = onComplete ?? (() => {
     if (planReady) { setPlanNotice(null); void savePlanAndFinish(); return; }
-    setPlanNotice(incompleteForPlan || plannedCountFailed ? PROFILE_SHORT_NOTICE : PLAN_FOODS_SHORT_NOTICE);
+    setPlanNotice(incompleteForPlan || derived.failed ? NOTICES.profileShort : NOTICES.planFoodsShort);
   });
-
-  /** The foods beat is done once the selection is one the plan can use. */
-  const foodsReady = readiness?.ready === true;
-  const lovedCount = selectedStarterIds.length;
-  // "Use this plan" appears once the reward card shows Today's plan (the account read answered).
-  // The facts beat types into its own question's box: the dock there is voice only, and with no
-  // voice on this device there is no dock at all (never two boxes for one answer).
-  const dockMode: OnboardingDockMode | null = beat === "reward" && previewAccount === null ? null
-    : beat === "foods" && foodsReady ? "confirm"
-    : beat === "facts" && askingField && !dictation.available ? null
-    : BEAT_DOCK[beat];
-  /** B8: Back is offered on every beat after the opener that has one to go to, and held while an
-   *  answer is being read, checked or saved (or the mic is open), so no late walk lands after it. */
-  const canGoBack = beat !== "opener" && beat !== "minor" && saving === null
-    && backTarget(history, beat, PROGRESS_ORDER, ["minor"]) !== null;
-  const backHeld = checkingRules || confirmingFoods || reading || ruleWriting
-    || dictation.locked || dictation.hearing;
-  const composerLine = composerNote ?? dictation.line
-    ?? (beat === "opener" && typed.trim() === "" ? OPENER_EXAMPLE : null);
-
-  /** Foods "Done": ONB2-RULE-REREAD (Sol r6 BLOCK on onb2-l4-r2). `starter.choices` here can be
-   *  minutes stale — a rule saved mid-flow through the inline rule editor never retriggers the
-   *  hook's own effect — so this re-reads the account's rules right now, the same discipline
-   *  `allergyRulesConfirmed` above already applies to the safety→foods hop, before ever trusting
-   *  the selection enough to show the reward beat (and, from there, to write it). A dropped or
-   *  failed reread fails closed: stay on Foods with a clear error rather than advance on a stale
-   *  list. */
   async function confirmFoodsAndAdvance() {
     if (confirmingFoods) return;
     setConfirmingFoods(true);
     try {
-      const freshChoices = await starter.reread();
-      if (!freshChoices) {
-        setLeaveError("Couldn’t verify your food rules. Try again.");
-        return;
-      }
-      if (!selectionUsable(starter.marks, freshChoices)) {
-        setLeaveError("A rule just changed what's safe to eat — choose again below.");
-        return;
-      }
+      const fresh = await starter.reread();
+      if (!fresh) { setLeaveError(RULES_UNVERIFIED); return; }
+      if (!starterReadiness(starter.marks, fresh, planned).ready) { setLeaveError("A rule just changed what's safe to eat — choose again below."); return; }
       advance("reward");
-    } finally {
-      setConfirmingFoods(false);
-    }
+    } finally { setConfirmingFoods(false); }
   }
 
-  function handleDockConfirm() {
-    if (beat === "reward") handleComplete();
-    else if (beat === "foods" && foodsReady) void confirmFoodsAndAdvance();
-  }
+  const dockMode: OnboardingDockMode | null = beat === "reward" && previewAccount === null ? null
+    : beat === "foods" && foodsReady ? "confirm" : beat === "facts" && askingField && !dictation.available ? null : meta.dock ?? null;
+  const canGoBack = beat !== "opener" && beat !== "minor" && saving === null && backTarget(history, beat, PROGRESS_ORDER, ["minor"]) !== null;
+  const backHeld = checkingRules || confirmingFoods || reading || ruleWriting || dictation.locked || dictation.hearing;
+  const composerLine = composerNote ?? dictation.line ?? (beat === "opener" && typed.trim() === "" ? "Like: lose fat, 34, 5 10, 170 lb" : null);
 
-  const foodsContent = (() => {
+  function renderFoods() {
     if (foodAccess.status === "pilot" || foodAccess.status === "legacy") {
-      if (!starter.choices) {
-        // Loading, a read failure and a pending rule review are not "nothing to suggest": the
-        // person never finishes on an empty list the rules never produced.
-        if (!starter.error) return <Placeholder label="Checking your food rules…" />;
-        return <div className="flex flex-col items-center gap-3" data-testid="foods-rules-unavailable">
+      if (!starter.choices) return !starter.error ? <Placeholder label="Checking your food rules…" /> : (
+        <div className="flex flex-col items-center gap-3" data-testid="foods-rules-unavailable">
           <Placeholder label={starter.error} />
-          {!starter.error.startsWith("Review your food rules")
-            && <Button variant="tertiary" size="md" onClick={starter.retry}>Try again</Button>}
-        </div>;
-      }
-      if (foodAccess.status === "pilot") {
-        return <FoodsTopPickChips choices={starter.choices} marks={starter.marks} onMark={markFood} />;
-      }
-      return <FallingFoodPile choices={starter.choices} marks={starter.marks} onMark={markFood}
-        plannedMeals={planned} shownIds={shownFoodIds}
-        onShown={(id) => setShownFoodIds((current) => current.includes(id) ? current : [...current, id])} />;
+          {!starter.error.startsWith("Review your food rules") && <Button variant="tertiary" size="md" onClick={starter.retry}>Try again</Button>}
+        </div>
+      );
+      return foodAccess.status === "pilot" ? <FoodsTopPickChips choices={starter.choices} marks={starter.marks} onMark={markFood} />
+        : <FallingFoodPile choices={starter.choices} marks={starter.marks} onMark={markFood} plannedMeals={planned}
+            shownIds={shownFoodIds} onShown={(id) => setShownFoodIds((cur) => (cur.includes(id) ? cur : [...cur, id]))} />;
     }
-    // Offline or a failed check: say so with a way to try again, never an endless "Checking…".
-    if (foodAccess.status === "unavailable") {
-      return <Notice tone="attention" className="w-full" title="Couldn’t check your food rules. Check your connection, then try again."
-        action={{ label: "Retry", onClick: () => { foodAccess.retry(); starter.retry(); } }} />;
-    }
-    return <Placeholder label={foodAccess.status === "review"
-      ? "Review your food rules in Foods › Avoids before choosing suggestions."
-      : "Checking your food rules…"} />;
-  })();
-
-  const streamContent = (() => {
-    if (beat === "opener") return <GoalPillRow value={facts.goal} onSelect={pickGoal} />;
+    if (foodAccess.status === "unavailable") return <Notice tone="attention" className="w-full" title="Couldn’t check your food rules. Check your connection, then try again."
+      action={{ label: "Retry", onClick: () => { foodAccess.retry(); starter.retry(); } }} />;
+    return <Placeholder label={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before choosing suggestions." : "Checking your food rules…"} />;
+  }
+  function renderStream() {
+    if (beat === "opener") return <GoalPillRow value={facts.goal} onSelect={(k: Goal) => { setFacts((c) => ({ ...c, goal: k, confidence: { ...c.confidence, goal: 1 } })); advance("facts"); }} />;
     if (beat === "facts") return slots.factsSentence ?? <div className="flex w-full flex-col gap-5">
-      <PlaybackSentence facts={facts} activeField={askingField}
-        onEdit={(key) => { setEditingField(key); setComposerNote(null); }} />
-      {askingField
-        ? <FactQuestion key={askingField} field={askingField} facts={facts} onAnswer={answerFact} />
-        : <Button variant="primary" size="lg" block onClick={confirmFacts}>That&rsquo;s me</Button>}
+      <PlaybackSentence facts={facts} activeField={askingField} onEdit={(k) => { setEditingField(k); setComposerNote(null); }} />
+      {askingField ? <FactQuestion key={askingField} field={askingField} facts={facts} onAnswer={(a: FactAnswer) => {
+          setFacts((c) => ({ ...c, [a.key]: a.value, confidence: { ...c.confidence, [a.key]: 1 } })); setEditingField(null); setComposerNote(null);
+        }} /> : <Button variant="primary" size="lg" block onClick={() => { if (allRequiredFactsConfirmed(facts)) void walk("facts"); }}>That&rsquo;s me</Button>}
     </div>;
-    if (beat === "minor") return <MinorStop busy={!!saving} onBrowse={() => void leaveOnboarding()}
-      onChangeAge={() => { setEditingField("birthYear"); advance("facts"); }} />;
-    if (beat === "week") return <WeekBeat initial={plan.week}
-      onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
-    if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote}
-      busy={checkingRules} onDone={(result) => void safetyDone(result)}
-      onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
+    if (beat === "minor") return <MinorStop busy={!!saving} onBrowse={() => void leaveOnboarding()} onChangeAge={() => { setEditingField("birthYear"); advance("facts"); }} />;
+    if (beat === "week") return <WeekBeat initial={plan.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
+    if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote} busy={checkingRules}
+      onDone={(r) => void safetyDone(r)} onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
-      // A resumed draft can open here before the stored holds are read: wait, and on a failed
-      // read offer the walk again (it re-reads and skips the pace for a held account).
-      if (storedState.status !== "ready") {
-        return storedState.status === "failed"
-          ? <Button variant="primary" size="lg" block onClick={() => void walk("safety")}>Try again</Button>
-          : <Placeholder label="Checking your saved health answers…" />;
-      }
-      // Read now, and this account needs no pace (a stored hold): one tap moves on.
-      if (pace && !paceBeatNeeded(pace)) {
-        return <div className="flex w-full flex-col gap-3">
-          <p className="m-0 text-body text-charcoal">Your saved health answers keep calories about where you burn.</p>
-          <Button variant="primary" size="lg" block onClick={() => void walk("pace")}>Next</Button>
-        </div>;
-      }
-      if (!pace || (pace.kind !== "choices" && pace.kind !== "minimum") || !facts.goal
-        || facts.weightKg === undefined || facts.heightCm === undefined) {
-        return <Placeholder label="Working out your pace…" />;
-      }
-      return <PaceBeat pace={pace} goal={facts.goal} currentLb={facts.weightKg * LB_PER_KG}
-        heightCm={facts.heightCm} today={today} requestedLb={facts.requestedPaceLbPerWeek}
-        insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp} initialGoalLb={plan.goalWeightLb}
+      if (storedState.status !== "ready") return storedState.status === "failed"
+        ? <Button variant="primary" size="lg" block onClick={() => void walk("safety")}>Try again</Button> : <Placeholder label="Checking your saved health answers…" />;
+      if (pace && !paceBeatNeeded(pace)) return <div className="flex w-full flex-col gap-3">
+        <p className="m-0 text-body text-charcoal">Your saved health answers keep calories about where you burn.</p>
+        <Button variant="primary" size="lg" block onClick={() => void walk("pace")}>Next</Button>
+      </div>;
+      if (!pace || (pace.kind !== "choices" && pace.kind !== "minimum") || !facts.goal || facts.weightKg === undefined || facts.heightCm === undefined) return <Placeholder label="Working out your pace…" />;
+      return <PaceBeat pace={pace} goal={facts.goal} currentLb={facts.weightKg * LB_PER_KG} heightCm={facts.heightCm} today={today}
+        requestedLb={facts.requestedPaceLbPerWeek} insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp} initialGoalLb={plan.goalWeightLb}
         onDone={({ bp, goalWeightLb }) => answerPlan("pace", { paceBp: bp, goalWeightLb })} />;
     }
-    if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day}
-      onDone={(day) => answerPlan("day", { day })} />;
-    if (beat === "practices") return <PrefsBeat key="practices" onReviewSafety={reviewSafety} question="Any food rules you keep?"
-      helper="Like halal, kosher, vegetarian, vegan, pescatarian, no pork or no beef. Your plan always follows them."
-      inputLabel="Food rules" placeholder="e.g. halal, no beef" tiles={PRACTICE_TILES} labelFor={practiceLabel}
-      parse={readPractices}
-      initial={plan.practices ?? (facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags))
-        .filter((flag): flag is PracticeId => (PRACTICE_IDS as readonly string[]).includes(flag))}
-      unreadNote={`${APP_NAME} didn’t catch that. Try words like vegetarian or no pork, or pick from the list.`}
-      onDone={(ids) => answerPlan("practices", { practices: ids as PracticeId[] })} />;
-    if (beat === "dislikes") return <PrefsBeat key="dislikes" onReviewSafety={reviewSafety} question="Any foods you’d rather skip?"
-      helper={`${APP_NAME} will show these less. They are not allergies, and they never rule a food out.`}
-      inputLabel="Foods to skip" placeholder="e.g. mushrooms, olives" tiles={DISLIKE_TILES} labelFor={dislikeTileLabel}
-      parse={readDislikes} initial={plan.dislikes ?? null}
-      unreadNote={`${APP_NAME} didn’t catch a food there. Try a food name, like mushrooms, or pick from the list.`}
-      onDone={(ids) => answerPlan("dislikes", { dislikes: ids as TasteDislike[] })} />;
-    if (beat === "cuisines") return <PrefsBeat key="cuisines" onReviewSafety={reviewSafety} question="Which cuisines do you love?"
-      helper={`Pick up to ${CUISINES_MAX}. Food ideas will lean toward them; they never rule a food out.`}
-      inputLabel="Cuisines" placeholder="e.g. Mexican, Thai, Italian" tiles={CUISINE_TILES} labelFor={cuisineLabel}
-      parse={readCuisines}
-      initial={plan.cuisines ?? (base?.cuisines ?? []).filter((key): key is CuisineKey => (CUISINES as readonly string[]).includes(key))} max={CUISINES_MAX}
-      unreadNote={`${APP_NAME} didn’t catch a cuisine there. Try Mexican, Italian or Thai, or pick from the list.`}
-      onDone={(ids) => answerPlan("cuisines", { cuisines: ids as CuisineKey[] })} />;
-    if (beat === "foods") return slots.foodGame ?? foodsContent;
-    return slots.plateReward ?? (
-      <div className="flex w-full flex-col gap-3">
-        <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
-          notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
-          showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((value) => !value)} />
-        <CompanionPicker />
-        <TribeSelector value={tribe} disabled={saving !== null}
-          onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
-      </div>
-    );
-  })();
+    if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day} onDone={(day) => answerPlan("day", { day })} />;
+    if (beat === "practices" || beat === "dislikes" || beat === "cuisines") {
+      const cfg = PREFS_CFG[beat];
+      const initial = beat === "practices" ? (plan.practices ?? (facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags)).filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f)))
+        : beat === "dislikes" ? (plan.dislikes ?? null) : (plan.cuisines ?? (base?.cuisines ?? []).filter((k): k is CuisineKey => (CUISINES as readonly string[]).includes(k)));
+      return <PrefsBeat key={beat} onReviewSafety={() => { setReturnToReward(false); advance("safety"); }}
+        question={cfg.question} helper={cfg.helper} inputLabel={cfg.inputLabel} placeholder={cfg.placeholder} tiles={cfg.tiles}
+        labelFor={cfg.labelFor} parse={cfg.parse} initial={initial} max={"max" in cfg ? cfg.max : undefined}
+        unreadNote={cfg.unreadNote} onDone={(ids) => answerPlan(beat, { [beat]: ids } as Partial<PlanAnswers>)} />;
+    }
+    if (beat === "foods") return slots.foodGame ?? renderFoods();
+    return slots.plateReward ?? <div className="flex w-full flex-col gap-3">
+      <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
+        notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
+        showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((v) => !v)} />
+      <CompanionPicker />
+      <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
+    </div>;
+  }
 
-  /** VISUAL-SPEC.md §2: within the "facts" beat, `pointing` while a question is open, `thinking`
-   *  once everything is confirmed. Every other beat keeps its static §2 pose. */
   const guidePose: OnboardingPose = dockMode === "mic" && dictation.hearing ? "listening"
-    : dockMode === "mic" && (reading || dictation.mode === "busy") ? "thinking"
-    : beat === "facts" ? (askingField ? "pointing" : "thinking")
-    : BEAT_POSE[beat];
-  const guideLine = guidePose === "listening" ? "Sprout is listening to you." : BEAT_LINE[beat];
+    : dockMode === "mic" && (reading || dictation.mode === "busy") ? "thinking" : beat === "facts" ? (askingField ? "pointing" : "thinking") : (meta.pose ?? "pointing");
 
-  return <div className={styles.shell} data-onboarding-v2="true"
-    data-scope-kind={ONBOARDING_SCOPE.kind} data-scope-page={ONBOARDING_SCOPE.page}>
-    {/* Porcelain (2026-11-18): the shell stands on the light porcelain ground with ink text, like
-        every other screen; no `.matte` scope. §3: a soft backdrop so the stage is never an empty
-        field; it quiets to one glow for the reward beat. */}
+  return <div className={styles.shell} data-onboarding-v2="true" data-scope-kind={ONBOARDING_SCOPE.kind} data-scope-page={ONBOARDING_SCOPE.page}>
     <div className={styles.backdrop} data-reward={beat === "reward" || undefined} aria-hidden="true" />
-    {/* JADOS: the Patchwork H and one thin ink line that fills as the beats go by. */}
     <header className={styles.top} data-testid="onboarding-top">
-      {/* B8: a quiet Back, left of the progress line, on every beat after the opener. Held while
-          an answer is still being read or saved, so a late walk never lands after the Back. */}
       <AnimatePresence initial={false} mode="popLayout">
         {canGoBack
-          ? <motion.span key="back" className="flex"
-              initial={reduce ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
-              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.94 }}
-              transition={reduce ? INSTANT : SPRINGS.snappy}>
-              <Button variant="ghost" shape="circle" size="md" aria-label="Back" className="size-11 shrink-0"
-                disabled={backHeld} onClick={goBack}>
-                <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
-              </Button>
+          ? <motion.span key="back" className="flex" initial={reduce ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
+              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.94 }} transition={reduce ? INSTANT : SPRINGS.snappy}>
+              <Button variant="ghost" shape="circle" size="md" aria-label="Back" className="size-11 shrink-0" disabled={backHeld} onClick={goBack}><ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" /></Button>
             </motion.span>
-          : <motion.span key="logo" className="flex"
-              initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
-              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0 }}
-              transition={reduce ? INSTANT : SPRINGS.snappy}>
-              <HfLogo variant="monogram" tone="auto" height={28} decorative />
-            </motion.span>}
+          : <motion.span key="logo" className="flex" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
+              exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0 }} transition={reduce ? INSTANT : SPRINGS.snappy}><HfLogo variant="monogram" tone="auto" height={28} decorative /></motion.span>}
       </AnimatePresence>
-      <span className={styles.track} aria-hidden="true">
-        <span className={styles.fill}
-          style={{ transform: `scaleX(${0.06 + 0.94 * beatProgress(beat)})` }} />
-      </span>
+      <span className={styles.track} aria-hidden="true"><span className={styles.fill} style={{ transform: `scaleX(${0.06 + 0.94 * beatProgress(beat)})` }} /></span>
       <OnboardingSignOutButton state={signOut} disabled={saving !== null} />
     </header>
-    <OnboardingSignOutNotice notice={signOut.notice}
-      className="relative z-[2] mx-auto w-full max-w-[390px] px-4 pb-1 text-center" />
-    {/* ui-ux-buddy NIT: `.guide`'s `layout="position"` projects inside this scrolling ancestor —
-        `layoutScroll` keeps that projection correct if the account has scrolled mid-transition,
-        instead of animating from a stale offset. */}
+    <OnboardingSignOutNotice notice={signOut.notice} className="relative z-[2] mx-auto w-full max-w-[390px] px-4 pb-1 text-center" />
     <motion.div ref={scroller} layoutScroll className={styles.scroller}>
       <div className={styles.stream}>
-        {/* ui-ux-buddy's Sonnet lane (polish pass, 2026-10-07): `.stream`'s own `justify-content:
-            center` (below, the empty-middle fix) re-centers the whole block on every beat change,
-            and beats differ in height — without this, Sprout would jump straight to its new Y
-            position with no transition, fighting the sync this same pass is after. `layout` makes
-            Framer track that position shift and animate it via transform instead, on the same
-            CONTAINER_ENTER timing as the card swap beside it, so the whole stage settles together.
-            (`.guide`'s own box no longer changes size with BEAT_SIZE — SproutGuide.tsx now renders
-            a constant BASE_SIZE box and scales its child via transform — so this `layout` only ever
-            has a position shift to track here, never a size one.) */}
-        {/* The companion is off the UI (lib/today/companion-ui.ts): no guide stage, and the beat's
-            card leads the stream. The wiring stays for when the flag comes back on. */}
-        {COMPANION_UI_ENABLED && <motion.div layout="position"
-          transition={reduce ? INSTANT : CONTAINER_ENTER} className={styles.guide}>
-          <SproutGuide pose={guidePose} line={guideLine} size={BEAT_SIZE[beat]} />
+        {COMPANION_UI_ENABLED && <motion.div layout="position" transition={reduce ? INSTANT : CONTAINER_ENTER} className={styles.guide}>
+          <SproutGuide pose={guidePose} line={guidePose === "listening" ? "Sprout is listening to you." : meta.line} size={meta.size ?? 96} />
         </motion.div>}
-        {/* Sol review round 2: a simultaneous crossfade kept two full beats (wildly different
-            heights) in flow at once, which could shift the scroller under a control mid-tap — this
-            is sequential, matching DESIGN.md's own rule ("content-then-frame on close"). The dock's
-            own mode layers stay simultaneous: they are bounded by one glass pill, not a free-height
-            stream. */}
-        <AnimatePresence mode="wait" initial={false}>
-          <BeatLayer key={beat} reduce={reduce} arrived={beatMoved} onArrive={scrollToTop}>{streamContent}</BeatLayer>
-        </AnimatePresence>
+        <AnimatePresence mode="wait" initial={false}><BeatLayer key={beat} reduce={reduce} arrived={beatMoved} onArrive={scrollToTop}>{renderStream()}</BeatLayer></AnimatePresence>
       </div>
     </motion.div>
     {leaveError && <p role="alert" className="relative z-[1] px-4 text-center text-caption text-alert">{leaveError}</p>}
-    {planNotice && <div role="status" data-testid="plan-notice"
-      className="relative z-[1] flex flex-col items-center gap-2 px-4 text-center">
+    {planNotice && <div role="status" data-testid="plan-notice" className="relative z-[1] flex flex-col items-center gap-2 px-4 text-center">
       <p className="m-0 text-caption text-graphite">{planNotice.text}</p>
-      <Button variant="secondary" size="sm" className="min-h-11"
-        onClick={() => {
-          if (planNotice.action === "retry") { setPlanNotice(null); foodAccess.retry(); starter.retry(); return; }
-          advance(planNotice.action === "foods" ? "foods" : planNotice.action === "rules" ? "safety" : "facts");
-        }}>
-        {planNotice.actionLabel}
-      </Button>
+      <Button variant="secondary" size="sm" className="min-h-11" onClick={() => {
+        if (planNotice.action === "retry") { setPlanNotice(null); foodAccess.retry(); starter.retry(); return; }
+        advance(planNotice.action === "foods" ? "foods" : planNotice.action === "rules" ? "safety" : "facts");
+      }}>{planNotice.actionLabel}</Button>
     </div>}
-    {composerLine && dockMode === "mic" && <p role="status" data-testid="composer-line"
-      className={`${styles.composerNote} m-0 text-caption text-graphite`}>
-      {composerLine}
-    </p>}
-    {/* The under-18 stop carries its own "Look around" exit; a second one would say the same. */}
+    {composerLine && dockMode === "mic" && <p role="status" data-testid="composer-line" className={`${styles.composerNote} m-0 text-caption text-graphite`}>{composerLine}</p>}
     {beat !== "minor" && <div className={styles.skipLink} data-last={dockMode ? undefined : "true"}>
       {confirmSkip
         ? <div role="group" aria-label="Skip setup" className="flex flex-col items-center gap-1">
-            <p role="status" className="m-0 text-center text-caption text-graphite">{SKIP_CONFIRM}</p>
+            <p role="status" className="m-0 text-center text-caption text-graphite">Skip setup? Your answers won’t be saved.</p>
             <div className="flex gap-2">
-              <Button variant="tertiary" size="sm" className="min-h-11" onClick={() => setConfirmSkipAt(null)}>
-                Keep going
-              </Button>
+              <Button variant="tertiary" size="sm" className="min-h-11" onClick={() => setConfirmSkipAt(null)}>Keep going</Button>
               <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip setup</Button>
             </div>
           </div>
@@ -1462,23 +617,16 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     </div>}
     {dockMode && <div className={styles.dockRow}>
       <OnboardingDock mode={dockMode} reduce={reduce} voiceOnly={beat === "facts" && askingField !== null}
-        value={typed} onChange={(value) => { setTyped(value); if (composerNote) setComposerNote(null); }}
-        onSubmit={(text) => void submitTyped(text)} listening={reading || dictation.locked}
+        value={typed} onChange={(v) => { setTyped(v); if (composerNote) setComposerNote(null); }}
+        onSubmit={(t) => void submitTyped(t)} listening={reading || dictation.locked}
         onMicTap={dictation.available ? dictation.toggle : undefined} micLabel="Say it"
-        micActive={dictation.mode === "stop"} micBusy={dictation.mode === "busy"}
-        micSeconds={dictation.secondsLeft} micDisabled={reading}
-        placeholder={beat === "opener" ? OPENER_HINT
-          : askingField ? (TYPE_HINT[askingField] ?? "Or type it") : "Type to change anything"}
-        /* Sol review round 2: "Use this plan" only once a real plan can be saved; otherwise the
-         * honest "Not now" (distinct from the standing "Skip for now" link). */
-        confirmLabel={beat === "reward" ? (saveFailed && !saving ? "Try again" : "Use this plan")
-          : starterFree ? "Done" : `Done · ${lovedCount} loved`}
+        micActive={dictation.mode === "stop"} micBusy={dictation.mode === "busy"} micSeconds={dictation.secondsLeft} micDisabled={reading}
+        placeholder={beat === "opener" ? "Or type your answer" : askingField ? (TYPE_HINT[askingField] ?? "Or type it") : "Type to change anything"}
+        confirmLabel={beat === "reward" ? (saveFailed && !saving ? "Try again" : "Use this plan") : starterFree ? "Done" : `Done · ${selectedStarterIds.length} loved`}
         confirmStatus={saving || confirmingFoods ? "pending" : undefined}
-        onConfirm={handleDockConfirm}
+        onConfirm={() => { if (beat === "reward") handleComplete(); else if (beat === "foods" && foodsReady) void confirmFoodsAndAdvance(); }}
         escapeLabel="Pick for me" onEscape={beat === "foods" ? pickForMe : () => advance("reward")} />
     </div>}
-    <AnimatePresence>
-      {saving && <SavingStage key="saving" title={saving.title} step={saving.step} />}
-    </AnimatePresence>
+    <AnimatePresence>{saving && <SavingStage key="saving" title={saving.title} step={saving.step} />}</AnimatePresence>
   </div>;
 }
