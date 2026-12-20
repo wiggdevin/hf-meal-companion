@@ -206,7 +206,9 @@ describe("stale copies and newer remote state", () => {
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     await lift(); await sees(SAVED); clock(5); await tap("Finish lift"); await confirm("Finish");
     await sees(SAVED); await tap("Close"); await tap("Start lift"); await discardHere("Discard lift");
-    await tap("Start lift"); await sees(SAVED); lose(); await tap("Pause"); await removeHere();
+    // Queue the pause before the account loses the session: the discard's read may still be in flight (PR #356).
+    await tap("Start lift"); await sees(SAVED); await signal("offline"); await tap("Pause"); await button("Resume");
+    lose(); await signal("online"); await removeHere();
     await button("Start lift"); watch.disconnect(); expect(seen.length).toBeGreaterThan(5);
     expect(seen.filter((text) => text.includes("on your other device"))).toEqual([]);
   });
